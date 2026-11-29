@@ -50,8 +50,8 @@ MACOS_MINIMUM_SYSTEM_VERSION = "13.0"
 # Windows 10 version 2004 (build 19041), the Windows App SDK's floor (windows/src/Bridgey.App TargetPlatformMinVersion).
 WINDOWS_MINIMUM_OS_BUILD = 19041
 WINDOWS_ARCHES = ("x64", "arm64")
-# Linux AppImages (linux/packaging/appimage.sh), by the architecture names AppImage uses. Behind
-# BRIDGEY_RELEASE_LINUX in ci-release.sh until Linux ships (linux/README.md).
+# Linux AppImages (linux/packaging/appimage.sh), by the architecture names AppImage uses. In releases since 29 Nov 2026;
+# BRIDGEY_RELEASE_LINUX=0 in ci-release.sh leaves them out.
 LINUX_ARCHES = ("x86_64", "aarch64")
 # Appcast items kept per channel. Nightly matches the number of nightly releases kept on GitHub.
 APPCAST_RETENTION = {"stable": 5, "beta": 5, "nightly": 10}
