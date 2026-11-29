@@ -3411,7 +3411,7 @@ class PairingCoordinator(
                 return@launch
             }
 
-            updateFileTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_preparing_name, metadata.first), true)
+            updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_preparing_name, metadata.first))
             // The SHA-256 at every 1 MiB from the same pass, so a files.resume is checked without reading the file again.
             val hashed = runCatching {
                 resolver.openInputStream(uri)?.use { input ->
@@ -3436,7 +3436,7 @@ class PairingCoordinator(
             // The row says "waiting" before the offer leaves: an answer can arrive (and end the file) at once, and a
             // later "waiting" would leave the row active after the file had already ended.
             offeredFiles += transferId
-            updateFileTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_waiting, peer), true)
+            updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_waiting, peer))
             if (!registry.isActive(connectedSession) || !connectedSession.send(Message(
                     kind = "files.offer",
                     sessionId = connectedSession.id,
@@ -3501,7 +3501,7 @@ class PairingCoordinator(
                                 check(connectedSession.sendFast(FastFrame.CHUNK_KIND, transferId, sequence++, buffer, count))
                                 total += count
                                 progress.status((total - pacer.unacknowledgedBytes).coerceAtLeast(0))?.let {
-                                    updateFileTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_sending, metadata.first, it), true)
+                                    updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_sending, metadata.first, it))
                                 }
                             }
                             check(pacer.waitForAll { job?.isActive == false })
@@ -3530,11 +3530,11 @@ class PairingCoordinator(
                             )))
                             total += count
                             progress.status(total)?.let {
-                                updateFileTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_sending, metadata.first, it), true)
+                                updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_sending, metadata.first, it))
                             }
                         }
                     }
-                    updateFileTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_verifying, metadata.first, peer), true)
+                    updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_verifying, metadata.first, peer))
                 }
                 val completionPayload = Crypto.encrypt(
                     connectedSession.pairingKey!!,
@@ -4547,7 +4547,7 @@ class PairingCoordinator(
                 if (!registry.isActive(current) || message.sessionId != current.id || !ownsTransfer(current, transferId)) return@let
                 val resume = outgoingResumes[transferId]?.takeIf { it.answer == null && pendingFileAccepts.containsKey(transferId) } ?: return@let
                 resume.waitUntil = nowMonotonicMillis() + resumeAnswerWindowMillis
-                mutableFileTransfers.value[transferId]?.let { updateFileTransfer(transferId, it.name, it.status, true) }
+                mutableFileTransfers.value[transferId]?.let { updateRunningTransfer(transferId, it.name, it.status) }
             }
             "files.offer" -> {
                 if (current.agent) {
@@ -4711,7 +4711,7 @@ class PairingCoordinator(
                 // A resumable file's record follows it every 64 MiB, once its bytes are synced (files_resume_draft1).
                 appended.getOrNull()?.let { saveResumeRecord(transfer.record(it)) }
                 transfer.progress.status(transfer.receivedSize)?.let {
-                    updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, it), true)
+                    updateRunningTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, it))
                 }
                 acknowledge()
             }
@@ -5106,7 +5106,7 @@ class PairingCoordinator(
                     delay(resumeWaitEveryMillis)
                     if (transfer.phase !is IncomingPhase.Checking || incomingFiles[transferId] !== transfer || !registry.isActive(current)) break
                     current.send(Message(kind = "files.resume.wait", sessionId = current.id, transferId = transferId))
-                    updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_resume_checking, transfer.displayName), true)
+                    updateRunningTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_resume_checking, transfer.displayName))
                 }
             }
             if (resumeRereadHoldMillis > 0) delay(resumeRereadHoldMillis)
@@ -5123,7 +5123,7 @@ class PairingCoordinator(
         if (transfer.propose(result)) {
             val offset = transfer.proposed ?: return
             transfer.progress.status(offset, force = true)?.let {
-                updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, it), true)
+                updateRunningTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, it))
             }
             sendEncrypted(current, "files.resume", FileResume.resumePayload(transferId, offset, result!!.second), transferId = transferId)
             BridgeyLogging.i(LogCategory.FILES, "FILE resume proposed transfer=${transferId.take(8)} offset=$offset")
@@ -5132,7 +5132,7 @@ class PairingCoordinator(
         // Damaged, changed or unreadable: emptied, and the file comes from byte zero as without the key.
         if (!transfer.restart()) return dropIncoming(current, transfer, appContext.getString(R.string.file_status_write_failed))
         saveResumeRecord(transfer.startRecord())
-        updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, transfer.progress.status(0, force = true)), true)
+        updateRunningTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, transfer.progress.status(0, force = true)))
         current.send(Message(kind = "files.accept", sessionId = current.id, transferId = transferId))
         BridgeyLogging.i(LogCategory.FILES, "FILE kept part did not check out transfer=${transferId.take(8)}")
     }
@@ -5289,7 +5289,7 @@ class PairingCoordinator(
             else -> {
                 if (!transfer.restart()) return dropIncoming(current, transfer, appContext.getString(R.string.file_status_write_failed))
                 saveResumeRecord(transfer.startRecord())
-                updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, transfer.progress.status(0, force = true)), true)
+                updateRunningTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, transfer.progress.status(0, force = true)))
             }
         }
     }
@@ -5316,7 +5316,7 @@ class PairingCoordinator(
         }
         appended.getOrNull()?.let { saveResumeRecord(transfer.record(it)) }
         transfer.progress.status(transfer.receivedSize)?.let {
-            updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, it), true)
+            updateRunningTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_receiving, transfer.displayName, it))
         }
         current.send(
             Message(
@@ -5410,10 +5410,14 @@ class PairingCoordinator(
         due.forEach { retryFileTransfer(it.id) }
     }
 
-    /** Ends the current and waiting outgoing files of [deviceId] (null: all) after the session is lost. They remain retryable. */
+    /**
+     * Ends the current and waiting outgoing files of [deviceId] (null: all) after the session is lost. They remain
+     * retryable. A file that already ended (cancelled, its job still winding down as the current file) keeps how it ended.
+     */
     private fun interruptFileQueue(deviceId: String? = null) {
         val queues = if (deviceId == null) fileSendQueues.values.toList() else listOfNotNull(fileSendQueues[deviceId])
-        queues.flatMap { it.removeAll() }.forEach { removeFileTransfer(it, appContext.getString(R.string.file_status_interrupted_retry), TransferEnd.INTERRUPTED) }
+        queues.flatMap { it.removeAll() }.filter { mutableFileTransfers.value[it]?.active == true }
+            .forEach { removeFileTransfer(it, appContext.getString(R.string.file_status_interrupted_retry), TransferEnd.INTERRUPTED) }
     }
 
     private fun markTransferCancelled(transferId: String) {
@@ -5421,16 +5425,34 @@ class PairingCoordinator(
         while (cancelledTransferIds.size > 64) cancelledTransferIds.firstOrNull()?.let(cancelledTransferIds::remove)
     }
 
-    private fun updateFileTransfer(id: String, name: String, status: String, active: Boolean, outcome: TransferEnd? = if (active) null else TransferEnd.FAILED) {
+    /**
+     * Sets a transfer's row. Rows change on several threads at once (a send's own job, the session reading the other
+     * end's messages, the screen), so every change is one atomic step on the map: a change made from a map another
+     * thread has just replaced would undo that thread's change.
+     */
+    private fun updateFileTransfer(
+        id: String,
+        name: String,
+        status: String,
+        active: Boolean,
+        outcome: TransferEnd? = if (active) null else TransferEnd.FAILED,
+        running: Boolean = false,
+    ) {
         val deviceId = transferDevices[id]
         val deviceName = deviceId?.let { device ->
             registry.connections().firstOrNull { it.deviceId == device }?.peerName
                 ?: trust.trustedDevices.value.firstOrNull { it.id == device }?.name
         }
-        mutableFileTransfers.value = mutableFileTransfers.value.toMutableMap().apply {
-            val percent = Regex("(\\d{1,3})%").find(status)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
-            val previous = get(id)
-            put(id, FileTransferState(
+        val percent = Regex("(\\d{1,3})%").find(status)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)
+        var changed = true
+        mutableFileTransfers.update { transfers ->
+            val previous = transfers[id]
+            if (running && previous?.active != true) {
+                changed = false
+                return@update transfers
+            }
+            changed = true
+            transfers + (id to FileTransferState(
                 id = id,
                 name = name,
                 status = status,
@@ -5443,39 +5465,51 @@ class PairingCoordinator(
                 outcome = outcome,
             ))
         }
+        if (!changed) return
         pruneTransferHistory()
         refreshFileTransferSummary(status)
         if (active) armStallSweep()
     }
 
+    /**
+     * A line from a transfer's own work (preparing, waiting, progress, verifying, re-reading a kept part): it counts
+     * only while the row is still running. A cancel, an interruption or a stall can end the row while a chunk is on its
+     * way; that chunk's progress line must not bring the row back as running, or a disconnect afterwards takes it for
+     * an interrupted file and sends it again on reconnect (the 28 Nov soak).
+     */
+    private fun updateRunningTransfer(id: String, name: String, status: String) =
+        updateFileTransfer(id, name, status, active = true, running = true)
+
     private fun removeFileTransfer(id: String, status: String, outcome: TransferEnd = TransferEnd.CANCELLED) {
         // A camera photo that never started (queue stopped, disconnected): its request learns now.
         if (outgoingFileJobs[id] == null) cameraTransferEnded(id)
-        mutableFileTransfers.value[id]?.let { previous ->
-            mutableFileTransfers.value = mutableFileTransfers.value.toMutableMap().apply {
-                put(id, previous.copy(
-                    status = status,
-                    active = false,
-                    progressPercent = null,
-                    retryable = outgoingFileSources.containsKey(id),
-                    queued = false,
-                    outcome = outcome,
-                ))
-            }
+        mutableFileTransfers.update { transfers ->
+            val previous = transfers[id] ?: return@update transfers
+            transfers + (id to previous.copy(
+                status = status,
+                active = false,
+                progressPercent = null,
+                retryable = outgoingFileSources.containsKey(id),
+                queued = false,
+                outcome = outcome,
+            ))
         }
         pruneTransferHistory()
         refreshFileTransferSummary(status)
     }
 
     private fun pruneTransferHistory() {
-        val active = mutableFileTransfers.value.values.filter(FileTransferState::active)
-        val history = mutableFileTransfers.value.values.filterNot(FileTransferState::active)
-            .sortedByDescending(FileTransferState::startedAtMillis)
-            .take(MAX_TRANSFER_HISTORY)
-        val retained = (active + history).associateBy(FileTransferState::id)
-        val discarded = mutableFileTransfers.value.keys - retained.keys
+        var discarded: Set<String> = emptySet()
+        mutableFileTransfers.update { transfers ->
+            val active = transfers.values.filter(FileTransferState::active)
+            val history = transfers.values.filterNot(FileTransferState::active)
+                .sortedByDescending(FileTransferState::startedAtMillis)
+                .take(MAX_TRANSFER_HISTORY)
+            val retained = (active + history).associateBy(FileTransferState::id)
+            discarded = transfers.keys - retained.keys
+            retained
+        }
         discarded.forEach { outgoingFileSources.remove(it); transferDevices.remove(it); interruptedFiles.remove(it) }
-        mutableFileTransfers.value = retained
         if (discarded.isNotEmpty()) outgoingOwnershipChanged()
     }
 
@@ -6770,9 +6804,11 @@ class PairingCoordinator(
             deferred.complete(false)
             pendingFileCompletions.remove(id)
         }
-        val (affected, others) = mutableFileTransfers.value.entries.partition { mine(it.key) }
-        mutableFileTransfers.value = recoverInterruptedTransfers(affected.associate { it.key to it.value }, appContext.getString(R.string.file_status_interrupted_retry)) +
-            others.associate { it.key to it.value }
+        val interrupted = appContext.getString(R.string.file_status_interrupted_retry)
+        mutableFileTransfers.update { transfers ->
+            val (affected, others) = transfers.entries.partition { mine(it.key) }
+            recoverInterruptedTransfers(affected.associate { it.key to it.value }, interrupted) + others.associate { it.key to it.value }
+        }
         pruneTransferHistory()
         refreshFileTransferSummary(if (hadActiveTransfers) appContext.getString(R.string.file_status_interrupted) else null)
         if (hadActiveTransfers) diagnostics.record("transfer", "interrupted", "retry_available")
