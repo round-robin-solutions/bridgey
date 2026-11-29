@@ -2,6 +2,11 @@
 
 Bridgey by Round Robin releases, newest first. Nightly builds are not listed. From 1.0 the edition has its own version numbers. Before that, versions followed the upstream Bridgey roadmap milestone a release contained, with -rr.N for Round Robin.
 
+## 1.0 Beta 17 (1.0.0-beta.17), 29 November 2026
+
+- Android: a file the other device cancels stays cancelled. It no longer shows as running or starts again after a reconnect.
+- Android: files that arrive in a burst share one "files received" notification, and Bridgey's notifications never go faster than Android allows.
+
 ## 1.0 Beta 16 (1.0.0-beta.16), 28 November 2026
 
 - Android keeps every notification update: Bridgey no longer updates its notifications faster than Android allows, so the connection notification and transfer progress always show the latest state. Calls, codes and prompts still appear at once, and a finished transfer always shows how it ended.
