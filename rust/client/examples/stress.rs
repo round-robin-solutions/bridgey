@@ -61,6 +61,28 @@ const CUT_LOSS: u64 = 40 * MIB;
 const KILL_LOSS: u64 = 64 * MIB + CUT_LOSS;
 /// A receiver this end runs keeps everything it verified, less one block.
 const OWN_LOSS: u64 = 2 * MIB;
+/// Resume offsets are whole blocks of this size: a receiver keeps nothing of a file until its first block is in.
+const BLOCK: u64 = MIB;
+/// A cut lands no sooner than this into the file at the receiver, so it has a whole verified block to keep.
+const CUT_FLOOR: u64 = 2 * MIB;
+
+/// Where to cut a file of `size` bytes at fraction `at`: no sooner than [CUT_FLOOR] at the receiver (the sender's count
+/// runs ahead of the receiver's by what is in flight, and a cut before the first whole block leaves nothing to resume
+/// from), and no later than a block before the end. Files too small for both keep the plain fraction.
+fn cut_point(size: u64, at: f64) -> u64 {
+    let plain = (size as f64 * at) as u64;
+    if size < CUT_FLOOR + 2 * BLOCK {
+        return plain;
+    }
+    plain.clamp(CUT_FLOOR, size - BLOCK)
+}
+
+/// Whether a receiver that had `delivered` bytes of the transfer's connection by the cut surely held a whole verified
+/// block. Up to 2/7 of what the proxy moved can be framing (JSON chunks carry base64 and their fields; binary frames
+/// far less), so 1.4 MiB on the wire is a whole block of the file.
+fn receiver_had_a_block(delivered: u64) -> bool {
+    delivered - delivered * 2 / 7 >= BLOCK
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // File bytes
@@ -210,6 +232,9 @@ struct ProxyState {
     rate: AtomicU64,
     conns: Mutex<Vec<Conn>>,
     accepted: AtomicU64,
+    /// Bytes moved to the app and to this end, over every connection: what the receiver can have had, at most.
+    to_app: AtomicU64,
+    to_peer: AtomicU64,
 }
 
 struct Proxy {
@@ -221,7 +246,15 @@ impl Proxy {
     fn start(port: u16, target: SocketAddr) -> std::io::Result<Proxy> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
-        let st = Arc::new(ProxyState { target, hold: AtomicBool::new(false), rate: AtomicU64::new(0), conns: Mutex::new(Vec::new()), accepted: AtomicU64::new(0) });
+        let st = Arc::new(ProxyState {
+            target,
+            hold: AtomicBool::new(false),
+            rate: AtomicU64::new(0),
+            conns: Mutex::new(Vec::new()),
+            accepted: AtomicU64::new(0),
+            to_app: AtomicU64::new(0),
+            to_peer: AtomicU64::new(0),
+        });
         let accept = st.clone();
         std::thread::spawn(move || {
             for client in listener.incoming().flatten() {
@@ -269,12 +302,12 @@ impl ProxyState {
             conns.push(Conn { a, b, closed: closed.clone() });
         }
         let (me, flag) = (self.clone(), closed.clone());
-        std::thread::spawn(move || pump(c2, s2, &me, &flag));
-        pump(server, client, &self, &closed);
+        std::thread::spawn(move || pump(c2, s2, &me, &flag, &me.to_app));
+        pump(server, client, &self, &closed, &self.to_peer);
     }
 }
 
-fn pump(mut from: TcpStream, mut to: TcpStream, st: &ProxyState, closed: &AtomicBool) {
+fn pump(mut from: TcpStream, mut to: TcpStream, st: &ProxyState, closed: &AtomicBool, moved_total: &AtomicU64) {
     let _ = from.set_read_timeout(Some(Duration::from_millis(200)));
     let mut buf = vec![0u8; 256 * 1024];
     let (mut since, mut moved) = (Instant::now(), 0u64);
@@ -289,6 +322,7 @@ fn pump(mut from: TcpStream, mut to: TcpStream, st: &ProxyState, closed: &Atomic
                 if to.write_all(&buf[..n]).is_err() {
                     break;
                 }
+                moved_total.fetch_add(n as u64, Ordering::Relaxed);
                 let rate = st.rate.load(Ordering::Relaxed);
                 if rate == 0 {
                     continue;
@@ -716,6 +750,31 @@ impl Run {
             .wait(timeout, |st| st.transfers.get(&id).filter(|t| t.bytes >= bytes || t.ended.is_some()).map(|t| (t.bytes, t.ended.is_some(), t.failed.clone())))
             .ok_or_else(|| format!("transfer {id} did not reach {} MiB", mb(bytes)))
             .and_then(|(b, ended, failed)| if ended && b < bytes { Err(format!("transfer {id} ended at {} MiB ({failed:?})", mb(b))) } else { Ok(b) })
+    }
+
+    /// Bytes the proxy has moved toward the receiving end so far (the app when this end sends).
+    fn delivered(&self, to_app: bool) -> u64 {
+        if to_app { self.proxy.st.to_app.load(Ordering::Relaxed) } else { self.proxy.st.to_peer.load(Ordering::Relaxed) }
+    }
+
+    /// Waits until the proxy has moved `bytes` toward the app since `base` (what the app can have received, which the
+    /// sender's own count runs ahead of by what is in flight) or the transfer ended; returns the bytes moved.
+    fn wait_delivered(&self, id: u64, base: u64, bytes: u64, timeout: Duration) -> Result<u64, String> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let moved = self.delivered(true).saturating_sub(base);
+            if moved >= bytes {
+                return Ok(moved);
+            }
+            let t = self.transfer(id);
+            if t.ended.is_some() {
+                return if t.done { Ok(moved) } else { Err(format!("transfer {id} ended at {} MiB ({:?})", mb(t.bytes), t.failed)) };
+            }
+            if Instant::now() >= deadline {
+                return Err(format!("transfer {id}: {} MiB reached the app, not {} MiB", mb(moved), mb(bytes)));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     fn wait_end(&self, id: u64, timeout: Duration) -> Result<Transfer, String> {
@@ -1224,7 +1283,7 @@ fn interrupt(run: &mut Run, sc: &mut Scenario, from_app: bool, how: Cut) -> Step
         // five seconds, so the cut lands near its point (progress comes four times a second) and a kill, which goes
         // through the app's control program, lands mid-file.
         let mut attempt = 0;
-        let (at_cut, t_cut, sha, path) = loop {
+        let (at_cut, t_cut, sha, path, delivered_at_cut) = loop {
             attempt += 1;
             run.proxy.limit(size / 5);
             // A kill needs a 64 MiB checkpoint behind it to have anything to resume from.
@@ -1235,9 +1294,12 @@ fn interrupt(run: &mut Run, sc: &mut Scenario, from_app: bool, how: Cut) -> Step
                 (_, Cut::KillApp) => run.rng.between(kill_floor, kill_floor + 0.05),
                 _ => run.rng.between(0.05, 0.3),
             };
-            let cut = (size as f64 * at) as u64;
+            let cut = cut_point(size, at);
             r.insert("cut_fraction".into(), json!((at * 1000.0).round() / 1000.0));
             let since = Instant::now();
+            // What the receiver had by the cut: this end counts what it received itself; for the app, the bytes the
+            // proxy moved to it since the file started (the sender's count runs ahead of that by what is in flight).
+            let base = run.delivered(!from_app);
             let (id, sha, path) = if from_app {
                 let sha = run.expected(size, seed);
                 run.app_send(&[(name.clone(), size, seed)])?;
@@ -1246,7 +1308,7 @@ fn interrupt(run: &mut Run, sc: &mut Scenario, from_app: bool, how: Cut) -> Step
                 let (path, sha) = run.source(size, seed)?;
                 (run.send(&path, &name)?, sha, Some(path))
             };
-            let reached = run.wait_bytes(id, cut, run.timeout_for(size))?;
+            let reached = if from_app { run.wait_bytes(id, cut, run.timeout_for(size))? } else { run.wait_delivered(id, base, cut, run.timeout_for(size))? };
             let t_cut = Instant::now();
             match how {
                 Cut::Drop => {
@@ -1260,8 +1322,10 @@ fn interrupt(run: &mut Run, sc: &mut Scenario, from_app: bool, how: Cut) -> Step
                 Cut::RestartPeer => {}
             }
             let before = run.transfer(id);
+            let delivered_at_cut = if from_app { before.bytes.max(reached) } else { run.delivered(true).saturating_sub(base) };
             let at_cut = before.bytes.max(reached);
             r.insert("cut_at_mib".into(), json!(mb(at_cut)));
+            r.insert("receiver_had_mib".into(), json!(mb(delivered_at_cut)));
             let mut finished = if how == Cut::RestartPeer {
                 let done = before.done;
                 run.restart_peer()?;
@@ -1303,17 +1367,23 @@ fn interrupt(run: &mut Run, sc: &mut Scenario, from_app: bool, how: Cut) -> Step
                 continue;
             }
             sc.check(!finished, format!("round {round}: the file finished before the cut twice"));
-            break (at_cut, t_cut, sha, path);
+            break (at_cut, t_cut, sha, path, delivered_at_cut);
         };
         run.proxy.limit(0);
+        // A receiver keeps a partial only from its first whole verified block: one cut before that had nothing to keep,
+        // and starting again from zero is right (the 28 Nov soak cut a file the app had 0.8 MiB of).
+        let expect_resume = receiver_had_a_block(delivered_at_cut);
+        if !expect_resume {
+            r.insert("note".into(), json!(format!("cut before the receiver had a whole block ({} MiB): nothing to keep", mb(delivered_at_cut))));
+        }
         if from_app {
             let kept = run.peer_partials();
-            sc.check(kept.len() == 1, format!("round {round}: this end kept {kept:?}, expected one partial"));
+            sc.check(kept.len() == 1 || !expect_resume, format!("round {round}: this end kept {kept:?}, expected one partial"));
         } else if let Ok(p) = run.app_partials() {
             // After a kill, the partial outlived it: its record from the start or the last checkpoint, past the start-up
             // sweep.
             r.insert("app_partials".into(), json!(p));
-            sc.check(p.len() == 1, format!("round {round}: the app kept {p:?}, expected one partial"));
+            sc.check(p.len() == 1 || (!expect_resume && p.is_empty()), format!("round {round}: the app kept {p:?}, expected one partial"));
         }
         let back = run.ensure_connected(Duration::from_secs(120))?;
         r.insert("reconnect_seconds".into(), json!(secs(t_cut.elapsed())));
@@ -1353,7 +1423,7 @@ fn interrupt(run: &mut Run, sc: &mut Scenario, from_app: bool, how: Cut) -> Step
         r.insert("lost_mib".into(), json!(mb(lost)));
         r.insert("second_attempt_seconds".into(), json!(t.moving.zip(t.ended).map(|(a, b)| secs(b - a))));
         sc.check(t.done, format!("round {round}: the second attempt: {:?}", t.failed));
-        sc.check(resumed > 0, format!("round {round}: it started again from zero (cut at {} MiB)", mb(at_cut)));
+        sc.check(resumed > 0 || !expect_resume, format!("round {round}: it started again from zero (cut at {} MiB, {} MiB at the receiver)", mb(at_cut), mb(delivered_at_cut)));
         sc.check(resumed.is_multiple_of(MIB) && resumed <= size, format!("round {round}: resumed at {resumed}, not a whole block within the file"));
         // This end is the receiver: it keeps all it verified. The app as receiver keeps its verified bytes on a clean end
         // and its last checkpoint when killed; the sender may be up to its window ahead.
@@ -1920,4 +1990,32 @@ fn app_control(control_port: u16, words: &[String]) {
     let mut answer = String::new();
     let _ = conn.read_to_string(&mut answer);
     print!("{answer}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The 28 Nov soak's failed drop-send: an 8 MiB file, cut at 0.197 of it by the sender's count (2.3 MiB sent). The
+    /// proxy held the link to 1.6 MiB/s, so the app had about 0.8 MiB, less than a block, and kept nothing.
+    #[test]
+    fn a_cut_lands_after_the_receivers_first_block() {
+        let size = 8 * MIB;
+        assert_eq!(cut_point(size, 0.197), CUT_FLOOR);
+        assert_eq!(cut_point(size, 0.5), 4 * MIB);
+        assert_eq!(cut_point(size, 0.99), size - BLOCK);
+        assert!(receiver_had_a_block(cut_point(size, 0.0)), "a cut at the floor leaves a whole block, framing and all");
+        // Large files keep their fraction; a file too small for the floor and a block's margin keeps it too.
+        assert_eq!(cut_point(192 * MIB, 0.1), (192.0 * MIB as f64 * 0.1) as u64);
+        assert_eq!(cut_point(3 * MIB, 0.5), (1.5 * MIB as f64) as u64);
+    }
+
+    #[test]
+    fn a_receiver_without_a_whole_block_has_nothing_to_keep() {
+        assert!(!receiver_had_a_block(838_861), "the soak's 0.8 MiB");
+        assert!(!receiver_had_a_block(BLOCK), "a block on the wire is less than a block of the file");
+        assert!(receiver_had_a_block(BLOCK * 7 / 5 + 1));
+        assert!(receiver_had_a_block(64 * MIB));
+        assert!(!receiver_had_a_block(0));
+    }
 }

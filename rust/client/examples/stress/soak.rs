@@ -319,7 +319,14 @@ pub fn main(args: &[String]) -> i32 {
             failed_ops += 1;
             eprintln!("  soak {op} at {at}s FAILED: {:?}", sc.failures);
         }
-        let mut entry = json!({"kind": "op", "t": at, "op": op, "ok": ok, "seconds": secs(t0.elapsed()), "size": if idle_for.is_some() { Value::Null } else { json!(size) },
+        // The size of the file the operation moved: cancels, cuts and stalls use `mid`, batches and reconnects many sizes
+        // (their metrics say how much).
+        let moved = match op {
+            "send-whole" | "recv-whole" => json!(size),
+            "small-send" | "small-recv" | "reconnect" | "idle" | "long-idle" => Value::Null,
+            _ => json!(mid),
+        };
+        let mut entry = json!({"kind": "op", "t": at, "op": op, "ok": ok, "seconds": secs(t0.elapsed()), "size": moved,
             "failures": sc.failures, "metrics": sc.metrics});
         if !sc.rounds.is_empty() {
             entry["rounds"] = Value::Array(sc.rounds.clone());
