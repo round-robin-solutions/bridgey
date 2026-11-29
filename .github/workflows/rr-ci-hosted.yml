@@ -57,6 +57,15 @@ jobs:
         with:
           java-version: ${{ fromJSON(inputs.job).setup.java }}
           distribution: ${{ fromJSON(inputs.job).setup.java_distribution || 'temurin' }}
+      # Robolectric downloads its android-all jars from Maven Central during the unit tests, with no retry: beta.18's
+      # release-android failed four test classes on one such fetch (IOException in MavenArtifactFetcher). Keep them
+      # between runs. Only this job (no secrets) restores the cache; its branch scope never reaches the release job.
+      - if: fromJSON(inputs.job).setup.java
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('**/build.gradle.kts', '**/build.gradle', '**/libs.versions.toml') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - if: fromJSON(inputs.job).setup.node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
