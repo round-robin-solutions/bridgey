@@ -14,8 +14,8 @@
 # built on BRIDGEY_RR_MAC_HOST (default personal) over SSH. The Windows zips come from the RR CI Windows job
 # (release-windows or nightly-windows, scripts/rr/ci-release-windows.ps1) the same way; without it the release
 # goes out without Windows and the channel feed keeps its previous Windows entry. The Linux AppImages (release-linux or
-# nightly-linux, scripts/rr/ci-release-linux.sh) join only with BRIDGEY_RELEASE_LINUX=1: off, releases publish what they
-# did before Linux existed.
+# nightly-linux, scripts/rr/ci-release-linux.sh) join when RR CI hands them over (Linux ships since 29 Nov 2026, Rahul:
+# "Go ahead"); BRIDGEY_RELEASE_LINUX=0 leaves them out. Without them the release goes out without Linux.
 # RR CI gives jobs a private HOME, so the keys, the GitHub token and the toolchains come from the
 # worker account's home (RR_CI_HOST_HOME): ~/.config/bridgey-rr/{rr-bridgey.jks,android-signing.env,
 # sparkle_ed25519_private.key,github-token}. Nothing secret is printed.
@@ -99,10 +99,10 @@ if [ -n "${RR_CI_INPUT_DIR:-}" ]; then
     if [ -f "$d/release.env" ]; then WIN_DIR=$d; break; fi
   done
 fi
-# The Linux AppImages from RR CI's Linux jobs (x86_64 and aarch64), only with BRIDGEY_RELEASE_LINUX=1 (off until Linux
-# ships). Both jobs' files go into one folder for release.sh; each must be of this revision.
+# The Linux AppImages from RR CI's Linux jobs (x86_64 and aarch64), unless BRIDGEY_RELEASE_LINUX=0. Both jobs' files go
+# into one folder for release.sh; each must be of this revision.
 LIN_DIR=""
-if [ "${BRIDGEY_RELEASE_LINUX:-0}" = 1 ] && [ -n "${RR_CI_INPUT_DIR:-}" ]; then
+if [ "${BRIDGEY_RELEASE_LINUX:-1}" = 1 ] && [ -n "${RR_CI_INPUT_DIR:-}" ]; then
   for d in "$RR_CI_INPUT_DIR/release-linux" "$RR_CI_INPUT_DIR/nightly-linux" "$RR_CI_INPUT_DIR/release-linux-arm64" "$RR_CI_INPUT_DIR/nightly-linux-arm64"; do
     [ -f "$d/release.env" ] || continue
     [ "$(env_value "$d/release.env" REVISION)" = "$HEAD" ] || die "a Linux build is not of $HEAD"

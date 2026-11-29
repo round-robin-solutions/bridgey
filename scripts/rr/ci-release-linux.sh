@@ -1,7 +1,7 @@
 #!/bin/sh
 # The Linux half of a Bridgey by Round Robin release or nightly, on an RR CI Linux runner (GitHub's hosted
 # ubuntu-24.04 for x86_64, ubuntu-24.04-arm for aarch64): the AppImage for the version scripts/rr/ci-release.sh then
-# publishes, which it takes only with BRIDGEY_RELEASE_LINUX=1 (off until Linux ships).
+# publishes (Linux ships since 29 Nov 2026; BRIDGEY_RELEASE_LINUX=0 there leaves it out).
 #
 #   scripts/rr/ci-release-linux.sh nightly OUTPUT
 #   scripts/rr/ci-release-linux.sh tag OUTPUT       beta or stable from RR_CI_REF

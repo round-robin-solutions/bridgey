@@ -122,5 +122,3 @@ smoke test drives.
 - A Flatpak, and the portals it would need (the clipboard, a global shortcut for Send copied item).
 - Browser extensions (the native messaging host).
 - Signed AppImages beyond the update signature (an AppImage signature, or a distribution repository).
-- Releases: the release flow builds the AppImages only with `BRIDGEY_RELEASE_LINUX=1`, off until Rahul says Linux
-  ships.
