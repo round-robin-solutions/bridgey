@@ -145,6 +145,54 @@ class SoakTests(unittest.TestCase):
                 f.write('11-28 00:40:01.100  1650  1650 I Bridgey : CLIP sent\n')
             self.assertEqual(acc.cmd_soak(args), 0)
 
+    def mac_samples(self, idle_percent, busy_percent=20.0, minutes=20):
+        # A short Mac soak: the test instance's CPU time as ps prints it, a quiet period from minute 4 to 8, a sample a minute.
+        out, cpu = [], 0.0
+        for minute in range(minutes + 1):
+            idle = 4 <= minute <= 8
+            if minute:
+                cpu += 60 * (idle_percent if idle else busy_percent) / 100.0
+            out.append({'kind': 'app', 't': minute * 60.0, 'gc': False, 'idle': idle,
+                        'app': {'ok': True, 'pid': 7, 'cpu': '%d:%05.2f' % (cpu // 60, cpu % 60), 'idle_wakeups': minute * 720,
+                                'footprint_kb': 80 * 1024, 'rss_kb': 200 * 1024, 'threads': 9, 'fds': 66},
+                        'peer': {'rss_kb': 9000}})
+        return out
+
+    def test_a_hosted_mac_has_its_own_idle_cpu_limit(self):
+        # The 29 Nov nightly: 3.22 % of a core, steady (windows 3.15 to 3.33 %), with the same 12 idle wakeups a second
+        # as the nights that passed. Over the personal Mac's 3 %, within the hosted runners' 4 %.
+        def judge(samples, hosted):
+            checks, metrics, _ = acc.judge_soak('macos', {'ok': True}, samples, '', None, hosted=hosted)
+            return {c['check']: c for c in checks}, metrics
+        checks, metrics = judge(self.mac_samples(3.22), hosted=False)
+        self.assertFalse(checks['CPU while idle']['ok'])
+        self.assertTrue(checks['wakeups while idle']['ok'])
+        checks, metrics = judge(self.mac_samples(3.22), hosted=True)
+        self.assertTrue(checks['CPU while idle']['ok'], checks['CPU while idle'])
+        self.assertIn('GitHub-hosted', checks['CPU while idle']['detail'])
+        self.assertEqual((metrics['idle']['limit_percent'], metrics['idle']['hosted'], metrics['idle']['windows']), (4.0, True, 4))
+        self.assertAlmostEqual(metrics['idle']['window_median_percent'], 3.22, places=1)
+        self.assertAlmostEqual(metrics['idle']['window_max_percent'], 3.22, places=1)
+        # A real regression still fails there, and the personal Mac's figure passes either way.
+        checks, _ = judge(self.mac_samples(4.5), hosted=True)
+        self.assertFalse(checks['CPU while idle']['ok'])
+        checks, _ = judge(self.mac_samples(2.2), hosted=False)
+        self.assertTrue(checks['CPU while idle']['ok'])
+
+    def test_the_hosted_switch_reaches_the_judge(self):
+        with tempfile.TemporaryDirectory() as d:
+            samples = os.path.join(d, 'samples.jsonl')
+            with open(samples, 'w') as f:
+                for s in self.mac_samples(3.5):
+                    f.write(json.dumps(s) + '\n')
+            report = os.path.join(d, 'soak.json')
+            with open(report, 'w') as f:
+                json.dump({'ok': True}, f)
+            args = type('A', (), {'platform': 'macos', 'report': report, 'samples': samples, 'out': d, 'crash_log': None, 'device_log': None})
+            self.assertEqual(acc.cmd_soak(args), 1)
+            args.hosted = True
+            self.assertEqual(acc.cmd_soak(args), 0)
+
     def test_graphs_are_written(self):
         with tempfile.TemporaryDirectory() as d:
             samples = os.path.join(d, 'samples.jsonl')

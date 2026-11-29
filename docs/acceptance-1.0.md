@@ -30,7 +30,10 @@ Then, on the newer build, it checks: a snapshot straight away (`after.json`); th
 prompt and the same device ID; the app shows both partials; the kept partial resumes from its verified bytes (no
 further back than a clean cut allows, 40 MiB) and the file the upgrade cut resumes from the app's last checkpoint (at
 most 104 MiB back); both arrive whole (SHA-256 on the app); texts and files still move both ways
-(`after-traffic.json`).
+(`after-traffic.json`). A kept file whose link goes down before it ends (the session client refuses it with no
+session, `not_connected`, or the session ends under it, `interrupted`) is sent again once the app is back, as the Mac
+sends an interrupted file again when the phone returns: three attempts at most, each lost link listed in the round's
+`links_lost`.
 
 `scripts/rr/acceptance.py compare` then compares the snapshots. It fails when the version did not go up, the process
 did not restart, any setting was removed or changed (the reconnect address book and the What's new markers, which
@@ -127,7 +130,7 @@ much the last window grew over the first.
 | Open files | last window's median at most 8 above the first's; never more than 48 above it |
 | Threads | last window's median at most 8 above the first's, on runs of 2 hours or more (on shorter runs the dispatcher's on-demand threads follow the load); never more than 96 above it on any run (batches raise it for a moment by design: Kotlin's IO dispatcher alone may grow to 64 threads) |
 | Driver memory (session client) | slope at most 16 MiB an hour, last window at most 48 MiB above the first |
-| CPU while idle | at most 2 % of one core across the quiet periods on Android, 3 % on the Mac (the test instance's control timer, five status files a second, takes about 1.6 % by itself) |
+| CPU while idle | at most 2 % of one core across the quiet periods on Android, 3 % on the Mac (the test instance's control timer, five status files a second, takes about 1.6 % by itself), 4 % on the Mac on a GitHub-hosted runner (`--hosted`, set from `RR_CI_HOSTED=1`; see the 29 November nightly below). The summary lists each quiet window's figure, so a steady rise shows apart from one burst |
 | Wakeups | Android: at most 12 alarm wakeups an hour for the app; Mac: at most 20 idle wakeups a second while quiet |
 | Notifications (Android) | at most 20 shown at once (Android refuses an app's notifications past 50, which would hide pairing, call and control prompts) |
 | Notification updates shed (Android) | none: no "Package enqueue rate is ... Shedding" line for the app in the device log. Android drops an app's notification updates while it posts more than 5 a second; it logs at most one such line every 5 seconds, so the count is a floor. `stress-android.sh` keeps NotificationService's errors in `app.log` and passes it to the judge (`--device-log`) |
@@ -236,6 +239,45 @@ cancels, cuts, an app restart, 20 reconnects) passed 11 of 11 both ways.
 
 No crash, lost setting, lost grant, lost history item, lost resume record, unfinished transfer or corrupted file in any
 run.
+
+## Nightly, 29 November 2026 (1.0 Beta 18)
+
+RR CI run 610c232e on rr/main 0a6d633e failed two checks. Neither was a fault in the apps.
+
+**accept-android: the file the upgrade cut was never sent again.** The upgrade from 1.0 Beta 17 and the first kept
+file went as they should: the new build reconnected without pairing, kept both partials and resumed the first at
+74 MiB. A second after that file finished, Android ended the session under the app (`reason=aborted`, a socket the
+system destroyed; the peer saw the connection close). The driver had just asked for the second kept file, and the
+session client refused it with no session to give it to (`not_connected`) before any offer left. The driver never sent
+it again, so its partial and its 64 MiB resume record stayed on the phone, and "started again from zero" and "a
+resume record left" followed from that one refusal. The app kept exactly what it should have.
+
+The lost link is the emulator's. `adb emu redir` delivers the peer's connections to 10.0.2.15, which is eth0, the
+emulated mobile network; Wi-Fi is the default network. Each time that mobile network goes from foreground to
+background, netd marks it as needing CHANGE_NETWORK_STATE (`networkSetPermissionForNetwork(100, 1)`) and destroys the
+sockets of apps without that permission which were accepted while it was foreground. On bridgey-api36, turning Wi-Fi
+off and on again made it happen: the session ended `aborted` in the same millisecond as that netd line, and the
+session accepted after it survived the next switch. On a fresh CI emulator the mobile network moves between
+foreground and background at random (the 28 November weekly soak shows three such drops in four hours). A phone's own
+LAN sessions are on Wi-Fi, its default network, so people are not affected; when a network change does end a session,
+the app keeps the partial and the Mac sends the file again on reconnect, which is what the driver now does too.
+`stress-android.sh` keeps netd's and InetDiagMessage's lines in `app.log`, so the next such drop names its cause.
+The driver's own tests reproduce both ways a link can go (`a_kept_file_sent_while_the_link_is_down_goes_again_once_the_app_is_back`
+and `a_kept_file_the_link_drops_under_goes_again_and_resumes`, against the stand-in); both fail on 0a6d633e.
+
+Checked on bridgey-api36 (personal Mac) with Beta 17 built as CI builds it (build 1) and this branch (build 2), four
+runs, all passed. In the fourth, Wi-Fi was turned off and on so that netd's switch fell between the two kept files: the
+session ended `aborted` a second after the first finished, as on 29 November, the second was refused `not_connected`,
+and the driver sent it again 0.3 s later once the app was back; it resumed at the 64 MiB checkpoint and no resume
+record was left.
+
+**accept-macos: 3.22 % CPU while idle, over the 3 % limit.** Steady across all four quiet windows (3.15 to 3.33 %),
+with the same idle wakeups as the nights that passed (12.04 a second, against 11.52 and 12.17). The Mac app's code
+(macos/, rust/core, rust/client/src) is the same as on 28 November, when the same kind of runner measured 2.47 % (the
+nightly) and 2.32 % over four hours (the weekly soak, windows 2.00 to 2.98 %). The same idle work cost 0.19 to 0.27 ms
+of CPU per wakeup, so the hosted Macs differ in speed by up to 40 % from night to night. The 3 % limit was set on the
+personal Mac (2.2 % there). On a GitHub-hosted runner the limit is now 4 %; the wakeups limit, which a machine's speed
+does not move, stays 20 a second everywhere, and a busy loop or a heavier timer still fails.
 
 ## RR CI
 

@@ -231,12 +231,12 @@ pub fn main(args: &[String]) -> i32 {
     let flags_shared = Arc::new(Flags { stop: AtomicBool::new(false), quiet: AtomicBool::new(false), samples: AtomicU64::new(0) });
     let clips = Arc::new(Mutex::new(Clips::default()));
     let sampler = {
-        let (app, sh, f, c, out) = (App { program: run.app.program.clone(), args: run.app.args.clone() }, sh.clone(), flags_shared.clone(), clips.clone(), samples.clone());
+        let (app, sh, f, c, out) = (run.app.clone(), sh.clone(), flags_shared.clone(), clips.clone(), samples.clone());
         std::thread::spawn(move || sample_loop(app, sh, f, c, out, every, 5))
     };
     let clipper = {
         let (client, sh, proxy, app, f, c) =
-            (run.client.clone(), sh.clone(), run.proxy.st.clone(), App { program: run.app.program.clone(), args: run.app.args.clone() }, flags_shared.clone(), clips.clone());
+            (run.client.clone(), sh.clone(), run.proxy.st.clone(), run.app.clone(), flags_shared.clone(), clips.clone());
         let device = device.clone();
         std::thread::spawn(move || clip_loop(client, sh, proxy, app, device, f, c, seed))
     };

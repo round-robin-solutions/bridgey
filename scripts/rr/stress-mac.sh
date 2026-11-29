@@ -391,10 +391,14 @@ PEER_PID=""
 set -e
 cp "$WORK/events.jsonl" "$OUT/events.jsonl" 2>/dev/null || true
 JUDGE=0
+# RR CI's GitHub-hosted runners set RR_CI_HOSTED=1: their idle CPU limit allows for their speed.
+HOSTED=""
+[ "${RR_CI_HOSTED:-}" = 1 ] && HOSTED=--hosted
 case $DRIVER in
   soak)
     cp "$WORK/samples.jsonl" "$OUT/samples.jsonl" 2>/dev/null || true
-    python3 -I "$RR_ROOT/scripts/rr/acceptance.py" soak --platform macos --report "$OUT/soak.json" --samples "$OUT/samples.jsonl" --out "$OUT" || JUDGE=$?
+    python3 -I "$RR_ROOT/scripts/rr/acceptance.py" soak --platform macos --report "$OUT/soak.json" --samples "$OUT/samples.jsonl" --out "$OUT" \
+      $HOSTED || JUDGE=$?
     ;;
   accept)
     for f in before.json after.json after-traffic.json; do cp "$WORK/$f" "$OUT/$f" 2>/dev/null || true; done
