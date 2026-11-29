@@ -190,6 +190,107 @@ class StuckTransferSessionTest {
         }
     }
 
+    /**
+     * A two-chunk file whose second read waits for [release]: [reading] opens when that read starts, [ended] when the
+     * send job lets go of the file (after its last progress line). Robolectric's clock stands still, so the progress line
+     * after the second read is the one for the last chunk (100%, never skipped).
+     */
+    private class HeldSource(val uri: android.net.Uri) {
+        val reading = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val ended = java.util.concurrent.CountDownLatch(1)
+    }
+
+    private fun heldSource(): HeldSource {
+        val chunk = 24 * 1024
+        val bytes = ByteArray(2 * chunk) { (it * 13).toByte() }
+        FastFrameSessionTest.TestFileProvider.file = java.io.File.createTempFile("held", ".bin").apply { writeBytes(bytes) }
+        org.robolectric.Robolectric.setupContentProvider(FastFrameSessionTest.TestFileProvider::class.java, "dev.bridgey.test.interop")
+        val held = HeldSource(android.net.Uri.parse("content://dev.bridgey.test.interop/held.bin"))
+        val opened = java.util.concurrent.atomic.AtomicInteger()
+        org.robolectric.Shadows.shadowOf(ApplicationProvider.getApplicationContext<Application>().contentResolver)
+            .registerInputStreamSupplier(held.uri) {
+                // The first open hashes the file; the second sends it.
+                if (opened.incrementAndGet() == 1) return@registerInputStreamSupplier java.io.ByteArrayInputStream(bytes)
+                object : java.io.InputStream() {
+                    private val inner = java.io.ByteArrayInputStream(bytes)
+                    private var reads = 0
+                    override fun read(): Int = inner.read()
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (++reads == 2) {
+                            held.reading.countDown()
+                            held.release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                        }
+                        return inner.read(b, off, minOf(len, chunk))
+                    }
+                    override fun close() = held.ended.countDown()
+                }
+            }
+        return held
+    }
+
+    /** Sends [held] to the Mac and has the Mac cancel it while its second chunk is being read; returns the transfer. */
+    private fun cancelMidChunk(pairing: PairingCoordinator, peer: Peer, key: ByteArray, session: String, held: HeldSource): String {
+        pairing.sendFile(held.uri, macId)
+        val transferId = peer.until("files.offer").transferId!!
+        peer.sendTagged(key, Message(kind = "files.accept", sessionId = session, transferId = transferId))
+        peer.until("files.chunk")
+        assertTrue("the second chunk is being read", held.reading.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        peer.sendTagged(key, Message(kind = "files.cancel", sessionId = session, transferId = transferId))
+        peer.until("files.cancel.ack")
+        assertTrue(waitFor(5_000) { pairing.fileTransfers.value[transferId]?.active == false })
+        return transferId
+    }
+
+    /**
+     * The 28 Nov soak: the Mac cancelled a file this phone was sending while a chunk was on its way. That chunk's
+     * progress line put the cancelled row back as running ("the app still shows 1 transfer(s) running"), and the
+     * disconnect that followed took it for an interrupted file, which goes again on reconnect ("the cancelled file came
+     * back after a reconnect").
+     */
+    @Test
+    fun aLateProgressLineDoesNotBringACancelledFileBack() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val (peer, key, session) = connect(pairing, server)
+            val held = heldSource()
+            val transferId = cancelMidChunk(pairing, peer, key, session, held)
+            held.release.countDown()
+            assertTrue("the send job let go of the file", held.ended.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            val row = pairing.fileTransfers.value[transferId]!!
+            assertFalse("a late progress line brought the cancelled row back: ${row.status}", row.active)
+            assertEquals(TransferEnd.CANCELLED, row.outcome)
+            assertFalse("nothing stays busy", pairing.fileTransferActive.value)
+
+            // A disconnect now leaves it cancelled, and the reconnect does not send it again.
+            peer.socket.close()
+            assertTrue(waitFor(5_000) { pairing.connections.value.none { it.deviceId == macId } })
+            assertEquals(TransferEnd.CANCELLED, pairing.fileTransfers.value[transferId]!!.outcome)
+        }
+    }
+
+    /**
+     * A cancelled file stays the queue's current file until its job winds down (a read or write in progress does not
+     * stop at once); a disconnect in that moment must not turn it into an interrupted file to retry.
+     */
+    @Test
+    fun aDisconnectWhileACancelledSendWindsDownLeavesItCancelled() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val (peer, key, session) = connect(pairing, server)
+            val held = heldSource()
+            val transferId = cancelMidChunk(pairing, peer, key, session, held)
+            peer.socket.close()
+            assertTrue(waitFor(5_000) { pairing.connections.value.none { it.deviceId == macId } })
+            held.release.countDown()
+            assertTrue(held.ended.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            Thread.sleep(200)
+            val row = pairing.fileTransfers.value[transferId]!!
+            assertEquals("${row.status}", TransferEnd.CANCELLED, row.outcome)
+            assertFalse(row.active)
+        }
+    }
+
     /** The Mac never answers the offer: this phone gives up after 10 seconds and tells the Mac, so a late accept leaves nothing behind. */
     @Test
     fun givingUpOnAnUnansweredOfferTellsTheMac() {

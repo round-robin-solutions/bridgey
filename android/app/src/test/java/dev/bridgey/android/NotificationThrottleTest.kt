@@ -86,23 +86,25 @@ class NotificationThrottleTest {
         assertEquals(0, android.shed)
     }
 
-    @Test fun newNotificationsAndPromptsDoNotWait() {
+    @Test fun promptsDoNotWaitAndNewNoticesKeepToTheRate() {
         val status = key(1)
-        throttle.notify(status, "a")
+        throttle.notify(status, "a") // the process's first post: nothing of its own to make room for
         now += 10
         throttle.notify(status, "b") // waits for its interval
-        // A received file and a phone control prompt: new notifications go out on the spot.
+        // A received file waits for the app's rate (Android would take it, but it would leave the next update over the
+        // limit); a phone control prompt goes out on the spot.
         throttle.notify(key(2), "received photo.jpg")
         throttle.notify(key(3), "control prompt", NotificationUrgency.IMMEDIATE)
-        assertEquals(listOf(key(1), key(2), key(3)), log.map { it.second })
-        // An update to a prompt skips the interval and the queue of status updates: "b" still waits for the app's
-        // ceiling, the prompt goes as soon as Android would take it.
+        assertEquals(listOf(key(1), key(3)), log.map { it.second })
+        // An update to a prompt skips the interval and the queue of normal posts: "b" and the received file still wait
+        // for the app's ceiling, the prompt goes as soon as Android would take it.
         advance(now + 600)
         throttle.notify(key(3), "control prompt again", NotificationUrgency.IMMEDIATE)
         assertEquals("control prompt again", log.last().third)
         assertEquals("a", android.up[status])
         advance(now + 2_000)
         assertEquals("b", android.up[status])
+        assertEquals("received photo.jpg", android.up[key(2)])
         assertEquals(0, android.shed)
     }
 
@@ -151,7 +153,8 @@ class NotificationThrottleTest {
         throttle.notify(paste, "paste 40%")
         throttle.notify(paste, "paste 100% $COMPLETE", NotificationUrgency.IMMEDIATE)
         advance(now + 3_000)
-        assertEquals(listOf("paste 5%", "paste 100% $COMPLETE"), posts(paste).map { it.third })
+        // The 5% waited as a new notification for the app's rate and was replaced before it went out.
+        assertEquals(listOf("paste 100% $COMPLETE"), posts(paste).map { it.third })
         assertEquals("connected, sending", android.up[status])
         val final = posts(paste).last().first
         assertTrue("the final state is not held behind the status update", posts(status).last().first >= final)
@@ -159,7 +162,8 @@ class NotificationThrottleTest {
 
     @Test fun waitingUpdatesGoOutInTheOrderTheyFirstWaited() {
         val keys = (1..4).map { key(it) }
-        keys.forEach { throttle.notify(it, "first") }
+        // Four notifications up at the same moment (new ones keep to the rate, so posted as startForeground is).
+        keys.forEach { throttle.posted(it) }
         now += 10
         keys.reversed().forEach { throttle.notify(it, "second") } // 4, 3, 2, 1 wait in that order
         throttle.notify(key(3), "third") // replaces 3's update in its place
@@ -177,6 +181,7 @@ class NotificationThrottleTest {
         val transfer = key(50_200)
         val status = key(1)
         throttle.notify(status, "connected")
+        now += 2_000
         // While the progress notification is being built, the transfer ends on another thread.
         building = { payload -> if (payload == "photo.jpg 40%") throttle.cancel(transfer); payload }
         throttle.notify(transfer, "photo.jpg 40%")
@@ -210,6 +215,89 @@ class NotificationThrottleTest {
         assertTrue(service in throttle.known())
     }
 
+    @Test fun aBurstOfSmallFilesStaysUnderAndroidsRateAndPromptsDoNotWait() {
+        // The 28 Nov soak's small-file batch as the app's log has it (FILE accepted, FILE received; ms from the first):
+        // 20 files about 0.4 s apart, one file's end and the next one's start often a few ms apart. Android logged
+        // "Package enqueue rate is 5.536556. Shedding ... 42458" (the connection notification) in it.
+        val files = listOf(
+            0 to 68, 142 to 272, 313 to 623, 635 to 753, 902 to 1_949, 2_167 to 2_380, 2_625 to 3_270, 3_370 to 3_767,
+            3_901 to 4_532, 4_718 to 5_172, 5_216 to 5_941, 6_253 to 6_548, 6_858 to 7_089, 7_143 to 7_535, 7_830 to 8_089,
+            8_286 to 8_409, 8_529 to 8_693, 8_807 to 8_940, 9_037 to 9_218, 9_351 to 9_624,
+        )
+        val start = now + 1_000
+        val status = key(42_458)
+        val prompt = key(69_600)
+        val wanted = mutableMapOf<NotificationKey, String?>()
+        fun notify(k: NotificationKey, payload: String, urgency: NotificationUrgency = NotificationUrgency.NORMAL, interval: Long = 500) {
+            wanted[k] = payload
+            throttle.notify(k, payload, urgency, interval)
+        }
+        fun cancel(k: NotificationKey) {
+            wanted[k] = null
+            throttle.cancel(k)
+        }
+        // What the session's thread does, at clock times. Each file: its transfer notification at the start (new), the
+        // connection notification refreshed (a file is running), then at the end the transfer notification removed, a
+        // received-file notification (new, at most 8 up) and the connection notification refreshed again.
+        val events = sortedMapOf<Long, MutableList<() -> Unit>>()
+        fun at(t: Int, action: () -> Unit) { events.getOrPut(start + t) { mutableListOf() } += action }
+        val received = ArrayDeque<NotificationKey>()
+        files.forEachIndexed { i, (accepted, done) ->
+            val transfer = key(50_000 + i)
+            at(accepted) {
+                notify(transfer, "file $i 0%", interval = 1_000)
+                notify(status, "receiving $i")
+            }
+            at(done) {
+                cancel(transfer)
+                while (received.size >= 8) cancel(received.removeFirst())
+                key(90_000 + i).also { received.addLast(it); notify(it, "received $i") }
+                notify(status, "idle $i")
+            }
+        }
+        // A phone control prompt in the middle of it, and its update when answered.
+        val asked = mutableMapOf<String, Long>()
+        at(4_000) { asked["ask"] = now; notify(prompt, "ask", NotificationUrgency.IMMEDIATE) }
+        at(4_600) { asked["ask, answered"] = now; notify(prompt, "ask, answered", NotificationUrgency.IMMEDIATE) }
+        fun runEvents(until: Long) {
+            while (events.isNotEmpty() && events.firstKey() <= until) {
+                val t = events.firstKey()
+                val due = events.remove(t)!!
+                now = maxOf(now, t)
+                due.forEach { it() }
+            }
+        }
+        // The connection notification (custom layout, buttons) takes 40 ms to build on the main thread; the session's
+        // thread goes on meanwhile.
+        building = { payload ->
+            if (payload.startsWith("receiving") || payload.startsWith("idle")) {
+                val built = now + 40
+                runEvents(built)
+                now = maxOf(now, built)
+            }
+            payload
+        }
+        while (events.isNotEmpty()) {
+            val nextWake = wake
+            if (nextWake != null && nextWake <= events.firstKey()) {
+                now = maxOf(now, nextWake)
+                wake = null
+                throttle.flush()
+            } else {
+                runEvents(events.firstKey())
+            }
+        }
+        advance(now + 20_000)
+
+        val updates = android.seen.filter { (k, _) -> k == status }.map { it.second }
+        assertEquals("updates Android shed (rate met by the connection notification's posts: $updates)", 0, android.shed)
+        for ((k, payload) in wanted) assertEquals("final state of $k", payload, android.up[k])
+        val promptPosts = posts(prompt)
+        assertEquals("a new prompt goes out at once", asked["ask"], promptPosts.first { it.third == "ask" }.first)
+        val answered = promptPosts.first { it.third == "ask, answered" }.first - asked.getValue("ask, answered")
+        assertTrue("the prompt's update waited $answered ms behind the batch", answered <= 50)
+    }
+
     @Test fun theAppStaysUnderAndroidsRateWithSoakTraffic() {
         // The soak's mix for ten minutes, as the app's code paths make it. Without the throttle Android sheds updates;
         // through it, none, and every notification ends in the last state the app gave it.
@@ -238,6 +326,9 @@ class NotificationThrottleTest {
             val transfers = mutableMapOf<NotificationKey, Int>()
             var nextFile = 0
             var tick = 0
+            // ReceivedFileNotifier: a file within 10 s of the previous one joins its burst's notification.
+            var lastReceived = -RECEIVED_BURST_WINDOW_MS
+            var burst = 0
             notify(status, "waiting")
             while (t < 10 * 60_000) {
                 t += 20
@@ -268,7 +359,10 @@ class NotificationThrottleTest {
                     if (next >= 100 || random.nextInt(2_000) == 0) {
                         transfers.remove(k)
                         cancel(k)
-                        notify(key(90_000 + nextFile++), "received")
+                        burst = if (t - lastReceived < RECEIVED_BURST_WINDOW_MS) burst + 1 else 1
+                        lastReceived = t
+                        if (burst == 1) notify(key(90_000 + nextFile++), "received")
+                        else notify(key(42_474), "received $burst", interval = 1_000)
                     } else {
                         transfers[k] = next
                         notify(k, "progress $next%", interval = 1_000)
