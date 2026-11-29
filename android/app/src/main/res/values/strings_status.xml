@@ -86,6 +86,10 @@
     <string name="find_notification_text">Your Mac asked for a sound</string>
     <string name="received_notification_title">File received</string>
     <string name="received_notification_saved">File saved to Download/Bridgey</string>
+    <plurals name="received_notification_burst_title">
+        <item quantity="one">%1$d file received</item>
+        <item quantity="other">%1$d files received</item>
+    </plurals>
     <string name="call_request_title">Call requested from Mac</string>
     <string name="call_request_open">Open dialer</string>
     <string name="call_request_no_dialer">No dialer available</string>

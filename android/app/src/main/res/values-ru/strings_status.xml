@@ -86,6 +86,12 @@
     <string name="find_notification_text">Mac попросил подать звук</string>
     <string name="received_notification_title">Файл получен</string>
     <string name="received_notification_saved">Файл сохранён в Download/Bridgey</string>
+    <plurals name="received_notification_burst_title">
+        <item quantity="one">%1$d файл получен</item>
+        <item quantity="few">%1$d файла получено</item>
+        <item quantity="many">%1$d файлов получено</item>
+        <item quantity="other">%1$d файла получено</item>
+    </plurals>
     <string name="call_request_title">Mac просит позвонить</string>
     <string name="call_request_open">Открыть телефон</string>
     <string name="call_request_no_dialer">Нет приложения для звонков</string>

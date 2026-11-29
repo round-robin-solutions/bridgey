@@ -8,7 +8,10 @@ internal data class NotificationKey(val tag: String?, val id: Int)
 
 /** How soon a notification has to reach the shade. */
 enum class NotificationUrgency {
-    /** Status and progress: at most one update per notification per interval, within the app's ceiling. */
+    /**
+     * Status, progress, received files and notices: at most one update per notification per interval, and new ones
+     * too, within the app's ceiling.
+     */
     NORMAL,
 
     /**
@@ -20,12 +23,16 @@ enum class NotificationUrgency {
 
 /**
  * The throttle's limits, in Android's own measure (see [EnqueueRate]). Android drops updates once a package is over
- * 5 a second; the ceilings leave room below that.
+ * 5 a second; the ceilings leave room below that. Normal posts at their ceiling leave Android's estimate, just after
+ * one, at [ceilingPerSecond] / 0.7 (4.3 a second for 3), under [immediateCeilingPerSecond]: a prompt or call update
+ * never waits behind status traffic.
  */
 internal data class NotificationLimits(
-    val ceilingPerSecond: Double = 4.0,
+    val ceilingPerSecond: Double = 3.0,
     val immediateCeilingPerSecond: Double = 4.5,
     val minIntervalMs: Long = 500,
+    /** Android's estimate from an earlier process is not known: assume it had just posted at this rate. */
+    val assumedStartPerSecond: Double = 4.0,
 )
 
 /**
@@ -65,21 +72,28 @@ internal class EnqueueRate(private var lastAt: Long?, private var interarrivalSe
  * the rate at which Android sheds notification updates ("Package enqueue rate is 5.2. Shedding ..." in the system
  * log, and the update is lost).
  *
- * - A new notification goes out at once: Android never sheds those.
+ * - An [NotificationUrgency.IMMEDIATE] new notification (a call, a code, a prompt) goes out at once: Android never
+ *   sheds new notifications.
+ * - A [NotificationUrgency.NORMAL] new notification (a received file, a transfer starting, a notice) waits while the
+ *   app's rate, measured as Android measures it, is over the ceiling. Android would take it, but every post moves its
+ *   estimate, and a burst of new ones (a batch of small files, 28 Nov 2026 soak) leaves the next update over 5 a second.
+ *   Before this process has posted anything there is no burst of its own to make room for, so the first goes at once.
  * - An update waits until its notification's last post is [NotificationLimits.minIntervalMs] old (or the interval
- *   given) and until the app's rate, measured as Android measures it, would stay at or under the ceiling. While it
- *   waits a newer update replaces it in its place in the queue: the latest state wins.
- * - An [NotificationUrgency.IMMEDIATE] update skips the interval and the queue of normal updates, and waits only while
+ *   given) and until the app's rate would stay at or under the ceiling. While it waits a newer update replaces it in
+ *   its place in the queue: the latest state wins.
+ * - An [NotificationUrgency.IMMEDIATE] update skips the interval and the queue of normal posts, and waits only while
  *   Android would shed it.
- * - A removal goes out at once and takes any waiting update for that notification with it, so a late update can never
+ * - A removal goes out at once and takes any waiting post for that notification with it, so a late update can never
  *   bring back a notification the app removed, and a transfer's final state stays final.
  *
- * Waiting updates go out in the order they first waited, immediate ones first, from [flush], which [wakeAt] asks to be
+ * Waiting posts go out in the order they first waited, immediate ones first, from [flush], which [wakeAt] asks to be
  * called at a clock time. [prepare] (building the notification) runs outside the throttle's lock, on the caller's
  * thread for a post made at once and in [flush] for a waiting one; [post] and [remove] (the calls to Android) run
- * under it. Each post takes a ticket when it is let go, and a post whose ticket is older than the last post or removal
- * Android has seen for that notification is dropped, so Android sees each notification's states in the order the app
- * made them.
+ * under it. The rate counts a post when [post] is called, under the lock, so it follows the order and the moments
+ * Android sees: a post that another thread's post overtook while it was being built, and that would now be over the
+ * ceiling, waits again instead. Each post takes a ticket when it is let go, and a post whose ticket is older than the
+ * last post or removal Android has seen for that notification is dropped, so Android sees each notification's states
+ * in the order the app made them.
  */
 internal class NotificationThrottle<P, R : Any>(
     private val clock: () -> Long,
@@ -94,6 +108,9 @@ internal class NotificationThrottle<P, R : Any>(
 
     private val lock = Any()
     private val shown = HashSet(shown)
+
+    // What Android holds now as far as the throttle knows: a post to one of these is an update there.
+    private val onAndroid = HashSet(shown)
     private val postedAt = HashMap<NotificationKey, Long>()
     private val waiting = LinkedHashMap<NotificationKey, Waiting<P>>()
 
@@ -102,9 +119,13 @@ internal class NotificationThrottle<P, R : Any>(
     private val applied = HashMap<NotificationKey, Long>()
     private var tickets = 0L
 
+    // The newest ticket let go per notification: a post sent back to wait gives way to a newer one.
+    private val latest = HashMap<NotificationKey, Long>()
+
     // Android's estimate from an earlier process of the app is not known here: start as if the app had just posted at
-    // the ceiling, which costs at most a quarter of a second before the first update.
-    private val rate = EnqueueRate(clock(), 1.0 / limits.ceilingPerSecond)
+    // 4 a second, which costs at most a fraction of a second before the first update.
+    private val rate = EnqueueRate(clock(), 1.0 / limits.assumedStartPerSecond)
+    private var postedYet = false
     private var wakeTime: Long? = null
 
     /**
@@ -112,14 +133,16 @@ internal class NotificationThrottle<P, R : Any>(
      * update reports nothing).
      */
     fun notify(key: NotificationKey, payload: P, urgency: NotificationUrgency = NotificationUrgency.NORMAL, minIntervalMs: Long = limits.minIntervalMs): Boolean {
+        var paced = false
         val ticket = synchronized(lock) {
             val now = clock()
             val already = waiting[key]
+            paced = key in shown || urgency == NotificationUrgency.NORMAL
             if (already != null) {
                 already.payload = payload
                 already.urgency = maxOf(already.urgency, urgency)
                 already.minIntervalMs = minIntervalMs
-            } else if (key in shown && (readyAt(key, urgency, minIntervalMs, now) > now || nextReady(now, urgency) != null)) {
+            } else if (paced && (readyAt(key, urgency, minIntervalMs, now) > now || nextReady(now, urgency) != null)) {
                 waiting[key] = Waiting(payload, urgency, minIntervalMs)
             } else {
                 return@synchronized letGo(key, now)
@@ -127,14 +150,16 @@ internal class NotificationThrottle<P, R : Any>(
             scheduleLocked(now)
             return true
         }
-        return send(key, ticket, payload)
+        return send(key, ticket, Waiting(payload, urgency, minIntervalMs), paced)
     }
 
     /** Removes [key] now, with any update still waiting for it. */
     fun cancel(key: NotificationKey) = synchronized(lock) {
         waiting.remove(key)
         shown.remove(key)
+        onAndroid.remove(key)
         postedAt.remove(key)
+        latest.remove(key)
         supersede(key)
         remove(key)
     }
@@ -144,8 +169,9 @@ internal class NotificationThrottle<P, R : Any>(
         val now = clock()
         waiting.remove(key)
         supersede(key)
-        rate.record(now)
+        record(now)
         shown.add(key)
+        onAndroid.add(key)
         postedAt[key] = now
     }
 
@@ -156,7 +182,7 @@ internal class NotificationThrottle<P, R : Any>(
     fun flush() {
         synchronized(lock) { wakeTime = null }
         while (true) {
-            val (key, ticket, payload) = synchronized(lock) {
+            val (key, ticket, next) = synchronized(lock) {
                 val now = clock()
                 val key = nextReady(now, NotificationUrgency.NORMAL)
                 val next = key?.let(waiting::remove)
@@ -164,19 +190,19 @@ internal class NotificationThrottle<P, R : Any>(
                     scheduleLocked(now)
                     return
                 }
-                Triple(key, letGo(key, now), next.payload)
+                Triple(key, letGo(key, now), next)
             }
-            send(key, ticket, payload)
+            // Everything that waits keeps to the rate.
+            send(key, ticket, next, paced = true)
         }
     }
 
-    /** Counts a post Android is about to see and gives it its ticket. */
+    /** Gives a post its ticket; the rate counts it when it reaches Android ([send]). */
     private fun letGo(key: NotificationKey, now: Long): Long {
-        rate.record(now)
         shown.add(key)
         postedAt[key] = now
         inFlight[key] = (inFlight[key] ?: 0) + 1
-        return ++tickets
+        return (++tickets).also { latest[key] = it }
     }
 
     /** A removal or a foreground post reached Android: posts let go before it are now stale. */
@@ -184,16 +210,30 @@ internal class NotificationThrottle<P, R : Any>(
         if (key in inFlight) applied[key] = ++tickets
     }
 
-    private fun send(key: NotificationKey, ticket: Long, payload: P): Boolean {
-        val ready = prepare(payload)
+    /** Builds and posts [entry]; [paced] (everything but a new immediate notification) keeps to the rate. */
+    private fun send(key: NotificationKey, ticket: Long, entry: Waiting<P>, paced: Boolean): Boolean {
+        val ready = prepare(entry.payload)
         synchronized(lock) {
+            val now = clock()
             val current = ticket > (applied[key] ?: 0L)
+            // Another post reached Android while this one was built: if it would now go over the ceiling, it waits again
+            // (or gives way to a newer post of the same notification).
+            val over = current && ready != null && paced && (postedYet || key in onAndroid) &&
+                rate.rateAt(now) > ceiling(entry.urgency) + RATE_TOLERANCE
             val ok = when {
                 !current -> true
                 ready == null -> false
-                else -> post(key, ready)
+                over -> {
+                    if (latest[key] == ticket && key !in waiting) waiting[key] = entry
+                    true
+                }
+                else -> {
+                    record(now)
+                    onAndroid.add(key)
+                    post(key, ready)
+                }
             }
-            if (current) applied[key] = ticket
+            if (current && !over) applied[key] = ticket
             val left = (inFlight[key] ?: 1) - 1
             if (left > 0) {
                 inFlight[key] = left
@@ -201,6 +241,7 @@ internal class NotificationThrottle<P, R : Any>(
                 inFlight.remove(key)
                 applied.remove(key)
             }
+            if (over) scheduleLocked(now)
             return ok
         }
     }
@@ -208,8 +249,15 @@ internal class NotificationThrottle<P, R : Any>(
     private fun ceiling(urgency: NotificationUrgency) =
         if (urgency == NotificationUrgency.IMMEDIATE) limits.immediateCeilingPerSecond else limits.ceilingPerSecond
 
+    private fun record(now: Long) {
+        rate.record(now)
+        postedYet = true
+    }
+
     private fun readyAt(key: NotificationKey, urgency: NotificationUrgency, minIntervalMs: Long, now: Long): Long {
         val own = if (urgency == NotificationUrgency.IMMEDIATE) now else (postedAt[key]?.plus(minIntervalMs) ?: now)
+        // A new notification is never shed: before this process has posted, nothing of its own needs the room.
+        if (!postedYet && key !in shown) return own
         return max(own, rate.allowedAt(now, ceiling(urgency)))
     }
 
@@ -222,6 +270,11 @@ internal class NotificationThrottle<P, R : Any>(
             }
         }
         return null
+    }
+
+    private companion object {
+        /** Floating point slack between the rate at a moment and [EnqueueRate.allowedAt], so a post is never sent back forever. */
+        const val RATE_TOLERANCE = 1e-6
     }
 
     private fun scheduleLocked(now: Long) {
