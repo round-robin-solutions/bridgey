@@ -2,6 +2,10 @@
 
 Bridgey by Round Robin releases, newest first. Nightly builds are not listed. From 1.0 the edition has its own version numbers. Before that, versions followed the upstream Bridgey roadmap milestone a release contained, with -rr.N for Round Robin.
 
+## 1.0 Beta 18 (1.0.0-beta.18), 29 November 2026
+
+- Linux: Bridgey for Linux, as an AppImage for x86_64 and Arm. Pair with your phone, share the clipboard and files, see phone notifications with Reply and Copy code, and ring or find your devices. It updates itself like the other apps. Needs a recent desktop (glibc 2.39 or later, for example Ubuntu 24.04).
+
 ## 1.0 Beta 17 (1.0.0-beta.17), 29 November 2026
 
 - Android: a file the other device cancels stays cancelled. It no longer shows as running or starts again after a reconnect.
