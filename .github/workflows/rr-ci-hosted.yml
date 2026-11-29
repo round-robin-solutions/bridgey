@@ -59,8 +59,10 @@ jobs:
           distribution: ${{ fromJSON(inputs.job).setup.java_distribution || 'temurin' }}
       # Robolectric downloads its android-all jars from Maven Central during the unit tests, with no retry: beta.18's
       # release-android failed four test classes on one such fetch (IOException in MavenArtifactFetcher). Keep them
-      # between runs. Only this job (no secrets) restores the cache; its branch scope never reaches the release job.
-      - if: fromJSON(inputs.job).setup.java
+      # between runs. Only this job (no secrets) restores the cache, and never for release-* or nightly-* tasks: those
+      # build the APK the release signs, and every task of this job shares the rr-ci-untrusted cache scope, so a
+      # pull request's run could otherwise leave jars there that run in the job building a release.
+      - if: fromJSON(inputs.job).setup.java && !startsWith(inputs.task, 'release-') && !startsWith(inputs.task, 'nightly-')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric
