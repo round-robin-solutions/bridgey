@@ -351,6 +351,9 @@ fn a_cancel_or_forgetting_the_device_removes_the_partial() {
     });
     p.b.client.cancel_file(receiving).unwrap();
     assert_eq!(ended(&p.a, "sender told", Some(t), false), Err("cancelled_remote".into()));
+    // The receiver's own end too, before send_again clears its log: on a slow runner it can come in after the sender's
+    // and be taken for the next attempt's end (linux-arm64, 29 Nov).
+    assert_eq!(ended(&p.b, "receiver cancelled", Some(receiving), true), Err("cancelled".into()));
     assert!(part_files(&p.db).is_empty() && records(&p.storage_b).is_empty(), "a cancel removes the partial");
     assert_eq!(send_again(&p), CHUNK as u64);
 

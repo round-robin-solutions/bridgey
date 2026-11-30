@@ -10,7 +10,8 @@
 //! `upgrade` while that file is moving (the installer ends the old process mid-file, as a real update does).
 //! After: `snapshot after.json` straight away, then the peer must reconnect with no pairing prompt and the same device
 //! ID, both partials must be on the app and resume from their verified bytes (the cut one losing at most what a clean
-//! cut may, the one the upgrade killed at most its last checkpoint), and texts and files must still move both ways.
+//! cut may, the one the upgrade killed at most its last checkpoint), and texts and files must still move both ways. A
+//! kept file whose link goes down before it ends goes again once the app is back, as the Mac sends it again.
 //! `snapshot after-traffic.json` closes the run. scripts/rr/acceptance.py compares the snapshots (settings, grants,
 //! trust, history, resume records, version).
 //!
@@ -37,6 +38,15 @@ fn clip_both_ways(run: &mut Run, sc: &mut Scenario, label: &str) {
     }
 }
 
+/// Attempts for a kept file whose link went down before it ended: the first, and two more once the app is back.
+const RESEND_ATTEMPTS: usize = 3;
+
+/// Whether an attempt ended because the link went down, not through anything the app decided: the session client
+/// refused it with no session to hand it to (`not_connected`), or the session ended under it (`interrupted`).
+fn link_lost(t: &Transfer) -> bool {
+    !t.done && matches!(t.failed.as_deref(), Some("not_connected" | "interrupted"))
+}
+
 /// Sends a file from here and cuts the link once `fraction` of it moved; returns (name, size, seed, bytes at the cut).
 fn cut_send(run: &mut Run, sc: &mut Scenario, tag: &str, fraction: f64) -> Result<(String, u64, u64, u64), String> {
     let size = run.opts.mid;
@@ -57,7 +67,13 @@ fn cut_send(run: &mut Run, sc: &mut Scenario, tag: &str, fraction: f64) -> Resul
 
 #[allow(clippy::too_many_arguments)]
 /// Sends a kept file again; it must resume from a whole block no further back than `allowed` and arrive whole.
-fn resume(run: &mut Run, sc: &mut Scenario, what: &str, name: &str, size: u64, seed: u64, at_cut: u64, allowed: u64) -> Value {
+///
+/// As the Mac sends an interrupted file again when the phone comes back, an attempt the link took down (see
+/// [link_lost]) goes again once the app is connected, up to [RESEND_ATTEMPTS] in all; each one is in the round's
+/// `links_lost`. The 29 Nov nightly lost the link a second after the upgraded app had taken the first kept file: the
+/// second one, sent into that gap, ended `not_connected` before it reached the app and was never sent again, so its
+/// partial and resume record were left behind.
+pub(super) fn resume(run: &mut Run, sc: &mut Scenario, what: &str, name: &str, size: u64, seed: u64, at_cut: u64, allowed: u64) -> Value {
     let (path, sha) = match run.source(size, seed) {
         Ok(s) => s,
         Err(e) => {
@@ -65,30 +81,46 @@ fn resume(run: &mut Run, sc: &mut Scenario, what: &str, name: &str, size: u64, s
             return json!({"error": e});
         }
     };
-    let id = match run.send(&path, name) {
-        Ok(id) => id,
-        Err(e) => {
-            sc.check(false, format!("{what}: {e}"));
-            return json!({"error": e});
+    let mut links_lost = Vec::new();
+    let t = loop {
+        let attempt = match run.try_send(&path, name) {
+            Ok(id) => run.wait_end(id, run.timeout_for(size)),
+            // No session at the moment of sending: what the session client says of a file it could not hand over.
+            Err(ClientError::NotConnected) => Ok(Transfer { name: name.into(), failed: Some("not_connected".into()), ..Transfer::default() }),
+            Err(e) => Err(format!("send {name}: {e}")),
+        };
+        let t = match attempt {
+            Ok(t) => t,
+            Err(e) => {
+                sc.check(false, format!("{what}: {e}"));
+                return json!({"error": e, "links_lost": links_lost});
+            }
+        };
+        if !link_lost(&t) || links_lost.len() + 1 >= RESEND_ATTEMPTS {
+            break t;
         }
-    };
-    let t = match run.wait_end(id, run.timeout_for(size)) {
-        Ok(t) => t,
-        Err(e) => {
-            sc.check(false, format!("{what}: {e}"));
-            return json!({"error": e});
+        links_lost.push(json!({"ended": t.failed, "at_mib": mb(t.bytes)}));
+        // The file can end before the session's own end is reported: wait for that, then for the app to be back.
+        run.wait_disconnected(Duration::from_secs(15));
+        if let Err(e) = run.ensure_connected(Duration::from_secs(120)) {
+            sc.check(false, format!("{what}: {e} after the link was lost ({:?})", t.failed));
+            return json!({"error": e, "links_lost": links_lost});
         }
     };
     let resumed = t.resumed_at.unwrap_or(0);
     let lost = at_cut.saturating_sub(resumed);
-    sc.check(t.done, format!("{what}: {:?}", t.failed));
-    sc.check(resumed > 0, format!("{what}: started again from zero (cut at {} MiB)", mb(at_cut)));
-    sc.check(lost <= allowed, format!("{what}: resumed {} MiB before the cut, more than {} MiB", mb(lost), mb(allowed)));
+    let tries = if links_lost.is_empty() { String::new() } else { format!(", {} attempt(s)", links_lost.len() + 1) };
+    sc.check(t.done, format!("{what}: {:?}{tries}", t.failed));
+    // A file that never moved says nothing about where it would have resumed.
+    if t.done || t.first_bytes.is_some() {
+        sc.check(resumed > 0, format!("{what}: started again from zero (cut at {} MiB)", mb(at_cut)));
+        sc.check(lost <= allowed, format!("{what}: resumed {} MiB before the cut, more than {} MiB", mb(lost), mb(allowed)));
+    }
     if t.done {
         run.check_app_copy(sc, name, size, &sha);
     }
     json!({"name": name, "size": size, "cut_at_mib": mb(at_cut), "resumed_at_mib": mb(resumed), "lost_mib": mb(lost), "allowed_mib": mb(allowed),
-        "done": t.done, "seconds": t.moving.zip(t.ended).map(|(a, b)| secs(b - a))})
+        "done": t.done, "seconds": t.moving.zip(t.ended).map(|(a, b)| secs(b - a)), "links_lost": links_lost})
 }
 
 /// Records a step; returns whether it passed.

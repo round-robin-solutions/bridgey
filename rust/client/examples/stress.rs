@@ -41,7 +41,7 @@ mod accept;
 #[path = "stress/soak.rs"]
 mod soak;
 
-use bridgey_core::{Client, Config, Event, FileStorage, Next};
+use bridgey_core::{Client, ClientError, Config, Event, FileStorage, Next};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -228,6 +228,8 @@ struct Conn {
 struct ProxyState {
     target: SocketAddr,
     hold: AtomicBool,
+    /// New connections are closed at once, as when the app cannot be reached (the driver's own tests).
+    refuse: AtomicBool,
     /// Bytes a second each way per connection (0: as fast as it goes).
     rate: AtomicU64,
     conns: Mutex<Vec<Conn>>,
@@ -249,6 +251,7 @@ impl Proxy {
         let st = Arc::new(ProxyState {
             target,
             hold: AtomicBool::new(false),
+            refuse: AtomicBool::new(false),
             rate: AtomicU64::new(0),
             conns: Mutex::new(Vec::new()),
             accepted: AtomicU64::new(0),
@@ -258,6 +261,10 @@ impl Proxy {
         let accept = st.clone();
         std::thread::spawn(move || {
             for client in listener.incoming().flatten() {
+                if accept.refuse.load(Ordering::SeqCst) {
+                    let _ = client.shutdown(Shutdown::Both);
+                    continue;
+                }
                 accept.accepted.fetch_add(1, Ordering::Relaxed);
                 let st = accept.clone();
                 std::thread::spawn(move || st.join(client));
@@ -268,13 +275,7 @@ impl Proxy {
 
     /// Closes every connection: both ends see the socket close.
     fn cut(&self) -> usize {
-        let conns = std::mem::take(&mut *self.st.conns.lock().unwrap());
-        for c in &conns {
-            c.closed.store(true, Ordering::SeqCst);
-            let _ = c.a.shutdown(Shutdown::Both);
-            let _ = c.b.shutdown(Shutdown::Both);
-        }
-        conns.len()
+        self.st.cut()
     }
 
     /// Nothing moves either way while held; the sockets stay open.
@@ -290,6 +291,16 @@ impl Proxy {
 }
 
 impl ProxyState {
+    fn cut(&self) -> usize {
+        let conns = std::mem::take(&mut *self.conns.lock().unwrap());
+        for c in &conns {
+            c.closed.store(true, Ordering::SeqCst);
+            let _ = c.a.shutdown(Shutdown::Both);
+            let _ = c.b.shutdown(Shutdown::Both);
+        }
+        conns.len()
+    }
+
     fn join(self: Arc<Self>, client: TcpStream) {
         let Ok(server) = TcpStream::connect_timeout(&self.target, Duration::from_secs(5)) else { return };
         let _ = client.set_nodelay(true);
@@ -569,13 +580,21 @@ fn start_peer(cfg: &PeerConfig, sh: &Arc<Shared>) -> Result<Arc<Client>, String>
 // ---------------------------------------------------------------------------------------------------------------
 // The app, through its control program
 
+#[derive(Clone)]
 struct App {
     program: String,
     args: Vec<String>,
+    /// The stand-in in this process instead of a program (the driver's own tests).
+    standin: Option<Arc<Standin>>,
 }
 
 impl App {
     fn call(&self, verb: &str, rest: &[String]) -> Result<Value, String> {
+        if let Some(standin) = &self.standin {
+            let line = std::iter::once(verb.to_string()).chain(rest.iter().cloned()).collect::<Vec<_>>().join(" ");
+            let v = standin.handle(&line);
+            return if v.get("ok") == Some(&Value::Bool(true)) { Ok(v) } else { Err(format!("app {verb}: {}", v.get("error").and_then(Value::as_str).unwrap_or("failed"))) };
+        }
         let out = Command::new(&self.program).args(&self.args).arg(verb).args(rest).output().map_err(|e| format!("{verb}: {e}"))?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let line = stdout.lines().rev().find(|l| l.trim_start().starts_with('{')).unwrap_or("");
@@ -725,8 +744,13 @@ impl Run {
 
     /// Sends a file from this end under `name`; returns the transfer.
     fn send(&self, path: &Path, name: &str) -> Result<u64, String> {
-        let device = self.device()?;
-        let id = self.client.send_file(&device, path, Some(name), None).map_err(|e| format!("send {name}: {e}"))?;
+        self.try_send(path, name).map_err(|e| format!("send {name}: {e}"))
+    }
+
+    /// [Run::send], with the session client's own error: `NotConnected` when there is no session to give it to now.
+    fn try_send(&self, path: &Path, name: &str) -> Result<u64, ClientError> {
+        let device = self.device().map_err(|_| ClientError::UnknownDevice)?;
+        let id = self.client.send_file(&device, path, Some(name), None)?;
         let mut st = self.sh.st.lock().unwrap();
         let t = st.transfers.entry(id).or_default();
         t.name = name.to_string();
@@ -1639,7 +1663,7 @@ fn start_run(flags: &HashMap<String, String>, clipboard: bool) -> Result<Run, St
     };
     opts.target = target.parse().map_err(|_| "--target must be HOST:PORT with an IP address".to_string())?;
     let mut parts = app.split_whitespace().map(str::to_string);
-    let app = App { program: parts.next().ok_or("--app is empty")?, args: parts.collect() };
+    let app = App { program: parts.next().ok_or("--app is empty")?, args: parts.collect(), standin: None };
     let src = work.join("src");
     let received = work.join("received");
     let state = work.join("state");
@@ -1956,21 +1980,29 @@ impl Standin {
     }
 }
 
-fn serve(port: u16, control_port: u16, dir: &Path) {
-    for d in ["received", "state", "src"] {
-        std::fs::create_dir_all(dir.join(d)).expect("folders");
+impl Standin {
+    /// A stand-in listening on `port`, keeping its files and state under `dir`, started.
+    fn new(port: u16, dir: &Path) -> Arc<Standin> {
+        for d in ["received", "state", "src"] {
+            std::fs::create_dir_all(dir.join(d)).expect("folders");
+        }
+        let me = Arc::new(Standin {
+            port,
+            dir: dir.to_path_buf(),
+            client: Mutex::new(None),
+            running: Mutex::new(HashMap::new()),
+            retry: Mutex::new(Vec::new()),
+            device: Mutex::new(None),
+            clip: Mutex::new(None),
+            version: AtomicU64::new(1),
+        });
+        me.start_client();
+        me
     }
-    let me = Arc::new(Standin {
-        port,
-        dir: dir.to_path_buf(),
-        client: Mutex::new(None),
-        running: Mutex::new(HashMap::new()),
-        retry: Mutex::new(Vec::new()),
-        device: Mutex::new(None),
-        clip: Mutex::new(None),
-        version: AtomicU64::new(1),
-    });
-    me.start_client();
+}
+
+fn serve(port: u16, control_port: u16, dir: &Path) {
+    let me = Standin::new(port, dir);
     let listener = TcpListener::bind(("127.0.0.1", control_port)).expect("control port");
     eprintln!("stand-in on {port}, control on {control_port}");
     for conn in listener.incoming().flatten() {
@@ -2017,5 +2049,128 @@ mod tests {
         assert!(receiver_had_a_block(BLOCK * 7 / 5 + 1));
         assert!(receiver_had_a_block(64 * MIB));
         assert!(!receiver_had_a_block(0));
+    }
+
+    /// The driver, paired with a stand-in app in this process (the session client's receiver, with resume records),
+    /// and a partial of a `size` file kept there: cut once 40 % of it had reached the app. The stand-in's folder and
+    /// the kept file's (name, size, seed, bytes at the cut) come back too.
+    struct Kept {
+        run: Run,
+        sc: Scenario,
+        standin: Arc<Standin>,
+        dir: PathBuf,
+        file: (String, u64, u64, u64),
+    }
+
+    impl Kept {
+        fn new(tag: &str, size: u64) -> Kept {
+            let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+            let dir = std::env::temp_dir().join(format!("bridgey-stress-{tag}-{}-{nanos:x}", std::process::id()));
+            let app_port = TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).expect("a free port").port();
+            let standin = Standin::new(app_port, &dir.join("app"));
+            let flags: HashMap<String, String> = [
+                ("--app", "standin".to_string()),
+                ("--target", format!("127.0.0.1:{app_port}")),
+                ("--work", dir.join("peer").display().to_string()),
+                ("--proxy-port", "0".to_string()),
+                ("--seed", "7".to_string()),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+            let mut run = start_run(&flags, false).expect("the driver starts");
+            run.app.standin = Some(standin.clone());
+            let mut sc = Scenario { name: tag.into(), t0: Instant::now(), failures: Vec::new(), metrics: Map::new(), rounds: Vec::new() };
+            pair(&mut run, &mut sc).expect("paired with the stand-in");
+            let (seed, name) = (run.seed(), run.name(tag));
+            let (path, _) = run.source(size, seed).expect("the source file");
+            run.proxy.limit(size / 4);
+            let base = run.delivered(true);
+            let id = run.send(&path, &name).expect("sent");
+            run.wait_delivered(id, base, size * 2 / 5, Duration::from_secs(60)).expect("40 % reached the app");
+            run.proxy.cut();
+            let t = run.wait_end(id, Duration::from_secs(30)).expect("the cut ended it");
+            run.proxy.limit(0);
+            assert_eq!(t.failed.as_deref(), Some("interrupted"));
+            run.wait_disconnected(Duration::from_secs(15));
+            run.ensure_connected(Duration::from_secs(60)).expect("back after the cut");
+            let kept = Kept { run, sc, standin, dir, file: (name, size, seed, t.bytes) };
+            assert_eq!(kept.run.app_partials().expect("partials").len(), 1, "the stand-in keeps the partial");
+            assert_eq!(kept.records(), 1, "and its resume record");
+            kept
+        }
+
+        /// The stand-in's resume records for files of this size.
+        fn records(&self) -> usize {
+            let text = std::fs::read_to_string(self.dir.join("app/state/file-resume.json")).unwrap_or_default();
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            v["records"].as_array().map(|a| a.iter().filter(|r| r["size"].as_u64() == Some(self.file.1)).count()).unwrap_or(0)
+        }
+
+        fn resume(&mut self) -> Value {
+            let (name, size, seed, at) = self.file.clone();
+            accept::resume(&mut self.run, &mut self.sc, "the kept file", &name, size, seed, at, CUT_LOSS)
+        }
+
+        /// It arrived whole, resumed from the kept bytes, and left neither its partial nor its record.
+        fn check_resumed(&self, r: &Value) {
+            assert!(self.sc.failures.is_empty(), "{:?} ({r})", self.sc.failures);
+            assert_eq!(r["done"], json!(true), "{r}");
+            assert!(r["resumed_at_mib"].as_f64().unwrap_or(0.0) > 0.0, "resumed from the kept partial: {r}");
+            assert_eq!(self.run.app_partials().expect("partials"), Vec::<String>::new());
+            assert_eq!(self.records(), 0, "the record goes once the file is whole");
+        }
+    }
+
+    impl Drop for Kept {
+        fn drop(&mut self) {
+            self.run.client.stop();
+            self.standin.client().stop();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// The 29 Nov nightly: the link dropped a second after the upgraded app took the first kept file, and the second,
+    /// sent into that gap, ended `not_connected` before reaching the app. It was never sent again, so its partial and
+    /// resume record stayed. Now it goes again once the app is back, and resumes.
+    #[test]
+    fn a_kept_file_sent_while_the_link_is_down_goes_again_once_the_app_is_back() {
+        let mut k = Kept::new("down", 16 * MIB);
+        let proxy = k.run.proxy.st.clone();
+        proxy.refuse.store(true, Ordering::SeqCst);
+        k.run.proxy.cut();
+        k.run.wait_disconnected(Duration::from_secs(15)).expect("the link went down");
+        let back = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            proxy.refuse.store(false, Ordering::SeqCst);
+        });
+        let r = k.resume();
+        back.join().unwrap();
+        assert_eq!(r["links_lost"][0]["ended"], json!("not_connected"), "{r}");
+        k.check_resumed(&r);
+    }
+
+    /// The link drops under the resend itself: the app keeps what it verified of it, and the next attempt resumes there.
+    #[test]
+    fn a_kept_file_the_link_drops_under_goes_again_and_resumes() {
+        let mut k = Kept::new("drop", 32 * MIB);
+        k.run.proxy.limit(4 * MIB);
+        let proxy = k.run.proxy.st.clone();
+        let base = proxy.to_app.load(Ordering::Relaxed);
+        let watcher = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while proxy.to_app.load(Ordering::Relaxed) - base < 6 * MIB && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            proxy.refuse.store(true, Ordering::SeqCst);
+            proxy.cut();
+            std::thread::sleep(Duration::from_secs(2));
+            proxy.refuse.store(false, Ordering::SeqCst);
+            proxy.rate.store(0, Ordering::SeqCst);
+        });
+        let r = k.resume();
+        watcher.join().unwrap();
+        assert_eq!(r["links_lost"][0]["ended"], json!("interrupted"), "{r}");
+        k.check_resumed(&r);
     }
 }

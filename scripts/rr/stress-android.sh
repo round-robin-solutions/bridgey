@@ -263,8 +263,10 @@ export STRESS_APP_ID="$APP_ID" STRESS_ADB="$ADB" STRESS_NEW_APK="$NEW_APK"
 sh "$SELF" control start | grep -q '"ok":true' || die "the stress build did not start"
 PID=$("$ADB" shell pidof "$APP_ID" </dev/null | tr -d '\r')
 # NotificationService's errors include "Package enqueue rate is ... Shedding" when Android drops one of the app's
-# notification updates; the soak's judge counts them.
-nohup "$ADB" logcat -v threadtime -s Bridgey:V AndroidRuntime:E ActivityManager:I NotificationService:E > "$OUT/app.log" 2>&1 </dev/null &
+# notification updates; the soak's judge counts them. netd and InetDiagMessage log the sockets Android destroys under
+# the app, so a session that ends "aborted" shows why (the 29 Nov nightly, docs/acceptance-1.0.md).
+nohup "$ADB" logcat -v threadtime -s Bridgey:V AndroidRuntime:E ActivityManager:I NotificationService:E netd:I InetDiagMessage:D \
+  > "$OUT/app.log" 2>&1 </dev/null &
 LOGCAT_PID=$!
 echo "== running the $DRIVER driver (app pid $PID)"
 rm -f "$WORK/events.jsonl" "$WORK"/before.json "$WORK"/after*.json
@@ -281,11 +283,14 @@ cp "$WORK/events.jsonl" "$OUT/events.jsonl" 2>/dev/null || true
 "$ADB" logcat -b crash -d </dev/null > "$OUT/crash.log" 2>/dev/null || true
 [ -s "$OUT/crash.log" ] && echo "the crash buffer is not empty: $OUT/crash.log"
 JUDGE=0
+# RR CI's GitHub-hosted runners set RR_CI_HOSTED=1: their idle CPU limit allows for their speed.
+HOSTED=""
+[ "${RR_CI_HOSTED:-}" = 1 ] && HOSTED=--hosted
 case $DRIVER in
   soak)
     cp "$WORK/samples.jsonl" "$OUT/samples.jsonl" 2>/dev/null || true
     python3 -I "$RR_ROOT/scripts/rr/acceptance.py" soak --platform android --report "$OUT/soak.json" --samples "$OUT/samples.jsonl" --out "$OUT" \
-      --crash-log "$OUT/crash.log" --device-log "$OUT/app.log" || JUDGE=$?
+      --crash-log "$OUT/crash.log" --device-log "$OUT/app.log" $HOSTED || JUDGE=$?
     ;;
   accept)
     for f in before.json after.json after-traffic.json; do cp "$WORK/$f" "$OUT/$f" 2>/dev/null || true; done

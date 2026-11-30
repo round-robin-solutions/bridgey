@@ -7,10 +7,11 @@
       history, resume records and the version. Writes OUT/compare.json; exits 1 when anything was lost or reset.
 
   acceptance.py soak --platform android|macos --report soak.json --samples samples.jsonl --out OUT [--crash-log FILE]
-                    [--device-log FILE]
+                    [--device-log FILE] [--hosted]
       Judges a soak's samples against the thresholds below, writes OUT/soak-summary.json and SVG graphs; exits 1 when a
       threshold fails or the soak report itself failed. On Android --device-log is the device log of the run (the
       app's log with NotificationService's errors), where every update Android shed for the app counts as a failure.
+      --hosted: the run was on a GitHub-hosted runner, judged by the hosted idle CPU limit.
 """
 
 import argparse
@@ -58,6 +59,12 @@ THRESHOLDS = {
     # Idle periods: the app's CPU time as a share of one core, and wakeups. A Mac test instance's control timer (five
     # status files a second) costs about 1.6 % of a core on its own (sampled 27 Nov 2026), hence the Mac's higher bar.
     "idle_cpu_percent": {"android": 2.0, "macos": 3.0},
+    # On a GitHub-hosted runner (--hosted). The same Mac build, doing the same idle work (about 12 idle wakeups a
+    # second each time), measured 2.32 % and 2.47 % on 28 Nov and 3.22 % on 29 Nov 2026 on xcode-27 arm64 runners:
+    # 0.19 to 0.27 ms of CPU per wakeup, steady across each run's windows, so the hosted machines differ by up to 40 %
+    # in speed from one night to the next. The limit keeps the personal Mac's headroom over the slowest of them; the
+    # wakeups limit, which no machine's speed moves, is the same everywhere.
+    "idle_cpu_percent_hosted": {"android": 2.0, "macos": 4.0},
     "alarm_wakeups_per_hour": 12.0,
     "mac_idle_wakeups_per_s": 20.0,
     # Whole files of at least 16 MiB (smaller ones measure the per-file round trips more than the link): the last
@@ -338,7 +345,7 @@ def shed_lines(device_log):
     return out
 
 
-def judge_soak(platform, report, samples, crash_log, device_log=None):
+def judge_soak(platform, report, samples, crash_log, device_log=None, hosted=False):
     app = [s for s in samples if s.get("kind") == "app" and isinstance(s.get("app"), dict) and s["app"].get("ok", True) and "error" not in s["app"]]
     ops = [s for s in samples if s.get("kind") == "op"]
     t_end = max([s["t"] for s in samples] or [0])
@@ -425,8 +432,9 @@ def judge_soak(platform, report, samples, crash_log, device_log=None):
                   None if slope is None else round(slope, 2), THRESHOLDS["peer_rss_slope_mib_h"], "" if long_run else ", not judged under 2 hours",
                   None if growth is None else round(growth, 1), THRESHOLDS["peer_rss_growth_mib"]))
 
-    # Idle periods: consecutive samples both inside one idle period.
-    idle_cpu, idle_seconds, idle_wake = 0.0, 0.0, 0.0
+    # Idle periods: consecutive samples both inside one idle period. Each such window's share is kept as well, so a
+    # report shows whether a high figure was steady (the app, or a slower machine) or one burst (the runner).
+    idle_cpu, idle_seconds, idle_wake, shares = 0.0, 0.0, 0.0, []
     for prev, cur in zip(app, app[1:]):
         if not (prev.get("idle") and cur.get("idle")):
             continue
@@ -436,14 +444,19 @@ def judge_soak(platform, report, samples, crash_log, device_log=None):
             continue
         idle_seconds += dt
         idle_cpu += c1 - c0
+        shares.append(100.0 * (c1 - c0) / dt)
         if platform == "macos":
             w0, w1 = prev["app"].get("idle_wakeups"), cur["app"].get("idle_wakeups")
             if isinstance(w0, (int, float)) and isinstance(w1, (int, float)) and w1 >= w0:
                 idle_wake += w1 - w0
     if idle_seconds > 0:
         pct = 100.0 * idle_cpu / idle_seconds
-        metrics["idle"] = {"seconds": round(idle_seconds), "cpu_percent": round(pct, 3)}
-        check("CPU while idle", pct <= THRESHOLDS["idle_cpu_percent"][platform], "%.3f%% of one core over %d idle seconds (limit %s%%)" % (pct, idle_seconds, THRESHOLDS["idle_cpu_percent"][platform]))
+        limit = THRESHOLDS["idle_cpu_percent_hosted" if hosted else "idle_cpu_percent"][platform]
+        metrics["idle"] = {"seconds": round(idle_seconds), "cpu_percent": round(pct, 3), "limit_percent": limit, "hosted": hosted,
+                           "windows": len(shares), "window_median_percent": round(statistics.median(shares), 3),
+                           "window_min_percent": round(min(shares), 3), "window_max_percent": round(max(shares), 3)}
+        check("CPU while idle", pct <= limit, "%.3f%% of one core over %d idle seconds, windows %.2f to %.2f%% (limit %s%%%s)" % (
+            pct, idle_seconds, min(shares), max(shares), limit, " on a GitHub-hosted runner" if hosted else ""))
         if platform == "macos":
             rate = idle_wake / idle_seconds
             metrics["idle"]["wakeups_per_s"] = round(rate, 2)
@@ -601,7 +614,7 @@ def cmd_soak(args):
     if log_path and os.path.exists(log_path):
         with open(log_path, errors="replace") as f:
             device_log = f.read()
-    checks, metrics, data = judge_soak(args.platform, report, samples, crash, device_log)
+    checks, metrics, data = judge_soak(args.platform, report, samples, crash, device_log, hosted=getattr(args, "hosted", False))
     if log_path and device_log is None and args.platform == "android":
         checks.append({"check": "notification updates shed", "ok": False, "detail": "no device log at %s" % log_path})
     os.makedirs(args.out, exist_ok=True)
@@ -655,6 +668,7 @@ def main():
     s.add_argument("--out", required=True)
     s.add_argument("--crash-log")
     s.add_argument("--device-log")
+    s.add_argument("--hosted", action="store_true", help="a GitHub-hosted runner: the hosted idle CPU limit applies")
     args = parser.parse_args()
     return cmd_compare(args) if args.cmd == "compare" else cmd_soak(args)
 

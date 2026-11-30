@@ -35,7 +35,8 @@ if [ "$CONTAINER" = 1 ]; then
   args=""
   [ "$QUICK" = 1 ] && args="--quick"
   exec docker run --rm -i ${BRIDGEY_LINUX_DOCKER_CPUS:+--cpus "$BRIDGEY_LINUX_DOCKER_CPUS"} -u "$(id -u):$(id -g)" -e HOME=/tmp \
-    -e BRIDGEY_VERSION_NAME="${BRIDGEY_VERSION_NAME:-}" -e BRIDGEY_BUILD_NUMBER="${BRIDGEY_BUILD_NUMBER:-}" -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-}" \
+    -e BRIDGEY_VERSION_NAME="${BRIDGEY_VERSION_NAME:-}" -e BRIDGEY_BUILD_NUMBER="${BRIDGEY_BUILD_NUMBER:-}" \
+    ${CARGO_BUILD_JOBS:+-e CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
     -v "$ROOT:/src" -v "$cache:/opt/cargo/registry" -w /src bridgey-linux-build:24.04 sh scripts/rr/build-linux.sh $args
 fi
 
