@@ -169,6 +169,41 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(AppModel.fileFailure("rejected"), "Files is off on that device.")
         XCTAssertEqual(AppModel.fileFailure("verification_failed"), "The file didn’t arrive intact.")
         XCTAssertEqual(AppModel.fileFailure("something new"), "It didn’t finish.")
+        XCTAssertEqual(AppModel.fileFailure("unreadable"), "The file couldn’t be read.")
+        XCTAssertEqual(AppModel.fileFailure("changed"), "The file changed while Bridgey was reading it. Try again when it has finished.")
+        XCTAssertEqual(AppModel.fileFailure("too_large"), "Too large: Bridgey sends files up to 10 GB")
+        XCTAssertEqual(AppModel.fileFailure("too_large", limitGB: 256), "Too large: Bridgey sends files up to 256 GB")
+    }
+
+    /// An 18 GiB film to a Mac without files_large_draft1 is refused before it is copied or handed to the client; the
+    /// film is a sparse file, so it takes no room. A Mac with the key takes up to 256 GB.
+    func testAFilmOverTheLimitIsRefusedBeforeItIsCopied() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("limits-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let film = folder.appendingPathComponent("film.mkv")
+        XCTAssertTrue(FileManager.default.createFile(atPath: film.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: film)
+        try handle.truncate(atOffset: 18 << 30)
+        try handle.close()
+        XCTAssertEqual(mac.fileLimitGB, 10)
+        let calls = client.calls.count
+        model.sendFiles([film], to: mac)
+        XCTAssertEqual(model.notice, "Too large: Bridgey sends files up to 10 GB")
+        XCTAssertEqual(client.calls.count, calls, "never handed to the client")
+        XCTAssertTrue(model.transfers.isEmpty)
+        var large = mac
+        large.remote?["files_large_draft1"] = true
+        XCTAssertEqual(large.fileLimitGB, 256)
+        let disk = folder.appendingPathComponent("disk.img")
+        XCTAssertTrue(FileManager.default.createFile(atPath: disk.path, contents: nil))
+        let diskHandle = try FileHandle(forWritingTo: disk)
+        try diskHandle.truncate(atOffset: (256 << 30) + 1)
+        try diskHandle.close()
+        model.notice = nil
+        model.sendFiles([disk], to: large)
+        XCTAssertEqual(model.notice, "Too large: Bridgey sends files up to 256 GB")
+        XCTAssertEqual(client.calls.count, calls)
     }
 
     func testLinksWaitOnACardUnlessOpenRightAwayIsOn() throws {

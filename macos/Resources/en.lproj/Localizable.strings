@@ -2035,6 +2035,8 @@
 "status.linkDelivered" = "Link delivered; it opens when tapped on the other device";
 "status.linkDeclined" = "Link declined; check settings or dismiss the previous link";
 "status.fileUnreadable" = "Could not read the selected file";
+"status.fileChanged" = "The file changed while Bridgey was reading it. Try again when it has finished.";
+"status.fileTooLarge" = "Too large: Bridgey sends files up to %@ GB";
 "status.filePrepare" = "Could not prepare the selected file";
 "status.clipboardPrepare" = "Could not prepare the clipboard";
 "status.browserFailed" = "Could not open your browser";

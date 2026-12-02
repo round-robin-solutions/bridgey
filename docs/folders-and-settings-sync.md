@@ -713,7 +713,7 @@ while resolving.
 | Depth below the root | 32 | Refused before sending |
 | Name | 220 UTF-8 bytes | Shortened by the sender |
 | Relative path | 1,024 UTF-8 bytes | Entry (and its subtree) skipped, counted as `tooLong` |
-| One file | 10 GiB (as today) | Skipped, counted as `tooLarge` |
+| One file | 10 GiB (as today, also with `files_large_draft1`, which raises single files only) | Skipped, counted as `tooLarge` |
 | Total | 1 TiB, and the receiver's free space | Refused |
 | Manifest | 128 pages of at most 32 KiB and 256 entries; 4 MiB in all | Refused before sending |
 | Places | 16 granted plus `default` | Add folder disabled |

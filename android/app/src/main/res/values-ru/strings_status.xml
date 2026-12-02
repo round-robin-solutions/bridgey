@@ -36,7 +36,8 @@
     <string name="file_status_off_somewhere">Передача файлов выключена на одном из ваших устройств</string>
     <string name="file_status_off_on">Передача файлов выключена на %1$s</string>
     <string name="file_status_no_size">Приложение с этим файлом не сообщило его размер</string>
-    <string name="file_status_too_large">Файл больше 10 ГБ</string>
+    <string name="file_status_too_large">Слишком большой файл: Bridgey отправляет файлы до %1$d ГБ</string>
+    <string name="file_status_changed">Файл изменился, пока Bridgey его читал. Попробуйте снова, когда он будет готов.</string>
     <string name="file_status_unreadable">Не удалось прочитать выбранный файл</string>
     <string name="file_status_failed">Не удалось передать файл</string>
     <string name="file_status_reconnect">Подключитесь снова, чтобы повторить</string>

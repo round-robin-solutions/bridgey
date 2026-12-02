@@ -51,6 +51,8 @@ pub const OWN_FEATURES: &[(&str, bool)] = &[
     // `transfers.resume` in config.toml can turn them off for a test.
     ("files_fast_draft1", true),
     ("files_resume_draft1", true),
+    // Single files up to 256 GiB with a device that shows it (docs/protocol.md "Large files"), sending and receiving.
+    ("files_large_draft1", true),
 ];
 
 /// Grant name (as `bridgey grants` shows it) to the phone's feature key and the words the phone uses.
@@ -864,8 +866,8 @@ impl Daemon {
             }
             // Files a paired device sends here (the inbox); answers to this install's own sends go to their waiters.
             k if k.starts_with("files.") => {
-                let resume = || self.features(peer).get(bridgey_core::resume::FEATURE) == Some(&Value::Bool(true));
-                if crate::files::route(&self.inbox, &handle, local_id, peer, resume, &m, plaintext.as_deref()) {
+                let keys = || crate::files::PeerKeys::of(&self.features(peer));
+                if crate::files::route(&self.inbox, &handle, local_id, peer, keys, &m, plaintext.as_deref()) {
                     return;
                 }
             }

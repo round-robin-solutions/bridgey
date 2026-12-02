@@ -29,7 +29,8 @@ use tokio::time::Instant;
 
 /// How long a device has to accept a file, and to confirm it after the last chunk.
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(60);
-/// A resumable offer: the receiver may first read up to 10 GiB again; each `files.resume.wait` starts this again.
+/// A resumable offer: the receiver may first read what it kept again (up to 256 GiB); each `files.resume.wait` starts
+/// this again.
 const RESUME_ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 const COMPLETE_TIMEOUT: Duration = Duration::from_secs(60);
 /// A transfer whose acknowledgements stop for this long has stalled.
@@ -73,6 +74,38 @@ impl Plan {
             transfer::FILE_CHUNK
         }
     }
+}
+
+/// What a device's latest map shows that the inbox needs (`true` only for JSON true). This command's sessions are
+/// always protocol 2.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PeerKeys {
+    /// files_resume_draft1: its files may continue after what the inbox kept.
+    pub resume: bool,
+    /// files_large_draft1: a single file may be up to 256 GiB instead of 10 GiB.
+    pub large: bool,
+}
+
+impl PeerKeys {
+    pub fn of(peer: &Map<String, Value>) -> PeerKeys {
+        let shows = |key: &str| peer.get(key) == Some(&Value::Bool(true));
+        PeerKeys { resume: shows(resume::FEATURE), large: shows(transfer::LARGE_FEATURE) }
+    }
+}
+
+/// The largest single file a device takes from `bridgey send`: 256 GiB when its map shows files_large_draft1.
+pub fn send_limit(peer: &Map<String, Value>) -> u64 {
+    transfer::max_file(PeerKeys::of(peer).large)
+}
+
+/// Why `bridgey send` stops before reading a file: over the device's limit.
+pub fn too_large(path: &str, limit: u64) -> CliError {
+    CliError::new("too_large", format!("{path}: Too large: Bridgey sends files up to {} GB", transfer::limit_gb(limit)))
+}
+
+/// Why `bridgey send` stops after hashing a file: its length changed while it was read (a download still running).
+pub fn changed(path: &str) -> CliError {
+    CliError::new("file_changed", format!("{path}: The file changed while Bridgey was reading it. Try again when it has finished."))
 }
 
 /// A file hashed for its offer: its SHA-256, size and the prefix hash at every 1 MiB, which answers a `files.resume`
@@ -626,7 +659,7 @@ impl Inbox {
 
     /// `files.offer` from `peer` on session `local_id`. Accepted into a new partial, resumed from a kept one (after it
     /// is read again), rejected while the inbox is off, or cancelled when it breaks a rule.
-    pub fn offer(&self, h: &Handle, local_id: u64, peer: &str, peer_resume: bool, m: &Message, plain: Option<&[u8]>) {
+    pub fn offer(&self, h: &Handle, local_id: u64, peer: &str, keys: PeerKeys, m: &Message, plain: Option<&[u8]>) {
         let Some(outer) = m.transfer_id.clone() else { return };
         let mut st = self.lock();
         if !st.config.receive {
@@ -646,7 +679,8 @@ impl Inbox {
         // Clipboard files and folders are drafts this command does not advertise.
         let other_purpose = field("purpose").is_some_and(|p| !p.is_null()) || field("folderTransferId").is_some_and(|p| !p.is_null());
         let (Some(size), Some(sha256)) = (size, sha256) else { return cancel() };
-        if other_purpose || transfer_id != outer || !crypto::is_uuid(transfer_id) || name.is_empty() || size > transfer::MAX_FILE {
+        // Over 10 GiB only from a device that shows files_large_draft1 (this command always does).
+        if other_purpose || transfer_id != outer || !crypto::is_uuid(transfer_id) || name.is_empty() || size > transfer::max_file(keys.large) {
             return cancel();
         }
         let taken = st.incoming.contains_key(transfer_id) || st.ended.iter().any(|e| e == transfer_id);
@@ -663,7 +697,7 @@ impl Inbox {
             return refuse("storage");
         }
         // files_resume_draft1: the sender marked it, both show the key, and it is more than one block.
-        let resumable = field("resumable") == Some(&Value::Bool(true)) && size > resume::BLOCK && st.config.resume && peer_resume;
+        let resumable = field("resumable") == Some(&Value::Bool(true)) && size > resume::BLOCK && st.config.resume && keys.resume;
         let new = |part: PathBuf, file: File, phase: Phase, verified: u64| Incoming {
             local_id,
             peer: peer.to_ascii_lowercase(),
@@ -986,9 +1020,9 @@ impl Inbox {
 
 /// A `files.*` frame from `peer`: the inbox takes the kinds of a file coming in, and a cancel for one. False for the
 /// rest (answers to this install's own sends), which the daemon gives to their waiters.
-pub fn route(inbox: &Inbox, h: &Handle, local_id: u64, peer: &str, peer_resume: impl FnOnce() -> bool, m: &Message, plaintext: Option<&[u8]>) -> bool {
+pub fn route(inbox: &Inbox, h: &Handle, local_id: u64, peer: &str, keys: impl FnOnce() -> PeerKeys, m: &Message, plaintext: Option<&[u8]>) -> bool {
     match m.kind.as_str() {
-        "files.offer" => inbox.offer(h, local_id, peer, peer_resume(), m, plaintext),
+        "files.offer" => inbox.offer(h, local_id, peer, keys(), m, plaintext),
         "files.chunk" => {
             if let Some(id) = &m.transfer_id {
                 inbox.chunk(local_id, peer, id, m.sequence.and_then(|s| u64::try_from(s).ok()), plaintext.unwrap_or_default(), transfer::MAX_CHUNK_IN);

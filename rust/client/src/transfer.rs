@@ -9,8 +9,43 @@ use std::path::{Path, PathBuf};
 
 /// The JSON transport's chunk: 24 KiB of file bytes before encryption.
 pub const FILE_CHUNK: usize = 24 * 1024;
-/// The largest file either app takes (the Mac's limit).
+/// The largest file every peer takes (the Mac's limit), and the only limit for clipboard items and folder entries.
 pub const MAX_FILE: u64 = 10 * 1024 * 1024 * 1024;
+/// The largest single file between two peers that show `files_large_draft1` (docs/protocol.md "Large files").
+pub const MAX_FILE_LARGE: u64 = 256 * 1024 * 1024 * 1024;
+/// Files over 10 GiB: a capability, advertised whenever this client supports it, used only on a protocol 2 session.
+pub const LARGE_FEATURE: &str = "files_large_draft1";
+
+/// The largest single file (no clipboard purpose, not in a folder) with large files on (`large`) or off.
+pub fn max_file(large: bool) -> u64 {
+    if large {
+        MAX_FILE_LARGE
+    } else {
+        MAX_FILE
+    }
+}
+
+/// Large files with a peer: the session is on protocol 2 and the peer's latest map shows the key.
+pub fn large_on(protocol2: bool, peer: &crate::features::FeatureMap) -> bool {
+    protocol2 && peer.get(LARGE_FEATURE)
+}
+
+/// A limit in whole GB, as messages say it: "10" for 10 GiB.
+pub fn limit_gb(limit: u64) -> u64 {
+    limit / (1024 * 1024 * 1024)
+}
+
+/// A file queued with `queued` bytes, looked at again just before it is hashed: `changed` when its size moved (it is
+/// still being written, as a download is), `too_large` when it is over the device's `limit` now.
+pub fn recheck(queued: u64, now: u64, limit: u64) -> Result<(), &'static str> {
+    if now != queued {
+        Err("changed")
+    } else if now > limit {
+        Err("too_large")
+    } else {
+        Ok(())
+    }
+}
 /// A received JSON chunk may be larger than this end's own (peers differ), never larger than a frame allows.
 pub const MAX_CHUNK_IN: usize = 48 * 1024;
 /// `quick.request` and `quick.result` plaintexts.
@@ -395,5 +430,40 @@ mod tests {
         assert_eq!(size, 3);
         assert_eq!(hash, "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=");
         fs::remove_file(&path).unwrap();
+    }
+
+    /// protocol/test-vectors/files-large-v1.json: the limits, when large files are on, and which sizes an offer may have.
+    #[test]
+    fn large_file_vectors() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../protocol/test-vectors/files-large-v1.json");
+        let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(v["feature"], LARGE_FEATURE);
+        assert_eq!(v["limits"]["standard"], MAX_FILE);
+        assert_eq!(v["limits"]["large"], MAX_FILE_LARGE);
+        for case in v["negotiation"].as_array().unwrap() {
+            let mut features = serde_json::json!({"clipboard": true, "files": true, "notifications": true, "battery": true, "find_device": true});
+            for (k, value) in case["peer"].as_object().unwrap() {
+                features[k] = value.clone();
+            }
+            let plaintext = serde_json::json!({"version": 1, "features": features}).to_string();
+            let crate::features::Decoded::State(map) = crate::features::decode(plaintext.as_bytes()) else { panic!("{case}") };
+            assert_eq!(large_on(case["protocol2"].as_bool().unwrap(), &map), case["expect"].as_bool().unwrap(), "{}", case["name"]);
+        }
+        for case in v["offerSize"].as_array().unwrap() {
+            let fits = case["size"].as_u64().unwrap() <= max_file(case["large"].as_bool().unwrap());
+            assert_eq!(fits, case["expect"].as_bool().unwrap(), "{}", case["name"]);
+        }
+        assert_eq!(limit_gb(MAX_FILE), 10);
+        assert_eq!(limit_gb(MAX_FILE_LARGE), 256);
+    }
+
+    #[test]
+    fn a_queued_file_is_looked_at_again_before_it_is_hashed() {
+        assert_eq!(recheck(5, 5, MAX_FILE), Ok(()));
+        assert_eq!(recheck(5, 6, MAX_FILE), Err("changed"), "still being written");
+        assert_eq!(recheck(5, 4, MAX_FILE), Err("changed"));
+        let film = 18 * 1024 * 1024 * 1024;
+        assert_eq!(recheck(film, film, MAX_FILE), Err("too_large"), "the device lost the key since it was queued");
+        assert_eq!(recheck(film, film, MAX_FILE_LARGE), Ok(()));
     }
 }

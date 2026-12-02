@@ -54,6 +54,7 @@ enum StatusText {
         "Link delivered; it opens when tapped on the other device": "status.linkDelivered",
         "Link declined; check settings or dismiss the previous link": "status.linkDeclined",
         "Could not read the selected file": "status.fileUnreadable",
+        FileLimits.changedStatus: "status.fileChanged",
         "Could not prepare the selected file": "status.filePrepare",
         "Could not prepare the clipboard": "status.clipboardPrepare",
         "Could not open your browser": "status.browserFailed",
@@ -83,5 +84,6 @@ enum StatusText {
         ("status.pingFrom", #"^Ping from (.+)$"#, "Ping from %@"),
         ("status.clipFrom", #"^This clip came from (.+)$"#, "This clip came from %@"),
         ("status.filesOffOn", #"^File transfer is turned off on (.+)$"#, "File transfer is turned off on %@"),
+        ("status.fileTooLarge", #"^Too large: Bridgey sends files up to (\d+) GB$"#, "Too large: Bridgey sends files up to %@ GB"),
     ].map { Pattern(key: $0.0, regex: try! NSRegularExpression(pattern: $0.1), fallback: $0.2) }
 }

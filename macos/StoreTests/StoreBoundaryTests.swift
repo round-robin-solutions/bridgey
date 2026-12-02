@@ -12,6 +12,11 @@ final class StoreBoundaryTests: XCTestCase {
         for name in ["../escape", "/etc/passwd", "..", "folder/file", "a\\b", "a:b", "bad\0name"] { XCTAssertNil(StorePolicy.fileName(name)) }
         XCTAssertEqual(StorePolicy.fileName("Report.pdf"), "Report.pdf")
     }
+    func testFileErrorsSayWhatHappened() {
+        XCTAssertEqual(StoreFileError.limit, 10 * 1024 * 1024 * 1024)
+        XCTAssertEqual(StoreFileError.tooLarge.message, "Too large: Bridgey sends files up to 10 GB")
+        XCTAssertEqual(StoreFileError.changed.message, "The file changed while Bridgey was reading it. Try again when it has finished.")
+    }
     func testSharedEnvelopeTagBindsSenderAndKind() throws {
         let key = Data(repeating: 7, count: 32)
         var message = PairingMessage(kind: "clipboard.update", sessionId: "session", messageId: "message")

@@ -611,6 +611,8 @@ size, and SHA-256. `files.accept` selects a binary stream; `files.progress` is
 advisory; `files.cancel` is idempotent; `files.complete` confirms the final hash.
 Paths from a sender are never accepted. Implementations stream through bounded
 buffers, enforce negotiated size limits, and delete or clearly mark partials.
+A single file is at most 10 GiB, or 256 GiB between peers that show
+`files_large_draft1` ([Large files](#draft-large-files-files_large_draft1)).
 
 The current JSON transport streams encrypted 24 KiB chunks rather than a raw
 binary substream. An encrypted `files.offer` contains `transferId`, `name`,
@@ -1838,7 +1840,8 @@ names ending `.bridgey-part` get `_`; at most 220 UTF-8 bytes. Senders convert,
 receivers reject anything that is not already portable. Siblings may not clash
 after NFC and lowercasing. Paths: at most 32 components and 1,024 bytes, no
 empty, `.` or `..` components. Per transfer: 10,000 files, 2,000 folders, files up
-to 10 GiB, 1 TiB in all, manifest at most 128 pages of 256 entries and 4 MiB.
+to 10 GiB (also with `files_large_draft1`), 1 TiB in all, manifest at most 128 pages
+of 256 entries and 4 MiB.
 
 **Error codes:** `unsupported`, `unsupported_schema`, `policy`, `busy`,
 `invalid_message`, `invalid_manifest`, `limit_exceeded`, `insufficient_space`,
@@ -2630,7 +2633,8 @@ A sender never names a partial, a path or an earlier transfer.
    `offset: 0` the receiver empties the partial and takes the file from byte zero. A `files.resume.ack` with any other
    offset, or a chunk before it, makes the receiver cancel the file (`files.cancel`) and delete the partial.
 5. A sender waits up to 120 seconds for the answer to a resumable offer, because the receiver first reads up to
-   10 GiB again; other offers keep their timeout. A receiver allows the same for `files.resume.ack`.
+   10 GiB again (256 GiB with [large files](#draft-large-files-files_large_draft1)); other offers keep their timeout. A
+   receiver allows the same for `files.resume.ack`.
 6. While it reads its partial again the receiver sends `files.resume.wait` (outer only: `sessionId` and the offer's
    `transferId`) every 30 seconds, and each one starts the sender's 120-second wait again. So a read that takes
    longer than the window (a large partial on slow storage) never makes the sender give up and send `files.cancel`,
@@ -2708,6 +2712,46 @@ rules for when the apps build them.
 - The whole file's SHA-256 is checked before the file is saved, as for every file. Resuming adds no way to save bytes
   that do not match the offer.
 - Partials and records are bounded in number, bytes and time, and go with a cancel or when the device is forgotten.
+
+## Draft: large files (`files_large_draft1`)
+
+**Draft, edition only.** Single files over 10 GiB, up to 256 GiB. Built in the session client (`rust/client`, used by
+Windows, Linux and iOS), the Android app, the Mac app and the agent CLI. Shared vectors:
+`protocol/test-vectors/files-large-v1.json`. Peers without the key keep the 10 GiB limit of [Files](#files-filesv1).
+
+### Negotiation
+
+`features.update` gains the boolean key `files_large_draft1`. Like `files_resume_draft1` it is a capability, advertised
+whenever a client supports it, and used only on a protocol 2 session. Large files are on with a peer while its latest
+map shows the key as JSON `true` and this end's own map shows it too. The key gates no messages and no fields: only how
+large a file may be.
+
+### The limit
+
+- With large files on, a single-file `files.offer` (no `purpose`, no `folderTransferId`), resumable or not, may have a
+  `size` of up to 256 GiB (274,877,906,944 bytes). Otherwise the limit stays 10 GiB.
+- Clipboard items and folder entries keep 10 GiB. Their limits are frozen with `clipboard_files_draft1` and
+  `folders_draft1`. A folder skips a file over 10 GiB and counts it as `tooLarge`; such a file can still go on its own.
+- Senders check a file's size against the limit that applies before they hash it, so an oversize file fails at once and
+  the app names the limit ("Too large: Bridgey sends files up to 10 GB", or 256 GB). The size is checked again after
+  hashing: a file whose length changed meanwhile, such as a download still running, is not offered ("The file changed
+  while Bridgey was reading it. Try again when it has finished.").
+- Receivers check every offer against the limit that applies, as they did against 10 GiB, and refuse one over it as
+  before.
+- Nothing else changes. Chunks, binary frames, the byte window, acknowledgements, resuming and the stall rules work by
+  position and progress, not by a file's total size.
+
+### Why 256 GiB
+
+| Concern | At 256 GiB |
+| --- | --- |
+| Block hashes a sender keeps to answer `files.resume` (one SHA-256 per MiB) | 8 MiB of hashes; Android and the Mac keep each as a small object, so a few times that |
+| Hashing before the offer | About 2 minutes at 2.2 GB/s (CryptoKit SHA-256 on an Apple M4, measured on 4 GiB); an 18 GB film takes about 8 seconds. A slow disk sets the pace: about 30 minutes at 150 MB/s. The person sees Preparing and can cancel |
+| Free space on the receiver | Unchanged: the file, what files already arriving still need, and a margin (64 MiB on the apps, the inbox floor on the CLI), checked at the offer |
+| Re-reading a kept partial before a resume | Can take longer than 120 seconds; `files.resume.wait` keeps the sender waiting for as long as the read lasts |
+| Kept partials (20 GiB in all) | A partial larger than that is kept while it is in use and until another resumable file needs the room |
+| Android storage | `Download/Bridgey` through MediaStore lives on shared storage (ext4 or f2fs), which has no file size limit near this |
+| What people send | 4K films (50 to 100 GB), Blu-ray images (up to 100 GB) and virtual machine disks fit with room to spare. A larger limit would add hashing time and memory for files people rarely move between a phone and a computer |
 
 ## Compatibility
 

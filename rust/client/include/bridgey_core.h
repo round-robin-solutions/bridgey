@@ -72,8 +72,11 @@
 // The JSON transport's chunk: 24 KiB of file bytes before encryption.
 #define FILE_CHUNK (24 * 1024)
 
-// The largest file either app takes (the Mac's limit).
+// The largest file every peer takes (the Mac's limit), and the only limit for clipboard items and folder entries.
 #define MAX_FILE (((10 * 1024) * 1024) * 1024)
+
+// The largest single file between two peers that show `files_large_draft1` (docs/protocol.md "Large files").
+#define MAX_FILE_LARGE (((256 * 1024) * 1024) * 1024)
 
 // A received JSON chunk may be larger than this end's own (peers differ), never larger than a frame allows.
 #define MAX_CHUNK_IN (48 * 1024)

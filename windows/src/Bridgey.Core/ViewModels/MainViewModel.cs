@@ -735,7 +735,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 Notice = e.Code switch
                 {
                     BridgeyException.FeatureOff => $"Files is off on {device.Name} or on this PC.",
-                    BridgeyException.TooLarge => $"{FileName(path)} is too large to send. Files can be up to 10 GB.",
+                    BridgeyException.TooLarge => TooLarge(device.Id),
                     BridgeyException.InvalidArgument => "Folders can't be sent yet. Choose files instead.",
                     BridgeyException.Io => $"Bridgey can't read {FileName(path)}.",
                     _ => e.Message,
@@ -743,6 +743,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// A file over a device's limit: 10 GB, or 256 GB while the device shows files_large_draft1 (the session client
+    /// checks it before reading the file, and only offers that much on a protocol 2 session).
+    /// </summary>
+    internal string TooLarge(string deviceId) =>
+        $"Too large: Bridgey sends files up to {(_remote.TryGetValue(deviceId, out var remote) && remote.GetValueOrDefault(LargeFilesKey) ? 256 : 10)} GB";
+
+    private const string LargeFilesKey = "files_large_draft1";
 
     /// <summary>The last part of a path, with either separator (the same on Windows; the tests also run on Linux).</summary>
     private static string FileName(string path) => path.Split('\\', '/').LastOrDefault(p => p.Length > 0) ?? path;
@@ -764,7 +773,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!Enum.TryParse<TransferState>(t.State, true, out var state)) return;
         row.Transfer = state;
         row.Progress = t.Total > 0 ? Math.Round(100.0 * t.Bytes / t.Total, 1) : 0;
-        row.Status = TransferStatus(t, state, device);
+        row.Status = t.Reason == "too_large" && state == TransferState.Failed ? TooLarge(t.DeviceId) : TransferStatus(t, state, device);
         if (state == TransferState.Done && t.Incoming)
         {
             row.Title = $"{t.Name} from {device}";
@@ -793,9 +802,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             "hash_mismatch" or "size_mismatch" or "invalid_chunk" or "not_verified" => "The file didn't arrive intact",
             "no_space" => "Not enough free space",
             "write_failed" => "Bridgey couldn't save the file",
-            "read_failed" => "Bridgey couldn't read the file",
-            "file_changed" => "The file changed while it was sending",
-            "too_large" => "Too large to send",
+            "read_failed" or "unreadable" => "Bridgey couldn't read the file",
+            "file_changed" or "changed" => "The file changed while Bridgey was reading it. Try again when it has finished.",
+            "too_large" => "Too large: Bridgey sends files up to 10 GB",
             "stalled" or "no_answer" or "no_confirmation" => $"No answer from {device}",
             _ => t.Incoming ? "Not received" : "Not sent",
         },

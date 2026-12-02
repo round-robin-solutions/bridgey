@@ -781,10 +781,15 @@ impl Daemon {
         }
         let h = self.ensure(&peer, self.connect_timeout(args)).await?;
         self.require(&peer, "files")?;
+        // Every file within the device's limit before any is read: 10 GiB, or 256 GiB when it shows files_large_draft1.
+        let limit = crate::files::send_limit(&self.features(&peer.device_id));
+        if let Some((path, _)) = files.iter().find(|(_, size)| *size > limit) {
+            return Err(crate::files::too_large(path, limit));
+        }
         let mut sent = Vec::new();
         let mut total = 0u64;
         for (path, size) in files {
-            let r = self.send_one(&peer, &h, &path, out).await;
+            let r = self.send_one(&peer, &h, &path, size, out).await;
             match r {
                 Ok(v) => {
                     total += size;
@@ -799,9 +804,13 @@ impl Daemon {
         Ok(json!({"device": device_json(&peer), "files": sent.len(), "bytes": total, "transfers": sent}))
     }
 
-    async fn send_one(&self, peer: &Peer, h: &crate::session::Handle, path: &str, out: &mut Out) -> Result<Value, CliError> {
+    async fn send_one(&self, peer: &Peer, h: &crate::session::Handle, path: &str, size: u64, out: &mut Out) -> Result<Value, CliError> {
         let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
         let file = crate::files::prepare(std::path::Path::new(path)).await.map_err(|e| CliError::new("usage", format!("{path}: {e}")))?;
+        // Its length moved while it was hashed (or since it was listed): the hash describes no file to send.
+        if file.size != size {
+            return Err(crate::files::changed(path));
+        }
         // Binary frames and a resumable offer when the device shows them, decided once for the whole file.
         let plan = crate::files::Plan::new(&self.features(&peer.device_id), file.size, self.switches);
         let id = crate::crypto::uuid4();

@@ -232,7 +232,7 @@ must ignore keys they do not know.
 | --- | --- |
 | 0 | Done. For `ask`, an answer arrived, whichever option it was, unless `--fail-unless` applies. |
 | 1 | Other failure |
-| 2 | Usage error (bad option or argument) |
+| 2 | Usage error (bad option or argument), including a file over the device's limit (`too_large`: 10 GB, or 256 GB when it shows `files_large_draft1`) |
 | 3 | Device unreachable: no route within the connect deadline (10 s, `--connect-timeout`) |
 | 4 | Timed out waiting for an answer or acknowledgement |
 | 5 | Not granted by the phone |

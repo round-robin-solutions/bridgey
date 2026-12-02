@@ -50,7 +50,9 @@ enum RecentFileFilter {
             return false
         }
         if isDirectory { return false }
-        guard size > 0, size <= FolderLimits.maxFileSize else { return false }
+        // Up to the largest any device takes (FileLimits): a film over 10 GiB shows, and a device without large files
+        // says it is too large when it is sent.
+        guard size > 0, size <= FileLimits.large else { return false }
         guard path.hasPrefix(home + "/") else { return false }
         let components = path.dropFirst(home.count + 1).split(separator: "/").map(String.init)
         // Inside a package (an app, a photo library) or a hidden or skipped folder.

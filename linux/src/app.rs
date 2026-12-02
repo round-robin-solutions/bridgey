@@ -576,6 +576,11 @@ impl App {
                     }
                     st.track_transfer(transfer, row);
                 }
+                // Over the device's limit: refused before anything read it.
+                Err(bridgey_core::ClientError::TooLarge) => {
+                    let limit = bridgey_core::transfer::limit_gb(self.core.client.file_limit(device));
+                    self.toast(&crate::state::too_large(limit));
+                }
                 Err(e) => self.toast(&tf("send.failed", &[&e.to_string()])),
             }
         }

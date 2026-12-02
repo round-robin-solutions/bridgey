@@ -5639,7 +5639,8 @@
     "codesCancel/a held query": "289a53e287f54252",
     "codesCancel/queryId not a UUID": "6a546be617194062",
     "codesCancel/version 2": "a63cb3638a15354a",
-    "agentFeatures/bridgey with binary frames and resume, no code model": "c7484d21b08d6bb9"
+    "agentFeatures/bridgey with binary frames and resume, no code model": "c7484d21b08d6bb9",
+    "agentFeatures/bridgey with binary frames, resume and large files, no code model": "ac38a0c3085ffe89"
    }
   },
   "protocol/test-vectors/agents-mirror-v1.json": {

@@ -36,7 +36,8 @@
     <string name="file_status_off_somewhere">File transfer is turned off on one of your devices</string>
     <string name="file_status_off_on">File transfer is turned off on %1$s</string>
     <string name="file_status_no_size">The app with this file did not give its size</string>
-    <string name="file_status_too_large">File is larger than 10 GB</string>
+    <string name="file_status_too_large">Too large: Bridgey sends files up to %1$d GB</string>
+    <string name="file_status_changed">The file changed while Bridgey was reading it. Try again when it has finished.</string>
     <string name="file_status_unreadable">Could not read the selected file</string>
     <string name="file_status_failed">File transfer failed</string>
     <string name="file_status_reconnect">Reconnect before retrying</string>

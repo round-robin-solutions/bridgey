@@ -8,6 +8,8 @@ final class SendSheetTests: XCTestCase {
     func testRecentFilterKeepsOrdinaryFiles() {
         XCTAssertTrue(RecentFileFilter.include(path: "\(home)/Downloads/invoice.pdf", name: "invoice.pdf", size: 1_200, isDirectory: false, home: home))
         XCTAssertTrue(RecentFileFilter.include(path: "\(home)/Desktop/Trip/IMG_0001.HEIC", name: "IMG_0001.HEIC", size: 9, isDirectory: false, home: home))
+        // An 18 GB film shows: whether it can go depends on the device (FileLimits), which says so when it is sent.
+        XCTAssertTrue(RecentFileFilter.include(path: "\(home)/Movies/film.mkv", name: "film.mkv", size: 18 << 30, isDirectory: false, home: home))
     }
 
     func testRecentFilterDropsWhatNobodyMeansToSend() {
@@ -18,7 +20,7 @@ final class SendSheetTests: XCTestCase {
             ("\(home)/Documents/~$report.docx", "~$report.docx", 10, false),
             ("\(home)/Documents/Notes", "Notes", 10, true),
             ("\(home)/Documents/empty.txt", "empty.txt", 0, false),
-            ("\(home)/Documents/huge.iso", "huge.iso", FolderLimits.maxFileSize + 1, false),
+            ("\(home)/Documents/huge.iso", "huge.iso", FileLimits.large + 1, false),
             ("\(home)/Documents/My.app/Contents/Info.plist", "Info.plist", 10, false),
             ("\(home)/Documents/repo/.git/config", "config", 10, false),
             ("\(home)/Documents/web/node_modules/x/index.js", "index.js", 10, false),

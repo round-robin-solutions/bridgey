@@ -18,6 +18,8 @@ use tokio::sync::{oneshot, watch};
 
 const WAIT: Duration = Duration::from_secs(60);
 const MIB: usize = 1024 * 1024;
+/// A device that shows files_resume_draft1 and not files_large_draft1.
+const RESUME: PeerKeys = PeerKeys { resume: true, large: false };
 
 fn temp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("bridgey-cli-files-{tag}-{}", crypto::uuid4()));
@@ -228,8 +230,8 @@ async fn dial(local: &Arc<Local>, addr: SocketAddr, inbox: &Inbox, switches: Swi
                             continue;
                         }
                         let Some(h) = handle.clone() else { continue };
-                        let resume = || features.lock().unwrap().get(resume::FEATURE) == Some(&Value::Bool(true));
-                        if message.kind.starts_with("files.") && route(&inbox, &h, local_id, &peer_id, resume, &message, plaintext.as_deref()) {
+                        let keys = || PeerKeys::of(&features.lock().unwrap());
+                        if message.kind.starts_with("files.") && route(&inbox, &h, local_id, &peer_id, keys, &message, plaintext.as_deref()) {
                             continue;
                         }
                         let Some(id) = message.transfer_id.clone() else { continue };
@@ -723,7 +725,7 @@ async fn kept_partials_are_checked_before_a_resume() {
         // An attempt that kept two verified blocks.
         let (h, mut rx) = Handle::for_tests(7);
         let first = crypto::uuid4();
-        r.inbox.offer(&h, 7, PEER, true, &offer_message(&first), Some(&offer_plain(&first, &data, true)));
+        r.inbox.offer(&h, 7, PEER, RESUME, &offer_message(&first), Some(&offer_plain(&first, &data, true)));
         assert_eq!(sent(&mut rx), vec!["files.accept"]);
         for (seq, block) in data[..verified].chunks(fast::CHUNK).enumerate() {
             r.inbox.chunk(7, PEER, &first, Some(seq as u64), block, fast::MAX_PLAINTEXT);
@@ -747,7 +749,7 @@ async fn kept_partials_are_checked_before_a_resume() {
         // The next attempt, on a new session.
         let (h, mut rx) = Handle::for_tests(8);
         let second = crypto::uuid4();
-        r.inbox.offer(&h, 8, PEER, true, &offer_message(&second), Some(&offer_plain(&second, &data, true)));
+        r.inbox.offer(&h, 8, PEER, RESUME, &offer_message(&second), Some(&offer_plain(&second, &data, true)));
         let answers = match case {
             "intact" => settle(&mut rx, "files.resume").await,
             _ => settle(&mut rx, "files.accept").await,
@@ -779,7 +781,7 @@ async fn the_inbox_keeps_to_its_rules() {
     let off = Inbox::new(InboxConfig { dir: dir.join("in"), receive: false, resume: true, records: None, min_free: MinFree::Default, space: plenty() }, tx);
     let (h, mut out) = Handle::for_tests(1);
     let id = crypto::uuid4();
-    off.offer(&h, 1, PEER, true, &offer_message(&id), Some(&offer_plain(&id, b"abc", false)));
+    off.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(&offer_plain(&id, b"abc", false)));
     assert_eq!(sent(&mut out), vec!["files.rejected"]);
     assert!(!dir.join("in").exists(), "nothing made while off");
 
@@ -787,19 +789,19 @@ async fn the_inbox_keeps_to_its_rules() {
     let (h, mut out) = Handle::for_tests(1);
     // A transfer ID that is not the outer one, a missing hash, and a folder entry are cancelled.
     let id = crypto::uuid4();
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&crypto::uuid4()), Some(&offer_plain(&id, b"abc", false)));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&crypto::uuid4()), Some(&offer_plain(&id, b"abc", false)));
     let mut no_hash: Value = serde_json::from_slice(&offer_plain(&id, b"abc", false)).unwrap();
     no_hash.as_object_mut().unwrap().remove("sha256");
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&id), Some(no_hash.to_string().as_bytes()));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(no_hash.to_string().as_bytes()));
     let mut folder: Value = serde_json::from_slice(&offer_plain(&id, b"abc", false)).unwrap();
     folder["folderTransferId"] = json!(crypto::uuid4());
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&id), Some(folder.to_string().as_bytes()));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(folder.to_string().as_bytes()));
     assert_eq!(sent(&mut out), vec!["files.cancel", "files.cancel", "files.cancel"]);
     // A name with a path in it lands under its last part; a chunk from another session is ignored; a gap cancels.
     let data = pattern(100_000);
     let mut plain: Value = serde_json::from_slice(&offer_plain(&id, &data, false)).unwrap();
     plain["name"] = json!("../../etc/passwd");
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&id), Some(plain.to_string().as_bytes()));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(plain.to_string().as_bytes()));
     assert_eq!(sent(&mut out), vec!["files.accept"]);
     r.inbox.chunk(2, PEER, &id, Some(0), &data[..1000], fast::MAX_PLAINTEXT);
     r.inbox.chunk(1, "7e57d00d-0000-4000-8000-0000000000bb", &id, Some(0), &data[..1000], fast::MAX_PLAINTEXT);
@@ -813,7 +815,7 @@ async fn the_inbox_keeps_to_its_rules() {
     let id = crypto::uuid4();
     let mut plain: Value = serde_json::from_slice(&offer_plain(&id, &data, false)).unwrap();
     plain["name"] = json!("../../etc/passwd");
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&id), Some(plain.to_string().as_bytes()));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(plain.to_string().as_bytes()));
     r.inbox.chunk(1, PEER, &id, Some(0), &data, fast::MAX_PLAINTEXT);
     let sha = ring::digest::digest(&ring::digest::SHA256, &data);
     r.inbox.complete(1, PEER, Some(json!({"transferId": id, "sha256": crypto::b64(sha.as_ref())}).to_string().as_bytes()));
@@ -821,7 +823,7 @@ async fn the_inbox_keeps_to_its_rules() {
     assert_eq!(names(&r.files()), vec!["passwd".to_string()]);
     // A file whose bytes do not match the offer is not saved.
     let id = crypto::uuid4();
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&id), Some(&offer_plain(&id, &data, false)));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(&offer_plain(&id, &data, false)));
     let mut wrong = data.clone();
     wrong[7] ^= 1;
     r.inbox.chunk(1, PEER, &id, Some(0), &wrong, fast::MAX_PLAINTEXT);
@@ -831,7 +833,7 @@ async fn the_inbox_keeps_to_its_rules() {
     // Forgetting the device deletes what it left for a later attempt.
     let big = pattern(2 * MIB);
     let id = crypto::uuid4();
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&id), Some(&offer_plain(&id, &big, true)));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(&offer_plain(&id, &big, true)));
     r.inbox.chunk(1, PEER, &id, Some(0), &big[..MIB], fast::MAX_PLAINTEXT);
     r.inbox.chunk(1, PEER, &id, Some(1), &big[MIB..MIB + 10], fast::MAX_PLAINTEXT);
     r.inbox.closed(1, "closed_by_peer");
@@ -844,6 +846,53 @@ async fn the_inbox_keeps_to_its_rules() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// files_large_draft1 (docs/protocol.md "Large files"): the inbox takes a single file over 10 GiB only from a device
+/// that shows the key, and never over 256 GiB. No file that size is needed: the offer says 18 GiB.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_over_10_gib_need_the_large_files_key() {
+    let r = inbox(true);
+    let (h, mut out) = Handle::for_tests(1);
+    let sha = crypto::b64(ring::digest::digest(&ring::digest::SHA256, b"x").as_ref());
+    let offer = |id: &str, size: u64| json!({"transferId": id, "name": "film.mkv", "mimeType": "video/x-matroska", "size": size, "sha256": sha}).to_string();
+    let film = 18 * GIB;
+    let id = crypto::uuid4();
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(offer(&id, film).as_bytes()));
+    assert_eq!(sent(&mut out), vec!["files.cancel"], "over 10 GiB from a device without the key");
+    let large = PeerKeys { resume: true, large: true };
+    let id = crypto::uuid4();
+    r.inbox.offer(&h, 1, PEER, large, &offer_message(&id), Some(offer(&id, 10 * GIB).as_bytes()));
+    let id = crypto::uuid4();
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(offer(&id, 10 * GIB).as_bytes()));
+    let id = crypto::uuid4();
+    r.inbox.offer(&h, 1, PEER, large, &offer_message(&id), Some(offer(&id, film).as_bytes()));
+    assert_eq!(sent(&mut out), vec!["files.accept", "files.accept", "files.accept"], "10 GiB from anyone, 18 GiB with the key");
+    let id = crypto::uuid4();
+    r.inbox.offer(&h, 1, PEER, large, &offer_message(&id), Some(offer(&id, 256 * GIB + 1).as_bytes()));
+    assert_eq!(sent(&mut out), vec!["files.cancel"], "over 256 GiB from anyone");
+    r.inbox.closed(1, "closed_by_peer");
+    assert_eq!(names(&r.files()), Vec::<String>::new(), "nothing kept of files that never started");
+    let _ = fs::remove_dir_all(&r.dir);
+}
+
+/// `bridgey send` checks every file against the device's limit before it reads any, and says the limit plainly; a
+/// file whose length moves while it is hashed is not offered.
+#[test]
+fn send_says_when_a_file_is_too_large_or_changed() {
+    let without = Map::new();
+    let with: Map<String, Value> = [(transfer::LARGE_FEATURE.to_string(), Value::Bool(true))].into_iter().collect();
+    let odd: Map<String, Value> = [(transfer::LARGE_FEATURE.to_string(), Value::String("true".into()))].into_iter().collect();
+    assert_eq!(send_limit(&without), 10 * GIB);
+    assert_eq!(send_limit(&odd), 10 * GIB, "true only for JSON true");
+    assert_eq!(send_limit(&with), 256 * GIB);
+    let e = too_large("/films/film.mkv", send_limit(&without));
+    assert_eq!(e.message, "/films/film.mkv: Too large: Bridgey sends files up to 10 GB");
+    assert_eq!((e.code.as_str(), e.exit), ("too_large", 2));
+    assert_eq!(too_large("/x", send_limit(&with)).message, "/x: Too large: Bridgey sends files up to 256 GB");
+    let e = changed("/films/film.mkv");
+    assert_eq!(e.message, "/films/film.mkv: The file changed while Bridgey was reading it. Try again when it has finished.");
+    assert_eq!(e.exit, 1);
+}
+
 /// Kept partials survive a restart through their records, and a start sweeps records whose partial is gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn records_survive_a_restart() {
@@ -851,7 +900,7 @@ async fn records_survive_a_restart() {
     let big = pattern(3 * MIB);
     let (h, _out) = Handle::for_tests(1);
     let id = crypto::uuid4();
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&id), Some(&offer_plain(&id, &big, true)));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(&offer_plain(&id, &big, true)));
     r.inbox.chunk(1, PEER, &id, Some(0), &big[..MIB], fast::MAX_PLAINTEXT);
     r.inbox.chunk(1, PEER, &id, Some(1), &big[MIB..2 * MIB], fast::MAX_PLAINTEXT);
     r.inbox.chunk(1, PEER, &id, Some(2), &big[2 * MIB..2 * MIB + 1], fast::MAX_PLAINTEXT);
@@ -898,13 +947,13 @@ async fn a_file_that_would_leave_too_little_free_is_refused() {
     // 2 MiB fits (3 GiB free, 2 GiB kept).
     let small = pattern(2 * MIB);
     let first = crypto::uuid4();
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&first), Some(&offer_plain(&first, &small, false)));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&first), Some(&offer_plain(&first, &small, false)));
     assert_eq!(sent(&mut out), vec!["files.accept"]);
     // 1 GiB more would leave about 2 GiB minus the first file's 2 MiB still to come: refused.
     let big = crypto::uuid4();
     let sha = crypto::b64(ring::digest::digest(&ring::digest::SHA256, b"x").as_ref());
     let offer = json!({"transferId": big, "name": "backup.tar", "mimeType": "application/x-tar", "size": GIB, "sha256": sha}).to_string();
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&big), Some(offer.as_bytes()));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&big), Some(offer.as_bytes()));
     assert_eq!(sent(&mut out), vec!["files.cancel"]);
     let report = r.wait("refused", |x| match x {
         Report::NoSpace { transfer_id, needed, free, floor, during: false, .. } if *transfer_id == big => Some((*needed, *free, *floor)),
@@ -918,11 +967,11 @@ async fn a_file_that_would_leave_too_little_free_is_refused() {
     // A lower floor takes it; a volume that does not say takes it too, as the apps do.
     let low = inbox_on(true, volume(&free, 10 * GIB), MinFree::Bytes(512 << 20));
     let (h2, mut out2) = Handle::for_tests(2);
-    low.inbox.offer(&h2, 2, PEER, true, &offer_message(&big), Some(offer.as_bytes()));
+    low.inbox.offer(&h2, 2, PEER, RESUME, &offer_message(&big), Some(offer.as_bytes()));
     assert_eq!(sent(&mut out2), vec!["files.accept"]);
     let unknown = inbox_on(true, Arc::new(|_: &Path| None), MinFree::Default);
     let (h3, mut out3) = Handle::for_tests(3);
-    unknown.inbox.offer(&h3, 3, PEER, true, &offer_message(&big), Some(offer.as_bytes()));
+    unknown.inbox.offer(&h3, 3, PEER, RESUME, &offer_message(&big), Some(offer.as_bytes()));
     assert_eq!(sent(&mut out3), vec!["files.accept"]);
 }
 
@@ -935,7 +984,7 @@ async fn a_file_stops_when_free_space_runs_low_while_it_comes_in() {
     let (h, mut out) = Handle::for_tests(1);
     let data = pattern(12 * MIB);
     let id = crypto::uuid4();
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&id), Some(&offer_plain(&id, &data, true)));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(&offer_plain(&id, &data, true)));
     assert_eq!(sent(&mut out), vec!["files.accept"]);
     for (seq, block) in data.chunks(MIB).enumerate().take(4) {
         r.inbox.chunk(1, PEER, &id, Some(seq as u64), block, fast::MAX_PLAINTEXT);
@@ -968,7 +1017,7 @@ async fn a_resume_without_room_keeps_its_partial() {
     let data = pattern(3 * MIB);
     let (h, _out) = Handle::for_tests(1);
     let first = crypto::uuid4();
-    r.inbox.offer(&h, 1, PEER, true, &offer_message(&first), Some(&offer_plain(&first, &data, true)));
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&first), Some(&offer_plain(&first, &data, true)));
     r.inbox.chunk(1, PEER, &first, Some(0), &data[..MIB], fast::MAX_PLAINTEXT);
     r.inbox.chunk(1, PEER, &first, Some(1), &data[MIB..2 * MIB], fast::MAX_PLAINTEXT);
     r.inbox.closed(1, "closed_by_peer");
@@ -977,7 +1026,7 @@ async fn a_resume_without_room_keeps_its_partial() {
     free.store(2 * GIB + MIB as u64 / 2, Ordering::Relaxed);
     let (h, mut out) = Handle::for_tests(2);
     let second = crypto::uuid4();
-    r.inbox.offer(&h, 2, PEER, true, &offer_message(&second), Some(&offer_plain(&second, &data, true)));
+    r.inbox.offer(&h, 2, PEER, RESUME, &offer_message(&second), Some(&offer_plain(&second, &data, true)));
     assert_eq!(sent(&mut out), vec!["files.cancel"]);
     let needed = r.wait("refused", |x| match x {
         Report::NoSpace { needed, during: false, .. } => Some(*needed),
@@ -990,7 +1039,7 @@ async fn a_resume_without_room_keeps_its_partial() {
     // With room again, the next attempt resumes it.
     free.store(3 * GIB, Ordering::Relaxed);
     let third = crypto::uuid4();
-    r.inbox.offer(&h, 2, PEER, true, &offer_message(&third), Some(&offer_plain(&third, &data, true)));
+    r.inbox.offer(&h, 2, PEER, RESUME, &offer_message(&third), Some(&offer_plain(&third, &data, true)));
     assert!(settle(&mut out, "files.resume").await.iter().all(|k| k != "files.cancel"));
 }
 

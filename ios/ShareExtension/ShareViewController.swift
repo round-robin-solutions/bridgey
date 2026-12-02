@@ -204,9 +204,16 @@ final class ShareModel: ObservableObject {
                 case let .file(url, name): pending.insert(try client.sendFile(id, url: url, name: name, mime: nil))
                 }
             } catch {
-                phase = .failed((error as? CoreError)?.code == CoreError.featureOff
-                    ? String(localized: "That’s turned off on \(name(id)). Turn it on in Bridgey there.")
-                    : error.localizedDescription)
+                let code = (error as? CoreError)?.code
+                if code == CoreError.featureOff {
+                    phase = .failed(String(localized: "That’s turned off on \(name(id)). Turn it on in Bridgey there."))
+                } else if code == CoreError.tooLarge, case .file = item {
+                    // Over the device's limit: 256 GB while it shows files_large_draft1, else 10 GB.
+                    let limitGB = on(id, "files_large_draft1") ? 256 : 10
+                    phase = .failed(String(localized: "Too large: Bridgey sends files up to \(limitGB) GB"))
+                } else {
+                    phase = .failed(error.localizedDescription)
+                }
                 return
             }
         }
