@@ -981,7 +981,7 @@ impl Client {
         let file = OutgoingFile {
             transfer,
             path: path.to_path_buf(),
-            name: "large.bin".into(),
+            name: "large-offer".into(),
             mime: "application/octet-stream".into(),
             size,
             sha256: crate::crypto::b64(&[0u8; 32]),
