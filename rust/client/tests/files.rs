@@ -1,6 +1,6 @@
-//! Files and links between two session clients: both ways, refused when the switch is off, cancelled, and a
-//! changed file is never sent as the one offered. The wire is the apps' (docs/protocol.md "Files (`files.v1`)",
-//! "Quick actions"); the iOS app is the first host to use it.
+//! Files and links between two session clients: both ways, refused when the switch is off, cancelled, a changed file
+//! is never sent as the one offered, and the size limits with and without files_large_draft1. The wire is the apps'
+//! (docs/protocol.md "Files (`files.v1`)", "Large files", "Quick actions"); the iOS app is the first host to use it.
 
 use bridgey_core::{Client, Config, Event, MemoryStorage, Next, SendStatus};
 use std::path::PathBuf;
@@ -25,6 +25,11 @@ fn temp_dir(tag: &str) -> PathBuf {
 
 impl Peer {
     fn new(name: &str, files: bool) -> Peer {
+        Peer::with(name, files, true)
+    }
+
+    /// `large`: files_large_draft1 on (as every new build) or off (as a build without it).
+    fn with(name: &str, files: bool, large: bool) -> Peer {
         let dir = temp_dir(name);
         let mut config = Config::new(name, "ios");
         config.port = 0;
@@ -32,6 +37,7 @@ impl Peer {
         config.receive_dir = Some(dir.join("received"));
         config.defaults.set("files", files);
         config.defaults.set("links", true);
+        config.large_files = large;
         let client = Arc::new(Client::start(config, Arc::new(MemoryStorage::default())).expect("client starts"));
         let log: Arc<(Mutex<Vec<Event>>, Condvar)> = Arc::default();
         let pump = {
@@ -318,4 +324,72 @@ fn devices_the_host_finds_come_and_go() {
     assert_eq!(c.snapshot()["nearby"].as_array().unwrap().len(), 0);
     assert!(c.remove_discovered("not an address", 1).is_err());
     c.stop();
+}
+
+const GIB: u64 = 1024 * 1024 * 1024;
+
+/// A file of `size` bytes that takes no room: a hole the file system fills with zeros when read.
+#[cfg(unix)]
+fn sparse(p: &Peer, name: &str, size: u64) -> PathBuf {
+    let path = p.dir.join(name);
+    std::fs::File::create(&path).unwrap().set_len(size).unwrap();
+    path
+}
+
+fn failed(p: &Peer, transfer: u64) -> String {
+    p.wait("failed", |e| match e {
+        Event::FileFailed { transfer: t, reason, incoming: false, .. } if *t == transfer => Some(reason.clone()),
+        _ => None,
+    })
+}
+
+/// A device without files_large_draft1 takes files up to 10 GiB: an 18 GiB film is refused before anything reads it,
+/// and the host learns the limit to say ("Bridgey sends files up to 10 GB").
+#[cfg(unix)]
+#[test]
+fn a_device_without_large_files_refuses_a_film_over_10_gib_at_once() {
+    let (a, b) = (Peer::new("A", true), Peer::with("B", true, false));
+    pair(&a, &b);
+    assert_eq!(a.client.file_limit(&b.id()), 10 * GIB);
+    assert_eq!(b.client.file_limit(&a.id()), 10 * GIB, "only when both show the key");
+    let film = sparse(&a, "film.mkv", 18 * GIB);
+    let started = Instant::now();
+    assert!(matches!(a.client.send_file(&b.id(), &film, None, None), Err(bridgey_core::ClientError::TooLarge)));
+    assert!(started.elapsed() < Duration::from_secs(2), "refused without hashing 18 GiB");
+    // An offer of 18 GiB that reached the session anyway (the device's map changed after it was queued) is not sent.
+    let stub = a.write("stub.bin", b"a few bytes");
+    let t = a.client.offer_as_size_for_tests(&b.id(), &stub, 18 * GIB).unwrap();
+    assert_eq!(failed(&a, t), "too_large");
+    a.stop();
+    b.stop();
+}
+
+/// Between two devices with files_large_draft1 a single file may be up to 256 GiB: the receiver takes an 18 GiB offer
+/// (or refuses it only for room), and a file over 256 GiB is refused at once.
+#[test]
+fn devices_with_large_files_take_a_film_over_10_gib() {
+    let (a, b) = (Peer::new("A", true), Peer::new("B", true));
+    pair(&a, &b);
+    a.wait("key", |e| matches!(e, Event::Features { remote, .. } if remote.get("files_large_draft1")).then_some(()));
+    assert_eq!(a.client.file_limit(&b.id()), 256 * GIB);
+    // No 18 GiB on disk: the offer says 18 GiB and the stubbed reader has a few bytes.
+    let stub = a.write("stub.bin", b"a few bytes");
+    a.client.offer_as_size_for_tests(&b.id(), &stub, 18 * GIB).unwrap();
+    let answer = b.wait("offer at B", |e| match e {
+        Event::FileIncoming { size, .. } => Some(Ok(*size)),
+        Event::FileFailed { incoming: true, reason, .. } => Some(Err(reason.clone())),
+        _ => None,
+    });
+    match answer {
+        Ok(size) => assert_eq!(size, 18 * GIB),
+        // A test machine with less than 18 GiB free: past the size check, refused for room.
+        Err(reason) => assert_eq!(reason, "storage"),
+    }
+    #[cfg(unix)]
+    {
+        let huge = sparse(&a, "huge.img", 256 * GIB + 1);
+        assert!(matches!(a.client.send_file(&b.id(), &huge, None, None), Err(bridgey_core::ClientError::TooLarge)));
+    }
+    a.stop();
+    b.stop();
 }

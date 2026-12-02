@@ -173,16 +173,22 @@ class FastFrameSessionTest {
         override fun onCreate() = true
         override fun query(uri: android.net.Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?) =
             android.database.MatrixCursor(arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE))
-                .apply { addRow(arrayOf<Any>("interop.bin", file!!.length())) }
+                .apply { addRow(arrayOf<Any>("interop.bin", size ?: file!!.length())) }
         override fun getType(uri: android.net.Uri) = "application/octet-stream"
-        override fun openFile(uri: android.net.Uri, mode: String) =
-            android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+        override fun openFile(uri: android.net.Uri, mode: String): android.os.ParcelFileDescriptor {
+            opens.incrementAndGet()
+            return android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         override fun insert(uri: android.net.Uri, values: android.content.ContentValues?) = null
         override fun delete(uri: android.net.Uri, selection: String?, selectionArgs: Array<out String>?) = 0
         override fun update(uri: android.net.Uri, values: android.content.ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
 
         companion object {
             var file: java.io.File? = null
+            /** The size the provider reports, when not the file's own (a stubbed reader for sizes no test can hold). */
+            var size: Long? = null
+            /** How often the file was opened, to tell a file refused before it was read. */
+            val opens = java.util.concurrent.atomic.AtomicInteger()
         }
     }
 

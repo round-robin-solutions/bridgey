@@ -3405,8 +3405,10 @@ class PairingCoordinator(
                 updateFileTransfer(transferId, metadata.first, mutableFileTransferStatus.value!!, false)
                 return@launch
             }
-            if (metadata.third > MAX_FILE_SIZE) {
-                mutableFileTransferStatus.value = appContext.getString(R.string.file_status_too_large)
+            // 10 GiB, or 256 GiB when both show files_large_draft1: an oversize file fails here, before it is read.
+            val limit = FileLimits.maximum(connectedSession.largeFiles)
+            if (metadata.third > limit) {
+                mutableFileTransferStatus.value = appContext.getString(R.string.file_status_too_large, FileLimits.gigabytes(limit))
                 updateFileTransfer(transferId, metadata.first, mutableFileTransferStatus.value!!, false)
                 return@launch
             }
@@ -3419,6 +3421,12 @@ class PairingCoordinator(
                 } ?: error("File unavailable")
             }.getOrElse {
                 mutableFileTransferStatus.value = appContext.getString(R.string.file_status_unreadable)
+                updateFileTransfer(transferId, metadata.first, mutableFileTransferStatus.value!!, false)
+                return@launch
+            }
+            // Its length changed while it was read (a download still running): the hash describes no file to send.
+            if (hashed.second != metadata.third) {
+                mutableFileTransferStatus.value = appContext.getString(R.string.file_status_changed)
                 updateFileTransfer(transferId, metadata.first, mutableFileTransferStatus.value!!, false)
                 return@launch
             }
@@ -4998,7 +5006,8 @@ class PairingCoordinator(
         val mimeType = payload.optString("mimeType", "application/octet-stream")
         val size = payload.optLong("size", -1)
         val hash = payload.optString("sha256")
-        if (runCatching { UUID.fromString(transferId) }.isFailure || name.isBlank() || size !in 0..MAX_FILE_SIZE ||
+        // Over 10 GiB only between two peers that show files_large_draft1 (FileLimits.kt).
+        if (runCatching { UUID.fromString(transferId) }.isFailure || name.isBlank() || !FileLimits.allows(size, current.largeFiles) ||
             runCatching { Base64.decode(hash, Base64.DEFAULT).size == 32 }.getOrDefault(false).not() ||
             incomingFiles.containsKey(transferId)
         ) return fail(current, "Invalid file offer")
@@ -5094,7 +5103,7 @@ class PairingCoordinator(
     }
 
     /**
-     * Reads a kept partial's verified bytes again off the session's thread (up to 10 GiB), sending files.resume.wait
+     * Reads a kept partial's verified bytes again off the session's thread (up to 256 GiB), sending files.resume.wait
      * every 30 seconds meanwhile so the sender keeps waiting (and the row stays alive), then answers files.resume or,
      * when the bytes no longer match their record, files.accept from byte zero.
      */
@@ -5848,6 +5857,8 @@ class PairingCoordinator(
         featureValues.put(FILES_FAST_FEATURE_KEY, true)
         // Draft, edition only: resuming files from the last verified chunk (FileResume.kt). A capability, on protocol 2 only.
         featureValues.put(FILES_RESUME_FEATURE_KEY, current.envelopeKey != null)
+        // Draft, edition only: single files up to 256 GiB (FileLimits.kt). A capability, on protocol 2 only.
+        featureValues.put(FILES_LARGE_FEATURE_KEY, current.envelopeKey != null)
         // Draft, edition only: the agents mirror (agents.state, agents.grant_set, codes.found, codes.read). A capability.
         featureValues.put(dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY, true)
         // Draft, edition only: LAN first (LanFirst.kt). Capabilities, so always on: the duplicate rule both ends run
@@ -5897,6 +5908,8 @@ class PairingCoordinator(
         }
         current.peerFast = drafts[FILES_FAST_FEATURE_KEY] == true
         current.peerResume = drafts[FILES_RESUME_FEATURE_KEY] == true
+        // Read outside the golden vectors' draft list, like LAN first.
+        current.peerLarge = decodeFeatureFlag(plaintext, FILES_LARGE_FEATURE_KEY)
         if (current.resumeFiles) resumePeers += deviceId else resumePeers -= deviceId
         BridgeyLogging.i(LogCategory.CONNECTION, "TRANSPORT fast transfers=${current.fastTransfers} peerKey=${current.peerFast} protocol2=${current.envelopeKey != null} lanFirst=$lanFirst tier=${current.tier.wire}")
         // Mac screen to phone: read outside the golden vectors' draft list, like LAN first.
@@ -6817,7 +6830,6 @@ class PairingCoordinator(
     private companion object {
         fun defaultFeatureState(): Map<BridgeyFeature, Boolean> = BridgeyFeature.entries.associateWith(::featureEnabledByLegacyPeer)
         const val FILE_CHUNK_SIZE = 24 * 1024
-        const val MAX_FILE_SIZE = 10L * 1024 * 1024 * 1024
         const val MAX_NOTIFICATION_ICON_BASE64_LENGTH = 28 * 1024
         const val CONNECT_TIMEOUT_MILLIS = ReconnectPolicy.CONNECT_TIMEOUT_MILLIS
         const val HANDSHAKE_TIMEOUT_MILLIS = 20_000L
@@ -6900,6 +6912,12 @@ class PairingCoordinator(
 
         /** Resuming files with this peer (FileResume.kt): both show the key, on protocol 2, never with an agent. */
         val resumeFiles: Boolean get() = peerResume && envelopeKey != null && !agent
+
+        /** The peer's latest features.update shows files_large_draft1. */
+        @Volatile var peerLarge = false
+
+        /** Single files up to 256 GiB with this peer (FileLimits.kt): both show the key, on protocol 2. */
+        val largeFiles: Boolean get() = peerLarge && envelopeKey != null
 
         fun allowBinaryFrames(key: ByteArray, localDeviceId: String, remoteDeviceId: String) {
             binaryContext = BinaryContext(key, localDeviceId, remoteDeviceId)

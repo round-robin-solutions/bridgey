@@ -55,7 +55,7 @@ impl From<&str> for CliError {
 
 pub fn exit_for(code: &str) -> i32 {
     match code {
-        "usage" => 2,
+        "usage" | "too_large" => 2,
         "unreachable" => 3,
         "timeout" => 4,
         "not_granted" => 5,

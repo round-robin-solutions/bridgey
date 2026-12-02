@@ -73,6 +73,8 @@ pub struct Config {
     pub fast_transfers: bool,
     /// Resume interrupted files from their last verified chunk (files_resume_draft1) with devices that show it.
     pub file_resume: bool,
+    /// Single files up to 256 GiB instead of 10 GiB (files_large_draft1) with devices that show it.
+    pub large_files: bool,
 }
 
 impl Config {
@@ -92,6 +94,7 @@ impl Config {
             manual_connect: false,
             fast_transfers: true,
             file_resume: true,
+            large_files: true,
         }
     }
 }
@@ -229,6 +232,8 @@ struct HashJob {
     path: PathBuf,
     name: String,
     mime: String,
+    /// Its size when it was queued: a file whose size changes before or while it is hashed is still being written.
+    size: u64,
 }
 
 /// Connect away from home: the core's node while the setting is on, and what it reports.
@@ -259,6 +264,8 @@ pub(crate) struct Inner {
     /// files_resume_draft1: the switch, and the partials kept for a later attempt (their records in `storage`).
     file_resume: AtomicBool,
     resume: Mutex<resume::Store>,
+    /// files_large_draft1: the switch (a capability, on unless a test turns it off).
+    large_files: AtomicBool,
     /// Tests only: the size of the chunks sent (0: the protocol's).
     chunk_size: AtomicUsize,
     /// Tests only: senders stop after this many bytes of a file (0: never).
@@ -321,6 +328,7 @@ impl Client {
             fast_transfers: AtomicBool::new(config.fast_transfers),
             file_resume: AtomicBool::new(config.file_resume),
             resume: Mutex::new(resume::Store::default()),
+            large_files: AtomicBool::new(config.large_files),
             chunk_size: AtomicUsize::new(0),
             send_limit: AtomicU64::new(0),
             resume_timing: Mutex::new(None),
@@ -600,24 +608,34 @@ impl Client {
         Ok(request)
     }
 
+    /// The largest single file `device_id` takes now: 256 GiB while both ends show `files_large_draft1`, else 10 GiB.
+    /// Apps say it when a file is too large ("Bridgey sends files up to 10 GB").
+    pub fn file_limit(&self, device_id: &str) -> u64 {
+        self.inner.file_limit(&device_id.to_ascii_lowercase())
+    }
+
     /// Sends a file to a connected device: hashed first, then offered, then sent in chunks once accepted. Files to
     /// one device go one at a time, in order. The result arrives as `FileDone` or `FileFailed` with the returned
     /// transfer ID, with `FileProgress` meanwhile. `name` defaults to the file's own name and `mime` to one from it.
+    /// A file over the device's limit (`file_limit`) is refused at once with `TooLarge`, before anything reads it.
     pub fn send_file(&self, device_id: &str, path: &Path, name: Option<&str>, mime: Option<&str>) -> Result<u64, ClientError> {
         self.inner.check()?;
         let meta = std::fs::metadata(path).map_err(|e| ClientError::InvalidArgument(if e.kind() == std::io::ErrorKind::NotFound { "no such file" } else { "unreadable file" }))?;
         if !meta.is_file() {
             return Err(ClientError::InvalidArgument("not a file"));
         }
-        if meta.len() > crate::transfer::MAX_FILE {
+        if meta.len() > crate::transfer::MAX_FILE_LARGE {
             return Err(ClientError::TooLarge);
         }
         let (_, id) = self.inner.feature_session(device_id, "files")?;
+        if meta.len() > self.inner.file_limit(&id) {
+            return Err(ClientError::TooLarge);
+        }
         let own = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let name = crate::transfer::safe_name(name.filter(|n| !n.trim().is_empty()).unwrap_or(&own));
         let mime = mime.filter(|m| !m.is_empty() && m.len() <= 128).map(str::to_string).unwrap_or_else(|| crate::transfer::mime_for(&name).to_string());
         let transfer = self.inner.next_id();
-        let job = HashJob { transfer, path: path.to_path_buf(), name, mime };
+        let job = HashJob { transfer, path: path.to_path_buf(), name, mime, size: meta.len() };
         let mut st = self.inner.state.lock().unwrap();
         st.transfers.insert(transfer, id.clone());
         st.unhanded.insert(transfer);
@@ -814,6 +832,16 @@ impl Client {
         }
     }
 
+    /// Single files up to 256 GiB with devices that show files_large_draft1 (on by default). Off keeps every device to
+    /// 10 GiB, as a build without it.
+    pub fn set_large_files(&self, on: bool) {
+        self.inner.large_files.store(on, Ordering::Relaxed);
+        let connected: Vec<String> = self.inner.state.lock().unwrap().connected.keys().cloned().collect();
+        for id in connected {
+            self.inner.send_policy(&id);
+        }
+    }
+
     /// Dismisses a phone notification on the phone (`notifications.dismiss`).
     pub fn dismiss_notification(&self, device_id: &str, notification_id: &str) -> Result<(), ClientError> {
         self.inner.encrypted_to(device_id, "notifications", "notifications.dismiss", crate::notifications::dismiss_payload(notification_id))
@@ -941,6 +969,30 @@ impl Client {
             _ => return Err(ClientError::InvalidArgument("kind")),
         };
         self.inner.encrypted_to(device_id, feature, kind, payload.to_string())
+    }
+
+    /// Tests only: offers the file at `path` to `device_id` as if it had `size` bytes, without reading it (a stubbed
+    /// reader): what each end does with an offer of that size, with no such file on disk. Sending stops at the end of
+    /// the real file, and the transfer ends as any other that comes up short.
+    #[doc(hidden)]
+    pub fn offer_as_size_for_tests(&self, device_id: &str, path: &Path, size: u64) -> Result<u64, ClientError> {
+        let (_, id) = self.inner.feature_session(device_id, "files")?;
+        let transfer = self.inner.next_id();
+        let file = OutgoingFile {
+            transfer,
+            path: path.to_path_buf(),
+            name: "large-offer".into(),
+            mime: "application/octet-stream".into(),
+            size,
+            sha256: crate::crypto::b64(&[0u8; 32]),
+            blocks: resume::Blocks::default(),
+            folder: None,
+        };
+        if self.inner.send_hashed_file(&id, file) {
+            Ok(transfer)
+        } else {
+            Err(ClientError::NotConnected)
+        }
     }
 
     /// Tests and recorded vectors only: chunks of this many bytes (0: the protocol's 24 KiB or 256 KiB).
@@ -1093,6 +1145,8 @@ impl Inner {
         policy.set(fast::FEATURE, self.fast_transfers.load(Ordering::Relaxed));
         // Also a capability: resuming needs nothing from the person.
         policy.set(resume::FEATURE, self.file_resume.load(Ordering::Relaxed));
+        // And files over 10 GiB (files_large_draft1), used only on a protocol 2 session.
+        policy.set(crate::transfer::LARGE_FEATURE, self.large_files.load(Ordering::Relaxed));
         // Connect away from home: while the node runs, for every peer.
         policy.set(CONNECT_FEATURE, self.connect.lock().unwrap().node.is_some());
         policy
@@ -1283,7 +1337,7 @@ impl Inner {
     /// Hashes one device's files in order and hands each to its session, which offers them one at a time.
     async fn hash_loop(self: Arc<Self>, device_id: String, mut jobs: mpsc::UnboundedReceiver<HashJob>) {
         while let Some(job) = jobs.recv().await {
-            let HashJob { transfer, path, name, mime } = job;
+            let HashJob { transfer, path, name, mime, size: queued } = job;
             let fail = |reason: &str| {
                 let mut st = self.state.lock().unwrap();
                 st.transfers.remove(&transfer);
@@ -1297,6 +1351,18 @@ impl Inner {
             if !self.state.lock().unwrap().unhanded.contains(&transfer) {
                 continue;
             }
+            // Looked at again before reading it: still being written, or over the device's limit now.
+            let now = match std::fs::metadata(&path) {
+                Ok(m) => m.len(),
+                Err(_) => {
+                    fail("unreadable");
+                    continue;
+                }
+            };
+            if let Err(reason) = crate::transfer::recheck(queued, now, self.file_limit(&device_id)) {
+                fail(reason);
+                continue;
+            }
             let hashed = {
                 let path = path.clone();
                 tokio::task::spawn_blocking(move || resume::hash_file(&path)).await
@@ -1305,8 +1371,9 @@ impl Inner {
                 fail("unreadable");
                 continue;
             };
-            if size > crate::transfer::MAX_FILE {
-                fail("unreadable");
+            // Its length changed while it was hashed (a download still running): the hash describes no file.
+            if size != queued {
+                fail("changed");
                 continue;
             }
             let file = OutgoingFile { transfer, path, name: name.clone(), mime, size, sha256, blocks, folder: None };
@@ -1980,6 +2047,13 @@ impl Inner {
     /// The device's latest feature map, while it is connected.
     pub(crate) fn remote_features(&self, device_id: &str) -> Option<FeatureMap> {
         self.state.lock().unwrap().remote.get(device_id).cloned()
+    }
+
+    /// The largest single file `device_id` (lowercase) takes now. Devices show files_large_draft1 only on protocol 2
+    /// sessions; the session checks that again before it offers a file.
+    pub(crate) fn file_limit(&self, device_id: &str) -> u64 {
+        let remote = self.remote_features(device_id).is_some_and(|r| r.get(crate::transfer::LARGE_FEATURE));
+        crate::transfer::max_file(remote && self.policy_for(device_id).get(crate::transfer::LARGE_FEATURE))
     }
 
     /// A connected device's session, whatever the switches.

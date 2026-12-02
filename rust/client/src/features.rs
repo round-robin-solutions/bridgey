@@ -11,12 +11,12 @@ pub const REQUIRED: [&str; 5] = ["clipboard", "files", "notifications", "battery
 pub const OPTIONAL: [&str; 4] = ["ping", "links", "media", "calls"];
 /// Every other key in protocol/messages.json. Each is read from any map, whatever else it holds, as Android and the
 /// Mac read the keys they know (docs/protocol.md "Session negotiation"); a test keeps the list complete.
-pub const EDITION: [&str; 37] = [
+pub const EDITION: [&str; 38] = [
     "clipboard_files_draft1", "remote_input_draft1", "sms_codes_draft1", "email_codes_draft1", "folders_draft1",
     "places_draft1", "files_browse_draft1", "folders_receive_draft1", "mac_actions_draft1", "links_open_draft1",
     "focus_sync_draft1", "camera_draft1", "updates_draft1", "screen_draft1", "screen_control_draft1",
-    "phone_control_draft1", "files_fast_draft1", "files_resume_draft1", "sms_draft1", "settings_sync_draft1",
-    "connect_draft1", "lan_first_draft1", "lan_first_draft2", "agent_draft1", "notify_draft1", "ask_draft1",
+    "phone_control_draft1", "files_fast_draft1", "files_resume_draft1", "files_large_draft1", "sms_draft1",
+    "settings_sync_draft1", "connect_draft1", "lan_first_draft1", "lan_first_draft2", "agent_draft1", "notify_draft1", "ask_draft1",
     "clipboard_request_draft1", "agent_codes_draft1", "agents_mirror_draft1", "codes_detect_draft1",
     "agent_notifications_draft1", "call_quiet_draft1", "dialer_draft1", "device_presence_draft1",
     "share_receive_draft1", "notification_routing_draft1", "handoff_takeover_draft1",

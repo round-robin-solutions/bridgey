@@ -15,7 +15,7 @@ wire changed with the freeze. This page sets out which parts of the protocol 1.0
 
 | | Core | Extension | Draft | Deprecated |
 | --- | --- | --- | --- | --- |
-| Feature keys (46) | 6 | 28 (4 upstream, 24 edition) | 12 | 0 |
+| Feature keys (47) | 6 | 28 (4 upstream, 24 edition) | 13 | 0 |
 | Message kinds (202) | 30 | 130 (9 upstream, 121 edition) | 42 | 0 |
 
 The notable calls:
@@ -117,6 +117,7 @@ Beta 2). The iOS app runs the same client but its first slice enables only pairi
 | `screen_control_draft1` | draft | 1.0 Beta 5, 25 Nov | Android, Mac | `display-v1.json` | 1 day old |
 | `phone_control_draft1` | draft | 1.0 Beta 6, 25 Nov | Android, Mac | `phone-control-v1.json` | 1 day old |
 | `files_resume_draft1` | draft | 1.0 Beta 4, 25 Nov | Android, Mac, Windows, CLI | `files-resume-v1.json` | 1 day old; folder resume designed, not built |
+| `files_large_draft1` | draft | after the freeze | Android, Mac, Windows, iOS (rust/client), CLI | `files-large-v1.json` | Added after the freeze under its own key: single files up to 256 GiB, no messages of its own |
 | `lan_first_draft1` | draft | 1.0 Beta 2, 24 Nov | Android, Mac | behaviour only | 2 days old, already followed by `_draft2` |
 | `lan_first_draft2` | draft | 1.0 Beta 5, 25 Nov | Android, Mac | behaviour only | 1 day old |
 | `call_quiet_draft1` | draft | 0.11 Beta 1, 15 Nov | Android, Mac | `call-media-v1.json` | 11 days old |

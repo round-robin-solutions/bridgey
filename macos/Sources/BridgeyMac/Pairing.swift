@@ -2519,6 +2519,8 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func prepareFile(_ url: URL, transferID: String, targetID: String) {
+        // 10 GiB, or 256 GiB while the device shows files_large_draft1; checked before the file is read.
+        let limit = FileLimits.maximum(large: registry.session(for: targetID)?.largeFiles == true)
         let preparationCancellation = FileCancellationToken()
         filePreparationCancellations[transferID] = preparationCancellation
         beginFileTransferUI()
@@ -2527,7 +2529,7 @@ final class PairingCoordinator: ObservableObject {
         diagnostics.record(category: "transfer", event: "send_started")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
-                let transfer = try OutgoingFileTransfer(url: url, transferID: transferID, cancellation: preparationCancellation)
+                let transfer = try OutgoingFileTransfer(url: url, transferID: transferID, cancellation: preparationCancellation, limit: limit)
                 DispatchQueue.main.async {
                     // The file goes to the phone it was meant for, even if another is selected now.
                     guard let self, self.fileSendQueues[targetID]?.currentID == transferID else { return }
@@ -2567,10 +2569,12 @@ final class PairingCoordinator: ObservableObject {
                     }
                 }
             } catch {
+                // Too large and changed say so; anything else could not be read.
+                let status = (error as? FileSendError)?.status ?? "Could not read the selected file"
                 DispatchQueue.main.async {
                     guard let self, self.fileSendQueues[targetID]?.currentID == transferID else { return }
-                    self.fileTransferStatus = "Could not read the selected file"
-                    self.markFileTransferFinished(id: transferID, status: self.fileTransferStatus!)
+                    self.fileTransferStatus = status
+                    self.markFileTransferFinished(id: transferID, status: status)
                     self.finishQueuedFile(transferID)
                 }
             }
@@ -3149,6 +3153,7 @@ final class PairingCoordinator: ObservableObject {
                 let phoneID = current.remoteDeviceID
                 current.fastTransfers = draftKeys[filesFastFeatureKey] == true
                 current.peerResume = draftKeys[FileResume.featureKey] == true && !AgentPeerRules.isAgent(draftKeys)
+                current.peerLarge = decodeFeatureFlag(plaintext, FileLimits.largeFeatureKey) && !AgentPeerRules.isAgent(draftKeys)
                 BridgeyLog.transport.notice("fast transfers=\(current.fastTransfers, privacy: .public) peerKey=\(draftKeys[filesFastFeatureKey] == true, privacy: .public) protocol2=\(current.envelopeKey != nil, privacy: .public)")
                 // A server paired over the tailnet says what it is in its own authenticated map: it gets nothing here from now on.
                 if AgentPeerRules.isAgent(draftKeys), !settings.isAgent(phoneID) {
@@ -3440,8 +3445,9 @@ final class PairingCoordinator: ObservableObject {
                       let offer = try? JSONDecoder().decode(FileOfferPayload.self, from: plaintext),
                       UUID(uuidString: offer.transferId) != nil,
                       !offer.name.isEmpty,
-                      offer.size >= 0,
-                      offer.size <= 10 * 1024 * 1024 * 1024,
+                      // Over 10 GiB only between two peers that show files_large_draft1; folder entries are checked
+                      // against their manifest below.
+                      FileLimits.allows(size: offer.size, large: current.largeFiles),
                       Data(base64Encoded: offer.sha256)?.count == 32 else {
                     throw PairingError.invalidMessage
                 }
@@ -4015,6 +4021,8 @@ final class PairingCoordinator: ObservableObject {
         features[filesFastFeatureKey] = FastTransferSettings.enabled
         // Draft, edition only: resuming interrupted files (FileResume.swift). A capability, on protocol 2 sessions only.
         features[FileResume.featureKey] = current.envelopeKey != nil
+        // Draft, edition only: single files up to 256 GiB (FileLimits.swift). A capability, on protocol 2 sessions only.
+        features[FileLimits.largeFeatureKey] = current.envelopeKey != nil
         // Mac only: this device applies Let Bridgey handle copy and paste, so other Macs sync it here. Phones never send it.
         features[handoffTakeoverFeatureKey] = true
         // Draft, edition only: LAN first (LanFirst.swift). Capabilities, so always on; draft2 says this Mac remembers
@@ -6722,6 +6730,11 @@ final class Session {
     /// Resuming files with this peer (files_resume_draft1): it shows the key and the session is on protocol 2.
     var fileResume: Bool { peerResume && envelopeKey != nil }
 
+    /// The peer's latest features.update shows files_large_draft1 (main thread).
+    var peerLarge = false
+    /// Single files up to 256 GiB with this peer (FileLimits.swift): it shows the key and the session is on protocol 2.
+    var largeFiles: Bool { peerLarge && envelopeKey != nil }
+
     /// Protocol 2: every frame but pairing ones carries the envelope tag; pairing.cancel does too once there is a key.
     private func framed(_ message: PairingMessage) -> PairingMessage {
         guard let envelopeKey,
@@ -6964,22 +6977,20 @@ final class OutgoingFileTransfer {
         if isCancelled { throw PairingError.cancelled }
     }
 
-    init(url: URL, transferID: String, cancellation: FileCancellationToken) throws {
+    /// Hashes the file for its offer. `limit` is the device's (FileLimits: 10 GiB, or 256 GiB with files_large_draft1);
+    /// a file over it fails with `FileSendError.tooLarge` before it is read, and one whose length changes while it is
+    /// hashed with `FileSendError.changed`.
+    init(url: URL, transferID: String, cancellation: FileCancellationToken, limit: Int64 = FileLimits.standard) throws {
         self.url = url
         self.transferID = transferID
         displayName = url.lastPathComponent
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])
         let size = Int64(values.fileSize ?? -1)
-        guard size >= 0, size <= 10 * 1024 * 1024 * 1024 else { throw PairingError.invalidMessage }
+        guard size >= 0 else { throw PairingError.invalidMessage }
+        try Self.checkSize(size, limit: limit)
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        var hasher = ResumeHasher(keepBlocks: true)
-        while let data = try handle.read(upToCount: 256 * 1024), !data.isEmpty {
-            guard !cancellation.isCancelled else { throw PairingError.cancelled }
-            hasher.update(data)
-        }
-        // The size the hash describes: a file that changed since its size was read is sent as it was hashed.
-        guard hasher.length == size else { throw PairingError.invalidMessage }
+        let hasher = try Self.hash(expecting: size, cancellation: cancellation) { try handle.read(upToCount: 256 * 1024) }
         blocks = hasher.blocks ?? []
         offer = FileOfferPayload(
             transferId: transferID,
@@ -6988,6 +6999,25 @@ final class OutgoingFileTransfer {
             size: size,
             sha256: hasher.finalize().base64EncodedString()
         )
+    }
+
+    /// A file of `size` bytes against the device's limit, before anything reads it.
+    static func checkSize(_ size: Int64, limit: Int64) throws {
+        guard size <= limit else { throw FileSendError.tooLarge(limit: limit) }
+    }
+
+    /// The SHA-256 and block hashes of what `read` gives (256 KiB at a time, nil or empty at the end). The hash must
+    /// describe a file of `size` bytes: one whose length changed since its size was read (a download still running) is
+    /// not sent.
+    static func hash(expecting size: Int64, cancellation: FileCancellationToken, read: () throws -> Data?) throws -> ResumeHasher {
+        var hasher = ResumeHasher(keepBlocks: true)
+        while let data = try read(), !data.isEmpty {
+            guard !cancellation.isCancelled else { throw PairingError.cancelled }
+            hasher.update(data)
+            guard hasher.length <= size else { throw FileSendError.changed }
+        }
+        guard hasher.length == size else { throw FileSendError.changed }
+        return hasher
     }
 
     /// The files.offer plaintext, marked resumable when `resumable`.

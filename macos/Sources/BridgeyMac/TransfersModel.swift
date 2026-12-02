@@ -144,7 +144,7 @@ enum TransferFailure {
 
     private static func failureStatus(_ status: String) -> Bool {
         let lower = status.lowercased()
-        return ["interrupted", "cancelled", "stalled", "failed", "turned off", "could not", "reconnect", "not enough"].contains { lower.contains($0) }
+        return ["interrupted", "cancelled", "stalled", "failed", "turned off", "could not", "reconnect", "not enough", "too large", "changed while"].contains { lower.contains($0) }
     }
 
     static func chip(row: FileTransferRow?, outcome: TransferHistoryEntry.Outcome) -> Chip {
@@ -175,6 +175,8 @@ enum TransferFailure {
                 return String(format: L10n.text("transfers.window.reason.filesOff", fallback: "File transfer is off on %@"), device)
             }
             if status.contains("not enough") { return L10n.text("transfers.window.reason.space", fallback: "Not enough free space") }
+            // FileSendError: over the device's limit, or still being written. The row's words say it all.
+            if status.hasPrefix("too large") || status.contains("changed while") { return StatusText.localized(row!.status) }
             if status.contains("could not read") || status.contains("could not prepare") {
                 return L10n.text("transfers.window.reason.unreadable", fallback: "The file could not be read")
             }

@@ -1,0 +1,127 @@
+{
+ "format": "bridgey.files-large.v1",
+ "description": "limits: the per-file limit without the key (standard) and with it on both ends (large), in bytes.\nnegotiation: whether large files are on with a peer: the session is on protocol 2 and the peer's latest\nfeatures.update shows files_large_draft1 as JSON true (peer holds the key as the map carries it; no key means the map\nlacks it). offerSize: whether a single-file files.offer of size bytes is within the limit, with large files on or off;\nsenders check it before hashing a file and receivers check every offer. Clipboard items and folder entries keep the\nstandard limit. rust/client, rust/cli, Android and the Mac check every vector. Edit here, then run it.",
+ "feature": "files_large_draft1",
+ "limits": {
+  "standard": 10737418240,
+  "large": 274877906944
+ },
+ "negotiation": [
+  {
+   "name": "both show the key on protocol 2",
+   "protocol2": true,
+   "peer": {
+    "files_large_draft1": true
+   },
+   "expect": true
+  },
+  {
+   "name": "the peer shows it false",
+   "protocol2": true,
+   "peer": {
+    "files_large_draft1": false
+   },
+   "expect": false
+  },
+  {
+   "name": "an older peer whose map lacks the key",
+   "protocol2": true,
+   "peer": {},
+   "expect": false
+  },
+  {
+   "name": "the key as the string true",
+   "protocol2": true,
+   "peer": {
+    "files_large_draft1": "true"
+   },
+   "expect": false
+  },
+  {
+   "name": "the key as the number 1",
+   "protocol2": true,
+   "peer": {
+    "files_large_draft1": 1
+   },
+   "expect": false
+  },
+  {
+   "name": "the key as null",
+   "protocol2": true,
+   "peer": {
+    "files_large_draft1": null
+   },
+   "expect": false
+  },
+  {
+   "name": "a protocol 1 session, whatever the map says",
+   "protocol2": false,
+   "peer": {
+    "files_large_draft1": true
+   },
+   "expect": false
+  }
+ ],
+ "offerSize": [
+  {
+   "name": "an empty file",
+   "size": 0,
+   "large": false,
+   "expect": true
+  },
+  {
+   "name": "exactly 10 GiB without the key",
+   "size": 10737418240,
+   "large": false,
+   "expect": true
+  },
+  {
+   "name": "one byte over 10 GiB without the key",
+   "size": 10737418241,
+   "large": false,
+   "expect": false
+  },
+  {
+   "name": "an 18 GiB film without the key",
+   "size": 19327352832,
+   "large": false,
+   "expect": false
+  },
+  {
+   "name": "an 18 GiB film with the key",
+   "size": 19327352832,
+   "large": true,
+   "expect": true
+  },
+  {
+   "name": "exactly 10 GiB with the key",
+   "size": 10737418240,
+   "large": true,
+   "expect": true
+  },
+  {
+   "name": "exactly 256 GiB with the key",
+   "size": 274877906944,
+   "large": true,
+   "expect": true
+  },
+  {
+   "name": "one byte over 256 GiB with the key",
+   "size": 274877906945,
+   "large": true,
+   "expect": false
+  },
+  {
+   "name": "1 TiB with the key",
+   "size": 1099511627776,
+   "large": true,
+   "expect": false
+  },
+  {
+   "name": "2^53-1 bytes with the key",
+   "size": 9007199254740991,
+   "large": true,
+   "expect": false
+  }
+ ]
+}

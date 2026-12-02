@@ -136,11 +136,12 @@ class FileResumeSessionTest {
             }
         }
 
-        fun features(resume: Boolean, fast: Boolean = false) {
+        fun features(resume: Boolean, fast: Boolean = false, large: Boolean = false) {
             val features = JSONObject().apply {
                 BridgeyFeature.entries.forEach { put(it.key, true) }
                 put(FILES_FAST_FEATURE_KEY, fast)
                 put(FILES_RESUME_FEATURE_KEY, resume)
+                if (large) put(FILES_LARGE_FEATURE_KEY, true)
             }
             encrypted("features.update", JSONObject().put("version", 1).put("features", features).toString().toByteArray())
             Thread.sleep(300)
@@ -166,7 +167,7 @@ class FileResumeSessionTest {
         PairingCoordinator(context, phoneId, "Test phone", port = port, settings = BridgeySettings(context, "Test phone"))
 
     /** A first pairing the phone starts with the fake Mac, then both features maps. */
-    private fun pair(pairing: PairingCoordinator, server: ServerSocket, resume: Boolean = true, fast: Boolean = false): Link {
+    private fun pair(pairing: PairingCoordinator, server: ServerSocket, resume: Boolean = true, fast: Boolean = false, large: Boolean = false): Link {
         pairing.pair(loopback.hostAddress!!, server.localPort, "Fake Mac")
         server.soTimeout = 10_000
         var peer: Peer
@@ -192,10 +193,14 @@ class FileResumeSessionTest {
         val link = Link(peer, material.key, sessionId)
         // The fake Mac reads the phone's binary frames when it shows files_fast_draft1 (and skips them).
         peer.frames.binaryAllowed = fast
-        link.until("features.update")
-        link.features(resume, fast)
+        val phoneMap = link.until("features.update")
+        lastPhoneFeatures = JSONObject(String(link.open(phoneMap), Charsets.UTF_8)).getJSONObject("features")
+        link.features(resume, fast, large)
         return link
     }
+
+    /** The features map the phone sent the fake Mac after the last pairing. */
+    private var lastPhoneFeatures = JSONObject()
 
     /** The fake Mac reconnects as the trusted device it is: it dials the phone, no code. */
     private fun reconnect(pairing: PairingCoordinator, port: Int, resume: Boolean = true): Link {
@@ -580,6 +585,7 @@ class FileResumeSessionTest {
     private fun sourceFile(data: ByteArray): File {
         val source = File.createTempFile("resume", ".bin").apply { writeBytes(data) }
         FastFrameSessionTest.TestFileProvider.file = source
+        FastFrameSessionTest.TestFileProvider.size = null
         Robolectric.setupContentProvider(FastFrameSessionTest.TestFileProvider::class.java, "dev.bridgey.test.interop")
         return source
     }
@@ -792,6 +798,94 @@ class FileResumeSessionTest {
             assertNull("no cancel for a resumable file", link.next(setOf("files.cancel"), 14_000))
             assertTrue(waitFor(5_000) { pairing.fileTransfers.value[id]?.outcome == TransferEnd.INTERRUPTED })
             assertTrue("Retry stays", pairing.fileTransfers.value[id]!!.retryable)
+            link.close()
+        }
+    }
+
+    // MARK: Large files (files_large_draft1)
+
+    private val gib = 1024L * 1024 * 1024
+
+    /** A source the provider says is [reported] bytes long while it holds a few: no test needs 18 GiB on disk. */
+    private fun reportedSource(reported: Long) {
+        sourceFile(pattern(1_000))
+        FastFrameSessionTest.TestFileProvider.size = reported
+    }
+
+    private fun statusOf(pairing: PairingCoordinator, status: String) = pairing.fileTransfers.value.values.any { it.status == status && !it.active }
+
+    @Test
+    fun aFilmOverTenGigabytesFailsAtOnceForAMacWithoutLargeFiles() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            assertTrue("the phone shows the key on protocol 2", lastPhoneFeatures.optBoolean(FILES_LARGE_FEATURE_KEY))
+            reportedSource(18 * gib)
+            val opens = FastFrameSessionTest.TestFileProvider.opens.get()
+            pairing.sendFile(sourceUri, macId)
+            val tooLarge = context.getString(R.string.file_status_too_large, 10L)
+            assertEquals("Too large: Bridgey sends files up to 10 GB", tooLarge)
+            assertTrue(waitFor(5_000) { statusOf(pairing, tooLarge) })
+            assertNull("never offered", link.next(setOf("files.offer"), 500))
+            assertEquals("never read", opens, FastFrameSessionTest.TestFileProvider.opens.get())
+            link.close()
+        }
+    }
+
+    @Test
+    fun aMacWithLargeFilesTakesTheFilmAndAFileThatChangesIsNotOffered() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server, large = true)
+            // Past the size check: the provider says 18 GiB but gives 1,000 bytes, like a download still running.
+            reportedSource(18 * gib)
+            pairing.sendFile(sourceUri, macId)
+            val changed = context.getString(R.string.file_status_changed)
+            assertEquals("The file changed while Bridgey was reading it. Try again when it has finished.", changed)
+            assertTrue(waitFor(10_000) { statusOf(pairing, changed) })
+            assertNull("never offered", link.next(setOf("files.offer"), 500))
+            // Over 256 GiB is too large for any device.
+            reportedSource(256 * gib + 1)
+            val opens = FastFrameSessionTest.TestFileProvider.opens.get()
+            pairing.sendFile(sourceUri, macId)
+            assertTrue(waitFor(5_000) { statusOf(pairing, context.getString(R.string.file_status_too_large, 256L)) })
+            assertEquals("never read", opens, FastFrameSessionTest.TestFileProvider.opens.get())
+            link.close()
+        }
+    }
+
+    /** The fake Mac offers [size] bytes it does not have; returns the transfer ID. */
+    private fun offerSized(link: Link, size: Long): String {
+        val id = UUID.randomUUID().toString()
+        val payload = JSONObject().put("transferId", id).put("name", "film.mkv").put("mimeType", "video/x-matroska").put("size", size)
+            .put("sha256", b64(sha(byteArrayOf(1))))
+        link.encrypted("files.offer", payload.toString().toByteArray(), transferId = id)
+        return id
+    }
+
+    @Test
+    fun theMacMayOfferAFilmOverTenGigabytesOnlyWithLargeFiles() {
+        // Room in Download for 18 GiB (40 GB in 4 KiB blocks).
+        org.robolectric.shadows.ShadowStatFs.registerStats(
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), 10_000_000, 10_000_000, 10_000_000,
+        )
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server, large = true)
+            val id = offerSized(link, 18 * gib)
+            assertEquals("accepted", id, link.until("files.accept").transferId)
+            link.outer("files.cancel", id)
+            assertTrue(waitFor(5_000) { pairing.fileTransfers.value[id]?.active == false })
+            // Over 256 GiB is out of range for any device: an invalid offer, which ends the session as it always has.
+            offerSized(link, 256 * gib + 1)
+            assertTrue("an offer over the limit ends the session", waitFor(10_000) { !connected(pairing) })
+            link.close()
+        }
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            offerSized(link, 18 * gib)
+            assertTrue("over 10 GiB without the key ends the session", waitFor(10_000) { !connected(pairing) })
             link.close()
         }
     }

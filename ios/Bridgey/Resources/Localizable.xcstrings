@@ -3048,6 +3048,16 @@
         }
       }
     },
+    "The file changed while Bridgey was reading it. Try again when it has finished." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файл изменился, пока Bridgey его читал. Попробуйте снова, когда он будет готов."
+          }
+        }
+      }
+    },
     "The file couldn’t be read." : {
       "localizations" : {
         "ru" : {
@@ -3254,6 +3264,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "На %@ ·"
+          }
+        }
+      }
+    },
+    "Too large: Bridgey sends files up to %lld GB" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком большой файл: Bridgey отправляет файлы до %lld ГБ"
           }
         }
       }

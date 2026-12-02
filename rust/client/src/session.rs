@@ -10,7 +10,7 @@ use crate::crypto::{self, Ephemeral, SigningKey};
 use crate::fast::{self, Pacer};
 use crate::features::{self, FeatureMap};
 use crate::resume::{self, Running};
-use crate::transfer::{self, FILE_CHUNK, MAX_CHUNK_IN, MAX_FILE, QUICK_MAX};
+use crate::transfer::{self, FILE_CHUNK, MAX_CHUNK_IN, QUICK_MAX};
 use crate::wire::{read_frames, AbortOnDrop, Message, ReadFrame, MAX_FRAME, READ_BUDGET, READ_QUEUE};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -42,7 +42,7 @@ const COMMANDS: usize = 64;
 const CHUNKS_IN_FLIGHT: usize = 16;
 /// How long the other device has to accept a file, and to confirm it after the last chunk.
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(30);
-/// A resumable offer: the receiver may first re-read up to 10 GiB it kept (files_resume_draft1). Every
+/// A resumable offer: the receiver may first re-read what it kept (files_resume_draft1), up to 256 GiB. Every
 /// `files.resume.wait` it sends while it reads starts this wait again.
 pub(crate) const RESUME_ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 /// How often a receiver re-reading a kept partial sends `files.resume.wait`, well inside the sender's wait.
@@ -367,6 +367,8 @@ struct State {
     remote_fast: bool,
     /// The other device shows files_resume_draft1.
     remote_resume: bool,
+    /// The other device shows files_large_draft1.
+    remote_large: bool,
     local_confirmed: bool,
     remote_confirmed: bool,
     remote_identity: Option<String>,
@@ -576,6 +578,7 @@ impl Session {
                 fast_replay: fast::ReplayGuard::default(),
                 remote_fast: false,
                 remote_resume: false,
+                remote_large: false,
                 local_confirmed: false,
                 remote_confirmed: false,
                 remote_identity: None,
@@ -1242,6 +1245,7 @@ impl Session {
                     features::Decoded::State(features) => {
                         self.st.remote_fast = features.get(fast::FEATURE);
                         self.st.remote_resume = features.get(resume::FEATURE);
+                        self.st.remote_large = features.get(transfer::LARGE_FEATURE);
                         self.host.event(Event::Features { session: self.session, device_id, features });
                         Step::Continue
                     }
@@ -1565,10 +1569,20 @@ impl Session {
         self.st.remote_resume && self.st.envelope.is_some() && self.host.policy(&self.st.remote_id).get(resume::FEATURE)
     }
 
+    /// Files over 10 GiB with this device: both show files_large_draft1, on a protocol 2 session.
+    fn large_on(&self) -> bool {
+        self.st.remote_large && self.st.envelope.is_some() && self.host.policy(&self.st.remote_id).get(transfer::LARGE_FEATURE)
+    }
+
     /// The next waiting file is offered when nothing is being sent.
     async fn start_next(&mut self) -> Step {
         while self.active.is_none() {
             let Some(file) = self.queue.pop_front() else { return Step::Continue };
+            // The device's map may have changed since the file was queued: a file over its limit is not offered.
+            if file.size > transfer::max_file(self.large_on() && file.folder.is_none()) {
+                self.file_failed(file.transfer, false, &file.name, "too_large");
+                continue;
+            }
             let reader = match std::fs::File::open(&file.path) {
                 Ok(r) => r,
                 Err(_) => {
@@ -1648,6 +1662,7 @@ impl Session {
         let id = a.id.clone();
         if n == usize::MAX || (n == 0 && a.sent != a.file.size) || a.sent + n as u64 > a.file.size {
             // The file could not be read, or changed since it was hashed: tell the other device to let go.
+            let reason = if n == usize::MAX { "unreadable" } else { "changed" };
             let a = self.active.take().unwrap();
             let mut m = Message::new("files.cancel", &self.st.id);
             m.transfer_id = Some(id.clone());
@@ -1655,7 +1670,7 @@ impl Session {
                 return Step::Close("send_failed".into());
             }
             self.ended(&id);
-            self.file_failed(a.file.transfer, false, &a.file.name, "changed");
+            self.file_failed(a.file.transfer, false, &a.file.name, reason);
             return Step::Continue;
         }
         if n > 0 && a.fast {
@@ -1790,7 +1805,9 @@ impl Session {
         let other_purpose = field("purpose").is_some_and(|p| !p.is_null());
         let in_folder = field("folderTransferId").and_then(Value::as_str).map(str::to_string);
         let (Some(size), Some(sha256)) = (size, sha256) else { return self.outer("files.cancel", &outer_id, None).await };
-        if other_purpose || transfer_id != outer_id || !crypto::is_uuid(transfer_id) || name.is_empty() || size > MAX_FILE {
+        // Files over 10 GiB only between two peers that show files_large_draft1, and never inside a folder.
+        let limit = transfer::max_file(self.large_on() && in_folder.is_none());
+        if other_purpose || transfer_id != outer_id || !crypto::is_uuid(transfer_id) || name.is_empty() || size > limit {
             return self.outer("files.cancel", &outer_id, None).await;
         }
         let taken = self.incoming.contains_key(transfer_id) || self.active.as_ref().is_some_and(|a| a.id == transfer_id) || self.ended.iter().any(|e| e == transfer_id);
@@ -1901,7 +1918,7 @@ impl Session {
         self.outer("files.accept", &outer_id, None).await
     }
 
-    /// Re-reads a kept partial's verified bytes off the session's task (up to 10 GiB); the result comes back as
+    /// Re-reads a kept partial's verified bytes off the session's task (up to 256 GiB); the result comes back as
     /// `Command::Checked`. Meanwhile `Command::Checking` every 30 seconds sends `files.resume.wait`, so a sender
     /// whose 120-second wait would run out first keeps waiting instead of cancelling, which would cost the partial.
     fn check_partial(&self, id: String, mut part: std::fs::File, length: u64) {

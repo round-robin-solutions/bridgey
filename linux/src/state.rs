@@ -180,6 +180,13 @@ impl State {
         self.devices.iter_mut().find(|d| d.id == id)
     }
 
+    /// The largest single file `id` takes, in GB: 256 while it shows files_large_draft1, else 10 (the session client
+    /// offers more than 10 GiB only on a protocol 2 session).
+    pub fn file_limit_gb(&self, id: &str) -> u64 {
+        let large = self.device(id).is_some_and(|d| d.remote.get(bridgey_core::transfer::LARGE_FEATURE) == Some(&true));
+        bridgey_core::transfer::limit_gb(bridgey_core::transfer::max_file(large))
+    }
+
     pub fn name_of(&self, id: &str) -> String {
         self.device(id).map(|d| d.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| t("device.unnamed").to_string())
     }
@@ -396,9 +403,10 @@ impl State {
                     }
                 }
             }
-            Event::FileFailed { transfer, reason, .. } => {
+            Event::FileFailed { transfer, device_id, reason, .. } => {
+                let status = if reason == "too_large" { too_large(self.file_limit_gb(&device_id)) } else { file_reason(&reason).to_string() };
                 if let Some(a) = self.transfers.remove(&transfer).and_then(|r| self.activity_mut(r)) {
-                    a.status = file_reason(&reason).to_string();
+                    a.status = status;
                     a.progress = None;
                 }
             }
@@ -492,11 +500,17 @@ pub fn file_reason(reason: &str) -> &'static str {
         "cancelled_remote" => t("file.cancelled_remote"),
         "not_accepted" | "not_confirmed" => t("file.not_accepted"),
         "stalled" | "interrupted" | "not_connected" => t("file.interrupted"),
-        "verification_failed" | "changed" | "invalid" => t("file.changed"),
+        "verification_failed" | "invalid" => t("file.changed"),
+        "changed" => t("file.changed_reading"),
         "unreadable" => t("file.unreadable"),
         "storage" => t("file.storage"),
         _ => t("file.failed"),
     }
+}
+
+/// A file over a device's limit (`limit_gb`, from `State::file_limit_gb` or the client's `file_limit`).
+pub fn too_large(limit_gb: u64) -> String {
+    tf("file.too_large", &[&limit_gb.to_string()])
 }
 
 /// What a failed pairing tells the person (reasons from rust/client, as Windows reads them).
@@ -590,6 +604,30 @@ mod tests {
         s.apply(Event::FileIncoming { transfer: 4, device_id: "p1".into(), name: "b".into(), size: 1, mime: "x/y".into() }, &st);
         s.apply(Event::FileFailed { transfer: 4, device_id: "p1".into(), incoming: true, name: "b".into(), reason: "storage".into() }, &st);
         assert_eq!(s.activity[0].status, t("file.storage"));
+    }
+
+    #[test]
+    fn too_large_and_changed_files_say_so() {
+        let mut s = State::new();
+        s.load_snapshot(&snapshot());
+        let st = AppSettings::default();
+        assert_eq!(s.file_limit_gb("p1"), 10);
+        assert_eq!(too_large(10), "Too large: Bridgey sends files up to 10 GB");
+        assert_eq!(file_reason("changed"), "The file changed while Bridgey was reading it. Try again when it has finished.");
+        assert_eq!(file_reason("unreadable"), "The file can't be read");
+        for (transfer, reason, want) in [(5, "too_large", too_large(10)), (6, "changed", file_reason("changed").to_string())] {
+            let row = s.add_activity(Direction::Sent, "File".into(), "film.mkv".into(), "Sending".into());
+            s.track_transfer(transfer, row);
+            s.apply(Event::FileFailed { transfer, device_id: "p1".into(), incoming: false, name: "film.mkv".into(), reason: reason.into() }, &st);
+            assert_eq!(s.activity[0].status, want);
+        }
+        // A device that shows files_large_draft1 takes single files up to 256 GB.
+        let mut remote = bridgey_core::FeatureMap::new();
+        remote.set("files", true);
+        remote.set(bridgey_core::transfer::LARGE_FEATURE, true);
+        s.apply(Event::Features { device_id: "p1".into(), local: bridgey_core::FeatureMap::new(), remote }, &st);
+        assert_eq!(s.file_limit_gb("p1"), 256);
+        assert_eq!(too_large(256), "Too large: Bridgey sends files up to 256 GB");
     }
 
     #[test]

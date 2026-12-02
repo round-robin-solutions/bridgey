@@ -104,6 +104,9 @@ public sealed class FilesViewModelTests
     [InlineData("failed", "hash_mismatch", "The file didn't arrive intact")]
     [InlineData("failed", "no_space", "Not enough free space")]
     [InlineData("failed", "stalled", "No answer from Pixel 9")]
+    [InlineData("failed", "unreadable", "Bridgey couldn't read the file")]
+    [InlineData("failed", "changed", "The file changed while Bridgey was reading it. Try again when it has finished.")]
+    [InlineData("failed", "too_large", "Too large: Bridgey sends files up to 10 GB")]
     public void FailedTransfersSayWhy(string state, string? reason, string expected)
     {
         var model = Connected();
@@ -121,6 +124,22 @@ public sealed class FilesViewModelTests
         _client.FileError = BridgeyException.FeatureOff;
         model.SendFiles(model.Devices.Single(), [@"C:\docs\a.txt"]);
         Assert.Equal("Files is off on Pixel 9 or on this PC.", model.Notice);
+    }
+
+    [Fact]
+    public void AFileOverTheLimitSaysTheLimit()
+    {
+        var model = Connected();
+        _client.FileError = BridgeyException.TooLarge;
+        model.SendFiles(model.Devices.Single(), [@"C:\Videos\film.mkv"]);
+        Assert.Equal("Too large: Bridgey sends files up to 10 GB", model.Notice);
+        // A device that shows files_large_draft1 takes single files up to 256 GB.
+        var large = AllOn.TrimEnd('}') + ",\"files_large_draft1\":true}";
+        _client.Emit(E(BridgeyEventKind.Features, text: AllOn, extra: large));
+        model.SendFiles(model.Devices.Single(), [@"C:\Videos\disk.img"]);
+        Assert.Equal("Too large: Bridgey sends files up to 256 GB", model.Notice);
+        _client.Emit(E(BridgeyEventKind.Transfer, id: 902, text: Transfer("failed", reason: "too_large")));
+        Assert.Equal("Too large: Bridgey sends files up to 256 GB", model.Activity.Single().Status);
     }
 
     [Fact]

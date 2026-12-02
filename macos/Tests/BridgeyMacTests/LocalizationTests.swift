@@ -113,6 +113,8 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(StatusText.localized("Saved photo.jpg to Downloads"), "Файл photo.jpg сохранён в Downloads")
         XCTAssertEqual(StatusText.localized("Sending report.pdf…"), "Отправляем report.pdf…")
         XCTAssertEqual(StatusText.localized("Something new"), "Something new", "unknown lines stay as they are")
+        XCTAssertEqual(StatusText.localized(FileSendError.tooLarge(limit: FileLimits.standard).status), "Слишком большой файл: Bridgey отправляет файлы до 10 ГБ")
+        XCTAssertEqual(StatusText.localized(FileSendError.changed.status), "Файл изменился, пока Bridgey его читал. Попробуйте снова, когда он будет готов.")
         L10n.bundle = .main
         L10n.language = nil
         XCTAssertEqual(StatusText.localized("Transfer cancelled"), "Transfer cancelled")

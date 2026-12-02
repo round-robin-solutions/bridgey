@@ -395,7 +395,7 @@ final class AppModel: ObservableObject {
         case .fileFailed:
             let transfer = transfers.first { $0.id == e.id }
             transfers.removeAll { $0.id == e.id }
-            let reason = Self.fileFailure(e.text ?? "")
+            let reason = Self.fileFailure(e.text ?? "", limitGB: device(e.deviceID)?.fileLimitGB ?? 10)
             if e.status == 1 {
                 // A cancel from this end already says so; anything else is worth a row.
                 if e.text != "cancelled" {
@@ -435,14 +435,16 @@ final class AppModel: ObservableObject {
         return try? JSONDecoder().decode([String: Bool].self, from: data)
     }
 
-    static func fileFailure(_ reason: String) -> String {
+    static func fileFailure(_ reason: String, limitGB: Int = 10) -> String {
         switch reason {
         case "rejected": String(localized: "Files is off on that device.")
         case "cancelled", "cancelled_remote": String(localized: "Cancelled.")
         case "not_accepted", "not_confirmed", "stalled": String(localized: "The other device stopped answering.")
         case "verification_failed", "invalid": String(localized: "The file didn’t arrive intact.")
         case "storage": String(localized: "There wasn’t room to save it.")
-        case "unreadable", "changed": String(localized: "The file couldn’t be read.")
+        case "unreadable": String(localized: "The file couldn’t be read.")
+        case "changed": String(localized: "The file changed while Bridgey was reading it. Try again when it has finished.")
+        case "too_large": tooLarge(limitGB)
         case "interrupted", "not_connected", "stopped": String(localized: "The connection ended first.")
         default: String(localized: "It didn’t finish.")
         }
@@ -555,19 +557,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A file over a device's limit (10 GB, or 256 GB with files_large_draft1).
+    static func tooLarge(_ limitGB: Int) -> String { String(localized: "Too large: Bridgey sends files up to \(limitGB) GB") }
+
     /// Files picked in the document picker or shared in: copied first (the picker's access ends, iCloud files are
-    /// downloaded), then sent one at a time.
+    /// downloaded), then sent one at a time. A file over the device's limit is refused before it is copied.
     func sendFiles(_ urls: [URL], to device: DeviceItem) {
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(size) > device.fileLimitBytes {
+                notice = Self.tooLarge(device.fileLimitGB)
+                continue
+            }
+            // A copy the client refuses is not kept.
+            var copied: URL?
+            defer { if let copied { try? FileManager.default.removeItem(at: copied.deletingLastPathComponent()) } }
             do {
                 let copy = try Self.copyForSending(url)
+                copied = copy
                 let transfer = try requireClient().sendFile(device.id, url: copy, name: url.lastPathComponent, mime: nil)
+                copied = nil
                 sendCopies[transfer] = copy
                 let size = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { UInt64($0) } ?? 0
                 transfers.append(TransferItem(id: transfer, deviceID: device.id, deviceName: device.name, name: url.lastPathComponent, incoming: false, total: size))
                 add(ActivityItem(direction: .sent, kind: .file, deviceName: device.name, value: url.lastPathComponent, outcome: .sending, request: transfer))
+            } catch let core as CoreError where core.code == CoreError.tooLarge {
+                notice = Self.tooLarge(device.fileLimitGB)
             } catch {
                 notice = message(error, feature: String(localized: "Files"), device: device)
                 return

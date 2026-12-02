@@ -95,6 +95,7 @@ VECTORS = [
     ("protocol/test-vectors/session-client-resume-v1.json", None, ["files_resume_draft1"]),
     ("protocol/test-vectors/files-fast-v1.json", None, ["files_fast_draft1"]),
     ("protocol/test-vectors/files-resume-v1.json", None, ["files_resume_draft1"]),
+    ("protocol/test-vectors/files-large-v1.json", None, ["files_large_draft1"]),
     ("protocol/test-vectors/folders-v1.json", None, ["folders_draft1"]),
     ("protocol/test-vectors/browse-v1.json", None, ["files_browse_draft1"]),
     ("protocol/test-vectors/agent-v1.json", None, ["agent_draft1"]),

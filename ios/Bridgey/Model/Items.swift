@@ -19,6 +19,11 @@ struct DeviceItem: Identifiable, Equatable {
     var findReady: Bool { both("find_device") }
     var notificationsReady: Bool { both("notifications") }
 
+    /// The largest single file it takes, in GB: 256 while it shows files_large_draft1 (the session client offers that
+    /// much only on a protocol 2 session), else 10, as every device takes.
+    var fileLimitGB: Int { remote?["files_large_draft1"] == true ? 256 : 10 }
+    var fileLimitBytes: Int64 { Int64(fileLimitGB) << 30 }
+
     /// The device's battery while connected (Battery on at both ends).
     var battery: BatteryLevel?
 

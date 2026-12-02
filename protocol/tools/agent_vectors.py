@@ -197,6 +197,7 @@ agent_map = {key: on for key, on in [
     ("codes_detect_draft1", False), ("agent_notifications_draft1", True), ("files_fast_draft1", True),
     ("files_resume_draft1", True),
 ]}
+agent_map_large = {**agent_map, "files_large_draft1": True}
 
 grants_all = ["files", "clipboard", "clipboard_request", "notify", "ask", "ring", "battery", "codes", "codes_detect", "notifications"]
 notification = {"id": "0|com.example.ci|1|null|10123", "packageName": "com.example.ci", "applicationName": "RR CI", "title": "Nightly passed",
@@ -302,6 +303,8 @@ vectors.update({
     # devices: when the map changes, add a case for the new map and keep the old ones, which older installs still send.
     "agentFeatures": [
         w("bridgey with binary frames and resume, no code model", {"version": 1, "features": agent_map}, agent_map),
+        # Single files up to 256 GiB with a device that shows files_large_draft1 (docs/protocol.md "Large files").
+        w("bridgey with binary frames, resume and large files, no code model", {"version": 1, "features": agent_map_large}, agent_map_large),
     ],
 })
 

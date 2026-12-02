@@ -13,6 +13,19 @@ struct StoreFileOffer: Codable, Identifiable {
 }
 private struct StoreFileComplete: Codable { let transferId: String; let sha256: String }
 
+/// Why a file was not offered, in the words the window shows. This edition takes files up to 10 GiB, as every peer does
+/// without files_large_draft1, which it does not advertise.
+enum StoreFileError: Error, Equatable {
+    case tooLarge, changed
+    static let limit: Int64 = 10 * 1024 * 1024 * 1024
+    var message: String {
+        switch self {
+        case .tooLarge: return "Too large: Bridgey sends files up to 10 GB"
+        case .changed: return "The file changed while Bridgey was reading it. Try again when it has finished."
+        }
+    }
+}
+
 @MainActor
 final class StoreFiles {
     private unowned let owner: StoreConnection
@@ -55,12 +68,16 @@ final class StoreFiles {
                     let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
                     let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
                     guard values.isRegularFile == true, values.isSymbolicLink != true else { throw PairingError.invalidMessage }
+                    // Too large fails before the file is read; a length that moves while it is read is a file still being written.
+                    let size = Int64(values.fileSize ?? 0)
+                    guard size <= StoreFileError.limit else { throw StoreFileError.tooLarge }
                     var hash = SHA256(); var bytes: Int64 = 0
                     while let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty {
                         bytes += Int64(chunk.count)
-                        guard bytes <= 10 * 1024 * 1024 * 1024 else { throw PairingError.invalidMessage }
+                        guard bytes <= size else { throw StoreFileError.changed }
                         hash.update(data: chunk)
                     }
+                    guard bytes == size else { throw StoreFileError.changed }
                     return (bytes, Data(hash.finalize()).base64EncodedString())
                 }.value
                 guard self.generation == token, self.owner.filesReady else { return }
@@ -71,7 +88,10 @@ final class StoreFiles {
                 self.owner.transferStatus = "Waiting for your phone to accept \(offer.name)."
                 self.expire(token)
             } catch {
-                if self.generation == token { self.cancel(); self.owner.transferStatus = "This file could not be sent. Choose it again." }
+                if self.generation == token {
+                    self.cancel()
+                    self.owner.transferStatus = (error as? StoreFileError)?.message ?? "This file could not be sent. Choose it again."
+                }
             }
         }
     }

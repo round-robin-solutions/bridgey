@@ -113,6 +113,16 @@ final class TransfersWindowTests: XCTestCase {
         XCTAssertEqual(reason("File verification failed"), "The file arrived damaged")
         XCTAssertEqual(reason("File transfer is turned off on Android"), "File transfer is off on Pixel 8")
         XCTAssertEqual(reason("Transfer cancelled"), "Cancelled")
+        XCTAssertEqual(reason("Could not read the selected file"), "The file could not be read")
+        // A file over the device's limit, or one still being written, says so instead of "could not be read".
+        XCTAssertEqual(reason(FileSendError.tooLarge(limit: FileLimits.standard).status), "Too large: Bridgey sends files up to 10 GB")
+        XCTAssertEqual(reason(FileSendError.tooLarge(limit: FileLimits.large).status), "Too large: Bridgey sends files up to 256 GB")
+        XCTAssertEqual(reason(FileSendError.changed.status), "The file changed while Bridgey was reading it. Try again when it has finished.")
+        for status in [FileSendError.tooLarge(limit: FileLimits.standard).status, FileSendError.changed.status] {
+            let row = FileTransferRow(id: "x", name: "film.mkv", status: status, active: false)
+            XCTAssertTrue(TransferFailure.isFailure(row), status)
+            XCTAssertEqual(TransferFailure.chip(row: row, outcome: .failed), .failed, status)
+        }
         XCTAssertEqual(TransferFailure.reason(row: nil, outcome: .incomplete, deviceName: "", isFolder: true), "Not every file arrived")
         XCTAssertEqual(TransferFailure.reason(row: nil, outcome: .incomplete, deviceName: ""), "Stopped before the end")
     }
