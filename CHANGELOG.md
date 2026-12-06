@@ -2,6 +2,15 @@
 
 Bridgey by Round Robin releases, newest first. Nightly builds are not listed. From 1.0 the edition has its own version numbers. Before that, versions followed the upstream Bridgey roadmap milestone a release contained, with -rr.N for Round Robin.
 
+## 1.0 (1.0.0), 6 December 2026
+
+- Files move fast and pick up where they stopped, up to 256 GB each.
+- Connect away from home, through Cloudflare or our own relay.
+- See and control your Mac and your phone from each other, without asking on your own devices. The device being viewed always shows who is connected, with Stop.
+- Mac and Windows show your phone's messages, calls and files. iPhone and iPad can view and control your screens. Bridgey now runs on Linux.
+- Settings sit in six groups, with search.
+- Reviewed for security, accessibility and Russian. The protocol is fixed for 1.0, so future versions keep working with this one.
+
 ## 1.0 Beta 19 (1.0.0-beta.19), 2 December 2026
 
 - Send single files up to 256 GB, such as 4K films, when both devices have this version. Older versions still take up to 10 GB.
