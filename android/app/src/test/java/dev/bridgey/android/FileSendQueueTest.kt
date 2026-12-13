@@ -31,7 +31,7 @@ class FileSendQueueTest {
 
         assertFalse(queue.finish("incoming"))
         assertFalse(queue.finish("b"))
-        assertEquals("a", queue.currentId())
+        assertEquals(listOf("a"), queue.currentIds())
         assertTrue(queue.finish("a"))
         assertFalse(queue.finish("a"))
     }
@@ -43,7 +43,7 @@ class FileSendQueueTest {
 
         assertTrue(queue.removePending("b"))
         assertFalse(queue.removePending("a"))
-        assertEquals("a", queue.currentId())
+        assertEquals(listOf("a"), queue.currentIds())
         assertEquals(listOf("c"), queue.pendingIds())
     }
 
@@ -53,7 +53,7 @@ class FileSendQueueTest {
         queue.startNext()
 
         assertEquals(listOf("b", "c"), queue.removeAllPending())
-        assertEquals("a", queue.currentId())
+        assertEquals(listOf("a"), queue.currentIds())
         assertTrue(queue.finish("a"))
         assertNull(queue.startNext())
     }
@@ -76,6 +76,20 @@ class FileSendQueueTest {
         queue.enqueue("a", "again.txt")
 
         assertEquals(emptyList<String>(), queue.pendingIds())
+    }
+
+    @Test fun parallelFilesKeepUpToFourInProgressInQueueOrder() {
+        val queue = FileSendQueue<String>(capacity = PARALLEL_FILES)
+        (1..6).forEach { queue.enqueue("f$it", "f$it.txt") }
+
+        val started = generateSequence { queue.startNext()?.first }.toList()
+        assertEquals(listOf("f1", "f2", "f3", "f4"), started)
+        assertEquals(listOf("f5", "f6"), queue.pendingIds())
+
+        assertTrue(queue.finish("f3"))
+        assertEquals("f5" to "f5.txt", queue.startNext())
+        assertNull(queue.startNext())
+        assertEquals(listOf("f1", "f2", "f4", "f5"), queue.currentIds())
     }
 
     @Test fun queuedFilesPostNoNotificationUntilTheyStart() {

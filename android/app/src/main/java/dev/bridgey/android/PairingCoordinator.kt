@@ -3360,8 +3360,12 @@ class PairingCoordinator(
             stopFileQueue(deviceId, appContext.getString(R.string.file_status_off_somewhere))
             return
         }
-        val (transferId, uri) = queue.startNext() ?: return
-        startFile(transferId, uri, deviceId)
+        // Up to 4 single files at once while parallel files are on with the device (files_parallel_draft1), else one.
+        queue.capacity = if (registry.session(deviceId)?.parallelFiles == true) PARALLEL_FILES else 1
+        while (true) {
+            val (transferId, uri) = queue.startNext() ?: return
+            startFile(transferId, uri, deviceId)
+        }
     }
 
     private fun finishQueuedFile(transferId: String) {
@@ -3491,8 +3495,12 @@ class PairingCoordinator(
                 }
                 input.use {
                     if (fast) {
-                        // Binary frames of 256 KiB in a byte window that follows the link (FastTransfer.kt).
-                        val pacer = TransferPacer(fast = true, initialWindow = connectedSession.lastFastWindow)
+                        // Binary frames of 256 KiB in a byte window that follows the link (FastTransfer.kt). With
+                        // parallel files on, the device's files in progress share one window, each file allowed one
+                        // chunk while none of its own are unacknowledged.
+                        val shared = connectedSession.parallelFiles
+                        val pacer = if (shared) connectedSession.sharedFilePacer else TransferPacer(fast = true, initialWindow = connectedSession.lastFastWindow)
+                        val paced = transferId.takeIf { shared }
                         val job = coroutineContext[Job]
                         outgoingPacers[transferId] = pacer
                         try {
@@ -3504,7 +3512,7 @@ class PairingCoordinator(
                                 coroutineContext.ensureActive()
                                 val count = input.readFully(buffer)
                                 if (count <= 0) break
-                                check(pacer.waitForRoom(count) { job?.isActive == false })
+                                check(pacer.waitForRoom(count, id = paced) { job?.isActive == false })
                                 pacer.didSend(transferId, sequence, count)
                                 check(connectedSession.sendFast(FastFrame.CHUNK_KIND, transferId, sequence++, buffer, count))
                                 total += count
@@ -3512,10 +3520,12 @@ class PairingCoordinator(
                                     updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_sending, metadata.first, it))
                                 }
                             }
-                            check(pacer.waitForAll { job?.isActive == false })
+                            check(pacer.waitForAll(id = paced) { job?.isActive == false })
                             connectedSession.lastFastWindow = pacer.window
                         } finally {
                             outgoingPacers.remove(transferId)
+                            // A shared window outlives this file: what it left unacknowledged no longer counts.
+                            if (shared) pacer.forget(transferId)
                         }
                     } else {
                         val buffer = ByteArray(FILE_CHUNK_SIZE)
@@ -5859,6 +5869,8 @@ class PairingCoordinator(
         featureValues.put(FILES_RESUME_FEATURE_KEY, current.envelopeKey != null)
         // Draft, edition only: single files up to 256 GiB (FileLimits.kt). A capability, on protocol 2 only.
         featureValues.put(FILES_LARGE_FEATURE_KEY, current.envelopeKey != null)
+        // Draft, edition only: up to 4 single files at once (FileSendQueue.kt). A capability, so always on.
+        featureValues.put(FILES_PARALLEL_FEATURE_KEY, true)
         // Draft, edition only: the agents mirror (agents.state, agents.grant_set, codes.found, codes.read). A capability.
         featureValues.put(dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY, true)
         // Draft, edition only: LAN first (LanFirst.kt). Capabilities, so always on: the duplicate rule both ends run
@@ -5910,6 +5922,7 @@ class PairingCoordinator(
         current.peerResume = drafts[FILES_RESUME_FEATURE_KEY] == true
         // Read outside the golden vectors' draft list, like LAN first.
         current.peerLarge = decodeFeatureFlag(plaintext, FILES_LARGE_FEATURE_KEY)
+        current.peerParallel = decodeFeatureFlag(plaintext, FILES_PARALLEL_FEATURE_KEY)
         if (current.resumeFiles) resumePeers += deviceId else resumePeers -= deviceId
         BridgeyLogging.i(LogCategory.CONNECTION, "TRANSPORT fast transfers=${current.fastTransfers} peerKey=${current.peerFast} protocol2=${current.envelopeKey != null} lanFirst=$lanFirst tier=${current.tier.wire}")
         // Mac screen to phone: read outside the golden vectors' draft list, like LAN first.
@@ -5942,6 +5955,8 @@ class PairingCoordinator(
                 ringing = state.ringing && received[BridgeyFeature.FIND_DEVICE] != false,
             )
         }
+        // Parallel files just came on: files waiting behind the one in progress may start now.
+        if (current.parallelFiles && fileSendQueues.containsKey(deviceId)) startNextQueuedFile(deviceId)
         // LAN first: a device that can move to the LAN is tried now.
         if (lanFirst && current.tier != SessionTier.LAN) lanUpgrade.poke("features")
         if (current.agent) {
@@ -6918,6 +6933,15 @@ class PairingCoordinator(
 
         /** Single files up to 256 GiB with this peer (FileLimits.kt): both show the key, on protocol 2. */
         val largeFiles: Boolean get() = peerLarge && envelopeKey != null
+
+        /** The peer's latest features.update shows files_parallel_draft1. */
+        @Volatile var peerParallel = false
+
+        /** Up to 4 single files at once with this peer (FileSendQueue.kt): both show the key; never with an agent. */
+        val parallelFiles: Boolean get() = peerParallel && !agent
+
+        /** The byte window this peer's single files share while parallel files are on, from where the last one ended. */
+        val sharedFilePacer: TransferPacer by lazy { TransferPacer(fast = true, initialWindow = lastFastWindow) }
 
         fun allowBinaryFrames(key: ByteArray, localDeviceId: String, remoteDeviceId: String) {
             binaryContext = BinaryContext(key, localDeviceId, remoteDeviceId)
