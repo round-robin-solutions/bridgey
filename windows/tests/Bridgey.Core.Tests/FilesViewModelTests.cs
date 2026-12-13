@@ -120,7 +120,7 @@ public sealed class FilesViewModelTests
         var model = Connected();
         _client.FileError = BridgeyException.InvalidArgument;
         model.SendFiles(model.Devices.Single(), [@"C:\docs"]);
-        Assert.Equal("Folders can't be sent yet. Choose files instead.", model.Notice);
+        Assert.Equal("Bridgey can't send docs.", model.Notice);
         _client.FileError = BridgeyException.FeatureOff;
         model.SendFiles(model.Devices.Single(), [@"C:\docs\a.txt"]);
         Assert.Equal("Files is off on Pixel 9 or on this PC.", model.Notice);
