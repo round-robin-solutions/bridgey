@@ -47,14 +47,15 @@ class ReleaseFixture:
         self.dmg.write_bytes(b"dmg-bytes" * 100)
         self.zip = root / "Bridgey-RR-macOS.zip"
         self.zip.write_bytes(b"zip-bytes" * 100)
-        self.win_x64 = root / "win-x64.zip"
+        self.win_x64 = root / "win-x64-setup.exe"
         self.win_x64.write_bytes(b"win-x64-bytes" * 100)
-        self.win_arm64 = root / "win-arm64.zip"
+        self.win_arm64 = root / "win-arm64-setup.exe"
         self.win_arm64.write_bytes(b"win-arm64-bytes" * 100)
-        self.linux_x86_64 = root / "linux-x86_64.AppImage"
-        self.linux_x86_64.write_bytes(b"linux-x86_64-bytes" * 100)
-        self.linux_aarch64 = root / "linux-aarch64.AppImage"
-        self.linux_aarch64.write_bytes(b"linux-aarch64-bytes" * 100)
+        for asset in rrrelease.LINUX_ASSETS:
+            fmt, arch = asset.split("-", 1)
+            path = root / f"linux-{arch}.{fmt}"
+            path.write_bytes(f"{asset}-bytes".encode() * 100)
+            setattr(self, rrrelease.linux_arg(asset), path)
         self.notes = root / "notes.md"
         self.notes.write_text("Adds update channels.\nFixes <tags> & things.")
 
@@ -74,7 +75,8 @@ class ReleaseFixture:
                 argv += ["--windows-build", str(windows_build)]
         if linux:
             for arch in linux_arches:
-                argv += [f"--linux-{arch}", str(getattr(self, f"linux_{arch}"))]
+                for fmt in rrrelease.LINUX_FORMATS:
+                    argv += [f"--linux-{fmt}-{arch}", str(getattr(self, f"linux_{fmt}_{arch}"))]
         if previous:
             argv += ["--previous-channels", str(previous)]
         return rrrelease.main(argv)
@@ -146,9 +148,9 @@ class AssembleTests(unittest.TestCase):
         self.assertTrue(feed["android"]["url"].endswith("/v1.0.0-beta.1/Bridgey-RR-1.0.0-beta.1-Android.apk"))
         self.assertEqual(feed["macos"]["zip"]["sha256"], rrrelease.sha256_file(self.fixture.zip))
         sums = (dist / "release" / "SHA256SUMS").read_text().splitlines()
-        # APK, DMG, ZIP, the two Windows zips, the macOS and Windows SBOMs and the provenance file
+        # APK, DMG, ZIP, the two Windows installers, the macOS and Windows SBOMs and the provenance file
         self.assertEqual(len(sums), 8)
-        self.assertTrue(any(line.endswith("Bridgey-RR-1.0.0-beta.1-windows-arm64.zip") for line in sums))
+        self.assertTrue(any(line.endswith("Bridgey-RR-1.0.0-beta.1-windows-arm64-setup.exe") for line in sums))
         self.assertTrue(any(line.endswith("Bridgey-RR-1.0.0-beta.1-Windows.sbom.cdx.json") for line in sums))
         items = rrrelease.parse_appcast((dist / "channels" / "appcast.xml").read_bytes())
         self.assertEqual([(i["channel"], i["version"]) for i in items], [("beta", "262981315")])
@@ -164,17 +166,17 @@ class AssembleTests(unittest.TestCase):
         windows = feed["windows"]
         self.assertEqual((windows["version"], windows["build"], windows["minimumOsBuild"]), ("1.0.0-beta.1", 262981320, 19041))
         for arch, source in (("x64", self.fixture.win_x64), ("arm64", self.fixture.win_arm64)):
-            self.assertTrue(windows[arch]["url"].endswith(f"/v1.0.0-beta.1/Bridgey-RR-1.0.0-beta.1-windows-{arch}.zip"))
+            self.assertTrue(windows[arch]["url"].endswith(f"/v1.0.0-beta.1/Bridgey-RR-1.0.0-beta.1-windows-{arch}-setup.exe"))
             self.assertEqual(windows[arch]["sha256"], rrrelease.sha256_file(source))
             self.assertTrue(rrrelease.ed_verify(self.fixture.public, source, windows[arch]["edSignature"]))
         # The Android and Mac entries, and the legacy names 0.x apps read, are unchanged.
         self.assertEqual(feed["android"]["versionName"], "1.0.0-rr.1-beta.1")
         self.assertEqual(feed["macos"]["shortVersion"], "1.0.0-rr.1-beta.1")
         report = rrrelease.verify(dist, self.props, self.fixture.public)
-        self.assertIn("beta: Bridgey-RR-1.0.0-beta.1-windows-x64.zip EdDSA ok", report)
+        self.assertIn("beta: Bridgey-RR-1.0.0-beta.1-windows-x64-setup.exe EdDSA ok", report)
         self.assertIn("Bridgey-RR-1.0.0-beta.1-Windows.sbom.cdx.json CycloneDX ok", report)
 
-    def test_a_tampered_windows_zip_or_entry_is_refused(self):
+    def test_a_tampered_windows_installer_or_entry_is_refused(self):
         dist = self.root / "dist"
         self.fixture.assemble(dist, "beta", "1.0.0-beta.1", 262981315, "v1.0.0-beta.1")
         feed_path = dist / "channels" / "beta.json"
@@ -182,7 +184,7 @@ class AssembleTests(unittest.TestCase):
         for change in (
             lambda f: f["windows"].update(version="1.0.0-rr.1-beta.1"),
             lambda f: f["windows"].update(build=0),
-            lambda f: f["windows"]["x64"].update(url="https://evil.example/x.zip"),
+            lambda f: f["windows"]["x64"].update(url="https://evil.example/x.exe"),
             lambda f: f["windows"]["arm64"].update(edSignature="AAAA"),
             lambda f: f["windows"].pop("x64") and f["windows"].pop("arm64"),
         ):
@@ -190,7 +192,7 @@ class AssembleTests(unittest.TestCase):
             change(feed)
             with self.assertRaises(rrrelease.ReleaseError):
                 rrrelease.validate_feed(feed, "beta", self.props["EDITION_APP_ID"], self.props["UPDATE_ASSET_URL_PREFIX"])
-        (dist / "release" / "Bridgey-RR-1.0.0-beta.1-windows-x64.zip").write_bytes(b"evil")
+        (dist / "release" / "Bridgey-RR-1.0.0-beta.1-windows-x64-setup.exe").write_bytes(b"evil")
         with self.assertRaises(rrrelease.ReleaseError):
             rrrelease.verify(dist, self.props, self.fixture.public)
 
@@ -222,14 +224,16 @@ class AssembleTests(unittest.TestCase):
         feed = json.loads((dist / "channels" / "beta.json").read_text())
         linux = feed["linux"]
         self.assertEqual((linux["version"], linux["build"]), ("1.0.0-beta.1", 262981315))
-        for arch in rrrelease.LINUX_ARCHES:
-            source = getattr(self.fixture, f"linux_{arch}")
-            self.assertTrue(linux[arch]["url"].endswith(f"/v1.0.0-beta.1/Bridgey-RR-1.0.0-beta.1-linux-{arch}.AppImage"))
-            self.assertEqual(linux[arch]["sha256"], rrrelease.sha256_file(source))
-            self.assertTrue(rrrelease.ed_verify(self.fixture.public, source, linux[arch]["edSignature"]))
+        for asset in rrrelease.LINUX_ASSETS:
+            fmt, arch = asset.split("-", 1)
+            source = getattr(self.fixture, rrrelease.linux_arg(asset))
+            self.assertTrue(linux[asset]["url"].endswith(f"/v1.0.0-beta.1/Bridgey-RR-1.0.0-beta.1-linux-{arch}.{fmt}"))
+            self.assertEqual(linux[asset]["sha256"], rrrelease.sha256_file(source))
+            self.assertTrue(rrrelease.ed_verify(self.fixture.public, source, linux[asset]["edSignature"]))
+        self.assertNotIn("x86_64", linux, "1.0 AppImage builds find nothing to replace themselves with")
         self.assertIn("windows", feed, "Windows is unchanged beside it")
         report = rrrelease.verify(dist, self.props, self.fixture.public)
-        self.assertIn("beta: Bridgey-RR-1.0.0-beta.1-linux-x86_64.AppImage EdDSA ok", report)
+        self.assertIn("beta: Bridgey-RR-1.0.0-beta.1-linux-x86_64.deb EdDSA ok", report)
         self.assertIn("Bridgey-RR-1.0.0-beta.1-Linux.sbom.cdx.json CycloneDX ok", report)
 
     def test_without_linux_artifacts_a_release_is_as_before(self):
@@ -239,16 +243,16 @@ class AssembleTests(unittest.TestCase):
         self.assertNotIn("linux", feed)
         self.assertFalse(any("linux" in p.name.lower() for p in (dist / "release").iterdir()))
 
-    def test_a_tampered_linux_appimage_or_entry_is_refused_and_a_later_release_keeps_it(self):
+    def test_a_tampered_linux_package_or_entry_is_refused_and_a_later_release_keeps_it(self):
         first = self.root / "first"
         self.fixture.assemble(first, "beta", "1.0.0-beta.1", 262981315, "v1.0.0-beta.1", linux=True, linux_arches=("x86_64",))
         good = json.loads((first / "channels" / "beta.json").read_text())
         for change in (
             lambda f: f["linux"].update(version="1.0.0"),
             lambda f: f["linux"].update(build=0),
-            lambda f: f["linux"]["x86_64"].update(url="https://evil.example/x.AppImage"),
-            lambda f: f["linux"]["x86_64"].update(edSignature="AAAA"),
-            lambda f: f["linux"].pop("x86_64"),
+            lambda f: f["linux"]["deb-x86_64"].update(url="https://evil.example/x.deb"),
+            lambda f: f["linux"]["rpm-x86_64"].update(edSignature="AAAA"),
+            lambda f: f["linux"].pop("deb-x86_64") and f["linux"].pop("rpm-x86_64"),
         ):
             feed = json.loads(json.dumps(good))
             change(feed)
@@ -257,7 +261,7 @@ class AssembleTests(unittest.TestCase):
         second = self.root / "second"
         self.fixture.assemble(second, "beta", "1.0.0-beta.2", 262991315, "v1.0.0-beta.2", previous=first / "channels")
         self.assertEqual(json.loads((second / "channels" / "beta.json").read_text())["linux"], good["linux"])
-        (first / "release" / "Bridgey-RR-1.0.0-beta.1-linux-x86_64.AppImage").write_bytes(b"evil")
+        (first / "release" / "Bridgey-RR-1.0.0-beta.1-linux-x86_64.rpm").write_bytes(b"evil")
         with self.assertRaises(rrrelease.ReleaseError):
             rrrelease.verify(first, self.props, self.fixture.public)
 

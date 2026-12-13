@@ -50,11 +50,11 @@ Text a password manager marks secret (`x-kde-passwordManagerHint`, which KeePass
   (x11rb), XDG autostart and desktop entries.
 - **Pairing data** is in `~/.local/share/in.roundrobin.bridgey` (folder 0700, files 0600), as the agent CLI keeps
   it. The Secret Service is a later step.
-- **Packaging:** one AppImage per architecture (x86_64, aarch64) that carries GTK 4.14 and libadwaita 1.5 from Ubuntu
-  24.04, so it runs on any distribution with glibc 2.39 or later. AppImage first because Bridgey updates itself the
-  way it does on Windows (one file, replaced in place after the checks), with nothing to install and no store; a
-  Flatpak would need the portals for the clipboard and the tray, which do not cover what Bridgey does in the
-  background yet.
+- **Packaging:** a .deb and an .rpm per architecture (x86_64, aarch64), built on Ubuntu 24.04 against the
+  distribution's own GTK 4 (4.14 or later) and libadwaita (1.5 or later): Ubuntu 24.04, Debian 13, Fedora 40 and newer.
+  Bridgey updates itself from the package the feed names for its format, installed with the system's package tool
+  through pkexec. A Flatpak would need the portals for the clipboard and the tray, which do not cover what Bridgey does
+  in the background yet.
 
 gtk-rs directly rather than Relm4: the app is a handful of pages drawn from one state, which a small model and plain
 widgets express well; Relm4 adds a macro layer and follows gtk-rs releases with a delay.
@@ -64,9 +64,9 @@ widgets express well; Relm4 adds a macro layer and follows gtk-rs releases with 
 | `src/state.rs` | The state and the event handling, without GTK. |
 | `src/ui` | The window, Home, Notifications, pairing and Settings. |
 | `src/platform` | Notifications, the tray, the clipboard (data-control, X11), battery, sound, media, activity, autostart, the app menu entry and file manager actions. |
-| `src/update.rs` | Self-update of the AppImage. |
+| `src/update.rs` | Self-update from the .deb or .rpm. |
 | `tests/ui_smoke.py` | The UI smoke test: the real app under a headless display, paired with the scripted peer. |
-| `packaging/appimage.sh` | The AppImage. |
+| `packaging/packages.sh` | The .deb and .rpm. |
 | `build/Dockerfile` | Ubuntu 24.04 with the packages the build and the tests need. |
 
 ## Build and test
@@ -78,8 +78,8 @@ scripts/rr/build-linux.sh --container   # anywhere with Docker
 
 It runs rust/client's tests, the app's clippy and unit tests, the UI smoke test under Xvfb (English and Russian, light
 and dark, then self-update from a local feed) and under headless sway (Wayland, the data-control clipboard), builds the
-AppImage and starts it. Output in `linux/out`: `Bridgey-RR-<version>-linux-<arch>.AppImage`, `SHA256SUMS`,
-`screenshots/` and `logs/`.
+.deb and .rpm and starts the packaged app. Output in `linux/out`: `Bridgey-RR-<version>-linux-<arch>.deb` and `.rpm`,
+`SHA256SUMS`, `screenshots/` and `logs/`.
 
 RR CI runs it as the `linux` lane on GitHub's hosted `ubuntu-24.04` runners (task definitions:
 [`ci/rr-ci-linux-task.json`](../ci/rr-ci-linux-task.json)). The UI smoke test also runs under a headless GNOME
@@ -87,15 +87,19 @@ compositor (`tests/headless-mutter.sh`, with `mutter` and `xwayland` installed).
 
 ## Installing a test build
 
-1. Download the AppImage and make it executable: `chmod +x Bridgey-RR-*.AppImage`.
-2. Open it. Bridgey adds itself to the app menu (Settings > App turns that off) and starts at sign-in.
+Install the package for your system, by opening it in your software centre or from a terminal:
 
-It needs FUSE to mount itself (`libfuse2` or `fuse3` on most systems); without it, run it with
-`APPIMAGE_EXTRACT_AND_RUN=1`. A firewall must let other devices reach TCP port 42458 on the local network.
+```sh
+sudo apt install ./Bridgey-RR-<version>-linux-x86_64.deb     # Ubuntu, Debian, Mint, Pop!_OS
+sudo dnf install ./Bridgey-RR-<version>-linux-x86_64.rpm     # Fedora (zypper install on openSUSE)
+```
+
+Then open Bridgey from the app menu. It starts at sign-in. A firewall must let other devices reach TCP port 42458 on
+the local network.
 
 Bridgey updates itself from the edition's Stable, Beta and Nightly feeds: it offers a new version on Home or in
-Settings > App > Updates, checks the download's size, checksum and the release key's signature, and replaces the
-AppImage when you say Install. Keep the AppImage in a folder you can write to (such as `~/Applications`).
+Settings > App > Updates, checks the download's size, checksum and the release key's signature, and installs the
+new package when you say Install, after your password.
 
 A second copy doesn't start another app; it brings the running one forward. It also takes `--background`, `--pair`,
 `--settings`, `--send-dialog`, `--send <files>` (what Send to Bridgey runs) and `--quit`.
@@ -106,8 +110,9 @@ and turn off discovery; `BRIDGEY_CONNECT=0` keeps Connect away from home off. `B
 of opening them. `BRIDGEY_RECEIVE_DIR` moves the default receive folder. `BRIDGEY_LANG` (en, ru) picks the language.
 `BRIDGEY_BATTERY=<level>,<0|1>` stands in for a battery. `BRIDGEY_DATA_CONTROL=0` and `BRIDGEY_X11_CLIPBOARD=0` turn
 off the background clipboard routes. `BRIDGEY_UPDATE_FEED_BASE`, `BRIDGEY_UPDATE_TRUSTED_PREFIX`,
-`BRIDGEY_UPDATE_PUBLIC_KEY` and `BRIDGEY_UPDATE_CURRENT_BUILD` point a separate profile's updater at a test feed (a
-normal install ignores them). `BRIDGEY_TEST_CONTROL=<socket>` (a separate profile only) opens the control socket the
+`BRIDGEY_UPDATE_PUBLIC_KEY` and `BRIDGEY_UPDATE_CURRENT_BUILD` point a separate profile's updater at a test feed, and
+`BRIDGEY_PACKAGE_FORMAT` (deb, rpm) and `BRIDGEY_UPDATE_INSTALLER` (called with the package in place of pkexec) stand
+in for an installed package (a normal install ignores them all). `BRIDGEY_TEST_CONTROL=<socket>` (a separate profile only) opens the control socket the
 smoke test drives.
 
 ## Not yet
@@ -121,4 +126,4 @@ smoke test drives.
   shares the text anyway.
 - A Flatpak, and the portals it would need (the clipboard, a global shortcut for Send copied item).
 - Browser extensions (the native messaging host).
-- Signed AppImages beyond the update signature (an AppImage signature, or a distribution repository).
+- Package signatures beyond the update signature, or an apt/dnf repository.

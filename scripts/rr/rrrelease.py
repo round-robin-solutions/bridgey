@@ -3,7 +3,8 @@
 
 Subcommands
   version   Print VERSION_NAME, BUILD_NUMBER, TAG and PRERELEASE for a channel (shell KEY=value lines).
-  assemble  Copy built artifacts (APK, Mac DMG and ZIP, Windows x64 and Arm64 zips, the browser extension zips) into
+  assemble  Copy built artifacts (APK, Mac DMG and ZIP, the Windows x64 and Arm64 installers, the Linux .deb and
+            .rpm, the browser extension zips) into
             <dist>/release with release file names, write the CycloneDX SBOMs
             and <prefix>-<version>-provenance.json (see supplychain.py), write SHA256SUMS,
             <dist>/channels/<channel>.json and the merged, EdDSA-signed <dist>/channels/appcast.xml.
@@ -50,9 +51,19 @@ MACOS_MINIMUM_SYSTEM_VERSION = "13.0"
 # Windows 10 version 2004 (build 19041), the Windows App SDK's floor (windows/src/Bridgey.App TargetPlatformMinVersion).
 WINDOWS_MINIMUM_OS_BUILD = 19041
 WINDOWS_ARCHES = ("x64", "arm64")
-# Linux AppImages (linux/packaging/appimage.sh), by the architecture names AppImage uses. In releases since 29 Nov 2026;
-# BRIDGEY_RELEASE_LINUX=0 in ci-release.sh leaves them out.
+# Linux packages (linux/packaging/packages.sh), by the architecture names uname uses. In releases since 29 Nov 2026;
+# BRIDGEY_RELEASE_LINUX=0 in ci-release.sh leaves them out. The feed's keys are <format>-<arch> (deb-x86_64), which the
+# 1.0 AppImage builds (they read x86_64) never take.
 LINUX_ARCHES = ("x86_64", "aarch64")
+LINUX_FORMATS = ("deb", "rpm")
+LINUX_ASSETS = tuple(f"{fmt}-{arch}" for arch in LINUX_ARCHES for fmt in LINUX_FORMATS)
+# What a feed may still carry from 1.0 (AppImages), kept when a release goes out without Linux.
+LINUX_FEED_KEYS = LINUX_ASSETS + LINUX_ARCHES
+
+
+def linux_arg(asset: str) -> str:
+    """The assemble option's attribute for a feed key: deb-x86_64 -> linux_deb_x86_64."""
+    return "linux_" + asset.replace("-", "_")
 # Appcast items kept per channel. Nightly matches the number of nightly releases kept on GitHub.
 APPCAST_RETENTION = {"stable": 5, "beta": 5, "nightly": 10}
 MAX_NOTES_LENGTH = 4000
@@ -241,15 +252,15 @@ def validate_feed(feed: dict, channel: str, app_id: str, asset_prefix: str) -> N
     windows = feed.get("windows")
     if windows is not None:
         # Windows starts at 1.0: no 0.x reader, so no legacy name. The Windows app checks these same fields
-        # (rust/client/src/update.rs) and the Ed25519 signature over each zip, made with the Sparkle key.
+        # (rust/client/src/update.rs) and the Ed25519 signature over each installer, made with the Sparkle key.
         version = str(windows.get("version", ""))
         require(versions.matches_channel(version, channel, legacy=False), f"Windows version {version!r} does not match channel")
         require(isinstance(windows.get("build"), int) and windows["build"] > 0, "Windows build is invalid")
         require(isinstance(windows.get("minimumOsBuild"), int) and windows["minimumOsBuild"] > 0, "Windows minimumOsBuild is invalid")
         arches = [arch for arch in WINDOWS_ARCHES if windows.get(arch) is not None]
-        require(bool(arches), "Windows entry has no x64 or arm64 zip")
+        require(bool(arches), "Windows entry has no x64 or arm64 installer")
         for arch in arches:
-            check_asset(windows[arch], f"Windows {arch} zip")
+            check_asset(windows[arch], f"Windows {arch} installer")
             try:
                 signature = base64.b64decode(windows[arch].get("edSignature", ""), validate=True)
             except ValueError:
@@ -258,14 +269,14 @@ def validate_feed(feed: dict, channel: str, app_id: str, asset_prefix: str) -> N
     linux = feed.get("linux")
     if linux is not None:
         # Linux starts at 1.0 too. The app checks these fields (rust/client/src/update.rs, the linux entry) and the
-        # Ed25519 signature over each AppImage, made with the Sparkle key.
+        # Ed25519 signature over each package, made with the Sparkle key.
         version = str(linux.get("version", ""))
         require(versions.matches_channel(version, channel, legacy=False), f"Linux version {version!r} does not match channel")
         require(isinstance(linux.get("build"), int) and linux["build"] > 0, "Linux build is invalid")
-        arches = [arch for arch in LINUX_ARCHES if linux.get(arch) is not None]
-        require(bool(arches), "Linux entry has no x86_64 or aarch64 AppImage")
+        arches = [key for key in LINUX_FEED_KEYS if linux.get(key) is not None]
+        require(bool(arches), "Linux entry has no .deb or .rpm")
         for arch in arches:
-            check_asset(linux[arch], f"Linux {arch} AppImage")
+            check_asset(linux[arch], f"Linux {arch} package")
             try:
                 signature = base64.b64decode(linux[arch].get("edSignature", ""), validate=True)
             except ValueError:
@@ -377,10 +388,10 @@ def assemble(args: argparse.Namespace, props: dict[str, str]) -> Path:
     dist = Path(args.dist)
     if not versions.CURRENT[channel].match(version):
         raise ReleaseError(f"{version!r} is not a valid {channel} version")
-    windows_zips = {arch: getattr(args, f"windows_{arch}") for arch in WINDOWS_ARCHES if getattr(args, f"windows_{arch}", None)}
-    linux_images = {arch: getattr(args, f"linux_{arch}") for arch in LINUX_ARCHES if getattr(args, f"linux_{arch}", None)}
-    if not args.apk and not args.zip and not windows_zips and not linux_images:
-        raise ReleaseError("Nothing to release: pass --apk, --dmg and --zip, --windows-x64 and --windows-arm64, and/or --linux-x86_64")
+    windows_setups = {arch: getattr(args, f"windows_{arch}") for arch in WINDOWS_ARCHES if getattr(args, f"windows_{arch}", None)}
+    linux_packages = {asset: getattr(args, linux_arg(asset)) for asset in LINUX_ASSETS if getattr(args, linux_arg(asset), None)}
+    if not args.apk and not args.zip and not windows_setups and not linux_packages:
+        raise ReleaseError("Nothing to release: pass --apk, --dmg and --zip, --windows-x64 and --windows-arm64, and/or --linux-deb-x86_64")
     if bool(args.dmg) != bool(args.zip):
         raise ReleaseError("macOS needs both --dmg and --zip")
 
@@ -493,7 +504,7 @@ def assemble(args: argparse.Namespace, props: dict[str, str]) -> Path:
         print(f"note: no macOS build in this release; {channel}.json keeps macOS {entry_version(previous_feed['macos'], 'shortVersion')}", file=sys.stderr)
         feed["macos"] = previous_feed["macos"]
 
-    if windows_zips:
+    if windows_setups:
         if not args.ed_key:
             raise ReleaseError("--ed-key is required to sign the Windows update")
         windows_key = load_private_key(Path(args.ed_key))
@@ -502,8 +513,8 @@ def assemble(args: argparse.Namespace, props: dict[str, str]) -> Path:
             raise ReleaseError("Sparkle private key does not match SUPublicEDKey in Info.plist")
         # The Windows job may build at another minute than the Mac's; its own build number orders Windows updates.
         windows: dict = {"version": version, "build": int(args.windows_build or build), "minimumOsBuild": WINDOWS_MINIMUM_OS_BUILD}
-        for arch, source in windows_zips.items():
-            name = f"{prefix}-{version}-windows-{arch}.zip"
+        for arch, source in windows_setups.items():
+            name = f"{prefix}-{version}-windows-{arch}-setup.exe"
             path, digest, size = stage(source, name)
             windows[arch] = {"url": download_base + name, "sha256": digest, "size": size, "edSignature": ed_sign(windows_key, path)}
         feed["windows"] = windows
@@ -511,7 +522,7 @@ def assemble(args: argparse.Namespace, props: dict[str, str]) -> Path:
         print(f"note: no Windows build in this release; {channel}.json keeps Windows {previous_feed['windows'].get('version')}", file=sys.stderr)
         feed["windows"] = previous_feed["windows"]
 
-    if linux_images:
+    if linux_packages:
         if not args.ed_key:
             raise ReleaseError("--ed-key is required to sign the Linux update")
         linux_key = load_private_key(Path(args.ed_key))
@@ -519,10 +530,11 @@ def assemble(args: argparse.Namespace, props: dict[str, str]) -> Path:
         if public_key_b64(linux_key) != expected_public:
             raise ReleaseError("Sparkle private key does not match SUPublicEDKey in Info.plist")
         linux: dict = {"version": version, "build": int(getattr(args, "linux_build", None) or build)}
-        for arch, source in linux_images.items():
-            name = f"{prefix}-{version}-linux-{arch}.AppImage"
+        for asset, source in linux_packages.items():
+            fmt, arch = asset.split("-", 1)
+            name = f"{prefix}-{version}-linux-{arch}.{fmt}"
             path, digest, size = stage(source, name)
-            linux[arch] = {"url": download_base + name, "sha256": digest, "size": size, "edSignature": ed_sign(linux_key, path)}
+            linux[asset] = {"url": download_base + name, "sha256": digest, "size": size, "edSignature": ed_sign(linux_key, path)}
         feed["linux"] = linux
     elif previous_feed and previous_feed.get("linux"):
         print(f"note: no Linux build in this release; {channel}.json keeps Linux {previous_feed['linux'].get('version')}", file=sys.stderr)
@@ -603,7 +615,7 @@ def write_supply_chain(
             add(f"{prefix}-{args.version}-Windows.sbom.cdx.json", supplychain.dump_json(document))
             info = supplychain.read_build_info(Path(args.windows_build_info) if getattr(args, "windows_build_info", None) else None)
             builds["windows"] = supplychain.build_record(info, {"dotnet": info.get("dotnet", "unknown"), "rust": info.get("rust", "unknown")})
-        if any(getattr(args, f"linux_{arch}", None) for arch in LINUX_ARCHES):
+        if any(getattr(args, linux_arg(asset), None) for asset in LINUX_ASSETS):
             document = supplychain.linux_sbom((root / "linux/Cargo.lock").read_text(encoding="utf-8"), **common)
             add(f"{prefix}-{args.version}-Linux.sbom.cdx.json", supplychain.dump_json(document))
             info = supplychain.read_build_info(Path(args.linux_build_info) if getattr(args, "linux_build_info", None) else None)
@@ -649,9 +661,9 @@ def verify(dist: Path, props: dict[str, str], public_key: str) -> list[str]:
             if windows.get(arch):
                 assets.append(windows[arch])
         linux = feed.get("linux") or {}
-        for arch in LINUX_ARCHES:
-            if linux.get(arch):
-                assets.append(linux[arch])
+        for key in LINUX_FEED_KEYS:
+            if linux.get(key):
+                assets.append(linux[key])
         for asset in assets:
             local = release_dir / asset["url"].rsplit("/", 1)[-1]
             if local.is_file():
@@ -673,7 +685,7 @@ def verify(dist: Path, props: dict[str, str], public_key: str) -> list[str]:
                 if not ed_verify(public_key, local, windows[arch]["edSignature"]):
                     raise ReleaseError(f"Windows {arch} EdDSA signature in {channel}.json does not verify")
                 report.append(f"{channel}: {local.name} EdDSA ok")
-        for arch in LINUX_ARCHES:
+        for arch in LINUX_FEED_KEYS:
             if not linux.get(arch):
                 continue
             local = release_dir / linux[arch]["url"].rsplit("/", 1)[-1]
@@ -738,8 +750,8 @@ def rebase(dist: Path, previous_dir: Path, props: dict[str, str]) -> list[str]:
     included = {
         "android": any(n.endswith("-Android.apk") for n in names),
         "macos": any(n.endswith("-macOS.zip") for n in names),
-        "windows": any(n.endswith("-windows-x64.zip") or n.endswith("-windows-arm64.zip") for n in names),
-        "linux": any(n.endswith("-linux-x86_64.AppImage") or n.endswith("-linux-aarch64.AppImage") for n in names),
+        "windows": any(n.endswith(f"-windows-{arch}-setup.exe") for arch in WINDOWS_ARCHES for n in names),
+        "linux": any(n.endswith(f"-linux-{arch}.{fmt}") for arch in LINUX_ARCHES for fmt in LINUX_FORMATS for n in names),
     }
     for platform, present in included.items():
         if present:
@@ -796,14 +808,15 @@ def main(argv: list[str] | None = None) -> int:
     assemble_parser.add_argument("--android-deps", help="output of ./gradlew :app:dependencies --configuration releaseRuntimeClasspath (adds the Android SBOM)")
     assemble_parser.add_argument("--android-build-info", help="<apk>.build-info written by build-android.sh")
     assemble_parser.add_argument("--mac-build-info", help="build-info file written by build-macos.sh")
-    assemble_parser.add_argument("--windows-x64", help="the Windows x64 zip from scripts/rr/build-windows.ps1")
-    assemble_parser.add_argument("--windows-arm64", help="the Windows Arm64 zip from scripts/rr/build-windows.ps1")
-    assemble_parser.add_argument("--windows-build", type=int, help="the build number the Windows zips carry, when another than --build")
+    assemble_parser.add_argument("--windows-x64", help="the Windows x64 installer from scripts/rr/build-windows.ps1")
+    assemble_parser.add_argument("--windows-arm64", help="the Windows Arm64 installer from scripts/rr/build-windows.ps1")
+    assemble_parser.add_argument("--windows-build", type=int, help="the build number the Windows installers carry, when another than --build")
     assemble_parser.add_argument("--windows-build-info", help="windows.build-info written by ci-release-windows.ps1")
     assemble_parser.add_argument("--windows-deps", help="windows-rust-dependencies.txt (cargo tree for the Windows target) from the Windows job")
-    assemble_parser.add_argument("--linux-x86_64", help="the Linux x86_64 AppImage from scripts/rr/build-linux.sh")
-    assemble_parser.add_argument("--linux-aarch64", help="the Linux aarch64 AppImage from scripts/rr/build-linux.sh")
-    assemble_parser.add_argument("--linux-build", type=int, help="the build number the AppImages carry, when another than --build")
+    for asset in LINUX_ASSETS:
+        fmt, arch = asset.split("-", 1)
+        assemble_parser.add_argument(f"--linux-{asset}", dest=linux_arg(asset), help=f"the Linux {arch} .{fmt} from scripts/rr/build-linux.sh")
+    assemble_parser.add_argument("--linux-build", type=int, help="the build number the packages carry, when another than --build")
     assemble_parser.add_argument("--linux-build-info", help="linux.build-info written by ci-release-linux.sh")
     assemble_parser.add_argument("--browser-extensions", help="folder with <prefix>-<version>-{Chrome,Edge,Firefox}.zip from extensions/browser/build.py")
     assemble_parser.add_argument("--repo-root", default=str(REPO_ROOT), help=argparse.SUPPRESS)

@@ -1,19 +1,19 @@
 #!/bin/sh
 # Builds and tests Bridgey by Round Robin for Linux: the RR CI `linux` lane runs this (ci/rr-ci-linux-task.json).
 #
-#   scripts/rr/build-linux.sh                 every check, the UI smoke tests and the AppImage
+#   scripts/rr/build-linux.sh                 every check, the UI smoke tests and the packages
 #   scripts/rr/build-linux.sh --container     the same inside linux/build/Dockerfile (Ubuntu 24.04), for hosts without
 #                                             the GTK packages (rr-dev-2, owned workers)
 #   scripts/rr/build-linux.sh --quick         no Wayland pass and English light only (a second architecture)
 #
 # Steps: the session client's tests (rust/client, the library the app links), the app's clippy and unit tests, a
 # release build, the UI smoke tests under Xvfb (X11, English and Russian, light and dark, self-update) and headless
-# sway (Wayland, the data-control clipboard), the AppImage, a start of the AppImage itself, and SHA256SUMS.
+# sway (Wayland, the data-control clipboard), the .deb and .rpm, a start of the packaged files, and SHA256SUMS.
 #
 # Versions come from rr-edition.properties: BRIDGEY_VERSION_NAME and BRIDGEY_BUILD_NUMBER when a release sets them,
 # else <next>-dev and the UTC build time (YYDDDHHMM), as build-windows.ps1.
 #
-# Output in linux/out: Bridgey-RR-<version>-linux-<arch>.AppImage, SHA256SUMS, screenshots/, logs/.
+# Output in linux/out: Bridgey-RR-<version>-linux-<arch>.deb and .rpm, SHA256SUMS, screenshots/, logs/.
 set -eu
 ROOT=$(cd "$(dirname -- "$0")/../.." && pwd)
 cd "$ROOT"
@@ -110,13 +110,15 @@ if [ "$QUICK" = 0 ]; then
     --app "$APP" --peer "$PEER" --out "$OUT/screenshots/wayland" --langs en --themes light,dark --skip-update --port 42710
 fi
 
-step "AppImage"
-IMAGE="$OUT/$prefix-$BRIDGEY_VERSION_NAME-linux-$ARCH.AppImage"
-logged appimage sh linux/packaging/appimage.sh "$APP" "$IMAGE"
-# The AppImage itself starts (unpacked, as on a system without FUSE) and draws its window with its own libraries.
-APPIMAGE_EXTRACT_AND_RUN=1 "$IMAGE" --version
-logged appimage-ui dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" "$UI_PY" linux/tests/appimage_smoke.py "$IMAGE" "$OUT/screenshots/appimage-$ARCH.png"
+step "Packages (.deb and .rpm)"
+PKG="$OUT/$prefix-$BRIDGEY_VERSION_NAME-linux-$ARCH"
+logged packages sh linux/packaging/packages.sh "$APP" "$BRIDGEY_VERSION_NAME" "$PKG"
+# The .deb's files, unpacked, start and draw the window from where the package puts them.
+rm -rf "$OUT/deb-root"
+dpkg-deb -x "$PKG.deb" "$OUT/deb-root"
+logged package-ui dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" "$UI_PY" linux/tests/package_smoke.py "$OUT/deb-root/usr/bin/bridgey-linux" "$OUT/screenshots/package-$ARCH.png"
+rm -rf "$OUT/deb-root"
 
-(cd "$OUT" && sha256sum ./*.AppImage | sed 's| \./| |' > SHA256SUMS)
+(cd "$OUT" && sha256sum ./*.deb ./*.rpm | sed 's| \./| |' > SHA256SUMS)
 cat "$OUT/SHA256SUMS"
 echo "build-linux: done"

@@ -505,24 +505,27 @@ def run(args, lang, theme, full):
 
 
 def update_check(args, tmp, out, lang, theme):
-    """Self-update from a local feed signed with the peer's test key: offered, confirmed, checked, installed."""
+    """Self-update from a local feed signed with the peer's test key: offered, confirmed, checked, installed (a stand-in
+    for pkexec and apt-get that copies the package it is given)."""
     site = tmp / "site"
     (site / "dl").mkdir(parents=True)
     new = os.urandom(300_000)
-    name = "Bridgey-RR-9.9.9-beta.1-linux-x86_64.AppImage"
+    arch = "aarch64" if os.uname().machine == "aarch64" else "x86_64"
+    name = f"Bridgey-RR-9.9.9-beta.1-linux-{arch}.deb"
     (site / "dl" / name).write_bytes(new)
     signed = json.loads(subprocess.run([args.peer, "--sign-update", str(site / "dl" / name)], capture_output=True, text=True, check=True).stdout)
     server = serve(site)
     base = f"http://127.0.0.1:{server.server_address[1]}"
-    arch = "aarch64" if os.uname().machine == "aarch64" else "x86_64"
     feed = {"schema": 1, "app": "in.roundrobin.bridgey", "channel": "beta", "version": "9.9.9-beta.1", "build": 999999999,
-            "linux": {"version": "9.9.9-beta.1", "build": 999999999, arch: {"url": f"{base}/dl/{name}", "sha256": hashlib.sha256(new).hexdigest(), "size": len(new), "edSignature": signed["signature"]}}}
+            "linux": {"version": "9.9.9-beta.1", "build": 999999999, f"deb-{arch}": {"url": f"{base}/dl/{name}", "sha256": hashlib.sha256(new).hexdigest(), "size": len(new), "edSignature": signed["signature"]}}}
     (site / "beta.json").write_text(json.dumps(feed))
-    installed = tmp / "apps" / "Bridgey.AppImage"
-    installed.parent.mkdir()
-    installed.write_bytes(b"old build")
+    installed = tmp / "installed.deb"
+    installer = tmp / "install-package"
+    installer.write_text(f"#!/bin/sh\ncp \"$1\" '{installed}'\n")
+    installer.chmod(0o755)
     env = {"BRIDGEY_UPDATE_FEED_BASE": base, "BRIDGEY_UPDATE_TRUSTED_PREFIX": f"{base}/dl/", "BRIDGEY_UPDATE_PUBLIC_KEY": signed["publicKey"],
-           "BRIDGEY_UPDATE_CURRENT_BUILD": "1", "APPIMAGE": str(installed), "BRIDGEY_UPDATE_NO_RELAUNCH": "1"}
+           "BRIDGEY_UPDATE_CURRENT_BUILD": "1", "BRIDGEY_PACKAGE_FORMAT": "deb", "BRIDGEY_UPDATE_INSTALLER": str(installer),
+           "BRIDGEY_UPDATE_NO_RELAUNCH": "1"}
     try:
         app = App(args.app, tmp / "profile2", args.port + 2, lang, env)
         try:
@@ -536,18 +539,17 @@ def update_check(args, tmp, out, lang, theme):
         finally:
             if app.proc.poll() is None:
                 app.stop()
-        assert installed.read_bytes() == new, "the AppImage was replaced"
-        assert os.access(installed, os.X_OK)
-        # A tampered download is refused and the installed file stays.
+        assert installed.read_bytes() == new, "the checked package was installed"
+        # A tampered download is refused and nothing is installed.
         (site / "dl" / name).write_bytes(new[:-1] + b"x")
-        installed.write_bytes(b"old build")
+        installed.unlink()
         app = App(args.app, tmp / "profile3", args.port + 3, lang, env)
         try:
             app.ctl('set updateChannel "beta"')
             app.ctl("update-check")
             app.ctl("update-install")
             wait("the refusal", lambda: app.state()["update"].get("state") == "failed", 30)
-            assert installed.read_bytes() == b"old build"
+            assert not installed.exists()
         finally:
             app.stop()
     finally:

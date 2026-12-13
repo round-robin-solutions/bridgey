@@ -300,10 +300,10 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     dialog.present(app.window().as_ref());
 }
 
-/// The person confirms before an update replaces this AppImage.
+/// The person confirms before an update is installed.
 pub fn confirm_install(app: &Rc<App>) {
     let UpdateStatus::Available(offer) = app.update.borrow().clone() else { return };
-    let installable = crate::update::installable().is_some();
+    let installable = crate::update::installable(&crate::update::source());
     let body = if installable { tf("update.confirm_body", &[&crate::ui::widgets::size(offer.size)]) } else { t("update.manual_body").to_string() };
     let dialog = adw::AlertDialog::new(Some(&tf("update.confirm_title", &[&offer.version])), Some(&body));
     super::widgets::keep_after_close(&dialog);

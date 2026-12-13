@@ -9,10 +9,10 @@
 #   --macos-artifacts D  use an existing <prefix>-macOS.dmg and .zip from D (built by build-macos.sh)
 #   --skip-macos         Android only (the channel feed keeps the previous macOS entry)
 #   --skip-android       macOS only (the channel feed keeps the previous Android entry)
-#   --windows-artifacts D  the Windows x64 and Arm64 zips, release.env, windows.build-info and
+#   --windows-artifacts D  the Windows x64 and Arm64 installers, release.env, windows.build-info and
 #                        windows-rust-dependencies.txt from D (scripts/rr/ci-release-windows.ps1); without it the
 #                        channel feed keeps the previous Windows entry
-#   --linux-artifacts D  the Linux AppImages (<prefix>-linux-x86_64.AppImage and/or -aarch64), release.env and
+#   --linux-artifacts D  the Linux packages (<prefix>-linux-x86_64.deb and .rpm, and/or -aarch64), release.env and
 #                        linux.build-info from D (scripts/rr/ci-release-linux.sh); without it the channel feed keeps
 #                        the previous Linux entry (none until Linux ships)
 #   --apk FILE           use an existing signed APK instead of building one
@@ -105,11 +105,11 @@ fi
 if [ -n "$WIN_ARTIFACTS" ]; then
   PREFIX=$(edition_value EDITION_ASSET_PREFIX)
   for arch in x64 arm64; do
-    # The Windows job's fixed name, or a build-windows.ps1 zip named for this version.
-    zip="$WIN_ARTIFACTS/$PREFIX-windows-$arch.zip"
-    [ -f "$zip" ] || zip="$WIN_ARTIFACTS/$PREFIX-$VERSION_NAME-windows-$arch.zip"
-    [ -f "$zip" ] || die "no Windows $arch zip ($PREFIX-windows-$arch.zip or $PREFIX-$VERSION_NAME-windows-$arch.zip) in $WIN_ARTIFACTS"
-    set -- "$@" --windows-$arch "$zip"
+    # The Windows job's fixed name, or a build-windows.ps1 installer named for this version.
+    setup="$WIN_ARTIFACTS/$PREFIX-windows-$arch-setup.exe"
+    [ -f "$setup" ] || setup="$WIN_ARTIFACTS/$PREFIX-$VERSION_NAME-windows-$arch-setup.exe"
+    [ -f "$setup" ] || die "no Windows $arch installer ($PREFIX-windows-$arch-setup.exe or $PREFIX-$VERSION_NAME-windows-$arch-setup.exe) in $WIN_ARTIFACTS"
+    set -- "$@" --windows-$arch "$setup"
   done
   WIN_BUILD=$( [ -f "$WIN_ARTIFACTS/release.env" ] && env_value "$WIN_ARTIFACTS/release.env" BUILD_NUMBER || true)
   [ -z "$WIN_BUILD" ] || set -- "$@" --windows-build "$WIN_BUILD"
@@ -120,12 +120,14 @@ if [ -n "$LIN_ARTIFACTS" ]; then
   PREFIX=$(edition_value EDITION_ASSET_PREFIX)
   found=0
   for arch in x86_64 aarch64; do
-    # The Linux job's fixed name, or a build-linux.sh AppImage named for this version.
-    image="$LIN_ARTIFACTS/$PREFIX-linux-$arch.AppImage"
-    [ -f "$image" ] || image="$LIN_ARTIFACTS/$PREFIX-$VERSION_NAME-linux-$arch.AppImage"
-    if [ -f "$image" ]; then set -- "$@" --linux-$arch "$image"; found=1; fi
+    for ext in deb rpm; do
+      # The Linux job's fixed name, or a build-linux.sh package named for this version.
+      pkg="$LIN_ARTIFACTS/$PREFIX-linux-$arch.$ext"
+      [ -f "$pkg" ] || pkg="$LIN_ARTIFACTS/$PREFIX-$VERSION_NAME-linux-$arch.$ext"
+      if [ -f "$pkg" ]; then set -- "$@" --linux-$ext-$arch "$pkg"; found=1; fi
+    done
   done
-  [ $found = 1 ] || die "no Linux AppImage in $LIN_ARTIFACTS"
+  [ $found = 1 ] || die "no Linux .deb or .rpm in $LIN_ARTIFACTS"
   LIN_BUILD=$( [ -f "$LIN_ARTIFACTS/release.env" ] && env_value "$LIN_ARTIFACTS/release.env" BUILD_NUMBER || true)
   [ -z "$LIN_BUILD" ] || set -- "$@" --linux-build "$LIN_BUILD"
   [ ! -f "$LIN_ARTIFACTS/linux.build-info" ] || set -- "$@" --linux-build-info "$LIN_ARTIFACTS/linux.build-info"
@@ -135,7 +137,8 @@ fi
 python3 "$RR_ROOT/extensions/browser/build.py" --version "$VERSION_NAME" --out "$WORK/browser" >/dev/null
 set -- "$@" --browser-extensions "$WORK/browser"
 
-# The Sparkle key signs the Mac zip and the Windows zips (Ed25519; the Windows app checks it against SUPublicEDKey).
+# The Sparkle key signs the Mac zip, the Windows installers and the Linux packages (Ed25519; the apps check it against
+# SUPublicEDKey).
 if [ $SKIP_MAC = 0 ] || [ -n "$WIN_ARTIFACTS" ] || [ -n "$LIN_ARTIFACTS" ]; then set -- "$@" --ed-key "$ED_KEY"; fi
 python3 "$RR_ROOT/scripts/rr/rrrelease.py" assemble --channel "$CHANNEL" --version "$VERSION_NAME" \
   --build "$BUILD_NUMBER" --tag "$TAG" --dist "$DIST" --fetch-previous "$@"

@@ -1,8 +1,8 @@
 //! Self-update, the Windows way (rust/client/src/update.rs): the edition's channel feed (`linux` entry), then the
-//! AppImage's size, SHA-256 and the release key's Ed25519 signature checked before anything is replaced, and only
-//! when the person says Install. The new AppImage replaces the old file in place (same folder, then an atomic rename),
-//! and Bridgey restarts from it. Outside an AppImage (a source build or a distribution package) Bridgey only says
-//! that a new version exists.
+//! package's size, SHA-256 and the release key's Ed25519 signature checked before anything is installed, and only when
+//! the person says Install. Bridgey ships as a .deb and an .rpm; the feed has one asset per format and architecture
+//! (`deb-x86_64`, `rpm-aarch64`, ...). The checked package is installed with the system's own tool through pkexec (the
+//! desktop's administrator prompt), then Bridgey restarts. A source build only says that a new version exists.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -12,13 +12,41 @@ use bridgey_core::update::{self, Offer};
 use crate::edition;
 use crate::paths;
 
+/// Where the packages install the app.
+pub const PACKAGE_BIN: &str = "/usr/bin/bridgey-linux";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Deb,
+    Rpm,
+}
+
+impl Format {
+    fn name(self) -> &'static str {
+        match self {
+            Format::Deb => "deb",
+            Format::Rpm => "rpm",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        match s.trim() {
+            "deb" => Some(Format::Deb),
+            "rpm" => Some(Format::Rpm),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Source {
     pub feed_base: String,
     pub trusted_prefix: String,
     pub public_key: String,
-    pub arch: &'static str,
+    pub format: Option<Format>,
     pub current_build: u64,
+    /// A test profile's stand-in for pkexec and the package tool: called with the package's path.
+    pub installer: Option<String>,
 }
 
 pub fn arch() -> &'static str {
@@ -28,25 +56,28 @@ pub fn arch() -> &'static str {
     }
 }
 
-/// The edition's feeds, download prefix and release key. A test profile may point all three at a local server; a
-/// normal install never reads these overrides.
+/// The feed's key for this install: `deb-x86_64`, `rpm-aarch64`.
+pub fn asset_key(format: Format) -> String {
+    format!("{}-{}", format.name(), arch())
+}
+
+/// How this copy was installed: the packages write `package-format` (deb or rpm) beside the app's files.
+fn installed_format() -> Option<Format> {
+    std::fs::read_to_string(paths::resources().join("package-format")).ok().as_deref().and_then(Format::parse)
+}
+
+/// The edition's feeds, download prefix and release key. A test profile may point them at a local server and name
+/// the package format and installer; a normal install never reads these overrides.
 pub fn source() -> Source {
-    let env = |name: &str, fallback: &str| -> String {
-        if paths::is_separate_profile() {
-            if let Ok(v) = std::env::var(name) {
-                if !v.is_empty() {
-                    return v;
-                }
-            }
-        }
-        fallback.to_string()
-    };
+    let test = |name: &str| -> Option<String> { paths::is_separate_profile().then(|| std::env::var(name).ok()).flatten().filter(|v| !v.is_empty()) };
+    let env = |name: &str, fallback: &str| -> String { test(name).unwrap_or_else(|| fallback.to_string()) };
     Source {
         feed_base: env("BRIDGEY_UPDATE_FEED_BASE", edition::UPDATE_FEED_BASE),
         trusted_prefix: env("BRIDGEY_UPDATE_TRUSTED_PREFIX", edition::UPDATE_ASSET_PREFIX),
         public_key: env("BRIDGEY_UPDATE_PUBLIC_KEY", edition::UPDATE_PUBLIC_KEY),
-        arch: arch(),
+        format: test("BRIDGEY_PACKAGE_FORMAT").as_deref().map_or_else(installed_format, Format::parse),
         current_build: env("BRIDGEY_UPDATE_CURRENT_BUILD", "").parse().unwrap_or(edition::BUILD_NUMBER),
+        installer: test("BRIDGEY_UPDATE_INSTALLER"),
     }
 }
 
@@ -59,29 +90,26 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-/// Asks the channel's feed (blocking: call it off the main loop).
+/// Asks the channel's feed (blocking: call it off the main loop). A source build looks for the .deb's entry, only to
+/// say that a new version exists.
 pub fn check(src: &Source, channel: &str) -> Result<Option<Offer>, String> {
     let url = format!("{}/{}.json", src.feed_base.trim_end_matches('/'), channel);
     let mut res = agent().get(&url).call().map_err(|e| e.to_string())?;
     let feed = res.body_mut().with_config().limit(1024 * 1024).read_to_string().map_err(|e| e.to_string())?;
-    update::check_platform(&feed, "linux", edition::APP_ID, channel, src.arch, src.current_build, &src.trusted_prefix)
+    let key = asset_key(src.format.unwrap_or(Format::Deb));
+    update::check_platform(&feed, "linux", edition::APP_ID, channel, &key, src.current_build, &src.trusted_prefix)
 }
 
-/// The running AppImage, when Bridgey can replace it: a file in a folder this user can write to.
-pub fn installable() -> Option<PathBuf> {
-    let path = PathBuf::from(std::env::var_os("APPIMAGE").filter(|v| !v.is_empty())?);
-    let dir = path.parent()?;
-    let probe = dir.join(format!(".bridgey-write-test-{}", std::process::id()));
-    std::fs::write(&probe, b"").ok()?;
-    let _ = std::fs::remove_file(probe);
-    path.is_file().then_some(path)
+/// Whether Bridgey can install the update itself: it came from a package, and pkexec is there to ask for the password.
+pub fn installable(src: &Source) -> bool {
+    src.format.is_some() && (src.installer.is_some() || Path::new("/usr/bin/pkexec").exists())
 }
 
 /// Downloads the offer into the cache and checks it. `progress(bytes, total)` is called as it goes.
 pub fn download(src: &Source, offer: &Offer, progress: &dyn Fn(u64, u64)) -> Result<PathBuf, String> {
     let dir = paths::cache_dir().join("update");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let name = offer.url.rsplit('/').next().filter(|n| !n.is_empty() && !n.contains("..")).unwrap_or("Bridgey.AppImage");
+    let name = offer.url.rsplit('/').next().filter(|n| !n.is_empty() && !n.contains("..")).unwrap_or("Bridgey.pkg");
     let path = dir.join(name);
     let mut res = agent().get(&offer.url).call().map_err(|e| e.to_string())?;
     let mut reader = res.body_mut().with_config().limit(update::MAX_SIZE + 1).reader();
@@ -105,22 +133,38 @@ pub fn download(src: &Source, offer: &Offer, progress: &dyn Fn(u64, u64)) -> Res
     Ok(path)
 }
 
-/// Puts a checked AppImage in place of `target`: copied beside it, made executable, then renamed over it.
-pub fn install(download: &Path, target: &Path) -> Result<(), String> {
-    let dir = target.parent().ok_or("no folder")?;
-    let staged = dir.join(format!(".{}.new", target.file_name().and_then(|n| n.to_str()).unwrap_or("Bridgey.AppImage")));
-    std::fs::copy(download, &staged).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+/// The command that installs a checked package: the distribution's tool, which also brings any new dependency,
+/// through pkexec.
+pub fn install_command(format: Format, package: &Path, exists: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let pkg = package.display().to_string();
+    let tool: Vec<&str> = match format {
+        Format::Deb if exists("/usr/bin/apt-get") => vec!["/usr/bin/apt-get", "install", "-y"],
+        Format::Deb => vec!["/usr/bin/dpkg", "-i"],
+        Format::Rpm if exists("/usr/bin/dnf") => vec!["/usr/bin/dnf", "install", "-y"],
+        Format::Rpm if exists("/usr/bin/zypper") => vec!["/usr/bin/zypper", "--non-interactive", "install", "--allow-unsigned-rpm"],
+        Format::Rpm => vec!["/usr/bin/rpm", "-U"],
+    };
+    std::iter::once("/usr/bin/pkexec").chain(tool).map(str::to_string).chain(std::iter::once(pkg)).collect()
+}
+
+/// Installs a checked package (blocking: the person answers the password prompt meanwhile). Returns the program to
+/// restart.
+pub fn install(src: &Source, package: &Path) -> Result<PathBuf, String> {
+    let format = src.format.ok_or("this copy of Bridgey did not come from a package")?;
+    let command = match &src.installer {
+        Some(test) => vec![test.clone(), package.display().to_string()],
+        None => install_command(format, package, &|p| Path::new(p).exists()),
+    };
+    let status = std::process::Command::new(&command[0]).args(&command[1..]).status().map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(package);
+    if !status.success() {
+        // pkexec exits 126 when the person cancels the prompt, 127 when they aren't allowed.
+        return Err(match status.code() {
+            Some(126) | Some(127) => "the update was not authorised".into(),
+            _ => format!("the package tool failed ({status})"),
+        });
     }
-    std::fs::rename(&staged, target).map_err(|e| {
-        let _ = std::fs::remove_file(&staged);
-        e.to_string()
-    })?;
-    let _ = std::fs::remove_file(download);
-    Ok(())
+    Ok(PathBuf::from(PACKAGE_BIN))
 }
 
 /// Whether a check is due when Bridgey opens: at most every six hours.
@@ -140,21 +184,14 @@ mod tests {
     }
 
     #[test]
-    fn install_replaces_the_file_in_place() {
-        let dir = std::env::temp_dir().join(format!("bridgey-install-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let target = dir.join("Bridgey.AppImage");
-        std::fs::write(&target, b"old").unwrap();
-        let download = dir.join("new.AppImage");
-        std::fs::write(&download, b"new").unwrap();
-        install(&download, &target).unwrap();
-        assert_eq!(std::fs::read(&target).unwrap(), b"new");
-        assert!(!download.exists());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o755);
-        }
-        std::fs::remove_dir_all(dir).unwrap();
+    fn packages_install_with_the_distributions_tool() {
+        let pkg = Path::new("/tmp/b.deb");
+        let all = |_: &str| true;
+        let none = |_: &str| false;
+        assert_eq!(install_command(Format::Deb, pkg, &all), ["/usr/bin/pkexec", "/usr/bin/apt-get", "install", "-y", "/tmp/b.deb"]);
+        assert_eq!(install_command(Format::Deb, pkg, &none), ["/usr/bin/pkexec", "/usr/bin/dpkg", "-i", "/tmp/b.deb"]);
+        assert_eq!(install_command(Format::Rpm, pkg, &all)[1], "/usr/bin/dnf");
+        assert_eq!(install_command(Format::Rpm, pkg, &none)[1..3], ["/usr/bin/rpm", "-U"]);
+        assert_eq!(asset_key(Format::Rpm), format!("rpm-{}", arch()));
     }
 }
