@@ -179,6 +179,36 @@ fn uploads_arrive_in_the_folder_being_browsed() {
     phone.stop();
 }
 
+#[test]
+fn a_whole_folder_arrives_under_its_own_name() {
+    let inbox = scratch("folder-inbox");
+    let source = scratch("folder-source").join("Trip");
+    std::fs::create_dir_all(source.join("Day 1/Empty")).unwrap();
+    std::fs::write(source.join("Day 1/a.jpg"), b"a jpeg").unwrap();
+    std::fs::write(source.join("notes.txt"), b"notes").unwrap();
+    let (pc, phone) = setup(&inbox);
+    phone.client.set_feature(None, "folders_draft1", true).unwrap();
+
+    let command = json!({"op": "send_folder", "path": source.to_string_lossy()});
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let id = loop {
+        let answer = files(&pc, &phone, command.clone());
+        if answer["ok"] == json!(true) {
+            break answer["uploadId"].as_str().unwrap().to_string();
+        }
+        assert!(Instant::now() < deadline, "folders never became available: {answer}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let done = wait_for(&pc, "upload", |v| v["uploadId"] == json!(id) && matches!(v["state"].as_str(), Some("done" | "incomplete" | "failed" | "cancelled")));
+    assert_eq!(done["state"], json!("done"), "{done}");
+    assert_eq!(done["rootName"], json!("Trip"));
+    assert_eq!(std::fs::read(inbox.join("Trip/Day 1/a.jpg")).unwrap(), b"a jpeg");
+    assert_eq!(std::fs::read(inbox.join("Trip/notes.txt")).unwrap(), b"notes");
+    assert!(inbox.join("Trip/Day 1/Empty").is_dir());
+    pc.stop();
+    phone.stop();
+}
+
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
     for e in std::fs::read_dir(dir).unwrap().flatten() {

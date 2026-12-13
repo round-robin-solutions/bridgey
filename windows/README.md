@@ -42,7 +42,11 @@ typing on Android 13 and later. Windows' own H.264 decoder shows the picture.
 Files go from the device card's **Send files**, by dragging them onto the window or a device card, from the
 notification area menu, or from Explorer: right-click, **Send to**, **Bridgey**. Received files go to
 Downloads\Bridgey (Settings > Files changes it) and are never overwritten: a second `photo.jpg` becomes
-`photo (1).jpg`. Folders can't be sent yet.
+`photo (1).jpg`.
+
+Folders go the same ways, or from **Send folder**: the whole folder with its subfolders, empty ones included, as one
+row in Activity. The receiving device's folder setting decides where it lands (a phone may ask). Hidden and system
+files, links and OneDrive files that aren't on this PC are left out. Folders to one device go one at a time.
 
 ## How it is built
 

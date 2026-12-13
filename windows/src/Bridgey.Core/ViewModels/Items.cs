@@ -260,6 +260,8 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
 
     public void SendFiles() => owner.RequestSendFiles(this);
 
+    public void SendFolder() => owner.RequestSendFolder(this);
+
     public void Ring() => owner.Ring(this);
     /// <summary>The phone's screen in a window on this PC.</summary>
     public void ShowScreen() => owner.Screen.Request(this);
@@ -351,6 +353,8 @@ public sealed partial class ActivityItem : ObservableObject
     public string Preview { get; set; } = "";
     public DateTimeOffset At { get; set; } = DateTimeOffset.Now;
     public ulong Request { get; set; }
+    /// <summary>A whole folder going out: its upload ID (Cancel goes there, not to a file transfer).</summary>
+    internal string? FolderUpload { get; set; }
     internal MainViewModel? Owner { get; set; }
 
     public string Glyph => _transfer is not null ? "\uE8A5" : Direction == ActivityDirection.Received ? "\uE896" : "\uE898";
