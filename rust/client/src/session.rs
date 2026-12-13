@@ -52,7 +52,7 @@ const COMPLETE_TIMEOUT: Duration = Duration::from_secs(60);
 const CHUNK_WINDOW: i64 = 64;
 const ACK_STALL: Duration = Duration::from_secs(30);
 /// Single files coming in at once from one device (and, apart, files of folders); a further offer is answered
-/// `files.cancel` with reason `busy` (files_parallel_draft1).
+/// `files.cancel` with the encrypted detail code `busy` (files_parallel_draft1).
 const MAX_INCOMING: usize = 4;
 /// Progress events at most this often per transfer.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -1366,6 +1366,7 @@ impl Session {
                 Step::Continue
             }
             "files.cancel" => {
+                // Only the outer transfer ID counts; an encrypted detail (a refusal's code, such as busy) is not needed.
                 let Some(id) = m.transfer_id.clone() else { return Step::Continue };
                 let mut known = false;
                 if let Some(i) = self.active.iter().position(|a| a.id == id) {
@@ -1890,16 +1891,12 @@ impl Session {
             return self.outer("files.cancel", &outer_id, None).await;
         }
         // Up to 4 single files in progress from one device (files_parallel_draft1), and apart from them up to 4 files of
-        // folders; one more is refused as busy.
+        // folders; one more is refused busy: the outer files.cancel with no outer reason, the code in its encrypted
+        // detail, as Android refuses a file.
         let single = in_folder.is_none();
         if self.incoming.values().filter(|i| i.single == single).count() >= MAX_INCOMING {
-            let mut cancel = Message::new("files.cancel", &self.st.id);
-            cancel.transfer_id = Some(outer_id);
-            cancel.reason = Some("busy".into());
-            return match self.send(cancel).await {
-                Ok(()) => Step::Continue,
-                Err(()) => Step::Close("send_failed".into()),
-            };
+            let detail = json!({"transferId": outer_id, "code": "busy"}).to_string();
+            return self.encrypted_for("files.cancel", detail.as_bytes(), crypto::uuid4(), Some(&outer_id)).await;
         }
         // A file of a folder (folders_draft1): the host's folder receiver says where it goes and under which name.
         let target = match in_folder {

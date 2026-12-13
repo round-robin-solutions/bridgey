@@ -58,7 +58,8 @@ changed.
   `Client::set_parallel_files`, not in the C ABI yet) up to 4 single files are in progress at once, still offered in
   order, their chunks taking turns; files of a folder still go alone. Fast files share one window per device, and
   each may send one chunk when it has nothing unacknowledged. Cancelling or failing one leaves the others running. The
-  receiver takes up to 4 single files from one device at once and answers a fifth `files.cancel` with reason `busy`.
+  receiver takes up to 4 single files from one device at once and answers a fifth with the outer `files.cancel`,
+  its encrypted detail `{transferId, code: "busy"}`.
 - Links: `bridgey_send_link` and the `Link` and `LinkSent` events.
 - Hosts with their own Bonjour (iOS) build without the `mdns` feature and pass devices in with
   `bridgey_add_discovered` and `bridgey_remove_discovered`. A share extension sets `manual_connect` and calls
