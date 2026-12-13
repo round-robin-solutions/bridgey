@@ -2753,6 +2753,43 @@ large a file may be.
 | Android storage | `Download/Bridgey` through MediaStore lives on shared storage (ext4 or f2fs), which has no file size limit near this |
 | What people send | 4K films (50 to 100 GB), Blu-ray images (up to 100 GB) and virtual machine disks fit with room to spare. A larger limit would add hashing time and memory for files people rarely move between a phone and a computer |
 
+## Draft: parallel files (`files_parallel_draft1`)
+
+**Draft, edition only.** Several single files at once, so a batch of small files is not held up by a round trip per
+file (the offer and `files.accept`, then `files.complete` and its acknowledgement, each wait a full round trip). Peers
+without the key keep sending one file at a time, as [Files](#files-filesv1) says.
+
+### Negotiation
+
+`features.update` gains the boolean key `files_parallel_draft1`. It is a capability, like `files_fast_draft1`: clients
+advertise it whenever they support it. Parallel files are on with a peer while its latest map shows the key as JSON
+`true` and this end's own map shows it too. The key adds no messages and no fields.
+
+### Sending
+
+- With parallel files on, a sender keeps up to **4 single files** in progress to that peer at once. A file is in
+  progress from its `files.offer` until it completes, fails or is cancelled (its `files.complete.ack`, a refusal, a
+  `files.cancel` either way, or the session ending). The rest wait in the local queue, and offers still go out in queue
+  order: the next one as soon as fewer than 4 are in progress.
+- Single files only: `files.offer` without `purpose` and without `folderTransferId`. Clipboard files and folder
+  entries keep their own rules (a folder already lets 32 files await `files.complete.ack`, with chunks of different
+  files never interleaving).
+- Each file keeps its own transfer ID, sequence numbers, acknowledgements, cancel, resume (`files_resume_draft1`) and
+  size limit (`files_large_draft1`). Cancelling, failing or retrying one never touches the others.
+- Chunks of files in progress may interleave on the session. Under `files_fast_draft1` the byte window is the peer's,
+  shared by its files in progress: their unacknowledged bytes together stay within it, so parallel files add no
+  queueing delay in front of a clipboard update, a notification or a call. A file with nothing unacknowledged may
+  always send one chunk. Without `files_fast_draft1` the 64 unacknowledged JSON chunks are counted per file, as before.
+- Senders may hash queued files ahead, at most 4 at a time.
+
+### Receiving
+
+- A receiver with parallel files on accepts up to 4 single files from one peer in progress at once, each written,
+  verified and named on its own, as before. Free space is checked per offer against what the files already arriving
+  still need, as it already is.
+- A further offer while 4 are in progress is answered `files.cancel` with reason `busy`. A sender that keeps the limit
+  never sees it; one that does fails that file as for any cancel.
+
 ## Compatibility
 
 Adding optional fields or message types is backward compatible. Changing field
