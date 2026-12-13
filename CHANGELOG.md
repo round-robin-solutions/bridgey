@@ -2,6 +2,12 @@
 
 Bridgey by Round Robin releases, newest first. Nightly builds are not listed. From 1.0 the edition has its own version numbers. Before that, versions followed the upstream Bridgey roadmap milestone a release contained, with -rr.N for Round Robin.
 
+## 1.1 Beta 1 (1.1.0-beta.1), 13 December 2026
+
+- Windows and Linux install properly now: a setup program on Windows, and .deb and .rpm packages on Linux. On 1.0, download this version once; after that it updates itself.
+- Windows sends whole folders. Drop one on Bridgey, use Send to, or choose Send folder on a device.
+- Lots of files go faster: up to 4 travel at once between devices on this version.
+
 ## 1.0 (1.0.0), 6 December 2026
 
 - Files move fast and pick up where they stopped, up to 256 GB each.
