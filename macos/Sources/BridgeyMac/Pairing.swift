@@ -213,6 +213,16 @@ struct FileOfferPayload: Codable {
     var resumable: LenientFlag? = nil
 }
 
+/// The encrypted detail of a files.cancel that refuses a file (files_parallel_draft1 busy; Android's no room): the
+/// outer message stays the plain files.cancel, so a client that ignores the detail still ends the file.
+struct FileCancelDetail: Codable {
+    var version: Int? = 1
+    let transferId: String
+    let code: String
+    var neededBytes: Int64? = nil
+    var freeBytes: Int64? = nil
+}
+
 private struct FileCompletePayload: Codable {
     let transferId: String
     let sha256: String
@@ -2455,8 +2465,8 @@ final class PairingCoordinator: ObservableObject {
         try? report.write(to: url, options: .atomic)
     }
 
-    /// Adds files to the selected phone's outgoing queue. Files are offered one after another,
-    /// each as its own transfer, so a failure or cancellation affects only that file.
+    /// Adds files to the selected phone's outgoing queue. Files are offered one after another (up to 4 at once with
+    /// parallel files), each as its own transfer, so a failure or cancellation affects only that file.
     private func queueFiles(_ urls: [URL]) {
         guard let targetID = session?.remoteDeviceID, case .connected = state else { return }
         queueFiles(urls, to: targetID)
@@ -2493,10 +2503,13 @@ final class PairingCoordinator: ObservableObject {
             stopFileQueue(for: targetID, status: "File transfer is turned off on one of your devices")
             return
         }
-        guard let next = fileSendQueues[targetID]?.startNext() else { return }
-        switch next.item {
-        case let .file(url): prepareFile(url, transferID: next.id, targetID: targetID)
-        case .folder: folders.start(next.id)
+        // files_parallel_draft1: up to 4 single files in progress with a peer that shows the key, else one.
+        fileSendQueues[targetID]?.capacity = registry.session(for: targetID)?.parallelFiles == true ? ParallelFiles.limit : 1
+        while let next = fileSendQueues[targetID]?.startNext() {
+            switch next.item {
+            case let .file(url): prepareFile(url, transferID: next.id, targetID: targetID)
+            case .folder: folders.start(next.id)
+            }
         }
     }
 
@@ -2532,7 +2545,7 @@ final class PairingCoordinator: ObservableObject {
                 let transfer = try OutgoingFileTransfer(url: url, transferID: transferID, cancellation: preparationCancellation, limit: limit)
                 DispatchQueue.main.async {
                     // The file goes to the phone it was meant for, even if another is selected now.
-                    guard let self, self.fileSendQueues[targetID]?.currentID == transferID else { return }
+                    guard let self, self.fileSendQueues[targetID]?.isCurrent(transferID) == true else { return }
                     self.filePreparationCancellations.removeValue(forKey: transferID)
                     guard let current = self.registry.session(for: targetID) else {
                         self.markFileTransferFinished(id: transferID, status: "Transfer interrupted; reconnect to retry")
@@ -2572,7 +2585,7 @@ final class PairingCoordinator: ObservableObject {
                 // Too large and changed say so; anything else could not be read.
                 let status = (error as? FileSendError)?.status ?? "Could not read the selected file"
                 DispatchQueue.main.async {
-                    guard let self, self.fileSendQueues[targetID]?.currentID == transferID else { return }
+                    guard let self, self.fileSendQueues[targetID]?.isCurrent(transferID) == true else { return }
                     self.fileTransferStatus = status
                     self.markFileTransferFinished(id: transferID, status: status)
                     self.finishQueuedFile(transferID)
@@ -3154,6 +3167,7 @@ final class PairingCoordinator: ObservableObject {
                 current.fastTransfers = draftKeys[filesFastFeatureKey] == true
                 current.peerResume = draftKeys[FileResume.featureKey] == true && !AgentPeerRules.isAgent(draftKeys)
                 current.peerLarge = decodeFeatureFlag(plaintext, FileLimits.largeFeatureKey) && !AgentPeerRules.isAgent(draftKeys)
+                current.peerParallel = decodeFeatureFlag(plaintext, ParallelFiles.featureKey) && !AgentPeerRules.isAgent(draftKeys)
                 BridgeyLog.transport.notice("fast transfers=\(current.fastTransfers, privacy: .public) peerKey=\(draftKeys[filesFastFeatureKey] == true, privacy: .public) protocol2=\(current.envelopeKey != nil, privacy: .public)")
                 // A server paired over the tailnet says what it is in its own authenticated map: it gets nothing here from now on.
                 if AgentPeerRules.isAgent(draftKeys), !settings.isAgent(phoneID) {
@@ -3220,7 +3234,12 @@ final class PairingCoordinator: ObservableObject {
                 phoneScreen.phoneControlChanged(phoneID, available: phoneControl && draftKeys[screenFeatureKey] == true)
                 publish()
                 // The phone turned Files off: files it has not been offered yet stay here, retryable.
-                if features[.files] == false { stopFileQueue(for: phoneID, status: "File transfer is turned off on \(current.peerName)") }
+                if features[.files] == false {
+                    stopFileQueue(for: phoneID, status: "File transfer is turned off on \(current.peerName)")
+                } else if current.parallelFiles, fileSendQueues[phoneID]?.pendingIDs.isEmpty == false {
+                    // Parallel files now on: files waiting may start beside the one running.
+                    startNextQueuedFile(for: phoneID)
+                }
                 let isTarget = current === session
                 if isTarget {
                     if !isFeatureAvailable(.links) { quickActions.reset() }
@@ -3474,7 +3493,13 @@ final class PairingCoordinator: ObservableObject {
                 let resumable = offer.resumable?.value == true && FileResume.isResumable(size: offer.size) && current.fileResume
                 guard admission == .accept, let transfer = openIncomingFile(offer, from: phoneID, access: access, resumable: resumable) else {
                     if admission == .noSpace { fileTransferStatus = "Not enough free space on this Mac" }
-                    current.send(PairingMessage(kind: "files.rejected", sessionId: current.id, transferId: offer.transferId))
+                    if admission == .busy, let detail = try? JSONEncoder().encode(FileCancelDetail(transferId: offer.transferId, code: FolderCode.busy)) {
+                        // files_parallel_draft1: past 4 files from this phone (or 8 in all) only this file ends, never
+                        // the phone's queue as files.rejected would. The code travels encrypted, as Android sends it.
+                        _ = sendEncryptedClipboardMessage(kind: "files.cancel", payload: detail, transferID: offer.transferId, to: current)
+                    } else {
+                        current.send(PairingMessage(kind: "files.rejected", sessionId: current.id, transferId: offer.transferId))
+                    }
                     BridgeyLog.files.notice("file refused transfer=\(String(offer.transferId.prefix(8)), privacy: .public) reason=\(String(describing: admission), privacy: .public)")
                     return
                 }
@@ -3725,13 +3750,25 @@ final class PairingCoordinator: ObservableObject {
                     recordFileHistory(transferID, direction: .sent, outcome: .cancelled, name: outgoing.displayName, bytes: 0,
                                       localURL: outgoingFileSources[transferID], phoneID: current.remoteDeviceID)
                 }
+                // A refusal may carry an encrypted {transferId, code}: busy (files_parallel_draft1) or no room. It ends
+                // only this file, like any cancel; the code only words the row. One that does not decrypt is ignored.
+                var cancelStatus = "Transfer cancelled by Android"
+                if outgoingFiles[transferID] != nil, let nonce = message.nonce, let ciphertext = message.ciphertext,
+                   let key = current.pairingKey, let plaintext = try? decrypt(nonce: nonce, ciphertext: ciphertext, key: key),
+                   let detail = try? JSONDecoder().decode(FileCancelDetail.self, from: plaintext), detail.transferId == transferID {
+                    switch detail.code {
+                    case FolderCode.busy: cancelStatus = "Transfer cancelled: \(current.peerName) was busy with other files"
+                    case FolderCode.insufficientSpace: cancelStatus = "Not enough free space on \(current.peerName)"
+                    default: break
+                    }
+                }
                 markTransferCancelled(transferID)
                 _ = dropIncoming(transferID)
                 outgoingFiles.removeValue(forKey: transferID)?.cancel()
                 autoResume.remove(transferID)
                 // Only a row still running: a late cancel must not rewrite a transfer that already ended.
-                if fileTransfers[transferID]?.active == true { markFileTransferFinished(id: transferID, status: "Transfer cancelled by Android") }
-                fileTransferStatus = "Transfer cancelled by Android"
+                if fileTransfers[transferID]?.active == true { markFileTransferFinished(id: transferID, status: cancelStatus) }
+                fileTransferStatus = cancelStatus
                 current.send(PairingMessage(kind: "files.cancel.ack", sessionId: current.id, transferId: transferID))
                 BridgeyLog.files.notice("file cancellation received transfer=\(String(transferID.prefix(8)), privacy: .public)")
                 finishQueuedFile(transferID)
@@ -4023,6 +4060,8 @@ final class PairingCoordinator: ObservableObject {
         features[FileResume.featureKey] = current.envelopeKey != nil
         // Draft, edition only: single files up to 256 GiB (FileLimits.swift). A capability, on protocol 2 sessions only.
         features[FileLimits.largeFeatureKey] = current.envelopeKey != nil
+        // Draft, edition only: up to 4 single files at once (FileSendQueue.swift). A capability, so on unless turned off for a test.
+        features[ParallelFiles.featureKey] = ParallelFiles.enabled
         // Mac only: this device applies Let Bridgey handle copy and paste, so other Macs sync it here. Phones never send it.
         features[handoffTakeoverFeatureKey] = true
         // Draft, edition only: LAN first (LanFirst.swift). Capabilities, so always on; draft2 says this Mac remembers
@@ -6386,7 +6425,7 @@ extension PairingCoordinator: FolderSenderHost {
     func enqueueFolder(_ id: String, phoneID: String) {
         transferDevices[id] = phoneID
         var queue = fileSendQueues[phoneID] ?? FileSendQueue<OutgoingQueueItem>()
-        queue.enqueue(id: id, item: .folder)
+        queue.enqueue(id: id, item: .folder, alone: true)
         fileSendQueues[phoneID] = queue
         startNextQueuedFile(for: phoneID)
     }
@@ -6735,6 +6774,21 @@ final class Session {
     /// Single files up to 256 GiB with this peer (FileLimits.swift): it shows the key and the session is on protocol 2.
     var largeFiles: Bool { peerLarge && envelopeKey != nil }
 
+    /// The peer's latest features.update shows files_parallel_draft1 (main thread).
+    var peerParallel = false
+    /// Parallel files with this peer (FileSendQueue.swift): it shows the key and this Mac advertises it too.
+    var parallelFiles: Bool { peerParallel && ParallelFiles.enabled }
+
+    private var parallelPacer: TransferPacer?
+    /// The byte window this peer's single files in progress share under files_fast_draft1 with parallel files on
+    /// (main thread). It lives as long as the session and starts where the last file's window ended.
+    func sharedFilePacer() -> TransferPacer {
+        if let parallelPacer { return parallelPacer }
+        let pacer = TransferPacer(fast: true, initialWindow: lastFastWindow)
+        parallelPacer = pacer
+        return pacer
+    }
+
     /// Protocol 2: every frame but pairing ones carries the envelope tag; pairing.cancel does too once there is a key.
     private func framed(_ message: PairingMessage) -> PairingMessage {
         guard let envelopeKey,
@@ -6953,7 +7007,8 @@ final class OutgoingFileTransfer {
         acknowledgement.lock()
         acknowledgement.broadcast()
         acknowledgement.unlock()
-        pacer.cancel()
+        // A window shared with the peer's other files (files_parallel_draft1) stays theirs: only this file leaves it.
+        if sharedPacer { pacer.forget(transferID) } else { pacer.cancel() }
     }
 
     func acknowledge(sequence: Int64) {
@@ -6966,6 +7021,8 @@ final class OutgoingFileTransfer {
 
     /// Flow control for the fast path; the JSON path keeps its own 64-chunk window above.
     private var pacer = TransferPacer(fast: false)
+    /// `pacer` is the session's, shared by the peer's single files in progress (files_parallel_draft1).
+    private var sharedPacer = false
 
     private func waitForAcknowledgement(sequence: Int64) throws {
         acknowledgement.lock()
@@ -7052,7 +7109,12 @@ final class OutgoingFileTransfer {
         completion: @escaping @MainActor (Result<PairingMessage, Error>) -> Void
     ) {
         let fast = session.fastTransfers
-        if fast { pacer = TransferPacer(fast: true, initialWindow: session.lastFastWindow) }
+        if fast {
+            // With parallel files the peer's byte window is shared by its files in progress (docs/protocol.md "Parallel files").
+            sharedPacer = session.parallelFiles
+            pacer = sharedPacer ? session.sharedFilePacer() : TransferPacer(fast: true, initialWindow: session.lastFastWindow)
+        }
+        let shared = sharedPacer
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let handle = try FileHandle(forReadingFrom: self.url)
@@ -7067,19 +7129,21 @@ final class OutgoingFileTransfer {
                     let pacer = self.pacer
                     while let chunk = try handle.read(upToCount: pacer.chunkSize), !chunk.isEmpty {
                         guard !self.isCancelled else { throw PairingError.cancelled }
-                        try pacer.waitForRoom(chunk.count) { self.isCancelled }
+                        try pacer.waitForRoom(chunk.count, id: shared ? self.transferID : nil) { self.isCancelled }
                         pacer.didSend(self.transferID, sequence: sequence, bytes: chunk.count)
                         guard session.sendFast(kind: FastFrame.chunkKind, id: self.transferID, sequence: sequence, plaintext: chunk) else {
                             throw PairingError.invalidMessage
                         }
                         sequence += 1
                         sent += Int64(chunk.count)
-                        self.setProgressBytes(max(0, sent - pacer.unacknowledgedBytes))
-                        if let detail = progress.status(transferred: max(0, sent - pacer.unacknowledgedBytes)) {
+                        // This file's own unacknowledged bytes: a shared window also holds the other files'.
+                        let taken = max(0, sent - pacer.unacknowledgedBytes(of: self.transferID))
+                        self.setProgressBytes(taken)
+                        if let detail = progress.status(transferred: taken) {
                             DispatchQueue.main.async { status("Sending \(self.displayName): \(detail)") }
                         }
                     }
-                    try pacer.waitForAll { self.isCancelled }
+                    try pacer.waitForAll(id: shared ? self.transferID : nil) { self.isCancelled }
                     session.lastFastWindow = pacer.windowBytes
                 }
                 while !fast, let chunk = try handle.read(upToCount: Self.chunkSize), !chunk.isEmpty {
@@ -7122,6 +7186,8 @@ final class OutgoingFileTransfer {
                 DispatchQueue.main.async { status("Verifying \(self.displayName) on Android…") }
                 DispatchQueue.main.async { completion(.success(message)) }
             } catch {
+                // What this file left unacknowledged must not hold the shared window for the others.
+                if shared { self.pacer.forget(self.transferID) }
                 DispatchQueue.main.async { completion(.failure(error)) }
             }
         }
@@ -7209,7 +7275,7 @@ enum IncomingFileAdmission: Equatable {
 }
 
 enum IncomingFileLimits {
-    static let perPhone = 4
+    static let perPhone = ParallelFiles.limit
     static let total = 8
     /// Left free on the disk, as for folders.
     static let spaceMargin: Int64 = 64 * 1024 * 1024

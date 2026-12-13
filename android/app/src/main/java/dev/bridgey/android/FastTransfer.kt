@@ -332,11 +332,16 @@ internal class TransferPacer(
     val unacknowledgedBytes: Long get() = lock.withLock { inFlightBytes }
     val baseRoundTripNanos: Long? get() = lock.withLock { baseRoundTrips.minOfOrNull { it[1] } }
 
-    fun canSend(bytes: Int): Boolean = lock.withLock { roomLocked(bytes) }
+    fun canSend(bytes: Int): Boolean = lock.withLock { roomLocked(bytes, null) }
 
-    private fun roomLocked(bytes: Int): Boolean {
+    /**
+     * [id] is set by a file that shares this window with others (files_parallel_draft1): it may always send one chunk
+     * while none of its own are unacknowledged, so a file just started is never held up by its siblings.
+     */
+    private fun roomLocked(bytes: Int, id: String?): Boolean {
         if (!fast) return inFlightChunks < LEGACY_WINDOW_CHUNKS
         if (inFlightBytes == 0L) return true
+        if (id != null && inFlight[id].isNullOrEmpty()) return true
         val fits = inFlightBytes + bytes <= window
         if (!fits) windowLimited = true
         return fits
@@ -346,10 +351,10 @@ internal class TransferPacer(
      * Blocks until a chunk of [bytes] fits. False when cancelled, or after [timeoutMillis] without an acknowledgement
      * making progress.
      */
-    fun waitForRoom(bytes: Int, timeoutMillis: Long = 10_000, isCancelled: () -> Boolean = { false }): Boolean = lock.withLock {
+    fun waitForRoom(bytes: Int, timeoutMillis: Long = 10_000, id: String? = null, isCancelled: () -> Boolean = { false }): Boolean = lock.withLock {
         var deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         var lastBytes = inFlightBytes
-        while (!roomLocked(bytes)) {
+        while (!roomLocked(bytes, id)) {
             if (cancelled || isCancelled()) return false
             changed.await(250, TimeUnit.MILLISECONDS)
             if (inFlightBytes != lastBytes) {
@@ -362,10 +367,10 @@ internal class TransferPacer(
         !(cancelled || isCancelled())
     }
 
-    /** Blocks until everything sent is acknowledged; false on cancel or timeout. */
-    fun waitForAll(timeoutMillis: Long = 10_000, isCancelled: () -> Boolean = { false }): Boolean = lock.withLock {
+    /** Blocks until everything sent (only [id]'s chunks, when set) is acknowledged; false on cancel or timeout. */
+    fun waitForAll(timeoutMillis: Long = 10_000, id: String? = null, isCancelled: () -> Boolean = { false }): Boolean = lock.withLock {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        while (inFlightChunks > 0) {
+        while (if (id == null) inFlightChunks > 0 else !inFlight[id].isNullOrEmpty()) {
             if (cancelled || isCancelled() || System.nanoTime() >= deadline) return false
             changed.await(250, TimeUnit.MILLISECONDS)
         }

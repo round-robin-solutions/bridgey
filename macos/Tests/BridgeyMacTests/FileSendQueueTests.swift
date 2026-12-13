@@ -19,6 +19,23 @@ final class FileSendQueueTests: XCTestCase {
         XCTAssertTrue(queue.isEmpty)
     }
 
+    func testParallelFilesKeepUpToFourInProgressInQueueOrder() {
+        var queue = FileSendQueue<String>()
+        queue.capacity = ParallelFiles.limit
+        ["a", "b", "c", "d", "e", "f"].forEach { queue.enqueue(id: $0, item: "\($0).txt") }
+
+        var started: [String] = []
+        while let next = queue.startNext() { started.append(next.id) }
+        XCTAssertEqual(started, ["a", "b", "c", "d"])
+        XCTAssertEqual(queue.currentIDs, ["a", "b", "c", "d"])
+
+        XCTAssertTrue(queue.finish(id: "c"))
+        XCTAssertEqual(queue.startNext()?.id, "e")
+        XCTAssertNil(queue.startNext())
+        XCTAssertEqual(queue.currentIDs, ["a", "b", "d", "e"])
+        XCTAssertEqual(queue.pendingIDs, ["f"])
+    }
+
     func testFinishingAnotherTransferDoesNotAdvanceTheQueue() {
         var queue = FileSendQueue<String>()
         queue.enqueue(id: "a", item: "first.txt")

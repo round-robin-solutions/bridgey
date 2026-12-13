@@ -2011,6 +2011,8 @@
 "status.filesOffAndroid" = "Передача файлов выключена на Android";
 "status.waitingAndroid" = "Ждём Android…";
 "status.cancelledByAndroid" = "Android отменил передачу";
+"status.cancelledBusy" = "Передача отменена: %@ занят другими файлами";
+"status.peerSpace" = "Недостаточно места на %@";
 "status.verificationFailed" = "Файл не прошёл проверку";
 "status.fileInterrupted" = "Передача файла прервана";
 "status.encryptionFailed" = "Не удалось зашифровать";
