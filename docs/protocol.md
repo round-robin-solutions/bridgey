@@ -2763,7 +2763,8 @@ without the key keep sending one file at a time, as [Files](#files-filesv1) says
 
 `features.update` gains the boolean key `files_parallel_draft1`. It is a capability, like `files_fast_draft1`: clients
 advertise it whenever they support it. Parallel files are on with a peer while its latest map shows the key as JSON
-`true` and this end's own map shows it too. The key adds no messages and no fields.
+`true` and this end's own map shows it too. It works on any session; the shared byte window below applies where
+binary frames do (protocol 2). The key adds no messages: only the detail of the `busy` refusal below.
 
 ### Sending
 
@@ -2787,8 +2788,13 @@ advertise it whenever they support it. Parallel files are on with a peer while i
 - A receiver with parallel files on accepts up to 4 single files from one peer in progress at once, each written,
   verified and named on its own, as before. Free space is checked per offer against what the files already arriving
   still need, as it already is.
-- A further offer while 4 are in progress is answered `files.cancel` with reason `busy`. A sender that keeps the limit
-  never sees it; one that does fails that file as for any cancel.
+- Folder entries and clipboard files are counted apart from these 4.
+- A further offer while 4 are in progress is refused with the outer `files.cancel` for its transfer ID, carrying the
+  encrypted detail `{transferId, code}` with `code` `busy` (Android already refuses this way when it has no room, with
+  `neededBytes` and `freeBytes`). Never with `files.rejected`, which a Mac reads as Files being off and stops its whole
+  queue on. The sender ends that file as for any cancel; a client that ignores the detail loses nothing.
+- A receiver may also cap files across all its peers (Android takes 8 in all), so a sender within its 4 can still be
+  refused `busy` while several devices send to the same receiver.
 
 ## Compatibility
 

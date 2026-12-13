@@ -448,7 +448,7 @@ Answered by `files.complete.ack`.
 
 Answered by `files.cancel.ack`.
 
-Idempotent.
+Idempotent. A receiver refusing an offer may add an encrypted detail {transferId, code, neededBytes?, freeBytes?}; code busy past the files_parallel_draft1 limit. Readers may ignore it.
 
 `files.resume`
 
