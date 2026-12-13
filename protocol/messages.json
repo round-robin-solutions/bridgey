@@ -228,7 +228,7 @@
       "implemented": ["android", "macos", "cli", "client"] },
     { "kind": "files.cancel", "status": "upstream-v1", "v1": "core", "direction": "either", "feature": "files", "encrypted": false,
       "outer": ["sessionId", "transferId"], "reply": ["files.cancel.ack"],
-      "notes": "Idempotent. A receiver refusing an offer may add an encrypted detail {transferId, code, neededBytes?, freeBytes?}; code busy past the files_parallel_draft1 limit. Readers may ignore it.",
+      "notes": "Idempotent.",
       "implemented": ["android", "macos", "cli", "client"] },
     { "kind": "files.cancel.ack", "status": "upstream-v1", "v1": "core", "direction": "either", "feature": "files", "encrypted": false,
       "outer": ["sessionId", "transferId"],
