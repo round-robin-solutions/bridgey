@@ -8,7 +8,7 @@
     "pass_env": [],
     "timeout_minutes": 60,
     "artifacts": [
-      "windows/out/*.zip",
+      "windows/out/*-setup.exe",
       "windows/out/SHA256SUMS",
       "windows/out/screenshots/*.png",
       "windows/out/test-results/*.trx",

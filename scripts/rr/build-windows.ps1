@@ -7,10 +7,11 @@
   1. bridgey_core.dll (rust/client) and bridgey-browser-host.exe (rust/browser-host, the browser extension's native
      messaging helper) for x64 and Arm64, and their Rust tests.
   2. The C# unit tests (interop, view models, settings) against the x64 DLL.
-  3. The app (WinUI 3, NativeAOT, self-contained, unpackaged) for each architecture, zipped.
+  3. The app (WinUI 3, NativeAOT, self-contained, unpackaged) for each architecture, and its installer
+     (windows/packaging/Bridgey.iss, Inno Setup).
   4. The UI tests on this desktop (x64): screenshots in light and dark, and pairing with a scripted peer.
 
-  Everything lands in windows/out: the zips and SHA256SUMS, screenshots/, test-results/ (TRX) and logs/.
+  Everything lands in windows/out: the installers (<prefix>-<version>-windows-<arch>-setup.exe) and SHA256SUMS, screenshots/, test-results/ (TRX) and logs/.
   Versions come from rr-edition.properties: BRIDGEY_VERSION_NAME and BRIDGEY_BUILD_NUMBER when a release sets them,
   else <next>-dev and the UTC build time (YYDDDHHMM).
 
@@ -46,6 +47,18 @@ function Invoke-Logged {
     Write-Host "> $Exe $($Arguments -join ' ')"
     & $Exe @Arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath (Join-Path $Logs $Log) -Append | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "$Exe exited with $LASTEXITCODE (see logs/$Log)" }
+}
+
+# Inno Setup's compiler: on GitHub's Windows images already; else from Chocolatey.
+function Invoke-Iscc {
+    param([Parameter(Mandatory)] [string] $Log, [Parameter(Mandatory)] [string[]] $Arguments)
+    $iscc = @((Get-Command iscc -ErrorAction SilentlyContinue).Source, "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+        Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if (-not $iscc) {
+        Invoke-Logged -Log 'innosetup.log' -Exe 'choco' -Arguments @('install', 'innosetup', '-y', '--no-progress')
+        $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+    }
+    Invoke-Logged -Log $Log -Exe $iscc -Arguments (@('/Q') + $Arguments + @((Join-Path $Root 'windows/packaging/Bridgey.iss')))
 }
 
 $started = [Diagnostics.Stopwatch]::StartNew()
@@ -138,19 +151,14 @@ try {
             $pri = @(Get-ChildItem $dest -Filter '*.pri' | Where-Object { $_.Name -in @('resources.pri', 'Bridgey.pri') })
             if ($pri.Count -eq 0) { throw "resources.pri is missing from the $arch build (found: $((Get-ChildItem $dest -Filter *.pri).Name -join ', '))" }
 
-            # The zip holds one folder, named like the app, so it can be unpacked anywhere.
-            $stage = Join-Path $Out "stage/$arch"
-            $folder = Join-Path $stage $edition['EDITION_DISPLAY_NAME']
-            if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-            New-Item -ItemType Directory -Force -Path $folder | Out-Null
-            Copy-Item -Recurse -Path (Join-Path $dest '*') -Destination $folder
-            Get-ChildItem $folder -Recurse -Include '*.pdb' | Remove-Item -Force
-            $zip = Join-Path $Out "$prefix-$version-windows-$arch.zip"
-            if (Test-Path $zip) { Remove-Item -Force $zip }
-            Compress-Archive -Path $folder -DestinationPath $zip -CompressionLevel Optimal
-            $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-            $sums.Add("$hash  $(Split-Path -Leaf $zip)")
-            Write-Host ("{0}: {1:N1} MB" -f (Split-Path -Leaf $zip), ((Get-Item $zip).Length / 1MB))
+            Get-ChildItem $dest -Recurse -Include '*.pdb' | Remove-Item -Force
+            $name = "$prefix-$version-windows-$arch-setup"
+            Invoke-Iscc -Log "installer-$arch.log" -Arguments @("/DSourceDir=$dest", "/DArch=$arch", "/DVersion=$version",
+                "/DNumericVersion=$($version -replace '-.*$', '')", "/DOutputDir=$Out", "/DOutputName=$name")
+            $setup = Join-Path $Out "$name.exe"
+            $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
+            $sums.Add("$hash  $(Split-Path -Leaf $setup)")
+            Write-Host ("{0}: {1:N1} MB" -f (Split-Path -Leaf $setup), ((Get-Item $setup).Length / 1MB))
         }
         Set-Content -Path (Join-Path $Out 'SHA256SUMS') -Value $sums -Encoding ascii
 
@@ -165,8 +173,13 @@ try {
                 }
             }
             $env:BRIDGEY_PEER_EXE = $peer
-            # The self-update test serves a signed copy of this zip from a local test feed.
-            $env:BRIDGEY_UPDATE_ZIP = Join-Path $Out "$prefix-$version-windows-x64.zip"
+            # The self-update test serves a signed installer from a local test feed: this build plus a marker file.
+            $marker = Join-Path $Out 'update-test/update-marker.txt'
+            New-Item -ItemType Directory -Force -Path (Split-Path $marker) | Out-Null
+            Set-Content -Path $marker -Value 'installed by the self-update test' -Encoding ascii
+            Invoke-Iscc -Log 'installer-update-test.log' -Arguments @("/DSourceDir=$(Join-Path $Publish 'x64')", '/DArch=x64', "/DVersion=$version",
+                "/DNumericVersion=$($version -replace '-.*$', '')", "/DOutputDir=$(Split-Path $marker)", '/DOutputName=update-setup', "/DUpdateMarker=$marker")
+            $env:BRIDGEY_UPDATE_SETUP = Join-Path (Split-Path $marker) 'update-setup.exe'
             $env:BRIDGEY_SCREENSHOTS = $Shots
             # A smoke launch first: if the app dies at start, say how (exit code and Windows' error report).
             $smokeData = Join-Path ([IO.Path]::GetTempPath()) 'bridgey-ui-smoke'

@@ -33,7 +33,7 @@ internal sealed class FakeUpdateHost(string folder) : IUpdateHost
         return Task.FromResult(Answer);
     }
 
-    public void Install(string zipPath) => Installed = zipPath;
+    public void Install(string setupPath) => Installed = setupPath;
 }
 
 /// <summary>Self-update: the feed check and download checks in bridgey_core, and the view model around them.</summary>
@@ -56,7 +56,7 @@ public sealed class UpdatesTests : IDisposable
             ["windows"] = new Dictionary<string, object>
             {
                 ["version"] = version, ["build"] = build, ["minimumOsBuild"] = 19041,
-                [arch] = new Dictionary<string, object> { ["url"] = $"{Prefix}v{version}/Bridgey-RR-{version}-windows-{arch}.zip", ["sha256"] = sha, ["size"] = size, ["edSignature"] = Signature },
+                [arch] = new Dictionary<string, object> { ["url"] = $"{Prefix}v{version}/Bridgey-RR-{version}-windows-{arch}-setup.exe", ["sha256"] = sha, ["size"] = size, ["edSignature"] = Signature },
             },
         });
 

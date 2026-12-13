@@ -102,7 +102,8 @@ job. `scripts/rr/ci-release.sh` checks the revision, version and build number, t
 the same certificate, core and version checks as a local build). Without the hosted job's files it builds and signs
 the APK on rr-dev-1 as before.
 
-Every release and nightly can carry the Windows app: `Bridgey-RR-<version>-windows-x64.zip` and `...-arm64.zip`, in
+Every release and nightly can carry the Windows app: `Bridgey-RR-<version>-windows-x64-setup.exe` and
+`...-arm64-setup.exe` (Inno Setup, `windows/packaging/Bridgey.iss`), in
 SHA256SUMS, with a CycloneDX SBOM (`...-Windows.sbom.cdx.json`: the Rust crates `bridgey_core.dll` links for the
 Windows target, from `cargo tree`, and the app's NuGet packages) and in the provenance file.
 
@@ -117,11 +118,11 @@ Windows target, from `cargo tree`, and the app's NuGet packages) and in the prov
   Mac's updates.
 - **The app:** checks its channel's feed when it opens (at most every six hours, Settings > Updates can turn that off)
   and from Settings. It trusts only downloads under `UPDATE_ASSET_URL_PREFIX`, checks the size, SHA-256 and signature
-  (`rust/client/src/update.rs`) before installing, and asks first. Installing hands over to the unpacked update, which
-  replaces the app's files once Bridgey has closed and opens it again. Builds aren't Authenticode-signed yet, so the
+  (`rust/client/src/update.rs`) before installing, and asks first. Installing runs the new installer silently on the
+  app's own folder; it waits for Bridgey to close, replaces the files and opens it again. Builds aren't Authenticode-signed yet, so the
   release key's signature is the check that a download is ours.
 
-A dry run with Windows: put the two zips (`Bridgey-RR-windows-x64.zip` and `...-arm64.zip`, as the Windows job names
+A dry run with Windows: put the two installers (`Bridgey-RR-windows-x64-setup.exe` and `...-arm64-setup.exe`, as the Windows job names
 them, or build-windows.ps1's versioned names), `release.env`, `windows.build-info` and `windows-rust-dependencies.txt`
 in a folder (the Windows job's artifacts), then
 

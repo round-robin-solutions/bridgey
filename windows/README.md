@@ -73,7 +73,8 @@ pwsh -NoProfile -File scripts/rr/build-windows.ps1 -Architectures x64 -SkipUiTes
 ```
 
 The output goes to `windows/out`:
-- `Bridgey-RR-<version>-windows-x64.zip` and `...-arm64.zip`;
+- `Bridgey-RR-<version>-windows-x64-setup.exe` and `...-arm64-setup.exe`, the installers (Inno Setup 6.3 or later,
+  [`packaging/Bridgey.iss`](packaging/Bridgey.iss));
 - `SHA256SUMS`;
 - `screenshots/`;
 - `test-results/`;
@@ -91,12 +92,13 @@ cd windows && dotnet test --project tests/Bridgey.Core.Tests
 
 ## Installing a test build
 
-1. Unzip the folder anywhere, for example into `%LOCALAPPDATA%\Programs`.
-2. Run `Bridgey.exe`.
+Run `Bridgey-RR-<version>-windows-x64-setup.exe` (or `-arm64-setup.exe` on Arm). It installs for your Windows user
+only, without an administrator prompt, into `%LOCALAPPDATA%\Programs\Bridgey by Round Robin`, adds Bridgey to the
+Start menu and to Settings > Apps, and opens it. Uninstalling keeps your pairings and settings.
 
 Bridgey updates itself from the edition's Stable, Beta and Nightly feeds: it offers a new version on Home or in
 Settings > Updates, checks the download's size, checksum and the release key's signature, and installs it when you
-say so. Keep the folder somewhere you can write to (not Program Files).
+say so: the new installer runs silently, and Bridgey opens again on the new version.
 
 Builds aren't signed yet, so Windows SmartScreen says "Windows protected your PC" on the first run. Choose
 **More info**, then **Run anyway**. The first time Bridgey listens for your devices, Windows Firewall asks whether

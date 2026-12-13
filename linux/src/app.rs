@@ -878,15 +878,15 @@ impl App {
         });
     }
 
-    /// Install, after the person confirmed: download, check, replace the AppImage and restart from it.
+    /// Install, after the person confirmed: download, check, install the package and restart.
     pub fn install_update(self: &Rc<Self>) {
         let UpdateStatus::Available(offer) = self.update.borrow().clone() else { return };
-        let Some(target) = update::installable() else {
+        let src = update::source();
+        if !update::installable(&src) {
             self.open_link(&format!("https://github.com/{}/releases", edition::REPOSITORY));
             return;
-        };
+        }
         *self.update.borrow_mut() = UpdateStatus::Downloading(0, offer.size);
-        let src = update::source();
         let (tx, rx) = async_channel::unbounded::<Result<(u64, u64), Result<PathBuf, String>>>();
         let o = offer.clone();
         std::thread::spawn(move || {
@@ -899,7 +899,7 @@ impl App {
                 }
             };
             let progress = std::sync::Mutex::new(progress);
-            let result = update::download(&src, &o, &|g, t| (progress.lock().unwrap())(g, t)).and_then(|p| update::install(&p, &target).map(|_| target.clone()));
+            let result = update::download(&src, &o, &|g, t| (progress.lock().unwrap())(g, t)).and_then(|p| update::install(&src, &p));
             let _ = tx.send_blocking(Err(result));
         });
         let me = self.clone();

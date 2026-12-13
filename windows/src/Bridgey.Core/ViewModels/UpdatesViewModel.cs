@@ -7,8 +7,8 @@ public interface IUpdateHost
     Task DownloadAsync(string url, string path, IProgress<double> progress, CancellationToken cancel);
     /// <summary>Asks the person before installing; true to go ahead.</summary>
     Task<bool> ConfirmAsync(string title, string text);
-    /// <summary>Unpacks the checked zip and hands over to it: Bridgey closes, the files are replaced, it opens again.</summary>
-    void Install(string zipPath);
+    /// <summary>Runs the checked installer: Bridgey closes, the installer replaces its files and opens it again.</summary>
+    void Install(string setupPath);
     /// <summary>Where downloads go before they are checked.</summary>
     string DownloadFolder { get; }
 }
@@ -171,7 +171,7 @@ public sealed partial class UpdatesViewModel : ObservableObject
         IsBusy = true;
         Progress = 0;
         Status = "Downloading…";
-        var path = Path.Combine(_host.DownloadFolder, $"Bridgey-{offer.Build}.zip");
+        var path = Path.Combine(_host.DownloadFolder, $"Bridgey-{offer.Build}-setup.exe");
         // Progress reports arrive posted, and may come after the download has returned: once it has, they are stale.
         var gate = new object();
         var downloading = true;

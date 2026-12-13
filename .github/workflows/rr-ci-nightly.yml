@@ -181,7 +181,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Build the x64 and Arm64 zips
+      - name: Build the x64 and Arm64 installers
         env:
           RR_CI_RELEASE_NOW: ${{ needs.authorize.outputs.now }}
         shell: pwsh

@@ -11,9 +11,9 @@
 # without that job's files it is built and signed here as before.
 # The Mac app comes from this release's RR CI Mac job (release-macos or nightly-macos, which run
 # scripts/rr/ci-release-macos.sh) when RR CI hands its files over in RR_CI_INPUT_DIR; otherwise it is
-# built on BRIDGEY_RR_MAC_HOST (default personal) over SSH. The Windows zips come from the RR CI Windows job
+# built on BRIDGEY_RR_MAC_HOST (default personal) over SSH. The Windows installers come from the RR CI Windows job
 # (release-windows or nightly-windows, scripts/rr/ci-release-windows.ps1) the same way; without it the release
-# goes out without Windows and the channel feed keeps its previous Windows entry. The Linux AppImages (release-linux or
+# goes out without Windows and the channel feed keeps its previous Windows entry. The Linux .deb and .rpm (release-linux or
 # nightly-linux, scripts/rr/ci-release-linux.sh) join when RR CI hands them over (Linux ships since 29 Nov 2026, Rahul:
 # "Go ahead"); BRIDGEY_RELEASE_LINUX=0 leaves them out. Without them the release goes out without Linux.
 # RR CI gives jobs a private HOME, so the keys, the GitHub token and the toolchains come from the
@@ -91,7 +91,7 @@ if [ -n "${RR_CI_INPUT_DIR:-}" ]; then
     if [ -f "$d/release.env" ]; then MAC_DIR=$d; break; fi
   done
 fi
-# The Windows zips from RR CI's Windows job: same revision and the same version name (its own build number orders
+# The Windows installers from RR CI's Windows job: same revision and the same version name (its own build number orders
 # Windows updates; the Windows job may build at another minute than the Mac's).
 WIN_DIR=""
 if [ -n "${RR_CI_INPUT_DIR:-}" ]; then
@@ -99,7 +99,7 @@ if [ -n "${RR_CI_INPUT_DIR:-}" ]; then
     if [ -f "$d/release.env" ]; then WIN_DIR=$d; break; fi
   done
 fi
-# The Linux AppImages from RR CI's Linux jobs (x86_64 and aarch64), unless BRIDGEY_RELEASE_LINUX=0. Both jobs' files go
+# The Linux packages from RR CI's Linux jobs (x86_64 and aarch64), unless BRIDGEY_RELEASE_LINUX=0. Both jobs' files go
 # into one folder for release.sh; each must be of this revision.
 LIN_DIR=""
 if [ "${BRIDGEY_RELEASE_LINUX:-1}" = 1 ] && [ -n "${RR_CI_INPUT_DIR:-}" ]; then
@@ -113,7 +113,7 @@ if [ "${BRIDGEY_RELEASE_LINUX:-1}" = 1 ] && [ -n "${RR_CI_INPUT_DIR:-}" ]; then
       [ ! -f "$d/linux.build-info" ] || cp "$d/linux.build-info" "$LIN_DIR/linux.build-info"
     fi
     [ "$(env_value "$d/release.env" VERSION_NAME)" = "$(env_value "$LIN_DIR/release.env" VERSION_NAME)" ] || die "the Linux builds differ in version"
-    cp "$d"/*.AppImage "$LIN_DIR/"
+    cp "$d"/*.deb "$d"/*.rpm "$LIN_DIR/"
   done
 fi
 # The unsigned APK from RR CI's Android job: same revision and the same version and build number (its versionCode).

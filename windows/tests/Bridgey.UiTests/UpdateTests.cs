@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -19,17 +18,17 @@ namespace Bridgey.UiTests;
 
 /// <summary>
 /// Self-update end to end on this desktop: a copy of the published app checks a local test feed, finds a newer build
-/// (this build's zip with a marker file, signed by the scripted peer's test key), asks, downloads, checks it, hands over
-/// to the unpacked update, which replaces the installed files and opens Bridgey again.
+/// (this build's installer with a marker file, signed by the scripted peer's test key), asks, downloads, checks it and
+/// runs it, and the installer replaces the installed files and opens Bridgey again.
 ///
-/// BRIDGEY_UPDATE_ZIP: the x64 zip from build-windows.ps1. A normal install never reads the test feed overrides.
+/// BRIDGEY_UPDATE_SETUP: the test installer from build-windows.ps1. A normal install never reads the test feed overrides.
 /// </summary>
 public sealed class UpdateTests : IDisposable
 {
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(60);
     private readonly string _exe = Environment.GetEnvironmentVariable("BRIDGEY_APP_EXE")!;
     private readonly string _peerExe = Environment.GetEnvironmentVariable("BRIDGEY_PEER_EXE")!;
-    private readonly string _zip = Environment.GetEnvironmentVariable("BRIDGEY_UPDATE_ZIP")!;
+    private readonly string _setup = Environment.GetEnvironmentVariable("BRIDGEY_UPDATE_SETUP")!;
     private readonly string _shots = Environment.GetEnvironmentVariable("BRIDGEY_SCREENSHOTS") is { Length: > 0 } s ? s : Path.GetTempPath();
     private readonly string _root = Path.Combine(Path.GetTempPath(), "bridgey-ui-update-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly UIA3Automation _automation = new();
@@ -44,15 +43,9 @@ public sealed class UpdateTests : IDisposable
         CopyFolder(Path.GetDirectoryName(_exe)!, install);
         Directory.CreateDirectory(data);
 
-        // The update: this build's zip with a marker, signed by the test key.
-        var update = Path.Combine(_root, "update.zip");
-        File.Copy(_zip, update);
-        using (var archive = ZipFile.Open(update, ZipArchiveMode.Update))
-        {
-            var top = archive.Entries.First().FullName.Split('/')[0];
-            using var writer = new StreamWriter(archive.CreateEntry($"{top}/update-marker.txt").Open());
-            writer.Write("installed by the self-update test");
-        }
+        // The update: this build's installer with a marker, signed by the test key.
+        var update = Path.Combine(_root, "update-setup.exe");
+        File.Copy(_setup, update);
         var signer = Process.Start(new ProcessStartInfo(_peerExe) { ArgumentList = { "--sign-update", update }, RedirectStandardOutput = true, UseShellExecute = false })!;
         var signed = JsonDocument.Parse(signer.StandardOutput.ReadToEnd()).RootElement;
         signer.WaitForExit();
@@ -66,7 +59,7 @@ public sealed class UpdateTests : IDisposable
                 ["version"] = "1.0.0-beta.99", ["build"] = 999_999_999, ["minimumOsBuild"] = 19041,
                 ["x64"] = new Dictionary<string, object>
                 {
-                    ["url"] = $"http://127.0.0.1:{port}/update.zip", ["sha256"] = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+                    ["url"] = $"http://127.0.0.1:{port}/update-setup.exe", ["sha256"] = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
                     ["size"] = bytes.Length, ["edSignature"] = signed.GetProperty("signature").GetString()!,
                 },
             },
@@ -115,8 +108,8 @@ public sealed class UpdateTests : IDisposable
         WaitFor(() => File.Exists(Path.Combine(install, "update-marker.txt")), "the new files in the install folder");
         var relaunched = WaitFor(() => Process.GetProcessesByName("Bridgey").FirstOrDefault(p => SafePath(p)?.StartsWith(install, StringComparison.OrdinalIgnoreCase) == true), "Bridgey opening again");
         _started.Add(relaunched);
-        var log = File.ReadAllText(Path.Combine(data, "update.log"));
-        Assert.Contains("Update installed", log);
+        var log = File.ReadAllText(Path.Combine(data, "update-setup.log"));
+        Assert.Contains("Installation process succeeded", log);
         using var again = Application.Attach(relaunched);
         var newWindow = again.GetMainWindow(_automation, Long);
         if (newWindow is not null)
@@ -132,8 +125,8 @@ public sealed class UpdateTests : IDisposable
         catch (Exception) { return null; }
     }
 
-    /// <summary>A tiny HTTP server for the feed and the zip; returns its port.</summary>
-    private int Serve(string zip)
+    /// <summary>A tiny HTTP server for the feed and the installer; returns its port.</summary>
+    private int Serve(string setup)
     {
         _server = new TcpListener(IPAddress.Loopback, 0);
         _server.Start();
@@ -155,7 +148,7 @@ public sealed class UpdateTests : IDisposable
                     byte[] body = path switch
                     {
                         "/channels/beta.json" => File.ReadAllBytes(Path.Combine(_root, "beta.json")),
-                        "/update.zip" => File.ReadAllBytes(zip),
+                        "/update-setup.exe" => File.ReadAllBytes(setup),
                         _ => [],
                     };
                     var status = body.Length > 0 ? "200 OK" : "404 Not Found";
@@ -216,6 +209,13 @@ public sealed class UpdateTests : IDisposable
         foreach (var p in Process.GetProcessesByName("Bridgey"))
         {
             try { if (SafePath(p)?.StartsWith(_root, StringComparison.OrdinalIgnoreCase) == true) p.Kill(); }
+            catch (Exception) { }
+        }
+        // The installer registered this test copy in Settings > Apps and the Start menu: uninstall it.
+        var uninstaller = Path.Combine(_root, "install", "unins000.exe");
+        if (File.Exists(uninstaller))
+        {
+            try { Process.Start(uninstaller, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART")?.WaitForExit(30_000); }
             catch (Exception) { }
         }
         _automation.Dispose();

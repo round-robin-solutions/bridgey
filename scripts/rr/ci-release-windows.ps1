@@ -2,17 +2,17 @@
 <#
 .SYNOPSIS
   The Windows half of a Bridgey by Round Robin release or nightly, on an RR CI Windows runner (hosted
-  windows-latest): the x64 and Arm64 zips for the version scripts/rr/ci-release.sh then publishes.
+  windows-latest): the x64 and Arm64 installers for the version scripts/rr/ci-release.sh then publishes.
 
 .DESCRIPTION
   pwsh -NoProfile -File scripts/rr/ci-release-windows.ps1 -Mode nightly -Output <dir>
   pwsh -NoProfile -File scripts/rr/ci-release-windows.ps1 -Mode tag -Output <dir>     beta or stable from RR_CI_REF
 
   Builds with scripts/rr/build-windows.ps1 (the verify lane ran the UI tests on this revision, so they are skipped
-  here). The output holds the two zips under fixed names (Bridgey-RR-windows-x64.zip, ...-arm64.zip), SHA256SUMS, release.env (the time, channel, version name, build number, tag
+  here). The output holds the two installers under fixed names (Bridgey-RR-windows-x64-setup.exe, ...-arm64-setup.exe), SHA256SUMS, release.env (the time, channel, version name, build number, tag
   and revision; ci-release.sh refuses a different revision or version), windows.build-info (the toolchains) and
   windows-rust-dependencies.txt (cargo tree for the Windows target, for the SBOM). RR_CI_RELEASE_NOW, when set,
-  gives the release time so a separate Mac job derives the same version. No secrets: the zips are signed with the
+  gives the release time so a separate Mac job derives the same version. No secrets: the installers are signed with the
   release key when ci-release.sh assembles the release.
 #>
 [CmdletBinding()]
@@ -60,10 +60,10 @@ New-Item -ItemType Directory -Force -Path $Output | Out-Null
 # release.sh puts the version back in the names it publishes.
 $prefix = ((Get-Content (Join-Path $Root 'rr-edition.properties')) -match '^EDITION_ASSET_PREFIX=' | Select-Object -First 1) -replace '^EDITION_ASSET_PREFIX=', ''
 $sums = foreach ($arch in @('x64', 'arm64')) {
-    $zip = Get-ChildItem $build -Filter "*-windows-$arch.zip" | Select-Object -First 1
-    if (-not $zip) { throw "build-windows.ps1 made no $arch zip" }
-    $name = "$prefix-windows-$arch.zip"
-    Copy-Item $zip.FullName (Join-Path $Output $name)
+    $setup = Get-ChildItem $build -Filter "*-windows-$arch-setup.exe" | Select-Object -First 1
+    if (-not $setup) { throw "build-windows.ps1 made no $arch installer" }
+    $name = "$prefix-windows-$arch-setup.exe"
+    Copy-Item $setup.FullName (Join-Path $Output $name)
     "$((Get-FileHash -Algorithm SHA256 (Join-Path $Output $name)).Hash.ToLowerInvariant())  $name"
 }
 Write-Lines (Join-Path $Output 'SHA256SUMS') $sums
