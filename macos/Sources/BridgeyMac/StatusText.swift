@@ -80,6 +80,8 @@ enum StatusText {
         ("status.preparing", #"^Preparing (.+)…$"#, "Preparing %@\u{2026}"),
         ("status.verifying", #"^Verifying (.+) on Android…$"#, "Verifying %@ on Android\u{2026}"),
         ("status.saved", #"^Saved (.+) to (.+)$"#, "Saved %1$@ to %2$@"),
+        ("status.cancelledBusy", #"^Transfer cancelled: (.+) was busy with other files$"#, "Transfer cancelled: %@ was busy with other files"),
+        ("status.peerSpace", #"^Not enough free space on (.+)$"#, "Not enough free space on %@"),
         ("status.savedOnAndroid", #"^(.+) saved on Android$"#, "%@ saved on Android"),
         ("status.pingFrom", #"^Ping from (.+)$"#, "Ping from %@"),
         ("status.clipFrom", #"^This clip came from (.+)$"#, "This clip came from %@"),

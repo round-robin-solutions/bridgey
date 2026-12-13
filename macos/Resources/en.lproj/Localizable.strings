@@ -2011,6 +2011,8 @@
 "status.filesOffAndroid" = "File transfer is turned off on Android";
 "status.waitingAndroid" = "Waiting for Android…";
 "status.cancelledByAndroid" = "Transfer cancelled by Android";
+"status.cancelledBusy" = "Transfer cancelled: %@ was busy with other files";
+"status.peerSpace" = "Not enough free space on %@";
 "status.verificationFailed" = "File verification failed";
 "status.fileInterrupted" = "File transfer interrupted";
 "status.encryptionFailed" = "Encryption failed";
