@@ -18,7 +18,7 @@ changed.
 | Heartbeat and reconnect (10 s ping, 30 s dead; 2, 5, 15, 30, 60 s for an hour, then 10 min; lower device ID keeps a crossed dial) | `Reconnect.kt` | `Reconnect.swift`, `SessionRegistry.swift` | tunnel heartbeat only | yes |
 | Clipboard text (`clipboard.update`, `clipboard.rich` in, ack and rejected) | yes | yes | CLI | yes |
 | Ping (`ping.v1`) | yes | yes | CLI | yes |
-| Files (`files.v1`, JSON chunks of 24 KiB, both ways, one at a time per device, SHA-256 checked, never overwriting) | yes | yes | CLI (sending) | yes, from iOS I1; received files go to a folder the host names, with names Windows accepts (`photo (1).jpg` on Windows, `photo 2.jpg` elsewhere) |
+| Files (`files.v1`, JSON chunks of 24 KiB, both ways, one at a time per device or up to 4 with `files_parallel_draft1`, SHA-256 checked, never overwriting) | yes | yes | CLI (sending) | yes, from iOS I1; received files go to a folder the host names, with names Windows accepts (`photo (1).jpg` on Windows, `photo 2.jpg` elsewhere) |
 | Fast transfers (`files_fast_draft1`): binary frames of 256 KiB, their replay guard and the delay-based window | `FastTransfer.kt` | `FastTransfer.swift` | none | yes (`fast.rs`), from Windows M2, checked against `files-fast-v1.json` |
 | Resuming files (`files_resume_draft1`): an interrupted file continues after the receiver's verified 1 MiB blocks | `FileResume.kt` | `FileResume.swift` | none | yes (`resume.rs`), checked against `files-resume-v1.json`; see [file-resume.md](file-resume.md) |
 | Battery (`battery.update`) and find device (`find.*`) | yes | yes | CLI | yes, from Windows M2 |
@@ -52,7 +52,14 @@ changed.
 - Files: `bridgey_send_file` hashes a file, offers it, and sends it once accepted; `FileProgress`, `FileDone` and
   `FileFailed` follow with the transfer ID (`bytes` and `total` are on the event). Received files need a folder
   (`receive_dir` in the config, or `bridgey_set_receive_dir`); without one, offers get `files.rejected`. A file is
-  written to a hidden `.bridgey-<id>.part` beside it and only renamed once its hash matches.
+  written to a hidden `.bridgey-<id>.part` beside it and only renamed once its hash matches. Files to one device are
+  offered in the order sent, one at a time.
+- With a peer that shows `files_parallel_draft1` (on by default; `Config::parallel_files`,
+  `Client::set_parallel_files`, not in the C ABI yet) up to 4 single files are in progress at once, still offered in
+  order, their chunks taking turns; files of a folder still go alone. Fast files share one window per device, and
+  each may send one chunk when it has nothing unacknowledged. Cancelling or failing one leaves the others running. The
+  receiver takes up to 4 single files from one device at once and answers a fifth with the outer `files.cancel`,
+  its encrypted detail `{transferId, code: "busy"}`.
 - Links: `bridgey_send_link` and the `Link` and `LinkSent` events.
 - Hosts with their own Bonjour (iOS) build without the `mdns` feature and pass devices in with
   `bridgey_add_discovered` and `bridgey_remove_discovered`. A share extension sets `manual_connect` and calls
@@ -152,7 +159,7 @@ changed.
   one machine that pair, exchange clipboard text both ways, wait for Allow pairing, refuse a wrong code, reconnect
   after a restart, refuse a changed identity, pair when both people start at once, and forget. The C ABI is tested
   the way a host calls it, including host storage callbacks.
-- `tests/files.rs`: files both ways, in order, refused, cancelled, changed after hashing; links; manual connect;
+- `tests/files.rs`: files both ways, in order, up to 4 at once, refused, cancelled, changed after hashing; links; manual connect;
   devices the host finds and loses. `tests/files_fast.rs`: binary frames both ways next to JSON chunks, Windows
   names, cancels from either end, a dropped connection, two devices sending 24 MB to each other at once, battery
   and find device. `tests/files_resume.rs`: resuming after the sender or the receiver drops or restarts, and starting

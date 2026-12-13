@@ -147,13 +147,16 @@ impl ReplayGuard {
     }
 }
 
-/// Sender-side flow control for one transfer (TransferPacer in FastTransfer.swift). Legacy peers: at most 64 chunks
-/// unacknowledged. Fast peers: a window of unacknowledged bytes that grows while acknowledgements come back quickly and
-/// shrinks to 70% when their round trip climbs 40 ms over the lowest seen in 10 s, between 512 KiB and 32 MiB.
+/// Sender-side flow control (TransferPacer in FastTransfer.swift). Legacy peers: at most 64 chunks unacknowledged.
+/// Fast peers: a window of unacknowledged bytes that grows while acknowledgements come back quickly and shrinks to 70%
+/// when their round trip climbs 40 ms over the lowest seen in 10 s, between 512 KiB and 32 MiB. One transfer uses the
+/// plain methods; the files in progress to one peer (files_parallel_draft1) share one window through the `_for`
+/// methods, each chunk tagged with its file.
 pub struct Pacer {
     pub fast: bool,
     pub chunk: usize,
-    in_flight: VecDeque<(u64, usize, Instant)>,
+    /// Tag (the file), sequence, bytes and when it went, in sending order.
+    in_flight: VecDeque<(u64, u64, usize, Instant)>,
     in_flight_bytes: u64,
     window: u64,
     minimum: u64,
@@ -186,6 +189,20 @@ impl Pacer {
         self.in_flight.len()
     }
 
+    /// Chunks of the file tagged `tag` not yet acknowledged.
+    pub fn unacknowledged_for(&self, tag: u64) -> usize {
+        self.in_flight.iter().filter(|e| e.0 == tag).count()
+    }
+
+    /// One more chunk of `bytes` for the file tagged `tag` fits in the shared window. A file with nothing in flight may
+    /// always send one chunk.
+    pub fn room_for(&mut self, tag: u64, bytes: usize) -> bool {
+        if !self.in_flight.iter().any(|e| e.0 == tag) {
+            return true;
+        }
+        self.room(bytes)
+    }
+
     /// One more chunk of `bytes` fits. With nothing in flight a chunk always fits.
     pub fn room(&mut self, bytes: usize) -> bool {
         if self.in_flight.is_empty() {
@@ -203,27 +220,48 @@ impl Pacer {
     }
 
     pub fn sent(&mut self, sequence: u64, bytes: usize, at: Instant) {
-        self.in_flight.push_back((sequence, bytes, at));
+        self.sent_for(0, sequence, bytes, at);
+    }
+
+    pub fn sent_for(&mut self, tag: u64, sequence: u64, bytes: usize, at: Instant) {
+        self.in_flight.push_back((tag, sequence, bytes, at));
         self.in_flight_bytes += bytes as u64;
     }
 
     /// A cumulative acknowledgement through `sequence`.
     pub fn acknowledged(&mut self, sequence: u64, at: Instant) {
+        self.acknowledged_for(0, sequence, at);
+    }
+
+    /// A cumulative acknowledgement through `sequence` for the file tagged `tag`.
+    pub fn acknowledged_for(&mut self, tag: u64, sequence: u64, at: Instant) {
         self.acked_any = true;
         let mut acked = 0usize;
         let mut newest = None;
-        while let Some(&(seq, bytes, sent)) = self.in_flight.front() {
-            if seq > sequence {
-                break;
+        self.in_flight.retain(|&(t, seq, bytes, sent)| {
+            if t != tag || seq > sequence {
+                return true;
             }
             acked += bytes;
             newest = Some(sent);
-            self.in_flight.pop_front();
-        }
+            false
+        });
         self.in_flight_bytes -= acked as u64;
         if let Some(sent) = newest {
             self.sample(at.saturating_duration_since(sent), acked, at);
         }
+    }
+
+    /// The file tagged `tag` ended (done, failed or cancelled): its chunks leave the window.
+    pub fn forget(&mut self, tag: u64) {
+        let mut gone = 0u64;
+        self.in_flight.retain(|&(t, _, bytes, _)| {
+            if t == tag {
+                gone += bytes as u64;
+            }
+            t != tag
+        });
+        self.in_flight_bytes -= gone;
     }
 
     fn sample(&mut self, rtt: Duration, acked: usize, at: Instant) {
