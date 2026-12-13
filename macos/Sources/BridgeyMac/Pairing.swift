@@ -213,6 +213,16 @@ struct FileOfferPayload: Codable {
     var resumable: LenientFlag? = nil
 }
 
+/// The encrypted detail of a files.cancel that refuses a file (files_parallel_draft1 busy; Android's no room): the
+/// outer message stays the plain files.cancel, so a client that ignores the detail still ends the file.
+struct FileCancelDetail: Codable {
+    var version: Int? = 1
+    let transferId: String
+    let code: String
+    var neededBytes: Int64? = nil
+    var freeBytes: Int64? = nil
+}
+
 private struct FileCompletePayload: Codable {
     let transferId: String
     let sha256: String
@@ -3483,9 +3493,10 @@ final class PairingCoordinator: ObservableObject {
                 let resumable = offer.resumable?.value == true && FileResume.isResumable(size: offer.size) && current.fileResume
                 guard admission == .accept, let transfer = openIncomingFile(offer, from: phoneID, access: access, resumable: resumable) else {
                     if admission == .noSpace { fileTransferStatus = "Not enough free space on this Mac" }
-                    if admission == .busy && current.parallelFiles {
-                        // files_parallel_draft1: a fifth file while 4 are arriving fails only that file, not the queue.
-                        current.send(PairingMessage(kind: "files.cancel", sessionId: current.id, transferId: offer.transferId, reason: "busy"))
+                    if admission == .busy, let detail = try? JSONEncoder().encode(FileCancelDetail(transferId: offer.transferId, code: FolderCode.busy)) {
+                        // files_parallel_draft1: past 4 files from this phone (or 8 in all) only this file ends, never
+                        // the phone's queue as files.rejected would. The code travels encrypted, as Android sends it.
+                        _ = sendEncryptedClipboardMessage(kind: "files.cancel", payload: detail, transferID: offer.transferId, to: current)
                     } else {
                         current.send(PairingMessage(kind: "files.rejected", sessionId: current.id, transferId: offer.transferId))
                     }
@@ -3739,13 +3750,25 @@ final class PairingCoordinator: ObservableObject {
                     recordFileHistory(transferID, direction: .sent, outcome: .cancelled, name: outgoing.displayName, bytes: 0,
                                       localURL: outgoingFileSources[transferID], phoneID: current.remoteDeviceID)
                 }
+                // A refusal may carry an encrypted {transferId, code}: busy (files_parallel_draft1) or no room. It ends
+                // only this file, like any cancel; the code only words the row. One that does not decrypt is ignored.
+                var cancelStatus = "Transfer cancelled by Android"
+                if outgoingFiles[transferID] != nil, let nonce = message.nonce, let ciphertext = message.ciphertext,
+                   let key = current.pairingKey, let plaintext = try? decrypt(nonce: nonce, ciphertext: ciphertext, key: key),
+                   let detail = try? JSONDecoder().decode(FileCancelDetail.self, from: plaintext), detail.transferId == transferID {
+                    switch detail.code {
+                    case FolderCode.busy: cancelStatus = "Transfer cancelled: \(current.peerName) was busy with other files"
+                    case FolderCode.insufficientSpace: cancelStatus = "Not enough free space on \(current.peerName)"
+                    default: break
+                    }
+                }
                 markTransferCancelled(transferID)
                 _ = dropIncoming(transferID)
                 outgoingFiles.removeValue(forKey: transferID)?.cancel()
                 autoResume.remove(transferID)
                 // Only a row still running: a late cancel must not rewrite a transfer that already ended.
-                if fileTransfers[transferID]?.active == true { markFileTransferFinished(id: transferID, status: "Transfer cancelled by Android") }
-                fileTransferStatus = "Transfer cancelled by Android"
+                if fileTransfers[transferID]?.active == true { markFileTransferFinished(id: transferID, status: cancelStatus) }
+                fileTransferStatus = cancelStatus
                 current.send(PairingMessage(kind: "files.cancel.ack", sessionId: current.id, transferId: transferID))
                 BridgeyLog.files.notice("file cancellation received transfer=\(String(transferID.prefix(8)), privacy: .public)")
                 finishQueuedFile(transferID)
