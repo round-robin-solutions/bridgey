@@ -15,6 +15,10 @@ pub const MAX_FILE: u64 = 10 * 1024 * 1024 * 1024;
 pub const MAX_FILE_LARGE: u64 = 256 * 1024 * 1024 * 1024;
 /// Files over 10 GiB: a capability, advertised whenever this client supports it, used only on a protocol 2 session.
 pub const LARGE_FEATURE: &str = "files_large_draft1";
+/// Several single files at once (docs/protocol.md "Draft: parallel files"): a capability, advertised whenever this
+/// client supports it. Between two devices that show it, up to `MAX_PARALLEL` single files are in progress at once.
+pub const PARALLEL_FEATURE: &str = "files_parallel_draft1";
+pub const MAX_PARALLEL: usize = 4;
 
 /// The largest single file (no clipboard purpose, not in a folder) with large files on (`large`) or off.
 pub fn max_file(large: bool) -> u64 {

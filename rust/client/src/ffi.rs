@@ -702,7 +702,8 @@ pub unsafe extern "C" fn bridgey_add_discovered(handle: u64, device_id: *const c
 }
 
 /// Sends a file to a connected device with Files on at both ends: hashed, offered, then sent once accepted. Files
-/// to one device go one at a time, in order. `name` (the name the other device sees) and `mime` may be NULL.
+/// to one device are offered in order, up to 4 at once with a device that shows files_parallel_draft1. `name` (the
+/// name the other device sees) and `mime` may be NULL.
 /// `*out_transfer` identifies the FileProgress, FileDone and FileFailed events.
 ///
 /// # Safety

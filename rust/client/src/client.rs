@@ -75,6 +75,8 @@ pub struct Config {
     pub file_resume: bool,
     /// Single files up to 256 GiB instead of 10 GiB (files_large_draft1) with devices that show it.
     pub large_files: bool,
+    /// Up to 4 single files at once (files_parallel_draft1) with devices that show it.
+    pub parallel_files: bool,
 }
 
 impl Config {
@@ -95,6 +97,7 @@ impl Config {
             fast_transfers: true,
             file_resume: true,
             large_files: true,
+            parallel_files: true,
         }
     }
 }
@@ -266,6 +269,8 @@ pub(crate) struct Inner {
     resume: Mutex<resume::Store>,
     /// files_large_draft1: the switch (a capability, on unless a test turns it off).
     large_files: AtomicBool,
+    /// files_parallel_draft1: the switch (a capability, on unless a test turns it off).
+    parallel_files: AtomicBool,
     /// Tests only: the size of the chunks sent (0: the protocol's).
     chunk_size: AtomicUsize,
     /// Tests only: senders stop after this many bytes of a file (0: never).
@@ -329,6 +334,7 @@ impl Client {
             file_resume: AtomicBool::new(config.file_resume),
             resume: Mutex::new(resume::Store::default()),
             large_files: AtomicBool::new(config.large_files),
+            parallel_files: AtomicBool::new(config.parallel_files),
             chunk_size: AtomicUsize::new(0),
             send_limit: AtomicU64::new(0),
             resume_timing: Mutex::new(None),
@@ -615,7 +621,7 @@ impl Client {
     }
 
     /// Sends a file to a connected device: hashed first, then offered, then sent in chunks once accepted. Files to
-    /// one device go one at a time, in order. The result arrives as `FileDone` or `FileFailed` with the returned
+    /// one device are offered in order, up to 4 at once with a device that shows files_parallel_draft1. The result arrives as `FileDone` or `FileFailed` with the returned
     /// transfer ID, with `FileProgress` meanwhile. `name` defaults to the file's own name and `mime` to one from it.
     /// A file over the device's limit (`file_limit`) is refused at once with `TooLarge`, before anything reads it.
     pub fn send_file(&self, device_id: &str, path: &Path, name: Option<&str>, mime: Option<&str>) -> Result<u64, ClientError> {
@@ -836,6 +842,16 @@ impl Client {
     /// 10 GiB, as a build without it.
     pub fn set_large_files(&self, on: bool) {
         self.inner.large_files.store(on, Ordering::Relaxed);
+        let connected: Vec<String> = self.inner.state.lock().unwrap().connected.keys().cloned().collect();
+        for id in connected {
+            self.inner.send_policy(&id);
+        }
+    }
+
+    /// Up to 4 single files at once with devices that show files_parallel_draft1 (on by default). Off sends one file at a
+    /// time, as a build without it.
+    pub fn set_parallel_files(&self, on: bool) {
+        self.inner.parallel_files.store(on, Ordering::Relaxed);
         let connected: Vec<String> = self.inner.state.lock().unwrap().connected.keys().cloned().collect();
         for id in connected {
             self.inner.send_policy(&id);
@@ -1147,6 +1163,8 @@ impl Inner {
         policy.set(resume::FEATURE, self.file_resume.load(Ordering::Relaxed));
         // And files over 10 GiB (files_large_draft1), used only on a protocol 2 session.
         policy.set(crate::transfer::LARGE_FEATURE, self.large_files.load(Ordering::Relaxed));
+        // And several single files at once (files_parallel_draft1).
+        policy.set(crate::transfer::PARALLEL_FEATURE, self.parallel_files.load(Ordering::Relaxed));
         // Connect away from home: while the node runs, for every peer.
         policy.set(CONNECT_FEATURE, self.connect.lock().unwrap().node.is_some());
         policy
@@ -1334,7 +1352,7 @@ impl Inner {
         a.wake.notify_one();
     }
 
-    /// Hashes one device's files in order and hands each to its session, which offers them one at a time.
+    /// Hashes one device's files in order and hands each to its session, which offers them in that order.
     async fn hash_loop(self: Arc<Self>, device_id: String, mut jobs: mpsc::UnboundedReceiver<HashJob>) {
         while let Some(job) = jobs.recv().await {
             let HashJob { transfer, path, name, mime, size: queued } = job;

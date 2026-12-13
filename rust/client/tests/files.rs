@@ -148,7 +148,7 @@ fn files_go_both_ways_and_are_verified() {
 }
 
 #[test]
-fn files_go_one_at_a_time_in_order() {
+fn files_are_offered_in_order() {
     let (a, b) = (Peer::new("A", true), Peer::new("B", true));
     pair(&a, &b);
     let names = ["one.bin", "two.bin", "three.bin"];
@@ -165,6 +165,52 @@ fn files_go_one_at_a_time_in_order() {
         _ => None,
     }).collect();
     assert_eq!(order, names);
+    a.stop();
+    b.stop();
+}
+
+/// Between two devices that show files_parallel_draft1 up to 4 single files are in progress at once, never a fifth,
+/// and every one arrives whole. Each file stops after its first chunk until the limit is lifted, so 4 stay in progress
+/// whatever the timing.
+#[test]
+fn parallel_files_keep_up_to_four_in_progress() {
+    let (a, b) = (Peer::new("A", true), Peer::new("B", true));
+    pair(&a, &b);
+    a.wait("B shows parallel files", |e| matches!(e, Event::Features { remote, .. } if remote.get("files_parallel_draft1")).then_some(()));
+    a.client.set_send_limit_for_tests(1);
+    let files: Vec<(String, Vec<u8>)> = (0..6).map(|i| (format!("p{i}.bin"), pattern(100_000 + i))).collect();
+    for (name, bytes) in &files {
+        let p = a.write(name, bytes);
+        a.client.send_file(&b.id(), &p, None, None).unwrap();
+    }
+    let incoming = |b: &Peer| b.log.0.lock().unwrap().iter().filter(|e| matches!(e, Event::FileIncoming { .. })).count();
+    let deadline = Instant::now() + WAIT;
+    while incoming(&b) < 4 {
+        assert!(Instant::now() < deadline, "4 offers at B: {} seen", incoming(&b));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(incoming(&b), 4, "a fifth waits while 4 are in progress");
+    a.client.set_send_limit_for_tests(0);
+    // Anything the session handles wakes it to send again.
+    a.client.send_clipboard(&b.id(), "go on").unwrap();
+    for (name, bytes) in &files {
+        let path = b.wait(name, |e| match e {
+            Event::FileDone { name: n, incoming: true, path: Some(path), .. } if n == name => Some(PathBuf::from(path)),
+            _ => None,
+        });
+        assert_eq!(&std::fs::read(path).unwrap(), bytes, "{name} arrived whole");
+    }
+    let (mut now, mut most) = (0, 0);
+    for e in b.log.0.lock().unwrap().iter() {
+        match e {
+            Event::FileIncoming { .. } => now += 1,
+            Event::FileDone { incoming: true, .. } | Event::FileFailed { incoming: true, .. } => now -= 1,
+            _ => {}
+        }
+        most = most.max(now);
+    }
+    assert!((2..=4).contains(&most), "{most} in progress at once");
     a.stop();
     b.stop();
 }

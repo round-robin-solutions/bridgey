@@ -51,7 +51,8 @@ const COMPLETE_TIMEOUT: Duration = Duration::from_secs(60);
 /// A receiver that acknowledges chunks (Android) keeps at most 64 unacknowledged; one silent this long has stalled.
 const CHUNK_WINDOW: i64 = 64;
 const ACK_STALL: Duration = Duration::from_secs(30);
-/// Files coming in at once from one device.
+/// Single files coming in at once from one device (and, apart, files of folders); a further offer is answered
+/// `files.cancel` with reason `busy` (files_parallel_draft1).
 const MAX_INCOMING: usize = 4;
 /// Progress events at most this often per transfer.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -304,7 +305,8 @@ impl Handle {
     pub fn ping(&self, message_id: String) -> bool {
         self.tx.try_send(Command::Ping { message_id }).is_ok()
     }
-    /// Queues a file; files go one at a time, in order.
+    /// Queues a file. Files are offered in order: one at a time, or up to 4 single files at once with a device that shows
+    /// files_parallel_draft1 (files of a folder still go alone).
     pub fn send_file(&self, file: OutgoingFile) -> bool {
         self.tx.try_send(Command::SendFile(file)).is_ok()
     }
@@ -369,6 +371,8 @@ struct State {
     remote_resume: bool,
     /// The other device shows files_large_draft1.
     remote_large: bool,
+    /// The other device shows files_parallel_draft1.
+    remote_parallel: bool,
     local_confirmed: bool,
     remote_confirmed: bool,
     remote_identity: Option<String>,
@@ -407,6 +411,8 @@ struct Incoming {
     phase: Phase,
     /// `received` when the record was last written.
     checkpoint: u64,
+    /// A single file, not a file of a folder: counts toward `MAX_INCOMING` single files.
+    single: bool,
 }
 
 
@@ -445,7 +451,7 @@ enum Stage {
     Completing,
 }
 
-/// The file this end is sending now. Others wait in `queue`.
+/// A file this end is sending now: one, or up to 4 single files with parallel files on. Others wait in `queue`.
 struct Outgoing {
     file: OutgoingFile,
     id: String,
@@ -458,9 +464,11 @@ struct Outgoing {
     sent: u64,
     deadline: Option<Instant>,
     reported: Option<Instant>,
-    /// Binary frames of up to 256 KiB, paced by the acknowledgements' round trip (files_fast_draft1 at both ends).
+    /// Binary frames of up to 256 KiB, paced by the acknowledgements' round trip (files_fast_draft1 at both ends), in
+    /// the session's window shared by every fast file in progress.
     fast: bool,
-    pacer: Pacer,
+    /// The bytes of each chunk read.
+    chunk: usize,
     /// Offered `resumable` (files_resume_draft1 at both ends): the receiver may answer `files.resume`.
     resumable: bool,
 }
@@ -516,7 +524,12 @@ struct Session {
     room: Arc<Notify>,
     st: State,
     incoming: HashMap<String, Incoming>,
-    active: Option<Outgoing>,
+    /// Files in progress, in the order offered.
+    active: Vec<Outgoing>,
+    /// The peer's byte window for fast files (files_fast_draft1), shared by every fast file in progress.
+    pacer: Option<Pacer>,
+    /// Where the next look for a file with a chunk ready starts, so files in progress take turns.
+    turn: usize,
     queue: VecDeque<OutgoingFile>,
     /// Transfers that ended here; late chunks for them are dropped quietly.
     ended: VecDeque<String>,
@@ -559,7 +572,9 @@ impl Session {
             in_flight,
             room,
             incoming: HashMap::new(),
-            active: None,
+            active: Vec::new(),
+            pacer: None,
+            turn: 0,
             queue: VecDeque::new(),
             ended: VecDeque::new(),
             quick_sequence: 0,
@@ -579,6 +594,7 @@ impl Session {
                 remote_fast: false,
                 remote_resume: false,
                 remote_large: false,
+                remote_parallel: false,
                 local_confirmed: false,
                 remote_confirmed: false,
                 remote_identity: None,
@@ -645,7 +661,7 @@ impl Session {
                     None => std::future::pending().await,
                 }
             };
-            let transfer_deadline = self.active.as_ref().and_then(|a| a.deadline);
+            let transfer_deadline = self.active.iter().filter_map(|a| a.deadline).min();
             let transfer_wait = async move {
                 match transfer_deadline {
                     Some(d) => tokio::time::sleep_until(d).await,
@@ -658,7 +674,7 @@ impl Session {
             tokio::select! {
                 // The next file chunk while few are queued; incoming frames are read in between.
                 _ = std::future::ready(()), if chunk_ready && room => {
-                    if let Step::Close(reason) = self.next_chunk() {
+                    if let Step::Close(reason) = self.next_chunk().await {
                         return reason;
                     }
                 }
@@ -1246,6 +1262,7 @@ impl Session {
                         self.st.remote_fast = features.get(fast::FEATURE);
                         self.st.remote_resume = features.get(resume::FEATURE);
                         self.st.remote_large = features.get(transfer::LARGE_FEATURE);
+                        self.st.remote_parallel = features.get(transfer::PARALLEL_FEATURE);
                         self.host.event(Event::Features { session: self.session, device_id, features });
                         Step::Continue
                     }
@@ -1299,24 +1316,26 @@ impl Session {
             "files.resume.wait" => {
                 // The receiver is still re-reading what it kept of this file: wait for its answer a while longer.
                 let window = self.host.resume_timing().0;
-                if let Some(a) = self.active.as_mut().filter(|a| Some(&a.id) == m.transfer_id.as_ref() && a.stage == Stage::Offered && a.resumable) {
+                if let Some(a) = self.active.iter_mut().find(|a| Some(&a.id) == m.transfer_id.as_ref() && a.stage == Stage::Offered && a.resumable) {
                     a.deadline = Some(Instant::now() + window);
                 }
                 Step::Continue
             }
             "files.accept" => {
-                if let Some(a) = self.active.as_mut().filter(|a| Some(&a.id) == m.transfer_id.as_ref() && a.stage == Stage::Offered) {
+                if let Some(a) = self.active.iter_mut().find(|a| Some(&a.id) == m.transfer_id.as_ref() && a.stage == Stage::Offered) {
                     a.stage = Stage::Sending;
                     a.deadline = Some(Instant::now() + ACK_STALL);
                 }
                 Step::Continue
             }
             "files.chunk.ack" => {
-                if let (Some(a), Some(sequence)) = (self.active.as_mut().filter(|a| Some(&a.id) == m.transfer_id.as_ref()), m.sequence) {
+                if let (Some(a), Some(sequence)) = (self.active.iter_mut().find(|a| Some(&a.id) == m.transfer_id.as_ref()), m.sequence) {
                     a.acks = true;
                     a.acked = a.acked.max(sequence.min(a.sequence - 1));
                     if a.fast && sequence >= 0 {
-                        a.pacer.acknowledged(sequence as u64, Instant::now().into_std());
+                        if let Some(p) = self.pacer.as_mut() {
+                            p.acknowledged_for(a.file.transfer, sequence as u64, Instant::now().into_std());
+                        }
                     }
                     if a.stage == Stage::Sending {
                         a.deadline = Some(Instant::now() + ACK_STALL);
@@ -1325,10 +1344,9 @@ impl Session {
                 Step::Continue
             }
             "files.complete.ack" => {
-                let done = self.active.take_if(|a| Some(&a.id) == m.transfer_id.as_ref() && a.stage == Stage::Completing);
-                if let Some(a) = done {
-                    self.ended(&a.id);
-                    let f = a.file;
+                let done = self.active.iter().position(|a| Some(&a.id) == m.transfer_id.as_ref() && a.stage == Stage::Completing);
+                if let Some(i) = done {
+                    let f = self.take_active(i).file;
                     self.host.event(Event::FileDone { transfer: f.transfer, device_id, incoming: false, name: f.name, path: None, size: f.size });
                     return self.start_next().await;
                 }
@@ -1336,9 +1354,10 @@ impl Session {
             }
             "files.rejected" => {
                 // Files is off on the other device: this file and the ones waiting behind it would all be refused.
-                let refused = self.active.take_if(|a| Some(&a.id) == m.transfer_id.as_ref());
-                if let Some(a) = refused {
-                    self.ended(&a.id);
+                // Files in progress next to it were offered before and each gets its own answer.
+                let refused = self.active.iter().position(|a| Some(&a.id) == m.transfer_id.as_ref());
+                if let Some(i) = refused {
+                    let a = self.take_active(i);
                     self.file_failed(a.file.transfer, false, &a.file.name, "rejected");
                     for f in std::mem::take(&mut self.queue) {
                         self.file_failed(f.transfer, false, &f.name, "rejected");
@@ -1349,9 +1368,9 @@ impl Session {
             "files.cancel" => {
                 let Some(id) = m.transfer_id.clone() else { return Step::Continue };
                 let mut known = false;
-                if let Some(a) = self.active.take_if(|a| a.id == id) {
+                if let Some(i) = self.active.iter().position(|a| a.id == id) {
                     known = true;
-                    self.ended(&id);
+                    let a = self.take_active(i);
                     self.file_failed(a.file.transfer, false, &a.file.name, "cancelled_remote");
                 }
                 if let Some(i) = self.incoming.remove(&id) {
@@ -1574,10 +1593,34 @@ impl Session {
         self.st.remote_large && self.st.envelope.is_some() && self.host.policy(&self.st.remote_id).get(transfer::LARGE_FEATURE)
     }
 
-    /// The next waiting file is offered when nothing is being sent.
+    /// Parallel files with this device: both show files_parallel_draft1, on a protocol 2 session.
+    fn parallel_on(&self) -> bool {
+        self.st.remote_parallel && self.st.envelope.is_some() && self.host.policy(&self.st.remote_id).get(transfer::PARALLEL_FEATURE)
+    }
+
+    /// A file in progress ends here: its chunks leave the shared window, and its late messages are dropped quietly.
+    fn take_active(&mut self, i: usize) -> Outgoing {
+        let a = self.active.remove(i);
+        if let Some(p) = self.pacer.as_mut() {
+            p.forget(a.file.transfer);
+        }
+        self.ended(&a.id);
+        a
+    }
+
+    /// Waiting files are offered in order while there is room: the next one when nothing is in progress, or, with
+    /// parallel files on (files_parallel_draft1), a single file while fewer than 4 single files and no file of a folder
+    /// are in progress.
     async fn start_next(&mut self) -> Step {
-        while self.active.is_none() {
-            let Some(file) = self.queue.pop_front() else { return Step::Continue };
+        loop {
+            let Some(next) = self.queue.front() else { return Step::Continue };
+            let single = next.folder.is_none();
+            let room = self.active.is_empty()
+                || (single && self.active.len() < transfer::MAX_PARALLEL && self.active.iter().all(|a| a.file.folder.is_none()) && self.parallel_on());
+            if !room {
+                return Step::Continue;
+            }
+            let file = self.queue.pop_front().unwrap();
             // The device's map may have changed since the file was queued: a file over its limit is not offered.
             if file.size > transfer::max_file(self.large_on() && file.folder.is_none()) {
                 self.file_failed(file.transfer, false, &file.name, "too_large");
@@ -1605,7 +1648,12 @@ impl Session {
             }
             // Binary frames when both ends show files_fast_draft1 (this end's switch is in its policy for the device).
             let fast = self.st.remote_fast && self.st.fast_key.is_some() && self.host.policy(&self.st.remote_id).get(fast::FEATURE);
-            self.active = Some(Outgoing {
+            let chunk = self.host.chunk_size(fast);
+            // The byte window is the peer's: a fast file joins the one its fast files in progress share, else starts one.
+            if fast && (self.pacer.is_none() || !self.active.iter().any(|a| a.fast)) {
+                self.pacer = Some(Pacer::new(true, chunk, None));
+            }
+            let a = Outgoing {
                 file,
                 id: id.clone(),
                 stage: Stage::Offered,
@@ -1617,44 +1665,60 @@ impl Session {
                 deadline: Some(Instant::now() + if resumable { self.host.resume_timing().0 } else { ACCEPT_TIMEOUT }),
                 reported: None,
                 fast,
-                pacer: Pacer::new(fast, self.host.chunk_size(fast), None),
+                chunk,
                 resumable,
-            });
-            if let Some(a) = &self.active {
-                self.host.event(Event::FileProgress { transfer: a.file.transfer, device_id: self.st.remote_id.clone(), incoming: false, bytes: 0, total: a.file.size });
+            };
+            self.host.event(Event::FileProgress { transfer: a.file.transfer, device_id: self.st.remote_id.clone(), incoming: false, bytes: 0, total: a.file.size });
+            self.active.push(a);
+            if let Step::Close(r) = self.encrypted_for("files.offer", offer.to_string().as_bytes(), crypto::uuid4(), Some(&id)).await {
+                return Step::Close(r);
             }
-            return self.encrypted_for("files.offer", offer.to_string().as_bytes(), crypto::uuid4(), Some(&id)).await;
         }
-        Step::Continue
     }
 
-    /// A chunk may go when a file is being sent and, for receivers that acknowledge, the window has room. Fast
-    /// transfers keep their unacknowledged bytes within the pacer's window.
-    fn chunk_ready(&mut self) -> bool {
-        if !self.st.authenticated {
-            return false;
+    /// The file in progress that may send a chunk now, files taking turns: one being sent whose receiver, if it
+    /// acknowledges, has room. Fast files keep their unacknowledged bytes together within the peer's window, and each
+    /// may send one chunk when it has nothing unacknowledged.
+    fn ready_file(&mut self) -> Option<usize> {
+        if !self.st.authenticated || self.active.is_empty() {
+            return None;
         }
         let limit = self.host.send_limit();
-        let Some(a) = self.active.as_mut().filter(|a| a.stage == Stage::Sending) else { return false };
-        if limit > 0 && a.sent >= limit {
-            return false;
+        let n = self.active.len();
+        for k in 0..n {
+            let i = (self.turn + k) % n;
+            let a = &self.active[i];
+            if a.stage != Stage::Sending || (limit > 0 && a.sent >= limit) {
+                continue;
+            }
+            let ready = if a.fast {
+                self.pacer.as_mut().is_none_or(|p| p.room_for(a.file.transfer, a.chunk))
+            } else {
+                !a.acks || a.sequence - a.acked <= CHUNK_WINDOW
+            };
+            if ready {
+                return Some(i);
+            }
         }
-        if a.fast {
-            let chunk = a.pacer.chunk;
-            return a.pacer.room(chunk);
-        }
-        !a.acks || a.sequence - a.acked <= CHUNK_WINDOW
+        None
     }
 
-    /// Queues the next chunk, or `files.complete` after the last one.
-    fn next_chunk(&mut self) -> Step {
+    /// A chunk may go when a file is being sent and its window has room.
+    fn chunk_ready(&mut self) -> bool {
+        self.ready_file().is_some()
+    }
+
+    /// Queues the next chunk of a file in progress, or its `files.complete` after the last one.
+    async fn next_chunk(&mut self) -> Step {
         let Some(key) = self.st.key else { return Step::Continue };
+        let Some(i) = self.ready_file() else { return Step::Continue };
+        self.turn = i + 1;
         let device_id = self.st.remote_id.clone();
         let fast_key = self.st.fast_key;
         let local = self.host.local().device_id.clone();
-        let Some(a) = self.active.as_mut() else { return Step::Continue };
+        let a = &mut self.active[i];
         // The host's chunk size: 24 KiB as JSON, 256 KiB as binary frames (smaller in tests).
-        let mut buf = vec![0u8; a.pacer.chunk];
+        let mut buf = vec![0u8; a.chunk];
         let n = match read_full(&mut a.reader, &mut buf) {
             Ok(n) => n,
             Err(_) => usize::MAX,
@@ -1663,21 +1727,23 @@ impl Session {
         if n == usize::MAX || (n == 0 && a.sent != a.file.size) || a.sent + n as u64 > a.file.size {
             // The file could not be read, or changed since it was hashed: tell the other device to let go.
             let reason = if n == usize::MAX { "unreadable" } else { "changed" };
-            let a = self.active.take().unwrap();
+            let a = self.take_active(i);
             let mut m = Message::new("files.cancel", &self.st.id);
             m.transfer_id = Some(id.clone());
             if self.send_chunk(m).is_err() {
                 return Step::Close("send_failed".into());
             }
-            self.ended(&id);
             self.file_failed(a.file.transfer, false, &a.file.name, reason);
-            return Step::Continue;
+            // Other files in progress carry on; the next waiting file may take this one's place.
+            return self.start_next().await;
         }
         if n > 0 && a.fast {
             let Some(frame) = fast_key.and_then(|k| fast::seal(fast::KIND_CHUNK, &id, a.sequence as u64, &buf[..n], &k, &local, None)) else {
                 return Step::Close("send_failed".into());
             };
-            a.pacer.sent(a.sequence as u64, n, Instant::now().into_std());
+            if let Some(p) = self.pacer.as_mut() {
+                p.sent_for(a.file.transfer, a.sequence as u64, n, Instant::now().into_std());
+            }
             a.sequence += 1;
             a.sent += n as u64;
             let now = Instant::now();
@@ -1725,34 +1791,43 @@ impl Session {
         }
     }
 
+    /// Every file in progress whose wait ran out ends; the others carry on.
     async fn transfer_timeout(&mut self) -> Step {
         let now = Instant::now();
-        let Some(a) = self.active.as_mut() else { return Step::Continue };
-        if a.deadline.is_none_or(|d| d > now) {
-            return Step::Continue;
-        }
-        let reason = match a.stage {
-            Stage::Offered => "not_accepted",
-            Stage::Completing => "not_confirmed",
-            // Only a receiver that acknowledges can stall a transfer; for others the wait just goes on.
-            Stage::Sending if a.fast && a.pacer.unacknowledged() > 0 => "stalled",
-            Stage::Sending if a.acks && a.sequence - a.acked > CHUNK_WINDOW => "stalled",
-            Stage::Sending => {
-                a.deadline = Some(now + ACK_STALL);
-                return Step::Continue;
+        let mut i = 0;
+        while i < self.active.len() {
+            let unacknowledged = {
+                let a = &self.active[i];
+                a.fast && self.pacer.as_ref().is_some_and(|p| p.unacknowledged_for(a.file.transfer) > 0)
+            };
+            let a = &mut self.active[i];
+            if a.deadline.is_none_or(|d| d > now) {
+                i += 1;
+                continue;
             }
-        };
-        let a = self.active.take().unwrap();
-        self.ended(&a.id);
-        // A resumable file that stopped moving ends as interrupted without files.cancel, as the apps do, so the
-        // receiver keeps its partial and the next attempt resumes (files_resume_draft1).
-        if reason == "stalled" && a.resumable {
-            self.file_failed(a.file.transfer, false, &a.file.name, "interrupted");
-            return self.start_next().await;
-        }
-        self.file_failed(a.file.transfer, false, &a.file.name, reason);
-        if let Step::Close(r) = self.outer("files.cancel", &a.id, None).await {
-            return Step::Close(r);
+            let reason = match a.stage {
+                Stage::Offered => "not_accepted",
+                Stage::Completing => "not_confirmed",
+                // Only a receiver that acknowledges can stall a transfer; for others the wait just goes on.
+                Stage::Sending if unacknowledged => "stalled",
+                Stage::Sending if a.acks && a.sequence - a.acked > CHUNK_WINDOW => "stalled",
+                Stage::Sending => {
+                    a.deadline = Some(now + ACK_STALL);
+                    i += 1;
+                    continue;
+                }
+            };
+            let a = self.take_active(i);
+            // A resumable file that stopped moving ends as interrupted without files.cancel, as the apps do, so the
+            // receiver keeps its partial and the next attempt resumes (files_resume_draft1).
+            if reason == "stalled" && a.resumable {
+                self.file_failed(a.file.transfer, false, &a.file.name, "interrupted");
+                continue;
+            }
+            self.file_failed(a.file.transfer, false, &a.file.name, reason);
+            if let Step::Close(r) = self.outer("files.cancel", &a.id, None).await {
+                return Step::Close(r);
+            }
         }
         self.start_next().await
     }
@@ -1763,8 +1838,8 @@ impl Session {
             self.file_failed(f.transfer, false, &f.name, "cancelled");
             return Step::Continue;
         }
-        if let Some(a) = self.active.take_if(|a| a.file.transfer == transfer) {
-            self.ended(&a.id);
+        if let Some(i) = self.active.iter().position(|a| a.file.transfer == transfer) {
+            let a = self.take_active(i);
             self.file_failed(a.file.transfer, false, &a.file.name, "cancelled");
             if let Step::Close(r) = self.outer("files.cancel", &a.id, None).await {
                 return Step::Close(r);
@@ -1810,9 +1885,21 @@ impl Session {
         if other_purpose || transfer_id != outer_id || !crypto::is_uuid(transfer_id) || name.is_empty() || size > limit {
             return self.outer("files.cancel", &outer_id, None).await;
         }
-        let taken = self.incoming.contains_key(transfer_id) || self.active.as_ref().is_some_and(|a| a.id == transfer_id) || self.ended.iter().any(|e| e == transfer_id);
-        if taken || self.incoming.len() >= MAX_INCOMING {
+        let taken = self.incoming.contains_key(transfer_id) || self.active.iter().any(|a| a.id == transfer_id) || self.ended.iter().any(|e| e == transfer_id);
+        if taken {
             return self.outer("files.cancel", &outer_id, None).await;
+        }
+        // Up to 4 single files in progress from one device (files_parallel_draft1), and apart from them up to 4 files of
+        // folders; one more is refused as busy.
+        let single = in_folder.is_none();
+        if self.incoming.values().filter(|i| i.single == single).count() >= MAX_INCOMING {
+            let mut cancel = Message::new("files.cancel", &self.st.id);
+            cancel.transfer_id = Some(outer_id);
+            cancel.reason = Some("busy".into());
+            return match self.send(cancel).await {
+                Ok(()) => Step::Continue,
+                Err(()) => Step::Close("send_failed".into()),
+            };
         }
         // A file of a folder (folders_draft1): the host's folder receiver says where it goes and under which name.
         let target = match in_folder {
@@ -1865,6 +1952,7 @@ impl Session {
             resumable,
             phase,
             checkpoint,
+            single,
         };
         if resumable {
             // Only this device's partial of this very content, in the folder files land in now; never a path or ID from
@@ -2000,17 +2088,17 @@ impl Session {
         let Some(id) = m.transfer_id.clone() else { return Step::Continue };
         let Some(plain) = self.open(&m) else { return Step::Close("bad_files".into()) };
         let device_id = self.st.remote_id.clone();
-        let Some(a) = self.active.as_mut().filter(|a| a.id == id && a.stage == Stage::Offered) else { return Step::Continue };
-        if !a.resumable {
+        let Some(i) = self.active.iter().position(|a| a.id == id && a.stage == Stage::Offered) else { return Step::Continue };
+        if !self.active[i].resumable {
             // Never offered resumable: the receiver broke the rules, so the file ends here.
-            let a = self.active.take().unwrap();
-            self.ended(&a.id);
+            let a = self.take_active(i);
             self.file_failed(a.file.transfer, false, &a.file.name, "invalid");
             if let Step::Close(r) = self.outer("files.cancel", &id, None).await {
                 return Step::Close(r);
             }
             return self.start_next().await;
         }
+        let a = &mut self.active[i];
         let sha256 = crypto::unb64(&a.file.sha256).unwrap_or_default();
         let (mut offset, mut reason) = resume::sender_answer(&plain, &id, a.file.size, &sha256, &a.file.blocks);
         if offset > 0 && a.reader.seek(SeekFrom::Start(offset)).is_err() {
@@ -2169,7 +2257,7 @@ impl Session {
                 self.drop_incoming(&id, i, why);
             }
         }
-        if let Some(a) = self.active.take() {
+        for a in std::mem::take(&mut self.active) {
             self.file_failed(a.file.transfer, false, &a.file.name, why);
         }
         for f in std::mem::take(&mut self.queue) {
