@@ -1,4 +1,5 @@
 """scripts/rr/ci-release-macos.sh: the Mac half of an RR CI release records the version it built in."""
+import re
 import os
 import shutil
 import subprocess
@@ -7,6 +8,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def _next_version() -> str:
+    """EDITION_NEXT_VERSION from rr-edition.properties: tags in these tests build towards it."""
+    text = (Path(__file__).resolve().parents[3] / "rr-edition.properties").read_text()
+    return re.search(r"^EDITION_NEXT_VERSION=(.+)$", text, re.M).group(1).strip()
+
+
+NEXT = _next_version()
 
 
 class CiReleaseMacosTests(unittest.TestCase):
@@ -51,18 +61,18 @@ class CiReleaseMacosTests(unittest.TestCase):
         self.assertEqual(recorded['REVISION'], head)
 
     def test_a_beta_tag(self):
-        result = self.build('tag', 'refs/tags/v1.0.0-beta.2')
+        result = self.build('tag', f'refs/tags/v{NEXT}-beta.2')
         self.assertEqual(result.returncode, 0, result.stderr)
         recorded = self.recorded()
-        self.assertEqual((recorded['CHANNEL'], recorded['VERSION_NAME']), ('beta', '1.0.0-beta.2'))
-        self.check(recorded, 'beta', '--version', '1.0.0-beta.2')
+        self.assertEqual((recorded['CHANNEL'], recorded['VERSION_NAME']), ('beta', f'{NEXT}-beta.2'))
+        self.check(recorded, 'beta', '--version', f'{NEXT}-beta.2')
 
     def test_a_stable_tag(self):
-        result = self.build('tag', 'refs/tags/v1.0.0')
+        result = self.build('tag', f'refs/tags/v{NEXT}')
         self.assertEqual(result.returncode, 0, result.stderr)
         recorded = self.recorded()
-        self.assertEqual((recorded['CHANNEL'], recorded['VERSION_NAME']), ('stable', '1.0.0'))
-        self.check(recorded, 'stable', '--version', '1.0.0')
+        self.assertEqual((recorded['CHANNEL'], recorded['VERSION_NAME']), ('stable', NEXT))
+        self.check(recorded, 'stable', '--version', NEXT)
 
     def test_a_nightly(self):
         result = self.build('nightly')
