@@ -95,7 +95,9 @@ changed.
   10 s; media: 4 active and 60 per 10 s), and each answer must start within 8 s. Ops: `status`, `places`, `list`
   (`placeId`, `path`, `cursor`, `sort`, `descending`), `media` (`media`, `files` or `recent`), `thumbnails` (up to 64
   `{key, ref}`, `replaces`), `cancel`, `download` (up to 100 refs, `folder` or the receive folder), `cancel_download`,
-  `upload` (`placeId`, `path`, files), `cancel_upload`. Events: `status`, `places`, `list`, `media`, `thumbnails` (one per
+  `upload` (`placeId`, `path`, files), `send_folder` (`path`: a whole folder from this computer, no `into`, so the
+  receiver's folder setting decides where it lands; folders to one device go one at a time, `queued` until then),
+  `cancel_upload`. Events: `status`, `places`, `list`, `media`, `thumbnails` (one per
   batch, base64), `download` and `upload` (progress and outcome). A download is a folder transfer from the phone with
   `into`: the session's file engine writes each entry (binary frames or JSON chunks, verified against the manifest)
   under a name the folder receiver chose in that folder, and a clash becomes "name (1).ext"; nothing is merged or

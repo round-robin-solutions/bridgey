@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Bridgey.ViewModels;
 
@@ -22,6 +23,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<ulong, ActivityItem> _sending = new();
     /// <summary>File rows by request ID, while their transfer runs.</summary>
     private readonly Dictionary<ulong, ActivityItem> _transfers = new();
+    /// <summary>Whole folders going out, by upload ID, with the device each goes to.</summary>
+    private readonly Dictionary<string, (ActivityItem Row, string DeviceId)> _folderSends = new();
     private string? _ringingFrom;
     private readonly ILinkOpener? _links;
     private readonly IMediaHost? _media;
@@ -443,6 +446,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Screen.Handle(e);
         switch (e.Kind)
         {
+            case BridgeyEventKind.PhoneFiles when e.Name == "upload" && e.Text is not null:
+                UpdateFolderSend(e.Text);
+                break;
             case BridgeyEventKind.DeviceFound when e.Text is not null:
                 if (e.DeviceId is not null && (Find(e.DeviceId) is not null || Nearby.Any(n => n.DeviceId == e.DeviceId))) break;
                 if (e.DeviceId is null && Nearby.Any(n => n.Host == e.Text)) break;
@@ -692,6 +698,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     internal void RequestSendFiles(DeviceItem device) => FilesRequested?.Invoke(device);
 
+    /// <summary>The host shows a folder picker and answers with <see cref="SendFiles"/>.</summary>
+    public event Action<DeviceItem>? FolderRequested;
+
+    internal void RequestSendFolder(DeviceItem device) => FolderRequested?.Invoke(device);
+
     /// <summary>Files from Explorer's Send to, or dropped on the window: which device takes them is asked for when more
     /// than one could.</summary>
     public event Action<IReadOnlyList<string>, IReadOnlyList<DeviceItem>>? ChooseDeviceForFiles;
@@ -715,11 +726,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Queues files for one device; each gets a row in Activity.</summary>
+    /// <summary>Queues files and folders for one device; each file and each folder gets a row in Activity.</summary>
     public void SendFiles(DeviceItem device, IEnumerable<string> paths)
     {
         foreach (var path in paths)
         {
+            if (Directory.Exists(path))
+            {
+                SendFolder(device, path);
+                continue;
+            }
             try
             {
                 var request = _client.SendFile(device.Id, path);
@@ -736,13 +752,104 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 {
                     BridgeyException.FeatureOff => $"Files is off on {device.Name} or on this PC.",
                     BridgeyException.TooLarge => TooLarge(device.Id),
-                    BridgeyException.InvalidArgument => "Folders can't be sent yet. Choose files instead.",
+                    BridgeyException.InvalidArgument => $"Bridgey can't send {FileName(path)}.",
                     BridgeyException.Io => $"Bridgey can't read {FileName(path)}.",
                     _ => e.Message,
                 };
             }
         }
     }
+
+    /// <summary>
+    /// A whole folder, with its subfolders (empty ones too): one row in Activity. Where it lands is the receiving
+    /// device's choice (its folder setting), as from a Mac. Folders to one device go one after another.
+    /// </summary>
+    private void SendFolder(DeviceItem device, string path)
+    {
+        JsonNode? answer = null;
+        try { answer = JsonNode.Parse(_client.Phone(PhoneArea.PhoneFiles, device.Id, new JsonObject { ["op"] = "send_folder", ["path"] = path }.ToJsonString())); }
+        catch (Exception e) when (e is BridgeyException or JsonException) { }
+        if (Text(answer?["uploadId"]) is not { } id)
+        {
+            Notice = Text(answer?["error"]) switch
+            {
+                "feature_off" => $"{device.Name} can't take folders. Turn Files on there, or update Bridgey on it.",
+                "not_connected" => $"{device.Name} isn't connected.",
+                _ => $"Bridgey can't read {FileName(path)}.",
+            };
+            return;
+        }
+        var row = new ActivityItem { Direction = ActivityDirection.Sent, Title = $"{FileName(path)} to {device.Name}", Owner = this, FolderUpload = id };
+        row.Transfer = TransferState.Queued;
+        row.Status = "Waiting";
+        _folderSends[id] = (row, device.Id);
+        AddActivity(row);
+    }
+
+    /// <summary>A folder's progress and outcome (PhoneFiles `upload` events; Phone files' own uploads are not ours).</summary>
+    private void UpdateFolderSend(string json)
+    {
+        JsonNode? d;
+        try { d = JsonNode.Parse(json); }
+        catch (JsonException) { return; }
+        if (Text(d?["uploadId"]) is not { } id || !_folderSends.TryGetValue(id, out var send)) return;
+        var (row, deviceId) = send;
+        var device = NameOf(deviceId);
+        long Num(string key) => d![key] is JsonValue v && v.TryGetValue<long>(out var n) ? n : 0;
+        var failedThere = d!["result"]?["failedCount"] is JsonValue f && f.TryGetValue<long>(out var count) ? count : 0;
+        var (bytes, total, failed) = (Num("bytes"), Num("total"), Math.Max(Num("failed"), failedThere));
+        switch (Text(d!["state"]))
+        {
+            case "queued":
+                row.Status = "Waiting";
+                break;
+            case "hashing":
+                row.Status = "Getting ready";
+                break;
+            case "offered" or "waiting":
+                row.Transfer = TransferState.Offered;
+                row.Status = $"Waiting for {device}";
+                break;
+            case "sending" or "finishing":
+                row.Transfer = TransferState.Sending;
+                row.Progress = total > 0 ? Math.Round(100.0 * bytes / total, 1) : 0;
+                row.Status = $"{Num("filesDone")} of {Num("files")} files, {ActivityItem.Size(bytes)} of {ActivityItem.Size(total)}";
+                break;
+            case "done":
+                row.Transfer = TransferState.Done;
+                row.Progress = 100;
+                row.Status = "";
+                break;
+            case "incomplete":
+                row.Transfer = TransferState.Done;
+                row.Status = failed == 1 ? "1 file wasn't sent" : failed > 1 ? $"{failed} files weren't sent" : "Some files weren't sent";
+                break;
+            case "cancelled":
+                row.Transfer = TransferState.Cancelled;
+                row.Status = "Cancelled";
+                break;
+            case "interrupted":
+                row.Transfer = TransferState.Interrupted;
+                row.Status = "The connection dropped";
+                break;
+            default:
+                row.Transfer = TransferState.Failed;
+                row.Status = Text(d["error"]) switch
+                {
+                    "policy" or "read_only" => $"Files is off on {device}",
+                    "insufficient_space" => $"Not enough space on {device}",
+                    "limit_exceeded" => "Too big: folders go up to 10,000 files and 2,000 folders",
+                    "busy" => $"{device} is receiving another folder",
+                    "timeout" or "declined" => $"Not accepted on {device}",
+                    "unreadable" or "not_found" => "Bridgey can't read this folder",
+                    _ => "Not sent",
+                };
+                break;
+        }
+        if (row.Transfer is TransferState.Done or TransferState.Cancelled or TransferState.Failed or TransferState.Interrupted) _folderSends.Remove(id);
+    }
+
+    private static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     /// <summary>
     /// A file over a device's limit: 10 GB, or 256 GB while the device shows files_large_draft1 (the session client
@@ -810,7 +917,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         },
     };
 
-    internal void CancelTransfer(ActivityItem row) => Try(() => _client.CancelTransfer(row.Request));
+    internal void CancelTransfer(ActivityItem row)
+    {
+        if (row.FolderUpload is { } id)
+        {
+            if (_folderSends.TryGetValue(id, out var send))
+                Try(() => _client.Phone(PhoneArea.PhoneFiles, send.DeviceId, new JsonObject { ["op"] = "cancel_upload", ["uploadId"] = id }.ToJsonString()));
+            return;
+        }
+        Try(() => _client.CancelTransfer(row.Request));
+    }
 
     internal void OpenFile(ActivityItem row)
     {

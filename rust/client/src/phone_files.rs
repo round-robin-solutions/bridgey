@@ -38,6 +38,8 @@ use std::time::{Duration, Instant};
 
 /// The phone serves browsing and takes uploads.
 pub(crate) const BROWSE: &str = "files_browse_draft1";
+const FOLDERS: &str = "folders_draft1";
+const FOLDERS_RECEIVE: &str = "folders_receive_draft1";
 /// This device's switch for the whole area: Files.
 const FILES: &str = "files";
 
@@ -429,6 +431,8 @@ type Source = (PathBuf, String, crate::resume::Blocks);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SendPhase {
+    /// A whole folder from this computer waiting for the folder ahead of it (one per direction at a time).
+    Queued,
     Hashing,
     Offered,
     Waiting,
@@ -442,6 +446,10 @@ struct Send {
     /// The download it answers (a simulated phone), or None for an upload.
     download_request: Option<String>,
     destination: Option<(String, String)>,
+    /// Entries land straight in the destination (Phone files uploads); false for a whole folder (send_folder).
+    into: bool,
+    /// What a whole folder's walk left out, for the offer.
+    skipped: Option<Value>,
     root_name: String,
     entries: Vec<Entry>,
     sources: HashMap<usize, Source>,
@@ -641,6 +649,7 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
             cancel_receive(inner, device_id, id);
             phone::ok(json!({}))
         }
+        Some("send_folder") => send_folder(inner, device_id, command),
         Some("cancel_upload") => {
             let Some(id) = str_of("uploadId") else { return phone::error("invalid") };
             cancel_send(inner, device_id, id, "user");
@@ -1333,14 +1342,25 @@ fn upload(inner: &Inner, device_id: &str, command: &Value) -> Value {
 /// Names the items (portable, clashes numbered), hashes the files off the session's threads, then offers the folder.
 /// Items are top-level files, or folders (`None`) and the files inside them by path (a simulated phone's downloads).
 fn start_send(inner: &Inner, device_id: &str, id: &str, download_request: Option<String>, destination: Option<(String, String)>, items: Vec<(String, Option<PathBuf>)>) {
-    let s = Send {
+    let s = new_send(id, download_request.clone(), destination, true, SendPhase::Hashing);
+    with(inner, device_id, |p| p.sending.insert(id.to_string(), s));
+    if download_request.is_none() {
+        emit(inner, device_id, "upload", json!({"uploadId": id, "state": "hashing"}));
+    }
+    name_and_hash(inner, device_id, id, items);
+}
+
+fn new_send(id: &str, download_request: Option<String>, destination: Option<(String, String)>, into: bool, phase: SendPhase) -> Send {
+    Send {
         id: id.to_string(),
-        download_request: download_request.clone(),
+        download_request,
         destination,
+        into,
+        skipped: None,
         root_name: String::new(),
         entries: vec![],
         sources: HashMap::new(),
-        phase: SendPhase::Hashing,
+        phase,
         queue: VecDeque::new(),
         transfers: HashMap::new(),
         sent: 0,
@@ -1349,11 +1369,84 @@ fn start_send(inner: &Inner, device_id: &str, id: &str, download_request: Option
         progress: HashMap::new(),
         reported: None,
         generation: 0,
-    };
-    with(inner, device_id, |p| p.sending.insert(id.to_string(), s));
-    if download_request.is_none() {
-        emit(inner, device_id, "upload", json!({"uploadId": id, "state": "hashing"}));
     }
+}
+
+/// A whole folder from this computer to the device (folders_draft1 without `into`: the device's own folder setting
+/// says where it lands). Answers at once; the folder waits its turn behind another going to the same device, then is
+/// walked, hashed and offered. Events are `upload` ones, as for Phone files uploads.
+fn send_folder(inner: &Inner, device_id: &str, command: &Value) -> Value {
+    let Some(path) = command.get("path").and_then(Value::as_str).map(PathBuf::from) else { return phone::error("invalid") };
+    // Phones show folders_draft1; Macs and PCs that take folders show folders_receive_draft1.
+    if !files_on(inner, device_id) || !inner.remote_features(device_id).is_some_and(|r| r.get(FOLDERS) || r.get(FOLDERS_RECEIVE)) {
+        return phone::error(if inner.connected_handle(device_id).is_none() { "not_connected" } else { "feature_off" });
+    }
+    if !path.is_dir() {
+        return phone::error("invalid");
+    }
+    let id = crate::crypto::uuid4();
+    let mut s = new_send(&id, None, None, false, SendPhase::Queued);
+    s.root_name = path.file_name().map(|n| folders::portable_name(&n.to_string_lossy())).unwrap_or_default();
+    let root_name = s.root_name.clone();
+    with(inner, device_id, |p| p.sending.insert(id.clone(), s));
+    emit(inner, device_id, "upload", json!({"uploadId": id, "state": "queued", "rootName": root_name}));
+    let (device, sid) = (device_id.to_string(), id.clone());
+    let me = std::sync::Arc::downgrade(&inner.arc());
+    inner.rt.spawn(async move {
+        // Its turn: no other folder from here to this device past the queue. Checked and taken under one lock.
+        loop {
+            let Some(inner) = me.upgrade() else { return };
+            let turn = with(&inner, &device, |p| {
+                let busy = p.sending.values().any(|o| o.id != sid && o.download_request.is_none() && o.phase != SendPhase::Queued);
+                match p.sending.get_mut(&sid) {
+                    None => Some(false),
+                    Some(_) if busy => None,
+                    Some(s) => {
+                        s.phase = SendPhase::Hashing;
+                        Some(true)
+                    }
+                }
+            });
+            match turn {
+                Some(true) => break,
+                Some(false) => return,
+                None => {
+                    drop(inner);
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
+        }
+        let walked = tokio::task::spawn_blocking(move || send_folder::walk(&path)).await;
+        let Some(inner) = me.upgrade() else { return };
+        match walked {
+            Ok(Ok(w)) => {
+                let ok = with(&inner, &device, |p| {
+                    let s = p.sending.get_mut(&sid)?;
+                    s.root_name = w.root_name.clone();
+                    s.skipped = w.skipped.to_json();
+                    Some(())
+                });
+                if ok.is_some() {
+                    report_send(&inner, &device, &sid, true);
+                    name_and_hash(&inner, &device, &sid, w.items);
+                }
+            }
+            other => {
+                let code = match other {
+                    Ok(Err(code)) => code,
+                    _ => "unreadable",
+                };
+                if let Some(s) = with(&inner, &device, |p| p.sending.remove(&sid)) {
+                    end_send(&inner, &device, &s, "failed", Some(code), None);
+                }
+            }
+        }
+    });
+    phone::ok(json!({"uploadId": id}))
+}
+
+/// Names the items (portable, clashes numbered), hashes the files off the session's threads, then offers the folder.
+fn name_and_hash(inner: &Inner, device_id: &str, id: &str, items: Vec<(String, Option<PathBuf>)>) {
     // Top-level names made portable; clashes among them numbered (the sender's rule).
     let names: Vec<(String, bool)> = items.iter().filter(|(n, _)| !n.contains('/')).map(|(n, p)| (folders::portable_name(n), p.is_none())).collect();
     let resolved: HashMap<usize, String> = folders::resolve_siblings(&names).into_iter().collect();
@@ -1418,7 +1511,9 @@ fn start_send(inner: &Inner, device_id: &str, id: &str, download_request: Option
 
 fn offer_folder(inner: &Inner, device_id: &str, id: &str, list: Vec<(Entry, Option<Source>)>) {
     let entries: Vec<Entry> = list.iter().map(|(e, _)| e.clone()).collect();
-    let root_name = entries.first().map(|e| e.path.split('/').next().unwrap_or("").to_string()).unwrap_or_default();
+    // A whole folder keeps its own name; uploads into a folder show the first item's.
+    let Some((into, own_root, skipped)) = with(inner, device_id, |p| p.sending.get(id).map(|s| (s.into, s.root_name.clone(), s.skipped.clone()))) else { return };
+    let root_name = if into { entries.first().map(|e| e.path.split('/').next().unwrap_or("").to_string()).unwrap_or_default() } else { own_root };
     let total: u64 = entries.iter().map(|e| e.size).sum();
     let (files, dirs) = (entries.iter().filter(|e| !e.dir).count(), entries.iter().filter(|e| e.dir).count());
     let pages = folders::pages(id, &entries);
@@ -1444,8 +1539,11 @@ fn offer_folder(inner: &Inner, device_id: &str, id: &str, list: Vec<(Entry, Opti
     };
     let mut offer = json!({
         "version": 1, "folderTransferId": id, "rootName": root_name, "fileCount": files, "folderCount": dirs, "totalSize": total,
-        "pageCount": pages.len(), "manifestSha256": folders::manifest_digest(&root_name, &entries), "resume": false, "into": true,
+        "pageCount": pages.len(), "manifestSha256": folders::manifest_digest(&root_name, &entries), "resume": false, "into": into,
     });
+    if let Some(skipped) = skipped {
+        offer["skipped"] = skipped;
+    }
     if let Some((place, path)) = destination {
         offer["destination"] = json!({"placeId": place, "path": path});
     }
@@ -1664,6 +1762,7 @@ fn report_send(inner: &Inner, device_id: &str, id: &str, force: bool) {
         }
         s.reported = Some(Instant::now());
         let state = match s.phase {
+            SendPhase::Queued => "queued",
             SendPhase::Hashing => "hashing",
             SendPhase::Offered => "offered",
             SendPhase::Waiting => "waiting",
@@ -1695,7 +1794,7 @@ fn end_send(inner: &Inner, device_id: &str, s: &Send, state: &str, error: Option
 fn cancel_send(inner: &Inner, device_id: &str, id: &str, reason: &str) {
     let Some(s) = with(inner, device_id, |p| p.sending.remove(id)) else { return };
     let code = if reason == "timeout" { "timeout" } else { "cancelled" };
-    if s.phase != SendPhase::Hashing {
+    if !matches!(s.phase, SendPhase::Queued | SendPhase::Hashing) {
         send_transfer(inner, device_id, "folders.cancel", &json!({"version": 1, "folderTransferId": id, "reason": reason, "code": code}), id);
     }
     for t in s.transfers.keys() {
@@ -1745,6 +1844,7 @@ pub(crate) fn forgotten(inner: &Inner, device_id: &str) {
 
 // MARK: - A simulated phone (sim.rs): its part is in phone_files/sim.rs, outside the kinds this device speaks.
 
+mod send_folder;
 mod sim;
 pub(crate) use sim::{sim_incoming, sim_receive};
 

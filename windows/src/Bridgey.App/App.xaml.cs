@@ -82,6 +82,7 @@ public partial class App : Application, ITrayHost
             new PhoneNotifier(_notifications), new ProtectedHistory(Paths.DataFolder), new CompanionAdvertiser(), new BrowserLinks(), new SystemMedia());
         if (client is BridgeyClient native && !settings.FastTransfers) native.SetFastTransfers(false);
         Model.FilesRequested += device => _ = PickAndSend(device);
+        Model.FolderRequested += device => _ = PickFolderAndSend(device);
         Model.Screen.WindowRequested += item => queue.TryEnqueue(() => PhoneScreenWindows.Show(item));
         Model.ChooseDeviceForFiles += (paths, devices) => _ = ChooseAndSend(paths, devices);
         Model.PropertyChanged += (_, e) =>
@@ -213,6 +214,13 @@ public partial class App : Application, ITrayHost
         _window.ShowAnimated();
         var paths = await _window.PickFiles();
         if (paths.Count > 0) Model.SendFiles(device, paths);
+    }
+
+    private async Task PickFolderAndSend(DeviceItem device)
+    {
+        if (_window is null) return;
+        _window.ShowAnimated();
+        if (await _window.PickFolder() is { } folder) Model.SendFiles(device, [folder]);
     }
 
     private async Task ChooseAndSend(IReadOnlyList<string> paths, IReadOnlyList<DeviceItem> devices)
