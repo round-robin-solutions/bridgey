@@ -78,6 +78,9 @@
 // The largest single file between two peers that show `files_large_draft1` (docs/protocol.md "Large files").
 #define MAX_FILE_LARGE (((256 * 1024) * 1024) * 1024)
 
+// Single files in progress at once to or from a device that shows `files_parallel_draft1`.
+#define MAX_PARALLEL 4
+
 // A received JSON chunk may be larger than this end's own (peers differ), never larger than a frame allows.
 #define MAX_CHUNK_IN (48 * 1024)
 

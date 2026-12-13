@@ -18,6 +18,7 @@ pub const LARGE_FEATURE: &str = "files_large_draft1";
 /// Several single files at once (docs/protocol.md "Draft: parallel files"): a capability, advertised whenever this
 /// client supports it. Between two devices that show it, up to `MAX_PARALLEL` single files are in progress at once.
 pub const PARALLEL_FEATURE: &str = "files_parallel_draft1";
+/// Single files in progress at once to or from a device that shows `files_parallel_draft1`.
 pub const MAX_PARALLEL: usize = 4;
 
 /// The largest single file (no clipboard purpose, not in a folder) with large files on (`large`) or off.
