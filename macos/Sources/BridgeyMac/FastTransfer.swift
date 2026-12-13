@@ -184,15 +184,22 @@ final class TransferPacer: @unchecked Sendable {
     var baseRoundTrip: TimeInterval? { condition.withLock { baseRoundTrips.map(\.value).min() } }
     var windowBytes: Int64 { condition.withLock { fast ? window : Int64(Self.legacyWindowChunks * chunkSize) } }
     var unacknowledgedBytes: Int64 { condition.withLock { inFlightBytes } }
+    /// What one transfer sent that is not acknowledged yet.
+    func unacknowledgedBytes(of id: String) -> Int64 {
+        condition.withLock { Int64(inFlight[id]?.reduce(0) { $0 + $1.bytes } ?? 0) }
+    }
 
     /// True when one more chunk of `bytes` fits. With nothing in flight a chunk always fits.
     func canSend(_ bytes: Int) -> Bool {
         condition.withLock { roomLocked(bytes) }
     }
 
-    private func roomLocked(_ bytes: Int) -> Bool {
+    /// `id`: one of several transfers sharing this window (files_parallel_draft1), which may always send one chunk
+    /// while it has nothing unacknowledged. Without it, only an empty window always takes a chunk.
+    private func roomLocked(_ bytes: Int, id: String? = nil) -> Bool {
         if fast {
             if inFlightBytes == 0 { return true }
+            if let id, inFlight[id] == nil { return true }
             let fits = inFlightBytes + Int64(bytes) <= window
             if !fits { windowLimited = true }
             return fits
@@ -202,12 +209,12 @@ final class TransferPacer: @unchecked Sendable {
 
     /// Blocks until a chunk of `bytes` fits. Throws `PairingError.cancelled` when cancelled and
     /// `PairingError.invalidMessage` after `timeout` without an acknowledgement making room.
-    func waitForRoom(_ bytes: Int, timeout: TimeInterval = 10, isCancelled: () -> Bool = { false }) throws {
+    func waitForRoom(_ bytes: Int, id: String? = nil, timeout: TimeInterval = 10, isCancelled: () -> Bool = { false }) throws {
         condition.lock()
         defer { condition.unlock() }
         var deadline = Date().addingTimeInterval(timeout)
         var lastBytes = inFlightBytes
-        while !roomLocked(bytes) && !cancelled && !isCancelled() {
+        while !roomLocked(bytes, id: id) && !cancelled && !isCancelled() {
             if !condition.wait(until: min(deadline, Date().addingTimeInterval(0.25))) {
                 if inFlightBytes != lastBytes {
                     lastBytes = inFlightBytes
@@ -220,12 +227,12 @@ final class TransferPacer: @unchecked Sendable {
         if cancelled || isCancelled() { throw PairingError.cancelled }
     }
 
-    /// Blocks until everything sent is acknowledged.
-    func waitForAll(timeout: TimeInterval = 10, isCancelled: () -> Bool = { false }) throws {
+    /// Blocks until everything sent is acknowledged; with `id`, everything that transfer sent.
+    func waitForAll(id: String? = nil, timeout: TimeInterval = 10, isCancelled: () -> Bool = { false }) throws {
         condition.lock()
         defer { condition.unlock() }
         let deadline = Date().addingTimeInterval(timeout)
-        while inFlightChunks > 0 && !cancelled && !isCancelled() {
+        while (id.map { inFlight[$0] != nil } ?? (inFlightChunks > 0)) && !cancelled && !isCancelled() {
             if !condition.wait(until: min(deadline, Date().addingTimeInterval(0.25))), Date() >= deadline {
                 throw PairingError.invalidMessage
             }
