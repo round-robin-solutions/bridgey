@@ -1,6 +1,7 @@
 """The Android half of a release on a GitHub-hosted runner: scripts/rr/build-android-unsigned.sh records the version it
 built in, and scripts/rr/ci-release.sh signs that APK on rr-dev-1 only when the revision and version are this release's,
 building it there as before when the hosted job's files are absent."""
+import re
 import os
 import shutil
 import stat
@@ -10,6 +11,15 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def _next_version() -> str:
+    """EDITION_NEXT_VERSION from rr-edition.properties: tags in these tests build towards it."""
+    text = (Path(__file__).resolve().parents[3] / "rr-edition.properties").read_text()
+    return re.search(r"^EDITION_NEXT_VERSION=(.+)$", text, re.M).group(1).strip()
+
+
+NEXT = _next_version()
 
 
 def write_exe(path, text):
@@ -60,14 +70,14 @@ class BuildAndroidUnsignedTests(Fixture):
         return subprocess.run(args, env=env, capture_output=True, text=True)
 
     def test_a_beta_tag_records_the_version_built_in(self):
-        result = self.build('tag', 'refs/tags/v1.0.0-beta.3')
+        result = self.build('tag', f'refs/tags/v{NEXT}-beta.3')
         self.assertEqual(result.returncode, 0, result.stderr)
         raw = (self.out / 'release.env').read_bytes()
         self.assertNotIn(b'\r', raw)
         recorded = dict(line.split('=', 1) for line in raw.decode().splitlines())
         self.assertEqual(recorded['NOW'], '2026-11-24T18:00:00Z')
         self.assertEqual(recorded['REVISION'], self.head)
-        again = self.derived('beta', '--version', '1.0.0-beta.3', '--now', recorded['NOW'])
+        again = self.derived('beta', '--version', f'{NEXT}-beta.3', '--now', recorded['NOW'])
         for key in ('CHANNEL', 'VERSION_NAME', 'BUILD_NUMBER', 'TAG'):
             self.assertEqual(recorded[key], again[key], key)
         built = (self.out / 'app-release-unsigned.apk').read_text().split()
@@ -90,7 +100,7 @@ class BuildAndroidUnsignedTests(Fixture):
 
     def test_no_release_env_when_the_build_fails(self):
         write_exe(self.repo / 'scripts' / 'rr' / 'build-android.sh', '#!/bin/sh\nexit 1\n')
-        result = self.build('tag', 'refs/tags/v1.0.0-beta.3')
+        result = self.build('tag', f'refs/tags/v{NEXT}-beta.3')
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.out / 'release.env').exists())
 

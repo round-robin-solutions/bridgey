@@ -26,6 +26,15 @@ FIXTURE_DIR = Path(__file__).resolve().parents[1] / "testdata" / "feed-sample"
 TEST_SEED = bytes(range(1, 33))
 
 
+def _next_version() -> str:
+    """EDITION_NEXT_VERSION from rr-edition.properties: tags in these tests build towards it."""
+    text = (Path(__file__).resolve().parents[3] / "rr-edition.properties").read_text()
+    return re.search(r"^EDITION_NEXT_VERSION=(.+)$", text, re.M).group(1).strip()
+
+
+NEXT = _next_version()
+
+
 class ReleaseFixture:
     def __init__(self, root: Path):
         self.root = root
@@ -110,12 +119,13 @@ class VersionTests(unittest.TestCase):
     def test_version_command_prints_store_and_display_versions(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(rrrelease.main(["version", "beta", "--version", "1.0.0-beta.3", "--now", "2026-11-16T12:00:00Z"]), 0)
+            self.assertEqual(rrrelease.main(["version", "beta", "--version", f"{NEXT}-beta.3", "--now", "2026-11-16T12:00:00Z"]), 0)
         env = dict(line.split("=", 1) for line in out.getvalue().splitlines())
-        self.assertEqual(env["VERSION_NAME"], "1.0.0-beta.3")
+        self.assertEqual(env["VERSION_NAME"], f"{NEXT}-beta.3")
         self.assertEqual(env["BUILD_NUMBER"], "263201200")
-        self.assertEqual(env["STORE_VERSION"], "1.0.0")
-        self.assertEqual(env["DISPLAY_VERSION"], "'1.0 Beta 3'")
+        self.assertEqual(env["STORE_VERSION"], NEXT)
+        major, minor, _ = NEXT.split(".")
+        self.assertEqual(env["DISPLAY_VERSION"], f"'{major}.{minor} Beta 3'")
 
 
 class AssembleTests(unittest.TestCase):
