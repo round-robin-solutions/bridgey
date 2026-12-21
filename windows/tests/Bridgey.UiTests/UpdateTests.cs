@@ -108,8 +108,9 @@ public sealed class UpdateTests : IDisposable
         WaitFor(() => File.Exists(Path.Combine(install, "update-marker.txt")), "the new files in the install folder");
         var relaunched = WaitFor(() => Process.GetProcessesByName("Bridgey").FirstOrDefault(p => SafePath(p)?.StartsWith(install, StringComparison.OrdinalIgnoreCase) == true), "Bridgey opening again");
         _started.Add(relaunched);
-        var log = File.ReadAllText(Path.Combine(data, "update-setup.log"));
-        Assert.Contains("Installation process succeeded", log);
+        // Setup opens Bridgey before it writes its last log lines and closes the log: wait for them, reading beside it.
+        var setupLog = Path.Combine(data, "update-setup.log");
+        WaitFor(() => ReadShared(setupLog).Contains("Installation process succeeded"), "Setup to log the installation");
         using var again = Application.Attach(relaunched);
         var newWindow = again.GetMainWindow(_automation, Long);
         if (newWindow is not null)
@@ -119,7 +120,15 @@ public sealed class UpdateTests : IDisposable
         }
     }
 
-    private static string? SafePath(Process p)
+    /// A file another process still has open for writing.
+    private static string ReadShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+        private static string? SafePath(Process p)
     {
         try { return p.MainModule?.FileName; }
         catch (Exception) { return null; }
