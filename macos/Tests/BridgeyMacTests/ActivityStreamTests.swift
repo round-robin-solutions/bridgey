@@ -362,6 +362,34 @@ final class ActivityStreamTests: XCTestCase {
         XCTAssertEqual(FolderActivityDetail(FolderActivityDetail(savedAs: "a;b=c (1)").encoded).savedAs, "a;b=c (1)")
     }
 
+    // MARK: Alert rows
+
+    /// Mute <App> on this Mac hides that app's alerts by package, never a call; Dismiss and muting take rows out of the
+    /// stored log, so they stay gone.
+    @MainActor func testMutedAppsHideAlertsAndDismissRemovesStoredRows() throws {
+        var muted = MutedAlertApps()
+        muted.mute("com.instagram.android", name: "Instagram")
+        XCTAssertFalse(muted.shows(packageName: "com.instagram.android", callType: nil))
+        XCTAssertTrue(muted.shows(packageName: "com.instagram.android", callType: "incoming"))
+        XCTAssertTrue(muted.shows(packageName: "com.whatsapp", callType: nil))
+        muted.unmute("com.instagram.android")
+        XCTAssertTrue(muted.shows(packageName: "com.instagram.android", callType: nil))
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ActivityStore(fileURL: directory.appendingPathComponent(ActivityStore.fileName))
+        let log = ActivityLog(store: store) { self.now }
+        log.record(.notificationsShown, deviceID: "d", deviceName: "Phone", appName: "Instagram", packageName: "com.instagram.android", previews: true)
+        log.record(.notificationsShown, deviceID: "d", deviceName: "Phone", appName: "WhatsApp", packageName: "com.whatsapp", previews: true)
+        log.record(.pingSent, deviceID: "d", deviceName: "Phone", previews: true)
+        XCTAssertEqual(log.items.first { $0.appName == "Instagram" }?.packageName, "com.instagram.android")
+        log.removeAlerts(packageName: "com.instagram.android")
+        let ping = try XCTUnwrap(log.items.first { $0.kind == .pingSent })
+        log.remove(id: ping.id)
+        store.flush()
+        XCTAssertEqual(store.load(now: now).map(\.packageName), ["com.whatsapp"])
+    }
+
     // MARK: Privacy
 
     @MainActor func testNothingFromTheStreamReachesDiagnostics() throws {

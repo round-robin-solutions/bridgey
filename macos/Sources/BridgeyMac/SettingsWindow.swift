@@ -96,6 +96,8 @@ struct SettingsModel {
     var shareActivityStatus = true
     var historyEnabled = false
     var history: [NotificationHistoryItem] = []
+    /// Apps muted on this Mac from an alert row in the panel.
+    var mutedAlertApps: [MutedAlertApp] = []
     /// Notifications > Codes from messages.
     var codesEnabled = false
     var codesAutoCopy = false
@@ -279,6 +281,7 @@ struct SettingsActions {
     var checkTailscale: () -> Void = {}
     var enableNotifications: () -> Void = {}
     var setHistoryEnabled: (Bool) -> Void = { _ in }
+    var unmuteAlertApp: (String) -> Void = { _ in }
     var setCodesEnabled: (Bool) -> Void = { _ in }
     var setCodesAutoCopy: (Bool) -> Void = { _ in }
     var setCodesEmail: (Bool) -> Void = { _ in }
@@ -1813,6 +1816,7 @@ struct LiveSettingsView: View {
         model.historyEnabled = settings.notificationHistoryEnabled
         model.shareActivityStatus = settings.shareActivityStatus
         model.history = pairing.notificationHistory
+        model.mutedAlertApps = settings.mutedAlertApps.sorted
         model.codesEnabled = settings.codesEnabled
         model.codesAutoCopy = settings.codesAutoCopy
         model.codesEmail = settings.codesEmail
@@ -2034,6 +2038,7 @@ struct LiveSettingsView: View {
         actions.enableNotifications = { pairing.enableNotifications() }
         actions.setShareActivityStatus = { settings.setShareActivityStatus($0) }
         actions.setHistoryEnabled = { settings.setNotificationHistoryEnabled($0) }
+        actions.unmuteAlertApp = { settings.unmuteAlertApp($0) }
         actions.setCodesEnabled = { on in
             // Off from the row that reads on while it waits: the wait ends and the off syncs as a normal edit.
             if !on { pairing.codesSyncGate.turnedOffLocally() }

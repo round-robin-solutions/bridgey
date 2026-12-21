@@ -127,6 +127,7 @@ Beta 2). The iOS app runs the same client but its first slice enables only pairi
 | `device_presence_draft1` | draft | 0.10 Beta 27, 11 Nov | Android, Mac, Windows | `device-presence-v1.json` | Its consumers, routing and the share flow, still have acceptance outstanding |
 | `share_receive_draft1` | draft | 0.10 Beta 27, 11 Nov | Android, Mac | none | Share flow live checks are blocked ([phone-share-flow.md](phone-share-flow.md)) |
 | `handoff_takeover_draft1` | draft | 0.10 Beta 19, 1 Nov | Mac (to other Macs) | no messages | Macs sent it before the contract listed it (found by the v1 gaps work); a new entry starts as draft |
+| `notification_app_off_draft1` | draft | after the freeze | Android, Mac | none | Added after the freeze under its own key: Stop forwarding an app from the Mac's activity stream |
 
 ### Message kinds
 

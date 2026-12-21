@@ -4484,6 +4484,7 @@ class PairingCoordinator(
                 }
             }
             "notifications.dismiss" -> receiveNotificationDismiss(current, message)
+            NotificationAppOffKinds.REQUEST -> receiveNotificationAppOff(current, message)
             "codes.advertise_result", "codes.link_request" -> receiveCodesMessage(current, message)
             "actions.catalog", "actions.result" -> receiveActionsMessage(current, message)
             "presence.state" -> receivePresence(current, message)
@@ -4759,6 +4760,41 @@ class PairingCoordinator(
             ?: return fail(current, "Invalid notification command")
         BridgeyNotificationListenerService.dismiss(notificationId)
         diagnostics.record("notification", "dismiss_requested")
+    }
+
+    /**
+     * notifications.app_off from a Mac (draft notification_app_off_draft1): turns one app off in the Notification apps
+     * list, the same switch as that screen, and answers notifications.app_off.result. Package names are never logged.
+     */
+    private fun receiveNotificationAppOff(current: Session, message: Message) {
+        if (current.agent || !registry.isActive(current) || message.sessionId != current.id) return
+        val messageId = message.messageId ?: return
+        if (!current.acceptMessageId(messageId)) return
+        val plaintext = Crypto.decrypt(
+            current.pairingKey ?: return,
+            message.nonce ?: return fail(current, "Invalid encrypted notification command"),
+            message.ciphertext ?: return fail(current, "Invalid encrypted notification command"),
+        ) ?: return fail(current, "Invalid encrypted notification command")
+        val request = decodeNotificationAppOff(plaintext)
+        if (request == null) {
+            // Answer a payload that does not fit when its request ID can still be read, so the Mac is not left waiting.
+            val requestId = runCatching { JSONObject(plaintext.toString(Charsets.UTF_8)).opt("requestId") as? String }
+                .getOrNull()?.takeIf { it.isNotEmpty() && it.length <= 64 } ?: return
+            sendEncrypted(current, NotificationAppOffKinds.RESULT, notificationAppOffResult(requestId, NotificationAppOffCode.INVALID))
+            return
+        }
+        val snapshot = settings.state.value
+        val code = applyNotificationAppOff(
+            request,
+            notificationsOn = settings.isEnabled(BridgeyFeature.NOTIFICATIONS, current.remoteDeviceId),
+            known = snapshot.notificationApplications,
+            disabled = snapshot.disabledNotificationPackages,
+        ) { packageName ->
+            settings.setNotificationApplicationEnabled(packageName, false)
+            scope.launch(Dispatchers.Main) { BridgeyNotificationListenerService.filterChanged(packageName, false) }
+        }
+        sendEncrypted(current, NotificationAppOffKinds.RESULT, notificationAppOffResult(request.requestId, code))
+        diagnostics.record("notification", "app_off_requested", code?.wire ?: "ok", device = current.remoteDeviceId)
     }
 
     private fun receiveCallRequest(current: Session, message: Message) {
@@ -5856,6 +5892,9 @@ class PairingCoordinator(
         featureValues.put(dev.bridgey.android.focus.FOCUS_SYNC_FEATURE_KEY, focusSync.advertised())
         featureValues.put(DEVICE_PRESENCE_FEATURE_KEY, current.envelopeKey != null)
         featureValues.put(NOTIFICATION_ROUTING_FEATURE_KEY, current.envelopeKey != null)
+        // Draft, edition only: a Mac may turn an app off in the Notification apps list (Stop forwarding), while
+        // Notifications is on for it.
+        featureValues.put(NOTIFICATION_APP_OFF_FEATURE_KEY, settings.isEnabled(BridgeyFeature.NOTIFICATIONS, current.remoteDeviceId))
         // Draft, edition only: Update all. Always advertised; whether paired devices may start this phone's
         // update is the remoteStart field of updates.status.
         featureValues.put(dev.bridgey.android.updates.UPDATES_FEATURE_KEY, true)

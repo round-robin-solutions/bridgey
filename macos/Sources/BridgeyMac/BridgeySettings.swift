@@ -88,6 +88,8 @@ final class BridgeySettings: ObservableObject {
     @Published private(set) var hasCompletedOnboarding: Bool
     @Published private(set) var shareActivityStatus: Bool
     @Published private(set) var notificationHistoryEnabled: Bool
+    /// Mute <App> on this Mac (NotificationAppOff.swift): apps whose alerts show nothing here.
+    @Published private(set) var mutedAlertApps: MutedAlertApps
     /// Settings > Privacy > Show previews in activity. On by default.
     @Published private(set) var showActivityPreviews: Bool
     /// Settings > Privacy > Logging: what reaches the unified log and exported diagnostics. Per Mac.
@@ -202,6 +204,7 @@ final class BridgeySettings: ObservableObject {
         deviceName = storedDefaults.string(forKey: "settings.deviceName") ?? systemName
         hasCompletedOnboarding = storedDefaults.bool(forKey: "settings.onboarding.completed")
         notificationHistoryEnabled = storedDefaults.bool(forKey: "settings.notificationHistory.enabled")
+        mutedAlertApps = MutedAlertApps(storedDefaults.dictionary(forKey: MutedAlertApps.defaultsKey) as? [String: String] ?? [:])
         shareActivityStatus = storedDefaults.object(forKey: "settings.presence.share") as? Bool ?? true
         showActivityPreviews = storedDefaults.object(forKey: "settings.activity.previews") as? Bool ?? true
         reduceMotion = storedDefaults.bool(forKey: "settings.reduceMotion")
@@ -297,6 +300,22 @@ final class BridgeySettings: ObservableObject {
     func setNotificationHistoryEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: "settings.notificationHistory.enabled")
         notificationHistoryEnabled = enabled
+    }
+
+    func muteAlertApp(_ packageName: String, name: String) {
+        var apps = mutedAlertApps
+        apps.mute(packageName, name: name)
+        guard apps != mutedAlertApps else { return }
+        defaults.set(apps.apps, forKey: MutedAlertApps.defaultsKey)
+        mutedAlertApps = apps
+    }
+
+    func unmuteAlertApp(_ packageName: String) {
+        var apps = mutedAlertApps
+        apps.unmute(packageName)
+        guard apps != mutedAlertApps else { return }
+        defaults.set(apps.apps, forKey: MutedAlertApps.defaultsKey)
+        mutedAlertApps = apps
     }
 
     func setCodesEnabled(_ enabled: Bool) {

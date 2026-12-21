@@ -359,11 +359,34 @@ struct NotificationsCard: View {
             FeatureSyncLine(feature: .notifications, model: model, actions: actions)
             NotificationPermissionRow(model: model, actions: actions)
             DeviceChoicesRow(feature: SettingsCardID.notifications.title, chips: DeviceChoices.feature(.notifications, model, actions))
+            MutedAlertAppsRows(model: model, actions: actions)
             NotificationHistoryCard(model: model, actions: actions)
         } more: {
             SettingsToggle(title: L10n.text("settings.presence.share", fallback: "Share when I'm using this device"),
                            subtitle: L10n.text("settings.presence.detail", fallback: "Helps other devices send here. Only activity status and time since input are shared."),
                            isOn: model.shareActivityStatus, set: actions.setShareActivityStatus)
+        }
+    }
+}
+
+/// Apps muted on this Mac from an alert row's menu in the panel, each with Unmute.
+struct MutedAlertAppsRows: View {
+    let model: SettingsModel
+    let actions: SettingsActions
+
+    var body: some View {
+        SettingsRow(title: L10n.text("settings.mutedApps", fallback: "Muted apps"),
+                    subtitle: model.mutedAlertApps.isEmpty
+                        ? L10n.text("settings.mutedApps.empty", fallback: "None. Mute an app from an alert in the menu bar.")
+                        : L10n.text("settings.mutedApps.detail", fallback: "Their alerts don\u{2019}t show on this Mac. Your other devices still get them.")) {
+            EmptyView()
+        }
+        ForEach(model.mutedAlertApps) { app in
+            SettingsRow(title: app.name, subtitle: app.name == app.packageName ? nil : app.packageName) {
+                Button(L10n.text("settings.mutedApps.unmute", fallback: "Unmute")) { actions.unmuteAlertApp(app.packageName) }
+                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+            }
+            .settingsSearchSkip()
         }
     }
 }

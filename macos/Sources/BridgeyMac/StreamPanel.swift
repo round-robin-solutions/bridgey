@@ -53,6 +53,8 @@ struct PanelModel {
     /// Codes from messages > On this Mac: the model download, then "ready" until dismissed.
     var codeModel: CodeModelPanelState?
     var rows: [StreamRow] = []
+    /// Phones that take Stop forwarding from this Mac (notification_app_off_draft1), by device ID.
+    var appOffDevices: Set<String> = []
     var showPreviews = true
     var now = Date()
     var available: Set<BridgeyFeature> = []
@@ -154,6 +156,12 @@ struct PanelActions {
     var callAction: (RemoteCallAction) -> Void = { _ in }
     var copyCode: (String) -> Void = { _ in }
     var dismissCode: (String) -> Void = { _ in }
+    /// Stream rows: Dismiss on every row; Show Alerts, Mute, Stop forwarding and Notification Settings on alert rows.
+    var dismissActivity: (Int64) -> Void = { _ in }
+    var showAlerts: (ActivityItem) -> Void = { _ in }
+    var muteAlertApp: (ActivityItem) -> Void = { _ in }
+    var stopForwardingAlertApp: (ActivityItem) -> Void = { _ in }
+    var openNotificationSettings: () -> Void = {}
     var codeModel = CodeModelPanelActions()
     var enableNotifications: () -> Void = {}
     var retryDevice: (String) -> Void = { _ in }
@@ -240,7 +248,8 @@ struct StreamPanelView: View {
             .padding(.top, 12)
         }
         LiveCards(model: model, actions: actions)
-        StreamList(rows: model.rows, showPreviews: model.showPreviews, now: model.now, hasLiveCards: hasLiveCards)
+        StreamList(rows: model.rows, showPreviews: model.showPreviews, now: model.now, hasLiveCards: hasLiveCards,
+                   appOffDevices: model.appOffDevices, actions: actions)
         if model.callMediaEnabled {
             CallMediaManualPanelRow(active: model.callMediaManual) { actions.setManualCall(!model.callMediaManual) }
                 .padding(.horizontal, 12)
@@ -1047,6 +1056,8 @@ private struct StreamList: View {
     let showPreviews: Bool
     let now: Date
     let hasLiveCards: Bool
+    var appOffDevices: Set<String> = []
+    var actions = PanelActions()
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
 
@@ -1072,7 +1083,9 @@ private struct StreamList: View {
                             .frame(height: Self.headerHeight)
                             .accessibilityAddTraits(.isHeader)
                     case let .item(item, section):
-                        StreamRowView(item: item, section: section, highlighted: item.id == newestID, showPreviews: showPreviews, now: now)
+                        StreamRowView(item: item, section: section, highlighted: item.id == newestID, showPreviews: showPreviews, now: now,
+                                      menu: menu(for: item), onDismiss: { actions.dismissActivity(item.id) },
+                                      onOpen: item.kind == .notificationsShown ? { actions.showAlerts(item) } : nil)
                             .padding(.horizontal, 8)
                             .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
                     }
@@ -1087,6 +1100,28 @@ private struct StreamList: View {
     private var newestID: Int64? {
         for row in rows { if case let .item(item, _) = row { return item.id } }
         return nil
+    }
+
+    /// The ⋯ menu of an alert row; nil for other rows. Mute and Stop forwarding need the app's package (kept with
+    /// previews on); Stop forwarding only while the phone takes it.
+    private func menu(for item: ActivityItem) -> [PopUpMenuItem]? {
+        guard item.kind == .notificationsShown else { return nil }
+        var entries: [PopUpMenuItem] = []
+        if let app = item.appName, item.packageName != nil {
+            entries.append(PopUpMenuItem(title: String(format: L10n.text("stream.menu.mute", fallback: "Mute %@ on this Mac"), app)) {
+                actions.muteAlertApp(item)
+            })
+            if let device = item.deviceID, appOffDevices.contains(device) {
+                entries.append(PopUpMenuItem(title: String(format: L10n.text("stream.menu.stopForwarding", fallback: "Stop forwarding %@"), app)) {
+                    actions.stopForwardingAlertApp(item)
+                })
+            }
+            entries.append(.separator)
+        }
+        entries.append(PopUpMenuItem(title: L10n.text("stream.menu.showAlerts", fallback: "Show Alerts")) { actions.showAlerts(item) })
+        entries.append(PopUpMenuItem(title: L10n.text("stream.menu.notificationSettings", fallback: "Notification Settings\u{2026}"),
+                                     action: actions.openNotificationSettings))
+        return entries
     }
 
     /// Fixed row heights make the height exact, so the panel never jumps while it lays out.
@@ -1153,12 +1188,35 @@ private struct StreamRowView: View {
     let highlighted: Bool
     let showPreviews: Bool
     let now: Date
+    /// Alert rows: the More menu (the ⋯ button), also offered as the context menu.
+    var menu: [PopUpMenuItem]? = nil
+    var onDismiss: () -> Void = {}
+    /// Alert rows: a click shows the app's recent alerts.
+    var onOpen: (() -> Void)? = nil
     @Environment(\.brand) private var c
+    @Environment(\.brandReduceMotion) private var reduce
+    @Environment(\.snapshotRendering) private var snapshot
+    @State private var hovering = false
+    /// How far a two-finger swipe has moved the row; negative is left.
+    @State private var swipe: CGFloat = 0
 
-    var body: some View {
+    /// A swipe this far to the left dismisses the row.
+    static let swipeThreshold: CGFloat = 72
+
+    /// The icon and the words. On alert rows it is a button (Show Alerts): a click, or Space with keyboard navigation.
+    @ViewBuilder private var main: some View {
+        if let onOpen {
+            Button(action: onOpen) { mainContent }
+                .buttonStyle(.plain)
+        } else {
+            mainContent
+        }
+    }
+
+    private var mainContent: some View {
         let visual = activityVisual(item)
         let detail = ActivityText.detail(item, showPreviews: showPreviews)
-        HStack(spacing: 10) {
+        return HStack(spacing: 10) {
             IconTile(symbol: visual.symbol, tint: visual.tint, size: 28, corner: 8)
             VStack(alignment: .leading, spacing: 1) {
                 Text(ActivityText.title(item, showPreviews: showPreviews))
@@ -1173,16 +1231,225 @@ private struct StreamRowView: View {
                 }
             }
             Spacer(minLength: 8)
-            Text(ActivityText.time(item.at, now: now, section: section))
-                .font(BrandFont.body(12))
-                .foregroundStyle(c.on2)
-                .lineLimit(1)
-                .fixedSize()
+        }
+        .contentShape(Rectangle())
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            main
+            // The buttons take the time's place while the pointer is over the row, so the row never changes width.
+            ZStack(alignment: .trailing) {
+                Text(ActivityText.time(item.at, now: now, section: section))
+                    .font(BrandFont.body(12))
+                    .foregroundStyle(c.on2)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .opacity(hovering ? 0 : 1)
+                buttons
+                    .opacity(hovering ? 1 : 0)
+                    .allowsHitTesting(hovering)
+                    .accessibilityHidden(!hovering)
+            }
         }
         .padding(.horizontal, 8)
         .frame(height: StreamList.rowHeight)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(highlighted ? c.s2 : Color.clear))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(highlighted || hovering ? c.s2 : Color.clear))
+        .contentShape(Rectangle())
+        .offset(x: reduce ? 0 : swipe)
+        .opacity(swipeOpacity)
+        .background(alignment: .trailing) { swipeLabel }
+        .onHover { hovering = $0 }
+        .contextMenu { contextItems }
+        .background { if !snapshot { TrackpadSwipeReader(onChange: swipeChanged, onEnd: swipeEnded) } }
         .accessibilityElement(children: .combine)
+        .accessibilityAction(named: Text(L10n.text("action.dismiss", fallback: "Dismiss")), onDismiss)
+        .modifier(StreamRowMoreAction(menu: menu))
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 2) {
+            if let menu {
+                PopUpMenuButton(items: { menu }) { StreamRowIcon(symbol: "ellipsis") }
+                    .help(L10n.text("action.more", fallback: "More"))
+                    .accessibilityLabel(L10n.text("action.more", fallback: "More"))
+            }
+            Button(action: onDismiss) { StreamRowIcon(symbol: "xmark") }
+                .buttonStyle(PressScaleStyle())
+                .help(L10n.text("action.dismiss", fallback: "Dismiss"))
+                .accessibilityLabel(L10n.text("action.dismiss", fallback: "Dismiss"))
+        }
+    }
+
+    @ViewBuilder private var contextItems: some View {
+        if let menu {
+            ForEach(Array(menu.enumerated()), id: \.offset) { _, entry in
+                if entry.isSeparator {
+                    Divider()
+                } else {
+                    Button(entry.title, action: entry.action)
+                }
+            }
+            Divider()
+        }
+        Button(L10n.text("action.dismiss", fallback: "Dismiss"), action: onDismiss)
+    }
+
+    /// 0 at rest, 1 once the swipe passes the threshold.
+    private var swipeProgress: CGFloat { min(1, max(0, -swipe / Self.swipeThreshold)) }
+
+    /// With Reduce Motion the row stays put and dims once a release would dismiss it.
+    private var swipeOpacity: Double {
+        if reduce { return swipeProgress >= 1 ? 0.45 : 1 }
+        return 1 - 0.4 * Double(swipeProgress)
+    }
+
+    /// "Dismiss" under the row's trailing edge, uncovered as the row slides left.
+    @ViewBuilder private var swipeLabel: some View {
+        if !reduce, swipe < 0 {
+            Text(L10n.text("action.dismiss", fallback: "Dismiss"))
+                .font(BrandFont.body(12, .semibold))
+                .foregroundStyle(swipeProgress >= 1 ? c.on : c.on2)
+                .padding(.trailing, 16)
+                .opacity(Double(swipeProgress))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func swipeChanged(_ offset: CGFloat) {
+        swipe = min(0, offset)
+    }
+
+    private func swipeEnded(_ offset: CGFloat) {
+        guard offset <= -Self.swipeThreshold else {
+            withAnimation(BrandMotion.animation(BrandMotion.small, reduce: reduce)) { swipe = 0 }
+            return
+        }
+        if reduce {
+            onDismiss()
+            return
+        }
+        withAnimation(BrandMotion.animation(BrandMotion.small, reduce: reduce)) { swipe = -StreamPanelView.width }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { onDismiss() }
+    }
+}
+
+/// The small round buttons a stream row shows under the pointer.
+private struct StreamRowIcon: View {
+    let symbol: String
+    @Environment(\.brand) private var c
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(c.on2)
+            .frame(width: 24, height: 24)
+            .background(Circle().fill(c.s1))
+            .contentShape(Circle())
+    }
+}
+
+/// VoiceOver's More action on an alert row opens its menu.
+private struct StreamRowMoreAction: ViewModifier {
+    let menu: [PopUpMenuItem]?
+
+    func body(content: Content) -> some View {
+        if let menu {
+            content.accessibilityAction(named: Text(L10n.text("action.more", fallback: "More"))) { PopUpMenuPresenter.show(menu) }
+        } else {
+            content
+        }
+    }
+}
+
+/// Two-finger horizontal swipes on a trackpad over a row, as in Notification Centre. Scrolls that start vertical pass
+/// through, so the list still scrolls; the view takes no clicks. Left out while ImageRenderer draws.
+private struct TrackpadSwipeReader: NSViewRepresentable {
+    let onChange: (CGFloat) -> Void
+    let onEnd: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> TrackpadSwipeView {
+        let view = TrackpadSwipeView()
+        view.onChange = onChange
+        view.onEnd = onEnd
+        return view
+    }
+
+    func updateNSView(_ view: TrackpadSwipeView, context: Context) {
+        view.onChange = onChange
+        view.onEnd = onEnd
+    }
+
+    static func dismantleNSView(_ view: TrackpadSwipeView, coordinator: ()) {
+        view.stopMonitoring()
+    }
+}
+
+final class TrackpadSwipeView: NSView {
+    var onChange: (CGFloat) -> Void = { _ in }
+    var onEnd: (CGFloat) -> Void = { _ in }
+
+    private enum Axis { case undecided, horizontal, vertical }
+    /// The gesture over this row; nil when none is.
+    private var axis: Axis?
+    /// The finger movement so far; negative is left.
+    private var offset: CGFloat = 0
+    /// The momentum after a swipe is this row's too, never the list's.
+    private var swallowMomentum = false
+    private var monitor: Any?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stopMonitoring()
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            let consumed = MainActor.assumeIsolated { self?.consumes(event) ?? false }
+            return consumed ? nil : event
+        }
+    }
+
+    func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    /// True when the event belongs to this row's swipe, so the list never sees it.
+    private func consumes(_ event: NSEvent) -> Bool {
+        guard event.window === window, event.hasPreciseScrollingDeltas else { return false }
+        if !event.momentumPhase.isEmpty {
+            guard swallowMomentum else { return false }
+            if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) { swallowMomentum = false }
+            return true
+        }
+        if event.phase.contains(.began) {
+            // visibleRect: a row scrolled out of the list never takes a swipe meant for what is drawn there now.
+            axis = visibleRect.contains(convert(event.locationInWindow, from: nil)) ? .undecided : nil
+            offset = 0
+            swallowMomentum = false
+        }
+        guard var current = axis else { return false }
+        let ending = event.phase.contains(.ended) || event.phase.contains(.cancelled)
+        if current == .undecided {
+            let dx = abs(event.scrollingDeltaX), dy = abs(event.scrollingDeltaY)
+            if dx > dy { current = .horizontal } else if dy > dx { current = .vertical }
+            axis = current
+        }
+        guard current == .horizontal else {
+            if ending { axis = nil }
+            return false
+        }
+        // Natural scrolling already follows the fingers; otherwise the deltas are the other way round.
+        offset += event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        if ending {
+            axis = nil
+            swallowMomentum = true
+            onEnd(offset)
+        } else {
+            onChange(offset)
+        }
+        return true
     }
 }
 
@@ -1522,6 +1789,7 @@ struct BridgeyPanel: View {
         model.codeMarks = pairing.liveCodeMarks
         model.codeModel = CodeModelPanelState.shown(download: codeModel.download, finished: codeModel.justFinished)
         model.rows = streamRows(activity.items, now: now)
+        model.appOffDevices = Set(pairing.connectedPhones.map(\.id).filter { pairing.notificationAppOffAvailable(for: $0) })
         model.showPreviews = settings.showActivityPreviews
         model.now = now
         model.available = Set(BridgeyFeature.allCases.filter { pairing.isFeatureAvailable($0) })
@@ -1530,7 +1798,7 @@ struct BridgeyPanel: View {
         // The first status that is set, in priority order. Kept as a typed list: one long `??` chain is too
         // slow for older Swift compilers to type-check.
         let fileStatus: String? = pairing.fileTransferActive ? nil : pairing.fileTransferStatus
-        let statuses: [String?] = [pairing.rediscoverStatus, pairing.clipboardStatus, pairing.callStatus, pairing.pingStatus,
+        let statuses: [String?] = [pairing.rediscoverStatus, pairing.notificationAppStatus, pairing.clipboardStatus, pairing.callStatus, pairing.pingStatus,
                                    quickActions.status, camera.status, phoneScreen.status, fileStatus]
         model.status = statuses.lazy.compactMap { $0 }.first.map(StatusText.localized)
         if pairing.isFeatureAvailable(.notifications) && !pairing.notificationsAuthorized {
@@ -1607,6 +1875,23 @@ struct BridgeyPanel: View {
         actions.callAction = { pairing.performRemoteCallAction($0) }
         actions.copyCode = { pairing.copyCode(reference: $0) }
         actions.dismissCode = { pairing.dismissLiveCode($0) }
+        actions.dismissActivity = { pairing.dismissActivity($0) }
+        actions.muteAlertApp = { pairing.muteAlertApp($0) }
+        actions.stopForwardingAlertApp = { pairing.stopForwardingAlertApp($0) }
+        actions.openNotificationSettings = { pairing.openNotificationSettings() }
+        actions.showAlerts = { item in
+            let filter = AppAlertsFilter(item)
+            guard settings.notificationHistoryEnabled else {
+                pairing.showNotificationAppStatus(L10n.text("stream.alerts.historyOff", fallback: "Turn on Notification history in Settings to see past alerts"))
+                return
+            }
+            guard pairing.notificationHistory.contains(where: filter.matches) else {
+                pairing.showNotificationAppStatus(item.appName.map { String(format: L10n.text("stream.alerts.noneApp", fallback: "No saved alerts from %@"), $0) }
+                    ?? L10n.text("stream.alerts.none", fallback: "No saved alerts"))
+                return
+            }
+            AppAlertsWindowController.show(pairing: pairing, filter: filter)
+        }
         actions.codeModel = CodeModelPanelActions(
             pause: { codeModel.pause() }, resume: { codeModel.resume() }, cancel: { codeModel.cancel() },
             retry: { codeModel.retry() }, dismiss: { codeModel.dismissFinished() }

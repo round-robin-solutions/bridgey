@@ -37,6 +37,8 @@ struct PhoneLinkState: Equatable {
     var remoteScreenControl = false
     /// The phone advertised `phone_control_draft1`: this Mac may control it inside its screen stream.
     var remotePhoneControl = false
+    /// The phone advertised `notification_app_off_draft1`: it turns an app off for forwarding when this Mac asks.
+    var remoteNotificationAppOff = false
     /// The phone advertised `sms_draft1`: Text messages is on there for this Mac.
     var remoteSms = false
     /// This session supplied a validated sms.status, including older Android peers without platform metadata.

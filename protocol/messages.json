@@ -126,7 +126,8 @@
     {"key": "device_presence_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Trusted protocol-2 phone subscription to coarse Mac input activity. Optional; off for agent/Mac peers. Mac opt-out in Notifications settings."},
     {"key": "share_receive_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Mac accepts explicitly shared plain text on its clipboard and shows a small notification; requires Clipboard on for this phone."},
     {"key": "notification_routing_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "The Mac honors notifications.post presentation alert|quiet across ordinary banners, code side effects and call alerts; quiet history and all-device call/media state remain. Alert recipient choice uses device_presence_draft1 activity."},
-    {"key": "handoff_takeover_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Macs only, always true there: the Mac applies the handoff.takeover setting (Let Bridgey handle copy and paste), so settings sync sends it only to peers that show this key. No messages of its own; phones never send it."}
+    {"key": "handoff_takeover_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Macs only, always true there: the Mac applies the handoff.takeover setting (Let Bridgey handle copy and paste), so settings sync sends it only to peers that show this key. No messages of its own; phones never send it."},
+    {"key": "notification_app_off_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Phones only, while Notifications is on for that Mac: the phone accepts notifications.app_off, which turns one app off in its own Notification apps list (the same switch as that screen), so no device gets that app. The Mac sends the request only while the phone's latest map shows this key."}
   ],
   "messages": [
     { "kind": "pairing.offer", "status": "upstream-v1", "v1": "core", "direction": "either", "feature": null, "encrypted": false,
@@ -262,6 +263,15 @@
       "payload": { "notificationId": "string, at most 512", "actionToken": "string, at most 64", "replyText": "string, optional, at most 4,096" },
       "notes": "Android runs only tokens it retained for the still active notification.",
       "implemented": ["android", "macos", "client"] },
+    { "kind": "notifications.app_off", "status": "edition-draft", "v1": "draft", "direction": "mac-to-phone", "feature": "notification_app_off_draft1", "encrypted": true, "replay": "messageId", "maxPlaintextBytes": 1024,
+      "outer": ["sessionId", "messageId", "nonce", "ciphertext"],
+      "payload": { "version": "integer, 1", "requestId": "string, 1 to 64", "packageName": "string, 1 to 256, an Android package the phone forwarded" },
+      "notes": "Stop forwarding from the Mac's activity stream. The phone turns that app off for forwarding to every device (its Notification apps switch) and answers notifications.app_off.result. Only to a phone whose latest map shows notification_app_off_draft1. Package names are never logged.",
+      "implemented": ["android", "macos"] },
+    { "kind": "notifications.app_off.result", "status": "edition-draft", "v1": "draft", "direction": "phone-to-mac", "feature": "notification_app_off_draft1", "encrypted": true, "replay": "messageId", "maxPlaintextBytes": 1024,
+      "outer": ["sessionId", "messageId", "nonce", "ciphertext"],
+      "payload": { "version": "integer, 1", "requestId": "string, the request's", "ok": "boolean: the app is off for forwarding now (already off counts)", "code": "optional, when not ok: unknown_app | notifications_off | invalid" },
+      "implemented": ["android", "macos"] },
     { "kind": "codes.status", "status": "edition-draft", "v1": "extension", "direction": "phone-to-mac", "feature": "sms_codes_draft1", "encrypted": true, "replay": "messageId", "maxPlaintextBytes": 1024,
       "outer": ["sessionId", "messageId", "nonce", "ciphertext"],
       "payload": { "version": "integer, 1", "status": "allowed | hidden | not_linked" },
