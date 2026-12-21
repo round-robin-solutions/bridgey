@@ -2,6 +2,11 @@
 
 Bridgey by Round Robin releases, newest first. Nightly builds are not listed. From 1.0 the edition has its own version numbers. Before that, versions followed the upstream Bridgey roadmap milestone a release contained, with -rr.N for Round Robin.
 
+## 1.1 Beta 2 (1.1.0-beta.2), 21 December 2026
+
+- Alerts on the Mac have Dismiss and a ⋯ menu, and swipe away with two fingers. From the menu, mute an app on this Mac or stop the phone forwarding it at all. Muted apps are listed in Settings > Notifications.
+- Clipboard has its own window, Clipboard History in the panel footer. It keeps 7 days of text and images moved between your devices, with search, pins and paste with Return.
+
 ## 1.1 Beta 1 (1.1.0-beta.1), 13 December 2026
 
 - Windows and Linux install properly now: a setup program on Windows, and .deb and .rpm packages on Linux. On 1.0, download this version once; after that it updates itself.
