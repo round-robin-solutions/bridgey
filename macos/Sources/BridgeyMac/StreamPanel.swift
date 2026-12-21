@@ -1203,10 +1203,20 @@ private struct StreamRowView: View {
     /// A swipe this far to the left dismisses the row.
     static let swipeThreshold: CGFloat = 72
 
-    var body: some View {
+    /// The icon and the words. On alert rows it is a button (Show Alerts): a click, or Space with keyboard navigation.
+    @ViewBuilder private var main: some View {
+        if let onOpen {
+            Button(action: onOpen) { mainContent }
+                .buttonStyle(.plain)
+        } else {
+            mainContent
+        }
+    }
+
+    private var mainContent: some View {
         let visual = activityVisual(item)
         let detail = ActivityText.detail(item, showPreviews: showPreviews)
-        HStack(spacing: 10) {
+        return HStack(spacing: 10) {
             IconTile(symbol: visual.symbol, tint: visual.tint, size: 28, corner: 8)
             VStack(alignment: .leading, spacing: 1) {
                 Text(ActivityText.title(item, showPreviews: showPreviews))
@@ -1221,6 +1231,13 @@ private struct StreamRowView: View {
                 }
             }
             Spacer(minLength: 8)
+        }
+        .contentShape(Rectangle())
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            main
             // The buttons take the time's place while the pointer is over the row, so the row never changes width.
             ZStack(alignment: .trailing) {
                 Text(ActivityText.time(item.at, now: now, section: section))
@@ -1243,7 +1260,6 @@ private struct StreamRowView: View {
         .opacity(swipeOpacity)
         .background(alignment: .trailing) { swipeLabel }
         .onHover { hovering = $0 }
-        .onTapGesture { onOpen?() }
         .contextMenu { contextItems }
         .background { if !snapshot { TrackpadSwipeReader(onChange: swipeChanged, onEnd: swipeEnded) } }
         .accessibilityElement(children: .combine)
