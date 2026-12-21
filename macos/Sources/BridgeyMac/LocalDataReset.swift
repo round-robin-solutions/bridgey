@@ -140,10 +140,12 @@ struct LocalDataLocations {
 
     func files(_ item: ResetItem) -> [URL] {
         switch item {
-        // Agent devices: the codes.read log and each phone's last agents.state go with the activity.
+        // Agent devices: the codes.read log and each phone's last agents.state go with the activity, and so does the
+        // clipboard history (the Clipboard History window).
         case .activityStream: [support.appendingPathComponent(ActivityStore.fileName),
                                support.appendingPathComponent(AgentCodesReadStore.fileName),
-                               support.appendingPathComponent(AgentsMirrorStateStore.fileName)]
+                               support.appendingPathComponent(AgentsMirrorStateStore.fileName),
+                               support.appendingPathComponent(ClipboardHistoryDisk.folderName, isDirectory: true)]
         case .notificationHistory: [support.appendingPathComponent("notification-history.json")]
         case .diagnostics: [support.appendingPathComponent("diagnostics.json")]
         case .remoteAudit: [support.appendingPathComponent(RemoteControlAuditStore.fileName)]

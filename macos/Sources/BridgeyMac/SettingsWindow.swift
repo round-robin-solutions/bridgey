@@ -78,6 +78,8 @@ struct SettingsModel {
     var autoClipboardDevices: [String: Bool] = [:]
     var clipboardFiles = true
     var clipboardEagerLimit: ClipboardEagerLimit = .default
+    /// Clipboard > Keep clipboard history: on unless paused (ClipboardHistory.swift). Never synced.
+    var clipboardHistory = true
     /// Clipboard > Let Bridgey handle copy and paste (HandoffTakeover.swift) and what Handoff is now.
     var handoff = HandoffDisplay()
     var folderIncludeHidden = false
@@ -253,6 +255,9 @@ struct SettingsActions {
     var setAutoClipboardForDevice: (String, Bool) -> Void = { _, _ in }
     var setClipboardFiles: (Bool) -> Void = { _ in }
     var setClipboardEagerLimit: (ClipboardEagerLimit) -> Void = { _ in }
+    var setClipboardHistory: (Bool) -> Void = { _ in }
+    var openClipboardHistory: () -> Void = {}
+    var clearClipboardHistory: () -> Void = {}
     var setHandoffTakeover: (Bool) -> Void = { _ in }
     var reapplyHandoffTakeover: () -> Void = {}
     var setFolderIncludeHidden: (Bool) -> Void = { _ in }
@@ -1684,6 +1689,7 @@ struct LiveSettingsView: View {
     @ObservedObject var agentsMirror: AgentsMirror
     @ObservedObject var localAgentCodes: LocalAgentCodes
     @ObservedObject var browserSupport: BrowserSupport
+    @ObservedObject var clipboardHistory: ClipboardHistory
     @State private var group: SettingsGroup = .devices
     /// A link to an old pane (a notification, setup, Allow on a sync line): the card to scroll to.
     @State private var cardRequest: SettingsCardRequest?
@@ -1716,6 +1722,7 @@ struct LiveSettingsView: View {
         agentsMirror = pairing.agentsMirror
         localAgentCodes = pairing.localAgentCodes
         browserSupport = pairing.browserSupport
+        clipboardHistory = pairing.clipboardHistory
     }
 
     private var codeModelDisplay: CodeModelDisplay {
@@ -1797,6 +1804,7 @@ struct LiveSettingsView: View {
         model.tagReceivedFiles = settings.tagReceivedFiles
         model.autoResumeFiles = settings.autoResumeFiles
         model.clipboardEagerLimit = ClipboardEagerLimit(bytes: settings.clipboardEagerLimit)
+        model.clipboardHistory = !clipboardHistory.paused
         model.launchAtLogin = settings.launchAtLogin
         model.loginItemMessage = settings.loginItemMessage
         model.receiveFolderPath = settings.receiveFolderPath
@@ -1986,6 +1994,21 @@ struct LiveSettingsView: View {
         actions.setAutoClipboard = { settings.setAutoClipboard($0) }
         actions.setAutoClipboardForDevice = { deviceID, enabled in settings.setAutoClipboard(enabled, for: deviceID) }
         actions.setClipboardFiles = { settings.setClipboardFilesEnabled($0) }
+        actions.setClipboardHistory = { clipboardHistory.setPaused(!$0) }
+        actions.openClipboardHistory = { ClipboardHistoryWindowController.show(pairing: pairing) }
+        actions.clearClipboardHistory = {
+            let alert = NSAlert()
+            alert.messageText = L10n.text("cliphistory.clear.title", fallback: "Clear clipboard history?")
+            alert.addButton(withTitle: L10n.text("history.clear", fallback: "Clear History"))
+            alert.addButton(withTitle: L10n.text("action.cancel", fallback: "Cancel"))
+            // Pinned items stay unless the person ticks the box.
+            if clipboardHistory.entries.contains(where: \.pinned) {
+                alert.showsSuppressionButton = true
+                alert.suppressionButton?.title = L10n.text("cliphistory.clear.pinned", fallback: "Also remove pinned items")
+            }
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            clipboardHistory.clear(keepPinned: alert.suppressionButton?.state != .on)
+        }
         actions.setHandoffTakeover = { handoff.set($0) }
         actions.reapplyHandoffTakeover = { handoff.reapply() }
         actions.setFolderIncludeHidden = { settings.setFolderIncludeHidden($0) }

@@ -131,6 +131,8 @@ struct PanelActions {
     var chooseFile: () -> Void = {}
     var openDropWindow: () -> Void = {}
     var showTransfers: () -> Void = {}
+    /// The Clipboard History window (ClipboardHistoryWindow.swift).
+    var openClipboardHistory: () -> Void = {}
     var sendLink: () -> Void = {}
     var sendBrowserTab: () -> Void = {}
     var takePhoto: () -> Void = {}
@@ -303,6 +305,9 @@ struct StreamPanelView: View {
     private var footer: some View {
         HStack {
             Button(L10n.text("panel.settings", fallback: "Settings\u{2026}"), action: actions.openSettings)
+            Spacer()
+            // Always here, connected or not: the history is kept on this Mac.
+            Button(L10n.text("cliphistory.menu", fallback: "Clipboard History\u{2026}"), action: actions.openClipboardHistory)
             Spacer()
             Button(L10n.text("panel.quit", fallback: "Quit Bridgey"), action: actions.quit)
         }
@@ -1580,6 +1585,7 @@ struct BridgeyPanel: View {
         actions.chooseFile = { SendSheetController.show(pairing: pairing) }
         actions.openDropWindow = { pairing.showFileDropWindow() }
         actions.showTransfers = { pairing.showFileTransferWindow() }
+        actions.openClipboardHistory = { ClipboardHistoryWindowController.show(pairing: pairing) }
         actions.sendLink = { quickActions.sendClipboardLink() }
         // macOS asks for Automation to the browser on first use; the Permissions explainer comes first.
         actions.sendBrowserTab = { setupCenter.explainThen(.browserAutomation) { pairing.sendBrowserTab() } }

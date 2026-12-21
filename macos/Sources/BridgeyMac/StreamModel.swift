@@ -173,8 +173,11 @@ func daySection(_ date: Date, now: Date, calendar: Calendar) -> DaySection {
 
 /// The stream as list rows: newest first, grouped under Today, Yesterday and Earlier. Items past
 /// the seven day limit are dropped even before the log prunes them. `deviceID` filters by device.
+/// Clipboard items stay out: they are in the Clipboard History window (ClipboardHistory.swift).
 func streamRows(_ items: [ActivityItem], deviceID: String? = nil, now: Date, calendar: Calendar = .current) -> [StreamRow] {
-    let visible = ActivityHistory.prune(items, now: now).filter { deviceID == nil || $0.deviceID == deviceID }
+    let visible = ActivityHistory.prune(items, now: now).filter {
+        $0.kind.category != .clipboard && (deviceID == nil || $0.deviceID == deviceID)
+    }
     var rows: [StreamRow] = []
     var current: DaySection?
     for item in visible {

@@ -355,6 +355,8 @@ final class PairingCoordinator: ObservableObject {
     let quickActions = QuickActions()
     /// The private local activity stream shown in the panel.
     let activity: ActivityLog
+    /// Text and images Bridgey moved, for the Clipboard History window (ClipboardHistory.swift). Never synced or logged.
+    let clipboardHistory: ClipboardHistory
     let mediaController = MediaController()
     /// Minimal call-state sharing and locally owned media effects, separately granted per peer.
     let callMedia = CallMediaPeers()
@@ -527,6 +529,8 @@ final class PairingCoordinator: ObservableObject {
     private var clipDeliveries = ClipboardDeliveryTracker()
     /// Each waiting message's 6 s timeout.
     private var clipDeliveryTimeouts: [String: DispatchWorkItem] = [:]
+    /// Clips sent here wait for their first delivery before the clipboard history keeps them (one per copy, the last 8).
+    private var pendingClipHistory: [(group: String, contents: [ClipboardHistoryContent], automatic: Bool)] = []
     /// The latest copy: only its answers change the send bar's status.
     private var latestClipGroupID: String?
     /// Recent arrivals, so one clip passed on by two devices is one item.
@@ -653,6 +657,8 @@ final class PairingCoordinator: ObservableObject {
         let notificationHistoryStore = NotificationHistoryStore()
         self.notificationHistoryStore = notificationHistoryStore
         activity = ActivityLog(store: ActivityStore())
+        clipboardHistory = ClipboardHistory(disk: ClipboardHistoryDisk())
+        ClipboardPasteTarget.shared.start()
         remoteInput = RemoteInputHost.live()
         let screenSetup = MacScreenShare.live()
         macScreen = screenSetup.share
@@ -1597,7 +1603,8 @@ final class PairingCoordinator: ObservableObject {
             switch decision {
             case .offerText, .offerImages, .offerFiles:
                 autoClipboard.noteSent(decision)
-                sendClipboardOffer(decision, sensitive: pasteboardIsConcealed(pasteboard), automatic: false, to: [current])
+                sendClipboardOffer(decision, sensitive: pasteboardIsConcealed(pasteboard), automatic: false, to: [current],
+                                   types: (pasteboard.types ?? []).map(\.rawValue))
                 return
             case .skip(.folder):
                 clipboardStatus = "Folders aren\u{2019}t sent yet"
@@ -1616,7 +1623,8 @@ final class PairingCoordinator: ObservableObject {
         }
         let html = AppPasteboard.current.data(forType: .html)
             .flatMap { String(data: $0, encoding: .utf8) }
-        sendClipboardContent(text: text, html: html, concealed: pasteboardIsConcealed(AppPasteboard.current), automatic: false, to: [current])
+        sendClipboardContent(text: text, html: html, concealed: pasteboardIsConcealed(AppPasteboard.current), automatic: false, to: [current],
+                             types: (AppPasteboard.current.types ?? []).map(\.rawValue))
     }
 
     /// Automatic clipboard targets: every connected device, phones and Macs, with Clipboard and
@@ -1702,6 +1710,10 @@ final class PairingCoordinator: ObservableObject {
                                      deviceID: received.deviceID, deviceName: received.peerName)
             self?.postPasteFailure(failure, peerName: received.peerName)
         }
+        clipboardInbox.onItemArrived = { [weak self] file, item, received in
+            self?.keepReceivedClip(item, data: { try? Data(contentsOf: file) }, offer: received.offer,
+                                   deviceID: received.deviceID, deviceName: received.peerName)
+        }
         clipboardInbox.onReaderGaveUp = { [weak self] received in
             self?.diagnostics.record(category: "clipboard", event: "paste_failed", outcome: "still_receiving_reader", device: received.deviceID)
         }
@@ -1767,7 +1779,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     /// Builds and sends one clipboard offer to `targets`; the stream records it once a device acknowledges.
-    private func sendClipboardOffer(_ decision: AutoClipboardDecision, sensitive: Bool, automatic: Bool, to targets: [Session]) {
+    private func sendClipboardOffer(_ decision: AutoClipboardDecision, sensitive: Bool, automatic: Bool, to targets: [Session], types: [String] = []) {
         guard let first = targets.first else { return }
         let built: (ClipboardOffer, [ClipboardOutgoingSource])?
         switch decision {
@@ -1787,6 +1799,12 @@ final class PairingCoordinator: ObservableObject {
         clipboardOutbox.begin(offer: offer, sources: sources, changeCount: AppPasteboard.current.changeCount, deviceID: first.remoteDeviceID)
         clearClipboardSendStatus()
         let group = beginClipGroup(kind: .clipOfferSent, preview: nil, sensitive: sensitive, automatic: automatic, summary: ClipboardOfferSummary(offer))
+        switch decision {
+        case let .offerText(text, _): holdClipHistory([.text(text)], group: group, sensitive: sensitive, automatic: automatic, types: types)
+        case let .offerImages(images):
+            holdClipHistory(images.map { .image($0.data, mime: $0.mime) }, group: group, sensitive: sensitive, automatic: automatic, types: types)
+        default: break
+        }
         var sent = 0
         for current in targets {
             let messageID = UUID().uuidString.lowercased()
@@ -1819,6 +1837,9 @@ final class PairingCoordinator: ObservableObject {
         clipboardOutbox.supersede()
         clearClipboardSendStatus()
         clipboardInbox.accept(offer, deviceID: current.remoteDeviceID, peerName: current.peerName)
+        for item in offer.items where item.inline != nil {
+            keepReceivedClip(item, data: { offer.inlineData(at: item.index) }, offer: offer, deviceID: current.remoteDeviceID, deviceName: current.peerName)
+        }
         let summary = ClipboardOfferSummary(offer)
         // Offers without hashes never match another arrival.
         let hashes = offer.items.compactMap(\.sha256)
@@ -1960,8 +1981,71 @@ final class PairingCoordinator: ObservableObject {
                 previews: settings.showActivityPreviews
             )
             if let id { clipDeliveries.setActivityID(id, for: group.id) }
+            keepClipHistory(for: group)
         }
         if group.id == latestClipGroupID { clipboardStatus = ClipDeliveryText.status(group) }
+    }
+
+    // MARK: Clipboard history (ClipboardHistory.swift)
+
+    /// A copy being sent: kept in the history once a device takes it. What the history would refuse is not held.
+    private func holdClipHistory(_ contents: [ClipboardHistoryContent], group: String, sensitive: Bool, automatic: Bool, types: [String]) {
+        let kept = contents.filter { ClipboardHistoryRules.skip($0, types: types, sensitive: sensitive, paused: clipboardHistory.paused) == nil }
+        guard !kept.isEmpty else { return }
+        pendingClipHistory.append((group, kept, automatic))
+        if pendingClipHistory.count > ClipboardDeliveryTracker.keptGroups { pendingClipHistory.removeFirst() }
+    }
+
+    /// The copy's first delivery: "To" the devices that took it.
+    private func keepClipHistory(for group: ClipboardSendGroup) {
+        guard let index = pendingClipHistory.firstIndex(where: { $0.group == group.id }) else { return }
+        let held = pendingClipHistory.remove(at: index)
+        let delivered = group.delivered
+        guard let first = delivered.first else { return }
+        let names = DeviceList.join(delivered.map(\.deviceName))
+        for content in held.contents {
+            clipboardHistory.record(content, direction: .sent, deviceID: first.deviceID, deviceName: names, automatic: held.automatic)
+        }
+    }
+
+    /// A clipboard offer's item that is here: an inline one when the offer arrives, or a pushed or fetched one once
+    /// its transfer completes. Text and images only; files never.
+    private func keepReceivedClip(_ item: ClipboardOfferItem, data: () -> Data?, offer: ClipboardOffer, deviceID: String, deviceName: String) {
+        guard offer.sensitive != true, item.size <= ClipboardHistoryRules.maximumItemBytes, !clipboardHistory.paused else { return }
+        switch item.kind {
+        case .text:
+            guard let data = data() else { return }
+            clipboardHistory.record(.text(String(decoding: data, as: UTF8.self)), direction: .received, deviceID: deviceID, deviceName: deviceName)
+        case .image:
+            guard let data = data() else { return }
+            clipboardHistory.record(.image(data, mime: item.mime), direction: .received, deviceID: deviceID, deviceName: deviceName)
+        case .html, .file:
+            break
+        }
+    }
+
+    /// Puts a history item back on this Mac's pasteboard. Automatic clipboard does not send it on. False when its
+    /// content is gone.
+    @discardableResult
+    func copyFromClipboardHistory(_ entry: ClipboardHistoryEntry) -> Bool {
+        guard let data = clipboardHistory.data(of: entry) else { return false }
+        clipboardInbox.performPasteboardWrite { [weak self] in
+            let pasteboard = AppPasteboard.current
+            pasteboard.clearContents()
+            switch entry.kind {
+            case .text:
+                let text = String(decoding: data, as: UTF8.self)
+                pasteboard.setString(text, forType: .string)
+                self?.autoClipboard.noteReceived(text: text, changeCount: pasteboard.changeCount)
+            case .image:
+                let mime = entry.mime ?? "image/png"
+                let type = UTType(mimeType: mime).map { NSPasteboard.PasteboardType($0.identifier) } ?? .png
+                pasteboard.setData(data, forType: type)
+                if type != .png, let png = ClipboardInbox.pngData(from: data) { pasteboard.setData(png, forType: .png) }
+                self?.autoClipboard.noteOwnWrite(changeCount: pasteboard.changeCount)
+            }
+        }
+        return true
     }
 
     /// A clip arrived from `current`. The same clip passed on by another device within a minute
@@ -1988,7 +2072,7 @@ final class PairingCoordinator: ObservableObject {
 
     /// Sends one copy through the existing clipboard.update / clipboard.rich messages to each
     /// target, each with its own message id and acknowledgement; the stream shows one item.
-    private func sendClipboardContent(text: String, html: String?, concealed: Bool, automatic: Bool, to targets: [Session]) {
+    private func sendClipboardContent(text: String, html: String?, concealed: Bool, automatic: Bool, to targets: [Session], types: [String] = []) {
         // Any clipboard text supersedes the clipboard offers in both directions.
         clipboardOutbox.supersede()
         clipboardInbox.supersede()
@@ -1996,6 +2080,7 @@ final class PairingCoordinator: ObservableObject {
         let plaintext = richContent.flatMap { try? JSONEncoder().encode($0) } ?? Data(text.utf8)
         let group = beginClipGroup(kind: .clipboardSent, preview: concealed ? nil : ActivityHistory.preview(text),
                                    sensitive: concealed, automatic: automatic, summary: nil)
+        holdClipHistory([.text(text)], group: group, sensitive: concealed, automatic: automatic, types: types)
         var sent = 0
         for current in targets {
             guard let key = current.pairingKey, let encrypted = try? encrypt(plaintext, key: key) else { continue }
@@ -3347,6 +3432,7 @@ final class PairingCoordinator: ObservableObject {
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "bridgey.share.text", content: content, trigger: nil))
                 }
                 diagnostics.record(category: "clipboard", event: html == nil ? "text_received" : "rich_received")
+                clipboardHistory.record(.text(text), direction: .received, deviceID: current.remoteDeviceID, deviceName: current.peerName)
                 recordClipArrival(hash: AutoClipboardFilter.hash(text), in: current) {
                     activity.record(.clipboardReceived, deviceID: current.remoteDeviceID, deviceName: current.peerName, preview: text,
                                     peers: [ActivityPeer(deviceID: current.remoteDeviceID, deviceName: current.peerName, state: .delivered)],
