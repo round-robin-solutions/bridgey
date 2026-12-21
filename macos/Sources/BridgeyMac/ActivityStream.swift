@@ -5,7 +5,7 @@ import Foundation
  * The local activity stream, mirroring the Android rules (activity/ActivityLog.kt):
  * at most 200 items for 7 days, newest first, in an owner-only file under the edition's
  * Application Support folder. Clipboard items keep a one-line preview of at most 80
- * characters, alerts keep the app's name, incoming calls keep the caller. Link addresses,
+ * characters, alerts keep the app's name and Android package, incoming calls keep the caller. Link addresses,
  * notification titles and text, and phone numbers are never kept.
  *
  * Nothing in this file writes to the log or to diagnostics, and nothing else reads the
@@ -131,6 +131,9 @@ struct ActivityItem: Codable, Equatable, Identifiable {
     /// Clipboard sent: each device the copy went to, with its delivery state. Clipboard received:
     /// each device the same clip came from (one copy, several paths). Nil on older items.
     var peers: [ActivityPeer]? = nil
+    /// Forwarded notifications: the Android package, for the row's per-app actions (Mute, Stop forwarding). Nil on
+    /// older items, and with previews off.
+    var packageName: String? = nil
 }
 
 /// Where one copy went (or came from), stored with the clipboard item. Shared keys with Android.
@@ -281,6 +284,7 @@ enum ActivityHistory {
         fileCount: Int? = nil,
         destination: String? = nil,
         peers: [ActivityPeer]? = nil,
+        packageName: String? = nil,
         now: Date,
         nextID: Int64
     ) -> [ActivityItem] {
@@ -301,15 +305,16 @@ enum ActivityHistory {
         let isSensitive = sensitive && kind.carriesPreview
         let cleanPreview = kind.carriesPreview && !isSensitive ? Self.preview(preview) : nil
         let cleanApp = kind.carriesAppName ? clean(appName, limit: maximumNameLength) : nil
+        let cleanPackage = kind.carriesAppName ? clean(packageName, limit: 256) : nil
         let cleanDeviceID = deviceID.map { String($0.prefix(64)) }
         if kind.mergeWindow > 0, let match = items.first(where: {
-            $0.kind == kind && $0.deviceID == cleanDeviceID && $0.appName == cleanApp && $0.preview == cleanPreview &&
-                now >= $0.at && now.timeIntervalSince($0.at) <= kind.mergeWindow
+            $0.kind == kind && $0.deviceID == cleanDeviceID && $0.appName == cleanApp && $0.packageName == cleanPackage &&
+                $0.preview == cleanPreview && now >= $0.at && now.timeIntervalSince($0.at) <= kind.mergeWindow
         }) {
             let merged = ActivityItem(
                 id: match.id, kind: kind, deviceID: match.deviceID, deviceName: cleanName(deviceName),
                 fileName: nil, preview: match.preview, appName: match.appName, sensitive: match.sensitive,
-                automatic: match.automatic, count: min(match.count + 1, 9_999), at: now
+                automatic: match.automatic, count: min(match.count + 1, 9_999), at: now, packageName: match.packageName
             )
             return prune([merged] + items.filter { $0.id != match.id }, now: now)
         }
@@ -329,7 +334,8 @@ enum ActivityHistory {
             content: cleanContent,
             fileCount: kind.isFolder ? fileCount.map { min(max($0, 0), 1_000_000) } : nil,
             destination: kind.isFolder ? clean(destination, limit: maximumNameLength) : nil,
-            peers: cleanPeers(peers, kind: kind)
+            peers: cleanPeers(peers, kind: kind),
+            packageName: cleanPackage
         )
         return prune([item] + items, now: now)
     }
@@ -398,7 +404,8 @@ enum ActivityHistory {
                 content: cleanContentValue(value.content, kind: kind),
                 fileCount: kind.isFolder ? value.fileCount.map { min(max($0, 0), 1_000_000) } : nil,
                 destination: kind.isFolder ? clean(value.destination, limit: maximumNameLength) : nil,
-                peers: cleanPeers(value.peers?.compactMap(\.value), kind: kind)
+                peers: cleanPeers(value.peers?.compactMap(\.value), kind: kind),
+                packageName: kind.carriesAppName ? clean(value.packageName, limit: 256) : nil
             )
         }
         return prune(foldingPairings ? foldingRepeatedPairings(items) : items, now: now)
@@ -420,7 +427,7 @@ enum ActivityHistory {
         }
     }
 
-    /// The same item with its preview text, app name and caller removed.
+    /// The same item with its preview text, app name, package and caller removed.
     static func withoutPreview(_ item: ActivityItem) -> ActivityItem {
         ActivityItem(
             id: item.id, kind: item.kind, deviceID: item.deviceID, deviceName: item.deviceName,
@@ -463,6 +470,7 @@ enum ActivityHistory {
         let fileCount: Int?
         let destination: String?
         let peers: [LenientPeer]?
+        let packageName: String?
     }
 
     /// A peer with an unknown state or a bad field is dropped on its own.
@@ -574,6 +582,7 @@ final class ActivityLog: ObservableObject {
         fileCount: Int? = nil,
         destination: String? = nil,
         peers: [ActivityPeer]? = nil,
+        packageName: String? = nil,
         previews: Bool
     ) -> Int64? {
         let updated = ActivityHistory.add(
@@ -593,6 +602,7 @@ final class ActivityLog: ObservableObject {
             fileCount: fileCount,
             destination: destination,
             peers: peers,
+            packageName: previews ? packageName : nil,
             now: clock(),
             nextID: nextID
         )
@@ -612,6 +622,22 @@ final class ActivityLog: ObservableObject {
         items = updated
         store?.save(updated)
         return true
+    }
+
+    /// Dismiss on a stream row: the item leaves the stream and the stored log.
+    func remove(id: Int64) {
+        let kept = items.filter { $0.id != id }
+        guard kept.count != items.count else { return }
+        items = kept
+        store?.save(kept)
+    }
+
+    /// Mute <App> on this Mac: that app's alert items leave the stream and the stored log.
+    func removeAlerts(packageName: String) {
+        let kept = items.filter { !($0.kind == .notificationsShown && $0.packageName == packageName) }
+        guard kept.count != items.count else { return }
+        items = kept
+        store?.save(kept)
     }
 
     /// Drops expired items; called when the stream is shown.

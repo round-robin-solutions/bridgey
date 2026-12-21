@@ -352,6 +352,8 @@ final class PairingCoordinator: ObservableObject {
     @Published private(set) var remoteCall: RemoteCallStatus?
     @Published private(set) var callStatus: String?
     @Published private(set) var pingStatus: String?
+    /// The panel's status line for the per-app actions on alert rows (Stop forwarding, Show Alerts).
+    @Published private(set) var notificationAppStatus: String?
     let quickActions = QuickActions()
     /// The private local activity stream shown in the panel.
     let activity: ActivityLog
@@ -513,6 +515,9 @@ final class PairingCoordinator: ObservableObject {
     private var callRequestID: String?
     private var callTimeoutWorkItem: DispatchWorkItem?
     private var callStatusClearWorkItem: DispatchWorkItem?
+    private var notificationAppStatusClearWorkItem: DispatchWorkItem?
+    /// Stop forwarding requests waiting for the phone's answer, by request ID.
+    private var notificationAppOffRequests: [String: (deviceID: String, app: String, phone: String)] = [:]
     private var pingRequestID: String?
     private var pingStatusClearWorkItem: DispatchWorkItem?
     private var pendingCallNumber: String?
@@ -3280,6 +3285,7 @@ final class PairingCoordinator: ObservableObject {
                 let lanFirst = decodeFeatureFlag(plaintext, lanFirstFeatureKey)
                 let screenControl = decodeFeatureFlag(plaintext, screenControlFeatureKey)
                 let phoneControl = decodeFeatureFlag(plaintext, phoneControlFeatureKey)
+                let notificationAppOff = decodeFeatureFlag(plaintext, notificationAppOffFeatureKey)
                 // Remembered only with both keys: a build that remembers this Mac too (docs/protocol.md "LAN first").
                 lanFirstMemory.record(phoneID, advertised: LanFirstMemory.advertises(plaintext))
                 registry.update(phoneID) { link in
@@ -3302,6 +3308,7 @@ final class PairingCoordinator: ObservableObject {
                     link.remoteScreen = draftKeys[screenFeatureKey] == true
                     link.remoteScreenControl = screenControl
                     link.remotePhoneControl = phoneControl
+                    link.remoteNotificationAppOff = notificationAppOff
                     link.remoteSms = draftKeys[smsFeatureKey] == true
                     link.remoteFastTransfers = draftKeys[filesFastFeatureKey] == true
                     link.remoteSettingsSync = draftKeys[settingsSyncFeatureKey] == true
@@ -3495,13 +3502,19 @@ final class PairingCoordinator: ObservableObject {
                       (!payload.title.isEmpty || !payload.text.isEmpty) else {
                     throw PairingError.invalidMessage
                 }
+                // Mute <App> on this Mac: no banner, code card or stream row; the history keeps it, as for a quiet alert.
+                let muted = !settings.mutedAlertApps.shows(packageName: payload.packageName, callType: payload.callType)
                 let ticket = notificationPresentations.receive(deviceID: current.remoteDeviceID,
                     notificationID: payload.notificationId, sessionID: current.id, presentation: presentation)
-                if presentation == .quiet { retractNotificationPresentation(ticket.identifier) }
-                if payload.callType == nil, presentation == .alert {
-                    recordActivity(.notificationsShown, in: current, appName: payload.applicationName)
+                if presentation == .quiet || muted { retractNotificationPresentation(ticket.identifier) }
+                if payload.callType == nil, presentation == .alert, !muted {
+                    recordActivity(.notificationsShown, in: current, appName: payload.applicationName, packageName: payload.packageName)
                 }
                 updateRemoteCall(payload, deviceID: current.remoteDeviceID)
+                if muted {
+                    recordNotificationHistory(payload, deviceID: current.remoteDeviceID)
+                    return
+                }
                 if shouldUseSystemNotification(callType: payload.callType) {
                     deliverNotification(payload, deviceID: current.remoteDeviceID, deviceName: current.peerName, ticket: ticket)
                 } else {
@@ -3883,6 +3896,8 @@ final class PairingCoordinator: ObservableObject {
                 receiveActionsMessage(message, in: current)
             case "focus.state":
                 receiveFocusState(message, in: current)
+            case NotificationAppOffKinds.result:
+                receiveNotificationAppOffResult(message, in: current)
             case "camera.status":
                 receiveCameraStatus(message, in: current)
             case "updates.status", "updates.start", "updates.result":
@@ -6098,12 +6113,13 @@ final class PairingCoordinator: ObservableObject {
         fileName: String? = nil,
         preview: String? = nil,
         appName: String? = nil,
+        packageName: String? = nil,
         sensitive: Bool = false,
         automatic: Bool = false
     ) {
         recordActivity(
             kind, deviceID: current.remoteDeviceID, deviceName: current.peerName,
-            fileName: fileName, preview: preview, appName: appName, sensitive: sensitive, automatic: automatic
+            fileName: fileName, preview: preview, appName: appName, packageName: packageName, sensitive: sensitive, automatic: automatic
         )
     }
 
@@ -6114,6 +6130,7 @@ final class PairingCoordinator: ObservableObject {
         fileName: String? = nil,
         preview: String? = nil,
         appName: String? = nil,
+        packageName: String? = nil,
         sensitive: Bool = false,
         automatic: Bool = false,
         count: Int = 1,
@@ -6132,8 +6149,81 @@ final class PairingCoordinator: ObservableObject {
             count: count,
             bytes: bytes,
             content: content,
+            packageName: packageName,
             previews: settings.showActivityPreviews
         )
+    }
+
+    // MARK: Alert rows: dismiss, mute and stop forwarding (NotificationAppOff.swift)
+
+    /// Dismiss on a stream row (the button, the menu or a swipe).
+    func dismissActivity(_ id: Int64) {
+        activity.remove(id: id)
+    }
+
+    /// Mute <App> on this Mac. Its alert rows leave the stream as well.
+    func muteAlertApp(_ item: ActivityItem) {
+        guard item.kind == .notificationsShown, let packageName = item.packageName else { return }
+        settings.muteAlertApp(packageName, name: item.appName ?? packageName)
+        activity.removeAlerts(packageName: packageName)
+    }
+
+    /// Stop forwarding is offered only while the phone's latest map shows notification_app_off_draft1.
+    func notificationAppOffAvailable(for deviceID: String?) -> Bool {
+        guard let deviceID, let current = registry.session(for: deviceID), registry.isActive(current), current.pairingKey != nil,
+              featureEnabled(.notifications, current: current) else { return false }
+        return registry.state(for: deviceID)?.remoteNotificationAppOff == true
+    }
+
+    /// Stop forwarding <App>: the phone turns the app off in its Notification apps list, so no device gets it.
+    func stopForwardingAlertApp(_ item: ActivityItem) {
+        guard item.kind == .notificationsShown, let packageName = item.packageName, let deviceID = item.deviceID else { return }
+        let app = item.appName ?? packageName
+        guard notificationAppOffAvailable(for: deviceID), let current = registry.session(for: deviceID), let key = current.pairingKey else {
+            showNotificationAppStatus(String(format: L10n.text("stream.appOff.unavailable", fallback: "Connect %@ to stop forwarding"), item.deviceName))
+            return
+        }
+        let requestID = UUID().uuidString.lowercased()
+        guard let data = try? JSONEncoder().encode(NotificationAppOffRequest(requestId: requestID, packageName: packageName)),
+              let sealed = try? encrypt(data, key: key) else { return }
+        notificationAppOffRequests[requestID] = (deviceID, app, current.peerName)
+        current.send(PairingMessage(kind: NotificationAppOffKinds.request, sessionId: current.id, messageId: UUID().uuidString.lowercased(),
+                                    nonce: sealed.nonce, ciphertext: sealed.ciphertext))
+        showNotificationAppStatus(String(format: L10n.text("stream.appOff.sending", fallback: "Asking %1$@ to stop forwarding %2$@\u{2026}"),
+                                         current.peerName, app))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, let pending = self.notificationAppOffRequests.removeValue(forKey: requestID) else { return }
+            self.showNotificationAppStatus(String(format: L10n.text("stream.appOff.noAnswer", fallback: "%@ didn\u{2019}t answer. Try again."), pending.phone))
+        }
+    }
+
+    private func receiveNotificationAppOffResult(_ message: PairingMessage, in current: Session) {
+        guard registry.isActive(current), message.sessionId == current.id,
+              let key = current.pairingKey, let id = message.messageId, current.acceptMessageID(id),
+              let nonce = message.nonce, let ciphertext = message.ciphertext,
+              let data = try? decrypt(nonce: nonce, ciphertext: ciphertext, key: key),
+              let result = NotificationAppOffResult.decode(data),
+              let pending = notificationAppOffRequests[result.requestId], pending.deviceID == current.remoteDeviceID else { return }
+        notificationAppOffRequests.removeValue(forKey: result.requestId)
+        if result.ok {
+            showNotificationAppStatus(String(format: L10n.text("stream.appOff.done", fallback: "%1$@ stopped forwarding %2$@"), pending.phone, pending.app))
+        } else if result.code == "notifications_off" {
+            showNotificationAppStatus(String(format: L10n.text("stream.appOff.notificationsOff", fallback: "Notifications are off for this Mac on %@"), pending.phone))
+        } else {
+            showNotificationAppStatus(String(format: L10n.text("stream.appOff.failed", fallback: "%1$@ couldn\u{2019}t stop forwarding %2$@"), pending.phone, pending.app))
+        }
+    }
+
+    /// A short line in the panel's status line, cleared after 6 s.
+    func showNotificationAppStatus(_ status: String) {
+        notificationAppStatusClearWorkItem?.cancel()
+        notificationAppStatus = status
+        let work = DispatchWorkItem { [weak self] in
+            self?.notificationAppStatus = nil
+            self?.notificationAppStatusClearWorkItem = nil
+        }
+        notificationAppStatusClearWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
     }
 
     private func devicePresencePermitted(_ current: Session) -> Bool {

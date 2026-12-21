@@ -129,12 +129,12 @@ compatibility; the later `calls`, `ping`, `links`, and `media` features are disa
 advertises them explicitly. Draft keys (`clipboard_files_draft1`, `remote_input_draft1`,
 `sms_codes_draft1`, `email_codes_draft1`, `mac_actions_draft1`, `links_open_draft1`, `focus_sync_draft1`, `camera_draft1`, `updates_draft1`,
 `screen_draft1`, `screen_control_draft1`, `connect_draft1`, `files_fast_draft1`, `files_resume_draft1`, `lan_first_draft1`, `lan_first_draft2`, `dialer_draft1`, and for agent devices `agent_draft1`, `notify_draft1`,
-`ask_draft1`, `clipboard_request_draft1`, `agent_codes_draft1`, `agents_mirror_draft1` and `codes_detect_draft1`)
-are optional booleans described in their own sections; a missing draft key means `false`. Macs also send
+`ask_draft1`, `clipboard_request_draft1`, `agent_codes_draft1`, `agents_mirror_draft1` and `codes_detect_draft1`, and from phones
+`notification_app_off_draft1`) are optional booleans described in their own sections; a missing draft key means `false`. Macs also send
 `handoff_takeover_draft1` (always `true`): settings sync sends the Mac-only `handoff.takeover` setting only to peers that
 show it.
 
-**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 46, and a sender
+**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 49, and a sender
 sends only listed keys). A receiver reads every key it knows from any map that fits in a frame, however many other keys
 it holds, and never closes the session because a map is larger: Android and the Mac look up each key they know, and
 `rust/client` reads every listed key first and keeps unknown ones, for its host app, only until it holds 128. Keys over
@@ -712,6 +712,21 @@ The notification ID names the phone app's notification, not the call: dialers po
 every call under the same notification, so consecutive calls arrive with the same
 ID. macOS treats a post with another caller for a card that is waiting out those
 2 s as a new call.
+
+### Stop forwarding an app from the Mac (`notification_app_off_draft1`)
+
+A phone advertises `notification_app_off_draft1` to a Mac while Notifications is on for that Mac. The Mac's
+activity stream then offers "Stop forwarding" on an alert row, and sends `notifications.app_off` only while the
+phone's latest map shows the key.
+
+`notifications.app_off` (Mac to phone, encrypted, replay-checked) carries `{"version": 1, "requestId", "packageName"}`:
+a request ID of 1 to 64 characters and the Android package name of 1 to 256 characters that the phone sent in
+`notifications.post`. The phone turns that app off in its own Notification apps list, the same switch as that screen,
+so no device gets it from then on, and answers `notifications.app_off.result` with
+`{"version": 1, "requestId", "ok", "code"?}`. An app that is already off answers `ok: true`. When `ok` is false,
+`code` is `unknown_app` (the phone has not seen that package), `notifications_off` (Notifications is off for this Mac)
+or `invalid` (a payload that does not fit). A payload that fails to decrypt closes the session, as for
+`notifications.dismiss`. Package names are never logged. Muting an app on the Mac is local only and sends nothing.
 
 ### Codes from messages (`sms_codes_draft1`)
 

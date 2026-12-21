@@ -160,7 +160,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 14 draft; message kinds 30 core, 130 extension, 42 draft.
+Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 15 draft; message kinds 30 core, 130 extension, 44 draft.
 
 ### Feature keys
 
@@ -214,6 +214,7 @@ Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature
 | `share_receive_draft1` | edition-draft | draft | no | false |
 | `notification_routing_draft1` | edition-draft | draft | no | false |
 | `handoff_takeover_draft1` | edition-draft | draft | no | false |
+| `notification_app_off_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
 
@@ -240,7 +241,7 @@ Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature
 
 ### Messages
 
-202 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
+204 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
 
 #### `pairing.*`
 
@@ -482,6 +483,8 @@ From the receiver, every 30 seconds while it re-reads a kept partial before answ
 | `notifications.remove` | upstream-v1 | core | phone-to-mac | notifications | yes | messageId | frame | sessionId, messageId, nonce, ciphertext | android, macos, client |
 | `notifications.dismiss` | upstream-v1 | core | mac-to-phone | notifications | yes | messageId | frame | sessionId, messageId, nonce, ciphertext | android, macos, client |
 | `notifications.action` | upstream-v1 | core | mac-to-phone | notifications | yes | messageId | frame | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `notifications.app_off` | edition-draft | draft | mac-to-phone | notification_app_off_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos |
+| `notifications.app_off.result` | edition-draft | draft | phone-to-mac | notification_app_off_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos |
 
 `notifications.post`
 
@@ -523,6 +526,21 @@ Content is sensitive and never logged. Smart routing chooses one alert recipient
 - `replyText`: string, optional, at most 4,096
 
 Android runs only tokens it retained for the still active notification.
+
+`notifications.app_off`
+
+- `version`: integer, 1
+- `requestId`: string, 1 to 64
+- `packageName`: string, 1 to 256, an Android package the phone forwarded
+
+Stop forwarding from the Mac's activity stream. The phone turns that app off for forwarding to every device (its Notification apps switch) and answers notifications.app_off.result. Only to a phone whose latest map shows notification_app_off_draft1. Package names are never logged.
+
+`notifications.app_off.result`
+
+- `version`: integer, 1
+- `requestId`: string, the request's
+- `ok`: boolean: the app is off for forwarding now (already off counts)
+- `code`: optional, when not ok: unknown_app | notifications_off | invalid
 
 #### `codes.*`
 

@@ -39,7 +39,7 @@ final class ProtocolContractTests: XCTestCase {
     func testEveryFeatureKeyThisAppAdvertisesIsListed() throws {
         let features = try XCTUnwrap(contract["features"] as? [[String: Any]])
         let keys = Set(features.map { $0["key"] as! String })
-        let advertised = BridgeyFeature.allCases.map(\.rawValue) + knownDraftFeatureKeys
+        let advertised = BridgeyFeature.allCases.map(\.rawValue) + knownDraftFeatureKeys + [notificationAppOffFeatureKey]
         XCTAssertEqual(advertised.filter { !keys.contains($0) }, [])
         let required = Set(features.filter { $0["requiredInMap"] as? Bool == true }.map { $0["key"] as! String })
         XCTAssertEqual(required, Set(BridgeyFeature.allCases.filter(featureEnabledByLegacyPeer).map(\.rawValue)))
