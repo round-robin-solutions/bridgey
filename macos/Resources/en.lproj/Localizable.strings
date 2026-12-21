@@ -2079,3 +2079,26 @@
 /* A file's progress line while it moves (TransfersText.progressDetail). */
 "progress.percent" = "%d%%";
 "progress.calculating" = "calculating time left";
+
+/* Clipboard History window (ClipboardHistoryWindow.swift) and Settings > Clipboard. */
+"cliphistory.title" = "Clipboard History";
+"cliphistory.menu" = "Clipboard History…";
+"cliphistory.image.size" = "Image · %@";
+"cliphistory.image.title" = "Image · %1$@ · %2$@";
+"cliphistory.dimensions" = "%1$d × %2$d";
+"cliphistory.paste" = "Paste";
+"cliphistory.pin" = "Pin";
+"cliphistory.unpin" = "Unpin";
+"cliphistory.delete" = "Delete";
+"cliphistory.pinned" = "Pinned";
+"cliphistory.keep" = "Keep new clips";
+"cliphistory.pinned.item" = "Pinned";
+"cliphistory.empty" = "Text and images you send or receive with Bridgey show here for 7 days.";
+"cliphistory.copied" = "Copied";
+"cliphistory.copied.noAccess" = "Copied. To paste into apps, allow Bridgey in Accessibility.";
+"cliphistory.clear.title" = "Clear clipboard history?";
+"cliphistory.clear.pinned" = "Also remove pinned items";
+"cliphistory.settings" = "Keep clipboard history";
+"cliphistory.settings.detail" = "Text and images sent or received, for 7 days. Passwords, codes and files are never kept.";
+"cliphistory.settings.clear" = "Clear…";
+"cliphistory.open" = "Open";

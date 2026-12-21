@@ -618,6 +618,7 @@ final class SetupCenter: ObservableObject {
         switch choice {
         case .activity:
             pairing?.activity.clear()
+            pairing?.clipboardHistory.clear(keepPinned: false)
             pairing?.clearNotificationHistory()
             pairing?.clearDiagnostics()
             pairing?.remoteInput.audit.clear()

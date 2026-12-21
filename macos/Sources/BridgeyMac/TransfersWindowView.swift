@@ -1219,7 +1219,7 @@ private struct TransfersScroll<Content: View>: View {
     }
 }
 
-private struct TransfersDialog<Content: View>: View {
+struct TransfersDialog<Content: View>: View {
     let dismiss: () -> Void
     @ViewBuilder let content: Content
     @Environment(\.brand) private var c
@@ -1320,7 +1320,7 @@ private struct TransfersClearConfirm: View {
 
 /// Lets the empty parts of the header move the window, and a double-click zoom or minimise it as the system
 /// setting says.
-private struct WindowDragArea: NSViewRepresentable {
+struct WindowDragArea: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { DragView() }
     func updateNSView(_ nsView: NSView, context: Context) {}
 

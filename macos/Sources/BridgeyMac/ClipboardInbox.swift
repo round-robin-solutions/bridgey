@@ -127,6 +127,9 @@ final class ClipboardInbox {
     var onPasteFailed: (ClipboardPasteFailure, Received) -> Void = { _, _ in }
     /// A read right after the offer arrived gave up waiting (`readerWindow`): no notice, the transfer goes on.
     var onReaderGaveUp: (Received) -> Void = { _ in }
+    /// An item of the current offer is here in full (a push or a paste's fetch): its file and the item, for the
+    /// clipboard history.
+    var onItemArrived: (URL, ClipboardOfferItem, Received) -> Void = { _, _, _ in }
     /// Bridgey wrote the pasteboard at this change count (so it is never sent back).
     var onPasteboardWritten: (Int, Received) -> Void = { _, _ in }
     /// Settings > Clipboard > Send right away up to: also what the phone may push unasked.
@@ -520,6 +523,9 @@ final class ClipboardInbox {
         }
         transport.sendCompleteAck(transferID)
         finish(transfer, .success(final))
+        if let received = current, received.offer.offerId == transfer.offerID, received.offer.items.indices.contains(transfer.index) {
+            onItemArrived(final, received.offer.items[transfer.index], received)
+        }
         // Only when a paste is still waiting for it: one that gave up already showed its notice.
         if transfer.isFetch, transfer.waiters > 0, let received = current, received.offer.offerId == transfer.offerID {
             onPasted(ClipboardOfferSummary(item: received.offer.items[transfer.index]), received)

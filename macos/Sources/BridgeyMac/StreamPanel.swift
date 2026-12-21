@@ -131,6 +131,8 @@ struct PanelActions {
     var chooseFile: () -> Void = {}
     var openDropWindow: () -> Void = {}
     var showTransfers: () -> Void = {}
+    /// The Clipboard History window (ClipboardHistoryWindow.swift).
+    var openClipboardHistory: () -> Void = {}
     var sendLink: () -> Void = {}
     var sendBrowserTab: () -> Void = {}
     var takePhoto: () -> Void = {}
@@ -1204,6 +1206,7 @@ private struct QuickActionBar: View {
                                   enabled: model.screenPhone != nil, action: { actions.showPhoneScreen(nil) }),
                     .separator,
                     PopUpMenuItem(title: L10n.text("quick.file.transfers", fallback: "Show File Transfers"), enabled: files && (model.hasTransferHistory || !model.transfers.isEmpty), action: actions.showTransfers),
+                    PopUpMenuItem(title: L10n.text("cliphistory.menu", fallback: "Clipboard History\u{2026}"), action: actions.openClipboardHistory),
                 ]
             }) {
                 QuickActionLabel(symbol: "paperclip", title: L10n.text("quick.file", fallback: "File"), position: .first)
@@ -1580,6 +1583,7 @@ struct BridgeyPanel: View {
         actions.chooseFile = { SendSheetController.show(pairing: pairing) }
         actions.openDropWindow = { pairing.showFileDropWindow() }
         actions.showTransfers = { pairing.showFileTransferWindow() }
+        actions.openClipboardHistory = { ClipboardHistoryWindowController.show(pairing: pairing) }
         actions.sendLink = { quickActions.sendClipboardLink() }
         // macOS asks for Automation to the browser on first use; the Permissions explainer comes first.
         actions.sendBrowserTab = { setupCenter.explainThen(.browserAutomation) { pairing.sendBrowserTab() } }

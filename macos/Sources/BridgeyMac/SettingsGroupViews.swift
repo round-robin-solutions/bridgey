@@ -212,6 +212,7 @@ struct ClipboardCard: View {
                 .disabled(!on)
             SyncStatusLine(key: .clipboardFiles, model: model, actions: actions)
             DeviceChoicesRow(feature: SettingsCardID.clipboard.title, chips: DeviceChoices.feature(.clipboard, model, actions))
+            ClipboardHistorySettings(model: model, actions: actions)
         } more: {
             HandoffTakeoverRows(model: model, actions: actions)
             SettingsRow(title: L10n.text("settings.clipboardEager", fallback: "Send right away up to"),
@@ -231,6 +232,26 @@ struct ClipboardCard: View {
                            title: L10n.text("settings.autoClipboard.perDevice", fallback: "Automatic clipboard on"),
                            subtitle: model.autoClipboard ? nil : L10n.text("settings.autoClipboard.offEverywhere", fallback: "Off for every device, in Clipboard"))
             ShortcutsCard(model: model, actions: actions, only: [.clipboard])
+        }
+    }
+}
+
+/// Clipboard > Clipboard history: on or paused, Clear History and the window (ClipboardHistoryWindow.swift).
+struct ClipboardHistorySettings: View {
+    let model: SettingsModel
+    let actions: SettingsActions
+
+    var body: some View {
+        SettingsCard {
+            SettingsToggle(title: L10n.text("cliphistory.settings", fallback: "Keep clipboard history"),
+                           subtitle: L10n.text("cliphistory.settings.detail", fallback: "Text and images sent or received, for 7 days. Passwords, codes and files are never kept."),
+                           divider: false, isOn: model.clipboardHistory, set: actions.setClipboardHistory)
+            SettingsRow(title: L10n.text("cliphistory.title", fallback: "Clipboard History")) {
+                Button(L10n.text("cliphistory.settings.clear", fallback: "Clear\u{2026}"), action: actions.clearClipboardHistory)
+                    .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                Button(L10n.text("cliphistory.open", fallback: "Open"), action: actions.openClipboardHistory)
+                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+            }
         }
     }
 }

@@ -2079,3 +2079,26 @@
 /* A file's progress line while it moves (TransfersText.progressDetail). */
 "progress.percent" = "%d %%";
 "progress.calculating" = "оцениваем, сколько осталось";
+
+/* Clipboard History window (ClipboardHistoryWindow.swift) and Settings > Clipboard. */
+"cliphistory.title" = "История буфера обмена";
+"cliphistory.menu" = "История буфера обмена…";
+"cliphistory.image.size" = "Изображение · %@";
+"cliphistory.image.title" = "Изображение · %1$@ · %2$@";
+"cliphistory.dimensions" = "%1$d × %2$d";
+"cliphistory.paste" = "Вставить";
+"cliphistory.pin" = "Закрепить";
+"cliphistory.unpin" = "Открепить";
+"cliphistory.delete" = "Удалить";
+"cliphistory.pinned" = "Закреплённые";
+"cliphistory.keep" = "Сохранять новые";
+"cliphistory.pinned.item" = "Закреплено";
+"cliphistory.empty" = "Здесь 7 дней хранятся текст и изображения, которые вы отправили или получили через Bridgey.";
+"cliphistory.copied" = "Скопировано";
+"cliphistory.copied.noAccess" = "Скопировано. Чтобы вставлять в приложения, разрешите Bridgey в разделе «Универсальный доступ».";
+"cliphistory.clear.title" = "Очистить историю буфера обмена?";
+"cliphistory.clear.pinned" = "Удалить и закреплённые";
+"cliphistory.settings" = "Хранить историю буфера обмена";
+"cliphistory.settings.detail" = "Отправленные и полученные текст и изображения хранятся 7 дней. Пароли, коды и файлы не сохраняются.";
+"cliphistory.settings.clear" = "Очистить…";
+"cliphistory.open" = "Открыть";
