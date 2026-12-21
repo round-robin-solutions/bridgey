@@ -306,6 +306,9 @@ struct StreamPanelView: View {
         HStack {
             Button(L10n.text("panel.settings", fallback: "Settings\u{2026}"), action: actions.openSettings)
             Spacer()
+            // Always here, connected or not: the history is kept on this Mac.
+            Button(L10n.text("cliphistory.menu", fallback: "Clipboard History\u{2026}"), action: actions.openClipboardHistory)
+            Spacer()
             Button(L10n.text("panel.quit", fallback: "Quit Bridgey"), action: actions.quit)
         }
         .buttonStyle(.plain)
@@ -1206,7 +1209,6 @@ private struct QuickActionBar: View {
                                   enabled: model.screenPhone != nil, action: { actions.showPhoneScreen(nil) }),
                     .separator,
                     PopUpMenuItem(title: L10n.text("quick.file.transfers", fallback: "Show File Transfers"), enabled: files && (model.hasTransferHistory || !model.transfers.isEmpty), action: actions.showTransfers),
-                    PopUpMenuItem(title: L10n.text("cliphistory.menu", fallback: "Clipboard History\u{2026}"), action: actions.openClipboardHistory),
                 ]
             }) {
                 QuickActionLabel(symbol: "paperclip", title: L10n.text("quick.file", fallback: "File"), position: .first)
