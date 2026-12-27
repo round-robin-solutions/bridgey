@@ -5,6 +5,7 @@
     <string name="notif_history_off">Хранит уведомления всех приложений 7 дней и только на этом телефоне. Одноразовые коды скрываются.</string>
     <string name="notif_history_off_kept">История выключена. То, что здесь есть, исчезнет в течение 7 дней.</string>
     <string name="notif_history_no_access">Чтобы хранить уведомления, Bridgey нужен доступ к ним.</string>
+    <string name="notif_history_access_forwards">Вместе с доступом начнётся и пересылка уведомлений на подключённые устройства.</string>
     <string name="notif_history_empty">Здесь появятся новые уведомления приложений.</string>
     <string name="notif_history_no_match">Ничего не найдено</string>
     <string name="notif_history_turn_on">Включить</string>

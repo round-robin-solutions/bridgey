@@ -313,7 +313,7 @@ private fun HistoryList(
     }
 }
 
-/** Off, no access, or nothing yet: one line on what is kept, and the one button that helps. */
+/** Off, no access, or nothing yet: one line on what is kept, what else access starts, and the one button that helps. */
 @Composable
 private fun HistoryStatus(state: NotificationHistoryState, listed: Boolean, actions: NotificationHistoryActions) {
     Column(
@@ -332,6 +332,8 @@ private fun HistoryStatus(state: NotificationHistoryState, listed: Boolean, acti
             ),
             center = true,
         )
+        // The one permission serves both: forwarding that waited for it starts too.
+        if (!state.access && state.forwarding) Note(stringResource(R.string.notif_history_access_forwards), center = true)
         when {
             !state.choices.on -> GradientButton(stringResource(R.string.notif_history_turn_on), null, actions.turnOn, height = 48.dp)
             !state.access -> {

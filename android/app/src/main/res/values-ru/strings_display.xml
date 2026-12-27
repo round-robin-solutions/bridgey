@@ -21,7 +21,7 @@
     <string name="display_type_send">Отправить текст</string>
     <string name="display_outcome_declined">%1$s не разрешил</string>
     <string name="display_outcome_busy">Экран %1$s уже смотрит другое устройство</string>
-    <string name="display_outcome_disabled">%1$s не разрешает этому телефону видеть экран. Разрешите в Bridgey на Mac, в разделе «Удалённое управление».</string>
+    <string name="display_outcome_disabled">%1$s не разрешает этому телефону видеть экран. Разрешите это там: настройки Bridgey › Управление › Экран этого Mac.</string>
     <string name="display_outcome_permission">На %1$s Bridgey нужна запись экрана. Разрешите её в Системных настройках на Mac.</string>
     <string name="display_outcome_locked">%1$s заблокирован</string>
     <string name="display_outcome_failed">Не удалось показать экран %1$s</string>

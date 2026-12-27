@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Share screen with Macs (draft screen_draft1, v0.9 prototype, view only). -->
+<!-- Share screen with other devices (draft screen_draft1, v0.9 prototype, view only). -->
 <resources>
     <string name="feature_screen">Share screen with other devices</string>
     <string name="settings_screen_detail">Other devices can see this screen. Each device\'s access is set below.</string>
     <string name="setup_bundle_remote_screen">This phone as a touchpad and slide clicker for a Mac, and its screen on your other devices.</string>
     <string name="setup_q_screen_title">Let your other devices see this screen?</string>
-    <string name="setup_q_screen_context">The other device shows this phone\'s screen in a window. It only looks: it cannot tap or type. A notification with Stop stays while it is shared.</string>
+    <string name="setup_q_screen_context">The other device shows this phone\'s screen in a window. It can tap and type only if Bridgey control is on in Android\'s settings. A notification with Stop stays while it is shared.</string>
     <string name="setup_q_screen_summary">Other devices can see this screen</string>
     <string name="setup_a_screen_yes">Yes</string>
-    <string name="setup_a_screen_yes_detail">With Unattended access on, they see it without asking. Change it in Settings, Control.</string>
+    <string name="setup_a_screen_yes_detail">With Unattended access on, you are not asked each time. Change it in Settings, Control.</string>
     <string name="screen_entry_title">Share screen</string>
     <string name="screen_entry_stop">Stop sharing</string>
     <string name="screen_entry_sharing">Your screen is being shared with %1$s</string>

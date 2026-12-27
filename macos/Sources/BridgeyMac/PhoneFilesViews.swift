@@ -402,7 +402,7 @@ private struct PhoneFilesContent: View {
         case .files:
             if model.info?.documents == false {
                 PhoneFilesMessage(symbol: "doc.text", title: L10n.text("phonefiles.files.none.title", fallback: "No document folders yet"),
-                                  detail: String(format: L10n.text("phonefiles.files.none", fallback: "On %@, open Bridgey and let it see your documents (Settings, Files, Places)."), model.phoneName))
+                                  detail: String(format: L10n.text("phonefiles.files.none", fallback: "On %@, open Bridgey and let it see your documents (Settings, Sharing, Files, Places)."), model.phoneName))
             } else {
                 PhoneFilesMessage(symbol: "doc.text", title: L10n.text("phonefiles.files.empty", fallback: "No recent documents"), detail: nil)
             }

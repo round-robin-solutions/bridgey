@@ -5,6 +5,7 @@
     <string name="notif_history_off">Keeps every app\'s notifications for 7 days, on this phone only. One-time codes are hidden.</string>
     <string name="notif_history_off_kept">The history is off. What is here goes within 7 days.</string>
     <string name="notif_history_no_access">Bridgey needs notification access to keep notifications.</string>
+    <string name="notif_history_access_forwards">Allowing access also starts Notification forwarding to your connected devices.</string>
     <string name="notif_history_empty">New notifications from your apps show here.</string>
     <string name="notif_history_no_match">Nothing matches</string>
     <string name="notif_history_turn_on">Turn on</string>

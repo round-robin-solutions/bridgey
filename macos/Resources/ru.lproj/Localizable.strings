@@ -45,7 +45,7 @@
 "calls.message" = "Написать";
 "calls.missed" = "Пропущен";
 "calls.notice.confirm" = "Нажмите на уведомление на %@, чтобы начать звонок.";
-"calls.notice.disabled" = "%@ не разрешает этому Mac звонить. Включите это в Bridgey на телефоне: Настройки > Звонки.";
+"calls.notice.disabled" = "%@ не разрешает этому Mac звонить. Включите это в Bridgey на телефоне: Настройки > Уведомления и звонки > Окно звонков.";
 "calls.notice.emergency" = "Экстренные номера набирайте с телефона.";
 "calls.notice.failed" = "%@ не удалось начать звонок.";
 "calls.notice.invalid" = "На этот номер нельзя позвонить отсюда.";
@@ -73,7 +73,7 @@
 "calls.state.macOff.detail" = "Каждый звонок идёт с телефона. Звук остаётся на телефоне или в его наушниках.";
 "calls.state.noPhone" = "Подключите телефон, чтобы звонить с этого Mac";
 "calls.state.phoneOff" = "Разрешите этот Mac на %@";
-"calls.state.phoneOff.detail" = "В Bridgey на телефоне: Настройки > Звонки > Окно звонков, затем включите этот Mac.";
+"calls.state.phoneOff.detail" = "В Bridgey на телефоне: Настройки > Уведомления и звонки > Окно звонков, затем включите этот Mac.";
 "calls.state.settings" = "Настройки звонков";
 "calls.state.tooOld" = "Обновите Bridgey на %@";
 "calls.state.tooOld.detail" = "Окну звонков нужна последняя версия Bridgey на обоих устройствах.";
@@ -89,7 +89,7 @@
 "calls.window.open.detail" = "Также в панели в строке меню";
 "calls.window.openButton" = "Открыть";
 "calls.window.phone.allow" = "Выключено, пока вы не разрешите";
-"calls.window.phone.off" = "Разрешите этот Mac в Bridgey на %@: Настройки > Звонки";
+"calls.window.phone.off" = "Разрешите этот Mac в Bridgey на %@: Настройки > Уведомления и звонки";
 "calls.window.phone.on" = "Звонки, контакты и недавние звонки через этот телефон";
 "calls.window.recents" = "Недавние звонки";
 "calls.window.recents.count" = "Последние %d";
@@ -180,7 +180,7 @@
 "folders.done.noPlace" = "%1$@ сохранена на %2$@";
 "folders.end.cancelled" = "Отменено";
 "folders.end.changed" = "Папка изменилась после отправки. Отправьте ее снова.";
-"folders.end.filesOff" = "Передача файлов выключена на %@";
+"folders.end.filesOff" = "«Файлы» выключены на %@";
 "folders.end.incomplete" = "Не полностью: %1$@ из %2$@ файлов";
 "folders.end.lost" = "Соединение потеряно";
 "folders.end.noAnswer" = "%@ не ответил";
@@ -961,7 +961,7 @@
 
 /* Files 2.0: transfer engine (Mac engine agent adds below) */
 "folders.upload.items" = "%1$@ и ещё %2$@";
-"folders.rejected.readOnly" = "%@ не разрешает изменения. Включите на телефоне «Разрешить другим устройствам изменять файлы здесь».";
+"folders.rejected.readOnly" = "%@ не разрешает изменения. Включите на телефоне «Разрешить другим устройствам менять файлы здесь».";
 "folders.row.titleFrom" = "%1$@ ← %2$@ › %3$@";
 "folders.row.titleFromNoPlace" = "%1$@ ← %2$@";
 "folders.status.answerHere" = "Ответьте на этом Mac (%@)";
@@ -1045,7 +1045,7 @@
 "transfers.window.reason.waited" = "Ожидание длилось 24 часа";
 "transfers.window.reason.unsure" = "Возможно, доставлено";
 "transfers.window.reason.damaged" = "Файл пришёл повреждённым";
-"transfers.window.reason.filesOff" = "Передача файлов выключена на %@";
+"transfers.window.reason.filesOff" = "«Файлы» выключены на %@";
 "transfers.window.reason.space" = "Недостаточно свободного места";
 "transfers.window.reason.unreadable" = "Не удалось прочитать файл";
 "transfers.window.reason.incomplete" = "Пришли не все файлы";
@@ -1088,7 +1088,7 @@
 "phonefiles.error.timeout" = "%@ не ответил. Повторите попытку.";
 "phonefiles.error.title" = "Не удалось загрузить";
 "phonefiles.files.empty" = "Нет недавних документов";
-"phonefiles.files.none" = "На %@ откройте Bridgey и разрешите ему видеть документы (Настройки, Файлы, Места).";
+"phonefiles.files.none" = "На %@ откройте Bridgey и разрешите ему видеть документы (Настройки, Обмен, Файлы, Места).";
 "phonefiles.files.none.title" = "Папок с документами пока нет";
 "phonefiles.folder.empty" = "Папка пуста";
 "phonefiles.folder.empty.drop" = "Перетащите сюда файлы, чтобы добавить их.";
@@ -1103,7 +1103,7 @@
 "phonefiles.newFolder.policy" = "%@ не разрешает другим устройствам создавать здесь папки.";
 "phonefiles.noPhone" = "Телефон не подключён";
 "phonefiles.noPhone.detail" = "Подключите телефон, чтобы видеть здесь его фото, документы и папки.";
-"phonefiles.notBrowsable" = "Включите «Разрешить другим устройствам просматривать этот телефон» в Bridgey на %@ или обновите приложение.";
+"phonefiles.notBrowsable" = "Включите «Разрешить другим устройствам просматривать телефон» в Bridgey на %@ или обновите приложение.";
 "phonefiles.open" = "Открыть";
 "phonefiles.phone" = "Телефон";
 "phonefiles.place.available" = "На телефоне";
@@ -1126,7 +1126,7 @@
 "phonefiles.quickLook" = "Быстрый просмотр (пробел)";
 "phonefiles.quickLook.short" = "Быстрый просмотр";
 "phonefiles.quickLook.help" = "Открыть оригинал в быстром просмотре (Command Y)";
-"phonefiles.readOnly" = "Включите «Разрешить другим устройствам изменять файлы здесь» на %@, чтобы добавлять файлы.";
+"phonefiles.readOnly" = "Включите «Разрешить другим устройствам менять файлы здесь» на %@, чтобы добавлять файлы.";
 "phonefiles.recent.empty" = "Ничего недавнего";
 "phonefiles.refresh" = "Обновить";
 "phonefiles.route.connected" = "Подключён";
@@ -1335,7 +1335,7 @@
 "browser.automation" = "Разрешите Bridgey управлять браузером в Системных настройках > «Конфиденциальность и безопасность» > «Автоматизация»";
 "browser.noTab" = "У передней вкладки браузера нет веб-адреса";
 "browser.none" = "Сначала откройте Safari или Chrome";
-"browser.unavailable" = "Веб-ссылки недоступны на одном из устройств";
+"browser.unavailable" = "Ссылки недоступны на одном из ваших устройств";
 "feature.macActions.detail" = "Блокировка, сон, громкость, приложения и быстрые команды с разрешённого телефона";
 "health.dialled.mac" = "подключился этот Mac";
 "health.dialled.phone" = "подключилось другое устройство";
@@ -1440,7 +1440,7 @@
 "focus.intent.title" = "Поделиться фокусом с устройствами";
 
 /* Phone camera to Mac */
-"camera.feature" = "Фото для Mac";
+"camera.feature" = "Сделать фото для другого устройства";
 "camera.settings.clipboard" = "Копировать фото с камеры телефона в буфер обмена";
 "camera.settings.clipboard.detail" = "Можно вставить, как только фото придёт";
 "camera.settings.note" = "В панели в строке меню нажмите на телефон и выберите «Сделать фото». Телефон откроет камеру, когда будет разблокирован; фото попадёт в папку полученных файлов.";
@@ -1448,7 +1448,7 @@
 "camera.status.busy" = "%@ уже делает фото";
 "camera.status.cancelled" = "Фото отменено";
 "camera.status.copied" = "Фото с %@ сохранено и скопировано";
-"camera.status.disabled" = "«Фото для Mac» выключено на %@";
+"camera.status.disabled" = "«Сделать фото для другого устройства» выключено на %@";
 "camera.status.failed" = "Не удалось сделать фото";
 "camera.status.locked" = "Разблокируйте %@, чтобы сделать фото";
 "camera.status.notConnected" = "%@ не подключён";
@@ -1547,7 +1547,7 @@
 "screen.status.waiting" = "Нажмите на уведомление на %@";
 "screen.status.declined" = "%@ не стал показывать экран";
 "screen.status.busy" = "%@ уже показывает экран другому устройству";
-"screen.status.disabled" = "На %@ выключен показ экрана для Mac";
+"screen.status.disabled" = "«Показ экрана на других устройствах» выключен на %@";
 "screen.status.failed" = "%@ не смог показать экран";
 "screen.status.needsAccessibility" = "Ждём кого-нибудь у %@. Чтобы смотреть без подтверждения, включите там «Управление Bridgey».";
 "screen.status.needsAndroid11" = "Ждём кого-нибудь у %@. Смотреть без подтверждения можно на Android 11 и новее.";
@@ -1674,7 +1674,7 @@
 "sms.open" = "Открыть «Сообщения»";
 "sms.permission.detail" = "Откройте Bridgey на телефоне и разрешите SMS на странице «Разрешения». Bridgey никогда не становится приложением для SMS по умолчанию.";
 "sms.permission.title" = "Разрешите SMS на %@";
-"sms.phoneOff.detail" = "На телефоне откройте Bridgey, затем «Настройки», затем «SMS».";
+"sms.phoneOff.detail" = "В Bridgey на телефоне: Настройки > Уведомления и звонки > SMS.";
 "sms.phoneOff.title" = "Включите SMS на %@";
 "sms.pick" = "Выберите переписку";
 "sms.pick.detail" = "Или напишите новое сообщение контакту или на номер.";
@@ -1815,17 +1815,17 @@
 "sync.name.previews" = "Превью в активности";
 "sync.name.reduceMotion" = "Меньше движения";
 "sync.name.clipboard" = "Буфер обмена";
-"sync.name.files" = "Передача файлов";
+"sync.name.files" = "Файлы";
 "sync.name.notifications" = "Пересылка уведомлений";
-"sync.name.battery" = "Состояние батареи";
+"sync.name.battery" = "Батарея";
 "sync.name.findDevice" = "Поиск устройства";
 "sync.name.ping" = "Пинг";
-"sync.name.links" = "Веб-ссылки";
+"sync.name.links" = "Ссылки";
 "sync.name.media" = "Управление медиа";
 "sync.name.calls" = "Звонки";
 "sync.name.remoteInput" = "Удалённое управление";
 "sync.name.macActions" = "Действия на Mac";
-"sync.name.camera" = "Фото для Mac";
+"sync.name.camera" = "Сделать фото для другого устройства";
 "sync.name.autoClipboard" = "Автоматический буфер обмена";
 "sync.name.clipboardFiles" = "Копировать изображения и файлы";
 "sync.name.focusShare" = "Передача фокусирования";
@@ -2059,8 +2059,8 @@
 "display.grant.default" = "По умолчанию";
 "display.grant.defaultValue" = "По умолчанию (%@)";
 "display.unattended.title" = "Неконтролируемый доступ";
-"display.unattended.detail" = "Устройства с вариантом «По умолчанию» видят экран этого Mac без вопроса. Серверам и агентам это недоступно.";
-"display.grant.phoneOff" = "Включите «Видеть экраны Mac» в Bridgey на %@";
+"display.unattended.detail" = "Устройства с вариантом «По умолчанию» видят экран этого Mac без вопроса. Серверам это недоступно.";
+"display.grant.phoneOff" = "Включите «Экран Mac» в Bridgey на %@";
 "display.grant.recordingOff" = "Нужен доступ к записи экрана";
 "display.log.phone" = "Остановлено на другом устройстве";
 "display.log.disabled" = "Завершено: разрешение выключено";
@@ -2126,7 +2126,7 @@
 
 /* Status lines in the menu bar panel, the Send sheet, the Tray and the Transfers window (StatusText.swift). */
 "status.transferCancelled" = "Передача отменена";
-"status.filesOffSomewhere" = "Передача файлов выключена на одном из ваших устройств";
+"status.filesOffSomewhere" = "«Файлы» выключены на одном из ваших устройств";
 "status.fileFailed" = "Не удалось передать файл";
 "status.transferInterrupted" = "Передача прервана. Подключитесь снова, чтобы повторить";
 "status.fileNotConnected" = "Нет подключения, файл не отправлен";
@@ -2186,7 +2186,7 @@
 "status.savedOnAndroid" = "Файл %1$@ сохранён на %2$@";
 "status.pingFrom" = "Пинг с %@";
 "status.clipFrom" = "Это содержимое пришло с %@";
-"status.filesOffOn" = "Передача файлов выключена на %@";
+"status.filesOffOn" = "«Файлы» выключены на %@";
 
 /* Window titles and labels that were English only (accessibility and localisation review, 1.0). */
 "callcard.answering" = "Отвечаем на %@…";

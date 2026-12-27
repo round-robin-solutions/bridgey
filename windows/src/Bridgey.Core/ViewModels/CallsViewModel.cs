@@ -279,7 +279,7 @@ public sealed partial class CallsViewModel : ObservableObject
         "no_answer" => $"{phone} didn't answer. Check it's connected and try again.",
         "refused" => reason switch
         {
-            "disabled" => $"{phone} doesn't allow this PC to call. Turn it on in Bridgey there: Settings > Calls.",
+            "disabled" => $"{phone} doesn't allow this PC to call. Turn it on in Bridgey there: Settings > Notifications and calls > Calls window.",
             "permission" => $"Allow Bridgey's notifications or Phone access on {phone}.",
             "invalid" => "That number can't be called from here.",
             "emergency" => "Call emergency numbers from your phone.",

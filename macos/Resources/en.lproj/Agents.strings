@@ -1,34 +1,34 @@
-/* Bridgey by Round Robin: agent devices on the Mac (Settings > Devices > Agents on <phone>).
+/* Bridgey by Round Robin: servers on the Mac (Settings > Devices > Servers paired with <phone>).
    Keys without a prefix are the shared wording table, docs/agent-cli-wording.md (change them there first).
    "mac." and "activity." keys are the Mac's own. Russian is in ru.lproj/Agents.strings. */
-"section" = "What this agent can do";
+"section" = "What this server can do";
 "tab.permissions" = "Permissions";
 "tab.activity" = "Activity";
-"agent.badge" = "Agent";
-"agent.subtitle" = "Command-line agent on %1$@";
-"mac.section" = "Agents on %1$@";
+"agent.badge" = "Server";
+"agent.subtitle" = "bridgey command on %1$@";
+"mac.section" = "Servers paired with %1$@";
 "mac.note" = "Permissions live on the phone. Changes here apply there.";
-"mac.forget" = "To forget an agent, open it in Bridgey on %1$@ and choose Forget in its menu.";
+"mac.forget" = "To forget a server, open it in Bridgey on %1$@ and choose Forget in its menu.";
 "empty" = "Nothing yet";
 
 "grant.files" = "Send you files";
 "grant.files.detail" = "To Download/Bridgey/%1$@";
 "grant.clipboard" = "Set your clipboard";
-"grant.clipboard.detail" = "Text it copies lands on this phone";
+"grant.clipboard.detail" = "Text it copies lands on your phone";
 "grant.clipboard_request" = "Ask for your clipboard";
 "grant.clipboard_request.detail" = "You tap Send each time";
 "grant.notify" = "Send you notifications";
 "grant.notify.detail" = "In Agent messages";
 "grant.ask" = "Ask you questions";
 "grant.ask.detail" = "In Agent questions, with answer buttons";
-"grant.ring" = "Ring this phone";
+"grant.ring" = "Ring your phone";
 "grant.ring.detail" = "Stops by itself after 60 seconds";
 "grant.battery" = "See battery";
 "grant.battery.detail" = "Level and charging";
 "grant.codes" = "Read codes";
 "grant.codes.detail" = "One-time codes your Mac finds in messages and mail";
 "grant.codes_detect" = "Detect codes";
-"grant.codes_detect.detail" = "Reads your code messages when no Mac is reading";
+"grant.codes_detect.detail" = "Reads your code messages when no other device is reading";
 "grant.notifications" = "Read your notifications";
 "grant.notifications.detail" = "Current notifications allowed by the phone; read only";
 
@@ -58,7 +58,7 @@
 "activity.notify" = "Sent a notification";
 "activity.ask" = "Asked a question";
 "activity.answer" = "Got your answer";
-"activity.ring" = "Rang this phone";
+"activity.ring" = "Rang your phone";
 "activity.ping" = "Checked the connection";
 "activity.battery" = "Saw battery";
 "activity.clipboard.set" = "Set your clipboard";

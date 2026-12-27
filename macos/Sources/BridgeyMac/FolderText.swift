@@ -160,7 +160,7 @@ enum FolderText {
         case let .rejected(code, needed, free):
             return rejection(code: code, phone: phone, needed: needed, free: free)
         case .filesOff:
-            return format("folders.end.filesOff", "File transfer is turned off on %@", phone)
+            return format("folders.end.filesOff", "Files is turned off on %@", phone)
         case .cancelledHere:
             return L10n.text("folders.end.cancelled", fallback: "Cancelled")
         case let .cancelledByPhone(reason):
@@ -204,7 +204,7 @@ enum FolderText {
         case FolderCode.readOnly:
             return format("folders.rejected.readOnly", "%@ doesn\u{2019}t allow changes. Turn on Allow other devices to change files here on the phone.", phone)
         case FolderCode.policy:
-            return format("folders.end.filesOff", "File transfer is turned off on %@", phone)
+            return format("folders.end.filesOff", "Files is turned off on %@", phone)
         case FolderCode.limitExceeded:
             return format("folders.rejected.limit", "The folder is too big for %@", phone)
         case FolderCode.declined:

@@ -47,7 +47,7 @@ screens without a confirmation prompt each time.
   with Macs goes off or the device turns out to be an agent; on the Mac a stream that
   started without a prompt ends when its device goes to Ask each time or Off. A video share
   the person approved on the phone stays.
-- **A synced switch is not consent.** Share screen with Macs turned on through settings
+- **A synced switch is not consent.** Share screen with other devices turned on through settings
   sync (a Mac's Show phone screens) never allows unattended viewing of the phone; it has to
   be turned on on the phone, and not while a Mac controls it.
 - **Kept from the 1.0 security review:** no grant can be raised while the device is being
@@ -56,7 +56,7 @@ screens without a confirmation prompt each time.
   Allow still ignores events Bridgey injected for another device.
 - **Seeing still does not imply control.** On the Mac, control also needs Remote control
   allowed for that phone plus macOS Accessibility; on Android it needs Bridgey control on.
-  The capability switches (Share screen with Macs on the phone, Show phone screens and
+  The capability switches (Share screen with other devices on the phone, Show phone screens and
   See Mac screens on the viewers) are unchanged; unattended access removes prompts, it
   does not turn features on.
 - **Known limit: on the same network a server says what it is.** A device paired by invite

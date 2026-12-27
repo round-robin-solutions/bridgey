@@ -32,8 +32,8 @@
     <string name="file_status_transferring">Transferring…</string>
     <string name="file_status_not_connected">Not connected, so the file was not sent</string>
     <string name="file_status_connection_lost">Connection lost, so the file was not sent</string>
-    <string name="file_status_off_somewhere">File transfer is turned off on one of your devices</string>
-    <string name="file_status_off_on">File transfer is turned off on %1$s</string>
+    <string name="file_status_off_somewhere">Files is turned off on one of your devices</string>
+    <string name="file_status_off_on">Files is turned off on %1$s</string>
     <string name="file_status_no_size">The app with this file did not give its size</string>
     <string name="file_status_too_large">Too large: Bridgey sends files up to %1$d GB</string>
     <string name="file_status_changed">The file changed while Bridgey was reading it. Try again when it has finished.</string>

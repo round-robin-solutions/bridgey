@@ -67,9 +67,6 @@ and cleared from Settings > Privacy > Activity. It never goes into diagnostics o
 
 What an item stores: the kind of event, the device, the time, a count, and depending on the kind:
 
-- clipboard sent or received: a one-line preview of the text (whitespace collapsed, at most 80
-  characters). A clip marked sensitive on Android 13+ (`ClipDescription.EXTRA_IS_SENSITIVE`) is
-  stored as "Hidden" with no text. Rich clips preview their plain text;
 - files: the name of the file you sent or received, and for a received file or folder the content
   address it was saved at, so a tap can open it;
 - forwarded notifications: the app's name and package, grouped per app within 15 minutes
@@ -79,6 +76,11 @@ What an item stores: the kind of event, the device, the time, a count, and depen
 - incoming calls: the caller as shown in the call notification, when there is one, whether it was a
   phone call or an app's call, and the app's package for an app's call;
 - links: the address, for the same seven days.
+
+Clips are not in this list since 27 December 2026. The clipboard history is a store of its own: the text and
+images Bridgey moved, for 7 days, at most 500 unpinned items, 10 MB each and 200 MB in all, in owner-only files in
+no-backup storage, not encrypted by Bridgey. Clips marked sensitive, clips that are only a one-time code, and files
+are never kept. Settings > Privacy > "Keep clipboard history" stops it, and Clear deletes it.
 
 Phone numbers are never stored in a field of their own. Settings > Privacy > "Show previews in
 activity" (on by default) turns previews, app names and packages, callers and link addresses off:
@@ -238,8 +240,7 @@ The Mac can show the phone's screen in a window, view only, through the draft `s
 (protocol and security review in `docs/protocol.md`; transport, pacing and measurements in
 [screen-sharing.md](screen-sharing.md)). Off on both sides until turned on.
 
-- **Android:** Settings > Media and quick actions > Share screen with Macs (per Mac, like the other
-  features). Start from the Mac's device page (Share screen), the Share screen Quick Settings tile,
+- **Android:** Settings > Control > Share screen with other devices (one row per device). Start from the Mac's device page (Share screen), the Share screen Quick Settings tile,
   or the "MacBook Air wants to see your screen" notification with Share and Not now. Android's own
   dialog asks every time. While it runs: "Your screen is being shared with MacBook Air" with Stop;
   locking the phone stops it.
@@ -255,10 +256,10 @@ Recents, through the draft `phone_control_draft1` (protocol and security review 
 measurements in [screen-sharing.md](screen-sharing.md)). It uses the shared contract in
 [screen-control-core.md](screen-control-core.md) with the phone as the input host.
 
-- **Android:** Settings > Control > Share screen with Macs holds Unattended access (on by default), Let Macs control
-  this phone, and one row per Mac. A Mac on Default follows the switch (Allow without asking while it is on); each Mac can instead be
+- **Android:** Settings > Control > Share screen with other devices holds Unattended access (on by default), Let other
+  devices control this phone, and one row per device. A Mac on Default follows the switch (Allow without asking while it is on); each Mac can instead be
   Not shared, View only, Ask each time or Allow without asking. Raising a Mac's choice or turning the switch on is refused
-  while a Mac controls the phone. Agents and servers never get access. A Mac allowed without asking sees
+  while a Mac controls the phone. Servers never get access. A Mac allowed without asking sees
   the phone without Bridgey's question; with nobody to approve video it gets accessibility screenshots,
   about 3 a second (Android 11 and later, [screen-sharing.md](screen-sharing.md)), with Use video in the
   notification. Android needs Bridgey control, an accessibility service, turned on in its accessibility
@@ -282,7 +283,7 @@ The phone can show a Mac's screen, and control it when the Mac allows that, thro
 
 - **Mac:** Settings > Remote control > This Mac's screen. Unattended access is on by default: a phone on
   Default sees this Mac without asking; each phone can instead be Off, Ask each time or Allow without
-  asking (also on Settings > Devices > the phone). Servers and agents are not listed and never get access. Screen to share picks the
+  asking (also on Settings > Devices > the phone). Servers are not listed and never get access. Screen to share picks the
   display. macOS asks for Screen Recording when you allow a phone or turn Unattended access on in Settings,
   never because a phone asked; until then a phone hears that Screen Recording is needed. While a phone watches, the pill at the top of the screen says "Pixel 9 is viewing this
   screen" (or "viewing and controlling") with Stop; Control-Option-Escape stops it too. Locking the
@@ -412,8 +413,8 @@ recent calls and SIM choice; each contact gets Call plus WhatsApp voice and vide
 stays on the phone. Wire format: `dialer_draft1` in `docs/protocol.md`; permissions and Play position
 in [sms-call-policy.md](sms-call-policy.md).
 
-- **Off until chosen, per device on both sides.** Phone: Settings > Calls > Calls window, then each
-  Mac under "Macs that can call" (or its device page). Mac: Settings > Calls > Calls window, then each
+- **Off until chosen, per device on both sides.** Phone: Settings > Notifications and calls > Calls > Calls window, then each
+  computer under "Devices that can call" (or its device page). Mac: Settings > Calls > Calls window, then each
   phone, or Turn On in the window itself. The phone asks for Phone, Contacts and Call history only
   when the window is turned on. Protocol 2 only; agent devices never get it.
 - **Keyboard first.** Type digits or a name; the arrows move through the list; Return calls;

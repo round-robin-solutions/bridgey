@@ -307,7 +307,7 @@ enum WaitingText {
         case .away: whenBack(device)
         case .held: String(format: L10n.text("waiting.held", fallback: "Sends once you connect %@"), device)
         case .off: String(format: texts ? L10n.text("stream.clip.off", fallback: "Clipboard is off on %@")
-                                  : L10n.text("transfers.window.reason.filesOff", fallback: "File transfer is off on %@"), device)
+                                  : L10n.text("transfers.window.reason.filesOff", fallback: "Files is off on %@"), device)
         }
     }
 

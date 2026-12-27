@@ -653,7 +653,7 @@ enum DeviceChoices {
             let granted = model.deviceFeatures[device.id]?[.dialer] == true
             let phoneOff = granted && model.phoneFeatures[device.id]?[.dialer] == false
             return DeviceChoiceChip(id: device.id, name: device.name, isOn: granted, anchor: BridgeyFeature.dialer.title,
-                              note: phoneOff ? String(format: L10n.text("calls.window.phone.off", fallback: "Allow this Mac in Bridgey on %@: Settings > Calls"), device.name) : nil,
+                              note: phoneOff ? String(format: L10n.text("calls.window.phone.off", fallback: "Allow this Mac in Bridgey on %@: Settings > Notifications and calls"), device.name) : nil,
                               set: { actions.setForDevice(device.id, .dialer, $0) })
         }
     }

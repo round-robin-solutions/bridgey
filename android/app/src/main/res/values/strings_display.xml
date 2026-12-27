@@ -21,7 +21,7 @@
     <string name="display_type_send">Send text</string>
     <string name="display_outcome_declined">%1$s did not allow it</string>
     <string name="display_outcome_busy">Another device is viewing %1$s</string>
-    <string name="display_outcome_disabled">%1$s does not let this phone see its screen. Allow it in Bridgey on the Mac, in Remote control.</string>
+    <string name="display_outcome_disabled">%1$s does not let this phone see its screen. Allow it in Bridgey Settings › Control › This Mac\'s screen there.</string>
     <string name="display_outcome_permission">%1$s needs Screen Recording for Bridgey. Allow it in System Settings on the Mac.</string>
     <string name="display_outcome_locked">%1$s is locked</string>
     <string name="display_outcome_failed">Could not show the screen of %1$s</string>

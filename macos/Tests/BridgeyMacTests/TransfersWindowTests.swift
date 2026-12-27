@@ -153,7 +153,7 @@ final class TransfersWindowTests: XCTestCase {
         }
         XCTAssertEqual(reason(TransferStall.message), "No data for 2 minutes")
         XCTAssertEqual(reason("File verification failed"), "The file arrived damaged")
-        XCTAssertEqual(reason("File transfer is turned off on Pixel 8"), "File transfer is off on Pixel 8")
+        XCTAssertEqual(reason("File transfer is turned off on Pixel 8"), "Files is off on Pixel 8")
         XCTAssertEqual(reason("Transfer cancelled"), "Cancelled")
         XCTAssertEqual(reason("Could not read the selected file"), "The file could not be read")
         // A file over the device's limit, or one still being written, says so instead of "could not be read".

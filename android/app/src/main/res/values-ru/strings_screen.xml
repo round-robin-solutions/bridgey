@@ -5,10 +5,10 @@
     <string name="settings_screen_detail">Другие устройства могут видеть этот экран. Доступ каждого устройства задаётся ниже.</string>
     <string name="setup_bundle_remote_screen">Телефон как тачпад и пульт для слайдов на Mac, а его экран на других устройствах.</string>
     <string name="setup_q_screen_title">Показывать этот экран на других устройствах?</string>
-    <string name="setup_q_screen_context">Другое устройство показывает экран этого телефона в окне. Оно только смотрит: нажимать и печатать оно не может. Уведомление с кнопкой «Стоп» видно всё время показа.</string>
+    <string name="setup_q_screen_context">Другое устройство показывает экран этого телефона в окне. Нажимать и печатать оно может, только если в настройках Android включено «Управление Bridgey». Уведомление с кнопкой «Стоп» видно всё время показа.</string>
     <string name="setup_q_screen_summary">Другие устройства могут видеть этот экран</string>
     <string name="setup_a_screen_yes">Да</string>
-    <string name="setup_a_screen_yes_detail">Пока включён неконтролируемый доступ, они видят экран без вопроса. Это меняется в настройках, раздел «Управление».</string>
+    <string name="setup_a_screen_yes_detail">Пока включён неконтролируемый доступ, вас не спрашивают каждый раз. Это меняется в настройках, раздел «Управление».</string>
     <string name="screen_entry_title">Показать экран</string>
     <string name="screen_entry_stop">Остановить показ</string>
     <string name="screen_entry_sharing">Экран показывается на %1$s</string>

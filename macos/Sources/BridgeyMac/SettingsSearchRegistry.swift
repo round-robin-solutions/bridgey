@@ -574,7 +574,7 @@ enum SettingsSearchRegistry {
                                                anchor: row.anchor, more: row.more))
             }
             if let state = model.agents.phones[device.id] {
-                let section = String(format: L10n.agents("mac.section", fallback: "Agents on %1$@"), device.name)
+                let section = String(format: L10n.agents("mac.section", fallback: "Servers paired with %1$@"), device.name)
                 for agent in state.agents {
                     let scope = "agent:\(device.id):\(agent.deviceId)"
                     out.append(SettingsSearchEntry(id: "agent.\(device.id).\(agent.deviceId)", card: .pairedDevices, section: section, title: agent.name,

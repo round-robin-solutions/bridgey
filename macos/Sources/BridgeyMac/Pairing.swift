@@ -833,7 +833,7 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.unavailable = { [weak self] id, name in
             guard let self, !self.screenAvailable(for: id) else { return nil }
             let known = self.registry.state(for: id)?.featureStateReceived == true
-            return String(format: known ? L10n.text("screen.status.disabled", fallback: "Share screen with Macs is off on %@")
+            return String(format: known ? L10n.text("screen.status.disabled", fallback: "Share screen with other devices is off on %@")
                               : L10n.text("screen.status.notConnected", fallback: "%@ is not connected"), name)
         }
         phoneScreen.phoneControlAvailable = { [weak self] id in self?.registry.state(for: id)?.remotePhoneControl == true }
@@ -5719,7 +5719,7 @@ final class PairingCoordinator: ObservableObject {
     /// Menu bar panel > Link > Send current browser tab: Safari or Chrome's front tab to the selected phone.
     func sendBrowserTab() {
         guard isFeatureAvailable(.links) else {
-            quickActionsStatus(L10n.text("browser.unavailable", fallback: "Web links are unavailable on one of your devices"))
+            quickActionsStatus(L10n.text("browser.unavailable", fallback: "Links are unavailable on one of your devices"))
             return
         }
         browserTab.currentTab { [weak self] result in
@@ -6131,7 +6131,7 @@ final class PairingCoordinator: ObservableObject {
         }
     }
 
-    /// A switch in Agents on <phone>: the phone applies it and answers with agents.state. The switch shows the change
+    /// A switch in Servers paired with <phone>: the phone applies it and answers with agents.state. The switch shows the change
     /// until then, and goes back after five seconds without an answer.
     func setAgentGrant(phone phoneID: String, agent agentID: String, key: AgentGrantKey, on: Bool, window: AgentGrantWindow?) {
         guard registry.state(for: phoneID)?.remoteAgentsMirror == true, let current = registry.session(for: phoneID) else { return }

@@ -45,7 +45,7 @@
 "calls.message" = "Message";
 "calls.missed" = "Missed";
 "calls.notice.confirm" = "Tap the notification on %@ to start the call.";
-"calls.notice.disabled" = "%@ doesn’t allow this Mac to call. Turn it on in Bridgey there: Settings > Calls.";
+"calls.notice.disabled" = "%@ doesn’t allow this Mac to call. Turn it on in Bridgey there: Settings > Notifications and calls > Calls window.";
 "calls.notice.emergency" = "Call emergency numbers from your phone.";
 "calls.notice.failed" = "%@ couldn’t start the call.";
 "calls.notice.invalid" = "That number can’t be called from here.";
@@ -73,7 +73,7 @@
 "calls.state.macOff.detail" = "Your phone places each call. Call audio stays on the phone or its earbuds.";
 "calls.state.noPhone" = "Connect your phone to call from this Mac";
 "calls.state.phoneOff" = "Allow this Mac on %@";
-"calls.state.phoneOff.detail" = "In Bridgey on the phone: Settings > Calls > Calls window, then turn on this Mac.";
+"calls.state.phoneOff.detail" = "In Bridgey on the phone: Settings > Notifications and calls > Calls window, then turn on this Mac.";
 "calls.state.settings" = "Calls Settings";
 "calls.state.tooOld" = "Update Bridgey on %@";
 "calls.state.tooOld.detail" = "The Calls window needs the newest Bridgey on both devices.";
@@ -89,7 +89,7 @@
 "calls.window.open.detail" = "Also in the menu bar panel";
 "calls.window.openButton" = "Open";
 "calls.window.phone.allow" = "Off until you allow it";
-"calls.window.phone.off" = "Allow this Mac in Bridgey on %@: Settings > Calls";
+"calls.window.phone.off" = "Allow this Mac in Bridgey on %@: Settings > Notifications and calls";
 "calls.window.phone.on" = "Calls, contacts and recent calls through this phone";
 "calls.window.recents" = "Recent calls";
 "calls.window.recents.count" = "Last %d";
@@ -180,7 +180,7 @@
 "folders.done.noPlace" = "%1$@ saved on %2$@";
 "folders.end.cancelled" = "Cancelled";
 "folders.end.changed" = "The folder changed since it was sent. Send it again.";
-"folders.end.filesOff" = "File transfer is turned off on %@";
+"folders.end.filesOff" = "Files is turned off on %@";
 "folders.end.incomplete" = "Incomplete: %1$@ of %2$@ files";
 "folders.end.lost" = "Connection lost";
 "folders.end.noAnswer" = "%@ did not answer";
@@ -1045,7 +1045,7 @@
 "transfers.window.reason.waited" = "Waited 24 hours";
 "transfers.window.reason.unsure" = "May have arrived";
 "transfers.window.reason.damaged" = "The file arrived damaged";
-"transfers.window.reason.filesOff" = "File transfer is off on %@";
+"transfers.window.reason.filesOff" = "Files is off on %@";
 "transfers.window.reason.space" = "Not enough free space";
 "transfers.window.reason.unreadable" = "The file could not be read";
 "transfers.window.reason.incomplete" = "Not every file arrived";
@@ -1088,7 +1088,7 @@
 "phonefiles.error.timeout" = "%@ did not answer. Try again.";
 "phonefiles.error.title" = "Couldn't load this";
 "phonefiles.files.empty" = "No recent documents";
-"phonefiles.files.none" = "On %@, open Bridgey and let it see your documents (Settings, Files, Places).";
+"phonefiles.files.none" = "On %@, open Bridgey and let it see your documents (Settings, Sharing, Files, Places).";
 "phonefiles.files.none.title" = "No document folders yet";
 "phonefiles.folder.empty" = "This folder is empty";
 "phonefiles.folder.empty.drop" = "Drop files here to add them.";
@@ -1335,7 +1335,7 @@
 "browser.automation" = "Allow Bridgey to control the browser in System Settings > Privacy & Security > Automation";
 "browser.noTab" = "The front browser tab has no web address";
 "browser.none" = "Open Safari or Chrome first";
-"browser.unavailable" = "Web links are unavailable on one of your devices";
+"browser.unavailable" = "Links are unavailable on one of your devices";
 "feature.macActions.detail" = "Lock, sleep, volume, apps and Shortcuts from a phone you allow";
 "health.dialled.mac" = "this Mac connected";
 "health.dialled.phone" = "the other device connected";
@@ -1440,7 +1440,7 @@
 "focus.intent.title" = "Share Focus with Devices";
 
 /* Phone camera to Mac */
-"camera.feature" = "Take photos for the Mac";
+"camera.feature" = "Take photos for another device";
 "camera.settings.clipboard" = "Copy photos from the phone camera to the clipboard";
 "camera.settings.clipboard.detail" = "Ready to paste as soon as the photo arrives";
 "camera.settings.note" = "In the menu bar panel, click your phone and choose Take a Photo. The phone opens its camera once it is unlocked; the photo lands in Received files.";
@@ -1448,7 +1448,7 @@
 "camera.status.busy" = "%@ is already taking a photo";
 "camera.status.cancelled" = "Photo cancelled";
 "camera.status.copied" = "Photo from %@ saved and copied";
-"camera.status.disabled" = "Take photos for the Mac is off on %@";
+"camera.status.disabled" = "Take photos for another device is off on %@";
 "camera.status.failed" = "The photo could not be taken";
 "camera.status.locked" = "Unlock %@ to take the photo";
 "camera.status.notConnected" = "%@ is not connected";
@@ -1547,7 +1547,7 @@
 "screen.status.waiting" = "Tap the notification on %@";
 "screen.status.declined" = "%@ did not share its screen";
 "screen.status.busy" = "%@ is sharing its screen with another device";
-"screen.status.disabled" = "Share screen with Macs is off on %@";
+"screen.status.disabled" = "Share screen with other devices is off on %@";
 "screen.status.failed" = "%@ could not share its screen";
 "screen.status.needsAccessibility" = "Waiting for someone on %@. To see it unattended, turn on Bridgey control there.";
 "screen.status.needsAndroid11" = "Waiting for someone on %@. Seeing it unattended needs Android 11 or later.";
@@ -1674,7 +1674,7 @@
 "sms.open" = "Open Messages";
 "sms.permission.detail" = "Open Bridgey on the phone and allow SMS on its Permissions page. Bridgey never becomes your default SMS app.";
 "sms.permission.title" = "Allow SMS on %@";
-"sms.phoneOff.detail" = "On the phone, open Bridgey, then Settings, then Text messages.";
+"sms.phoneOff.detail" = "In Bridgey on the phone: Settings > Notifications and calls > Text messages.";
 "sms.phoneOff.title" = "Turn on Text messages on %@";
 "sms.pick" = "Pick a conversation";
 "sms.pick.detail" = "Or start a new message to a contact or a number.";
@@ -1815,17 +1815,17 @@
 "sync.name.previews" = "Activity previews";
 "sync.name.reduceMotion" = "Reduce motion";
 "sync.name.clipboard" = "Clipboard";
-"sync.name.files" = "File transfer";
+"sync.name.files" = "Files";
 "sync.name.notifications" = "Notification forwarding";
-"sync.name.battery" = "Battery status";
+"sync.name.battery" = "Battery";
 "sync.name.findDevice" = "Find device";
 "sync.name.ping" = "Ping";
-"sync.name.links" = "Web links";
+"sync.name.links" = "Links";
 "sync.name.media" = "Media controls";
 "sync.name.calls" = "Calls";
 "sync.name.remoteInput" = "Remote control";
 "sync.name.macActions" = "Mac actions";
-"sync.name.camera" = "Photos for the Mac";
+"sync.name.camera" = "Take photos for another device";
 "sync.name.autoClipboard" = "Automatic clipboard";
 "sync.name.clipboardFiles" = "Copy images and files";
 "sync.name.focusShare" = "Focus sharing";
@@ -2059,7 +2059,7 @@
 "display.grant.default" = "Default";
 "display.grant.defaultValue" = "Default (%@)";
 "display.unattended.title" = "Unattended access";
-"display.unattended.detail" = "Paired devices set to Default can see this Mac without asking. Servers and agents never can.";
+"display.unattended.detail" = "Paired devices set to Default can see this Mac without asking. Servers never can.";
 "display.grant.phoneOff" = "Turn on See Mac screens in Bridgey on %@";
 "display.grant.recordingOff" = "Needs Screen Recording access";
 "display.log.phone" = "Stopped on the other device";
@@ -2126,7 +2126,7 @@
 
 /* Status lines in the menu bar panel, the Send sheet, the Tray and the Transfers window (StatusText.swift). */
 "status.transferCancelled" = "Transfer cancelled";
-"status.filesOffSomewhere" = "File transfer is turned off on one of your devices";
+"status.filesOffSomewhere" = "Files is turned off on one of your devices";
 "status.fileFailed" = "File transfer failed";
 "status.transferInterrupted" = "Transfer interrupted; reconnect to retry";
 "status.fileNotConnected" = "Not connected, so the file was not sent";
@@ -2143,7 +2143,7 @@
 "status.clipboardTooBig" = "Clipboard exceeds 32 KiB. Send large text or diagnostics as a file.";
 "status.androidNotConnected" = "Your phone is not connected";
 "status.noDeviceConnected" = "No device is connected";
-"status.linksOffSomewhere" = "Web links are unavailable on one of your devices";
+"status.linksOffSomewhere" = "Links are unavailable on one of your devices";
 "status.waitingAndroidConnection" = "Waiting for your phone to connect…";
 "status.sendingLink" = "Sending link…";
 "status.sendingCall" = "Sending call request…";
@@ -2186,7 +2186,7 @@
 "status.savedOnAndroid" = "%1$@ saved on %2$@";
 "status.pingFrom" = "Ping from %@";
 "status.clipFrom" = "This clip came from %@";
-"status.filesOffOn" = "File transfer is turned off on %@";
+"status.filesOffOn" = "Files is turned off on %@";
 
 /* Window titles and labels that were English only (accessibility and localisation review, 1.0). */
 "callcard.answering" = "Answering on %@…";

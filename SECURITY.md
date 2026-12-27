@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-Bridgey is pre-release software. Security fixes are applied to the latest main
-branch only. Do not use it yet for sensitive production workflows.
+Bridgey by Round Robin has been on Stable since 1.0 (6 December 2026). Security
+fixes are applied to the latest `rr/main` only and reach your devices with the next
+release, so keep Bridgey up to date. It has had no independent security audit.
 
 ## Reporting a vulnerability
 
@@ -26,9 +27,10 @@ plugin privilege, and complete revocation of local trust.
 
 ## Current transport and planned hardening
 
-The native 0.5/0.6 clients use bounded newline-delimited JSON over TCP and
-application-layer AES-GCM for feature payloads. They do **not** currently use
-TLS or WebSockets. Ephemeral P-256 ECDH/HKDF establishes a session key; HMAC
+On the local network the apps use bounded newline-delimited JSON over TCP and
+application-layer AES-GCM for feature payloads, without TLS. Away from home the
+same session runs inside QUIC with TLS 1.3, and both identity keys sign that channel
+(`docs/connect-anywhere.md`, section 5). Ephemeral P-256 ECDH/HKDF establishes a session key; HMAC
 confirmation and signed transcripts bind the stored long-term peer identity.
 Routing headers and some acknowledgement/heartbeat messages are not encrypted.
 Since protocol 2 (0.10) a first pairing commits to the initiator's key before
@@ -48,8 +50,8 @@ keep reconnecting. This is not a claim of independent cryptographic audit or a
 complete active-network-attacker defense. What changed before 1.0 (Connect anywhere, resume, screen control, browser
 extensions, the updaters, Windows and iOS), and what is still open, is in `docs/security-review-1.0.md`.
 
-The following items describe the target security design; in particular TLS,
-persistent replay handling, authenticated key rotation, and comprehensive
+The following items describe the target security design; in particular TLS on the
+local network, persistent replay handling, authenticated key rotation, and comprehensive
 resource/rate limits are not all implemented. See the current-wire section of
 `docs/protocol.md` and automated coverage in `docs/security-testing.md`.
 
@@ -98,19 +100,21 @@ LAN features communicate directly between paired devices. "Connect away from
 home" (draft `connect_draft1`, on by default since 0.10.0-rr.1; turn it off in
 Settings > Devices > Connect away from home, and an explicit off stays off)
 keeps a connection to the Round Robin control service at `connect.roundrobin.in`
-and uses a Round Robin relay only when the devices cannot reach each other on
-the same Wi-Fi. The relay and the control service see only ciphertext: public
+and uses a relay, Cloudflare's first and Round Robin's own as the backup, only when the
+devices cannot reach each other directly. The relay and the control service see only ciphertext: public
 addresses, timing and volume, never device names, identity keys or content
-(`docs/connect-anywhere.md`, section 5.4). The other exception is opt-in: "Codes from messages" set to the cloud option on the Mac sends the
+(`docs/connect-anywhere.md`, section 5.4). The other exception is opt-in: "Codes from messages" set to the cloud option on the Mac, or "Use
+cloud when no device is reading" on the phone, sends the
 message text (at most 600 characters) and its sender to a Round Robin Cloudflare
 Worker that asks Workers AI for the code; the worker keeps no logs. Codes from email
 never use that worker: the preview of a Gmail, Outlook, Proton Mail or Spark notification
 (at most 600 characters, only when it looks like it holds a code) travels inside the
-encrypted session to the paired Mac and is read by the model on that Mac. Mail text,
+encrypted session to your paired devices that read codes in email, and each reads it itself. Mail text,
 previews and codes are never written to logs or diagnostics on either side. Sensitive
 OS access requires explicit permission. Global and per-device switches gate
-feature execution; permission-light features default on. Mac media control
-defaults off and requires a locally selected player and Automation consent. Bridgey
+feature execution. On the phone and the Mac most features start off, until setup or Settings turns
+them on; on Windows and Linux the clipboard, files, links and phone notifications start on. Mac media control
+defaults off, and Music and Spotify need Automation consent. Bridgey
 does not weaken platform background/privacy controls to obtain clipboard or
 notification data.
 
@@ -124,7 +128,7 @@ opt-in and never handles a platform-recognized emergency number directly.
 
 The Round Robin edition of the Mac app does not keep its pairing state in the
 Keychain. Its long-term P-256 signing key (raw bytes, base64) and the list of
-trusted phones live in
+trusted devices live in
 `~/Library/Application Support/in.roundrobin.bridgey/trust-v3.json`, in a 0700
 folder with a 0600 file, written atomically, excluded from backups, and
 validated on every load (looser modes are tightened; symlinks and files owned by
@@ -138,10 +142,10 @@ only an Apple team ID does.
 
 Threat model: the same as `~/.ssh` keys, Syncthing and KDE Connect. Any process
 running as the user (or root) can read the file and could impersonate this Mac
-to paired phones; such a process could also read the clipboard and files
+to paired devices; such a process could also read the clipboard and files
 directly. Other accounts cannot read it. At rest it is protected by FileVault,
 and it does not travel in Time Machine backups. Revoke a lost or copied key by
-forgetting the Mac on each phone and pairing again.
+forgetting the Mac on each device and pairing again.
 
 The first launch after an update from a Keychain build reads the old items once
 (macOS may ask once per item), writes the file, verifies it, then overwrites the
@@ -241,7 +245,7 @@ Design and threat table: `docs/mesh-and-codes.md` (sections 3.5, 4 and 7). The d
 
 ## Bridgey by Round Robin edition: codes over cloud and pairing over the tailnet (phase 2)
 
-- **Codes over cloud on the phone** is off until the person turns on "Use cloud when no Mac is reading" after a consent
+- **Codes over cloud on the phone** is off until the person turns on "Use cloud when no device is reading" after a consent
   dialog that says the message text goes through Round Robin's relay to Cloudflare. Only text messages, never email
   previews; only when no Mac reads codes, no server with Detect codes is connected, and a server has Read codes on.
   At most 20 an hour, 3 seconds each, no redirects; the answer counts only if the strict guard finds it verbatim; a

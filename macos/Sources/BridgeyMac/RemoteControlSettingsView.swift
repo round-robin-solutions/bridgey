@@ -228,7 +228,7 @@ enum MacScreenSettings {
     static var grantTitle: String { L10n.text("display.grant.title", fallback: "See this Mac\u{2019}s screen") }
     static var unattendedTitle: String { L10n.text("display.unattended.title", fallback: "Unattended access") }
     static var unattendedDetail: String {
-        L10n.text("display.unattended.detail", fallback: "Paired devices set to Default can see this Mac without asking. Servers and agents never can.")
+        L10n.text("display.unattended.detail", fallback: "Paired devices set to Default can see this Mac without asking. Servers never can.")
     }
     static var defaultTitle: String { L10n.text("display.grant.default", fallback: "Default") }
 

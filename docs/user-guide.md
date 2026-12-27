@@ -39,8 +39,7 @@ Bridgey supports Android 8.0 and later.
 
 [Obtainium](https://obtainium.imranr.dev) installs and updates apps straight from GitHub releases.
 With it installed, open one of these links on the phone. It adds Bridgey with the right release
-filter for the channel, and Android still shows its own confirmation for every install. There is no
-Stable release yet, so use Beta for now.
+filter for the channel, and Android still shows its own confirmation for every install.
 
 <!-- obtainium:start markdown -->
 [Stable](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522in.roundrobin.bridgey%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Fround-robin-solutions%252Fbridgey%2522%252C%2522author%2522%253A%2522Round%2520Robin%2522%252C%2522name%2522%253A%2522Bridgey%2520by%2520Round%2520Robin%2522%252C%2522additionalSettings%2522%253A%2522%257B%255C%2522includePrereleases%255C%2522%253Afalse%257D%2522%257D) | [Beta](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522in.roundrobin.bridgey%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Fround-robin-solutions%252Fbridgey%2522%252C%2522author%2522%253A%2522Round%2520Robin%2522%252C%2522name%2522%253A%2522Bridgey%2520by%2520Round%2520Robin%2522%252C%2522additionalSettings%2522%253A%2522%257B%255C%2522includePrereleases%255C%2522%253Atrue%252C%255C%2522filterReleaseTitlesByRegEx%255C%2522%253A%255C%2522%255B0-9%255D%252B%255B.%255D%255B0-9%255D%252B%255B.%255D%255B0-9%255D%252B%28-rr%255B.%255D%255B0-9%255D%252B%29%253F%28-beta%255B.%255D%255B0-9%255D%252B%29%253F%2524%255C%2522%257D%2522%257D)
@@ -58,7 +57,7 @@ brew install --cask round-robin-solutions/tap/bridgey-rr
 ```
 
 The cask comes from [round-robin-solutions/homebrew-tap](https://github.com/round-robin-solutions/homebrew-tap).
-It installs the newest Stable release (until there is one, the newest Beta) and removes the download
+It installs the newest Stable release and removes the download
 quarantine flag from the app, because the app is ad-hoc signed and not notarised yet. Homebrew 6 and
 later asks you to trust a third-party tap; naming the full cask as above trusts just that cask. The
 app updates itself afterwards, so `brew upgrade` leaves it alone; `brew uninstall --cask --zap
@@ -232,7 +231,8 @@ A reply that could not be sent comes back as a notification with its text and **
 The phone can keep every app's notifications for 7 days, including apps you do not forward. It is off
 until you turn it on, and it works with no computer connected.
 
-1. Tap the bell at the top of Home, then **Turn on**. Allow **notification access** if Android asks.
+1. Tap the bell at the top of Home, then **Turn on**. Allow **notification access** if Android asks. If **Notification
+   forwarding** is on, allowing it also starts sending new notifications to your connected devices.
    The switch is also in **Settings > Privacy**, with **Clear**.
 2. Choose **Latest** (by day), **By app** or **A to Z**. In the last two, tap an app to open its
    notifications. Search works in all three. Tap an app's icon to see only that app.
@@ -250,7 +250,8 @@ progress), are not kept either.
 
 ## Calls
 
-- **Call from the Mac:** copy a phone number and press **Call** in Bridgey or Control-Option-P. In
+- **Call from the Mac:** copy a phone number, then choose **Call the Copied Number** behind the **+** of the panel's
+  send bar, or press Control-Option-P. In
   apps with macOS Services, select a number and choose **Services > Call with Bridgey RR**. By
   default the phone shows a notification naming the Mac; tap it within two minutes to review the number in the dialer.
 - **Call status and answer controls on the Mac:** on the phone turn on **Settings > Notifications and calls > Calls**.
@@ -345,7 +346,7 @@ The Mac keeps a 30-day session record (device, times and counts, never what you 
 clear in the same pane.
 
 The other way round, **Share screen with other devices** (phone, Settings > Control) lets your computers, iPhones and iPads
-see the phone, and control it. It has one row per device: Default (follows **Unattended access**), Not shared, View only, Ask each time or Allow without
+see the phone, and control it once **Bridgey control** is on in Android's settings. It has one row per device: Default (follows **Unattended access**), Not shared, View only, Ask each time or Allow without
 asking.
 
 ## Media on all your devices
@@ -371,7 +372,7 @@ It is on by default.
 - **What it contacts.** While it is on, Bridgey keeps a connection to `connect.roundrobin.in`, which
   helps your devices find each other. When they cannot reach each other on the same Wi-Fi (or a
   private network such as Tailscale, or directly over the internet), the traffic goes through a
-  Round Robin relay.
+  relay: Cloudflare's, or one of Round Robin's own when that is not available.
 - **What the relay sees.** Only encrypted data: your devices' public addresses, and the timing and
   size of the traffic. Never device names, content or file names.
 - **Turn it off.** Settings > Devices > Connect away from home, on the phone or the Mac (Settings > Away from home on a PC). With
@@ -465,8 +466,12 @@ What the optional permissions are for:
 | Notifications (Android 13+) | The connection notification, transfer progress and Send copied item |
 | Notification access | Forwarding phone notifications; reading code messages; the notification history on the phone |
 | SMS | Text messages: your conversations on the Mac and sending replies (only if you turn it on) |
-| Contacts | Text messages: names instead of numbers, and finding a contact for a new message |
+| Contacts | Text messages and the Calls window: names instead of numbers, and finding a contact |
 | Phone | Call status and Answer, Decline, Hang Up (only if you turn on Calls); choosing the SIM for Text messages on a dual-SIM phone |
+| Call history | Recent calls in the Calls window (only if you turn it on) |
+| Camera | Taking a photo when another device asks for one, after you tap |
+| Do Not Disturb access | Following a Mac's Focus (only if you turn it on) |
+| Bridgey control (Accessibility) | Letting a device you allow tap and type on the phone while it sees the screen |
 | Photos and videos | Choosing files to send, letting your other devices browse them, and sending the last screenshot or recording (needs all of them) |
 | Battery optimisation | Staying connected while the phone sleeps |
 | Install unknown apps | Installing Bridgey's own updates |
@@ -474,9 +479,9 @@ What the optional permissions are for:
 | Logs (ADB only) | The optional "Background clipboard (advanced)" in the developer menu |
 
 On the Mac: Local network (always), Notifications (for phone alerts), Bluetooth (linking for
-codes), Accessibility (remote control) and Automation (Music or Spotify control). Bridgey does not
-ask for location, contacts, SMS, call history, camera, microphone or screen recording in the normal
-build.
+codes), Accessibility (remote control, Lock from the phone, pasting from Clipboard History), Screen Recording
+(showing this Mac's screen on a device you allow), system audio (muting a player during calls) and Automation (Music or
+Spotify, and the browser tab you send). Bridgey does not ask for location or the microphone on either.
 
 ## Reset local data
 

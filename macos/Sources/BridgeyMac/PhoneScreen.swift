@@ -563,7 +563,7 @@ func screenStatusText(_ status: ScreenStatus, phone: String) -> String {
     case .waiting: String(format: L10n.text("screen.status.waiting", fallback: "Tap the notification on %@"), phone)
     case .declined: String(format: L10n.text("screen.status.declined", fallback: "%@ did not share its screen"), phone)
     case .busy: String(format: L10n.text("screen.status.busy", fallback: "%@ is sharing its screen with another device"), phone)
-    case .disabled: String(format: L10n.text("screen.status.disabled", fallback: "Share screen with Macs is off on %@"), phone)
+    case .disabled: String(format: L10n.text("screen.status.disabled", fallback: "Share screen with other devices is off on %@"), phone)
     case .failed: String(format: L10n.text("screen.status.failed", fallback: "%@ could not share its screen"), phone)
     }
 }
@@ -585,7 +585,7 @@ func screenEndedText(_ reason: ScreenStopReason, phone: String) -> String {
     switch reason {
     case .user, .ended: String(format: L10n.text("screen.ended.phone", fallback: "Sharing stopped on %@"), phone)
     case .screenOff: String(format: L10n.text("screen.ended.screenOff", fallback: "%@ locked its screen"), phone)
-    case .disabled: String(format: L10n.text("screen.status.disabled", fallback: "Share screen with Macs is off on %@"), phone)
+    case .disabled: String(format: L10n.text("screen.status.disabled", fallback: "Share screen with other devices is off on %@"), phone)
     case .timeout: String(format: L10n.text("screen.ended.timeout", fallback: "Lost the screen of %@"), phone)
     case .closed, .invalid, .failed: String(format: L10n.text("screen.ended.failed", fallback: "The screen of %@ stopped"), phone)
     }
