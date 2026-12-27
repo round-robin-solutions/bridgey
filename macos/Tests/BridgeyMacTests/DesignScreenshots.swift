@@ -179,7 +179,7 @@ final class DesignScreenshots: XCTestCase {
         model.remoteFeatures = Dictionary(uniqueKeysWithValues: BridgeyFeature.allCases.map { ($0, true) })
         model.launchAtLogin = true
         model.receiveFolderPath = NSHomeDirectory() + "/Downloads/Bridgey"
-        model.shortcutKeys = [.clipboard: "C", .call: "P", .link: "Off", .ping: "Off"]
+        model.shortcutKeys = [.clipboard: "\u{2303}\u{2325}C", .call: "\u{2303}\u{2325}P"]
         model.mediaPlayer = .music
         model.pauseForCalls = true
         model.activityCount = 6

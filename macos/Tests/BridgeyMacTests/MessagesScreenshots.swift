@@ -210,9 +210,6 @@ final class MessagesScreenshots: XCTestCase {
                                                                 sims: [SmsSim(subId: 1, slot: 0, label: "Jio"), SmsSim(subId: 2, slot: 1, label: "Airtel")],
                                                                 cursor: .zero))
         settings.historyEnabled = true
-        settings.history = [NotificationHistoryItem(id: "1", packageName: "com.google.android.apps.messaging", applicationName: "Messages",
-                                                    title: "Anna Kapoor", text: "Booked a table at Olive for 6", receivedAt: at(27, 9, 30),
-                                                    deviceID: phoneID, notificationID: "n1", smsThreadID: 7, smsReply: true)]
         for scheme in [ColorScheme.light, .dark] {
             let view = BrandRoot(reduceMotion: false) {
                 VStack(alignment: .leading, spacing: 16) {

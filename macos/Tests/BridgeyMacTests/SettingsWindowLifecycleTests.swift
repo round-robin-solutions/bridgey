@@ -35,6 +35,10 @@ final class SettingsWindowLifecycleTests: XCTestCase {
         XCTAssertFalse(window.collectionBehavior.contains(.transient))
         XCTAssertTrue(window.styleMask.contains(.closable))
         XCTAssertTrue(window.styleMask.contains(.miniaturizable))
+        // Taller or shorter, never wider.
+        XCTAssertTrue(window.styleMask.contains(.resizable))
+        XCTAssertEqual(window.contentMinSize.width, window.contentMaxSize.width)
+        XCTAssertLessThan(window.contentMinSize.height, window.contentMaxSize.height)
         XCTAssertEqual(window.identifier, SettingsSearchKeys.windowID)
         XCTAssertNil(window.parent)
     }

@@ -71,12 +71,14 @@ final class SetupFlowTests: XCTestCase {
 
     func testQuickSetupTurnsOnTheEssentialsOnlyWhereTheyAreOff() {
         let fresh = SetupFlow().changes(for: .chooseQuick, facts: paired)
-        XCTAssertEqual(Set(fresh), [.on(.featureClipboard), .off(.autoClipboard), .on(.featureNotifications)])
+        XCTAssertEqual(Set(fresh), [.on(.featureClipboard), .off(.autoClipboard), .on(.featureNotifications),
+                                    .on(.featureFiles), .on(.featureLinks), .on(.featureFindDevice)])
         // A rerun with an automatic clipboard keeps it.
         var rerun = paired
         rerun.current[.featureClipboard] = "true"
         rerun.current[.autoClipboard] = "true"
-        XCTAssertEqual(SetupFlow().changes(for: .chooseQuick, facts: rerun), [.on(.featureNotifications)])
+        XCTAssertEqual(SetupFlow().changes(for: .chooseQuick, facts: rerun),
+                       [.on(.featureNotifications), .on(.featureFiles), .on(.featureLinks), .on(.featureFindDevice)])
     }
 
     func testThePathAsksOnlyForWhatWasPicked() {
