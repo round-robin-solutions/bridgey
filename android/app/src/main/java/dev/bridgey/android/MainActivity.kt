@@ -1011,6 +1011,26 @@ private fun BridgeyApp(
         }
     }
 
+    val timeline = dev.bridgey.android.ui.rememberTimelineActions(
+        log = activityLog,
+        settings = settings,
+        settingsApplications = settingsState.notificationApplications,
+        disabledApplications = settingsState.disabledNotificationPackages,
+        snackbar = snackbar,
+        devicePages = rings.mapNotNullTo(HashSet()) { ring -> ring.deviceId.takeIf { ring.trusted } },
+        notificationAccess = notificationAccessEnabled,
+        turnOnNotificationAccess = { permissionPrompt = PermissionPrompt.NotificationForwarding },
+        copied = pairing::timelineCopied,
+        openDevice = { stack.push(Route.Device(it)) },
+        openUpdates = { updateAllSheet = true },
+        openCodes = {
+            val route = settingsRoute(SettingsSection.NOTIFICATIONS)
+            searchHost.open(route.key, context.getString(R.string.codes_title), scope = dev.bridgey.android.ui.SettingsCard.CODES.key)
+            stack.push(route)
+        },
+        openNotificationApps = { stack.push(Route.NotificationApps) },
+    )
+
     val animatorScale = rememberAnimatorScale()
     val motion = remember(animatorScale, reduceMotion) { resolveMotion(animatorScale, reduceMotion) }
     CompositionLocalProvider(LocalMotion provides motion, LocalShowPreviews provides showPreviews, dev.bridgey.android.ui.search.LocalSettingsSearch provides searchHost) {
@@ -1042,6 +1062,7 @@ private fun BridgeyApp(
                         attach = { attach.open(target?.deviceId) },
                         lookForDevices = pairing::lookForDevices,
                         live = liveActions,
+                        timeline = timeline,
                     ),
                     snackbar = snackbar,
                     deviceName = nameFor,
@@ -1139,6 +1160,7 @@ private fun BridgeyApp(
                                 setSync = { on -> ring.deviceId?.let { pairing.settingsSync.setDeviceEnabled(it, on) } },
                                 openChoice = { choice -> ring.deviceId?.let { showDeviceChoice(choice, it) } },
                                 live = liveActions,
+                                timeline = timeline.copy(devicePages = emptySet()),
                             ),
                             snackbar = snackbar,
                             deviceName = nameFor,

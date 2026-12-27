@@ -190,7 +190,8 @@ fun streamRows(
 ): List<StreamRow> {
     val visible = ActivityHistory.prune(items, now)
         .filter { filter.category == null || it.kind.category == filter.category }
-        .filter { deviceId == null || it.deviceId == deviceId }
+        // One copy or alert for several devices is on each of their pages.
+        .filter { deviceId == null || it.deviceId == deviceId || it.peers.orEmpty().any { peer -> peer.deviceId == deviceId } }
     val rows = mutableListOf<StreamRow>()
     visible.groupBy { daySection(it.atMillis, now, zone) }
         .toSortedMap()

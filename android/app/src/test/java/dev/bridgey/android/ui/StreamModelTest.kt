@@ -5,6 +5,8 @@ import dev.bridgey.android.PairingState
 import dev.bridgey.android.TrustedDevice
 import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.activity.ActivityKind
+import dev.bridgey.android.activity.ActivityPeer
+import dev.bridgey.android.activity.ActivityPeerState
 import dev.bridgey.android.activity.TransferOutcome
 import dev.bridgey.android.activity.transferOutcome
 import dev.bridgey.android.ui.motion.MotionMode
@@ -126,6 +128,18 @@ class StreamModelTest {
             listOf("header:TODAY", "item:5", "item:4", "header:YESTERDAY", "item:2"),
             streamRows(items, StreamFilter.ALL, "b", now, zone).map { it.key },
         )
+    }
+
+    /** Report 1, bug 2: a copy or alert for several devices was on one device's page only. */
+    @Test
+    fun anItemForSeveralDevicesIsOnEachOfTheirPages() {
+        val shared = item(1, ActivityKind.NOTIFICATIONS_SHOWN, "a", 1).copy(
+            peers = listOf(ActivityPeer("a", "A", ActivityPeerState.DELIVERED), ActivityPeer("b", "B", ActivityPeerState.QUIET)),
+        )
+        fun onPage(id: String) = streamRows(listOf(shared), StreamFilter.ALL, id, now, zone).any { it.key == "item:1" }
+        assertTrue(onPage("a"))
+        assertTrue(onPage("b"))
+        assertFalse(onPage("c"))
     }
 
     @Test

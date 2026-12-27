@@ -75,6 +75,11 @@
         <intent>
             <action android:name="android.telecom.InCallService" />
         </intent>
+        <!-- Timeline: an alert's row shows its app's icon and opens the app once the notification is gone. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- Text messages, Block on phone: Android's own Blocked numbers screen (sms/BlockedNumbers.kt). -->
         <intent>
             <action android:name="android.telecom.action.MANAGE_BLOCKED_NUMBERS" />

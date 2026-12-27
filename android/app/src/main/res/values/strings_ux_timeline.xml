@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The activity timeline's rows: titles, details, taps, the menu and Undo. -->
+<resources>
+    <string name="timeline_alert">Alert</string>
+    <string name="timeline_app_alert">%1$s alert</string>
+    <plurals name="timeline_shown_on_others">
+        <item quantity="one">Shown on %1$s and %2$d other</item>
+        <item quantity="other">Shown on %1$s and %2$d others</item>
+    </plurals>
+    <string name="timeline_sent_quietly">Sent quietly</string>
+    <string name="timeline_link_sent_to">Sent to %1$s</string>
+    <string name="timeline_link_from">From %1$s</string>
+    <string name="timeline_gone">Moved or deleted</string>
+
+    <!-- What a tap does, as TalkBack says it. -->
+    <string name="timeline_open_notification">Open notification</string>
+    <string name="timeline_open_app">Open the app</string>
+    <string name="timeline_open_app_named">Open %1$s</string>
+    <string name="timeline_open_file">Open file</string>
+    <string name="timeline_open_folder">Open folder</string>
+    <string name="timeline_open_link">Open link</string>
+    <string name="timeline_open_calls">Open call history</string>
+    <string name="timeline_open_updates">Open updates</string>
+    <string name="timeline_open_codes">Open code settings</string>
+    <string name="timeline_open_failed">Couldn\'t open it on this phone</string>
+
+    <string name="timeline_more">More actions</string>
+    <string name="timeline_clear_notification">Clear notification</string>
+    <string name="timeline_clear_notifications">Clear notifications</string>
+    <string name="timeline_stop_forwarding">Stop forwarding %1$s</string>
+    <string name="timeline_show_in_folder">Show in folder</string>
+    <string name="timeline_send_to">Send to…</string>
+    <string name="timeline_copy_link">Copy link</string>
+    <string name="timeline_link_copied">Link copied</string>
+
+    <string name="timeline_remove">Remove from activity</string>
+    <string name="timeline_removed">Removed</string>
+    <plurals name="timeline_removed_count">
+        <item quantity="one">%1$d removed</item>
+        <item quantity="other">%1$d removed</item>
+    </plurals>
+    <string name="timeline_stopped_forwarding">%1$s alerts stay on this phone</string>
+    <string name="timeline_undo">Undo</string>
+
+    <string name="timeline_empty_alerts">Alerts sent to your computers show here for 7 days.</string>
+    <string name="timeline_empty_alerts_off">Bridgey needs notification access to send alerts to your computers.</string>
+    <string name="timeline_turn_on_access">Turn on</string>
+    <string name="timeline_empty_files">Files you send or receive show here for 7 days.</string>
+    <string name="timeline_empty_calls">Calls shown on your computers or started there show here for 7 days.</string>
+</resources>

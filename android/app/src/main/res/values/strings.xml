@@ -66,12 +66,10 @@
     <string name="stream_clipboard_failed_detail">Could not write it on this phone</string>
     <string name="stream_file_unnamed">File</string>
     <string name="stream_file_sent_detail">Sent to %1$s</string>
-    <string name="stream_file_received_detail">From %1$s, in Download/Bridgey</string>
+    <string name="stream_file_received_detail">From %1$s</string>
     <string name="stream_file_failed_detail">Not delivered, %1$s</string>
     <string name="stream_link_sent_title">Link sent to %1$s</string>
-    <string name="stream_link_sent_detail">Opens when you tap it there</string>
     <string name="stream_link_received_title">Link from %1$s</string>
-    <string name="stream_link_received_detail">Link</string>
     <plurals name="stream_alerts_title">
         <item quantity="one">%1$d alert</item>
         <item quantity="other">%1$d alerts</item>
@@ -95,7 +93,7 @@
         <item quantity="other">%1$d %2$s alerts</item>
     </plurals>
     <string name="settings_show_previews">Show previews in activity</string>
-    <string name="settings_show_previews_detail">Clipboard text, app names and callers. Off keeps only what happened.</string>
+    <string name="settings_show_previews_detail">Clipboard text, links, app names and callers. Off keeps only what happened.</string>
     <string name="stream_shown_on">Shown on %1$s</string>
     <string name="stream_call_started_title">Call started from %1$s</string>
     <string name="stream_call_started_detail">Placed on this phone</string>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The activity timeline's rows: titles, details, taps, the menu and Undo. -->
+<resources>
+    <string name="timeline_alert">Уведомление</string>
+    <string name="timeline_app_alert">Уведомление %1$s</string>
+    <plurals name="timeline_shown_on_others">
+        <item quantity="one">Показано на %1$s и ещё %2$d устройстве</item>
+        <item quantity="few">Показано на %1$s и ещё %2$d устройствах</item>
+        <item quantity="many">Показано на %1$s и ещё %2$d устройствах</item>
+        <item quantity="other">Показано на %1$s и ещё %2$d устройствах</item>
+    </plurals>
+    <string name="timeline_sent_quietly">Отправлено без звука</string>
+    <string name="timeline_link_sent_to">Отправлена на %1$s</string>
+    <string name="timeline_link_from">С %1$s</string>
+    <string name="timeline_gone">Перемещено или удалено</string>
+
+    <!-- What a tap does, as TalkBack says it. -->
+    <string name="timeline_open_notification">Открыть уведомление</string>
+    <string name="timeline_open_app">Открыть приложение</string>
+    <string name="timeline_open_app_named">Открыть %1$s</string>
+    <string name="timeline_open_file">Открыть файл</string>
+    <string name="timeline_open_folder">Открыть папку</string>
+    <string name="timeline_open_link">Открыть ссылку</string>
+    <string name="timeline_open_calls">Открыть журнал звонков</string>
+    <string name="timeline_open_updates">Открыть обновления</string>
+    <string name="timeline_open_codes">Открыть настройки кодов</string>
+    <string name="timeline_open_failed">Не удалось открыть на этом телефоне</string>
+
+    <string name="timeline_more">Другие действия</string>
+    <string name="timeline_clear_notification">Убрать уведомление</string>
+    <string name="timeline_clear_notifications">Убрать уведомления</string>
+    <string name="timeline_stop_forwarding">Не пересылать %1$s</string>
+    <string name="timeline_show_in_folder">Показать в папке</string>
+    <string name="timeline_send_to">Отправить на…</string>
+    <string name="timeline_copy_link">Скопировать ссылку</string>
+    <string name="timeline_link_copied">Ссылка скопирована</string>
+
+    <string name="timeline_remove">Убрать из активности</string>
+    <string name="timeline_removed">Убрано</string>
+    <plurals name="timeline_removed_count">
+        <item quantity="one">Убрана %1$d запись</item>
+        <item quantity="few">Убраны %1$d записи</item>
+        <item quantity="many">Убрано %1$d записей</item>
+        <item quantity="other">Убрано %1$d записи</item>
+    </plurals>
+    <string name="timeline_stopped_forwarding">Уведомления %1$s остаются на этом телефоне</string>
+    <string name="timeline_undo">Отменить</string>
+
+    <string name="timeline_empty_alerts">Уведомления, отправленные на компьютеры, хранятся здесь 7 дней.</string>
+    <string name="timeline_empty_alerts_off">Чтобы отправлять уведомления на компьютеры, Bridgey нужен доступ к уведомлениям.</string>
+    <string name="timeline_turn_on_access">Включить</string>
+    <string name="timeline_empty_files">Отправленные и полученные файлы хранятся здесь 7 дней.</string>
+    <string name="timeline_empty_calls">Звонки, показанные на компьютерах или начатые с них, хранятся здесь 7 дней.</string>
+</resources>

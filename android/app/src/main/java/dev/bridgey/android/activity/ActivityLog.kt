@@ -1,5 +1,6 @@
 package dev.bridgey.android.activity
 
+import dev.bridgey.android.validatedWebLink
 import java.io.File
 import java.util.concurrent.Executor
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,10 +14,10 @@ enum class ActivityCategory { CLIPBOARD, FILES, ALERTS, CALLS, OTHER }
 
 /**
  * What happened. Clipboard events keep a one-line preview (or "hidden" for sensitive clips),
- * alerts keep the app's name, incoming calls keep the caller when the call notification shows
- * one. Never link addresses, notification titles or text, or phone numbers.
- * [mergeWindowMillis] folds a burst of the same event (same device, app and caller) into one
- * item with a count.
+ * alerts keep the app's name and package, incoming calls keep the caller when the call notification
+ * shows one, links keep their address: all of these only while previews are on. Never notification
+ * titles or text, or phone numbers. [mergeWindowMillis] folds a burst of the same event (same app and
+ * caller for alerts, whichever device showed them) into one item with a count.
  */
 enum class ActivityKind(val key: String, val category: ActivityCategory, val mergeWindowMillis: Long = 0) {
     CLIPBOARD_SENT("clipboard_sent", ActivityCategory.CLIPBOARD),
@@ -88,8 +89,16 @@ enum class ActivityKind(val key: String, val category: ActivityCategory, val mer
 
     val carriesAppName: Boolean get() = this == NOTIFICATIONS_SHOWN || this == CODE_CLOUD_READ
 
-    /** One copy to several devices, or one clip that came through several: each device and how it went. */
-    val carriesPeers: Boolean get() = this == CLIPBOARD_SENT || this == CLIPBOARD_RECEIVED || this == CLIP_OFFER_SENT || this == CLIP_OFFER_RECEIVED
+    /** Forwarded to computers: one item, whichever of them showed it. */
+    val isAlert: Boolean get() = this == NOTIFICATIONS_SHOWN || this == CALL_SHOWN
+
+    /** One copy to several devices, one clip that came through several, or one alert: each device and how it went. */
+    val carriesPeers: Boolean get() = this == CLIPBOARD_SENT || this == CLIPBOARD_RECEIVED || this == CLIP_OFFER_SENT || this == CLIP_OFFER_RECEIVED || isAlert
+
+    /** What was received can be opened: the saved file's or folder's address. */
+    val carriesTarget: Boolean get() = this == FILE_RECEIVED || this == FOLDER_RECEIVED || this == FOLDER_INCOMPLETE
+
+    val carriesUrl: Boolean get() = this == LINK_SENT || this == LINK_RECEIVED
 
     /** The detail field: folder tokens, or settings sync tokens. */
     fun cleanDetail(value: String?): String? = when {
@@ -125,7 +134,10 @@ data class ActivityItem(
     val atMillis: Long,
     /** Clipboard offers: total size in bytes. */
     val bytes: Long? = null,
-    /** Clipboard offers: "text", "image" or "file". Automatic updates: a version or a short key ([ActivityKind.isAutoUpdate]). */
+    /**
+     * Clipboard offers: "text", "image" or "file". Automatic updates: a version or a short key ([ActivityKind.isAutoUpdate]).
+     * Calls: [CALL_FROM_PHONE] or [CALL_FROM_APP].
+     */
     val content: String? = null,
     /** Folders: how many files were saved (or sent). */
     val fileCount: Int? = null,
@@ -137,13 +149,26 @@ data class ActivityItem(
      */
     val detail: String? = null,
     /**
-     * Clipboard: every device one copy went to (or one clip came through), with how each one went. Names and
-     * states only. Null for items from before, and for other kinds.
+     * Clipboard: every device one copy went to (or one clip came through), with how each one went. Alerts and
+     * calls: every device that received it, and whether it alerted there. Names and states only. Null for items
+     * from before, and for other kinds.
      */
     val peers: List<ActivityPeer>? = null,
+    /** Alerts, and calls in an app: the app's package. Only with previews on. */
+    val packageName: String? = null,
+    /** Alerts: Bridgey's own hashed notification IDs, newest first. Never Android's key, which can hold a tag or number. */
+    val notificationIds: List<String>? = null,
+    /** Received files and folders: the content address they were saved at. */
+    val target: String? = null,
+    /** Links: the address. Only with previews on. */
+    val url: String? = null,
 )
 
-/** How a copy went for one device. Keys are shared with the Mac. */
+/** [ActivityItem.content] of a call: from the phone's own dialler, or from an app such as WhatsApp. */
+const val CALL_FROM_PHONE = "phone"
+const val CALL_FROM_APP = "app"
+
+/** How a copy or an alert went for one device. Keys are shared with the Mac, except [QUIET]. */
 enum class ActivityPeerState(val key: String) {
     PENDING("pending"),
     DELIVERED("delivered"),
@@ -151,6 +176,9 @@ enum class ActivityPeerState(val key: String) {
 
     /** Clipboard (or Copy images and files) is off there. */
     OFF("off"),
+
+    /** Alerts: it is in that device's history, without an alert, because another one alerted. */
+    QUIET("quiet"),
     ;
 
     companion object {
@@ -200,6 +228,7 @@ private val AutoUpdateContent = Regex("^[A-Za-z0-9._+-]{1,64}$")
 internal fun cleanContent(kind: ActivityKind, content: String?): String? = when {
     kind.isClipOffer -> content?.takeIf { it in ClipContents }
     kind.isAutoUpdate -> content?.takeIf { AutoUpdateContent.matches(it) }
+    kind == ActivityKind.CALL_SHOWN -> content?.takeIf { it == CALL_FROM_PHONE || it == CALL_FROM_APP }
     kind == ActivityKind.CODE_CLOUD_READ -> content?.takeIf { word -> dev.bridgey.android.agents.CloudRead.entries.any { it.word == word } }
     else -> null
 }
@@ -225,6 +254,68 @@ object ActivityHistory {
     private const val MAX_FILE_NAME_LENGTH = 255
     private const val MAX_DESTINATION_LENGTH = 128
     const val MAX_PEERS = 16
+    const val MAX_NOTIFICATION_IDS = 20
+    private const val MAX_TARGET_LENGTH = 4_096
+
+    /** One alert's rows for several devices were written together, a few milliseconds apart. */
+    private const val FOLD_WINDOW_MILLIS = 2_000L
+
+    private val packagePattern = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*$")
+    private val notificationIdPattern = Regex("^[0-9a-f]{64}$")
+
+    private fun cleanPackage(kind: ActivityKind, value: String?): String? =
+        value?.takeIf { kind.isAlert && it.length <= 256 && packagePattern.matches(it) }
+
+    private fun cleanNotificationIds(kind: ActivityKind, values: List<String>?): List<String>? =
+        values?.takeIf { kind == ActivityKind.NOTIFICATIONS_SHOWN }?.filter(notificationIdPattern::matches)
+            ?.distinct()?.take(MAX_NOTIFICATION_IDS)?.ifEmpty { null }
+
+    private fun cleanTarget(kind: ActivityKind, value: String?): String? =
+        value?.takeIf { kind.carriesTarget && it.startsWith("content://") && it.length <= MAX_TARGET_LENGTH }
+
+    private fun cleanUrl(kind: ActivityKind, value: String?): String? =
+        value?.takeIf { kind.carriesUrl }?.let(::validatedWebLink)
+
+    private fun ActivityItem.devices(): List<ActivityPeer> = peers ?: listOf(ActivityPeer(deviceId, deviceName, ActivityPeerState.DELIVERED))
+
+    /** Every device of two alerts that became one row, newest first. A device that alerted once counts as alerted. */
+    private fun joinPeers(kind: ActivityKind, newer: List<ActivityPeer>, older: List<ActivityPeer>): List<ActivityPeer>? {
+        val joined = (newer + older).groupBy { it.deviceId ?: it.deviceName }.values.map { same ->
+            same.first().copy(state = if (same.any { it.state == ActivityPeerState.DELIVERED }) ActivityPeerState.DELIVERED else same.first().state)
+        }
+        return cleanPeers(kind, joined.sortedBy { if (it.state == ActivityPeerState.DELIVERED) 0 else 1 })
+    }
+
+    /**
+     * Up to 1.1 Beta 2 one alert wrote one row per computer. Those rows (they have no peers) become one, with the
+     * highest count, because each row counted the same alerts.
+     */
+    internal fun foldAlerts(items: List<ActivityItem>): List<ActivityItem> {
+        val folded = ArrayList<ActivityItem>(items.size)
+        val open = HashSet<Long>()
+        items.forEach { item ->
+            if (!item.kind.isAlert || item.peers != null || item.deviceId == null) {
+                folded += item
+                return@forEach
+            }
+            val index = folded.indexOfFirst { kept ->
+                kept.id in open && kept.kind == item.kind && kept.appName == item.appName && kept.preview == item.preview &&
+                    kotlin.math.abs(kept.atMillis - item.atMillis) <= FOLD_WINDOW_MILLIS && kept.devices().none { it.deviceId == item.deviceId }
+            }
+            if (index < 0) {
+                open += item.id
+                folded += item
+            } else {
+                val kept = folded[index]
+                folded[index] = kept.copy(
+                    count = maxOf(kept.count, item.count),
+                    atMillis = maxOf(kept.atMillis, item.atMillis),
+                    peers = joinPeers(item.kind, kept.devices(), item.devices()),
+                )
+            }
+        }
+        return folded
+    }
 
     /** The peers an item of [kind] may keep: bounded, names trimmed, at most one entry per device. */
     fun cleanPeers(kind: ActivityKind, peers: List<ActivityPeer>?): List<ActivityPeer>? {
@@ -265,6 +356,10 @@ object ActivityHistory {
         destination: String? = null,
         detail: String? = null,
         peers: List<ActivityPeer>? = null,
+        packageName: String? = null,
+        notificationIds: List<String>? = null,
+        target: String? = null,
+        url: String? = null,
     ): List<ActivityItem> {
         val cleanPeers = cleanPeers(kind, peers)
         val isSensitive = sensitive && kind.carriesPreview
@@ -273,6 +368,8 @@ object ActivityHistory {
         val cleanBytes = if (kind.isClipOffer || kind.isFolder) bytes?.coerceAtLeast(0) else null
         val cleanContent = cleanContent(kind, content)
         val cleanCount = if (kind.isClipOffer) itemCount.coerceIn(1, 9_999) else 1
+        val cleanPackage = cleanPackage(kind, packageName)
+        val cleanIds = cleanNotificationIds(kind, notificationIds)
         if (kind.isClipOffer && kind.mergeWindowMillis > 0) {
             val newest = items.firstOrNull()
             if (newest != null && newest.kind == kind && newest.deviceId == deviceId &&
@@ -290,12 +387,24 @@ object ActivityHistory {
                 return prune(listOf(merged) + items.drop(1), now)
             }
         } else if (kind.mergeWindowMillis > 0) {
+            // Alerts and calls: the device does not matter, or each computer would get its own row.
             val match = items.firstOrNull {
-                it.kind == kind && it.deviceId == deviceId && it.appName == cleanApp && it.preview == cleanPreview &&
+                it.kind == kind && it.appName == cleanApp && it.preview == cleanPreview && it.content == cleanContent &&
+                    (it.packageName == null || cleanPackage == null || it.packageName == cleanPackage) &&
                     now >= it.atMillis && now - it.atMillis <= kind.mergeWindowMillis
             }
             if (match != null) {
-                val merged = match.copy(count = match.count + 1, atMillis = now, deviceName = cleanName(deviceName))
+                val sameDevice = cleanPeers == null && match.peers == null && match.deviceId == deviceId
+                val newest = cleanPeers ?: listOf(ActivityPeer(deviceId, deviceName, ActivityPeerState.DELIVERED))
+                val merged = match.copy(
+                    count = (match.count + 1).coerceAtMost(9_999),
+                    atMillis = now,
+                    deviceId = deviceId?.take(64),
+                    deviceName = cleanName(deviceName),
+                    peers = if (sameDevice) null else joinPeers(kind, newest, match.devices()),
+                    packageName = cleanPackage ?: match.packageName,
+                    notificationIds = cleanNotificationIds(kind, cleanIds.orEmpty() + match.notificationIds.orEmpty()),
+                )
                 return prune(listOf(merged) + items.filter { it.id != match.id }, now)
             }
         }
@@ -317,6 +426,10 @@ object ActivityHistory {
             destination = if (kind.isFolder) destination?.trim()?.take(MAX_DESTINATION_LENGTH)?.ifBlank { null } else null,
             detail = kind.cleanDetail(detail),
             peers = cleanPeers,
+            packageName = cleanPackage,
+            notificationIds = cleanIds,
+            target = cleanTarget(kind, target),
+            url = cleanUrl(kind, url),
         )
         return prune(listOf(item) + items, now)
     }
@@ -344,6 +457,10 @@ object ActivityHistory {
                     .put("destination", item.destination ?: JSONObject.NULL)
                     .put("detail", item.detail ?: JSONObject.NULL)
                     .apply {
+                        item.packageName?.let { put("packageName", it) }
+                        item.notificationIds?.let { put("notificationIds", JSONArray(it)) }
+                        item.target?.let { put("target", it) }
+                        item.url?.let { put("url", it) }
                         item.peers?.let { peers ->
                             put(
                                 "peers",
@@ -363,6 +480,19 @@ object ActivityHistory {
             )
         }
     }.toString()
+
+    /** [encode], without the oldest items when all of them would not fit [maxBytes] (a longer file is not read back). */
+    fun encodeWithin(items: List<ActivityItem>, maxBytes: Long): String {
+        var kept = items
+        while (true) {
+            val json = encode(kept)
+            if (kept.isEmpty() || json.toByteArray(Charsets.UTF_8).size <= maxBytes) return json
+            kept = kept.take(kept.size * 3 / 4)
+        }
+    }
+
+    /** An optional text field: absent, null and empty are all null. */
+    private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 
     private fun decodePeers(kind: ActivityKind, array: JSONArray?): List<ActivityPeer>? {
         if (array == null || !kind.carriesPeers) return null
@@ -405,9 +535,15 @@ object ActivityHistory {
                 },
                 detail = if (value.has("detail") && !value.isNull("detail")) kind.cleanDetail(value.optString("detail")) else null,
                 peers = decodePeers(kind, value.optJSONArray("peers")),
+                packageName = cleanPackage(kind, value.text("packageName")),
+                notificationIds = value.optJSONArray("notificationIds")?.let { ids ->
+                    cleanNotificationIds(kind, (0 until minOf(ids.length(), MAX_NOTIFICATION_IDS)).map { ids.optString(it) })
+                },
+                target = cleanTarget(kind, value.text("target")),
+                url = cleanUrl(kind, value.text("url")),
             )
         }
-        return prune(items, now)
+        return prune(foldAlerts(items), now)
     }
 }
 
@@ -424,6 +560,9 @@ class ActivityLog(
     private val mutableItems = MutableStateFlow(load())
     val items: StateFlow<List<ActivityItem>> = mutableItems.asStateFlow()
     private var nextId = (mutableItems.value.maxOfOrNull { it.id } ?: 0L) + 1
+
+    /** Taken out with [remove] since the last [clear]: Undo never brings back what was erased. */
+    private val removedIds = HashSet<Long>()
 
     @Synchronized
     fun record(
@@ -442,12 +581,17 @@ class ActivityLog(
         destination: String? = null,
         detail: String? = null,
         peers: List<ActivityPeer>? = null,
+        packageName: String? = null,
+        notificationIds: List<String>? = null,
+        target: String? = null,
+        url: String? = null,
     ): Long? {
         val now = clock()
         val newId = nextId
         val updated = ActivityHistory.add(
             mutableItems.value, kind, deviceId, deviceName, fileName, now, newId, preview, appName, sensitive, automatic,
             bytes, content, itemCount, fileCount, destination, detail, peers,
+            packageName, notificationIds, target, url,
         )
         val created = updated.any { it.id == newId }
         if (created) nextId += 1
@@ -471,6 +615,27 @@ class ActivityLog(
         return true
     }
 
+    /** Takes one item out of the timeline. The file, link or notification it is about stays. Null when it is gone already. */
+    @Synchronized
+    fun remove(id: Long): ActivityItem? {
+        val item = mutableItems.value.firstOrNull { it.id == id } ?: return null
+        val updated = mutableItems.value.filter { it.id != id }
+        removedIds += id
+        mutableItems.value = updated
+        persist(updated)
+        return item
+    }
+
+    /** Undo of [remove]: the same items, back in their places. */
+    @Synchronized
+    fun restore(items: List<ActivityItem>) {
+        val missing = items.filter { removedIds.remove(it.id) }
+        if (missing.isEmpty()) return
+        val updated = ActivityHistory.prune(mutableItems.value + missing, clock())
+        mutableItems.value = updated
+        persist(updated)
+    }
+
     /** Drops expired items; called when the stream is shown. */
     @Synchronized
     fun prune() {
@@ -483,6 +648,7 @@ class ActivityLog(
 
     @Synchronized
     fun clear() {
+        removedIds.clear()
         mutableItems.value = emptyList()
         val target = file ?: return
         io.execute { synchronized(fileLock) { target.delete() } }
@@ -500,7 +666,7 @@ class ActivityLog(
 
     private fun persist(items: List<ActivityItem>) {
         val target = file ?: return
-        val json = ActivityHistory.encode(items)
+        val json = ActivityHistory.encodeWithin(items, MAX_FILE_BYTES)
         io.execute {
             synchronized(fileLock) {
                 runCatching {

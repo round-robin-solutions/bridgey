@@ -70,18 +70,23 @@ What an item stores: the kind of event, the device, the time, a count, and depen
 - clipboard sent or received: a one-line preview of the text (whitespace collapsed, at most 80
   characters). A clip marked sensitive on Android 13+ (`ClipDescription.EXTRA_IS_SENSITIVE`) is
   stored as "Hidden" with no text. Rich clips preview their plain text;
-- files: the name of the file you sent or received;
-- forwarded notifications: the app's name, grouped per device and app within 15 minutes
-  ("4 WhatsApp alerts"). Never notification titles or text;
-- incoming calls: the caller as shown in the call notification, when there is one.
+- files: the name of the file you sent or received, and for a received file or folder the content
+  address it was saved at, so a tap can open it;
+- forwarded notifications: the app's name and package, grouped per app within 15 minutes
+  ("4 WhatsApp alerts"), the devices that received them and which of them alerted, and Bridgey's
+  own hashed notification IDs. Never notification titles or text, or Android's notification key;
+- incoming calls: the caller as shown in the call notification, when there is one, whether it was a
+  phone call or an app's call, and the app's package for an app's call;
+- links: the address, for the same seven days.
 
-Link addresses and phone numbers are never stored. Settings > Privacy > "Show previews in
-activity" (on by default) turns previews, app names and callers off: new items then store none,
-and existing previews are hidden.
+Phone numbers are never stored in a field of their own. Settings > Privacy > "Show previews in
+activity" (on by default) turns previews, app names and packages, callers and link addresses off:
+new items then store none, and existing ones are hidden. Removing a row removes only the row, never
+the file, link or notification it is about.
 
 ### macOS activity stream and privacy
 
-The Mac panel shows the same kind of stream with the same rules: at most 200 items for seven days,
+The Mac panel shows the same kind of stream with its own rules: at most 200 items for seven days,
 one-line clipboard previews of at most 80 characters, alert app names grouped per device and app
 within 15 minutes, callers from forwarded call notifications, file names, and nothing else. It is
 kept in `~/Library/Application Support/in.roundrobin.bridgey/activity-stream.json`, owner-only

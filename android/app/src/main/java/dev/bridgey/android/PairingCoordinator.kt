@@ -167,6 +167,8 @@ data class FileTransferState(
     val outcome: TransferEnd? = null,
     /** When this row last showed progress; a transfer silent for [TransferStall.TIMEOUT_MILLIS] is failed. */
     val lastProgressAtMillis: Long = System.currentTimeMillis(),
+    /** Received files and folders: where this one was saved, once it is. */
+    val savedUri: Uri? = null,
 )
 
 enum class TransferKind { FILE, FOLDER }
@@ -2344,6 +2346,7 @@ class PairingCoordinator(
                     dev.bridgey.android.folders.FolderEnd.INTERRUPTED -> TransferEnd.INTERRUPTED
                     null -> null
                 },
+                savedUri = folder.rootUri?.takeIf { !folder.outgoing && !folder.active }?.let(Uri::parse),
             ))
         }
         pruneTransferHistory()
@@ -2945,7 +2948,8 @@ class PairingCoordinator(
 
     /**
      * Forwards permitted notification/call state, with one chosen alert presenter when smart routing
-     * is on and quiet history on compatible other Macs. Returns planned recipients for the activity stream.
+     * is on and quiet history on compatible other Macs. [onDelivered] runs after sending, with the devices that
+     * received it, and only when one did.
      */
     fun sendNotification(
         packageName: String,
@@ -2965,11 +2969,12 @@ class PairingCoordinator(
         preview: String? = null,
         detectSmsCodeCandidate: Boolean = false,
         alertEventId: String? = null,
-    ): List<DeviceConnection> = synchronized(notificationDispatchLock) {
+        onDelivered: ((List<dev.bridgey.android.routing.NotificationRecipient>) -> Unit)? = null,
+    ): Unit = synchronized(notificationDispatchLock) {
         val routed = settings.state.value.smartNotificationRouting
         val ticket = notificationAlertRoutes.plan(notificationId, pinOwner = routed, eventId = alertEventId.takeIf { callType == null }) {
             suggestedDevice(BridgeyFeature.NOTIFICATIONS).deviceId
-        } ?: return@synchronized emptyList()
+        } ?: return@synchronized
         val targets = notificationTargets(ticket.owner, routed)
         // A Mac with Calls off still sees the call, but gets no Answer, Decline or Hang Up.
         fun payload(callsEnabled: Boolean) = JSONObject()
@@ -3027,14 +3032,17 @@ class PairingCoordinator(
                         BridgeyLogging.policy, applicationName, packageName, smsDefaultApp, title, text))
                     sent
                 })
+            if (delivered.isNotEmpty()) {
+                onDelivered?.invoke(dev.bridgey.android.routing.notificationRecipients(
+                    ticket, delivered, allDevices = !routed, deviceId = { it.remoteDeviceId }, deviceName = { it.peerName },
+                ))
+            }
             // No receiver and revoked/dead receivers must not suppress permitted detector/cloud fallback.
             // This executes after notification dispatch on the same lane and uses its exact recipients.
             if (detectSmsCodeCandidate && notificationAlertRoutes.current(ticket)) {
                 agents.smsCandidate(notificationId, title, applicationName, text, timestamp) { notificationReaderLinks(delivered) }
             }
         }
-        val ids = targets.mapTo(HashSet()) { it.remoteDeviceId }
-        registry.connections().filter { it.deviceId in ids }
     }
 
     /**
@@ -3044,6 +3052,12 @@ class PairingCoordinator(
     fun sendNotificationRemoved(notificationId: String, callEnded: Boolean = false) = synchronized(notificationDispatchLock) {
         notificationAlertRoutes.remove(notificationId)
         sendNotificationReference("notifications.remove", notificationId, callEnded)
+    }
+
+    /** Copied from the timeline: it came from or went to the computers already, so Automatic clipboard leaves it alone. */
+    fun timelineCopied(text: String) {
+        val hash = clipboardHash(text)
+        registry.connectedIds().forEach { autoClipboardTracker.record(it, hash) }
     }
 
     fun hasNotificationRoute(notificationId: String): Boolean = notificationAlertRoutes.contains(notificationId)
@@ -5431,7 +5445,7 @@ class PairingCoordinator(
             mutableFileTransferStatus.value = appContext.getString(R.string.file_status_verify_failed)
             return fail(current, "File verification failed")
         }
-        updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_saved, transfer.displayName), false, TransferEnd.RECEIVED)
+        updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_saved, transfer.displayName), false, TransferEnd.RECEIVED, savedUri = savedUri)
         if (current.agent) {
             agents.record(
                 current.remoteDeviceId, dev.bridgey.android.agents.AuditAction.FILES_RECEIVE, dev.bridgey.android.agents.AuditOutcome.DELIVERED,
@@ -5522,6 +5536,7 @@ class PairingCoordinator(
         active: Boolean,
         outcome: TransferEnd? = if (active) null else TransferEnd.FAILED,
         running: Boolean = false,
+        savedUri: Uri? = null,
     ) {
         val deviceId = transferDevices[id]
         val deviceName = deviceId?.let { device ->
@@ -5548,6 +5563,7 @@ class PairingCoordinator(
                 deviceId = deviceId ?: previous?.deviceId,
                 deviceName = deviceName ?: previous?.deviceName.orEmpty(),
                 outcome = outcome,
+                savedUri = savedUri ?: previous?.savedUri,
             ))
         }
         if (!changed) return

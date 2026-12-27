@@ -72,8 +72,10 @@ class ActivityLogTest {
         now += ActivityKind.NOTIFICATIONS_SHOWN.mergeWindowMillis + 1
         log.record(ActivityKind.NOTIFICATIONS_SHOWN, "mac", "Mac")
         assertEquals(2, log.items.value.size)
+        // Another device's copy of the same app's alerts joins the row, and is named on it.
         log.record(ActivityKind.NOTIFICATIONS_SHOWN, "other", "Other")
-        assertEquals(3, log.items.value.size)
+        assertEquals(2, log.items.value.size)
+        assertEquals(listOf("other", "mac"), log.items.value.first().peers!!.map { it.deviceId })
     }
 
     @Test
@@ -121,6 +123,9 @@ class ActivityLogTest {
                 "fileCount", "destination", "detail",
                 // One copy to several devices (2026-11-01): device names and delivery states only. Changed on purpose.
                 "peers",
+                // The timeline's actions (2026-12-27): an alert's app and Bridgey's hashed notification IDs, where a
+                // received file was saved, and a link's address. App and link only with previews on. Changed on purpose.
+                "packageName", "notificationIds", "target", "url",
             ),
             fields,
         )
@@ -240,7 +245,7 @@ class ActivityLogTest {
     }
 
     @Test
-    fun alertsGroupPerDeviceAndPerApp() {
+    fun alertsGroupPerApp() {
         val log = log()
         listOf("WhatsApp", "Gmail", "WhatsApp", "WhatsApp", "Gmail").forEach {
             now += 10_000
@@ -255,11 +260,13 @@ class ActivityLogTest {
         val file = File(folder.root, ActivityLog.FILE_NAME)
         val log = log(file)
         recordPeerEvent(log, dev.bridgey.android.PeerEvent(dev.bridgey.android.PeerActivity.CLIPBOARD_RECEIVED, "mac", "Mac", "secret note"), previews = false)
-        recordNotification(log, "mac", "Mac", isCall = false, appName = "WhatsApp", caller = null, previews = false)
-        recordNotification(log, "mac", "Mac", isCall = true, appName = "Phone", caller = "Mum", previews = false)
-        assertTrue(log.items.value.all { it.preview == null && it.appName == null })
+        val mac = listOf(dev.bridgey.android.routing.NotificationRecipient("mac", "Mac", alerted = true))
+        recordNotification(log, mac, ForwardedAlert("WhatsApp", "com.whatsapp", "a".repeat(64)), previews = false)
+        recordNotification(log, mac, ForwardedAlert("Phone", "com.whatsapp", "b".repeat(64), isCall = true, caller = "Mum"), previews = false)
+        recordLink(log, ActivityKind.LINK_RECEIVED, "mac", "Mac", "https://example.com/token", previews = false)
+        assertTrue(log.items.value.all { it.preview == null && it.appName == null && it.packageName == null && it.url == null })
         val text = file.readText()
-        listOf("secret", "WhatsApp", "Mum", "Phone").forEach { assertFalse(text.contains(it)) }
+        listOf("secret", "WhatsApp", "whatsapp", "Mum", "Phone", "example.com").forEach { assertFalse(text.contains(it)) }
 
         recordPeerEvent(log, dev.bridgey.android.PeerEvent(dev.bridgey.android.PeerActivity.CLIPBOARD_SENT, "mac", "Mac", "visible note"), previews = true)
         assertEquals("visible note", log.items.value.first().preview)

@@ -147,6 +147,7 @@ class DeviceActions(
     /** Opens the Settings card that holds one of this device's choices, at its chip. */
     val openChoice: (DeviceChoice) -> Unit = {},
     val live: LiveActions = LiveActions(),
+    val timeline: TimelineActions = TimelineActions(),
 )
 
 /** Light mode band: status bar + 56 dp bar + 88 dp header + 16 dp. */
@@ -219,6 +220,7 @@ fun DeviceScreen(
                             contentPadding = PaddingValues(bottom = bottom),
                             empty = { StreamEmpty(stringResource(R.string.device_activity_empty_title), stringResource(R.string.device_activity_empty_body, state.ring.name)) },
                             modifier = Modifier.fillMaxSize(),
+                            timeline = actions.timeline,
                         )
                     }
                     DeviceTab.PERMISSIONS -> PermissionsList(state, actions, PaddingValues(bottom = bottom))
@@ -230,6 +232,7 @@ fun DeviceScreen(
             SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp)) { data ->
                 Snackbar(data, Modifier.springIn(), containerColor = BridgeyTheme.colors.onSurface, contentColor = BridgeyTheme.colors.background, shape = RoundedCornerShape(16.dp))
             }
+            TimelineUndoHost(actions.timeline.undo)
             DeviceComposer(state, actions)
         }
     }
