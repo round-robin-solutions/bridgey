@@ -53,7 +53,7 @@ final class AccessibilityL10nScreenshots: XCTestCase {
                           size: CGSize(width: StreamPanelView.width, height: 0), scheme: scheme, language: language, name: "mac-panel-\(tag)")
                 let transfers = TransfersWindowScreenshots()
                 try write(TransfersWindowView(state: transfers.state(), live: transfers.feed(true), filter: .constant(TransfersFilter()),
-                                              selection: .constant("record"), pendingSend: .constant(nil)),
+                                              selection: ["record"], pendingSend: .constant(nil)),
                           size: TransfersWindowView.size, scheme: scheme, language: language, name: "mac-transfers-\(tag)")
                 try write(CallsView(model: CallsScreenshots().model, actions: CallsActions()), size: CGSize(width: 420, height: 620),
                           scheme: scheme, language: language, name: "mac-calls-\(tag)")

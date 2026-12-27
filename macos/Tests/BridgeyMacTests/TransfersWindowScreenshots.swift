@@ -155,7 +155,7 @@ final class TransfersWindowScreenshots: XCTestCase {
     private func write(_ state: TransfersWindowState, live: Bool = true, filter: TransfersFilter = TransfersFilter(), selection: String? = nil,
                        pending: [URL]? = nil, size: CGSize, scheme: ColorScheme, name: String) throws {
         let window = BrandRoot(reduceMotion: false) {
-            TransfersWindowView(state: state, live: feed(live), filter: .constant(filter), selection: .constant(selection),
+            TransfersWindowView(state: state, live: feed(live), filter: .constant(filter), selection: selection.map { [$0] } ?? [],
                                 pendingSend: .constant(pending))
                 .frame(width: size.width, height: size.height)
                 .overlay(alignment: .topLeading) { trafficLights }

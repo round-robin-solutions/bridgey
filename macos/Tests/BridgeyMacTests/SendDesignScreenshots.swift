@@ -256,7 +256,7 @@ final class SendDesignScreenshots: XCTestCase {
         var sent = TrayViewState()
         sent.targets = state.targets
         sent.targetID = phoneID
-        sent.banner = "Sent 5 items to OnePlus 11"
+        sent.banner = .of(.sent, count: 5, device: "OnePlus 11")
         try write(TrayView(state: sent, actions: TrayActions()).frame(height: 360), scheme: .light, name: "mac-tray-sent-light")
     }
 
