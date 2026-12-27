@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bridgey's own notifications, Quick Settings tiles and the way back after Turn off. -->
+<resources>
+    <string name="notice_from">%1$s, от %2$s</string>
+    <string name="notice_show_in_folder">Показать в папке</string>
+    <string name="notice_links_channel">Ссылки</string>
+    <string name="notice_links_channel_detail">Ссылки со связанных устройств</string>
+    <string name="notice_link_copied">Ссылка скопирована</string>
+    <string name="notice_pairing_channel">Связывание</string>
+    <string name="notice_pairing_channel_detail">Когда устройство просит связаться с этим телефоном</string>
+    <string name="notice_pairing_code_title">Сравните код с %1$s</string>
+    <string name="notice_pairing_code_text">На обоих устройствах должен быть один и тот же код.</string>
+    <string name="notice_failed_channel">Ошибки передачи</string>
+    <string name="notice_failed_channel_detail">Файлы, которые не удалось отправить или получить</string>
+    <string name="notice_send_failed">Не удалось отправить %1$s на %2$s</string>
+    <string name="notice_receive_failed">Не удалось получить %1$s от %2$s</string>
+    <string name="notice_retry_gone">Bridgey перезапустился, отправьте файл ещё раз.</string>
+    <string name="notice_off_title">Bridgey выключен</string>
+    <string name="notice_off_text">Ваши устройства не видят этот телефон.</string>
+    <string name="notice_turn_on">Включить</string>
+    <string name="notice_find_title">%1$s ищет этот телефон</string>
+    <string name="notice_find_text">Нажмите, чтобы остановить звук</string>
+    <string name="notice_lost_access_text">Нажмите, чтобы выбрать папку снова.</string>
+    <string name="notice_clip_sent">Отправлено на %1$s</string>
+    <plurals name="notice_files_from">
+        <item quantity="one">%1$d файл от %2$s</item>
+        <item quantity="few">%1$d файла от %2$s</item>
+        <item quantity="many">%1$d файлов от %2$s</item>
+        <item quantity="other">%1$d файла от %2$s</item>
+    </plurals>
+    <plurals name="notice_send_failed_many">
+        <item quantity="one">Не удалось отправить %1$d файл на %2$s</item>
+        <item quantity="few">Не удалось отправить %1$d файла на %2$s</item>
+        <item quantity="many">Не удалось отправить %1$d файлов на %2$s</item>
+        <item quantity="other">Не удалось отправить %1$d файла на %2$s</item>
+    </plurals>
+    <plurals name="notice_receive_failed_many">
+        <item quantity="one">Не удалось получить %1$d файл от %2$s</item>
+        <item quantity="few">Не удалось получить %1$d файла от %2$s</item>
+        <item quantity="many">Не удалось получить %1$d файлов от %2$s</item>
+        <item quantity="other">Не удалось получить %1$d файла от %2$s</item>
+    </plurals>
+</resources>

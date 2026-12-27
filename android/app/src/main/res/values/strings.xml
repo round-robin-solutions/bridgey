@@ -668,7 +668,6 @@
     </plurals>
     <string name="notification_folder_from">From %1$s</string>
     <string name="notification_lost_access">Bridgey lost access to %1$s</string>
-    <string name="notification_lost_access_detail">Grant it again in Settings, Sharing, Files, Places.</string>
     <string name="notification_channel_folder_questions">Folder questions</string>
     <string name="notification_channel_folder_questions_detail">Where to save folders sent to this phone, and what to do when a folder already exists</string>
     <string name="notification_channel_received_folders">Received folders</string>

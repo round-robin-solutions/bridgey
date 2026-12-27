@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget picker's preview: the same Stream colours as widget/MacWidget.kt (ui/theme/BridgeyTheme.kt). -->
+<resources>
+    <color name="widget_preview_surface">#FFFFFF</color>
+    <color name="widget_preview_tile">#EEF2F7</color>
+    <color name="widget_preview_text">#050B18</color>
+    <color name="widget_preview_muted">#4C5262</color>
+    <color name="widget_preview_accent">#005A74</color>
+    <color name="widget_preview_good">#006C49</color>
+</resources>

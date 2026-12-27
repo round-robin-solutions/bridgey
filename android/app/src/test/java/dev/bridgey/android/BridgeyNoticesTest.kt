@@ -1,0 +1,44 @@
+package dev.bridgey.android
+
+import dev.bridgey.android.folders.FolderEnd
+import dev.bridgey.android.folders.FolderSnapshot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BridgeyNoticesTest {
+    private fun file(outcome: TransferEnd?, active: Boolean = false, retryable: Boolean = true) =
+        FileTransferState("id", "Photo.jpg", "", active, null, retryable = retryable, deviceId = "work", deviceName = "Work Mac", outcome = outcome)
+
+    private fun folder(end: FolderEnd, outcome: TransferEnd, outgoing: Boolean, download: Boolean = false) = file(outcome, retryable = false).copy(
+        kind = TransferKind.FOLDER,
+        folder = FolderSnapshot("id", "work", "Work Mac", "Trip", 3, 30, end = end, outgoing = outgoing, download = download),
+    )
+
+    @Test fun onlyAFailureNobodyChoseIsTold() {
+        assertTrue(failureToTell(file(TransferEnd.FAILED), resumesByItself = false))
+        assertFalse(failureToTell(file(TransferEnd.CANCELLED), resumesByItself = false))
+        assertFalse(failureToTell(file(TransferEnd.SENT), resumesByItself = false))
+        assertFalse(failureToTell(file(null, active = true), resumesByItself = false))
+    }
+
+    @Test fun anInterruptionIsQuietWhileItResumesByItself() {
+        assertFalse(failureToTell(file(TransferEnd.INTERRUPTED), resumesByItself = true))
+        assertTrue(failureToTell(file(TransferEnd.INTERRUPTED), resumesByItself = false))
+    }
+
+    @Test fun aReceivedFolderWithMissingFilesHasItsOwnNotification() {
+        assertFalse(failureToTell(folder(FolderEnd.INCOMPLETE, TransferEnd.FAILED, outgoing = false), resumesByItself = false))
+        assertTrue(failureToTell(folder(FolderEnd.TIMED_OUT, TransferEnd.FAILED, outgoing = false), resumesByItself = false))
+        assertTrue(failureToTell(folder(FolderEnd.INCOMPLETE, TransferEnd.FAILED, outgoing = true), resumesByItself = false))
+        assertFalse(failureToTell(folder(FolderEnd.INCOMPLETE, TransferEnd.FAILED, outgoing = true, download = true), resumesByItself = false))
+    }
+
+    @Test fun retryIsForDevicesTheseHandsDidNotDisconnect() {
+        val states = mapOf("home" to ReconnectDisplay(null, struggling = false, disconnectedByUser = true), "work" to ReconnectDisplay(null, struggling = true))
+        assertEquals(listOf("work"), retryableDevices(listOf("home", "work"), emptyList(), states))
+        assertEquals("nothing to retry while a device is connected", emptyList<String>(), retryableDevices(listOf("home", "work"), listOf("work"), states))
+        assertEquals(emptyList<String>(), retryableDevices(listOf("home"), emptyList(), states))
+    }
+}

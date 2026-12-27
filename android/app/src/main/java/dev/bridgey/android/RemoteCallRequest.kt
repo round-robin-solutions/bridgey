@@ -41,7 +41,7 @@ internal fun callRequestNumber(plaintext: ByteArray): String? =
     (runCatching { JSONObject(plaintext.toString(Charsets.UTF_8)) }.getOrNull()?.opt("number") as? String)?.let(::normalizedPhoneNumber)
 
 internal class RemoteCallRequest(private val context: Context) {
-    fun execute(number: String, directEnabled: Boolean): RemoteCallResult {
+    fun execute(number: String, directEnabled: Boolean, deviceName: String): RemoteCallResult {
         val normalized = normalizedPhoneNumber(number) ?: return RemoteCallResult.REJECTED
         val uri = Uri.fromParts("tel", normalized, null)
         val canCallDirectly = directEnabled &&
@@ -73,10 +73,12 @@ internal class RemoteCallRequest(private val context: Context) {
         )
         val notification = android.app.Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(dev.bridgey.android.R.drawable.ic_bridgey_notification)
-            .setContentTitle(context.getString(R.string.call_request_title))
+            .setContentTitle(context.getString(R.string.dialer_notification_title, deviceName))
             .setContentText(normalized)
+            .setCategory(android.app.Notification.CATEGORY_CALL)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
+            .setTimeoutAfter(LIFETIME_MILLIS)
             .addAction(
                 android.app.Notification.Action.Builder(
                     android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.sym_action_call),
@@ -101,6 +103,11 @@ internal class RemoteCallRequest(private val context: Context) {
     companion object {
         private const val CHANNEL_ID = "bridgey_call_requests"
         private const val NOTIFICATION_ID = 41_770
+
+        /** As long as a call from the Calls window waits. */
+        private const val LIFETIME_MILLIS = 2 * 60_000L
+
+        fun dismiss(context: Context) = AppNotifications.cancel(context, NOTIFICATION_ID)
     }
 }
 
@@ -108,6 +115,8 @@ internal class RemoteCallRequest(private val context: Context) {
 class ConfirmCallActivity : android.app.Activity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // Its button does not close the notification by itself.
+        RemoteCallRequest.dismiss(this)
         val number = intent.getStringExtra("number")?.let(::normalizedPhoneNumber)
         if (number != null) {
             runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))) }

@@ -16,7 +16,6 @@
     <string name="clip_status_off_on">Clipboard is turned off on %1$s</string>
     <string name="clip_status_own">This clip came from your Mac</string>
     <string name="clip_status_unavailable">Clipboard unavailable. Copy text, return to Bridgey and try again.</string>
-    <string name="clip_status_sent_to_mac">Clipboard sent to Mac</string>
     <string name="clip_status_mac_no_ack">Your Mac did not confirm delivery</string>
     <string name="ping_status_not_connected">Mac is not connected</string>
     <string name="ping_status_old">Ping needs Bridgey 0.6 on both devices</string>
@@ -84,14 +83,11 @@
     <string name="channel_updates">App updates</string>
     <string name="channel_updates_detail">When a new version of Bridgey by Round Robin is ready</string>
     <string name="find_notification_title">Bridgey is finding this phone</string>
-    <string name="find_notification_text">Your Mac asked for a sound</string>
-    <string name="received_notification_title">File received</string>
     <string name="received_notification_saved">File saved to Download/Bridgey</string>
     <plurals name="received_notification_burst_title">
         <item quantity="one">%1$d file received</item>
         <item quantity="other">%1$d files received</item>
     </plurals>
-    <string name="call_request_title">Call requested from Mac</string>
     <string name="call_request_open">Open dialer</string>
     <string name="call_request_no_dialer">No dialer available</string>
     <string name="update_prompt_title">Update available</string>
@@ -100,7 +96,6 @@
     <string name="update_permission_open">Open settings</string>
     <string name="control_window_viewing">Bridgey screen sharing</string>
     <string name="control_window_request">Bridgey control request</string>
-    <string name="tile_subtitle_ready">Send to device</string>
     <string name="tile_subtitle_open">Open Bridgey</string>
     <string name="screen_bitrate_mbps">%1$s Mb/s</string>
     <string name="screen_bitrate_kbps">%1$d kb/s</string>

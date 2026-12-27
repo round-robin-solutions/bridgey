@@ -90,6 +90,11 @@
         <intent>
             <action android:name="android.provider.Telephony.SMS_DELIVER" />
         </intent>
+        <!-- Received files: the phone's Files app, for Show in folder and Open on a saved folder. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="vnd.android.document/directory" />
+        </intent>
         <!-- Setup asks which of these already have a Mac app (setup/SetupQuestions.kt MacTwinApps). -->
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
@@ -179,6 +184,16 @@
             android:exported="false"
             android:noHistory="true"
             android:taskAffinity="" />
+        <!-- A tap on the notification of a link another device sent: opens it in the browser. -->
+        <activity
+            android:name=".OpenLinkActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Bridgey.Transparent" />
+        <!-- Copy, Retry and Turn on, on Bridgey's own notifications. -->
+        <receiver android:name=".NoticeActionReceiver" android:exported="false" />
         <!-- Phone camera to Mac: opened from Bridgey's own notification or while Bridgey is in front. -->
         <activity
             android:name=".camera.CameraActivity"

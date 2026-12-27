@@ -21,6 +21,7 @@ import dev.bridgey.android.BridgeyFeature
 import dev.bridgey.android.ClipboardCaptureActivity
 import dev.bridgey.android.MainActivity
 import dev.bridgey.android.R
+import dev.bridgey.android.TrustedDevice
 import java.util.concurrent.Flow
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -34,13 +35,16 @@ import kotlinx.coroutines.flow.Flow as KFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
+/** The devices controls and widgets offer: never a server or agent, towards which this phone starts nothing. */
+internal fun controlDevices(devices: List<TrustedDevice>): List<TrustedDevice> = devices.filterNot { it.isAgent }
+
 /** Every paired Mac as controls see it, now. */
 internal fun controlMacs(app: BridgeyApplication): List<ControlMac> {
     val pairing = app.pairing
     val connections = pairing.connections.value.associateBy { it.deviceId }
     val catalogs = pairing.macActions.catalogs.value
     val live = pairing.macActions.live.value
-    return pairing.trustedDevices.value.map { device ->
+    return controlDevices(pairing.trustedDevices.value).map { device ->
         val connection = connections[device.id]
         val available = if (connection == null || !app.isBridgeyEnabled) emptySet() else BridgeyFeature.entries.filter { pairing.isFeatureAvailable(it, device.id) }.toSet()
         ControlMac(device.id, device.name, connection != null && app.isBridgeyEnabled, available, catalogs[device.id], device.id in live, connection?.state?.ringing == true)
@@ -123,7 +127,8 @@ class MacControlsService : ControlsProviderService() {
     override fun createPublisherFor(controlIds: MutableList<String>): Flow.Publisher<Control> {
         val wanted = controlIds.toSet()
         return LivePublisher(scope, if (app.isPrimaryUser) controlChanges(app) else null) {
-            specs().filter { it.controlId in wanted }.map(::statefulControl)
+            val found = specs().filter { it.controlId in wanted }
+            found.map(::statefulControl) + (wanted - found.map { it.controlId }.toSet()).map(::missingControl)
         }
     }
 
@@ -140,14 +145,17 @@ class MacControlsService : ControlsProviderService() {
         consumer.accept(ControlAction.RESPONSE_OK)
     }
 
-    private fun openIntent(spec: ControlSpec): PendingIntent = if (spec.kind == ControlKind.SEND_COPIED) {
-        sendCopiedIntent(this, spec.deviceId, spec.controlId.hashCode())
-    } else {
-        PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
+    /** A control added earlier whose device is gone, or was never one to control (a server): Android says so. */
+    private fun missingControl(controlId: String): Control =
+        Control.StatefulBuilder(controlId, openApp()).setStatus(Control.STATUS_NOT_FOUND).build()
+
+    private fun openIntent(spec: ControlSpec): PendingIntent =
+        if (spec.kind == ControlKind.SEND_COPIED) sendCopiedIntent(this, spec.deviceId, spec.controlId.hashCode()) else openApp()
+
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun deviceType(spec: ControlSpec): Int = when (spec.kind) {
         ControlKind.ACTION -> if (spec.label == ControlLabel.LOCK) DeviceTypes.TYPE_LOCK else DeviceTypes.TYPE_GENERIC_START_STOP

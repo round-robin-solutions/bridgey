@@ -244,6 +244,9 @@ class PairingCoordinator(
         sendTo = { id, kind, payload -> sendQuickPayloadTo(sessionFor(id), kind, payload) },
         linksOpenFor = { id -> linksOpenSupported(id) },
         sessionIdFor = { id -> shareSessionId(id) },
+        allowedHere = { feature, id -> settings.isEnabled(feature, id) },
+        nameFor = { id -> knownName(id) },
+        selectedDevice = { sessionFor(null)?.remoteDeviceId },
     )
     private val registry = SessionRegistry<Session>(localDeviceId)
     private val devicePresence = DevicePresenceStore()
@@ -262,6 +265,10 @@ class PairingCoordinator(
     }
 
     fun shareSessionId(deviceId: String): String? = registry.session(deviceId)?.id
+
+    /** What [deviceId] is called: its name in this session, else the one it was paired with. */
+    private fun knownName(deviceId: String): String? =
+        registry.session(deviceId)?.peerName ?: trust.trustedDevices.value.firstOrNull { it.id == deviceId }?.name
     private val notificationAlertRoutes = NotificationAlertRoutes()
 
     /** One recommendation for notifications and the in-app sending surfaces, built on the share presence state. */
@@ -607,6 +614,9 @@ class PairingCoordinator(
     private val mutablePhoneRinging = MutableStateFlow(false)
     val phoneRinging: StateFlow<Boolean> = mutablePhoneRinging.asStateFlow()
     @Volatile private var phoneRingingFrom: String? = null
+
+    /** The device that makes this phone ring, for the notification. */
+    val phoneRingingName: String? get() = phoneRingingFrom?.let(::knownName)
     private val mutableMacRinging = MutableStateFlow(false)
 
     /** Any connected device is ringing. Per device: [connections]. */
@@ -690,6 +700,9 @@ class PairingCoordinator(
 
     /** The selected device takes clipboard offers (it advertised clipboard_files_draft1). */
     val remoteClipboardFiles: StateFlow<Boolean> = mutableRemoteClipboardFiles.asStateFlow()
+
+    /** Set by the application: a file (transfer ID, name, device ID, device name) was refused because this phone is full. */
+    @Volatile var fileRefusedForSpace: (String, String, String, String) -> Unit = { _, _, _, _ -> }
 
     /** Activity stream hook. Never logged or added to diagnostics. */
     @Volatile
@@ -1955,6 +1968,12 @@ class PairingCoordinator(
     private fun recordIncomingClip(deviceId: String, text: String) {
         val hash = clipboardHash(text)
         (registry.connectedIds() + deviceId).toSet().forEach { autoClipboardTracker.record(it, hash) }
+    }
+
+    /** A link a device sent was copied here from its notification: automatic clipboard does not send it back. */
+    fun linkCopied(url: String) {
+        val hash = clipboardHash(url)
+        registry.connectedIds().forEach { autoClipboardTracker.record(it, hash) }
     }
 
     private fun sendClipboardContent(
@@ -4823,7 +4842,7 @@ class PairingCoordinator(
             return
         }
         lastRemoteCallRequestAt = now
-        val result = remoteCallRequest.execute(number, settings.state.value.directCallsEnabled)
+        val result = remoteCallRequest.execute(number, settings.state.value.directCallsEnabled, current.peerName)
         current.send(Message(kind = result.wireKind, sessionId = current.id, messageId = messageId))
         diagnostics.record("calls", "request", outcome = result.name.lowercase())
         if (result == RemoteCallResult.STARTED) {
@@ -5109,7 +5128,10 @@ class PairingCoordinator(
             current.send(Message(kind = "files.cancel", sessionId = current.id, messageId = UUID.randomUUID().toString(), transferId = transferId,
                 nonce = encrypted.nonce, ciphertext = encrypted.ciphertext))
             markTransferCancelled(transferId)
-            if (admission is IncomingFileAdmission.NoSpace) mutableFileTransferStatus.value = appContext.getString(R.string.file_receive_no_space)
+            if (admission is IncomingFileAdmission.NoSpace) {
+                mutableFileTransferStatus.value = appContext.getString(R.string.file_receive_no_space)
+                fileRefusedForSpace(transferId, IncomingFileTransfer.sanitize(name), deviceId, current.peerName)
+            }
             diagnostics.record("transfer", "receive_refused", code)
             BridgeyLogging.i(LogCategory.FILES, "FILE refused code=$code transfer=${transferId.take(8)}")
             return
@@ -5416,7 +5438,7 @@ class PairingCoordinator(
                 "${transfer.displayName}, ${transfer.expectedSize} bytes",
             )
         }
-        ReceivedFileNotifier.show(appContext, transfer.displayName, savedUri)
+        ReceivedFileNotifier.show(appContext, transfer.displayName, savedUri, current.peerName)
         current.send(Message(kind = "files.complete.ack", sessionId = current.id, transferId = transferId))
         BridgeyLogging.i(LogCategory.FILES, LogLines.file(BridgeyLogging.policy, "received", transferId, transfer.displayName))
     }
@@ -5463,6 +5485,14 @@ class PairingCoordinator(
         }.sortedBy { it.startedAtMillis }
         if (due.isNotEmpty()) BridgeyLogging.i(LogCategory.FILES, "FILE resending interrupted count=${due.size} peer=${deviceId.take(8)}")
         due.forEach { retryFileTransfer(it.id) }
+    }
+
+    /** An interrupted transfer that goes on without anyone here, once its device is back. */
+    fun resumesByItself(transfer: FileTransferState): Boolean = when {
+        transfer.folder != null -> transfer.folder.resumable
+        outgoingFileSources.containsKey(transfer.id) -> settings.state.value.autoResumeFiles && interruptedFiles.containsKey(transfer.id)
+        // The sender sends it again when both ends can resume.
+        else -> transfer.deviceId?.let(resumePeers::contains) == true
     }
 
     /**

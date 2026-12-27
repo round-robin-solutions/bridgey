@@ -24,11 +24,18 @@ class ClipboardTileService : TileService() {
         listening = scope.launch {
             combine(app.pairing.state, app.pairing.remoteFeatures, app.settings.state) { _, _, _ -> Unit }.collect {
                 qsTile?.apply {
-                    val ready = app.isBridgeyEnabled && app.pairing.state.value is PairingState.Connected &&
-                        app.pairing.isFeatureAvailable(BridgeyFeature.CLIPBOARD)
+                    val target = (app.pairing.state.value as? PairingState.Connected)?.takeIf { app.isBridgeyEnabled }
+                    val ready = target != null && app.pairing.isFeatureAvailable(BridgeyFeature.CLIPBOARD)
                     state = if (ready) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                     label = getString(dev.bridgey.android.R.string.tile_label)
-                    if (Build.VERSION.SDK_INT >= 29) subtitle = getString(if (ready) dev.bridgey.android.R.string.tile_subtitle_ready else dev.bridgey.android.R.string.tile_subtitle_open)
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        // Which device it goes to: the one selected in Bridgey.
+                        subtitle = when {
+                            target == null -> getString(R.string.control_status_offline)
+                            ready -> target.peerName
+                            else -> getString(R.string.tile_subtitle_open)
+                        }
+                    }
                     updateTile()
                 }
             }
