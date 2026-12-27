@@ -384,6 +384,8 @@ final class PairingCoordinator: ObservableObject {
     /// Text and images Bridgey moved, for the Clipboard History window (ClipboardHistory.swift). Never synced or logged.
     let clipboardHistory: ClipboardHistory
     let mediaController = MediaController()
+    /// What plays on every device, this Mac included, for the media card (draft media_peers_draft1, MediaDevices.swift).
+    let mediaDevices = MediaDevices()
     /// Minimal call-state sharing and locally owned media effects, separately granted per peer.
     let callMedia = CallMediaPeers()
     private var callMediaCancellables = Set<AnyCancellable>()
@@ -868,16 +870,19 @@ final class PairingCoordinator: ObservableObject {
         remoteInput.controlledElsewhere = { [weak self] id in self?.macScreen.controllerDevice.map { $0 != id } ?? false }
         wireMacScreen()
         mediaController.allowed = { [weak self] in
-            guard let self, case .connected = self.state else { return false }
-            return self.isFeatureAvailable(.media)
+            guard let self, self.settings.globalFeatures[.media] == true else { return false }
+            // Read for the devices that show it, or for the media card while the panel is open.
+            return self.mediaDevices.panelOpen || self.registry.connectedIDs.contains { self.isFeatureAvailable(.media, for: $0) }
         }
         mediaController.onState = { [weak self] payload in
-            // Every phone with Media on shows this Mac's player.
+            // Every device with Media on shows this Mac's player, and so does its own media card.
             guard let self else { return }
+            self.mediaDevices.receive(payload, from: MediaDevices.thisMac)
             for (_, current) in self.registry.broadcastTargets({ id, _ in self.isFeatureAvailable(.media, for: id) }) {
                 _ = self.sendQuickPayload(kind: "media.state", payload: payload, to: current)
             }
         }
+        wireMediaDevices()
         callMedia.enabled = { [weak self] in self?.settings.globalFeatures[.callQuiet] == true }
         callMedia.allowed = { [weak self] id in self?.isFeatureAvailable(.callQuiet, for: id) == true }
         callMedia.policy = { [weak self] in self?.settings.callMediaPolicy ?? CallMediaPolicy() }
@@ -939,6 +944,7 @@ final class PairingCoordinator: ObservableObject {
                     if !self.featureEnabled(.ping) { self.clearPingStatus() }
                     if !self.isFeatureAvailable(.links) { self.quickActions.reset() }
                     self.mediaController.reset()
+                    self.mediaDevicesChanged()
                     if !self.featureEnabled(.clipboard) { self.clearClipboardSendStatus() }
                     for id in self.registry.connectedIDs where !self.settings.isEnabled(.notifications, for: id) {
                         self.clearRemoteCall(for: id, reason: "notifications_off_mac")
@@ -1366,6 +1372,7 @@ final class PairingCoordinator: ObservableObject {
     /// `detail`: the session's route, direction, age and silence (`disconnectDetail`), for diagnostics.
     private func deviceDisconnected(_ id: String, reason: String, detail: String? = nil) {
         callMedia.drop(id)
+        mediaDevices.remove(id)
         notificationPresentations.remove(deviceID: id)
         ConnectTiming.mark("app.disconnected", peer: id, detail: reason)
         cancelTransfers(for: id)
@@ -2361,6 +2368,11 @@ final class PairingCoordinator: ObservableObject {
             guard isFeatureAvailable(.media, for: current.remoteDeviceID), let action = payload["action"] as? String,
                   let value = payload["value"] as? String else { reply(false); return }
             mediaController.command(action: action, value: value, completion: reply)
+        } else if message.kind == "quick.result", payload["feature"] as? String == "media" {
+            // The answer to this Mac's media card.
+            if let requestID = payload["requestId"] as? String {
+                mediaDevices.result(requestID.lowercased(), accepted: jsonBool(payload["accepted"]) == true, from: current.remoteDeviceID)
+            }
         } else {
             // A link from any phone shows; QuickActions answers it through sendQuickPayload,
             // which goes back to the phone that asked.
@@ -3226,6 +3238,8 @@ final class PairingCoordinator: ObservableObject {
             switch message.kind {
             case "quick.request", "quick.result":
                 receiveQuickPayload(message, current: current)
+            case "media.state":
+                receiveMediaState(message, in: current)
             case "heartbeat.ping":
                 guard message.sessionId == current.id, registry.isActive(current) else { return }
                 current.heartbeatSupported = true
@@ -3490,6 +3504,7 @@ final class PairingCoordinator: ObservableObject {
                 let screenControl = decodeFeatureFlag(plaintext, screenControlFeatureKey)
                 let phoneControl = decodeFeatureFlag(plaintext, phoneControlFeatureKey)
                 let notificationAppOff = decodeFeatureFlag(plaintext, notificationAppOffFeatureKey)
+                let mediaPeers = decodeFeatureFlag(plaintext, mediaPeersFeatureKey)
                 // Remembered only with both keys: a build that remembers this Mac too (docs/protocol.md "LAN first").
                 lanFirstMemory.record(phoneID, advertised: LanFirstMemory.advertises(plaintext))
                 registry.update(phoneID) { link in
@@ -3513,6 +3528,7 @@ final class PairingCoordinator: ObservableObject {
                     link.remoteScreenControl = screenControl
                     link.remotePhoneControl = phoneControl
                     link.remoteNotificationAppOff = notificationAppOff
+                    link.remoteMediaPeers = mediaPeers
                     link.remoteSms = draftKeys[smsFeatureKey] == true
                     link.remoteFastTransfers = draftKeys[filesFastFeatureKey] == true
                     link.remoteSettingsSync = draftKeys[settingsSyncFeatureKey] == true
@@ -3547,6 +3563,7 @@ final class PairingCoordinator: ObservableObject {
                         fileTransferStatus = nil
                     }
                 }
+                mediaDevicesChanged()
                 mediaController.reset()
                 mediaController.refresh()
                 if features[.notifications] == false { clearRemoteCall(for: phoneID, reason: "notifications_off_phone") }
@@ -4366,6 +4383,8 @@ final class PairingCoordinator: ObservableObject {
         features[screenControlFeatureKey] = macScreen.advertised(to: current.remoteDeviceID)
         // Draft, edition only: the Copy and Paste keys of remote control, exactly while remote control is on for it.
         features[remoteEditFeatureKey] = settings.isEnabled(.remoteInput, for: current.remoteDeviceID)
+        // Draft, edition only: media controls in every direction, while Media is on for it, protocol 2 only.
+        features[mediaPeersFeatureKey] = settings.isEnabled(.media, for: current.remoteDeviceID) && current.envelopeKey != nil
         // Draft, edition only: Text messages, while its switch is on here (off by default).
         features[smsFeatureKey] = settings.smsEnabled
         // Draft, edition only: the Calls window, while it is on and allowed for this phone, protocol 2 only.
@@ -8635,6 +8654,52 @@ extension PairingCoordinator {
     }
 }
 
+// MARK: - Media of every device (draft media_peers_draft1, MediaDevices.swift)
+
+extension PairingCoordinator {
+    fileprivate func wireMediaDevices() {
+        mediaDevices.refreshThisMac = { [weak self] in self?.mediaController.refresh() }
+        mediaDevices.transmit = { [weak self] id, request, action, sequence in
+            guard let self else { return false }
+            if id == MediaDevices.thisMac {
+                // Never answered inside this call: the card records the request first.
+                DispatchQueue.main.async { [weak self] in
+                    self?.mediaController.commandWhenReady(action: action.name, value: action.value) { accepted in
+                        self?.mediaDevices.result(request, accepted: accepted, from: id)
+                    }
+                }
+                return true
+            }
+            guard self.mediaPeerAvailable(id), let current = self.registry.session(for: id) else { return false }
+            return self.sendQuickPayload(kind: "quick.request", payload: [
+                "version": 1, "requestId": request, "feature": "media", "action": action.name, "value": action.value, "sequence": sequence
+            ], to: current)
+        }
+    }
+
+    /// `id` shows and answers for its player here: Media and the draft key on at both ends, protocol 2, never a restricted device.
+    private func mediaPeerAvailable(_ id: String) -> Bool {
+        guard let current = registry.session(for: id), let link = registry.state(for: id), link.featureStateReceived else { return false }
+        return mediaPeersAllowed(mediaBoth: isFeatureAvailable(.media, for: id), peersThere: link.remoteMediaPeers,
+                                 protocol2: current.remoteProtocol >= 2 && current.envelopeKey != nil, restricted: settings.isAgent(id))
+    }
+
+    /// A switch, a device's map or its trust changed: whoever may not take part any more leaves the card.
+    fileprivate func mediaDevicesChanged() {
+        mediaDevices.keep({ [weak self] id in self?.mediaPeerAvailable(id) == true }, thisMacOn: settings.globalFeatures[.media] == true)
+    }
+
+    /// `media.state` about the sender's own player. Dropped when it is not allowed, too large or malformed; never logged.
+    fileprivate func receiveMediaState(_ message: PairingMessage, in current: Session) {
+        guard registry.isActive(current), message.sessionId == current.id, mediaPeerAvailable(current.remoteDeviceID),
+              let key = current.pairingKey, let id = message.messageId, current.acceptMessageID(id),
+              let nonce = message.nonce, let ciphertext = message.ciphertext,
+              let data = try? decrypt(nonce: nonce, ciphertext: ciphertext, key: key), data.count <= 32_768,
+              let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        mediaDevices.receive(payload, from: current.remoteDeviceID)
+    }
+}
+
 // MARK: - Mac screen to phone (draft screen_control_draft1, MacScreenShare.swift)
 
 extension PairingCoordinator {
@@ -8656,7 +8721,10 @@ extension PairingCoordinator {
         macScreen.isRestricted = { [weak self] id in self?.settings.isAgent(id) == true }
         // Marked a server (its own map, or a first pairing over the tailnet) or trusted again: a stream or a prompt for it
         // ends at once rather than running on.
-        settings.onAgentsChange = { [weak self] _ in self?.macScreen.policyChanged() }
+        settings.onAgentsChange = { [weak self] _ in
+            self?.macScreen.policyChanged()
+            self?.mediaDevicesChanged()
+        }
         macScreen.peerAdvertises = { [weak self] id in self?.registry.state(for: id)?.remoteScreenControl == true }
         macScreen.controlGrant = { [weak self] id in self?.settings.isEnabled(.remoteInput, for: id) == true }
         macScreen.touchpadController = { [weak self] in self?.remoteInput.active?.deviceID }

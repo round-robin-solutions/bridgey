@@ -269,7 +269,7 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("settings.links", "Links", "Ссылки"),
     ("settings.links_detail", "Send the page you're on, or a link, either way.", "Отправляйте открытую страницу или ссылку в обе стороны."),
     ("settings.media", "Media controls", "Управление медиа"),
-    ("settings.media_detail", "The phone's media buttons control what plays here.", "Медиакнопки телефона управляют тем, что играет здесь."),
+    ("settings.media_detail", "Your phones and Macs can control what plays here.", "Телефоны и Mac могут управлять тем, что играет здесь."),
     ("settings.muted", "Apps without banners", "Приложения без уведомлений"),
     ("settings.muted_detail", "Their notifications show only in Bridgey.", "Их уведомления видны только в Bridgey."),
     ("settings.name", "Name", "Имя"),
