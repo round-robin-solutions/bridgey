@@ -30,4 +30,6 @@
     <string name="stream_whatsapp_call_detail">Opened in WhatsApp on this phone</string>
     <string name="stream_call_waiting_title">Call requested from %1$s</string>
     <string name="stream_call_waiting_detail">Tap the notification to start it</string>
+    <string name="calls_speaker">Start calls on speaker</string>
+    <string name="calls_speaker_detail">Phone calls you start from a computer, unless a headset is connected</string>
 </resources>

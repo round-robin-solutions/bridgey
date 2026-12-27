@@ -156,6 +156,8 @@ data class BridgeySettingsState(
     val smsReplyAsSms: Boolean = false,
     /** Calls > Calls window > Ask on this phone first: every call from a Mac waits for a tap here. Off by default. */
     val dialerAskFirst: Boolean = false,
+    /** Calls > Start calls on speaker: calls started from a computer, unless a headset is connected. Off by default. */
+    val callsOnSpeaker: Boolean = false,
     /**
      * Connect away from home (draft connect_draft1): reach paired devices off the local network
      * through the QUIC tunnel, directly or through a Round Robin relay. The person's choice (or a
@@ -439,6 +441,11 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(focusFollow = enabled)
     }
 
+    fun setCallsOnSpeaker(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_CALLS_ON_SPEAKER, enabled).apply()
+        mutableState.value = mutableState.value.copy(callsOnSpeaker = enabled)
+    }
+
     fun setDialerAskFirst(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_DIALER_ASK_FIRST, enabled).apply()
         mutableState.value = mutableState.value.copy(dialerAskFirst = enabled)
@@ -616,6 +623,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
             updatesAutoAll = if (preferences.contains(KEY_UPDATES_AUTO_ALL)) preferences.getBoolean(KEY_UPDATES_AUTO_ALL, false) else null,
             smsReplyAsSms = preferences.getBoolean(KEY_SMS_REPLY_AS_SMS, false),
             dialerAskFirst = preferences.getBoolean(KEY_DIALER_ASK_FIRST, false),
+            callsOnSpeaker = preferences.getBoolean(KEY_CALLS_ON_SPEAKER, false),
             connectAwayChoice = if (preferences.contains(KEY_CONNECT_AWAY)) preferences.getBoolean(KEY_CONNECT_AWAY, true) else null,
             emailCodesChoice = if (preferences.contains(KEY_EMAIL_CODES)) preferences.getBoolean(KEY_EMAIL_CODES, true) else null,
             cloudCodes = preferences.getBoolean(KEY_CLOUD_CODES, false),
@@ -650,6 +658,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         private const val KEY_UPDATES_AUTO_ALL = "updates.auto_all"
         private const val KEY_SMS_REPLY_AS_SMS = "sms.reply_as_sms"
         private const val KEY_DIALER_ASK_FIRST = "dialer.ask_first"
+        private const val KEY_CALLS_ON_SPEAKER = "calls.start_on_speaker"
         internal const val KEY_CONNECT_AWAY = "connect.away"
         internal const val KEY_EMAIL_CODES = "codes.email"
         private const val KEY_CLOUD_CODES = "codes.cloud_when_no_mac"

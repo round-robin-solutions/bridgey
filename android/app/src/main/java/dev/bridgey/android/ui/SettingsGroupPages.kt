@@ -477,6 +477,7 @@ private fun CallsCard(state: SettingsState, actions: SettingsActions) {
             featureSwitchRow(BridgeyFeature.DIALER, state, actions)
             if (dialerOn) dialerMainRows(state.dialer, actions.dialer)
             choiceChips(R.string.dialer_title, state, actions, title = R.string.dialer_macs)
+            if (dialerOn || state.featureOn(BridgeyFeature.CALLS)) callSpeakerRow(state.dialer, actions.dialer)
             featureSwitchRow(BridgeyFeature.CALL_QUIET, state, actions)
             if (state.featureOn(BridgeyFeature.CALL_QUIET)) callQuietAccessRows(state.callQuiet, actions.callQuiet)
             choiceChips(R.string.call_quiet_title, state, actions, title = R.string.call_quiet_devices)

@@ -226,6 +226,7 @@ object SettingsSearchRegistry {
         // Calls
         feature("calls.switch", SettingsCard.CALLS.place, R.string.feature_calls, R.string.settings_calls_detail, BridgeyFeature.CALLS, CALL_WORDS),
         SettingsSearchEntry("calls.access", SettingsCard.CALLS.place, null, R.string.perm_phone_calls_name, R.string.calls_access_missing, CALL_WORDS + listOf("answer", "decline", "ответить"), revealedBy = R.string.feature_calls),
+        SettingsSearchEntry("calls.speaker", SettingsCard.CALLS.place, null, R.string.calls_speaker, R.string.calls_speaker_detail, CALL_WORDS + listOf("speaker", "loudspeaker", "hands free", "громкая связь", "динамик"), revealedBy = R.string.feature_calls),
         feature("calls.quiet", SettingsCard.CALLS.place, R.string.call_quiet_title, R.string.call_quiet_detail, BridgeyFeature.CALL_QUIET, CALL_WORDS + MEDIA_WORDS + listOf("mute", "pause", "resume", "без звука", "возобновить")),
         SettingsSearchEntry("calls.quiet.phone", SettingsCard.CALLS.place, R.string.call_quiet_title, R.string.call_quiet_phone_state, null, CALL_WORDS, revealedBy = R.string.call_quiet_title),
         SettingsSearchEntry("calls.quiet.access", SettingsCard.CALLS.place, R.string.call_quiet_title, R.string.call_quiet_access, null, MEDIA_WORDS, revealedBy = R.string.call_quiet_title),

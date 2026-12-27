@@ -29,6 +29,8 @@ data class DialerSettingsState(
     val contactsBuilt: Boolean = true,
     val callLogBuilt: Boolean = true,
     val askFirst: Boolean = false,
+    /** Start calls on speaker: for the Calls window and for a number sent to this phone. */
+    val speaker: Boolean = false,
     /** Ask on this phone first posts a notification for each call: without them every call is refused. */
     val notificationsAllowed: Boolean = true,
 )
@@ -38,6 +40,7 @@ class DialerSettingsActions(
     val allowContacts: () -> Unit = {},
     val allowCallLog: () -> Unit = {},
     val setAskFirst: (Boolean) -> Unit = {},
+    val setSpeaker: (Boolean) -> Unit = {},
     val allowNotifications: () -> Unit = {},
 )
 
@@ -64,6 +67,15 @@ internal fun GroupScope.dialerMainRows(state: DialerSettingsState, actions: Dial
                 BridgeyIcons.Notifications, actions.allowNotifications,
             )
         }
+    }
+}
+
+internal fun GroupScope.callSpeakerRow(state: DialerSettingsState, actions: DialerSettingsActions) {
+    row { shape ->
+        SwitchRow(
+            shape, stringResource(R.string.calls_speaker), stringResource(R.string.calls_speaker_detail),
+            BridgeyIcons.VolumeUp, if (state.speaker) Tint.GREEN else Tint.NEUTRAL, state.speaker, actions.setSpeaker,
+        )
     }
 }
 

@@ -240,6 +240,8 @@ progress), are not kept either.
   Mac); the phone asks for Phone, Contacts and Call history then. Open it from the menu bar panel. Type digits or a name, then press Return to call; Option-Return starts a WhatsApp call through
   the phone's WhatsApp and Shift-Option-Return a WhatsApp video call. Command-1 and Command-2 pick the
   SIM. The phone places every call, so the call audio stays on the phone or its earbuds.
+- **Start calls on speaker:** a switch in the phone's **Calls** card, off by default. Phone calls you start from a computer
+  open on the phone's loudspeaker, unless a headset is connected. WhatsApp decides its own sound.
 - **Quiet media during calls:** a switch in the phone's **Calls** card. What is playing pauses when a call starts and
   resumes after it, on the phone and on the devices you allow under it. It asks for the access it needs when you turn it on.
 - **Phone links:** on the Mac, Settings > Phone > Calls > More options > **Phone links** > **Use Bridgey** sends `tel:` links

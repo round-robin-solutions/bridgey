@@ -1352,6 +1352,7 @@ private fun BridgeyApp(
                                 contactsBuilt = BuildGates.contacts,
                                 callLogBuilt = BuildGates.callLog,
                                 askFirst = settingsState.dialerAskFirst,
+                                speaker = settingsState.callsOnSpeaker,
                                 notificationsAllowed = appNotificationsEnabled,
                             ),
                             connect = connectSettingsState(settingsState.connectAway, connectStatus),
@@ -1496,6 +1497,7 @@ private fun BridgeyApp(
                             ),
                             phoneControl = phoneControlUi.actions,
                             dialer = dev.bridgey.android.ui.DialerSettingsActions(
+                                setSpeaker = settings::setCallsOnSpeaker,
                                 allowPlace = dialerPermissions.askPlace,
                                 allowContacts = dialerPermissions.askContacts,
                                 allowCallLog = dialerPermissions.askCallLog,

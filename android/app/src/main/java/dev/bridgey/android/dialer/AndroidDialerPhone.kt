@@ -83,7 +83,7 @@ object DialerCalls {
         val telecom = context.getSystemService(TelecomManager::class.java) ?: return false
         val extras = Bundle()
         subId?.let(provider::phoneAccount)?.let { extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
-        return runCatching { telecom.placeCall(Uri.fromParts("tel", number, null), extras) }.isSuccess
+        return runCatching { telecom.placeCall(Uri.fromParts("tel", number, null), CallSpeaker.extras(context, extras)) }.isSuccess
     }
 
     fun whatsAppViewIntent(spec: WhatsAppIntentSpec): Intent = Intent(Intent.ACTION_VIEW)

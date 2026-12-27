@@ -30,4 +30,6 @@
     <string name="stream_whatsapp_call_detail">Открыт в WhatsApp на этом телефоне</string>
     <string name="stream_call_waiting_title">%1$s просит позвонить</string>
     <string name="stream_call_waiting_detail">Нажмите на уведомление, чтобы начать</string>
+    <string name="calls_speaker">Начинать звонки по громкой связи</string>
+    <string name="calls_speaker_detail">Обычные звонки, начатые с компьютера, если не подключена гарнитура</string>
 </resources>

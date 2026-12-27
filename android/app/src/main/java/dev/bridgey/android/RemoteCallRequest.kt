@@ -49,7 +49,7 @@ internal class RemoteCallRequest(private val context: Context) {
             !isEmergencyNumber(normalized)
         if (canCallDirectly) {
             return runCatching {
-                context.getSystemService(TelecomManager::class.java).placeCall(uri, android.os.Bundle.EMPTY)
+                context.getSystemService(TelecomManager::class.java).placeCall(uri, dev.bridgey.android.dialer.CallSpeaker.extras(context))
                 RemoteCallResult.STARTED
             }.getOrDefault(RemoteCallResult.REJECTED)
         }
