@@ -153,7 +153,7 @@ struct SendFilesIntent: AppIntent {
 
 struct RingPhoneIntent: AppIntent {
     static var title: LocalizedStringResource = LocalizedStringResource("intent.ring.title", defaultValue: "Ring My Device")
-    static var description = IntentDescription(LocalizedStringResource("intent.ring.description", defaultValue: "Rings a paired device until you stop it there or in Bridgey."))
+    static var description = IntentDescription(LocalizedStringResource("intent.ring.description", defaultValue: "Rings a paired device until you stop it there or in Bridgey. A Mac stops after a minute."))
     @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Device"))
     var phone: PhoneEntity?
 

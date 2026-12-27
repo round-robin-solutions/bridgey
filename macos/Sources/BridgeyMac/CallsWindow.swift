@@ -841,7 +841,7 @@ private struct CallsRowView: View {
         HStack(spacing: 6) {
             if case let .contact(contact) = row, model.whatsAppAvailable, let entry = contact.whatsApp.first {
                 if let voice = entry.voice {
-                    RowAction(symbol: "phone.bubble", help: L10n.text("calls.whatsApp.voice", fallback: "WhatsApp call (Option-Return)"), tint: .whatsApp) {
+                    RowAction(symbol: BrandSymbol.newer("phone.bubble", before14: "phone.bubble.left"), help: L10n.text("calls.whatsApp.voice", fallback: "WhatsApp call (Option-Return)"), tint: .whatsApp) {
                         actions.whatsApp(voice, false)
                     }
                 }

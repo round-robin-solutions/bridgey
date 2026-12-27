@@ -87,6 +87,36 @@ final class WaitingSendsTests: XCTestCase {
         XCTAssertTrue(last.items.isEmpty)
     }
 
+    /// The bug: the first dropped connection took a waiting send off the list, and a restart after it lost the send.
+    func testADropInTheMiddleOfASendPutsItBackAndItGoesOnce() throws {
+        let names = ["moving.jpg", "queued.jpg", "saving.jpg"]
+        let waiting = store()
+        let handle = SendHandle(deviceID: "phone", payloads: [])
+        let ids = waiting.add(files: try names.map(file), deviceID: "phone", deviceName: "OnePlus 11", optimization: .original, handle: handle)
+        waiting.add(files: [try file("other.jpg")], deviceID: "mac", deviceName: "Mac", optimization: .original)
+        let other = try XCTUnwrap(waiting.take(for: "mac") { _ in true }.items.first)
+        waiting.follow([other.id: "other"])
+        for _ in 0..<WaitingSends.maximumStarts {
+            XCTAssertEqual(waiting.take(for: "phone") { _ in true }.items.map(\.name), names)
+            waiting.follow(Dictionary(uniqueKeysWithValues: zip(ids, names)))
+            handle.started(Set(names))
+            XCTAssertTrue(waiting.interrupted(waiting.transfers(to: "phone")).unsure.isEmpty)
+            XCTAssertTrue(handle.transferIDs.isEmpty, "Undo and the Tray follow the item, not the attempt that dropped")
+            XCTAssertEqual(waiting.items.map(\.id), ids, "a drop is no failed start, however often it happens")
+        }
+        XCTAssertEqual(waiting.take(for: "phone") { _ in true }.items.count, 3)
+        waiting.follow(Dictionary(uniqueKeysWithValues: zip(ids, names)))
+        waiting.confirming(transferID: "saving.jpg")
+        let dropped = waiting.interrupted(waiting.transfers(to: "phone"))
+        XCTAssertEqual(dropped.ended, Set(names))
+        XCTAssertEqual(dropped.unsure.map(\.name), ["saving.jpg"], "it may have arrived, so it does not go again by itself")
+        XCTAssertEqual(waiting.transfers(to: "mac"), ["other"], "another device's send goes on")
+
+        let next = store()
+        XCTAssertEqual(next.take(for: "phone") { _ in true }.items.map(\.name), ["moving.jpg", "queued.jpg"])
+        XCTAssertTrue(next.take(for: "phone") { _ in true }.items.isEmpty, "sent once")
+    }
+
     private func row(_ id: String, active: Bool = true) -> FileTransferRow {
         FileTransferRow(id: id, name: id, status: "", active: active)
     }
@@ -139,6 +169,8 @@ final class WaitingSendsTests: XCTestCase {
         XCTAssertEqual(SendTargetChoice.pick([mac, phoneAway], current: "phone", preferred: first), "phone", "a drop never moves a send to another device")
         XCTAssertEqual(SendTargetChoice.pick([mac, phoneAway], current: "phone", opening: true, preferred: first), "mac")
         XCTAssertEqual(SendTargetChoice.pick([phoneAway], current: nil, preferred: first), "phone", "with nothing connected, a device that is away")
+        XCTAssertEqual(SendTargetChoice.pick([phone, mac], current: "phone", asked: "mac", opening: true, preferred: first), "mac", "the device picked in the panel")
+        XCTAssertEqual(SendTargetChoice.pick([phone, mac], current: "phone", asked: "gone", opening: true, preferred: first), "phone")
     }
 
     func testTheTrayOffersUndoOnlyWhileItCanStopTheSend() {
@@ -147,6 +179,36 @@ final class WaitingSendsTests: XCTestCase {
         XCTAssertTrue(TrayBanner.of(.sending, count: 1, device: "").canUndo)
         XCTAssertTrue(TrayBanner.of(.waiting, count: 1, device: "").canUndo)
         XCTAssertFalse(TrayBanner.of(.sent, count: 1, device: "").canUndo)
+    }
+
+    /// The bugs: the Tray said "Sent" for a note the phone refused and lost it, and Undo sent what had arrived again.
+    func testASendKnowsWhatWasRefusedAndWhatArrived() throws {
+        let photo = try file("photo.heic"), copy = try file("photo.jpg"), late = try file("late.txt"), folder = root.appendingPathComponent("Trip")
+        let handle = SendHandle(deviceID: "phone", payloads: [])
+        // The photo went as an optimised copy; the phone takes no folders.
+        let rows = ["t1": FileTransferRow(id: "t1", name: "photo.jpg", status: "", active: true, localURL: copy),
+                    "t2": FileTransferRow(id: "t2", name: "late.txt", status: "", active: true, localURL: late)]
+        handle.started(rows, urls: [photo, folder, late], sent: [copy, folder, late])
+        XCTAssertEqual(handle.transferIDs, ["t1", "t2"])
+        XCTAssertTrue(handle.refused(folder))
+        XCTAssertFalse(handle.refused(photo))
+        handle.text("Gate 14", sent: false)
+        XCTAssertTrue(handle.refused("Gate 14"))
+        XCTAssertFalse(handle.delivered("Gate 14"))
+        XCTAssertTrue(handle.delivered(photo, completed: ["t1"]))
+        XCTAssertFalse(handle.delivered(late, completed: ["t1"]))
+    }
+
+    /// The bug: a phone with Files off, coming home, stopped a large send to another Mac.
+    func testFilesOffOnOneDeviceNamesOnlyItsOwnTransfers() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let rows = Dictionary(uniqueKeysWithValues: [
+            FileTransferRow(id: "movie", name: "", status: "", active: true, startedAt: start, deviceID: "mac"),
+            FileTransferRow(id: "second", name: "", status: "", active: true, startedAt: start.addingTimeInterval(1), deviceID: "phone"),
+            FileTransferRow(id: "first", name: "", status: "", active: true, startedAt: start, deviceID: "phone"),
+            FileTransferRow(id: "done", name: "", status: "", active: false, startedAt: start, deviceID: "phone"),
+        ].map { ($0.id, $0) })
+        XCTAssertEqual(FileTransferRow.active(in: rows, with: "phone"), ["first", "second"])
     }
 
     func testAnAwayComputerKeepsItsPicture() throws {

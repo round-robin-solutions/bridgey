@@ -1569,7 +1569,7 @@ struct AboutPane: View {
             SettingsRow(title: L10n.text("about.fonts", fallback: "Fonts"),
                         subtitle: L10n.text("about.fonts.detail", fallback: "Space Grotesk and Inter, under the SIL Open Font License 1.1.")) { EmptyView() }
             SettingsRow(title: L10n.text("about.network", fallback: "Your data"),
-                        subtitle: L10n.text("about.network.detail", fallback: "Bridgey talks directly over your local network. Clipboard, files and notification content are encrypted in transit.")) { EmptyView() }
+                        subtitle: L10n.text("about.network.detail", fallback: "On the same network your devices talk directly. Away from home they may use a relay that sees only encrypted data.")) { EmptyView() }
             LicencesCard()
         }
     }

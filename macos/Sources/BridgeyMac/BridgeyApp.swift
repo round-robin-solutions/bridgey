@@ -79,9 +79,21 @@ enum MenuBarHost {
 
     static var isPanelOpen: Bool { status?.isOpen ?? false }
 
-    /// Opens the panel from a notification: once the click that opened it is over, so that click does not close it.
+    private static var opening: AnyCancellable?
+
+    /// Opens the panel from a notification: once the click that opened it is over, so that click does not close it. The
+    /// click also brings Bridgey forward, and with it a window that takes the keyboard and would close the panel, so the
+    /// panel waits for that, but not for ever.
     static func openPanel() {
-        DispatchQueue.main.async { status?.open(byDrag: false) }
+        guard !NSApp.isActive else {
+            DispatchQueue.main.async { status?.open(byDrag: false) }
+            return
+        }
+        opening = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).map { _ in () }
+            .merge(with: Just(()).delay(for: .milliseconds(400), scheduler: DispatchQueue.main))
+            .first()
+            .receive(on: DispatchQueue.main)
+            .sink { _ in status?.open(byDrag: false) }
     }
 
     static func start(discovery: BonjourDiscovery, pairing: PairingCoordinator, settings: BridgeySettings, updater: AppUpdater,
@@ -116,6 +128,8 @@ enum MenuBarHost {
         controller.onDidOpen = { [weak controller] in
             pairing.refreshNotificationAuthorization()
             controller?.presentation.refreshClipboard()
+            // Conversations kept for a phone that is away keep the Messages button.
+            pairing.loadKeptMessages()
         }
         status = controller
         MenuBarDropController.shared.attach(pairing: pairing, status: controller)

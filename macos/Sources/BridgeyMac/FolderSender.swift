@@ -650,7 +650,12 @@ final class FolderSender {
 
     /// The folder waits for its phone with the other sends (WaitingSends.swift), so it leaves this list.
     func release(_ id: String) {
-        guard let item = items.removeValue(forKey: id) else { return }
+        guard let item = items[id] else { return }
+        if sheet?.id == id { closeSheet() }
+        pendingSheets.removeAll { $0.id == id }
+        if question?.id == id { sessionQuestionClosed(id) }
+        if item.state == .running { interruptSession(item) }
+        items.removeValue(forKey: id)
         item.scanToken.cancel()
         host?.folderRowRemoved(id)
     }

@@ -284,6 +284,17 @@ enum TransferHistoryLine: Identifiable, Equatable {
         }
     }
 
+    /// The line an item is on: its own, or its row of the grid.
+    static func id(of itemID: String, in lines: [TransferHistoryLine]) -> String? {
+        lines.first { line in
+            switch line {
+            case .title: false
+            case let .grid(_, items, _): items.contains { $0.id == itemID }
+            case let .row(item): item.id == itemID
+            }
+        }?.id
+    }
+
     static func lines(_ days: [TransferDay], columns: Int) -> [TransferHistoryLine] {
         let columns = max(1, columns)
         var lines: [TransferHistoryLine] = []

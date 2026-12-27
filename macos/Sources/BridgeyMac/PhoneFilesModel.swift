@@ -560,7 +560,7 @@ final class PhoneFilesModel: ObservableObject {
     func selectionKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a" { return selectAll() }
+        if flags == .command, event.types("a") { return selectAll() }
         guard flags.isEmpty || flags == .shift else { return false }
         switch event.keyCode {
         case 53 where flags.isEmpty: return clearSelection()
@@ -1119,7 +1119,7 @@ final class PhoneFilesModel: ObservableObject {
     func upload(_ urls: [URL]) -> Bool {
         guard let phoneID, let placeID, !urls.isEmpty else { return false }
         guard writable else {
-            show(String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), phoneName))
+            show(String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), phoneName))
             return false
         }
         let id = UUID().uuidString

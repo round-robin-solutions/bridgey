@@ -202,7 +202,7 @@ enum FolderText {
         case FolderCode.resumeUnavailable:
             return format("folders.rejected.resume", "%@ can\u{2019}t resume this folder. Send it again.", phone)
         case FolderCode.readOnly:
-            return format("folders.rejected.readOnly", "%@ doesn\u{2019}t allow changes. Turn on Allow other devices to change files here on the phone.", phone)
+            return format("folders.rejected.readOnly", "%@ doesn\u{2019}t allow changes. Turn on \u{201C}Allow other devices to change files here\u{201D} on the phone.", phone)
         case FolderCode.policy:
             return format("folders.end.filesOff", "Files is turned off on %@", phone)
         case FolderCode.limitExceeded:

@@ -58,7 +58,7 @@ struct PhoneItemInteraction: NSViewRepresentable {
             window?.makeFirstResponder((window as? PhoneFilesNSWindow)?.fileListResponder ?? self)
             downEvent = event
             let flags = event.modifierFlags.intersection([.command, .shift])
-            if event.clickCount >= 2, flags.isEmpty {
+            if event.clickCount == 2, flags.isEmpty {
                 actions.activate()
                 downEvent = nil
                 return

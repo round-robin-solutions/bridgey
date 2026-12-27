@@ -232,11 +232,13 @@ struct PanelDevices: View {
         .popUpContextMenu { menu(ring) }
     }
 
-    /// Only a connected device can be sent to: a click on another one must not take the pick away.
     private func pick(_ ring: DeviceRing) {
-        guard ring.state == .connected, let id = ring.deviceID, id != model.targetDeviceID else { return }
-        actions.selectDevice(id)
+        if let id = Self.picked(ring) { actions.selectDevice(id) }
     }
+
+    /// Only a connected device can be sent to: a click on another one must not take the pick away. The device sends go to
+    /// already counts too: it may only be the latest to connect, and the click holds it when another one does.
+    static func picked(_ ring: DeviceRing) -> String? { ring.state == .connected ? ring.deviceID : nil }
 
     private func menu(_ ring: DeviceRing) -> [PopUpMenuItem] {
         let id = ring.deviceID ?? ""
@@ -671,7 +673,8 @@ struct PanelLiveCards: View {
                  tint: transfer.active ? .green : .neutral,
                  title: transfer.name, detail: StatusText.localized(transferDetail(transfer)),
                  onDismiss: transfer.active ? nil : { actions.dismissTransfers([transfer.id]) }) {
-            details
+            // With Show in Finder and Retry there is no room for a third.
+            if transfer.active || !transfer.retryable || transfer.localURL == nil { details }
             if transfer.active {
                 Button(L10n.text("action.cancel", fallback: "Cancel")) { actions.cancelTransfer(transfer.id) }
                     .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
@@ -793,8 +796,11 @@ private struct FolderLiveCard: View {
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
-                    .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                // No room for a third beside Send Again and Resume.
+                if transfer.active || !folder.canSendAgain || !folder.canResume {
+                    Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
+                        .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                }
                 if transfer.active {
                     Button(L10n.text("action.cancel", fallback: "Cancel")) { actions.cancelTransfer(transfer.id) }
                         .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
@@ -1058,7 +1064,7 @@ struct PanelActivity: View {
             Text(L10n.text("stream.empty.title", fallback: "Nothing has moved yet"))
                 .font(BrandFont.body(13, .semibold))
                 .foregroundStyle(c.on)
-            Text(L10n.text("stream.empty.body", fallback: "Send your clipboard below, or drop a file on it. What moves between your devices shows here for 7 days."))
+            Text(L10n.text("stream.empty.body", fallback: "Drop a file on the bar below to start. What moves between your devices shows here for 7 days."))
                 .font(BrandFont.body(12))
                 .foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1552,7 +1558,8 @@ struct PanelSend: View {
     private var menu: [PopUpMenuItem] {
         let links = model.isConnected && model.available.contains(.links)
         var items = [
-            PopUpMenuItem(title: L10n.text("transfers.window.send", fallback: "Send Files\u{2026}"), symbol: "doc", enabled: canDrop,
+            PopUpMenuItem(title: L10n.text("transfers.window.send", fallback: "Send Files\u{2026}"), symbol: "doc",
+                          enabled: canDrop || model.hasSendTargets,
                           action: actions.chooseFile),
             PopUpMenuItem(title: L10n.text("quick.link.copied", fallback: "Send the Copied Link"), symbol: "link", enabled: links, action: actions.sendLink),
             PopUpMenuItem(title: model.browserName.map { String(format: L10n.text("quick.link.tab", fallback: "Send the Current %@ Tab"), $0) }

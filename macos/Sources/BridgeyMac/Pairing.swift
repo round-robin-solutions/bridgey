@@ -94,6 +94,11 @@ struct FileTransferRow: Identifiable, Equatable {
         active && !TransferStall.isStalled(lastProgressAt: lastProgressAt, now: now)
     }
 
+    /// The transfers under way with one device, oldest first.
+    static func active(in rows: [String: FileTransferRow], with deviceID: String) -> [String] {
+        rows.values.filter { $0.active && $0.deviceID == deviceID }.sorted { $0.startedAt < $1.startedAt }.map(\.id)
+    }
+
     init(
         id: String,
         name: String,
@@ -740,7 +745,7 @@ final class PairingCoordinator: ObservableObject {
         waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, .expired) }
         DispatchQueue.main.async { [weak self] in
             self?.startWaitingSends()
-            DroppedData.prune(now: Date())
+            DroppedData.pruneHourly()
         }
         notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text, source in
             Task { @MainActor [weak self] in self?.sendSmsReply(notificationID, deviceID: deviceID, text: text, source: source) }
@@ -829,11 +834,11 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.presenter = phoneScreenWindows
         phoneScreenWindows.controlling = phoneScreen
         phoneScreenWindows.reduceMotion = { [weak self] in self?.settings.reduceMotion == true }
-        phoneScreenWindows.sendFiles = { [weak self] urls, id in self?.sendDroppedFiles(urls, to: id) == true }
+        phoneScreenWindows.sendFiles = { [weak self] urls, id in self?.sendToDefaultFolder(urls, phoneID: id) == true }
         phoneScreen.unavailable = { [weak self] id, name in
             guard let self, !self.screenAvailable(for: id) else { return nil }
             let known = self.registry.state(for: id)?.featureStateReceived == true
-            return String(format: known ? L10n.text("screen.status.disabled", fallback: "Share screen with other devices is off on %@")
+            return String(format: known ? L10n.text("screen.status.disabled", fallback: "\u{201C}Share screen with other devices\u{201D} is off on %@")
                               : L10n.text("screen.status.notConnected", fallback: "%@ is not connected"), name)
         }
         phoneScreen.phoneControlAvailable = { [weak self] id in self?.registry.state(for: id)?.remotePhoneControl == true }
@@ -967,6 +972,8 @@ final class PairingCoordinator: ObservableObject {
                     self.mediaController.refresh()
                     self.publishLocalBattery(force: true)
                     self.refreshAutoClipboard()
+                    // Files or Clipboard may be back on: what waited for that goes now.
+                    for id in self.registry.connectedIDs where self.registry.state(for: id)?.featureStateReceived == true { self.sendWaiting(to: id) }
                 }
             }
         configureConnect()
@@ -1531,7 +1538,7 @@ final class PairingCoordinator: ObservableObject {
         }
         switch otherAppCallDecision(source: source, policy: settings.otherAppCallPolicy) {
         case .refuse:
-            setTransientCallStatus(L10n.text("call.refused", fallback: "Calls from other apps are off in Settings > Calls"))
+            setTransientCallStatus(L10n.text("call.refused", fallback: "Calls from other apps are off in Settings > Phone > Calls"))
             return
         case .ask:
             // Asked once the Service or the link handler has returned, so the other app does not wait on it.
@@ -1696,11 +1703,12 @@ final class PairingCoordinator: ObservableObject {
         }
         if clipboardOffersAvailable {
             let snapshot = ClipboardContentReader.snapshot(of: pasteboard, changeCount: pasteboard.changeCount, offersAvailable: true)
-            let decision = AutoClipboardFilter.content(of: snapshot)
+            let concealed = pasteboardIsConcealed(pasteboard)
+            let decision = AutoClipboardFilter.marked(AutoClipboardFilter.content(of: snapshot), concealed: concealed)
             switch decision {
             case .offerText, .offerImages, .offerFiles:
                 autoClipboard.noteSent(decision)
-                sendClipboardOffer(decision, sensitive: pasteboardIsConcealed(pasteboard), automatic: false, to: [current],
+                sendClipboardOffer(decision, sensitive: concealed, automatic: false, to: [current],
                                    types: (pasteboard.types ?? []).map(\.rawValue))
                 return
             case .skip(.folder):
@@ -1876,7 +1884,9 @@ final class PairingCoordinator: ObservableObject {
     }
 
     /// Builds and sends one clipboard offer to `targets`; the stream records it once a device acknowledges.
-    private func sendClipboardOffer(_ decision: AutoClipboardDecision, sensitive: Bool, automatic: Bool, to targets: [Session], types: [String] = []) {
+    /// `copied` false: what is sent is not what this Mac's pasteboard holds, so a clip waiting there stays pasteable.
+    private func sendClipboardOffer(_ decision: AutoClipboardDecision, sensitive: Bool, automatic: Bool, to targets: [Session], types: [String] = [],
+                                    copied: Bool = true) {
         guard let first = targets.first else { return }
         let built: (ClipboardOffer, [ClipboardOutgoingSource])?
         switch decision {
@@ -1887,12 +1897,13 @@ final class PairingCoordinator: ObservableObject {
             if skippedFolders { clipboardStatus = "Folders aren\u{2019}t sent yet" }
         default: built = nil
         }
-        guard let (draft, allSources) = built, let (offer, plaintext) = draft.encodedForSending() else {
+        // Pictures and files carry the mark too.
+        guard let (draft, allSources) = built, let (offer, plaintext) = draft.marked(sensitive: sensitive).encodedForSending() else {
             clipboardStatus = "Could not prepare the clipboard"
             return
         }
         let sources = Array(allSources.prefix(offer.items.count))
-        clipboardInbox.supersede()
+        if copied { clipboardInbox.supersede() }
         clipboardOutbox.begin(offer: offer, sources: sources, changeCount: AppPasteboard.current.changeCount, deviceID: first.remoteDeviceID)
         clearClipboardSendStatus()
         let group = beginClipGroup(kind: .clipOfferSent, preview: nil, sensitive: sensitive, automatic: automatic, summary: ClipboardOfferSummary(offer))
@@ -2157,15 +2168,16 @@ final class PairingCoordinator: ObservableObject {
         case .text:
             let text = String(decoding: data, as: UTF8.self)
             if clipboardTextFits(text) {
-                sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+                sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
             } else if offers {
-                sendClipboardOffer(.offerText(text: text, html: nil), sensitive: false, automatic: false, to: [current])
+                sendClipboardOffer(.offerText(text: text, html: nil), sensitive: false, automatic: false, to: [current], copied: false)
             } else {
                 return StatusText.localized("Clipboard exceeds 32 KiB. Send large text or diagnostics as a file.")
             }
         case .image:
             if offers {
-                sendClipboardOffer(.offerImages([ClipboardImageClip(data: data, mime: entry.mime ?? "image/png")]), sensitive: false, automatic: false, to: [current])
+                sendClipboardOffer(.offerImages([ClipboardImageClip(data: data, mime: entry.mime ?? "image/png")]), sensitive: false, automatic: false, to: [current],
+                                   copied: false)
             } else {
                 // A device that takes no copied images gets the picture as a file.
                 let payload = DropPayload.image(data, ext: clipboardFileExtension(forMime: entry.mime ?? "image/png"))
@@ -2201,10 +2213,14 @@ final class PairingCoordinator: ObservableObject {
 
     /// Sends one copy through the existing clipboard.update / clipboard.rich messages to each
     /// target, each with its own message id and acknowledgement; the stream shows one item.
-    private func sendClipboardContent(text: String, html: String?, concealed: Bool, automatic: Bool, to targets: [Session], types: [String] = []) {
-        // Any clipboard text supersedes the clipboard offers in both directions.
-        clipboardOutbox.supersede()
-        clipboardInbox.supersede()
+    private func sendClipboardContent(text: String, html: String?, concealed: Bool, automatic: Bool, to targets: [Session], types: [String] = [],
+                                      copied: Bool = true) {
+        // Any copied text supersedes the clipboard offers in both directions. Text from elsewhere (the history, the Tray, a
+        // send that waited) leaves this Mac's pasteboard as it is, and what waits there must still paste.
+        if copied {
+            clipboardOutbox.supersede()
+            clipboardInbox.supersede()
+        }
         let richContent = RichClipboardContent(text: text, html: html)
         let plaintext = richContent.flatMap { try? JSONEncoder().encode($0) } ?? Data(text.utf8)
         let group = beginClipGroup(kind: .clipboardSent, preview: concealed ? nil : ActivityHistory.preview(text),
@@ -2365,7 +2381,8 @@ final class PairingCoordinator: ObservableObject {
             }
             guard isFeatureAvailable(.media, for: current.remoteDeviceID), let action = payload["action"] as? String,
                   let value = payload["value"] as? String else { reply(false); return }
-            mediaController.command(action: action, value: value, completion: reply)
+            // This Mac may be reading its player just now: the command waits for that.
+            mediaController.commandWhenReady(action: action, value: value, completion: reply)
         } else if message.kind == "quick.result", payload["feature"] as? String == "media" {
             // The answer to this Mac's media card.
             if let requestID = payload["requestId"] as? String {
@@ -2602,7 +2619,7 @@ final class PairingCoordinator: ObservableObject {
             clipboardStatus = "Clipboard exceeds 32 KiB. Send large text or diagnostics as a file."
             return false
         }
-        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
         return true
     }
 
@@ -2752,7 +2769,9 @@ final class PairingCoordinator: ObservableObject {
 
     /// Ends every file of one phone that has not started yet with the given status. They remain retryable.
     private func stopFileQueue(for targetID: String, status: String) {
-        fileSendQueues[targetID]?.removeAllPending().forEach { id in
+        let ids = fileSendQueues[targetID]?.removeAllPending() ?? []
+        let waiting = waitAgain(Set(ids))
+        for id in ids where !waiting.contains(id) {
             if folders.owns(id) {
                 folders.removedFromQueue(id, text: status)
             } else {
@@ -2823,6 +2842,19 @@ final class PairingCoordinator: ObservableObject {
         }
     }
 
+    /// Files went off on a device: what moves to or from it ends, and nothing of any other device.
+    private func cancelFileTransfers(with deviceID: String) {
+        let waited = waitingSends.transfers(to: deviceID)
+        guard !waited.isEmpty || !FileTransferRow.active(in: fileTransfers, with: deviceID).isEmpty else { return }
+        for id in waited where outgoingFiles[id] != nil {
+            markTransferCancelled(id)
+            sendFileCancel(id)
+        }
+        waitAgain(waited)
+        FileTransferRow.active(in: fileTransfers, with: deviceID).forEach { cancelFileTransfer(id: $0) }
+        fileTransferStatus = nil
+    }
+
     func cancelFileTransfer() {
         filePreparationCancellations.values.forEach { $0.cancel() }
         filePreparationCancellations.removeAll()
@@ -2873,6 +2905,16 @@ final class PairingCoordinator: ObservableObject {
                     current.send(completion)
                 case .failure:
                     self.outgoingFiles.removeValue(forKey: transferID)
+                    // Stopped by `waitAgain`: it is back on the waiting list, and this attempt leaves no trace.
+                    if transfer.isCancelled, self.outgoingFileSources[transferID] == nil { return }
+                    // One that had waited for the device waits again, so it is still there after a restart.
+                    if !transfer.isCancelled, self.waitingSends.follows(transferID: transferID) {
+                        self.markTransferCancelled(transferID)
+                        if !transfer.resumable { self.sendFileCancel(transferID) }
+                        self.waitAgain([transferID])
+                        self.startNextQueuedFile(for: current.remoteDeviceID)
+                        return
+                    }
                     if transfer.resumable && !transfer.isCancelled {
                         // A resumable file that stopped moving (no acknowledgement in time, or the connection failed)
                         // was interrupted, not refused: the phone keeps what it has until its own timeout or the end
@@ -3019,8 +3061,39 @@ final class PairingCoordinator: ObservableObject {
     /// A send that stopped before its end is in the history too, so Retry is still there after a restart.
     private func recordUnfinishedSend(_ transferID: String, phoneID: String) {
         // Forgetting a device disconnects it after its history went.
-        guard trustedDeviceIDs.contains(phoneID), let source = outgoingFileSources[transferID], let row = fileTransfers[transferID] else { return }
-        recordFileHistory(transferID, direction: .sent, outcome: .incomplete, name: row.name, bytes: 0, localURL: source, phoneID: phoneID)
+        guard trustedDeviceIDs.contains(phoneID), let source = outgoingFileSources[transferID] else { return }
+        // In a large batch the oldest rows may be gone already.
+        recordFileHistory(transferID, direction: .sent, outcome: .incomplete, name: fileTransfers[transferID]?.name ?? source.lastPathComponent,
+                          bytes: 0, localURL: source, phoneID: phoneID)
+    }
+
+    /// Sends that had waited for their device and were stopped by a dropped connection, or by Files going off: they go
+    /// back to the waiting list, which survives a restart, and nothing here holds them any more, so they go once.
+    /// Returns the transfers this ended.
+    @discardableResult
+    private func waitAgain(_ transferIDs: Set<String>) -> Set<String> {
+        // A folder the device accepted resumes from its journal instead.
+        let (ended, unsure) = waitingSends.interrupted(transferIDs.filter { !folders.isJournalled($0) })
+        guard !ended.isEmpty else { return [] }
+        for id in ended {
+            if let deviceID = transferDevices[id], fileSendQueues[deviceID]?.finish(id: id) != true {
+                fileSendQueues[deviceID]?.removePending(id: id)
+            }
+            if folders.owns(id) {
+                folders.release(id)
+                continue
+            }
+            filePreparationCancellations.removeValue(forKey: id)?.cancel()
+            outgoingFiles.removeValue(forKey: id)?.cancel()
+            autoResume.remove(id)
+            outgoingFileSources.removeValue(forKey: id)
+            transferDevices.removeValue(forKey: id)
+            fileTransfers.removeValue(forKey: id)
+        }
+        fileTransferActive = fileTransfers.values.contains(where: { $0.active })
+        fileTransferStatus = "File transfer interrupted"
+        waitingEnded(unsure, .unsure)
+        return ended
     }
 
     /// The list of waiting sends takes up what the last run left, then follows the transfers its items become.
@@ -3550,16 +3623,13 @@ final class PairingCoordinator: ObservableObject {
                     // Parallel files now on: files waiting may start beside the one running.
                     startNextQueuedFile(for: phoneID)
                 }
+                if features[.files] == false { cancelFileTransfers(with: phoneID) }
                 let isTarget = current === session
                 if isTarget {
                     if !isFeatureAvailable(.links) { quickActions.reset() }
                     if features[.ping] == false { clearPingStatus() }
                     if features[.clipboard] == false { clearClipboardSendStatus() }
                     if features[.calls] == false { clearCallStatus() }
-                    if features[.files] == false && fileTransferActive {
-                        cancelFileTransfer()
-                        fileTransferStatus = nil
-                    }
                 }
                 mediaDevicesChanged()
                 mediaController.reset()
@@ -4029,6 +4099,7 @@ final class PairingCoordinator: ObservableObject {
                       let transfer = outgoingFiles.removeValue(forKey: transferID) else { return }
                 transfer.cancel()
                 markTransferCancelled(transferID)
+                waitAgain([transferID])
                 markFileTransferFinished(id: transferID, status: "File transfer is turned off on \(current.peerName)")
                 fileTransferStatus = "File transfer is turned off on \(current.peerName)"
                 stopFileQueue(for: current.remoteDeviceID, status: "File transfer is turned off on \(current.peerName)")
@@ -4421,6 +4492,8 @@ final class PairingCoordinator: ObservableObject {
     /// One phone disconnected: only its file transfers stop, and its queue is interrupted (retryable).
     /// Its folders stop where they are and resume when it reconnects.
     private func cancelTransfers(for id: String) {
+        // First, while their transfers still count as running.
+        waitAgain(waitingSends.transfers(to: id))
         folders.phoneDisconnected(id)
         folderReceiver.phoneDisconnected(id)
         forgetPhoneFreeSpace(id)
@@ -5950,7 +6023,9 @@ final class PairingCoordinator: ObservableObject {
 
     /// The phone shares its screen with Macs and Show phone screens is on here.
     func screenAvailable(for id: String) -> Bool {
-        phoneScreen.enabled && registry.state(for: id)?.remoteScreen == true
+        guard phoneScreen.enabled, let link = registry.state(for: id), link.remoteScreen else { return false }
+        // Computers show the same key because they can watch a phone; they have no screen to give this way.
+        return !["macos", "windows", "linux"].contains(browserPlatform(id, link: link))
     }
 
     /// Show Screen in a device's menu: the request ID, if one was sent.
@@ -6014,7 +6089,7 @@ final class PairingCoordinator: ObservableObject {
     func sendText(_ text: String, to id: String) -> Bool {
         guard let current = registry.session(for: id), registry.isActive(current), isFeatureAvailable(.clipboard, for: id),
               !text.isEmpty, clipboardTextFits(text) else { return false }
-        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
         return true
     }
 
@@ -6212,7 +6287,8 @@ final class PairingCoordinator: ObservableObject {
             call.notificationID,
             deviceID: call.deviceID,
             actionToken: action.id,
-            replyText: nil
+            replyText: nil,
+            source: nil
         )
         // Other actions (speaker, mute) change nothing the phone reports, so there is nothing to wait for.
         if role != .other { followCallAction(CallCardProgress(call: call, actionID: action.id, role: role, state: reachable ? .waiting : .failed)) }
@@ -6899,6 +6975,11 @@ extension PairingCoordinator: FolderSenderHost {
         }
         guard let ciphertext = message.ciphertext else {
             if folderReceiver.receive(kind: message.kind, payload: nil, outerTransferID: message.transferId, from: phoneID) { return }
+            // Files is off there: a folder that had waited waits again.
+            if message.kind == FolderKind.rejected, let id = message.transferId, transferDevices[id] == phoneID, !waitAgain([id]).isEmpty {
+                startNextQueuedFile(for: phoneID)
+                return
+            }
             folders.receive(kind: message.kind, payload: nil, outerTransferID: message.transferId, from: phoneID)
             return
         }
@@ -7061,7 +7142,8 @@ extension PairingCoordinator: PhoneFilesHost {
         folders.cancel(id)
     }
 
-    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool { sendDroppedFiles(urls, to: phoneID) }
+    /// As Send does: what Before sending changes (a photo's location goes) is changed here too.
+    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool { SendDispatcher.send(urls: urls, to: phoneID, pairing: self) != nil }
 
     func createsFolders(_ phoneID: String) -> Bool { folderSupport(for: phoneID)?.places == true }
 

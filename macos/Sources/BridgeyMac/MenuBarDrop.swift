@@ -286,7 +286,9 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
                 }
             }
         }
-        // The toast that offered it is on its way out.
+        // The toast took the keyboard with the click, and a menu closes when the window that has it goes. So the toast goes
+        // first, without its fade.
+        toast.hide(animated: false)
         PopUpMenuPresenter.show(items, owner: nil)
     }
 }
@@ -377,12 +379,12 @@ final class DropToastController {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    func hide() {
+    func hide(animated: Bool = true) {
         hideWork?.cancel()
         guard let panel, panel.isVisible else { return }
         // With Reduce Motion the show does not fade in, so a fade-out still running from a quick
         // hide would end on the new toast and leave it on screen at alpha 0. No fade-out either.
-        if reduceMotion() { BridgeyWindows.orderOut(panel) } else { BridgeyWindows.fadeOut(panel) }
+        if !animated || reduceMotion() { BridgeyWindows.orderOut(panel) } else { BridgeyWindows.fadeOut(panel) }
     }
 
     private func makePanel() -> NSPanel {

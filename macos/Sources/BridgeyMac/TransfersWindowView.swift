@@ -74,7 +74,11 @@ struct TransfersWindowView: View {
     let selection: Set<String>
     /// Files waiting for the device picker (Send Files… or a drop, unless exactly one device is connected).
     @Binding var pendingSend: [URL]?
+    /// Several items the Delete key would take off the list, once that is confirmed.
+    var removing: Binding<[TransferItem]?> = .constant(nil)
     var scrollToken = 0
+    /// The item the keyboard moved to, scrolled into view.
+    var revealed: String?
     var actions = TransfersWindowActions()
 
     @State private var confirmClear = false
@@ -104,7 +108,7 @@ struct TransfersWindowView: View {
                 TransfersHistoryList(items: state.items, filter: filter, selection: selection, missing: state.missing,
                                      devices: devices, day: Calendar.current.startOfDay(for: state.now),
                                      width: width - Self.inset * 2, previews: state.previews, durations: state.durations,
-                                     hoveredID: state.hoveredID, scrollToken: scrollToken, actions: actions,
+                                     hoveredID: state.hoveredID, scrollToken: scrollToken, revealed: revealed, actions: actions,
                                      confirmClear: { confirmClear = true })
                     .equatable()
                 footer
@@ -117,6 +121,7 @@ struct TransfersWindowView: View {
         .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: dropTargeted)
         .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: pendingSend != nil)
         .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: confirmClear)
+        .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: removing.wrappedValue != nil)
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             guard !devices.isEmpty else { return false }
             TransfersDrop.urls(from: providers) { urls in
@@ -285,7 +290,18 @@ struct TransfersWindowView: View {
             .transition(.opacity)
         } else if confirmClear {
             TransfersDialog(dismiss: { confirmClear = false }) {
-                TransfersClearConfirm(clear: { confirmClear = false; actions.clear() }, cancel: { confirmClear = false })
+                TransfersClearConfirm(title: L10n.text("history.clear.title", fallback: "Clear transfer history?"),
+                                      detail: L10n.text("history.clear.body", fallback: "Files stay where they are; only this list is cleared."),
+                                      button: L10n.text("history.clear", fallback: "Clear History"),
+                                      clear: { confirmClear = false; actions.clear() }, cancel: { confirmClear = false })
+            }
+            .transition(.opacity)
+        } else if let items = removing.wrappedValue {
+            TransfersDialog(dismiss: { removing.wrappedValue = nil }) {
+                TransfersClearConfirm(title: String(format: L10n.text("history.remove.many", fallback: "Remove %d items from the history?"), items.count),
+                                      detail: L10n.text("history.remove.body", fallback: "The files stay where they are."),
+                                      button: L10n.text("history.remove", fallback: "Remove from History"),
+                                      clear: { removing.wrappedValue = nil; actions.remove(items) }, cancel: { removing.wrappedValue = nil })
             }
             .transition(.opacity)
         }
@@ -310,6 +326,7 @@ private struct TransfersHistoryList: View, Equatable {
     let durations: [String: String]
     let hoveredID: String?
     let scrollToken: Int
+    let revealed: String?
     let actions: TransfersWindowActions
     let confirmClear: () -> Void
     @Environment(\.brand) private var c
@@ -321,6 +338,7 @@ private struct TransfersHistoryList: View, Equatable {
         lhs.items == rhs.items && lhs.filter == rhs.filter && lhs.selection == rhs.selection && lhs.missing == rhs.missing
             && lhs.devices == rhs.devices && lhs.day == rhs.day && lhs.width == rhs.width && lhs.previews == rhs.previews
             && lhs.durations == rhs.durations && lhs.hoveredID == rhs.hoveredID && lhs.scrollToken == rhs.scrollToken
+            && lhs.revealed == rhs.revealed
     }
 
     var body: some View {
@@ -336,7 +354,7 @@ private struct TransfersHistoryList: View, Equatable {
         } else {
             let columns = TransfersGrid.columns(width: width)
             let lines = TransferHistoryLine.lines(TransferDays.group(shown, now: day, locale: locale), columns: columns)
-            TransfersScroll(token: scrollToken) {
+            TransfersScroll(token: scrollToken, line: revealed.flatMap { TransferHistoryLine.id(of: $0, in: lines) }) {
                 Color.clear.frame(height: 0).id(TransfersScrollAnchor.history)
                 ForEach(lines) { line in
                     self.line(line, cardWidth: TransfersGrid.cardWidth(width: width, columns: columns))
@@ -365,7 +383,7 @@ private struct TransfersHistoryList: View, Equatable {
                 ForEach(row) { item in
                     TransferCard(item: item, width: cardWidth, missing: missing.contains(item.id), selected: selection.contains(item.id),
                                  hoveredFixture: hoveredID == item.id, preview: previews[item.id], duration: durations[item.id],
-                                 devices: devices, menu: { menuItems(item) }, actions: actions)
+                                 devices: devices, menu: { menuItems(item) }, confirmClear: confirmClear, actions: actions)
                         .equatable()
                 }
             }
@@ -373,7 +391,7 @@ private struct TransfersHistoryList: View, Equatable {
         case let .row(item):
             TransferHistoryRow(item: item, missing: missing.contains(item.id), selected: selection.contains(item.id),
                                hoveredFixture: hoveredID == item.id, preview: previews[item.id], duration: durations[item.id],
-                               devices: devices, menu: { menuItems(item) }, actions: actions)
+                               devices: devices, menu: { menuItems(item) }, confirmClear: confirmClear, actions: actions)
                 .equatable()
                 .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: 6)))
         }
@@ -771,6 +789,7 @@ private struct TransferCard: View, Equatable {
     /// What Send to in its menu lists, compared so the menu is never stale.
     let devices: [TransferDevice]
     let menu: () -> [PopUpMenuItem]
+    let confirmClear: () -> Void
     let actions: TransfersWindowActions
     @State private var hovering = false
     @Environment(\.brand) private var c
@@ -834,7 +853,8 @@ private struct TransferCard: View, Equatable {
         .scaleEffect(hovering && !reduce ? 1.01 : 1)
         .animation(BrandMotion.animation(BrandMotion.small, reduce: reduce), value: hovered)
         .animation(BrandMotion.animation(BrandMotion.small, reduce: reduce), value: selected)
-        .modifier(TransferItemAccessibility(item: item, selected: selected, available: available, actions: actions))
+        .modifier(TransferItemAccessibility(item: item, selected: selected, available: available, devices: devices, confirmClear: confirmClear,
+                                            actions: actions))
     }
 
     /// Over the picture, above the layer that takes clicks and drags.
@@ -888,6 +908,8 @@ private struct TransferItemAccessibility: ViewModifier {
     let item: TransferItem
     let selected: Bool
     let available: Bool
+    let devices: [TransferDevice]
+    let confirmClear: () -> Void
     let actions: TransfersWindowActions
 
     func body(content: Content) -> some View {
@@ -901,8 +923,12 @@ private struct TransferItemAccessibility: ViewModifier {
                     Button(L10n.text("action.open", fallback: "Open")) { actions.open([url]) }
                     Button(L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { actions.showInFinder([url]) }
                     Button(L10n.text("phonefiles.copy", fallback: "Copy")) { actions.copy([url]) }
+                    ForEach(devices) { device in
+                        Button(L10n.text("transfers.window.sendTo", fallback: "Send to") + " " + device.name) { actions.send([url], device.id) }
+                    }
                 }
                 Button(L10n.text("history.remove", fallback: "Remove from History")) { actions.remove([item]) }
+                Button(L10n.text("transfers.window.clear", fallback: "Clear History\u{2026}"), action: confirmClear)
             }
     }
 }
@@ -919,6 +945,7 @@ private struct TransferHistoryRow: View, Equatable {
     /// What Send to in its menu lists, compared so the menu is never stale.
     let devices: [TransferDevice]
     let menu: () -> [PopUpMenuItem]
+    let confirmClear: () -> Void
     let actions: TransfersWindowActions
     @State private var hovering = false
     @Environment(\.brand) private var c
@@ -958,7 +985,8 @@ private struct TransferHistoryRow: View, Equatable {
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? c.tb : (hovered ? c.s2 : Color.clear)))
         .padding(.horizontal, -8)
         .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: hovered)
-        .modifier(TransferItemAccessibility(item: item, selected: selected, available: available, actions: actions))
+        .modifier(TransferItemAccessibility(item: item, selected: selected, available: available, devices: devices, confirmClear: confirmClear,
+                                            actions: actions))
     }
 
     @ViewBuilder private var meta: some View {
@@ -1328,6 +1356,8 @@ private enum TransfersScrollAnchor {
 /// The history's lines, in a lazy stack (a plain one while ImageRenderer draws, which has no scrolling).
 private struct TransfersScroll<Content: View>: View {
     let token: Int
+    /// The line the keyboard is on, moved into view when it is not.
+    let line: String?
     @ViewBuilder let content: Content
     @Environment(\.snapshotRendering) private var snapshot
     @Environment(\.brandReduceMotion) private var reduce
@@ -1352,6 +1382,7 @@ private struct TransfersScroll<Content: View>: View {
                 .onChange(of: token) { _ in
                     withAnimation(BrandMotion.animation(BrandMotion.page, reduce: reduce)) { proxy.scrollTo(TransfersScrollAnchor.history, anchor: .top) }
                 }
+                .onChange(of: line) { line in if let line { proxy.scrollTo(line) } }
             }
         }
     }
@@ -1432,16 +1463,19 @@ private struct TransfersDevicePicker: View {
 }
 
 private struct TransfersClearConfirm: View {
+    let title: String
+    let detail: String
+    let button: String
     let clear: () -> Void
     let cancel: () -> Void
     @Environment(\.brand) private var c
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L10n.text("history.clear.title", fallback: "Clear transfer history?"))
+            Text(title)
                 .font(BrandFont.heading(16))
                 .foregroundStyle(c.on)
-            Text(L10n.text("history.clear.body", fallback: "Files stay where they are; only this list is cleared."))
+            Text(detail)
                 .font(BrandFont.body(13))
                 .foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1450,7 +1484,7 @@ private struct TransfersClearConfirm: View {
                 Button(L10n.text("action.cancel", fallback: "Cancel"), action: cancel)
                     .buttonStyle(PillButtonStyle(kind: .neutral, height: 30))
                     .keyboardShortcut(.cancelAction)
-                Button(L10n.text("history.clear", fallback: "Clear History"), action: clear)
+                Button(button, action: clear)
                     .buttonStyle(PillButtonStyle(kind: .danger, height: 30))
             }
             .padding(.top, 4)

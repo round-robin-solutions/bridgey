@@ -7,7 +7,8 @@ import Foundation
 //
 // A file or folder stays on disk while it is being sent, so a crash or a quit in the middle loses nothing: at the next
 // launch it waits again, unless its last byte had gone. Then the device may have it, and the person decides (Android's
-// WaitingLedger has the same rules). Texts have no transfer to follow, so they leave the list before they are sent.
+// WaitingLedger has the same rules). The same goes for a connection that drops, or Files going off, in the middle.
+// Texts have no transfer to follow, so they leave the list before they are sent.
 
 /// One file, folder or text that waits.
 struct WaitingSend: Codable, Equatable, Identifiable {
@@ -57,7 +58,7 @@ enum WaitingEnd: Equatable {
     /// The device stayed away for 24 hours.
     case expired
     case failed
-    /// Bridgey stopped just as the device was saving it, so it may have arrived.
+    /// Bridgey stopped, or the connection dropped, just as the device was saving it, so it may have arrived.
     case unsure
 }
 
@@ -182,6 +183,29 @@ final class WaitingSends: ObservableObject {
         })
     }
 
+    /// The connection dropped, or Files went off, while these transfers ran: their items wait again, for the time they have
+    /// left. Returns the transfers that end here, and what may have arrived, which does not wait. An item without a
+    /// transfer is still being prepared, and SendPreparation puts it back.
+    func interrupted(_ transferIDs: Set<String>) -> (ended: Set<String>, unsure: [WaitingSend]) {
+        let stopped = going.filter { item in item.transferID.map(transferIDs.contains) ?? false }
+        guard !stopped.isEmpty else { return ([], []) }
+        let again = stopped.filter { $0.stage != .confirming }.map { item -> WaitingSend in
+            var next = item
+            next.stage = nil
+            next.transferID = nil
+            // Bridgey did not stop with it, so it does not count as a failed start.
+            next.starts = item.starts.map { max($0 - 1, 0) }
+            return next
+        }
+        let ids = Set(stopped.map(\.id)), ended = Set(stopped.compactMap(\.transferID))
+        change(again + items, going: going.filter { !ids.contains($0.id) })
+        for group in Set(again.map(\.group)) { handles[group]?.value?.waitsAgain(ended) }
+        return (ended, stopped.filter { $0.stage == .confirming })
+    }
+
+    /// The transfers under way to this device that waited for it.
+    func transfers(to deviceID: String) -> Set<String> { Set(going.filter { $0.deviceID == deviceID }.compactMap(\.transferID)) }
+
     /// Follows the transfer rows: what arrived, stopped or was cancelled is done here, and its row and the history have it.
     /// So is a folder once it is `journalled`, which resumes from its journal after a restart.
     func settle(_ rows: [String: FileTransferRow], journalled: (String) -> Bool) {
@@ -252,7 +276,7 @@ final class WaitingSends: ObservableObject {
         going = left
         if next != items {
             items = next
-            let groups = Set(next.map(\.group))
+            let groups = Set((next + left).map(\.group))
             handles = handles.filter { $0.value.value != nil && groups.contains($0.key) }
             arm()
         }
@@ -332,7 +356,7 @@ enum WaitingText {
         case .unsure:
             return (one.map { String(format: L10n.text("waiting.unsure.one", fallback: "%@ may not have been sent"), $0) }
                         ?? String(format: L10n.text("waiting.unsure", fallback: "%d items may not have been sent"), items.count),
-                    String(format: L10n.text("waiting.unsure.body", fallback: "Bridgey stopped while %@ was saving. Check there before you send again."), device))
+                    String(format: L10n.text("waiting.unsure.body", fallback: "The connection ended while %@ was saving. Check there before you send again."), device))
         case .expired:
             return (SendFailures.title(device), one.map { String(format: L10n.text("waiting.expired.one", fallback: "%@ waited 24 hours"), $0) }
                         ?? String(format: L10n.text("waiting.expired", fallback: "%d items waited 24 hours"), items.count))
@@ -350,7 +374,11 @@ extension PairingCoordinator {
     /// Why what waits for a device has not gone.
     func waitingReason(_ deviceID: String) -> WaitingReason {
         // Connected for a moment before it says what it takes: still on its way back.
-        if let phone = connectedPhones.first(where: { $0.id == deviceID }) { return phone.state.featureStateReceived ? .off : .away }
+        if let phone = connectedPhones.first(where: { $0.id == deviceID }) {
+            guard phone.state.featureStateReceived else { return .away }
+            // Everything is on: its transfer stopped moving, and it goes when the device connects again.
+            return isFeatureAvailable(.files, for: deviceID) && isFeatureAvailable(.clipboard, for: deviceID) ? .away : .off
+        }
         return disconnectHold.holds(deviceID) ? .held : .away
     }
 
@@ -364,10 +392,11 @@ extension PairingCoordinator {
             switch payload {
             case let .files(urls): files += urls.filter(\.isFileURL)
             case let .image(data, ext): if let url = DroppedData.write(data, ext: ext) { files.append(url) }
-            case let .text(text): if clipboardTextFits(text) { texts.append(text) }
+            case let .text(text): if clipboardTextFits(text) { texts.append(text) } else { handle?.text(text, sent: false) }
             case let .link(url): texts.append(url.absoluteString)
             }
         }
+        handle?.refuse(files.filter { (try? $0.checkResourceIsReachable()) != true })
         let ids = waitingSends.add(files: files, texts: texts, deviceID: deviceID, deviceName: phoneName(deviceID), optimization: optimization, handle: handle)
         handle?.waits(ids)
         return !ids.isEmpty
@@ -464,6 +493,13 @@ extension PairingCoordinator {
     func cancelEverything() {
         cancelTransfers(fileTransfers.values.filter(\.active).map(\.id))
         waitingSends.removeAll()
+    }
+
+    /// Reset > Activity and logs. What is on its way goes on, with the picture it may be reading.
+    func clearWaitingSends() {
+        waitingSends.removeAll()
+        let moving = fileTransfers.values.filter(\.active).compactMap(\.localURL) + waitingSends.going.compactMap(\.path).map { URL(fileURLWithPath: $0) }
+        DroppedData.clear(except: moving)
     }
 
     /// Cancels these transfers, in this order, and nothing else.

@@ -318,7 +318,9 @@ struct MediaSettingsCard: View {
     let actions: SettingsActions
 
     var body: some View {
-        FeatureCard(card: .media, toggle: featureToggle(.media, model, actions),
+        FeatureCard(card: .media,
+                    detail: L10n.text("settings.media.panel", fallback: "Adds a player to the menu bar panel, and lets your devices control what plays on this Mac"),
+                    toggle: featureToggle(.media, model, actions),
                     footnote: model.mediaDetail.isEmpty
                         ? L10n.text("settings.media.detail", fallback: "Music and Spotify: macOS asks once to let Bridgey control them. Other apps work while they show in Now Playing on this Mac.")
                         : model.mediaDetail) {

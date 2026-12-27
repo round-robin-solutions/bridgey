@@ -412,7 +412,7 @@ struct SendSheetState {
     mutating func handleSelectionKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
+        if flags == .command, event.types("a") {
             selectAll()
             return true
         }
@@ -865,9 +865,10 @@ final class SendSheetModel: ObservableObject {
         if gate != state.freeSpace { state.freeSpace = gate }
     }
 
-    func open() {
+    /// `deviceID`: the device picked where the sheet was asked for.
+    func open(for deviceID: String? = nil) {
         state.status = nil
-        refreshTargets(opening: true)
+        refreshTargets(opening: true, asked: deviceID)
         if let target = state.targetID { pairing.refreshPhoneFreeSpace(target) }
         query.start()
         refresh()
@@ -905,10 +906,10 @@ final class SendSheetModel: ObservableObject {
         refreshOptimization()
     }
 
-    private func refreshTargets(opening: Bool = false) {
+    private func refreshTargets(opening: Bool = false, asked: String? = nil) {
         let targets = allSendTargets(pairing)
         if targets != state.targets { state.targets = targets }
-        let picked = SendTargetChoice.pick(targets, current: state.targetID, opening: opening) {
+        let picked = SendTargetChoice.pick(targets, current: state.targetID, asked: asked, opening: opening) {
             preferences.defaultDevice(connected: $0, selected: pairing.selectedDeviceID)
         }
         if picked != state.targetID {
@@ -1018,10 +1019,10 @@ final class SendSheetModel: ObservableObject {
 enum SendSheetController {
     private static var window: SendSheetWindowController?
 
-    static func show(pairing: PairingCoordinator) {
+    static func show(pairing: PairingCoordinator, deviceID: String? = nil) {
         let controller = window ?? SendSheetWindowController(pairing: pairing)
         window = controller
-        controller.show()
+        controller.show(for: deviceID)
     }
 }
 
@@ -1053,8 +1054,8 @@ final class SendSheetWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func show() {
-        model.open()
+    func show(for deviceID: String?) {
+        model.open(for: deviceID)
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)

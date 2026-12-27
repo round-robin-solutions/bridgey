@@ -81,6 +81,13 @@ struct AutoClipboardFilter {
         return decision
     }
 
+    /// Only an offer can say that a clip is sensitive, so a password sent by hand goes as one, however short, to a device
+    /// that takes offers. The mark keeps it out of that device's clipboard history.
+    static func marked(_ decision: AutoClipboardDecision, concealed: Bool) -> AutoClipboardDecision {
+        guard concealed, case let .send(text, html) = decision else { return decision }
+        return .offerText(text: text, html: html)
+    }
+
     /// What a snapshot holds, without the own-write, secret and duplicate rules (a manual send).
     static func content(of snapshot: ClipboardSnapshot) -> AutoClipboardDecision {
         if snapshot.offersAvailable {

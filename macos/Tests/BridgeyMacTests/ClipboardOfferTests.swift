@@ -127,6 +127,18 @@ final class ClipboardOfferTests: XCTestCase {
         XCTAssertNotNil(offer.validated())
     }
 
+    /// The bug: a password sent by hand went as plain text without the mark, and the phone kept it for 7 days.
+    func testAShortPasswordSentByHandCarriesTheMark() throws {
+        let copied = ClipboardSnapshot(changeCount: 1, types: ["org.nspasteboard.ConcealedType"], text: "hunter2", offersAvailable: true)
+        let content = AutoClipboardFilter.content(of: copied)
+        XCTAssertEqual(content, .send(text: "hunter2", html: nil))
+        XCTAssertEqual(AutoClipboardFilter.marked(content, concealed: false), content)
+        XCTAssertEqual(AutoClipboardFilter.marked(content, concealed: true), .offerText(text: "hunter2", html: nil))
+        let (offer, _) = ClipboardOfferBuilder.text("hunter2", html: nil, sensitive: true)
+        XCTAssertNotNil(offer.items[0].inline, "it pastes at once")
+        XCTAssertEqual(offer.marked(sensitive: true).sensitive, true)
+    }
+
     // MARK: Eager pushes
 
     func testEagerPushesAreCumulativeInIndexOrderAndSkipInline() {

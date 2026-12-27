@@ -98,7 +98,7 @@ final class MessagesSelection: ObservableObject {
     func endPresentation() { presentedContext = nil }
 }
 
-struct MessagesContext: Equatable {
+struct MessagesContext: Hashable {
     let phoneID: String?
     let target: MessagesTarget?
 }
@@ -290,6 +290,10 @@ struct MessagesModel {
     var unreadFrom: String?
     var notice: MessagesNoticeText?
     var searchFocus = 0
+
+    /// Which box this is. Each phone numbers its conversations from 1, so the number alone would hand a half-typed text to
+    /// another phone's conversation.
+    var place: MessagesContext { MessagesContext(phoneID: phoneID, target: target) }
 
     var thread: SmsThread? {
         if case let .thread(id)? = target { return threads.first { $0.threadId == id } }
@@ -910,13 +914,12 @@ private struct MessagesLiveView: View {
     private func handleKey(_ event: NSEvent) -> Bool {
         guard !BridgeyMenu.shared.isOpen, MessagesWindowController.owns(event.window), model.availability == .ready else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let editing = event.window?.firstResponder is NSText
-        if flags == .command && key == "f" {
+        if flags == .command && event.types("f") {
             selection.searchFocus += 1
             return true
         }
-        if flags == .command && key == "n" {
+        if flags == .command && event.types("n") {
             actions.select(.compose)
             selection.recipientFocus += 1
             return true
@@ -934,7 +937,7 @@ private struct MessagesLiveView: View {
             actions.openPicture(picture)
             return true
         }
-        if flags == [.command, .shift] && key == "u" {
+        if flags == [.command, .shift] && event.types("u") {
             let ids = targets
             guard let phoneID, !ids.isEmpty else { return false }
             if ids.contains(where: { messages.isUnread(phoneID, thread: $0) }) { actions.markRead(ids) } else { actions.markUnread(ids) }
@@ -1058,17 +1061,17 @@ struct MessagesView: View {
             BulkPane(model: model, actions: actions)
         } else {
             switch model.target {
-            case let .thread(id)?:
+            case .thread?:
                 if let thread = model.thread {
                     ConversationPane(model: model, actions: actions, thread: thread, address: nil, copiedMessage: copiedMessage)
-                        .id(id)
+                        .id(model.place)
                 } else {
                     PhoneFilesMessage(symbol: "bubble.left.and.bubble.right",
                                       title: model.away ? messagesAwayText(model.phoneName) : L10n.text("sms.loading", fallback: "Loading\u{2026}"), detail: nil)
                 }
             case let .address(address)?:
                 ConversationPane(model: model, actions: actions, thread: nil, address: address, copiedMessage: copiedMessage)
-                    .id(address)
+                    .id(model.place)
             case .compose?:
                 NewMessagePane(model: model, actions: actions, typed: model.typedRecipient)
             case nil:
@@ -1119,7 +1122,7 @@ struct MessagesView: View {
         case let .phoneOff(name):
             PhoneFilesMessage(symbol: "message.badge",
                               title: String(format: L10n.text("sms.phoneOff.title", fallback: "Turn on Text messages on %@"), name),
-                              detail: L10n.text("sms.phoneOff.detail", fallback: "On the phone, open Bridgey, then Settings, then Text messages."))
+                              detail: L10n.text("sms.phoneOff.detail", fallback: "In Bridgey on the phone: Settings > Notifications and calls > Text messages."))
         case let .needsPermission(name):
             PhoneFilesMessage(symbol: "lock.shield",
                               title: String(format: L10n.text("sms.permission.title", fallback: "Allow SMS on %@"), name),

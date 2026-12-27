@@ -625,6 +625,8 @@ final class SetupCenter: ObservableObject {
             pairing?.clearTransferHistory()
             // Files 2.0: the History window's entries, before the file goes.
             pairing?.transferHistory.clear()
+            // What waits for a device: names, places and whole texts. And the pictures kept for sends and drags.
+            pairing?.clearWaitingSends()
             // v0.9: the Mac actions log and the connection health counters.
             pairing?.macActions.audit.clear()
             // Agent devices: the codes.read log and the last known agents.

@@ -12,7 +12,7 @@
 "permission.accessibility.why" = "Lets a device you allow move the pointer and type when you turn on remote control, and lock this Mac with Mac actions.";
 "permission.accessibility.without" = "Remote control cannot move the pointer or type, and Lock from the phone is refused.";
 "permission.automation" = "Automation (Music, Spotify)";
-"permission.automation.why" = "Lets your phone play, pause and skip in Music or Spotify.";
+"permission.automation.why" = "Lets your devices play, pause and skip in Music or Spotify.";
 "permission.automation.without" = "Music and Spotify cannot be controlled from Bridgey.";
 "permission.bluetooth" = "Bluetooth";
 "permission.bluetooth.why" = "Lets your phone link to this Mac so Android shows Bridgey your codes.";
@@ -70,7 +70,7 @@
 "reset.item.records" = "Setup, What’s new and update records, and the code model terms you accepted";
 "reset.item.remoteAudit" = "Remote control audit log";
 "reset.item.settings" = "Every setting: feature switches, per-device settings, update channel, logging switches, folder destinations, send and drop options, Mac actions lists, Focus, battery alerts and camera options. Setup runs again.";
-"reset.item.transfers" = "Transfer history";
+"reset.item.transfers" = "Transfer history, and sends that wait for a device";
 "reset.item.trusted" = "Trusted devices";
 "reset.keeps" = "Keeps";
 "reset.kept.caches" = "Downloaded models and caches";
@@ -221,7 +221,7 @@
 "setup.switches.eyebrow" = "Everything else";
 "setup.switches.title" = "Anything else you want on?";
 "setup.welcome.body" = "This Mac and your other devices, working together on your own network: clipboard, files, notifications, calls and more.";
-"setup.welcome.later" = "You can run setup again from Settings > General.";
+"setup.welcome.later" = "You can run setup again from Settings > App > General, More options.";
 "setup.welcome.title" = "Welcome to Bridgey";
 "setup.window" = "Set up Bridgey";
 "whatsNew.fullNotes" = "Full release notes";
@@ -249,6 +249,6 @@
 "setup.a.updates.earlyAuto" = "Early, all devices update automatically";
 "setup.a.updates.newestAuto" = "Newest every day, all devices update automatically";
 "setup.summary.sync" = "Settings stay the same on your devices";
-"setup.summary.sync.detail" = "Change what syncs any time in Settings > General.";
+"setup.summary.sync.detail" = "Change what syncs any time in Settings > App > Sync settings.";
 "setup.summary.handoff" = "Let Bridgey handle copy and paste";
-"setup.summary.handoff.detail" = "Turns off Apple Handoff on this Mac, so it does not clash with Bridgey when you copy. Change it any time in Settings > Clipboard.";
+"setup.summary.handoff.detail" = "Turns off Apple Handoff on this Mac, so it does not clash with Bridgey when you copy. Change it any time in Settings > Sharing > Clipboard, More options.";

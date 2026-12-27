@@ -6,7 +6,7 @@
 "about.fonts.detail" = "Space Grotesk и Inter под лицензией SIL Open Font License 1.1.";
 "about.license" = "Открытый исходный код под лицензией MIT.";
 "about.network" = "Ваши данные";
-"about.network.detail" = "Bridgey работает напрямую через локальную сеть. Буфер обмена, файлы и содержимое уведомлений шифруются при передаче.";
+"about.network.detail" = "В одной сети ваши устройства соединяются напрямую. Вне дома они могут использовать ретранслятор, который видит только зашифрованные данные.";
 "about.original" = "Исходный проект";
 "action.on" = "Включено";
 "action.off" = "Выключено";
@@ -88,9 +88,7 @@
 "calls.window.open" = "Открыть окно звонков";
 "calls.window.open.detail" = "Также в панели в строке меню";
 "calls.window.openButton" = "Открыть";
-"calls.window.phone.allow" = "Выключено, пока вы не разрешите";
 "calls.window.phone.off" = "Разрешите этот Mac в Bridgey на %@: Настройки > Уведомления и звонки";
-"calls.window.phone.on" = "Звонки, контакты и недавние звонки через этот телефон";
 "calls.window.recents" = "Недавние звонки";
 "calls.window.recents.count" = "Последние %d";
 "calls.window.sim" = "Звонить с";
@@ -108,7 +106,6 @@
 "connect.debug.relayOnly.detail" = "Закрывает остальные маршруты, чтобы проверить ретранслятор";
 "connect.debug.url" = "Адрес сервиса";
 "connect.detail" = "Связь с вашими устройствами из любой сети. Они соединяются напрямую, когда это возможно, или через ретранслятор Round Robin, который видит только зашифрованные данные. Без учётной записи.";
-"connect.open" = "Открыть";
 "connect.privacy" = "Ретрансляторы и сервис Round Robin не видят имён, файлов и сообщений. Выключение отключает интернет-сервис Bridgey. Устройства в одной сети Wi-Fi или с отдельным подключением Tailscale по-прежнему могут соединяться.";
 "connect.relay.bom" = "Мумбаи";
 "connect.relay.cf" = "Cloudflare";
@@ -143,7 +140,6 @@
 "devices.trustAsMine" = "Доверять как своему устройству";
 "devices.restricted.detail" = "Сопряжено через Tailscale или это сервер: с ним ничего не делится, пока вы не доверите ему.";
 "devices.pair.searching" = "Поиск устройств Bridgey в Wi-Fi и Tailscale…";
-"devices.permissions.intro" = "Что этот Mac передаёт на %@.";
 "feature.battery.detail" = "Уровень заряда в обе стороны";
 "feature.calls.detail" = "Начинать звонки на телефоне с этого Mac";
 "feature.clipboard.detail" = "Скопируйте здесь, вставьте там";
@@ -298,7 +294,6 @@
 "panel.connecting" = "Подключение к %@";
 "panel.connecting.detail" = "Устанавливается защищённое соединение";
 "panel.deviceSettings" = "Настройки устройства…";
-"panel.failed" = "Не удалось подключиться";
 "panel.find.detail" = "Поиск устройства";
 "panel.find.mac" = "%@ ищет этот Mac";
 "panel.find.phone" = "Поиск %@";
@@ -324,7 +319,6 @@
 "paste.failed.receiving" = "Ещё передаётся. Вставьте снова через пару секунд.";
 "paste.progress" = "Вставка с %@…";
 "paste.progress.percent" = "Вставка с %1$@… %2$d%%";
-"permission.offEverywhere" = "Выключено для всех устройств";
 "permission.offRemote" = "Выключено на %@";
 "quick.find" = "Найти";
 "quick.ping" = "Пинг";
@@ -344,9 +338,6 @@
 "remote.devices" = "Устройства, которые могут управлять этим Mac";
 "remote.footnote" = "Каждому устройству нужно своё разрешение в строке «Устройства». На телефоне в Bridgey должно быть включено и «Удалённое управление». Для текста, клавиш и слайдов используется короткий список клавиш; сочетания вроде «Завершить» или «Заблокировать» не отправляются.";
 "remote.grant" = "Разрешить удалённое управление";
-"remote.grant.globalOff" = "Удалённое управление выключено на этом Mac. Включите его в разделе «Удалённое управление».";
-"remote.grant.off" = "Выключено, пока вы не разрешите";
-"remote.grant.on" = "Может управлять указателем, клавиатурой и слайдами этого Mac";
 "remote.grant.phoneOff" = "Включите «Удалённое управление» в Bridgey на %@";
 "remote.log" = "Журнал сеансов";
 "remote.log.clear" = "Очистить журнал";
@@ -357,7 +348,6 @@
 "remote.log.more" = "Ещё %d за последние 30 дней";
 "remote.mode.presentation" = "Презентация";
 "remote.mode.touchpad" = "Тачпад";
-"remote.pill.shortcut" = "Control-Option-Escape тоже останавливает удалённое управление";
 "remote.pill.title" = "%@ управляет этим Mac";
 "remote.reason.busy" = "Отклонено: управляло другое устройство";
 "remote.reason.disabled" = "Завершено: разрешение выключено";
@@ -423,9 +413,7 @@
 "settings.clipboardFiles" = "Копировать изображения и файлы";
 "settings.clipboardFiles.detail" = "Изображения, видео, файлы и длинный текст. Большие объёмы передаются при вставке.";
 "settings.deviceName" = "Имя устройства";
-"settings.devices" = "Устройства";
 "settings.devicesPermissions" = "Устройства и разрешения";
-"settings.diagnostics" = "Диагностика";
 "settings.diagnostics.detail" = "Ограниченный журнал событий без текста буфера, содержимого уведомлений, имён файлов, адресов и идентификаторов устройств.";
 "settings.diagnostics.export" = "Экспорт диагностики";
 "settings.files" = "Файлы";
@@ -447,6 +435,7 @@
 "settings.macNotifications.off" = "Не разрешены; уведомления телефона не появятся";
 "settings.macNotifications.on" = "Разрешены, уведомления телефона появляются здесь";
 "settings.media.detail" = "Music и Spotify: macOS один раз спросит разрешение управлять ими. Другие приложения работают, пока они видны в «Исполняется» на этом Mac.";
+"settings.media.panel" = "Добавляет плеер в панель в строке меню и позволяет вашим устройствам управлять воспроизведением на этом Mac";
 "settings.calls.ring" = "Сигнал при входящих звонках";
 "settings.calls.ring.detail" = "Тихий сигнал повторяется, пока вы не ответите, не отклоните или не скроете звонок.";
 "settings.calls.otherApps" = "Когда другое приложение просит позвонить";
@@ -472,7 +461,6 @@
 "media.player.off" = "Выключено";
 "settings.media.refresh" = "Обновить";
 "settings.mediaActions" = "Медиа и быстрые действия";
-"settings.mediaActions.short" = "Медиа и действия";
 "settings.notifications" = "Уведомления";
 "settings.phoneLinks" = "Телефонные ссылки";
 "settings.phoneLinks.detail" = "Открывать ссылки tel: из браузеров и других приложений в Bridgey, чтобы звонить с телефона. Браузер всё равно спросит.";
@@ -576,7 +564,7 @@
 "stream.device.unknown" = "ваше устройство";
 "stream.dismissed" = "Убрано";
 "stream.earlier" = "Ранее на неделе";
-"stream.empty.body" = "Отправьте буфер обмена ниже или перетащите на него файл. Всё, что передаётся между устройствами, хранится здесь 7 дней.";
+"stream.empty.body" = "Чтобы начать, перетащите файл на панель ниже. Всё, что передаётся между устройствами, хранится здесь 7 дней.";
 "stream.empty.title" = "Пока ничего не передавалось";
 "stream.file" = "Файл";
 "stream.file.failed" = "%@ не доставлен";
@@ -978,28 +966,18 @@
 "history.clear" = "Очистить историю";
 "history.clear.body" = "Файлы останутся на месте; очищается только этот список.";
 "history.clear.title" = "Очистить историю передач?";
-"history.download" = "Загружено";
 "history.empty" = "Передач пока нет";
-"history.empty.detail" = "Файлы и папки, которые вы отправляете или получаете, хранятся здесь 30 дней.";
 "history.entry.help" = "Все отправленные и полученные файлы";
 "history.files" = "Файлов: %d";
-"history.filter.all" = "Отправленные и полученные";
 "history.filter.devices" = "Все устройства";
-"history.filter.folders" = "Только папки";
-"history.filter.outcomes" = "Любой результат";
 "history.filter.received" = "Полученные";
 "history.filter.sent" = "Отправленные";
 "history.from" = "С устройства %@";
-"history.gone" = "Этого объекта больше нет на этом Mac";
 "history.noMatch" = "Ничего не найдено";
-"history.outcome.cancelled" = "Отменено";
-"history.outcome.completed" = "Завершено";
-"history.outcome.failed" = "Ошибка";
-"history.outcome.incomplete" = "Не полностью";
 "history.remove" = "Удалить из истории";
-"history.search" = "Поиск по именам и устройствам";
+"history.remove.body" = "Сами файлы останутся на месте.";
+"history.remove.many" = "Удалить из истории объекты (%d)?";
 "history.to" = "На %@";
-"history.window" = "История передач";
 
 /* The Transfers window (live transfers and history) */
 "transfers.window.title" = "Передачи";
@@ -1123,7 +1101,6 @@
 "phonefiles.progress.finishing" = "Завершение";
 "phonefiles.progress.preparing" = "Подготовка на %@";
 "phonefiles.progress.waiting" = "Ждём %@";
-"phonefiles.quickLook" = "Быстрый просмотр (пробел)";
 "phonefiles.quickLook.short" = "Быстрый просмотр";
 "phonefiles.quickLook.help" = "Открыть оригинал в быстром просмотре (Command Y)";
 "phonefiles.readOnly" = "Включите «Разрешить другим устройствам менять файлы здесь» на %@, чтобы добавлять файлы.";
@@ -1178,7 +1155,7 @@
 "waiting.failed" = "Не удалось отправить объектов: %d";
 "waiting.unsure.one" = "Возможно, не отправлено: %@";
 "waiting.unsure" = "Возможно, не отправлено объектов: %d";
-"waiting.unsure.body" = "Bridgey остановился, пока %@ сохранял данные. Проверьте там, прежде чем отправлять снова.";
+"waiting.unsure.body" = "Связь прервалась, пока %@ сохранял данные. Проверьте там, прежде чем отправлять снова.";
 "sendsheet.added" = "Добавлено";
 "sendsheet.recent" = "Недавние";
 "sendsheet.screenshots" = "Снимки экрана";
@@ -1228,7 +1205,7 @@
 "chip.noMetadata" = "Оригинал, без метаданных";
 "chip.optimised" = "Оптимизировано";
 "chip.popover.title" = "Для этой отправки";
-"chip.popover.note" = "Оригиналы не меняются. Настройки по умолчанию: Настройки, Файлы.";
+"chip.popover.note" = "Оригиналы не меняются. Настройки по умолчанию: Настройки > Обмен > Файлы.";
 "optimize.images" = "Фото";
 "optimize.images.original" = "Исходный размер";
 "optimize.format" = "Формат";
@@ -1295,8 +1272,6 @@
 "actions.devices" = "Телефоны, которым разрешены действия на Mac";
 "actions.footnote" = "Телефон может выбрать только из этого списка и только если вы разрешили ему в строке «Устройства». Он никогда не отправляет команды, и Bridgey не запускает ничего другого.";
 "actions.grant" = "Разрешить действия на Mac";
-"actions.grant.globalOff" = "Действия на Mac выключены на этом Mac. Включите их в разделе «Медиа и действия».";
-"actions.grant.on" = "Может запускать действия, приложения и быстрые команды из вашего списка";
 "actions.grant.phoneOff" = "Включите «Действия на Mac» в Bridgey на %@";
 "actions.lock" = "Заблокировать экран";
 "actions.lock.accessibility" = "Блокировка экрана нажимает сочетание macOS «Заблокировать экран», для этого нужен Универсальный доступ. Включите Bridgey в «Конфиденциальность и безопасность» > «Универсальный доступ».";
@@ -1397,7 +1372,7 @@
 "intent.ping.description" = "Проигрывает один короткий сигнал на сопряжённом устройстве.";
 "intent.ping.done" = "Пинг отправлен на %@.";
 "intent.ping.title" = "Пинг устройства";
-"intent.ring.description" = "Звонит на сопряжённом устройстве, пока вы не остановите звук там или в Bridgey.";
+"intent.ring.description" = "Звонит на сопряжённом устройстве, пока вы не остановите звук там или в Bridgey. Mac замолкает через минуту.";
 "intent.ring.done" = "%@ звонит.";
 "intent.ring.title" = "Позвонить на моё устройство";
 "intent.sent" = "Отправлено на %@.";
@@ -1464,7 +1439,7 @@
 "call.confirm.detail" = "Другое приложение попросило Bridgey позвонить на этот номер.";
 "call.confirm.call" = "Позвонить";
 "call.confirm.dontAsk" = "Больше не спрашивать";
-"call.refused" = "Звонки из других приложений выключены в Настройках, раздел «Звонки»";
+"call.refused" = "Звонки из других приложений выключены: Настройки > Телефон > Звонки";
 
 /* Update all (UpdateAll.swift) */
 "updateAll.thisMac" = "Этот Mac";
@@ -1741,7 +1716,6 @@
 "sms.today" = "Сегодня";
 "sms.toggle" = "SMS с телефона на этом Mac";
 "sms.toggle.detail" = "Читайте переписку и отвечайте в окне «Сообщения» и прямо из уведомлений о SMS. По умолчанию выключено. Сообщения передаются только между телефоном и этим Mac, в зашифрованном виде; Bridgey никогда не становится приложением для SMS по умолчанию.";
-"sms.unread" = "Не прочитано";
 "sms.unread.divider" = "Непрочитанные";
 "sms.unread.empty" = "Непрочитанных переписок нет.";
 "sms.unreadCount" = "Не прочитано: %d";
@@ -1989,7 +1963,6 @@
 "callMedia.onCall" = "Я на звонке";
 "callMedia.ownership" = "Восстанавливаются только изменения Bridgey. Выбранные позже воспроизведение, громкость и выход не меняются.";
 "callMedia.restore" = "После последнего звонка";
-"callMedia.restore.manual" = "Звук и воспроизведение вернуть вручную";
 "callMedia.restore.resume" = "Вернуть звук и продолжить воспроизведение";
 "callMedia.restore.sound" = "Вернуть звук, оставить на паузе";
 "callMedia.title" = "Приглушать медиа во время звонков";

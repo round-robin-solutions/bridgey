@@ -215,6 +215,8 @@ final class MediaDevices: ObservableObject {
     /// After an accepted command: how long its effect stays up without a new report from the device.
     private static let settleSeconds: TimeInterval = 4
     private static let maximumWaiting = 4
+    /// This Mac's player is read while the panel is open or another device shows it; older than this, it may be long over.
+    private static let freshSeconds: TimeInterval = 60
 
     private struct Entry {
         var confirmed: MediaDeviceState
@@ -227,6 +229,8 @@ final class MediaDevices: ObservableObject {
         /// Counts what timers belong to: a later command makes an earlier timer mean nothing.
         var turn = 0
         var startedAt = Date.distantPast
+        /// The last report, whatever it said.
+        var heardAt = Date.distantPast
         var shown: MediaDeviceState { guess ?? confirmed }
     }
 
@@ -237,6 +241,7 @@ final class MediaDevices: ObservableObject {
     private var current: String?
     private var sequence = 0
     private var trackTurn = 0
+    private var openedAt = Date.distantPast
     private let defaults: UserDefaults
     private let clock: () -> Date
     private let after: (TimeInterval, @escaping @MainActor () -> Void) -> Void
@@ -248,7 +253,11 @@ final class MediaDevices: ObservableObject {
 
     /// The panel is on screen. This Mac's player is read when it opens, not on a timer.
     var panelOpen = false {
-        didSet { if panelOpen, !oldValue { refreshThisMac() } }
+        didSet {
+            guard panelOpen, !oldValue else { return }
+            openedAt = clock()
+            refreshThisMac()
+        }
     }
 
     init(defaults: UserDefaults = .standard, clock: @escaping () -> Date = Date.init,
@@ -270,6 +279,7 @@ final class MediaDevices: ObservableObject {
         guard let state = MediaDeviceState.parse(payload, at: clock(), reusing: entries[id]?.confirmed.artwork) else { return }
         var entry = entries[id] ?? Entry(confirmed: MediaDeviceState())
         let before = entry.shown
+        entry.heardAt = clock()
         entry.confirmed = entry.confirmed.followed(by: state)
         if let guess = entry.guess {
             // While a command is on its way, a report from before it must not undo it on screen.
@@ -417,6 +427,8 @@ final class MediaDevices: ObservableObject {
         let thisMac = (id: Self.thisMac, name: L10n.text("settings.thisMac", fallback: "This Mac"), platform: Optional("macos"))
         let sources = (devices + [thisMac]).compactMap { device -> MediaCardSource? in
             guard let entry = entries[device.id], entry.shown.hasSomething else { return nil }
+            // The panel has just opened and this Mac's player is still being read: not the song from an hour ago.
+            if device.id == Self.thisMac, entry.heardAt < openedAt, openedAt.timeIntervalSince(entry.heardAt) > Self.freshSeconds { return nil }
             return MediaCardSource(id: device.id, name: device.name, platform: device.platform, state: entry.shown, failed: entry.failed)
         }
         let notes = devices.compactMap { device -> MediaCardNote? in

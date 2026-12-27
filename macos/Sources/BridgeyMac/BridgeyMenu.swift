@@ -241,6 +241,7 @@ final class BridgeyMenu: NSObject {
     var voiceOver: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
     /// No window of Bridgey gets the keys, so the menu must take the keyboard to hear them.
     var needsKeyboard: () -> Bool = { NSApplication.shared.keyWindow == nil }
+    var keyWindow: () -> NSWindow? = { NSApplication.shared.keyWindow }
 
     // MARK: Opening and closing
 
@@ -434,13 +435,16 @@ final class BridgeyMenu: NSObject {
 
     // MARK: What closes it
 
+    /// The menu bar panel closes when it loses the keyboard, so it must know when its own menu took it. The panel has the
+    /// keyboard while Bridgey is not the active app, and AppKit does not promise to name such a window as the key window;
+    /// it does tell the panel's delegate that the keyboard went. So with no key window, the menu's own panel counts.
     private func takeKeyboardIfNeeded() {
-        let current = NSApplication.shared.keyWindow
+        let current = keyWindow()
         guard needsKeyboard() || voiceOver() else {
             keyHolder = current
             return
         }
-        keyBefore = current
+        keyBefore = current ?? (owner as? StatusPanel)
         tookKeyboard = true
         surfaces[0].panel.makeKey()
         keyHolder = surfaces[0].panel
@@ -494,7 +498,10 @@ final class BridgeyMenu: NSObject {
     @objc private func mustClose() { close() }
 
     @objc private func ownerMoved() {
-        if let owner, Self.corner(owner) != ownerCorner { close() }
+        guard let owner else { return }
+        // A panel that changes its height as the menu opens may come back rounded to a pixel: that is no move.
+        let corner = Self.corner(owner)
+        if abs(corner.x - ownerCorner.x) > 1 || abs(corner.y - ownerCorner.y) > 1 { close() }
     }
 
     @objc private func applicationActivated(_ note: Notification) {

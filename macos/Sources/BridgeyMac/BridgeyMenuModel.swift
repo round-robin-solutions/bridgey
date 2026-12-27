@@ -63,9 +63,7 @@ struct PopUpMenuShortcut: Equatable {
     func matches(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command, .option, .control, .shift]) == modifiers else { return false }
         if key == Self.delete { return event.keyCode == 51 }
-        if event.charactersIgnoringModifiers?.lowercased() == key { return true }
-        // A Russian layout types its own letters; with Command it gives the Latin ones, as the menu bar's shortcuts use.
-        return event.characters(byApplyingModifiers: .command)?.lowercased() == key
+        return event.types(key)
     }
 }
 

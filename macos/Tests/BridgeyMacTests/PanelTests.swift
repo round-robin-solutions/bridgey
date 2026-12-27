@@ -104,6 +104,22 @@ final class PanelTests: XCTestCase {
         XCTAssertEqual(model.dockItems, [.messages, .calls, .transfers])
     }
 
+    /// The bug: a click on a Mac's chip took Messages and Calls off the panel until the phone was clicked again.
+    func testMessagesAndCallsStayWhileAnyPhoneHasThem() {
+        XCTAssertEqual(PanelModel.phone(among: ["oneplus", "pixel"], picked: "pixel"), "pixel")
+        XCTAssertEqual(PanelModel.phone(among: ["oneplus", "pixel"], picked: "work-mac"), "oneplus")
+        XCTAssertNil(PanelModel.phone(among: [], picked: "work-mac"))
+    }
+
+    /// The bug: a click on the device sends already went to held nothing, so the next one to connect took its place.
+    func testAClickOnAnyConnectedDeviceHoldsIt() {
+        func ring(_ state: RingState) -> DeviceRing {
+            DeviceRing(id: "d1", deviceID: "d1", name: "OnePlus 11", state: state, trusted: true, platform: "android", peer: nil, route: nil, held: false)
+        }
+        XCTAssertEqual(PanelDevices.picked(ring(.connected)), "d1")
+        XCTAssertNil(PanelDevices.picked(ring(.offline)))
+    }
+
     func testTheTimelineIsAsTallAsTheRowsItShows() {
         func rows(_ hoursAgo: [Double]) -> [StreamRow] {
             streamRows(hoursAgo.enumerated().map { index, hours in

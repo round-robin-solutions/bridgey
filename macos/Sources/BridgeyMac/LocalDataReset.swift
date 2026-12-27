@@ -87,7 +87,7 @@ enum ResetItem: String, CaseIterable {
         case .notificationHistory: L10n.setup("reset.item.history", fallback: "Notification history")
         case .diagnostics: L10n.setup("reset.item.diagnostics", fallback: "Diagnostics events, connection health and the log on this Mac")
         case .remoteAudit: L10n.setup("reset.item.remoteAudit", fallback: "Remote control audit log")
-        case .transferHistory: L10n.setup("reset.item.transfers", fallback: "Transfer history")
+        case .transferHistory: L10n.setup("reset.item.transfers", fallback: "Transfer history, and sends that wait for a device")
         case .macActionsAudit: L10n.setup("reset.item.macActionsAudit", fallback: "Mac actions log")
         case .textMessages: L10n.setup("reset.item.textMessages", fallback: "Text messages kept on this Mac (your phone keeps them)")
         case .codeModel: L10n.setup("reset.item.codeModel", fallback: "Code model (Codes from messages, On this Mac)")

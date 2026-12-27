@@ -81,12 +81,14 @@ extension RemoteKey {
 }
 
 extension RemoteEditAction {
-    /// Command-C or Command-V, chosen here rather than on the wire.
-    var stroke: KeyStroke {
-        switch self {
-        case .copy: KeyStroke(keyCode: KeyStroke.Code.c, modifiers: .command)
-        case .paste: KeyStroke(keyCode: KeyStroke.Code.v, modifiers: .command)
+    /// Command-C or Command-V, chosen here rather than on the wire. Apps read the letter, so it is pressed on the key that
+    /// has it in `layout`; without one, where a US keyboard has it.
+    func stroke(layout: Data?) -> KeyStroke {
+        let (letter, usual): (String, CGKeyCode) = switch self {
+        case .copy: ("c", KeyStroke.Code.c)
+        case .paste: ("v", KeyStroke.Code.v)
         }
+        return KeyStroke(keyCode: KeyboardLayout.keyCode(for: letter, in: layout) ?? usual, modifiers: .command)
     }
 }
 

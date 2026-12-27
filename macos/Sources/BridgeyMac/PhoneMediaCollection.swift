@@ -288,7 +288,7 @@ final class PhoneMediaGridController: NSObject, NSCollectionViewDataSource, NSCo
             }
             return true
         }
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
+        if flags == .command, event.types("a") {
             guard model.selectAll() else { return false }
             applySelection(model.selection)
             return true
