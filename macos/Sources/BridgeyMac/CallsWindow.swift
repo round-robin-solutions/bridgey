@@ -48,6 +48,8 @@ struct CallsModel {
     var askingSim: CallsTarget?
     var showWhatsApp = true
     var whatsAppOnMac = false
+    /// Text messages is on for this phone, so numbers offer Message.
+    var canMessage = false
     var calling: CallsTarget?
     var notice: (text: String, good: Bool, id: String)?
     var searching = false
@@ -74,6 +76,8 @@ struct CallsActions {
     var whatsApp: (_ dataID: Int, _ video: Bool) -> Void = { _, _ in }
     var openWhatsAppOnMac: (String) -> Void = { _ in }
     var copyNumber: (String) -> Void = { _ in }
+    /// Opens the Messages window on the conversation with a number.
+    var message: (String) -> Void = { _ in }
     var pickSim: (Int?) -> Void = { _ in }
     /// The answer to "Call from which SIM?".
     var callWithSim: (Int) -> Void = { _ in }
@@ -138,6 +142,25 @@ enum CallsWindowController {
         selection.focusToken += 1
     }
 
+    /// Call in Messages, Call back in the panel: the window opens on `number` and calls it, asking for the SIM first
+    /// where that is the setting. The window's own line says how the call went.
+    static func start(_ number: String, pairing: PairingCoordinator, phoneID: String) {
+        show(pairing: pairing, phoneID: phoneID)
+        let calls = pairing.phoneCalls
+        selection.query = number
+        selection.selection = nil
+        calls.search(number, phoneID: phoneID)
+        // Without the phone's status its SIMs are unknown: the number waits in the field for Call.
+        guard let status = calls.data(phoneID).status else { return }
+        switch callsSimDecision(preference: pairing.observedSettings.callsSim, sims: status.sims, picked: selection.pickedSim) {
+        case .phoneDefault: calls.call(.number(number, subId: nil), phoneID: phoneID)
+        case let .use(subId): calls.call(.number(number, subId: subId), phoneID: phoneID)
+        case .ask: selection.askingSim = .number(number, subId: nil)
+        }
+    }
+
+    static var isVisible: Bool { window?.isVisible == true }
+
     /// Fades out, then orders out; the window is kept for the next show.
     static func close() { BridgeyWindows.fadeOut(window, duration: 0.15) }
 
@@ -159,7 +182,10 @@ private struct CallsLiveView: View {
     @ObservedObject var settings: BridgeySettings
     @ObservedObject var selection: CallsSelection
     @AppStorage("settings.reduceMotion") private var reduceMotion = false
+    @Environment(\.controlActiveState) private var activeState
     @State private var keyMonitor: Any?
+    /// The phone's call log has a call a moment after it ends.
+    private static let callLogDelay: TimeInterval = 2.5
 
     var body: some View {
         BrandRoot(reduceMotion: reduceMotion) {
@@ -175,7 +201,15 @@ private struct CallsLiveView: View {
             keyMonitor = nil
         }
         .onChange(of: pairing.callsPhones.map(\.id)) { _ in reconcile() }
-        .onChange(of: selection.focusToken) { _ in reconcile() }
+        .onChange(of: selection.focusToken) { _ in
+            // A newly shown window starts at the newest call.
+            if selection.query.isEmpty { selection.selection = nil }
+            reconcile()
+        }
+        .onChange(of: activeState) { state in if state == .key { refreshRecents() } }
+        .onChange(of: ringing) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.callLogDelay) { refreshRecents() }
+        }
         .onChange(of: calls.notice) { notice in
             guard let notice, notice.kind != .sent else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if calls.notice?.id == notice.id { calls.dismissNotice() } }
@@ -183,6 +217,17 @@ private struct CallsLiveView: View {
     }
 
     private var phoneID: String? { selection.phoneID }
+
+    /// Changes when a call on a phone starts, is answered or ends.
+    private var ringing: String? { pairing.remoteCall.map { "\($0.deviceID)|\($0.notificationID)|\($0.type)" } }
+
+    /// Recent calls again while the window is on screen. The marked row stays marked: a call that arrives above it must
+    /// not become what Return calls.
+    private func refreshRecents() {
+        guard CallsWindowController.isVisible, let phoneID, pairing.callsAvailable(for: phoneID), !calls.data(phoneID).loadingRecents else { return }
+        if selection.selection == nil, selection.query.isEmpty { selection.selection = model.selectedRow?.id }
+        calls.loadRecents(phoneID)
+    }
 
     private func reconcile() {
         let phones = pairing.callsPhones
@@ -207,6 +252,7 @@ private struct CallsLiveView: View {
         model.askingSim = selection.askingSim
         model.showWhatsApp = settings.callsShowWhatsApp
         model.whatsAppOnMac = settings.callsShowWhatsApp && WhatsAppOnMac.isInstalled
+        model.canMessage = phoneID.map(pairing.textMessagesAvailable(for:)) ?? false
         model.calling = calls.calling
         if let notice = calls.notice, notice.phoneID == phoneID {
             model.notice = (callsNoticeText(notice, phone: model.phoneName), notice.good, notice.id)
@@ -235,6 +281,7 @@ private struct CallsLiveView: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(number, forType: .string)
         }
+        actions.message = { number in if let phoneID { pairing.openConversation(number: number, deviceID: phoneID) } }
         actions.pickSim = { selection.pickedSim = $0 }
         actions.callWithSim = { subId in
             selection.pickedSim = subId
@@ -780,7 +827,7 @@ private struct CallsRowView: View {
         case let .recent(call):
             HStack(spacing: 5) {
                 Image(systemName: call.type.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(row.isMissed ? c.warn : c.on2)
-                Text(([call.name != nil ? call.address : nil, callsRelativeTime(call.at, now: model.now), callsDuration(call.duration)] as [String?])
+                Text(([call.type.outcome, call.name != nil ? call.address : nil, callsRelativeTime(call.at, now: model.now), callsDuration(call.duration)] as [String?])
                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
                     .font(BrandFont.body(11)).foregroundStyle(row.isMissed ? c.warn : c.on2).lineLimit(1)
                 if model.showsSims, let sub = call.subId, let slot = model.sims.first(where: { $0.subId == sub })?.slot {
@@ -806,6 +853,9 @@ private struct CallsRowView: View {
                     }
                 }
             }
+            if let number = row.number, messages(number) {
+                RowAction(symbol: "message", help: L10n.text("calls.message", fallback: "Message"), tint: .message) { actions.message(number) }
+            }
             if let number = row.number {
                 RowAction(symbol: "phone.fill", help: L10n.text("calls.call.help", fallback: "Call (Return)"), tint: .call) { actions.callNumber(number) }
             }
@@ -813,14 +863,25 @@ private struct CallsRowView: View {
         .opacity(selected || hovering ? 1 : 0.55)
     }
 
+    /// A number that can be texted, on a phone whose texts are on here.
+    private func messages(_ number: String) -> Bool { model.canMessage && normalizedSmsAddress(number) != nil }
+
     @ViewBuilder private var menu: some View {
         if let number = row.number {
             Button(String(format: L10n.text("calls.menu.call", fallback: "Call %@"), number)) { actions.callNumber(number) }
+            if messages(number) {
+                Button(String(format: L10n.text("calls.menu.message", fallback: "Message %@"), number)) { actions.message(number) }
+            }
         }
         if case let .contact(contact) = row {
             ForEach(contact.numbers.dropFirst(), id: \.self) { number in
                 Button(String(format: L10n.text("calls.menu.call", fallback: "Call %@"), [number.label, number.address].compactMap { $0 }.joined(separator: " "))) {
                     actions.callNumber(number.address)
+                }
+                if messages(number.address) {
+                    Button(String(format: L10n.text("calls.menu.message", fallback: "Message %@"), [number.label, number.address].compactMap { $0 }.joined(separator: " "))) {
+                        actions.message(number.address)
+                    }
                 }
             }
             if model.whatsAppAvailable {
@@ -842,7 +903,7 @@ private struct CallsRowView: View {
 }
 
 private struct RowAction: View {
-    enum Tint { case call, whatsApp }
+    enum Tint { case call, whatsApp, message }
     let symbol: String
     let help: String
     let tint: Tint
@@ -853,13 +914,21 @@ private struct RowAction: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tint == .call ? c.tgi : Color(hex: c.isDark ? 0x5EF2B2 : 0x0B7A3E))
+                .foregroundStyle(symbolColor)
                 .frame(width: 30, height: 30)
-                .background(Circle().fill(tint == .call ? c.tg : c.s3))
+                .background(Circle().fill(tint == .call ? c.tg : tint == .message ? c.tb : c.s3))
         }
         .buttonStyle(PressScaleStyle())
         .help(help)
         .accessibilityLabel(help)
+    }
+
+    private var symbolColor: Color {
+        switch tint {
+        case .call: c.tgi
+        case .message: c.tbi
+        case .whatsApp: Color(hex: c.isDark ? 0x5EF2B2 : 0x0B7A3E)
+        }
     }
 }
 
@@ -926,6 +995,15 @@ private struct CallsStateCard: View {
 }
 
 private extension RecentCallType {
+    /// Said in words where the call did not happen; colour alone does not tell a missed call from an answered one.
+    var outcome: String? {
+        switch self {
+        case .missed: L10n.text("calls.missed", fallback: "Missed")
+        case .rejected: L10n.text("calls.declined", fallback: "Declined")
+        case .incoming, .outgoing, .blocked, .voicemail: nil
+        }
+    }
+
     var symbol: String {
         switch self {
         case .incoming: "arrow.down.left"

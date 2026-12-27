@@ -665,6 +665,7 @@ final class PairingCoordinator: ObservableObject {
                 MainActor.assumeIsolated {
                     self?.keepResumableIncoming()
                     self?.transferHistory.flush()
+                    SmsPictureFiles.clear()
                 }
             }
         }
@@ -793,6 +794,7 @@ final class PairingCoordinator: ObservableObject {
             self?.sendFeatureState()
             self?.publish()
         }
+        SmsPictureFiles.clear()
         textMessages.send = { [weak self] id, kind, payload in
             guard let self, self.textMessagesAvailable(for: id),
                   let current = self.registry.session(for: id) else { return false }
@@ -1534,6 +1536,12 @@ final class PairingCoordinator: ObservableObject {
         callTimeoutWorkItem = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
         return true
+    }
+
+    /// The same, to one phone whichever is selected.
+    func sendCall(_ number: String, toDevice id: String) -> Bool {
+        guard let target = registry.session(for: id) else { return false }
+        return sendCall(number, to: target)
     }
 
     private func clearCallStatus() {
@@ -7984,6 +7992,23 @@ extension PairingCoordinator {
 
     /// Connected SMS providers with Text messages on, in connection order.
     var textMessagePhones: [PhoneConnection] { textMessageSourceCandidates.filter { $0.state.remoteSms } }
+
+    /// The Messages window's phones: the connected ones, then the ones that are away with conversations kept here. A
+    /// phone that turned Text messages off, or was forgotten, has none.
+    var messagesPhones: [MessagesPhone] {
+        guard settings.smsEnabled else { return [] }
+        let connected = textMessagePhones.map { MessagesPhone(id: $0.id, name: $0.name) }
+        let away = trustedDevices.filter { device in
+            !connected.contains { $0.id == device.id } && !settings.isAgent(device.id) && textMessages.hasConversations(device.id)
+        }
+        return connected + away.map { MessagesPhone(id: $0.id, name: $0.name, away: true) }
+    }
+
+    /// The Messages window opens: conversations kept for phones that are away load from disk.
+    func loadKeptMessages() {
+        guard settings.smsEnabled else { return }
+        for device in trustedDevices where !settings.isAgent(device.id) { textMessages.loadKept(device.id) }
+    }
 
     /// Settings > Text messages. Off deletes every conversation this Mac kept.
     func setTextMessagesEnabled(_ enabled: Bool) {

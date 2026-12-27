@@ -152,7 +152,8 @@ final class AccessibilityAuditTests: XCTestCase {
     /// by hand; a new one needs a Button or an entry with its reason.
     func testTapGesturesHaveAKeyboardWay() throws {
         let reviewed: [String: Int] = [
-            "MessagesWindow.swift": 2, // conversation rows and search hits: button role; Up and Down open conversations
+            // conversation rows and search hits: button role; Up and Down open conversations. Pictures: button role; Command-Y opens the newest
+            "MessagesWindow.swift": 3,
             "CallsWindow.swift": 2, // recents rows: Up and Down move, Return calls (CallsWindow keyDown)
             "TransfersWindowView.swift": 3, // items: the arrow keys select, Return opens, Space previews; the backdrop tap is Escape's twin
             "SetupWindow.swift": 1, // the backdrop behind Leave setup?: its buttons and Escape do the same
