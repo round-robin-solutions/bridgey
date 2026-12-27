@@ -166,7 +166,7 @@ func cameraStatusText(_ status: CameraStatus, phone: String) -> String {
 struct TakePhotoIntent: AppIntent {
     static var title: LocalizedStringResource = LocalizedStringResource("intent.camera.title", defaultValue: "Take Photo with Phone")
     static var description = IntentDescription(LocalizedStringResource("intent.camera.description", defaultValue: "Opens the camera on a paired phone and returns the photo when you take it."))
-    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Phone"))
+    @Parameter(title: LocalizedStringResource("phonefiles.phone", defaultValue: "Phone"))
     var phone: PhoneEntity?
 
     @MainActor

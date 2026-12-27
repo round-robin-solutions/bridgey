@@ -372,7 +372,7 @@ struct TransferLive: Identifiable, Equatable {
     let bytesTotal: Int64?
     /// Folders: "12 of 48 photos".
     let fileProgress: String?
-    /// While nothing is counted yet ("Waiting for Android…", "Optimising 3 of 12").
+    /// While nothing is counted yet ("Waiting for Work Mac…", "Optimising 3 of 12").
     let status: String
     let queued: Bool
     /// It waits for a device that is not connected (WaitingSends.swift).

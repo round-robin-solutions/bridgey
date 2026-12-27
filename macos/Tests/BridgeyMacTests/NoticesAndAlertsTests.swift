@@ -69,7 +69,7 @@ final class NoticesAndAlertsTests: XCTestCase {
         }
         XCTAssertTrue(SendFailures.isFailedSend(row("File transfer failed")))
         XCTAssertFalse(SendFailures.isFailedSend(row("Transfer cancelled")), "cancelled here")
-        XCTAssertFalse(SendFailures.isFailedSend(row("a.pdf saved on Android", retryable: false)))
+        XCTAssertFalse(SendFailures.isFailedSend(row("a.pdf saved on Work Mac", retryable: false)))
         XCTAssertFalse(SendFailures.isFailedSend(row("Sending a.pdf", active: true)))
         XCTAssertFalse(SendFailures.isFailedSend(row("File transfer failed", incoming: true)))
         XCTAssertTrue(SendFailures.isFailedSend(row("", folder: FolderRowSummary(phoneName: "P", displayName: "Trip", state: .incomplete))))

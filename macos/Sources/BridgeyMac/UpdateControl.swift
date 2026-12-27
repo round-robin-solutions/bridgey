@@ -493,7 +493,7 @@ enum UpdateControlText {
         case "started":
             return "Result: started"
         case "up_to_date":
-            return "Result: up to date (this Mac and its connected phones report nothing newer)"
+            return "Result: up to date (this Mac and its connected devices report nothing newer)"
         case "blocked":
             switch object["reason"] as? String {
             case "run_active": return "Result: blocked because an Update all run is already going on this Mac"

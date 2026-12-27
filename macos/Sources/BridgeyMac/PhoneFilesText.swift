@@ -49,9 +49,9 @@ enum PhoneFilesText {
             case "read_only":
                 return String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), phone)
             case "not_found":
-                return L10n.text("phonefiles.error.notFound", fallback: "This item is no longer on the phone.")
+                return String(format: L10n.text("phonefiles.error.notFound", fallback: "This item is no longer on %@."), phone)
             case "place_unavailable":
-                return String(format: L10n.text("phonefiles.error.place", fallback: "Bridgey on %@ lost access to this folder. Grant it again on the phone."), phone)
+                return String(format: L10n.text("phonefiles.error.place", fallback: "Bridgey on %@ lost access to this folder. Grant it again there."), phone)
             case "busy":
                 return String(format: L10n.text("phonefiles.error.busy", fallback: "%@ is busy. Try again in a moment."), phone)
             case "policy":
@@ -191,10 +191,10 @@ enum PhoneFilesText {
         return UTType(filenameExtension: ext) ?? .data
     }
 
-    static func progress(_ progress: PhoneTransferProgress) -> String {
+    static func progress(_ progress: PhoneTransferProgress, phone: String) -> String {
         switch progress.phase {
-        case .preparing: return L10n.text("phonefiles.progress.preparing", fallback: "Preparing on the phone")
-        case .waiting: return L10n.text("phonefiles.progress.waiting", fallback: "Waiting for the phone")
+        case .preparing: return String(format: L10n.text("phonefiles.progress.preparing", fallback: "Preparing on %@"), phone)
+        case .waiting: return String(format: L10n.text("phonefiles.progress.waiting", fallback: "Waiting for %@"), phone)
         case .finishing: return L10n.text("phonefiles.progress.finishing", fallback: "Finishing")
         case .transferring:
             let done = size(progress.bytesDone), total = size(progress.bytesTotal)

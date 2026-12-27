@@ -28,7 +28,7 @@ enum BridgeyFeature: String, CaseIterable, Identifiable {
         switch self {
         case .clipboard: "Clipboard"
         case .files: "File transfer"
-        case .notifications: "Android notifications"
+        case .notifications: "Phone notifications"
         case .battery: "Battery status"
         case .findDevice: "Find Device"
         case .ping: "Ping"

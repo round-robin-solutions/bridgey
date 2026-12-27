@@ -59,7 +59,7 @@ struct CallMediaSettingsCard: View {
             if !devices.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(devices) { device in
-                        Text(device.name + ": " + (model.callMediaStatuses[device.id] ?? L10n.text("callMedia.waiting", fallback: "Waiting for this device's playback result")))
+                        Text(device.name + ": " + (model.callMediaStatuses[device.id] ?? L10n.text("callMedia.waiting", fallback: "Waiting for its playback result")))
                             .font(BrandFont.body(12))
                             .foregroundStyle(c.on2)
                     }

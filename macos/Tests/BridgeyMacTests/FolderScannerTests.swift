@@ -77,7 +77,7 @@ final class FolderScannerTests: XCTestCase {
         XCTAssertEqual(scan.packages, ["App.app"])
         XCTAssertEqual(scan.renamed, 0, "NFD to NFC is not a visible rename")
         XCTAssertEqual(FolderText.skippedHiddenSystem(scan.skipped), "Skipped 2 hidden files, 4 system files")
-        XCTAssertEqual(FolderText.packageNotice(scan.packages), "App.app is an app bundle. On the phone it is an ordinary folder.")
+        XCTAssertEqual(FolderText.packageNotice(scan.packages), "App.app is an app bundle. Outside macOS it is an ordinary folder.")
     }
 
     func testHiddenAndSystemOptionsAreSeparate() throws {
@@ -151,7 +151,7 @@ final class FolderScannerTests: XCTestCase {
         let scan = FolderScanner.scan(root, options: FolderScanOptions())
         XCTAssertEqual(scan.entries.map(\.path), ["CON_.txt", "Trip_ Day 1_.txt"])
         XCTAssertEqual(scan.renamed, 2)
-        XCTAssertEqual(FolderText.renamed(scan.renamed), "2 names changed to fit the phone")
+        XCTAssertEqual(FolderText.renamed(scan.renamed), "2 names changed to fit the other device")
     }
 
     // MARK: Injected listings (case clashes, limits)

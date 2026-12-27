@@ -202,7 +202,7 @@ func healthToken(_ value: String) -> String {
 func dropReasonText(_ reason: String) -> String {
     switch reason {
     case "heartbeat_timeout": L10n.text("health.drop.heartbeat", fallback: "Stopped answering")
-    case "reset_by_peer", "closed_by_peer", "broken_pipe", "aborted": L10n.text("health.drop.peer", fallback: "Closed by the phone")
+    case "reset_by_peer", "closed_by_peer", "broken_pipe", "aborted": L10n.text("health.drop.peer", fallback: "Closed by the other device")
     case "network_unreachable", "host_unreachable", "timed_out", "not_connected": L10n.text("health.drop.network", fallback: "Network changed or unreachable")
     case "local_network_denied": L10n.text("health.drop.localNetwork", fallback: "Local Network access is off")
     case "replaced", "duplicate": L10n.text("health.drop.replaced", fallback: "Replaced by a newer connection")

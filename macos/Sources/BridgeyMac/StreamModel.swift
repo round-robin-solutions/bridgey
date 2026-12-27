@@ -85,7 +85,8 @@ func deviceRings(
     pairing: PairingState,
     reconnecting: [String: ReconnectDisplay] = [:],
     routes: [String: TransferRouteChip] = [:],
-    held: DisconnectHold = DisconnectHold()
+    held: DisconnectHold = DisconnectHold(),
+    known: [String: String] = [:]
 ) -> [DeviceRing] {
     let connectedNames = Dictionary(connected.map { ($0.id, $0.name) }, uniquingKeysWith: { $1 })
     // Away from home discovery sees nobody, so a connected device says itself what it is.
@@ -125,13 +126,13 @@ func deviceRings(
             return otherID != device.id && !trustedIDs.contains(otherID) && connectedNames[otherID] == nil && other.deviceNameHint == (device.announcedName ?? device.name)
         }
         return DeviceRing(id: device.id, deviceID: device.id, name: name, state: ringState, trusted: true,
-                          platform: peer?.platformHint ?? platforms[device.id], peer: peer, reconnect: reconnect, namesakeNearby: namesake,
+                          platform: peer?.platformHint ?? platforms[device.id] ?? known[device.id], peer: peer, reconnect: reconnect, namesakeNearby: namesake,
                           route: routes[device.id], held: ringState != .connected && held.holds(device.id))
     }
     for phone in connected where !trustedIDs.contains(phone.id) {
         let peer = peers.first { $0.deviceIDHint == phone.id }
         rings.append(DeviceRing(id: phone.id, deviceID: phone.id, name: phone.name, state: .connected, trusted: true,
-                                platform: peer?.platformHint ?? phone.state.platformHint, peer: peer, route: routes[phone.id]))
+                                platform: peer?.platformHint ?? phone.state.platformHint ?? known[phone.id], peer: peer, route: routes[phone.id]))
     }
     for peer in peers where peer.deviceIDHint == nil || (!trustedIDs.contains(peer.deviceIDHint!) && connectedNames[peer.deviceIDHint!] == nil) {
         let ringState: RingState = connectingName != nil && connectingName == peer.deviceNameHint ? .connecting : .nearby

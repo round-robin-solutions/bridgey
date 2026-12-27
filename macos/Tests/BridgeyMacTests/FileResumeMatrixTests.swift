@@ -407,7 +407,7 @@ final class FileResumeMatrixTests: XCTestCase {
         XCTAssertEqual(waits, afterDone, "no wait after the answer")
         // The sender's row: refreshed by each wait (PairingCoordinator updates it), never stalled while waits come.
         let offeredAt = Date(timeIntervalSince1970: 1_800_000_000)
-        let silent = FileTransferRow(id: "t", name: "video.mov", status: "Waiting for Android…", active: true, lastProgressAt: offeredAt)
+        let silent = FileTransferRow(id: "t", name: "video.mov", status: "Waiting for OnePlus 11…", active: true, lastProgressAt: offeredAt)
         var refreshed = silent
         refreshed.lastProgressAt = offeredAt.addingTimeInterval(4 * FileResume.waitEvery)
         let later = offeredAt.addingTimeInterval(FileResume.answerWindow + 30)

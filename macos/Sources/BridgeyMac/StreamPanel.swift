@@ -272,7 +272,7 @@ struct StreamPanelView: View {
         if let prompt = model.notificationPrompt {
             NoticeBanner(
                 symbol: "bell.badge",
-                text: L10n.text("panel.notifications.prompt", fallback: "Allow notifications on this Mac to see Android alerts."),
+                text: L10n.text("panel.notifications.prompt", fallback: "Allow notifications on this Mac to see your phone\u{2019}s alerts."),
                 button: prompt == .request
                     ? L10n.text("panel.notifications.enable", fallback: "Allow")
                     : L10n.text("panel.notifications.settings", fallback: "Open Settings"),
@@ -512,9 +512,9 @@ private struct DeviceChips: View {
         case .nearby where ring.canConnect:
             Button { actions.connect(ring) } label: { content }
                 .buttonStyle(PressScaleStyle())
-                .help(ring.trusted
-                      ? L10n.text("panel.chip.reconnect.help", fallback: "Connect to this device")
-                      : L10n.text("panel.chip.pair.help", fallback: "Pair with this device"))
+                .help(String(format: ring.trusted
+                      ? L10n.text("panel.chip.reconnect.help", fallback: "Connect to %@")
+                      : L10n.text("panel.chip.pair.help", fallback: "Pair with %@"), ring.name))
         default:
             content
         }
@@ -536,7 +536,7 @@ private struct DeviceChips: View {
         guard let id = ring.deviceID else { return [] }
         var items: [PopUpMenuItem] = []
         if hasChoice {
-            items.append(PopUpMenuItem(title: L10n.text("panel.useDevice", fallback: "Use This Device"), checked: id == targetDeviceID) {
+            items.append(PopUpMenuItem(title: String(format: L10n.text("panel.useDevice", fallback: "Use %@"), ring.name), checked: id == targetDeviceID) {
                 actions.selectDevice(id)
             })
             items.append(.separator)
@@ -812,9 +812,9 @@ private struct NoticeBanner: View {
 func pairingStoreIssueText(_ issue: PairingStoreIssue) -> String {
     switch issue {
     case .keychainAccessDenied:
-        L10n.text("pairingStore.keychain", fallback: "Bridgey needs Keychain access one last time to move your pairing keys into a private file. After that, updates never ask. Phones stay disconnected until then.")
+        L10n.text("pairingStore.keychain", fallback: "Bridgey needs Keychain access one last time to move your pairing keys into a private file. After that, updates never ask. Your devices stay disconnected until then.")
     case .fileUnreadable:
-        L10n.text("pairingStore.file", fallback: "Bridgey can't open its pairing file, so phones stay disconnected.")
+        L10n.text("pairingStore.file", fallback: "Bridgey can't open its pairing file, so your devices stay disconnected.")
     }
 }
 
@@ -1689,7 +1689,7 @@ private struct QuickActionBar: View {
                   enabled: model.callsAvailable || model.available.contains(.calls), action: model.callsAvailable ? actions.openCalls : actions.call)
             quick("wave.3.right", L10n.text("quick.ping", fallback: "Ping"), .ping, help: L10n.text("quick.ping.help", fallback: "Play a short alert on another device"), action: actions.ping)
             quick(ringing ? "stop.circle" : "location", ringing ? L10n.text("action.stop", fallback: "Stop") : L10n.text("quick.find", fallback: "Find"),
-                  .findDevice, help: L10n.text("quick.find.help", fallback: "Ring the phone until you stop it"), enabled: ringing || model.available.contains(.findDevice),
+                  .findDevice, help: L10n.text("quick.find.help", fallback: "Ring the device until you stop it"), enabled: ringing || model.available.contains(.findDevice),
                   action: ringing ? actions.stopFinding : actions.find)
 
             PopUpMenuButton(items: {
@@ -1969,7 +1969,7 @@ struct BridgeyPanel: View {
                                   routes: Dictionary(pairing.connectedPhones.compactMap { phone in
                                       pairing.deviceRoute(for: phone.id).map { (phone.id, $0) }
                                   }, uniquingKeysWith: { $1 }),
-                                  held: pairing.disconnectHold)
+                                  held: pairing.disconnectHold, known: devicePlatforms(pairing))
         model.rediscovering = pairing.isRediscovering
         model.battery = pairing.isFeatureAvailable(.battery) ? pairing.remoteBattery : nil
         model.batteries = Dictionary(pairing.connectedPhones.compactMap { phone in

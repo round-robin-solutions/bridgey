@@ -72,7 +72,7 @@ final class QuickActions: ObservableObject {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard !Task.isCancelled, self?.pending == id else { return }
             self?.pending = nil
-            self?.status = "Android did not confirm delivery"
+            self?.status = "The other device did not confirm delivery"
         }
     }
 

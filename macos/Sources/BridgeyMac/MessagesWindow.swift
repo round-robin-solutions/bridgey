@@ -2214,7 +2214,7 @@ private struct OutgoingBubble: View {
                 case .delivered:
                     Text(L10n.text("sms.status.delivered", fallback: "Delivered")).foregroundStyle(c.good)
                 case .failed, .refused:
-                    Text(item.unconfirmed ? String(format: L10n.text("sms.reason.unconfirmed", fallback: "%@ didn\u{2019}t confirm it."), phone) : smsFailureText(item.reason))
+                    Text(item.unconfirmed ? String(format: L10n.text("sms.reason.unconfirmed", fallback: "%@ didn\u{2019}t confirm it."), phone) : smsFailureText(item.reason, phone: phone))
                         .foregroundStyle(c.warn).lineLimit(2)
                     Button(L10n.text("sms.retry", fallback: "Retry")) { actions.retry(item.id) }
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 22))

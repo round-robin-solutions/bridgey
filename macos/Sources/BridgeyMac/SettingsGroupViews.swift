@@ -165,7 +165,7 @@ struct BatteryCard: View {
 
     var body: some View {
         FeatureCard(card: .battery, toggle: featureToggle(.battery, model, actions),
-                    footnote: L10n.text("battery.alerts.detail", fallback: "A notification when the phone runs low, and when it has charged. Once per charge.")) {
+                    footnote: L10n.text("battery.alerts.detail", fallback: "A notification when a device runs low, and when it has charged. Once per charge.")) {
             FeatureSyncLine(feature: .battery, model: model, actions: actions)
             DeviceChoicesRow(feature: SettingsCardID.battery.title, chips: DeviceChoices.feature(.battery, model, actions))
         } more: {
@@ -362,7 +362,7 @@ struct NotificationsCard: View {
             MutedAlertAppsRows(model: model, actions: actions)
             NotificationHistoryCard(model: model, actions: actions)
         } more: {
-            SettingsToggle(title: L10n.text("settings.presence.share", fallback: "Share when I'm using this device"),
+            SettingsToggle(title: L10n.text("settings.presence.share", fallback: "Share when I'm using this Mac"),
                            subtitle: L10n.text("settings.presence.detail", fallback: "Helps other devices send here. Only activity status and time since input are shared."),
                            isOn: model.shareActivityStatus, set: actions.setShareActivityStatus)
         }

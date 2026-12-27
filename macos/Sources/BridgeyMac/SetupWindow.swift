@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /*
- * The setup window: Welcome, the quick path (Local Network, Notifications, Pair a phone, Done:
+ * The setup window: Welcome, the quick path (Local Network, Notifications, Pair a device, Done:
  * the Essentials) and the short question path (Intro with bundles and Type what you want, a
  * follow-up only for what was picked, one page of feature switches, one permissions page, the
  * summary). The view draws from a `SetupFlow`, a `SettingsModel` and plain closures, so
@@ -188,7 +188,7 @@ private struct SetupWelcomeView: View {
                 .foregroundStyle(c.on)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 10)
-            Text(L10n.setup("setup.welcome.body", fallback: "Your phone and your Mac, working together on your own network: clipboard, files, notifications, calls and more."))
+            Text(L10n.setup("setup.welcome.body", fallback: "This Mac and your other devices, working together on your own network: clipboard, files, notifications, calls and more."))
                 .font(BrandFont.body(14))
                 .foregroundStyle(c.on2)
                 .multilineTextAlignment(.center)
@@ -200,7 +200,7 @@ private struct SetupWelcomeView: View {
                     symbol: "bolt.fill", tint: .blue,
                     title: L10n.setup("setup.quick.title", fallback: "Get started quickly"),
                     badge: L10n.setup("setup.quick.badge", fallback: "Recommended"),
-                    detail: L10n.setup("setup.quick.detail", fallback: "Turns on the Essentials: pair your phone, clipboard when you click Send, notifications, files, links and finding your phone. Everything else stays off."),
+                    detail: L10n.setup("setup.quick.detail", fallback: "Turns on the Essentials: pair a device, clipboard when you click Send, notifications, files, links and finding your devices. Everything else stays off."),
                     highlighted: true
                 ) { send(.chooseQuick) }
                 SetupChoiceCard(
@@ -419,18 +419,18 @@ private struct SetupQuickStepView: View {
         }
     }
 
-    private var symbol: String { step.permission?.symbol ?? "iphone.radiowaves.left.and.right" }
+    private var symbol: String { step.permission?.symbol ?? "laptopcomputer.and.iphone" }
 
     private var title: String {
         switch step {
         case .localNetwork: L10n.setup("setup.step.localNetwork", fallback: "Allow Local Network")
         case .notifications: L10n.setup("setup.step.notifications", fallback: "Allow notifications")
-        case .pairPhone: L10n.setup("setup.step.pair", fallback: "Pair a phone")
+        case .pairPhone: L10n.setup("setup.step.pair", fallback: "Pair a device")
         }
     }
 
     private var why: String {
-        step.permission?.why ?? L10n.setup("setup.pair.why", fallback: "Pairing lets this Mac and your phone trust each other, once.")
+        step.permission?.why ?? L10n.setup("setup.pair.why", fallback: "Pairing lets this Mac and the other device trust each other, once.")
     }
 
     private var without: String {
@@ -491,7 +491,7 @@ private struct SetupProgressDots: View {
     }
 }
 
-/// Pair a phone: the nearby list from Settings > Devices, then the pairing flow in its place (PairingViews.swift).
+/// Pair a device: the nearby list from Settings > Devices, then the pairing flow in its place (PairingViews.swift).
 /// While the step is open the phone may start pairing too (the coordinator holds Allow pairing on).
 private struct SetupPairing: View {
     let model: SettingsModel
@@ -532,7 +532,7 @@ private struct SetupPairFromPhoneLine: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(c.tgi)
                 .accessibilityHidden(true)
-            Text(L10n.setup("setup.pair.fromPhone", fallback: "You can also start pairing on the phone while this page is open."))
+            Text(L10n.setup("setup.pair.fromPhone", fallback: "You can also start pairing on the other device while this page is open."))
                 .font(BrandFont.body(12))
                 .foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -578,7 +578,7 @@ private struct SetupDoneView: View {
                 .foregroundStyle(c.on)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 10)
-            Text(L10n.setup("setup.done.body", fallback: "The Essentials are on: clipboard when you click Send, notifications, files, links and finding your phone. Connect away from home is on too. Everything else stays off until you turn it on in Settings."))
+            Text(L10n.setup("setup.done.body", fallback: "The Essentials are on: clipboard when you click Send, notifications, files, links and finding your devices. Connect away from home is on too. Everything else stays off until you turn it on in Settings."))
                 .font(BrandFont.body(14))
                 .foregroundStyle(c.on2)
                 .multilineTextAlignment(.center)
