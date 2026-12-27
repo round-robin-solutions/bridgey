@@ -46,6 +46,8 @@ data class DeviceLinkState(
     val remotePhoneControl: Boolean = false,
     /** The Mac advertised remote_edit_draft1: it takes the Copy and Paste keys of remote control. */
     val remoteEdit: Boolean = false,
+    /** The device advertised media_peers_draft1: media controls go in every direction between it and this phone. */
+    val remoteMediaPeers: Boolean = false,
     /** The session's tunnel route (Connect anywhere); null for a plain LAN session. */
     val connectRoute: dev.bridgey.android.connect.ConnectRoute? = null,
     val battery: RemoteBatteryStatus? = null,

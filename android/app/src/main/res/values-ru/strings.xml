@@ -165,7 +165,7 @@
     <string name="settings_forwarding_title">Пересылка уведомлений</string>
     <string name="settings_notifications_detail">Показывать уведомления этого телефона на других устройствах</string>
     <string name="settings_calls_detail">Разрешить сопряжённому устройству начинать, принимать и завершать звонки</string>
-    <string name="settings_media_detail">Управляйте отсюда музыкой на других устройствах</string>
+    <string name="settings_media_detail">Управляйте тем, что играет на других устройствах, а они смогут управлять этим телефоном</string>
     <string name="settings_battery_detail">Показывать заряд этого телефона на других устройствах</string>
     <string name="settings_turn_off_detail">Прекратить обмен и закрыть Bridgey на этом телефоне</string>
     <string name="settings_version">Версия</string>

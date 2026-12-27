@@ -438,6 +438,9 @@ class PairingCoordinator(
     )
     private val callQuietSources = dev.bridgey.android.media.CallQuietSources(appContext, callQuietHub::localCallsChanged)
 
+    /** What plays on this phone, for the devices that show it (draft media_peers_draft1). Main thread only. */
+    private val phoneMedia = dev.bridgey.android.media.PhoneMediaSource(appContext, scope, peers = ::phoneMediaPeers, send = ::sendPhoneMedia)
+
     /** Set by the application: a Mac's photo request was accepted; show the camera or its notification. */
     @Volatile var cameraRequested: (dev.bridgey.android.camera.CameraRequest) -> Unit = {}
 
@@ -934,7 +937,7 @@ class PairingCoordinator(
                 phoneControlPolicy()
                 smsAvailabilityChanged()
                 dialerAvailabilityChanged()
-                scope.launch(Dispatchers.Main.immediate) { callQuietPolicyChanged() }
+                scope.launch(Dispatchers.Main.immediate) { callQuietPolicyChanged(); phoneMedia.peersChanged() }
             }
         }
     }
@@ -2977,6 +2980,10 @@ class PairingCoordinator(
             val sequence = (raw as Number).toLong()
             if (!current.quickSequence.accept(payload.optString("feature"), sequence)) return
         }
+        if (message.kind == "quick.request" && payload.optString("feature") == BridgeyFeature.MEDIA.key) {
+            receivePhoneMediaCommand(current, payload)
+            return
+        }
         if (message.kind == "media.state") {
             // Each Mac has its own player: keep its state, show the selected device's.
             current.media = payload
@@ -3936,6 +3943,7 @@ class PairingCoordinator(
         scope.launch(Dispatchers.Main.immediate) {
             callQuietHub.stop()
             callQuietSources.update(false)
+            phoneMedia.stop()
         }
         reconnecting = false
         synchronized(discoveryLock) {
@@ -4010,7 +4018,7 @@ class PairingCoordinator(
 
     /** One device's session ended: only its state, transfers and clipboard fetches go, and its reconnect starts. */
     private fun deviceDisconnected(deviceId: String, reason: String, agentSessionToken: String) {
-        scope.launch(Dispatchers.Main.immediate) { callQuietHub.disconnected(deviceId) }
+        scope.launch(Dispatchers.Main.immediate) { callQuietHub.disconnected(deviceId); phoneMedia.peersChanged() }
         dev.bridgey.android.connect.ConnectTiming.mark("app.disconnected", deviceId, reason)
         cancelTransfers(deviceId)
         clipboardSessionEnded(deviceId)
@@ -4404,6 +4412,7 @@ class PairingCoordinator(
                 if (message.sessionId != current.id || !registry.isActive(current)) return
                 current.heartbeatSupported = true
                 current.send(Message(kind = "heartbeat.pong", sessionId = current.id, messageId = message.messageId))
+                if (phoneMediaAvailable(current)) scope.launch(Dispatchers.Main) { phoneMedia.heartbeat() }
             }
             "heartbeat.pong" -> {
                 if (message.sessionId == current.id && registry.isActive(current)) {
@@ -6074,6 +6083,9 @@ class PairingCoordinator(
         featureValues.put(LAN_FIRST_DRAFT2_FEATURE_KEY, true)
         // Draft, edition only: a Mac may control this phone inside a screen share, only while it has a grant here.
         featureValues.put(dev.bridgey.android.control.PHONE_CONTROL_FEATURE_KEY, phoneControlAdvertised(current.remoteDeviceId))
+        // Draft, edition only: this phone's player shows on that device too (media/PhoneMediaSource.kt), while Media is on.
+        featureValues.put(dev.bridgey.android.media.MEDIA_PEERS_FEATURE_KEY,
+            settings.isEnabled(BridgeyFeature.MEDIA, current.remoteDeviceId) && current.envelopeKey != null)
         val payload = JSONObject()
             .put("version", 1)
             .put("features", featureValues)
@@ -6145,6 +6157,7 @@ class PairingCoordinator(
                 remoteLanFirst = lanFirst,
                 remotePhoneControl = phoneControl,
                 remoteEdit = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.remote.REMOTE_EDIT_FEATURE_KEY),
+                remoteMediaPeers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MEDIA_PEERS_FEATURE_KEY),
                 remoteAgentsMirror = !current.agent && drafts[dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY] == true,
                 remoteInbox = current.agent && current.envelopeKey != null && current.peerLarge && received[BridgeyFeature.FILES] != false,
                 remoteCodesDetect = current.agent && drafts[dev.bridgey.android.agents.CODES_DETECT_FEATURE_KEY] == true,
@@ -6159,7 +6172,7 @@ class PairingCoordinator(
         if (current.agent) {
             // An agent's map lists what it can do; this phone starts nothing towards it. Once per session, the endings
             // of its questions go now, and Connect anywhere sets up the pair secret.
-            scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged() }
+            scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged(); phoneMedia.peersChanged() }
             publish()
             if (!current.agentStarted) {
                 current.agentStarted = true
@@ -6181,7 +6194,7 @@ class PairingCoordinator(
         if (received[BridgeyFeature.FILES] == false) stopFileQueue(deviceId, appContext.getString(R.string.file_status_off_on, current.peerName))
         if (received[BridgeyFeature.FIND_DEVICE] == false && phoneRingingFrom == deviceId) stopPhoneRinging()
         val isTarget = registry.target(selectedDeviceId) == deviceId
-        scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged() }
+        scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged(); phoneMedia.peersChanged() }
         if (isTarget && received[BridgeyFeature.CLIPBOARD] == false) mutableClipboardStatus.value = null
         if (received[BridgeyFeature.PING] == false && pendingPing?.first == deviceId) clearPingStatus()
         publish()
@@ -6289,6 +6302,46 @@ class PairingCoordinator(
 
     /** The reset UI calls this before any hooks or data deletion; no player is resumed. */
     fun prepareCallMediaReset(): Boolean = callMediaPlatform.prepareForReset()
+
+    // MARK: This phone's player on other devices (draft media_peers_draft1)
+
+    private fun phoneMediaAvailable(current: Session): Boolean {
+        val remote = registry.state(current.remoteDeviceId) ?: return false
+        return registry.isActive(current) && dev.bridgey.android.media.phoneMediaAllowed(
+            mediaHere = settings.isEnabled(BridgeyFeature.MEDIA, current.remoteDeviceId),
+            mediaThere = remote.remoteFeatures[BridgeyFeature.MEDIA] == true,
+            peersThere = remote.remoteMediaPeers,
+            protocol2 = current.envelopeKey != null,
+            restricted = current.agent || isAgent(current.remoteDeviceId),
+        )
+    }
+
+    private fun phoneMediaPeers(): Map<String, String> = registry.connectedIds().mapNotNull { id ->
+        registry.session(id)?.takeIf(::phoneMediaAvailable)?.let { id to it.id }
+    }.toMap()
+
+    private fun sendPhoneMedia(deviceId: String, sessionId: String, payload: JSONObject) {
+        val current = registry.session(deviceId)?.takeIf { it.id == sessionId } ?: return
+        scope.launch(settingsLane) {
+            if (phoneMediaAvailable(current)) sendEncrypted(current, "media.state", payload.toString().toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    /** A command from a device that shows this phone's player; its sequence was checked already. */
+    private fun receivePhoneMediaCommand(current: Session, payload: JSONObject) {
+        val id = payload.optString("requestId")
+        if (payload.opt("version") != 1 || runCatching { UUID.fromString(id) }.isFailure) return
+        scope.launch(Dispatchers.Main) {
+            val accepted = phoneMediaAvailable(current) && phoneMedia.command(payload.opt("action") as? String, payload.opt("value") as? String)
+            sendQuickPayloadTo(current, "quick.result", JSONObject().put("version", 1).put("requestId", id)
+                .put("feature", BridgeyFeature.MEDIA.key).put("accepted", accepted))
+        }
+    }
+
+    /** Notification access came or went: it is what lets Bridgey see the media sessions. */
+    fun phoneMediaAccessChanged() {
+        scope.launch(Dispatchers.Main.immediate) { phoneMedia.accessChanged() }
+    }
 
     // MARK: Update all (draft updates_draft1)
 

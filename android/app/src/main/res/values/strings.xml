@@ -159,7 +159,7 @@
     <string name="settings_forwarding_title">Notification forwarding</string>
     <string name="settings_notifications_detail">Show this phone\'s notifications on your other devices</string>
     <string name="settings_calls_detail">Let a paired device start, answer and end calls</string>
-    <string name="settings_media_detail">Control music on your other devices from here</string>
+    <string name="settings_media_detail">Control what plays on your other devices, and let them control this phone</string>
     <string name="settings_battery_detail">Show this phone\'s battery on your other devices</string>
     <string name="settings_turn_off_detail">Stop sharing and close Bridgey on this phone</string>
     <string name="settings_version">Version</string>
