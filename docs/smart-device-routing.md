@@ -6,7 +6,7 @@ Phone notifications can appear on several Macs because forwarding previously sen
 
 ## Notification destination
 
-This is always on; it was a switch until 27 December 2026. On the phone, **Settings → Notifications and calls → Notification forwarding → More options → Preferred Mac** is an explicit, local choice on this phone, with **None** available; it is not selected by connection order and is not synced to another phone.
+This is always on; it was a switch until 27 December 2026. On the phone, **Settings → Notifications and calls → Notification forwarding → More options → Preferred device** is an explicit, local choice on this phone, with **None** available; it is not selected by connection order and is not synced to another phone.
 
 1. Choose the connected, eligible Mac with the most recent input, using fresh activity samples. It must be unlocked and have input within the last two minutes.
 2. If activity is unclear, use the connected preferred Mac. A known locked preferred Mac is excluded. An explicitly preferred older Mac can work without activity support.

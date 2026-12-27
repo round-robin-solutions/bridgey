@@ -18,8 +18,12 @@ The words for agent permissions on all three surfaces: the phone's device page, 
 | export | Export activity | Экспортировать действия |
 | clear | Clear activity | Очистить действия |
 | empty | Nothing yet | Пока ничего |
+| phone.section | What this server can do | Что может этот сервер |
+| phone.badge | Server | Сервер |
+| phone.subtitle | bridgey command on %1$s | Команда bridgey на %1$s |
 
-The phone's page has no title of its own since 27 December 2026: the server's name is its heading.
+The phone's page has no title of its own since 27 December 2026: the server's name is its heading. Since the same day it
+says server where the Mac's agents view still says agent (`section`, `agent.badge`, `agent.subtitle`).
 
 ## Grants
 
