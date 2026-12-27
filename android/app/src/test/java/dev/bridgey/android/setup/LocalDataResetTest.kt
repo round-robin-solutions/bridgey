@@ -87,32 +87,6 @@ class LocalDataResetTest {
     }
 
     @Test
-    fun activityAndLogs() {
-        reset(ResetChoice.ACTIVITY_AND_LOGS)
-        assertState(emptySet(), setOf("activity-stream.json", "diagnostics.json", "diagnostics/Bridgey-Diagnostics.json"))
-        assertEquals(
-            listOf(ResetHook.CLEAR_ACTIVITY, ResetHook.CLEAR_DIAGNOSTICS, ResetHook.CLEAR_CONNECTION_HEALTH, ResetHook.CLEAR_TRANSFER_HISTORY),
-            hooks,
-        )
-        assertTrue(LocalDataReset.IDENTITY_ALIAS in aliases)
-    }
-
-    @Test
-    fun modelsAndCaches() {
-        reset(ResetChoice.MODELS_AND_CACHES)
-        assertState(
-            setOf("bridgey.mac_actions"),
-            setOf(
-                "clipboard-cache/offer-1/0/data", "folder-transfers/abc.journal", "folder-sends/def.plan", "document-index.json",
-                "updates/bridgey-610.apk", "perf-test/bench.bin", "camera/photo-1.jpg",
-            ),
-        )
-        // The cache directory itself stays, as do exported diagnostics (Activity and logs owns them).
-        assertTrue(roots.getValue(ResetRoot.CACHE).isDirectory)
-        assertEquals(listOf(ResetHook.CLEAR_CLIPBOARD_CACHE, ResetHook.CLEAR_MAC_ACTION_CATALOGS), hooks)
-    }
-
-    @Test
     fun settings() {
         reset(ResetChoice.SETTINGS)
         assertState(
@@ -124,7 +98,6 @@ class LocalDataResetTest {
         )
         // The Do Not Disturb that Follow turned on is handed back before the Focus switches go.
         assertEquals(listOf(ResetHook.RELEASE_FOCUS, ResetHook.RELEASE_FOLDER_GRANTS), hooks)
-        assertTrue(LocalDataReset.needsRestart(ResetChoice.SETTINGS))
     }
 
     @Test
@@ -136,7 +109,6 @@ class LocalDataResetTest {
         // Sessions close before anything is deleted.
         assertEquals(ResetHook.DISCONNECT, hooks.first())
         assertEquals(ResetHook.entries.toSet(), hooks.toSet())
-        assertTrue(LocalDataReset.needsRestart(ResetChoice.EVERYTHING))
     }
 
     @Test
@@ -157,13 +129,9 @@ class LocalDataResetTest {
     }
 
     @Test
-    fun itemsAndKeptListsDoNotOverlap() {
-        val small = ResetChoice.entries - ResetChoice.EVERYTHING
-        small.forEach { a ->
-            small.filter { it != a }.forEach { b -> assertTrue(LocalDataReset.items(a).intersect(LocalDataReset.items(b).toSet()).isEmpty()) }
-        }
+    fun everythingCoversEveryItemOnce() {
+        assertEquals(ResetItem.entries.size, LocalDataReset.items(ResetChoice.EVERYTHING).size)
         assertEquals(ResetItem.entries.toSet(), LocalDataReset.items(ResetChoice.EVERYTHING).toSet())
         ResetChoice.entries.forEach { assertTrue(LocalDataReset.kept(it).isNotEmpty()) }
-        assertFalse(LocalDataReset.needsRestart(ResetChoice.ACTIVITY_AND_LOGS))
     }
 }

@@ -14,7 +14,7 @@
     <string name="dialer_ask_first">Сначала спрашивать на телефоне</string>
     <string name="dialer_ask_first_needs_notifications">Уведомления выключены, поэтому звонки с Mac отклоняются. Нажмите, чтобы разрешить.</string>
     <string name="dialer_ask_first_detail">Каждый звонок с Mac ждёт вашего нажатия здесь</string>
-    <string name="dialer_macs">Mac, которым можно звонить</string>
+    <string name="dialer_macs">Mac, с которых можно звонить</string>
     <string name="dialer_mac_allowed">Может начинать звонки на этом телефоне</string>
     <string name="dialer_mac_not_allowed">Выключено, пока вы не разрешите</string>
     <string name="dialer_note">Звук звонка остаётся на телефоне или в его наушниках. Android не даёт приложениям передавать его на Mac.</string>

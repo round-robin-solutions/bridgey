@@ -29,13 +29,12 @@ import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
 
 /**
- * Settings > Privacy > Reset Bridgey on this device: four choices, each with its own confirm
- * dialog. [confirming] is the open dialog, [done] the last finished choice (its confirmation shows).
+ * Settings > Privacy > Reset Bridgey on this device: two choices, each with its own confirm dialog.
+ * [confirming] is the open dialog.
  */
 @Composable
 fun ResetScreen(
     confirming: ResetChoice?,
-    done: ResetChoice?,
     onBack: () -> Unit,
     onChoose: (ResetChoice?) -> Unit,
     onConfirm: (ResetChoice) -> Unit,
@@ -55,18 +54,11 @@ fun ResetScreen(
                 }
             }
         }
-        if (done != null) {
-            item(key = "done") {
-                Row(Modifier.padding(start = 32.dp, end = 32.dp, top = 16.dp)) {
-                    StatusPill(resetDoneText(done), BridgeyIcons.Check, Tint.GREEN)
-                }
-            }
-        }
     }
     confirming?.let { choice -> ResetConfirmDialog(choice, onDismiss = { onChoose(null) }, onConfirm = { onConfirm(choice) }) }
 }
 
-/** Exactly what goes and what stays, then a destructive Delete (Reset Bridgey for Everything). */
+/** Exactly what goes and what stays, then a destructive Reset or Erase. */
 @Composable
 fun ResetConfirmDialog(choice: ResetChoice, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val colors = BridgeyTheme.colors
@@ -85,11 +77,8 @@ fun ResetConfirmDialog(choice: ResetChoice, onDismiss: () -> Unit, onConfirm: ()
                     modifier = Modifier.padding(top = 8.dp).semantics { heading() },
                 )
                 LocalDataReset.kept(choice).forEach { Bullet(resetKeptText(it)) }
-                when (choice) {
-                    ResetChoice.EVERYTHING -> Text(stringResource(R.string.reset_everything_note), style = BridgeyType.itemBody, color = colors.onSurface, modifier = Modifier.padding(top = 8.dp))
-                    ResetChoice.SETTINGS -> Text(stringResource(R.string.reset_restart_note), style = BridgeyType.itemBody, color = colors.onSurface, modifier = Modifier.padding(top = 8.dp))
-                    else -> Unit
-                }
+                val note = if (choice == ResetChoice.EVERYTHING) R.string.reset_everything_note else R.string.reset_restart_note
+                Text(stringResource(note), style = BridgeyType.itemBody, color = colors.onSurface, modifier = Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = {
@@ -117,8 +106,6 @@ private fun Bullet(text: String) {
 @Composable
 fun resetChoiceTitle(choice: ResetChoice): String = stringResource(
     when (choice) {
-        ResetChoice.ACTIVITY_AND_LOGS -> R.string.reset_choice_activity
-        ResetChoice.MODELS_AND_CACHES -> R.string.reset_choice_caches
         ResetChoice.SETTINGS -> R.string.reset_choice_settings
         ResetChoice.EVERYTHING -> R.string.reset_choice_everything
     },
@@ -127,8 +114,6 @@ fun resetChoiceTitle(choice: ResetChoice): String = stringResource(
 @Composable
 private fun resetChoiceSummary(choice: ResetChoice): String = stringResource(
     when (choice) {
-        ResetChoice.ACTIVITY_AND_LOGS -> R.string.reset_choice_activity_summary
-        ResetChoice.MODELS_AND_CACHES -> R.string.reset_choice_caches_summary
         ResetChoice.SETTINGS -> R.string.reset_choice_settings_summary
         ResetChoice.EVERYTHING -> R.string.reset_choice_everything_summary
     },
@@ -137,20 +122,8 @@ private fun resetChoiceSummary(choice: ResetChoice): String = stringResource(
 @Composable
 private fun resetConfirmTitle(choice: ResetChoice): String = stringResource(
     when (choice) {
-        ResetChoice.ACTIVITY_AND_LOGS -> R.string.reset_confirm_activity
-        ResetChoice.MODELS_AND_CACHES -> R.string.reset_confirm_caches
         ResetChoice.SETTINGS -> R.string.reset_confirm_settings
         ResetChoice.EVERYTHING -> R.string.reset_confirm_everything
-    },
-)
-
-@Composable
-fun resetDoneText(choice: ResetChoice): String = stringResource(
-    when (choice) {
-        ResetChoice.ACTIVITY_AND_LOGS -> R.string.reset_done_activity
-        ResetChoice.MODELS_AND_CACHES -> R.string.reset_done_caches
-        ResetChoice.SETTINGS -> R.string.reset_done_settings
-        ResetChoice.EVERYTHING -> R.string.reset_done_everything
     },
 )
 
@@ -183,7 +156,6 @@ private fun resetItemText(item: ResetItem): String = stringResource(
 @Composable
 private fun resetKeptText(kept: ResetKept): String = stringResource(
     when (kept) {
-        ResetKept.SETTINGS -> R.string.reset_keep_settings
         ResetKept.PAIRINGS -> R.string.reset_keep_pairings
         ResetKept.HISTORY -> R.string.reset_keep_history
         ResetKept.CACHES -> R.string.reset_keep_caches

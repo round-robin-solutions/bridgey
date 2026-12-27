@@ -130,7 +130,6 @@ class DeviceActions(
     val find: () -> Unit = {},
     val stopFind: () -> Unit = {},
     val setPermission: (List<BridgeyFeature>, Boolean) -> Unit = { _, _ -> },
-    val setAutoClipboard: (Boolean) -> Unit = {},
     val notificationAccess: () -> Unit = {},
     val sendClipboard: () -> Unit = {},
     val sendText: (String) -> Unit = {},
@@ -527,7 +526,7 @@ private fun PermissionsList(state: DeviceState, actions: DeviceActions, contentP
             RowGroup(Modifier.padding(top = 12.dp)) {
                 state.permissions.forEach { permission ->
                     val feature = permission.features.first()
-                    val choice = DeviceChoices.firstOrNull { it.features == permission.features && !it.more } ?: return@forEach
+                    val choice = DeviceChoices.firstOrNull { it.features == permission.features } ?: return@forEach
                     row { shape ->
                         val (icon, tint) = permissionVisual(feature)
                         val on = permission.checked && !permission.globallyOff && !permission.remotelyOff

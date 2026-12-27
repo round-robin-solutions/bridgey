@@ -216,7 +216,6 @@ class AttachScreenshotTest {
             SettingsScreen(
                 state = sampleSettingsState(now).copy(smartRouting = SmartRoutingSettingsState(
                     preferredId = "work", devices = listOf(PreferredRoutingDevice("personal", "Personal Mac"), PreferredRoutingDevice("work", "Work MacBook Pro")),
-                    destinationId = "personal", reason = dev.bridgey.android.routing.RoutingReason.ACTIVE,
                 )), actions = SettingsActions(), section = SettingsSection.NOTIFICATIONS,
             )
         }
@@ -371,7 +370,6 @@ class AttachScreenshotTest {
                 notificationAppsTotal = 48,
                 appNotificationsEnabled = true,
                 notificationAccessEnabled = true,
-                reduceMotion = false,
                 showPreviews = true,
                 activityCount = 6,
                 update = UpdateUiState(channel = UpdateChannel.STABLE, lastCheckedAt = now - 10 * 60_000),
@@ -418,19 +416,6 @@ class AttachScreenshotTest {
 
     @Test @Config(qualifiers = "w844dp-h390dp-land-xxhdpi")
     fun tailscalePairLandscape() = tailscalePairing(true, "landscape")
-
-    private fun tailscaleSettings() = capture("android-tailscale-settings-${theme()}") {
-        SettingsScreen(
-            state = sampleSettingsState(now).copy(
-                connect = ConnectSettingsState(on = false, state = ConnectState.OFF),
-                tailscale = TailscaleSetupState(installed = true),
-            ),
-            actions = SettingsActions(), section = SettingsSection.AWAY,
-        )
-    }
-
-    @Test fun tailscaleSettingsLight() = tailscaleSettings()
-    @Test @Config(qualifiers = "+night") fun tailscaleSettingsDark() = tailscaleSettings()
 
     private fun outgoing(): List<LiveCard> {
         val sending = FolderSnapshot(

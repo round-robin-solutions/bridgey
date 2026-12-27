@@ -20,8 +20,7 @@
     <string name="control_service_on">Bridgey control is on in Android settings</string>
     <string name="control_service_off">Turn on Bridgey control in Android settings</string>
     <string name="control_service_open">Open settings</string>
-    <string name="control_mac_needs_share">Turn on Share screen with Macs for this Mac</string>
-    <string name="control_mode_off">Off</string>
+    <string name="control_mode_off">View only</string>
     <string name="control_mode_ask">Ask each time</string>
     <string name="control_mode_always">Allow without asking</string>
     <string name="control_mode_title">Access from %1$s</string>

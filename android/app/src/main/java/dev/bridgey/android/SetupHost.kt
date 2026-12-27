@@ -164,12 +164,11 @@ internal fun setupFacts(context: Context, settings: SettingsState, paired: Boole
             SetupSetting.FEATURE_MEDIA to BridgeyFeature.MEDIA, SetupSetting.FEATURE_CAMERA to BridgeyFeature.CAMERA,
             SetupSetting.FEATURE_SCREEN to BridgeyFeature.SCREEN,
             SetupSetting.FEATURE_LINKS to BridgeyFeature.LINKS, SetupSetting.FEATURE_FIND_DEVICE to BridgeyFeature.FIND_DEVICE,
-            SetupSetting.FEATURE_PING to BridgeyFeature.PING, SetupSetting.FEATURE_BATTERY to BridgeyFeature.BATTERY,
+            SetupSetting.FEATURE_BATTERY to BridgeyFeature.BATTERY,
             SetupSetting.FEATURE_SMS to BridgeyFeature.SMS,
-        ).forEach { (setting, feature) -> put(setting, settings.featureOn(feature).toString()) }
+        ).forEach { (setting, feature) -> put(setting, settings.switchOn(feature).toString()) }
         put(SetupSetting.PAIRING, paired.toString())
         put(SetupSetting.AUTO_CLIPBOARD, settings.autoClipboardEnabled.toString())
-        put(SetupSetting.CLIPBOARD_FILES, settings.clipboardFilesEnabled.toString())
         put(SetupSetting.SCREENSHOT_SEND, settings.screenshotSendEnabled.toString())
         put(SetupSetting.BACKGROUND_CLIPBOARD, settings.backgroundClipboardEnabled.toString())
         put(SetupSetting.NOTIFICATION_ACCESS, settings.notificationAccessEnabled.toString())
@@ -189,7 +188,6 @@ internal fun setupFacts(context: Context, settings: SettingsState, paired: Boole
         put(SetupSetting.AUTO_UPDATES, settings.updateAll.auto.on.toString())
         put(SetupSetting.BATTERY_EXEMPTION, settings.batteryExempt.toString())
         put(SetupSetting.KEEP_WIFI_AWAKE, settings.keepWifiAwake.toString())
-        put(SetupSetting.REDUCE_MOTION, settings.reduceMotion.toString())
         put(SetupSetting.SETTINGS_SYNC, settings.sync.switches.enabled.toString())
         put(SetupSetting.CONNECT_AWAY, settings.connect.on.toString())
     }
@@ -239,12 +237,10 @@ internal fun applySetupChange(
         SetupSetting.FEATURE_SCREEN -> setGlobal(BridgeyFeature.SCREEN, on)
         SetupSetting.FEATURE_LINKS -> setGlobal(BridgeyFeature.LINKS, on)
         SetupSetting.FEATURE_FIND_DEVICE -> setGlobal(BridgeyFeature.FIND_DEVICE, on)
-        SetupSetting.FEATURE_PING -> setGlobal(BridgeyFeature.PING, on)
         SetupSetting.FEATURE_BATTERY -> setGlobal(BridgeyFeature.BATTERY, on)
         SetupSetting.FEATURE_SMS -> setGlobal(BridgeyFeature.SMS, on)
         SetupSetting.SMS_REPLY_AS_SMS -> settings.setSmsReplyAsSms(on)
         SetupSetting.AUTO_CLIPBOARD -> settings.setAutoClipboardGlobal(on)
-        SetupSetting.CLIPBOARD_FILES -> settings.setClipboardFilesEnabled(on)
         SetupSetting.SCREENSHOT_SEND -> settings.setScreenshotSendEnabled(on)
         SetupSetting.DIRECT_CALLS -> settings.setDirectCallsEnabled(on)
         SetupSetting.FOCUS_SHARE -> settings.setFocusShare(on)
@@ -254,7 +250,6 @@ internal fun applySetupChange(
         SetupSetting.ALLOW_REPLACE -> settings.setAllowReplaceFromOtherDevices(on)
         SetupSetting.REMOTE_VOLUME_KEYS -> remotePreferences.setVolumeKeysChangeSlides(on)
         SetupSetting.SHOW_PREVIEWS -> uiPreferences.setShowPreviews(on)
-        SetupSetting.REDUCE_MOTION -> uiPreferences.setReduceMotion(on)
         SetupSetting.LOGGING_CONNECTION -> settings.setLogging(settings.state.value.logging.copy(connection = on))
         SetupSetting.UPDATE_CHANNEL -> UpdateChannel.entries.firstOrNull { it.name == change.value }?.let(updater::setChannel)
         SetupSetting.AUTO_UPDATES -> settings.setUpdatesAutoAll(on)
@@ -274,8 +269,8 @@ internal fun applySetupChange(
         }
         // Set by their permission (asked right after the answer), by pairing, or on a Settings page.
         SetupSetting.PAIRING, SetupSetting.NOTIFICATION_ACCESS, SetupSetting.APP_NOTIFICATIONS, SetupSetting.CODES_LINK,
-        SetupSetting.BATTERY_EXEMPTION, SetupSetting.OEM_CHECKLIST, SetupSetting.CLIPBOARD_EAGER_LIMIT,
-        SetupSetting.BACKGROUND_CLIPBOARD, SetupSetting.FOLDER_DEFAULT_PLACE, SetupSetting.FOLDER_CONFLICT, SetupSetting.PLACES,
+        SetupSetting.BATTERY_EXEMPTION, SetupSetting.OEM_CHECKLIST,
+        SetupSetting.BACKGROUND_CLIPBOARD, SetupSetting.FOLDER_DEFAULT_PLACE, SetupSetting.PLACES,
         SetupSetting.REMOTE_POINTER_SPEED, SetupSetting.LOGGING_DETAIL -> Unit
     }
 }
@@ -579,7 +574,8 @@ internal fun PermissionsRoute(
                 else -> onOpenSection(SettingsSection.CALLS)
             }
             PermissionKind.CALL_LOG -> if (allowed) start(appDetails) else onOpenSection(SettingsSection.CALLS)
-            PermissionKind.LOGS -> onOpenSection(SettingsSection.CLIPBOARD)
+            // Background clipboard is in the developer menu; while that is hidden, the version row brings it back.
+            PermissionKind.LOGS -> onOpenSection(if (settings.developerMenu) SettingsSection.DEVELOPER else SettingsSection.ABOUT)
         }
     }
     PermissionsScreen(entries, onBack = actions.back, textMessages = settings.featureOn(BridgeyFeature.SMS) && settings.featureOn(BridgeyFeature.NOTIFICATIONS)) { entry ->
@@ -611,27 +607,23 @@ internal fun ExplainedPermission(hooks: SetupHooks, kind: PermissionKind, onCont
     }
 }
 
-/** Route.Reset: the four choices; Settings and Everything restart Bridgey. */
+/** Route.Reset: settings or everything; both restart Bridgey. */
 @Composable
 internal fun ResetRoute(hooks: SetupHooks, onBack: () -> Unit) {
     val context = LocalContext.current
     var confirming by rememberSaveable { mutableStateOf<ResetChoice?>(null) }
-    var done by rememberSaveable { mutableStateOf<ResetChoice?>(null) }
     var soundBlocked by rememberSaveable { mutableStateOf<ResetChoice?>(null) }
     val executeReset: (ResetChoice) -> Unit = { choice ->
         confirming = null
         if (!LocalDataReset(AndroidResetEnvironment(context.applicationContext, hooks.resetHook)).perform(choice)) {
             soundBlocked = choice
-        } else if (LocalDataReset.needsRestart(choice)) {
+        } else {
             android.widget.Toast.makeText(context, context.getString(resetDoneRes(choice)), android.widget.Toast.LENGTH_SHORT).show()
             hooks.restart()
-        } else {
-            done = choice
         }
     }
     ResetScreen(
         confirming = confirming,
-        done = done,
         onBack = onBack,
         onChoose = { confirming = it },
         onConfirm = executeReset,
@@ -656,8 +648,6 @@ internal fun ResetRoute(hooks: SetupHooks, onBack: () -> Unit) {
 }
 
 private fun resetDoneRes(choice: ResetChoice): Int = when (choice) {
-    ResetChoice.ACTIVITY_AND_LOGS -> R.string.reset_done_activity
-    ResetChoice.MODELS_AND_CACHES -> R.string.reset_done_caches
     ResetChoice.SETTINGS -> R.string.reset_done_settings
     ResetChoice.EVERYTHING -> R.string.reset_done_everything
 }

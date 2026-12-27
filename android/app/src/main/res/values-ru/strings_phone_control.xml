@@ -19,8 +19,7 @@
     <string name="control_service_on">Управление Bridgey включено в настройках Android</string>
     <string name="control_service_off">Включите управление Bridgey в настройках Android</string>
     <string name="control_service_open">Открыть настройки</string>
-    <string name="control_mac_needs_share">Включите показ экрана для этого Mac</string>
-    <string name="control_mode_off">Выкл.</string>
+    <string name="control_mode_off">Только просмотр</string>
     <string name="control_mode_ask">Спрашивать каждый раз</string>
     <string name="control_mode_always">Разрешать без вопросов</string>
     <string name="control_mode_title">Доступ с %1$s</string>

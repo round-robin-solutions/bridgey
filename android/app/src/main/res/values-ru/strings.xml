@@ -173,8 +173,6 @@
     <string name="feature_media_detail">Управляйте музыкой на %1$s отсюда</string>
     <string name="feature_find_ping">Поиск и пинг</string>
     <string name="feature_find_ping_detail">Звонок на этот телефон с %1$s и обратно</string>
-    <string name="feature_find">Поиск устройства</string>
-    <string name="feature_ping">Пинг</string>
     <string name="feature_links">Ссылки</string>
     <string name="feature_links_detail">Открывайте ссылки в обе стороны</string>
     <string name="feature_battery">Батарея</string>
@@ -197,8 +195,6 @@
     <string name="settings_notifications_detail">Показывать уведомления этого телефона на других устройствах</string>
     <string name="settings_calls_detail">Разрешить сопряжённому устройству начинать, принимать и завершать звонки</string>
     <string name="settings_media_detail">Управляйте отсюда музыкой на других устройствах</string>
-    <string name="settings_find_detail">Вызвать звонок на этом телефоне с другого устройства</string>
-    <string name="settings_ping_detail">Вызвать звук на другом устройстве для проверки связи</string>
     <string name="settings_battery_detail">Показывать заряд этого телефона на других устройствах</string>
     <string name="settings_turn_off_detail">Прекратить обмен и закрыть Bridgey на этом телефоне</string>
     <string name="settings_version">Версия</string>
@@ -245,15 +241,13 @@
     <string name="settings_tile_one_tap">Отправляйте скопированное в одно касание</string>
     <string name="settings_tile_added">В ваших быстрых настройках</string>
     <string name="settings_tile_add">Добавить</string>
-    <string name="settings_reduce_motion">Меньше движения</string>
-    <string name="settings_reduce_motion_detail">Плавная смена экранов без движения и отскоков</string>
     <string name="settings_this_phone">Этот телефон</string>
     <string name="settings_device_name">Имя устройства</string>
     <string name="rename_body">Это имя видят ваши другие устройства.</string>
     <string name="settings_privacy">Конфиденциальность</string>
     <string name="settings_activity">Активность</string>
     <string name="settings_activity_detail">Хранится только на этом телефоне 7 дней. Не попадает в диагностику.</string>
-    <string name="logging_note">Журналы остаются на этом устройстве; вы выбираете, что попадёт в экспорт диагностики. Имена и текст пишутся только в локальный журнал.</string>
+    <string name="logging_note">Журналы остаются на этом телефоне, пока вы ими не поделитесь.</string>
     <string name="logging_connection">События подключения</string>
     <string name="logging_connection_detail">Поиск, сопряжение, подключения и переподключения</string>
     <string name="logging_calls">События звонков</string>
@@ -326,8 +320,6 @@
     <string name="devices_pair_new">Связать новое устройство</string>
     <string name="devices_pair_new_detail">Найдите устройство в этой сети Wi-Fi и сравните код</string>
     <string name="devices_per_device_note">Откройте устройство, чтобы увидеть его активность или забыть его. Какие устройства получают функцию, выбирается в её карточке.</string>
-    <string name="devices_direct_calls">Статус и управление звонками</string>
-    <string name="devices_direct_calls_detail">Разрешает сопряжённому устройству начинать, принимать, отклонять и завершать звонки</string>
     <string name="notification_apps_intro">Выберите приложения, уведомления которых можно показывать на сопряжённых устройствах.</string>
     <string name="notification_apps_empty">Приложения появятся здесь после первого уведомления.</string>
 
@@ -338,8 +330,6 @@
     <string name="pair_new_suffix">Новое устройство, нажмите для связи</string>
     <string name="action_close">Закрыть</string>
     <!-- Clipboard offers: images, files and long text (draft protocol clipboard_files_draft1) -->
-    <string name="clipboard_files_title">Копировать изображения и файлы</string>
-    <string name="clipboard_files_detail">Изображения, видео, файлы и длинный текст. Большие объёмы передаются при вставке.</string>
     <!-- Clipboard > Send a fresh screenshot: Send copied item sends a screenshot from the last minute -->
     <string name="screenshot_send_title">Отправлять свежий скриншот</string>
     <string name="screenshot_send_detail">Если вы сделали скриншот за последнюю минуту, «Отправить скопированное» отправит его</string>
@@ -351,12 +341,6 @@
     <string name="screenshot_access_blocked">Доступ к фото для Bridgey выключен. Чтобы отправлять свежие скриншоты, откройте Настройки, затем Разрешения, затем Фото и видео, и разрешите доступ.</string>
     <string name="screenshot_access_open_settings">Открыть настройки</string>
     <string name="screenshot_access_not_now">Не сейчас</string>
-    <string name="clipboard_eager_title">Сразу отправлять до</string>
-    <string name="clipboard_eager_detail">Что меньше, передаётся сразу при копировании, и вставка мгновенная.</string>
-    <string name="clipboard_eager_5">5 МБ</string>
-    <string name="clipboard_eager_25">25 МБ</string>
-    <string name="clipboard_eager_100">100 МБ</string>
-    <string name="clipboard_eager_ask">Всегда запрашивать при вставке</string>
     <string name="stream_clip_sent_image">Скопировано изображение (%1$s)</string>
     <string name="stream_clip_sent_file">Скопировано: %1$s (%2$s)</string>
     <string name="stream_clip_sent_file_unnamed">Скопирован файл (%1$s)</string>
@@ -496,7 +480,6 @@
     <string name="settings_summary_clipboard_text_only">только текст</string>
     <string name="settings_summary_notifications_access">Нужен доступ к уведомлениям</string>
     <string name="settings_summary_calls_ring">Звонок на других устройствах</string>
-    <string name="settings_summary_calls_controls">Звонок и управление вызовами на других устройствах</string>
     <string name="settings_summary_remote_volume_keys">Вкл., клавиши громкости листают слайды</string>
     <string name="settings_summary_previews_shown">Превью в активности показаны</string>
     <string name="settings_summary_previews_hidden">Превью в активности скрыты</string>
@@ -508,7 +491,6 @@
     <string name="settings_summary_updates_failed">не удалось обновить</string>
     <string name="settings_summary_update_dot">Обновление готово</string>
     <string name="settings_summary_general_background">Работает в фоне</string>
-    <string name="settings_summary_general_reduced">Работает в фоне, меньше движения</string>
     <string name="settings_summary_general_battery">Оптимизация батареи может приостанавливать Bridgey</string>
     <string name="settings_summary_version">Версия %1$s</string>
     <string name="settings_remote_detail">Телефон как тачпад, клавиатура и пульт для презентаций на Mac, который это разрешает</string>
@@ -768,12 +750,6 @@
     <string name="folder_mode_sender">Выбирать на Mac при отправке</string>
     <string name="folder_mode_receiver">Каждый раз спрашивать на телефоне</string>
     <string name="folder_mode_fixed">Всегда сохранять в: %1$s</string>
-    <string name="settings_default_folder">Папка по умолчанию</string>
-    <string name="settings_folder_conflict">Если папка уже есть</string>
-    <string name="conflict_policy_ask">Спрашивать каждый раз</string>
-    <string name="conflict_policy_merge">Объединять</string>
-    <string name="conflict_policy_replace">Заменять файлы</string>
-    <string name="conflict_policy_new_folder">Сохранять как новую папку</string>
     <string name="settings_allow_replace">Разрешить другим устройствам менять файлы здесь</string>
     <string name="settings_allow_replace_detail">Mac сможет загружать файлы в ваши папки. Пока выключено, загрузки отклоняются, а замена, выбранная на Mac, сначала спрашивает на телефоне</string>
     <string name="settings_places">Места</string>
@@ -800,7 +776,7 @@
     <string name="places_rename">Переименовать</string>
     <string name="places_name">Название</string>
     <string name="places_may_be_slow">Может работать медленно</string>
-    <string name="places_removed_default">%1$s была папкой по умолчанию. Пока вы не выберете другую, папки будут спрашивать на телефоне.</string>
+    <string name="places_removed_default">Место «%1$s» удалено. Пока вы не выберете другое, телефон будет спрашивать, куда сохранять папки.</string>
     <string name="places_added">%1$s добавлена</string>
 
     <!-- Codes from messages and the Code reader test (edition) -->
@@ -1009,7 +985,6 @@
     <!-- Connect anywhere (Связь вне дома) -->
     <string name="settings_connect_away">Связь вне дома</string>
     <string name="connect_away_detail">Доступ к вашим устройствам из любой сети, без VPN на телефоне</string>
-    <string name="connect_how">Устройства соединяются напрямую, когда это возможно, или через ретранслятор Round Robin, который видит только зашифрованные данные. Ретрансляторы и сервис Round Robin никогда не видят имена, файлы и сообщения. Учётная запись Bridgey не нужна. Выключение останавливает маршруты через сервис Bridgey. Подключения по одной сети Wi-Fi или Tailscale продолжат работать.</string>
     <string name="connect_status">Состояние</string>
     <string name="connect_status_online">Включено. Ваши устройства видят этот телефон из других сетей.</string>
     <plurals name="connect_status_online_devices">
@@ -1022,8 +997,6 @@
     <string name="connect_status_local">Включено, только для одной сети Wi-Fi и частных сетей. В этой сборке нет сервиса Round Robin.</string>
     <string name="connect_status_unavailable">Недоступно в этой сборке</string>
     <string name="connect_status_off">Выключено</string>
-    <string name="connect_summary_off">Выключено</string>
-    <string name="connect_summary_on">Включено, доступно из любой сети</string>
     <string name="connect_reset">Сбросить ключ связи вне дома</string>
     <string name="connect_reset_detail">Новый ключ для сервиса Round Robin и новые секреты с вашими устройствами. Пары сохранятся.</string>
     <string name="connect_reset_confirm_title">Сбросить ключ связи вне дома?</string>
@@ -1032,7 +1005,6 @@
     <string name="route_private_network">Частная сеть</string>
     <string name="route_tailscale">Tailscale</string>
     <string name="connect_status_unreachable">Включено, но сервис Round Robin недоступен. Одна сеть Wi-Fi и частные сети работают; Bridgey продолжает попытки.</string>
-    <string name="connect_summary_unreachable">Сервис Round Robin недоступен</string>
     <string name="route_direct">Напрямую</string>
     <string name="route_relay">Ретранслятор</string>
     <string name="route_relay_named">Ретранслятор (%1$s)</string>
@@ -1277,8 +1249,6 @@
     <string name="developer_route_local">Локальная сеть</string>
     <string name="developer_route_direct">Вне дома, напрямую</string>
     <string name="developer_route_relay">Вне дома, через ретранслятор</string>
-    <string name="developer_experimental">Экспериментальные функции</string>
-    <string name="developer_experimental_empty">Сейчас пробовать нечего. Новые эксперименты появятся здесь раньше, чем у всех.</string>
     <string name="developer_turn_off">Скрыть это меню</string>
     <string name="developer_turn_off_detail">Чтобы вернуть его, коснитесь версии в разделе «О программе» пять раз</string>
     <string name="developer_turn_off_action">Скрыть</string>
@@ -1297,16 +1267,9 @@
     <string name="destination_feature_off">Эта функция отключена на одном из устройств</string>
     <string name="destination_none">Пока нет сопряжённых устройств. Добавьте Mac в Bridgey, чтобы отправлять на него файлы.</string>
     <string name="destination_unavailable">Устройство больше недоступно. Выбранные элементы сохранены; выберите другое устройство или подключите это снова.</string>
-    <string name="smart_routing_title">Умный выбор Mac для уведомлений</string>
-    <string name="smart_routing_detail">Уведомлять на Mac, которым вы пользуетесь, затем на предпочтительном Mac. Остальные Mac получат копию без сигналов.</string>
     <string name="smart_routing_preferred">Предпочтительный Mac</string>
     <string name="smart_routing_none">Не выбран · если активность неизвестна, уведомления останутся на телефоне</string>
-    <string name="smart_routing_status">Куда идут уведомления</string>
-    <string name="smart_routing_active_status">%1$s · сейчас используется</string>
-    <string name="smart_routing_preferred_status">%1$s · предпочтительный Mac</string>
-    <string name="smart_routing_phone_status">Только телефон · нет активного или доступного предпочтительного Mac</string>
-    <string name="smart_routing_all_status">Все разрешённые устройства · умный выбор выключен</string>
-    <string name="smart_routing_note">Доверенные устройства получают только время с последнего ввода и состояние блокировки. Названия приложений и окон, а также нажатия клавиш не передаются.</string>
+    <string name="smart_routing_note">Уведомления приходят на Mac, которым вы пользуетесь, затем на предпочтительный Mac. Остальные Mac получают копию без сигнала. Устройства сообщают только, как давно ими пользовались и заблокированы ли они.</string>
     <string name="screen_destination_title">Трансляция экрана</string>
     <string name="screen_destination_note">Выберите Mac. Затем Android запросит разрешение на захват экрана.</string>
     <string name="screen_destination_continue">Продолжить</string>

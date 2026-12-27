@@ -30,7 +30,7 @@ class SetupQuestionsTest {
             }
         }
         // Settings that left the path are under More options, not dropped.
-        listOf(SetupSetting.CLIPBOARD_FILES, SetupSetting.FOCUS_FOLLOW, SetupSetting.FOLDER_MODE, SetupSetting.REDUCE_MOTION, SetupSetting.UPDATE_CHANNEL, SetupSetting.AUTO_UPDATES)
+        listOf(SetupSetting.BACKGROUND_CLIPBOARD, SetupSetting.FOCUS_FOLLOW, SetupSetting.FOLDER_MODE, SetupSetting.KEEP_WIFI_AWAKE, SetupSetting.UPDATE_CHANNEL, SetupSetting.AUTO_UPDATES)
             .forEach { assertEquals(Coverage.MORE_OPTIONS, SetupQuestions.coverage.getValue(it).second) }
         // Settings sync is on the summary (Rahul, 2026-10-27).
         assertEquals("summary" to Coverage.SUMMARY, SetupQuestions.coverage.getValue(SetupSetting.SETTINGS_SYNC))

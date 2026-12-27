@@ -176,7 +176,6 @@ class StreamScreenshotTest {
         notificationAppsTotal = 48,
         appNotificationsEnabled = true,
         notificationAccessEnabled = true,
-        reduceMotion = false,
         showPreviews = true,
         activityCount = 6,
         update = UpdateUiState(channel = UpdateChannel.STABLE, lastCheckedAt = now - 10 * 60_000),

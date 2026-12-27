@@ -1,6 +1,5 @@
 package dev.bridgey.android.ui
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
@@ -20,13 +19,11 @@ import dev.bridgey.android.R
 import dev.bridgey.android.ui.theme.BridgeyTheme
 
 /**
- * Settings > Privacy > Logging: Export diagnostics and Clear logs, then (More options) one switch per category with the
- * content switches under their category. Per phone.
+ * Settings > Privacy > Logging: Export diagnostics and Clear logs. What is logged is chosen in the developer menu
+ * ([loggingCategoryRows]).
  */
 @Composable
 fun LoggingCard(
-    policy: LoggingPolicy,
-    setPolicy: (LoggingPolicy) -> Unit,
     exportDiagnostics: () -> Unit,
     clearLogs: () -> Unit,
     modifier: Modifier = Modifier,
@@ -49,7 +46,6 @@ fun LoggingCard(
                 }
             }
         },
-        more = { loggingCategoryRows(policy, setPolicy) },
         footer = { Note(stringResource(R.string.logging_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp)) },
     )
     if (confirmClear) {
@@ -63,8 +59,8 @@ fun LoggingCard(
     }
 }
 
-/** One switch per category, content switches under their category. */
-private fun GroupScope.loggingCategoryRows(policy: LoggingPolicy, setPolicy: (LoggingPolicy) -> Unit) {
+/** Developer menu: one switch per category, content switches under their category. Per phone. */
+internal fun GroupScope.loggingCategoryRows(policy: LoggingPolicy, setPolicy: (LoggingPolicy) -> Unit) {
     row { shape ->
         SwitchRow(
             shape, stringResource(R.string.logging_connection), stringResource(R.string.logging_connection_detail),

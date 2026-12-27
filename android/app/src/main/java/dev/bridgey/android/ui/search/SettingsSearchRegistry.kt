@@ -161,7 +161,6 @@ object SettingsSearchRegistry {
     private val PREVIEW_WORDS = listOf("privacy", "preview", "превью")
     private val ACTIVITY_WORDS = listOf("history", "история")
     private val LOG_WORDS = listOf("logs", "debug", "diagnostics", "логи", "журнал")
-    private val MOTION_WORDS = listOf("animation", "motion", "accessibility", "анимация")
     private val NAME_WORDS = listOf("rename", "name", "имя", "переименовать")
     private val SYNC_WORDS = listOf("sync", "same settings", "синхронизация")
     private val PAIR_WORDS = listOf("pair", "add device", "connect", "qr", "сопряжение", "добавить устройство")
@@ -175,6 +174,7 @@ object SettingsSearchRegistry {
         "control phone", "Bridgey control", "accessibility", "tap from Mac", "type from Mac", "unattended", "remote control phone",
         "управление телефоном", "специальные возможности", "печатать с Mac",
     )
+    private val ALLOW_WORDS = listOf("allow", "разрешить")
     private val SCREEN_CONTROL_WORDS = listOf("Mac screen", "screen sharing", "view Mac", "remote desktop", "экран Mac", "удалённый рабочий стол")
 
     /** Synced rows also answer to these, plus the setting's sync name. */
@@ -194,17 +194,13 @@ object SettingsSearchRegistry {
         // Connect away from home
         SettingsSearchEntry("away.switch", SettingsCard.AWAY.place, null, R.string.settings_connect_away, R.string.connect_away_detail, AWAY_WORDS, syncKey = SyncKey.CONNECT_AWAY),
         SettingsSearchEntry("away.status", SettingsCard.AWAY.place, null, R.string.connect_status, null, listOf("online", "relay", "в сети"), revealedBy = R.string.settings_connect_away),
-        SettingsSearchEntry("away.reset", SettingsCard.AWAY.more, null, R.string.connect_reset, R.string.connect_reset_detail, listOf("identity", "relay"), revealedBy = R.string.settings_connect_away),
         // Was the Devices page's row to Connect away from home: now the same card, so one result with the switch's words.
         SettingsSearchEntry("devices.away", SettingsCard.AWAY.place, null, R.string.settings_connect_away, R.string.connect_away_detail),
 
         // Clipboard
-        feature("clipboard.switch", SettingsCard.CLIPBOARD.place, R.string.feature_clipboard, R.string.feature_clipboard_detail, BridgeyFeature.CLIPBOARD, CLIPBOARD_WORDS),
+        feature("clipboard.switch", SettingsCard.CLIPBOARD.place, R.string.feature_clipboard, R.string.feature_clipboard_detail, BridgeyFeature.CLIPBOARD, CLIPBOARD_WORDS + listOf("images", "photos", "картинки")),
         SettingsSearchEntry("clipboard.auto", SettingsCard.CLIPBOARD.place, null, R.string.auto_clipboard_title, R.string.auto_clipboard_detail, CLIPBOARD_WORDS, syncKey = SyncKey.AUTO_CLIPBOARD),
-        SettingsSearchEntry("clipboard.files", SettingsCard.CLIPBOARD.place, null, R.string.clipboard_files_title, R.string.clipboard_files_detail, listOf("images", "photos", "картинки"), syncKey = SyncKey.CLIPBOARD_FILES),
-        SettingsSearchEntry("clipboard.eager", SettingsCard.CLIPBOARD.more, null, R.string.clipboard_eager_title, R.string.clipboard_eager_detail, listOf("size", "limit", "mb", "размер")),
         SettingsSearchEntry("clipboard.screenshot", SettingsCard.CLIPBOARD.more, null, R.string.screenshot_send_title, R.string.screenshot_send_detail, listOf("screenshot", "скриншот")),
-        SettingsSearchEntry("clipboard.background", SettingsCard.CLIPBOARD.more, null, R.string.bg_clipboard_title, R.string.bg_clipboard_detail, listOf("adb", "background", "фон")),
         SettingsSearchEntry("clipboard.tile", SettingsCard.CLIPBOARD.more, null, R.string.settings_tile, R.string.settings_tile_detail, listOf("quick settings", "tile", "плитка")),
 
         // Notifications
@@ -229,34 +225,25 @@ object SettingsSearchRegistry {
 
         // Calls
         feature("calls.switch", SettingsCard.CALLS.place, R.string.feature_calls, R.string.settings_calls_detail, BridgeyFeature.CALLS, CALL_WORDS),
-        SettingsSearchEntry("calls.direct", SettingsCard.CALLS.place, null, R.string.devices_direct_calls, R.string.devices_direct_calls_detail, CALL_WORDS + listOf("answer", "decline", "ответить"), revealedBy = R.string.feature_calls),
-        feature("calls.quiet", SettingsCard.CALL_QUIET.place, R.string.call_quiet_title, R.string.call_quiet_detail, BridgeyFeature.CALL_QUIET, CALL_WORDS + MEDIA_WORDS + listOf("mute", "pause", "без звука")),
-        SettingsSearchEntry("calls.quiet.mode", SettingsCard.CALL_QUIET.place, null, R.string.call_quiet_mode, null, CALL_WORDS + MEDIA_WORDS, revealedBy = R.string.call_quiet_title),
-        SettingsSearchEntry("calls.quiet.after", SettingsCard.CALL_QUIET.place, null, R.string.call_quiet_after, null, CALL_WORDS + listOf("resume", "restore", "возобновить"), revealedBy = R.string.call_quiet_title),
-        SettingsSearchEntry("calls.quiet.phone", SettingsCard.CALL_QUIET.more, null, R.string.call_quiet_phone_state, null, CALL_WORDS, revealedBy = R.string.call_quiet_title),
-        SettingsSearchEntry("calls.quiet.access", SettingsCard.CALL_QUIET.more, null, R.string.call_quiet_access, null, MEDIA_WORDS, revealedBy = R.string.call_quiet_title),
-        SettingsSearchEntry("calls.quiet.status", SettingsCard.CALL_QUIET.more, null, R.string.call_quiet_status, null, CALL_WORDS + MEDIA_WORDS, revealedBy = R.string.call_quiet_title),
-        SettingsSearchEntry("calls.quiet.peers", SettingsCard.CALL_QUIET.more, null, R.string.call_quiet_peers, null, CALL_WORDS + MEDIA_WORDS, revealedBy = R.string.call_quiet_title),
-        feature("calls.window", SettingsCard.CALLS_WINDOW.place, R.string.dialer_title, R.string.dialer_detail, BridgeyFeature.DIALER, DIALER_WORDS),
-        SettingsSearchEntry("calls.window.place", SettingsCard.CALLS_WINDOW.place, R.string.dialer_title, R.string.dialer_place_access, null, DIALER_WORDS, revealedBy = R.string.dialer_title),
-        SettingsSearchEntry("calls.window.callLog", SettingsCard.CALLS_WINDOW.more, R.string.dialer_title, R.string.perm_call_log_name, null, DIALER_WORDS + listOf("recent", "history", "недавние"), revealedBy = R.string.dialer_title),
-        SettingsSearchEntry("calls.window.askFirst", SettingsCard.CALLS_WINDOW.place, R.string.dialer_title, R.string.dialer_ask_first, R.string.dialer_ask_first_detail, DIALER_WORDS + listOf("confirm", "tap", "подтвердить"), revealedBy = R.string.dialer_title),
-        SettingsSearchEntry("calls.window.contacts", SettingsCard.CALLS_WINDOW.more, R.string.dialer_title, R.string.perm_contacts_name, null, DIALER_WORDS + listOf("names", "имена"), revealedBy = R.string.dialer_title),
+        SettingsSearchEntry("calls.access", SettingsCard.CALLS.place, null, R.string.perm_phone_calls_name, R.string.calls_access_missing, CALL_WORDS + listOf("answer", "decline", "ответить"), revealedBy = R.string.feature_calls),
+        feature("calls.quiet", SettingsCard.CALLS.place, R.string.call_quiet_title, R.string.call_quiet_detail, BridgeyFeature.CALL_QUIET, CALL_WORDS + MEDIA_WORDS + listOf("mute", "pause", "resume", "без звука", "возобновить")),
+        SettingsSearchEntry("calls.quiet.phone", SettingsCard.CALLS.place, R.string.call_quiet_title, R.string.call_quiet_phone_state, null, CALL_WORDS, revealedBy = R.string.call_quiet_title),
+        SettingsSearchEntry("calls.quiet.access", SettingsCard.CALLS.place, R.string.call_quiet_title, R.string.call_quiet_access, null, MEDIA_WORDS, revealedBy = R.string.call_quiet_title),
+        feature("calls.window", SettingsCard.CALLS.place, R.string.dialer_title, R.string.dialer_detail, BridgeyFeature.DIALER, DIALER_WORDS),
+        SettingsSearchEntry("calls.window.place", SettingsCard.CALLS.place, R.string.dialer_title, R.string.dialer_place_access, null, DIALER_WORDS, revealedBy = R.string.dialer_title),
+        SettingsSearchEntry("calls.window.callLog", SettingsCard.CALLS.more, R.string.dialer_title, R.string.perm_call_log_name, null, DIALER_WORDS + listOf("recent", "history", "недавние"), revealedBy = R.string.dialer_title),
+        SettingsSearchEntry("calls.window.askFirst", SettingsCard.CALLS.place, R.string.dialer_title, R.string.dialer_ask_first, R.string.dialer_ask_first_detail, DIALER_WORDS + listOf("confirm", "tap", "подтвердить"), revealedBy = R.string.dialer_title),
+        SettingsSearchEntry("calls.window.contacts", SettingsCard.CALLS.more, R.string.dialer_title, R.string.perm_contacts_name, null, DIALER_WORDS + listOf("names", "имена"), revealedBy = R.string.dialer_title),
 
         // Files
         feature("files.switch", SettingsCard.FILES.place, R.string.feature_files, R.string.feature_files_detail, BridgeyFeature.FILES, FILE_WORDS),
-        SettingsSearchEntry("files.autoResume", SettingsCard.FILES.place, null, R.string.settings_auto_resume, null, FILE_WORDS + listOf("resume", "interrupted", "retry", "продолжать", "прерванные"), revealedBy = R.string.feature_files),
-        SettingsSearchEntry("files.foldersMode", SettingsCard.FILES.place, null, R.string.settings_folders_mode, null, FILE_WORDS + listOf("save", "where", "сохранять"), syncKey = SyncKey.FOLDER_DESTINATION, revealedBy = R.string.feature_files),
-        SettingsSearchEntry("files.defaultFolder", SettingsCard.FILES.more, null, R.string.settings_default_folder, null, listOf("download", "save", "папка"), revealedBy = R.string.feature_files),
-        SettingsSearchEntry("files.conflict", SettingsCard.FILES.more, null, R.string.settings_folder_conflict, null, listOf("merge", "replace", "conflict", "заменить"), syncKey = SyncKey.FOLDER_CONFLICT, revealedBy = R.string.feature_files),
+        SettingsSearchEntry("files.foldersMode", SettingsCard.FILES.place, null, R.string.settings_folders_mode, null, FILE_WORDS + listOf("save", "where", "download", "default folder", "сохранять", "папка"), syncKey = SyncKey.FOLDER_DESTINATION, revealedBy = R.string.feature_files),
         SettingsSearchEntry("files.browse", SettingsCard.FILES.more, null, R.string.settings_allow_browse, R.string.settings_allow_browse_detail, listOf("browse", "phone files", "просмотр"), revealedBy = R.string.feature_files),
         SettingsSearchEntry("files.replace", SettingsCard.FILES.more, null, R.string.settings_allow_replace, R.string.settings_allow_replace_detail, listOf("overwrite", "replace"), revealedBy = R.string.feature_files),
-        SettingsSearchEntry("files.hidden", SettingsCard.FILES.more, null, R.string.settings_folder_hidden, R.string.settings_folder_hidden_detail, listOf("dotfiles", "hidden", "скрытые"), syncKey = SyncKey.FOLDER_INCLUDE_HIDDEN, revealedBy = R.string.feature_files),
-        SettingsSearchEntry("files.system", SettingsCard.FILES.more, null, R.string.settings_folder_system, R.string.settings_folder_system_detail, listOf("ds_store", "thumbs.db", "системные"), syncKey = SyncKey.FOLDER_INCLUDE_SYSTEM, revealedBy = R.string.feature_files),
         SettingsSearchEntry("files.places", SettingsCard.FILES.more, null, R.string.settings_places, null, listOf("storage", "sd card", "folders", "места"), revealedBy = R.string.feature_files),
 
-        SettingsSearchEntry("notifications.smartRouting", SettingsCard.NOTIFICATIONS.more, null, R.string.smart_routing_title, R.string.smart_routing_detail, listOf("active Mac", "situational awareness", "duplicate alerts", "notification routing")),
-        SettingsSearchEntry("notifications.preferredMac", SettingsCard.NOTIFICATIONS.more, null, R.string.smart_routing_preferred, null, listOf("default Mac", "preferred device", "fallback", "destination")),
+        SettingsSearchEntry("notifications.preferredMac", SettingsCard.NOTIFICATIONS.more, null, R.string.smart_routing_preferred, null,
+            listOf("default Mac", "preferred device", "fallback", "destination", "active Mac", "duplicate alerts", "notification routing")),
 
         // Media and quick actions
         feature("media.media", SettingsCard.MEDIA.place, R.string.feature_media, R.string.settings_media_detail, BridgeyFeature.MEDIA, MEDIA_WORDS),
@@ -264,8 +251,7 @@ object SettingsSearchRegistry {
         feature("media.camera", SettingsCard.CAMERA.place, R.string.feature_camera, R.string.settings_camera_detail, BridgeyFeature.CAMERA, CAMERA_WORDS),
         feature("media.screen", SettingsCard.SHARE_SCREEN.place, R.string.feature_screen, R.string.settings_screen_detail, BridgeyFeature.SCREEN, SHARE_SCREEN_WORDS),
         feature("media.links", SettingsCard.LINKS.place, R.string.feature_links, R.string.feature_links_detail, BridgeyFeature.LINKS, LINK_WORDS),
-        feature("media.ping", SettingsCard.FIND_PING.place, R.string.feature_ping, R.string.settings_ping_detail, BridgeyFeature.PING, PING_WORDS),
-        feature("media.find", SettingsCard.FIND_PING.place, R.string.feature_find, R.string.settings_find_detail, BridgeyFeature.FIND_DEVICE, FIND_WORDS),
+        feature("media.find", SettingsCard.FIND_PING.place, R.string.feature_find_ping, R.string.find_ping_detail, BridgeyFeature.FIND_DEVICE, FIND_WORDS + PING_WORDS),
         feature("media.battery", SettingsCard.BATTERY.place, R.string.feature_battery, R.string.settings_battery_detail, BridgeyFeature.BATTERY, BATTERY_WORDS),
 
         SettingsSearchEntry("share.when", SettingsCard.FILES.more, null, R.string.share_when, R.string.share_auto,
@@ -276,24 +262,15 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("remote.speed", SettingsCard.REMOTE.place, null, R.string.remote_speed_title, null, REMOTE_WORDS + listOf("pointer", "cursor", "скорость"), revealedBy = R.string.feature_remote_input),
         SettingsSearchEntry("remote.volumeKeys", SettingsCard.REMOTE.place, null, R.string.remote_volume_keys_title, R.string.remote_volume_keys_detail, listOf("volume", "slides", "громкость"), revealedBy = R.string.feature_remote_input),
         feature("remote.screenControl", SettingsCard.SEE_MAC_SCREEN.place, R.string.feature_screen_control, R.string.settings_screen_control_detail, BridgeyFeature.SCREEN_CONTROL, SCREEN_CONTROL_WORDS),
-        SettingsSearchEntry("remote.unattended", SettingsCard.PHONE_CONTROL.place, null, R.string.unattended_title, R.string.unattended_search_detail,
+        SettingsSearchEntry("remote.unattended", SettingsCard.SHARE_SCREEN.place, null, R.string.unattended_title, R.string.unattended_search_detail,
             PHONE_CONTROL_WORDS + listOf("without asking", "always allow", "неконтролируемый", "без вопросов")),
-        SettingsSearchEntry("remote.phoneControl", SettingsCard.PHONE_CONTROL.place, null, R.string.control_settings_title, R.string.control_settings_search_detail, PHONE_CONTROL_WORDS),
+        SettingsSearchEntry("remote.phoneControl", SettingsCard.SHARE_SCREEN.place, null, R.string.control_settings_title, R.string.control_settings_search_detail, PHONE_CONTROL_WORDS),
 
         // Privacy
         SettingsSearchEntry("privacy.previews", SettingsCard.ACTIVITY.place, null, R.string.settings_show_previews, R.string.settings_show_previews_detail, PREVIEW_WORDS, syncKey = SyncKey.ACTIVITY_PREVIEWS),
         SettingsSearchEntry("privacy.activity", SettingsCard.ACTIVITY.place, null, R.string.settings_activity, R.string.settings_activity_detail, ACTIVITY_WORDS),
         SettingsSearchEntry("privacy.permissions", SettingsCard.PERMISSIONS.place, null, R.string.perm_page_title, R.string.perm_page_detail, listOf("permissions", "access", "разрешения")),
         SettingsSearchEntry("privacy.reset", SettingsCard.PERMISSIONS.place, null, R.string.reset_title, R.string.reset_detail, RESET_WORDS),
-        SettingsSearchEntry("privacy.logConnection", SettingsCard.LOGGING.more, null, R.string.logging_connection, R.string.logging_connection_detail, LOG_WORDS),
-        SettingsSearchEntry("privacy.logCalls", SettingsCard.LOGGING.more, null, R.string.logging_calls, R.string.logging_calls_detail, LOG_WORDS),
-        SettingsSearchEntry("privacy.logCallNumbers", SettingsCard.LOGGING.more, null, R.string.logging_call_numbers, R.string.logging_call_numbers_detail, LOG_WORDS),
-        SettingsSearchEntry("privacy.logNotifications", SettingsCard.LOGGING.more, null, R.string.logging_notifications, R.string.logging_notifications_detail, LOG_WORDS),
-        SettingsSearchEntry("privacy.logNotificationContent", SettingsCard.LOGGING.more, null, R.string.logging_notification_content, R.string.logging_notification_content_detail, LOG_WORDS),
-        SettingsSearchEntry("privacy.logClipboard", SettingsCard.LOGGING.more, null, R.string.logging_clipboard, R.string.logging_clipboard_detail, LOG_WORDS),
-        SettingsSearchEntry("privacy.logClipboardPreviews", SettingsCard.LOGGING.more, null, R.string.logging_clipboard_previews, R.string.logging_clipboard_previews_detail, LOG_WORDS),
-        SettingsSearchEntry("privacy.logFileNames", SettingsCard.LOGGING.more, null, R.string.logging_file_names, R.string.logging_file_names_detail, LOG_WORDS),
-        SettingsSearchEntry("privacy.logRemote", SettingsCard.LOGGING.more, null, R.string.logging_remote, R.string.logging_remote_detail, LOG_WORDS),
         SettingsSearchEntry("privacy.diagnostics", SettingsCard.LOGGING.place, null, R.string.settings_diagnostics, R.string.settings_diagnostics_detail, LOG_WORDS + listOf("export", "report", "bug")),
         SettingsSearchEntry("privacy.clearLogs", SettingsCard.LOGGING.place, null, R.string.logging_clear, R.string.logging_clear_detail, LOG_WORDS),
 
@@ -306,18 +283,14 @@ object SettingsSearchRegistry {
 
         // General
         SettingsSearchEntry("general.background", SettingsCard.GENERAL.place, null, R.string.settings_background_title, null, BACKGROUND_WORDS),
-        SettingsSearchEntry("general.wifiAwake", SettingsCard.GENERAL.more, null, R.string.settings_wifi_awake_title, R.string.settings_wifi_awake_detail, listOf("wifi", "wi-fi", "sleep", "вайфай")),
         SettingsSearchEntry("general.oem", SettingsCard.GENERAL.place, null, R.string.settings_search_oem, null, BACKGROUND_WORDS + listOf("autostart", "oneplus", "xiaomi", "samsung", "автозапуск"), revealedBy = R.string.settings_background_title),
         SettingsSearchEntry("general.sync", SettingsCard.SYNC.place, null, R.string.settings_sync_title, R.string.settings_sync_detail, SYNC_WORDS),
-        SettingsSearchEntry("general.syncChoose", SettingsCard.SYNC.place, null, R.string.settings_sync_choose, null, SYNC_WORDS),
-        SettingsSearchEntry("general.reduceMotion", SettingsCard.GENERAL.place, null, R.string.settings_reduce_motion, R.string.settings_reduce_motion_detail, MOTION_WORDS, syncKey = SyncKey.REDUCE_MOTION),
         SettingsSearchEntry("general.turnOff", SettingsCard.GENERAL.more, null, R.string.settings_turn_off, R.string.settings_turn_off_detail, TURN_OFF_WORDS),
         SettingsSearchEntry("general.runSetup", SettingsCard.GENERAL.more, null, R.string.setup_run_again, R.string.setup_run_again_detail, listOf("setup", "onboarding", "настройка")),
 
         // About
         SettingsSearchEntry("about.version", SettingsCard.ABOUT.place, null, R.string.settings_version, null, UPDATE_WORDS),
         SettingsSearchEntry("about.licences", SettingsCard.ABOUT.place, null, R.string.settings_licences, R.string.settings_licences_detail, listOf("license", "open source", "лицензии")),
-        SettingsSearchEntry("about.obtainium", SettingsCard.ABOUT.more, null, R.string.obtainium_title, null, UPDATE_WORDS + listOf("obtainium")),
 
         // Privacy › Permissions (one row per permission). Sub-pages come after the main pages, so on equal scores
         // the main page's row is offered first.
@@ -336,14 +309,24 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("permissions.logs", SearchPage.PERMISSIONS.place, null, R.string.perm_logs_name, R.string.perm_logs_why, listOf("adb")),
 
         // Privacy › Reset Bridgey on this device
-        SettingsSearchEntry("reset.activity", SearchPage.RESET.place, null, R.string.reset_choice_activity, R.string.reset_choice_activity_summary, RESET_WORDS),
-        SettingsSearchEntry("reset.caches", SearchPage.RESET.place, null, R.string.reset_choice_caches, R.string.reset_choice_caches_summary, RESET_WORDS + listOf("cache", "storage", "кэш")),
         SettingsSearchEntry("reset.settings", SearchPage.RESET.place, null, R.string.reset_choice_settings, R.string.reset_choice_settings_summary, RESET_WORDS),
-        SettingsSearchEntry("reset.everything", SearchPage.RESET.place, null, R.string.reset_choice_everything, R.string.reset_choice_everything_summary, RESET_WORDS),
+        SettingsSearchEntry("reset.everything", SearchPage.RESET.place, null, R.string.reset_choice_everything, R.string.reset_choice_everything_summary, RESET_WORDS + listOf("cache", "storage", "кэш")),
 
         // Developer and experimental (only while the menu is on)
         SettingsSearchEntry("developer.speed", SettingsCard.DEVELOPER.place, R.string.developer_tools, R.string.settings_speed_test, R.string.settings_speed_test_detail, DEVELOPER_WORDS, developerOnly = true),
         SettingsSearchEntry("developer.perf", SettingsCard.DEVELOPER.place, R.string.developer_tools, R.string.perf_title, R.string.developer_perf_detail, DEVELOPER_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.backgroundClipboard", SettingsCard.DEVELOPER.place, null, R.string.bg_clipboard_title, R.string.bg_clipboard_detail, listOf("adb", "background", "фон"), developerOnly = true),
+        SettingsSearchEntry("developer.wifiAwake", SettingsCard.DEVELOPER.place, null, R.string.settings_wifi_awake_title, R.string.settings_wifi_awake_detail, listOf("wifi", "wi-fi", "sleep", "вайфай"), developerOnly = true),
+        SettingsSearchEntry("developer.resetIdentity", SettingsCard.DEVELOPER.place, null, R.string.connect_reset, R.string.connect_reset_detail, listOf("identity", "relay"), developerOnly = true),
+        SettingsSearchEntry("developer.logConnection", SettingsCard.DEVELOPER.more, null, R.string.logging_connection, R.string.logging_connection_detail, LOG_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.logCalls", SettingsCard.DEVELOPER.more, null, R.string.logging_calls, R.string.logging_calls_detail, LOG_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.logCallNumbers", SettingsCard.DEVELOPER.more, null, R.string.logging_call_numbers, R.string.logging_call_numbers_detail, LOG_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.logNotifications", SettingsCard.DEVELOPER.more, null, R.string.logging_notifications, R.string.logging_notifications_detail, LOG_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.logNotificationContent", SettingsCard.DEVELOPER.more, null, R.string.logging_notification_content, R.string.logging_notification_content_detail, LOG_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.logClipboard", SettingsCard.DEVELOPER.more, null, R.string.logging_clipboard, R.string.logging_clipboard_detail, LOG_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.logClipboardPreviews", SettingsCard.DEVELOPER.more, null, R.string.logging_clipboard_previews, R.string.logging_clipboard_previews_detail, LOG_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.logFileNames", SettingsCard.DEVELOPER.more, null, R.string.logging_file_names, R.string.logging_file_names_detail, LOG_WORDS, developerOnly = true),
+        SettingsSearchEntry("developer.logRemote", SettingsCard.DEVELOPER.more, null, R.string.logging_remote, R.string.logging_remote_detail, LOG_WORDS, developerOnly = true),
         SettingsSearchEntry("developer.hide", SettingsCard.DEVELOPER.place, null, R.string.developer_turn_off, R.string.developer_turn_off_detail, DEVELOPER_WORDS, developerOnly = true),
     )
 
@@ -357,7 +340,7 @@ object SettingsSearchRegistry {
             BridgeyFeature.SMS -> SMS_WORDS
             BridgeyFeature.CALLS -> CALL_WORDS
             BridgeyFeature.CALL_QUIET -> CALL_WORDS + MEDIA_WORDS
-            BridgeyFeature.DIALER -> DIALER_WORDS
+            BridgeyFeature.DIALER -> DIALER_WORDS + ALLOW_WORDS
             BridgeyFeature.FILES -> FILE_WORDS
             BridgeyFeature.MEDIA -> MEDIA_WORDS
             BridgeyFeature.FIND_DEVICE -> FIND_WORDS
@@ -365,7 +348,8 @@ object SettingsSearchRegistry {
             BridgeyFeature.BATTERY -> BATTERY_WORDS
             BridgeyFeature.REMOTE_INPUT -> REMOTE_WORDS
             BridgeyFeature.SCREEN_CONTROL -> SCREEN_CONTROL_WORDS
-            BridgeyFeature.SCREEN -> SHARE_SCREEN_WORDS
+            // Its row also holds what the Mac may do: control of this phone.
+            BridgeyFeature.SCREEN -> SHARE_SCREEN_WORDS + if (dev.bridgey.android.BuildGates.phoneControl) PHONE_CONTROL_WORDS + ALLOW_WORDS else emptyList()
             BridgeyFeature.CAMERA -> CAMERA_WORDS
             BridgeyFeature.LINKS -> LINK_WORDS
             BridgeyFeature.MAC_ACTIONS -> MAC_ACTION_WORDS
@@ -448,7 +432,6 @@ object SettingsSearchRegistry {
         }
         // A device's own page first: on equal scores its name leads to it, then to its chips.
         out += devices.flatMap { deviceEntries(context, it) }
-        out += devices.filterNot { it.isAgent }.flatMap { macRows(context, it) }
         return merged(out)
     }
 
@@ -465,38 +448,6 @@ object SettingsSearchRegistry {
             }
         }
         return first.values.toList()
-    }
-
-    /**
-     * A paired Mac's rows elsewhere, found by its name: may it start calls (its chip on the Calls window card, the same
-     * row as its "device.<id>" chip, so the two give one result) and may it control this phone (Let Macs control this
-     * phone).
-     */
-    private fun macRows(context: Context, device: SearchDevice): List<SearchResultEntry> {
-        fun row(id: String, card: SettingsCard, @StringRes section: Int, title: String, scope: String?, words: List<String>, @StringRes fallback: Int?): SearchResultEntry {
-            val page = SearchPage.of(card.group)
-            val sectionTitle = context.getString(section)
-            return SearchResultEntry(
-                id = id,
-                group = context.getString(page.titleRes),
-                icon = page.icon(),
-                tint = page.tint,
-                title = device.name,
-                subtitle = null,
-                breadcrumb = (context.crumb(page) + sectionTitle).joinToString(CRUMB),
-                doc = SearchDoc(device.name, null, sectionTitle, context.crumb(page).joinToString(" "), words + listOf("allow", "разрешить")),
-                route = page.route,
-                rowTitle = title,
-                fallbackTitle = fallback?.let(context::getString),
-                scope = scope,
-            )
-        }
-        return listOfNotNull(
-            row("calls.mac.${device.id}", SettingsCard.CALLS_WINDOW, R.string.dialer_title, context.getString(R.string.dialer_title), device.id, DIALER_WORDS, null)
-                .takeIf { dev.bridgey.android.BuildGates.featureBuilt(BridgeyFeature.DIALER) },
-            row("remote.mac.${device.id}", SettingsCard.PHONE_CONTROL, R.string.control_settings_title, device.name, SettingsCard.PHONE_CONTROL.key, PHONE_CONTROL_WORDS, R.string.control_settings_title)
-                .takeIf { dev.bridgey.android.BuildGates.phoneControl },
-        )
     }
 
     /**
@@ -554,7 +505,9 @@ object SettingsSearchRegistry {
                 route = cardPage.route,
                 rowTitle = title,
                 scope = device.id,
-                expand = choice.card.takeIf { choice.more }?.key,
+                // With one device paired its chip is not shown while it only repeats the switch.
+                fallbackTitle = context.getString(choice.switchRes),
+                fallbackScope = choice.card.key,
             )
         }
     }

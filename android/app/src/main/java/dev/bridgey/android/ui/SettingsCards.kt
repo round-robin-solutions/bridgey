@@ -94,13 +94,12 @@ enum class SettingsCard(val group: SettingsGroup) {
     CODES(SettingsGroup.PHONE),
     FOCUS(SettingsGroup.PHONE),
     MESSAGES(SettingsGroup.PHONE),
+    /** Calls, with the Calls window and Quiet media during calls as switches inside it. */
     CALLS(SettingsGroup.PHONE),
-    CALLS_WINDOW(SettingsGroup.PHONE),
-    CALL_QUIET(SettingsGroup.PHONE),
     REMOTE(SettingsGroup.CONTROL),
     SEE_MAC_SCREEN(SettingsGroup.CONTROL),
+    /** Share screen with Macs, and what each Mac may do with it: Unattended access and one row per Mac. */
     SHARE_SCREEN(SettingsGroup.CONTROL),
-    PHONE_CONTROL(SettingsGroup.CONTROL),
     MAC_ACTIONS(SettingsGroup.CONTROL),
     ACTIVITY(SettingsGroup.PRIVACY),
     PERMISSIONS(SettingsGroup.PRIVACY),
@@ -122,7 +121,7 @@ val SettingsCard.titleRes: Int?
         SettingsCard.THIS_PHONE -> R.string.settings_this_phone
         SettingsCard.PAIRED -> R.string.devices_paired
         SettingsCard.AWAY -> R.string.settings_connect_away
-        SettingsCard.FIND_PING -> R.string.feature_find
+        SettingsCard.FIND_PING -> R.string.feature_find_ping
         SettingsCard.BATTERY -> R.string.feature_battery
         SettingsCard.CLIPBOARD -> R.string.feature_clipboard
         SettingsCard.FILES -> R.string.feature_files
@@ -134,12 +133,9 @@ val SettingsCard.titleRes: Int?
         SettingsCard.FOCUS -> R.string.focus_section
         SettingsCard.MESSAGES -> R.string.feature_sms
         SettingsCard.CALLS -> R.string.feature_calls
-        SettingsCard.CALLS_WINDOW -> R.string.dialer_title
-        SettingsCard.CALL_QUIET -> R.string.call_quiet_title
         SettingsCard.REMOTE -> R.string.feature_remote_input
         SettingsCard.SEE_MAC_SCREEN -> R.string.feature_screen_control
         SettingsCard.SHARE_SCREEN -> R.string.feature_screen
-        SettingsCard.PHONE_CONTROL -> R.string.control_settings_title
         SettingsCard.MAC_ACTIONS -> R.string.feature_mac_actions
         SettingsCard.ACTIVITY, SettingsCard.PERMISSIONS -> null
         SettingsCard.LOGGING -> R.string.settings_logging
@@ -154,14 +150,19 @@ fun cardTitle(context: android.content.Context, card: SettingsCard): String? = c
 
 /**
  * The card that holds each per-device choice, and the title its chip answers to in search (the title the per-device
- * row had, so the registry's "device.<id>.<n>" entries keep pointing at it). [more] is true for a chip row inside
- * More options. Order and titles match SettingsSearchRegistry.devicePermissionRows.
+ * row had, so the registry's "device.<id>.<n>" entries keep pointing at it). [switchRes] is the switch above the chips,
+ * which search shows instead while the chips are hidden ([shownChips]). Order and titles match
+ * SettingsSearchRegistry.devicePermissionRows.
  */
-data class DeviceChoice(@StringRes val titleRes: Int, val features: List<BridgeyFeature>, val card: SettingsCard, val more: Boolean = false)
+data class DeviceChoice(
+    @StringRes val titleRes: Int,
+    val features: List<BridgeyFeature>,
+    val card: SettingsCard,
+    @StringRes val switchRes: Int = card.titleRes ?: titleRes,
+)
 
 val DeviceChoices: List<DeviceChoice> = listOf(
     DeviceChoice(R.string.feature_clipboard, listOf(BridgeyFeature.CLIPBOARD), SettingsCard.CLIPBOARD),
-    DeviceChoice(R.string.auto_clipboard_title, listOf(BridgeyFeature.CLIPBOARD), SettingsCard.CLIPBOARD, more = true),
     DeviceChoice(R.string.feature_files, listOf(BridgeyFeature.FILES), SettingsCard.FILES),
     DeviceChoice(R.string.feature_notifications, listOf(BridgeyFeature.NOTIFICATIONS), SettingsCard.NOTIFICATIONS),
     DeviceChoice(R.string.feature_sms, listOf(BridgeyFeature.SMS), SettingsCard.MESSAGES),
@@ -171,8 +172,8 @@ val DeviceChoices: List<DeviceChoice> = listOf(
     DeviceChoice(R.string.feature_screen_control, listOf(BridgeyFeature.SCREEN_CONTROL), SettingsCard.SEE_MAC_SCREEN),
     DeviceChoice(R.string.feature_mac_actions, listOf(BridgeyFeature.MAC_ACTIONS), SettingsCard.MAC_ACTIONS),
     DeviceChoice(R.string.feature_camera, listOf(BridgeyFeature.CAMERA), SettingsCard.CAMERA),
-    DeviceChoice(R.string.call_quiet_title, listOf(BridgeyFeature.CALL_QUIET), SettingsCard.CALL_QUIET),
-    DeviceChoice(R.string.dialer_title, listOf(BridgeyFeature.DIALER), SettingsCard.CALLS_WINDOW),
+    DeviceChoice(R.string.call_quiet_title, listOf(BridgeyFeature.CALL_QUIET), SettingsCard.CALLS, R.string.call_quiet_title),
+    DeviceChoice(R.string.dialer_title, listOf(BridgeyFeature.DIALER), SettingsCard.CALLS, R.string.dialer_title),
     DeviceChoice(R.string.feature_screen, listOf(BridgeyFeature.SCREEN), SettingsCard.SHARE_SCREEN),
     DeviceChoice(R.string.feature_find_ping, listOf(BridgeyFeature.FIND_DEVICE, BridgeyFeature.PING), SettingsCard.FIND_PING),
     DeviceChoice(R.string.feature_links, listOf(BridgeyFeature.LINKS), SettingsCard.LINKS),
@@ -182,8 +183,7 @@ val DeviceChoices: List<DeviceChoice> = listOf(
 
 /**
  * A paired device (not an agent) as the cards' Devices rows see it: what each feature is set to for it (the same value
- * the device page's switches showed: BridgeySettings.isEnabled), what it turned off on its side, its Automatic
- * clipboard and its settings sync.
+ * the device page's switches showed: BridgeySettings.isEnabled), what it turned off on its side, and its settings sync.
  */
 data class SettingsDevice(
     val id: String,
@@ -191,6 +191,7 @@ data class SettingsDevice(
     val on: Map<BridgeyFeature, Boolean> = emptyMap(),
     /** Features it has off on its side (only known while connected). */
     val remoteOff: Set<BridgeyFeature> = emptySet(),
+    /** False where the person turned Automatic clipboard off for it while each device had a switch. */
     val autoClipboard: Boolean = true,
     val sync: Boolean = true,
     val syncOffRemote: Boolean = false,
@@ -237,13 +238,13 @@ fun featureChips(state: SettingsState, features: List<BridgeyFeature>, set: (Str
 }
 
 /**
- * Automatic clipboard for each device, as the device page's switch under Clipboard read and wrote it: usable only while
- * Clipboard is on for the device and Automatic clipboard is on.
+ * The chips worth a row under a switch that is [switchOn]: with one device paired, a chip that says the same as the switch
+ * is left out. It stays when it differs (off for this device, or on its side), and for a feature that is off for a device
+ * until it is allowed there ([needsGrant]): that chip is the permission.
  */
-fun autoClipboardChips(state: SettingsState, set: (String, Boolean) -> Unit): List<DeviceChip> = state.devices.map { device ->
-    val usable = state.autoClipboardEnabled && state.featureOn(BridgeyFeature.CLIPBOARD) &&
-        device.on[BridgeyFeature.CLIPBOARD] == true && BridgeyFeature.CLIPBOARD !in device.remoteOff
-    DeviceChip(device.id, device.name, checked = usable && device.autoClipboard, enabled = usable) { set(device.id, it) }
+fun shownChips(chips: List<DeviceChip>, switchOn: Boolean, needsGrant: Boolean = false): List<DeviceChip> {
+    val only = chips.singleOrNull() ?: return chips
+    return if (only.checked == switchOn && !(needsGrant && switchOn)) emptyList() else chips
 }
 
 /** Sync settings with each device, as the device page's switch read and wrote it: only while sync is on. */
@@ -367,7 +368,7 @@ private fun MoreOptionsRow(shape: Shape, expanded: Boolean, card: String?, onTog
     }
 }
 
-/** A row that has just been shown by More options: fades in and rises 12 dp (fade only with Reduce motion). */
+/** A row that has just been shown by More options: fades in and rises 12 dp (opacity and transform only). */
 @Composable
 private fun Revealed(animate: Boolean, content: @Composable () -> Unit) {
     val motion = LocalMotion.current

@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.bridgey.android.BridgeyFeature
+import dev.bridgey.android.featuresBehind
 import dev.bridgey.android.needsDeviceGrant
 import dev.bridgey.android.LoggingPolicy
 import dev.bridgey.android.R
@@ -90,10 +91,8 @@ data class SettingsState(
     val backgroundClipboardEnabled: Boolean,
     val backgroundClipboardStatus: dev.bridgey.android.BackgroundClipboardStatus,
     val backgroundClipboardCommand: String,
-    /** Clipboard > Copy images and files. */
+    /** Images and files go with Clipboard (off only where they were turned off while that was a switch). */
     val clipboardFilesEnabled: Boolean = true,
-    /** Clipboard > Send right away up to, in bytes; 0 is "Always ask when pasting". */
-    val clipboardEagerLimit: Long = dev.bridgey.android.ClipLimits.DEFAULT_EAGER_LIMIT,
     /** Clipboard > Send a fresh screenshot. */
     val screenshotSendEnabled: Boolean = true,
     val tileAddSupported: Boolean,
@@ -102,7 +101,6 @@ data class SettingsState(
     val notificationAppsTotal: Int,
     val appNotificationsEnabled: Boolean,
     val notificationAccessEnabled: Boolean,
-    val reduceMotion: Boolean,
     val showPreviews: Boolean,
     val activityCount: Int,
     /** Privacy > Logging. */
@@ -136,8 +134,6 @@ data class SettingsState(
     val dialer: DialerSettingsState = DialerSettingsState(),
     /** Connect away from home (Connect anywhere). */
     val connect: ConnectSettingsState = ConnectSettingsState(),
-    /** External Tailscale package availability; never sign-in or VPN connection state. */
-    val tailscale: dev.bridgey.android.tailscale.TailscaleSetupState = dev.bridgey.android.tailscale.TailscaleSetupState(),
     /** The hidden Developer and experimental menu is on (DeveloperMenu.kt); never synced. */
     val developerMenu: Boolean = false,
     val shareAlwaysAsk: Boolean = false,
@@ -157,6 +153,9 @@ data class SettingsState(
 ) {
     fun featureOn(feature: BridgeyFeature): Boolean =
         if (feature.needsDeviceGrant) globalFeatures[feature] == true else globalFeatures[feature] != false
+
+    /** What the feature's switch shows: on while anything it turns on is on ([featuresBehind]). */
+    fun switchOn(feature: BridgeyFeature): Boolean = featuresBehind(feature).any(::featureOn)
 }
 
 class SettingsActions(
@@ -173,8 +172,6 @@ class SettingsActions(
     val lookForDevices: () -> Unit = {},
     /** A Devices chip: the feature (or Find and ping together) on or off for one device, as the device page's switch did. */
     val setDeviceFeature: (String, List<BridgeyFeature>, Boolean) -> Unit = { _, _, _ -> },
-    /** Clipboard > More options > Automatic clipboard for one device. */
-    val setDeviceAutoClipboard: (String, Boolean) -> Unit = { _, _ -> },
     /** Sync settings > Devices: sync with one device. */
     val setDeviceSync: (String, Boolean) -> Unit = { _, _ -> },
     val openNotificationApps: () -> Unit = {},
@@ -183,16 +180,14 @@ class SettingsActions(
     val notificationAccess: () -> Unit = {},
     val rename: (String) -> Unit = {},
     val setGlobal: (BridgeyFeature, Boolean) -> Unit = { _, _ -> },
-    val setDirectCalls: (Boolean) -> Unit = {},
+    /** Calls is on without Android's Phone permission: ask for it. */
+    val allowCallControl: () -> Unit = {},
     val setAutoClipboard: (Boolean) -> Unit = {},
     val setBackgroundClipboard: (Boolean) -> Unit = {},
-    val setClipboardFiles: (Boolean) -> Unit = {},
-    val setClipboardEagerLimit: (Long) -> Unit = {},
     val setScreenshotSend: (Boolean) -> Unit = {},
     val setShareAlwaysAsk: (Boolean) -> Unit = {},
     val copyCommand: () -> Unit = {},
     val addTile: () -> Unit = {},
-    val setReduceMotion: (Boolean) -> Unit = {},
     val setShowPreviews: (Boolean) -> Unit = {},
     val clearActivity: () -> Unit = {},
     val exportDiagnostics: () -> Unit = {},
@@ -221,7 +216,7 @@ class SettingsActions(
     val setKeepWifiAwake: (Boolean) -> Unit = {},
     val folders: FolderSettingsActions = FolderSettingsActions(),
     val codes: CodesSettingsActions = CodesSettingsActions(),
-    /** v0.10: Permissions, Reset, Run setup again, OEM steps, Obtainium. */
+    /** v0.10: Permissions, Reset, Run setup again, OEM steps. */
     val setup: SetupSettingsActions = SetupSettingsActions(),
     val focus: FocusSettingsActions = FocusSettingsActions(),
     val sync: SyncSettingsActions = SyncSettingsActions(),
@@ -229,7 +224,6 @@ class SettingsActions(
     val messages: MessagesSettingsActions = MessagesSettingsActions(),
     val dialer: DialerSettingsActions = DialerSettingsActions(),
     val connect: ConnectSettingsActions = ConnectSettingsActions(),
-    val tailscale: dev.bridgey.android.tailscale.TailscaleSetupActions = dev.bridgey.android.tailscale.TailscaleSetupActions(),
     val callQuiet: CallQuietSettingsActions = CallQuietSettingsActions(),
     val phoneControl: PhoneControlSettingsActions = PhoneControlSettingsActions(),
 )
@@ -481,59 +475,6 @@ private fun UpdateDot() {
 }
 
 @Composable
-private fun eagerLimitLabel(bytes: Long): String = stringResource(
-    when (bytes) {
-        5_000_000L -> R.string.clipboard_eager_5
-        100_000_000L -> R.string.clipboard_eager_100
-        0L -> R.string.clipboard_eager_ask
-        else -> R.string.clipboard_eager_25
-    },
-)
-
-/** Send right away up to: the current choice as the detail, the four choices in a menu. */
-@Composable
-internal fun EagerLimitRow(shape: androidx.compose.ui.graphics.Shape, state: SettingsState, actions: SettingsActions) {
-    val colors = BridgeyTheme.colors
-    var open by remember { mutableStateOf(false) }
-    val enabled = state.clipboardFilesEnabled
-    Box {
-        ListRow(
-            shape, stringResource(R.string.clipboard_eager_title), eagerLimitLabel(state.clipboardEagerLimit),
-            BridgeyIcons.Bolt, if (enabled) Tint.BLUE else Tint.NEUTRAL,
-            onClick = if (enabled) ({ open = true }) else null,
-            role = Role.DropdownList,
-        ) {
-            Icon(BridgeyIcons.ArrowDropDown, null, tint = if (enabled) colors.onSurfaceVariant else colors.outline, modifier = Modifier.size(24.dp))
-        }
-        androidx.compose.material3.DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = colors.surface2,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.widthIn(max = 320.dp),
-        ) {
-            Text(
-                stringResource(R.string.clipboard_eager_detail),
-                style = BridgeyType.small,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            dev.bridgey.android.ClipLimits.EAGER_LIMIT_CHOICES.forEach { choice ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(eagerLimitLabel(choice), style = BridgeyType.label, color = colors.onSurface) },
-                    trailingIcon = if (choice == state.clipboardEagerLimit) ({ Icon(BridgeyIcons.Check, null, tint = colors.primary) }) else null,
-                    onClick = {
-                        open = false
-                        actions.setClipboardEagerLimit(choice)
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun pointerSpeedLabel(level: Int): String = stringResource(
     when (level) {
         1 -> R.string.remote_speed_1
@@ -579,14 +520,6 @@ internal fun PointerSpeedRow(shape: androidx.compose.ui.graphics.Shape, state: S
 }
 
 
-/** Find and Ping are separate switches in Settings, so they take their own titles. */
-@Composable
-internal fun featureSettingTitle(feature: BridgeyFeature): String = when (feature) {
-    BridgeyFeature.FIND_DEVICE -> stringResource(R.string.feature_find)
-    BridgeyFeature.PING -> stringResource(R.string.feature_ping)
-    else -> permissionTitle(feature)
-}
-
 /** The generic, non device-specific description for a feature's global switch. */
 @Composable
 internal fun globalFeatureDetail(feature: BridgeyFeature): String = stringResource(
@@ -596,8 +529,7 @@ internal fun globalFeatureDetail(feature: BridgeyFeature): String = stringResour
         BridgeyFeature.NOTIFICATIONS -> R.string.settings_notifications_detail
         BridgeyFeature.CALLS -> R.string.settings_calls_detail
         BridgeyFeature.MEDIA -> R.string.settings_media_detail
-        BridgeyFeature.FIND_DEVICE -> R.string.settings_find_detail
-        BridgeyFeature.PING -> R.string.settings_ping_detail
+        BridgeyFeature.FIND_DEVICE, BridgeyFeature.PING -> R.string.find_ping_detail
         BridgeyFeature.LINKS -> R.string.feature_links_detail
         BridgeyFeature.BATTERY -> R.string.settings_battery_detail
         BridgeyFeature.REMOTE_INPUT -> R.string.settings_remote_detail
