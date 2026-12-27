@@ -34,6 +34,9 @@ struct SmsCache: Codable, Equatable {
     func thread(_ id: Int) -> SmsThread? { threads.first { $0.threadId == id } }
     func messages(in thread: Int) -> [SmsMessage] { messages[String(thread)] ?? [] }
     func hasOlder(in thread: Int) -> Bool { olderMore[String(thread)] ?? true }
+    func sentIDs(body: String) -> Set<String> {
+        Set(messages.values.joined().filter { $0.direction == .outgoing && $0.body == body }.map(\.id))
+    }
 
     // MARK: Merging pages
 

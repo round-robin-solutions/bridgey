@@ -30,6 +30,8 @@ struct SmsOutgoing: Identifiable, Equatable {
     var via: String?
     /// No answer came: the phone went away or stayed silent, so it may have gone out after all.
     var unconfirmed = false
+    /// The same words the phone had already listed as sent when this went: they do not stand for it.
+    var listedBefore: Set<String> = []
 
     var isNotificationReply: Bool { if case .notification = target { true } else { false } }
     var isFinal: Bool { state == .failed || state == .refused || state == .delivered }
@@ -77,6 +79,12 @@ struct SmsPhoneData: Equatable {
     var problem: String?
     /// The SIMs from the phone's last status, so an away phone's conversations keep their SIM marks.
     var knownSims: [SmsSim] = []
+
+    /// The conversation, when the Messages window has a box to write in for it.
+    func replyTarget(_ threadID: Int) -> MessagesTarget? {
+        guard let thread = cache.thread(threadID), !thread.isGroup, status?.send ?? true else { return nil }
+        return .thread(threadID)
+    }
 }
 
 @MainActor
@@ -190,18 +198,18 @@ final class TextMessages: ObservableObject {
         failedImages = failedImages.filter { !$0.hasPrefix(phoneID + "|") }
         syncPages.removeValue(forKey: phoneID)
         filling.removeValue(forKey: phoneID)
-        guard var phone = phones[phoneID] else { return }
-        phone.status = nil
-        phone.loadingThreads = false
-        phone.loadingMessages = []
-        phone.syncing = false
-        phones[phoneID] = phone
         for index in outgoing.indices where outgoing[index].phoneID == phoneID && outgoing[index].state == .sending {
             outgoing[index].state = .failed
             outgoing[index].reason = .failed
             outgoing[index].unconfirmed = true
             if outgoing[index].isNotificationReply { onReplyFailed(outgoing[index]) }
         }
+        guard var phone = phones[phoneID] else { return }
+        phone.status = nil
+        phone.loadingThreads = false
+        phone.loadingMessages = []
+        phone.syncing = false
+        phones[phoneID] = phone
     }
 
     /// Forgotten, unpaired or turned off by the phone: memory and file.
@@ -449,7 +457,7 @@ final class TextMessages: ObservableObject {
         outgoing.removeAll { item in
             guard item.phoneID == phoneID, !item.failed || item.unconfirmed else { return false }
             return sent.contains { message in
-                guard message.body == item.body, message.sentAt >= item.createdAt.addingTimeInterval(-120) else { return false }
+                guard message.body == item.body, !item.listedBefore.contains(message.id), message.sentAt >= item.createdAt.addingTimeInterval(-120) else { return false }
                 switch item.target {
                 case let .thread(id): return message.threadId == id
                 case let .address(address): return smsSameNumber(message.address, address)
@@ -589,7 +597,8 @@ final class TextMessages: ObservableObject {
     func send(_ body: String, to target: SmsRequests.Target, subId: Int? = nil, phoneID: String) -> String? {
         let id = newRequestID()
         guard let payload = SmsRequests.send(id, body: body, to: target, subId: subId) else { return nil }
-        let item = SmsOutgoing(id: id, phoneID: phoneID, target: target, body: body, subId: subId, createdAt: now())
+        var item = SmsOutgoing(id: id, phoneID: phoneID, target: target, body: body, subId: subId, createdAt: now())
+        item.listedBefore = phones[phoneID]?.cache.sentIDs(body: body) ?? []
         guard request(SmsKinds.send, payload, as: .send(phoneID: phoneID), id: id) else { return nil }
         outgoing.append(item)
         // Finished sends stay only while the phone's provider catches up.

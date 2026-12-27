@@ -98,7 +98,7 @@ final class MessagesSelection: ObservableObject {
     func endPresentation() { presentedContext = nil }
 }
 
-struct MessagesContext: Equatable {
+struct MessagesContext: Hashable {
     let phoneID: String?
     let target: MessagesTarget?
 }
@@ -290,6 +290,10 @@ struct MessagesModel {
     var unreadFrom: String?
     var notice: MessagesNoticeText?
     var searchFocus = 0
+
+    /// Which box this is. Each phone numbers its conversations from 1, so the number alone would hand a half-typed text to
+    /// another phone's conversation.
+    var place: MessagesContext { MessagesContext(phoneID: phoneID, target: target) }
 
     var thread: SmsThread? {
         if case let .thread(id)? = target { return threads.first { $0.threadId == id } }
@@ -1057,17 +1061,17 @@ struct MessagesView: View {
             BulkPane(model: model, actions: actions)
         } else {
             switch model.target {
-            case let .thread(id)?:
+            case .thread?:
                 if let thread = model.thread {
                     ConversationPane(model: model, actions: actions, thread: thread, address: nil, copiedMessage: copiedMessage)
-                        .id(id)
+                        .id(model.place)
                 } else {
                     PhoneFilesMessage(symbol: "bubble.left.and.bubble.right",
                                       title: model.away ? messagesAwayText(model.phoneName) : L10n.text("sms.loading", fallback: "Loading\u{2026}"), detail: nil)
                 }
             case let .address(address)?:
                 ConversationPane(model: model, actions: actions, thread: nil, address: address, copiedMessage: copiedMessage)
-                    .id(address)
+                    .id(model.place)
             case .compose?:
                 NewMessagePane(model: model, actions: actions, typed: model.typedRecipient)
             case nil:

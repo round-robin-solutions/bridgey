@@ -296,6 +296,49 @@ final class TextMessagesTests: XCTestCase {
         XCTAssertTrue(messages.outgoing.isEmpty, "not shown as failed beside the text that was sent")
     }
 
+    /// The bug: "Yes" sent again a minute after another "Yes" vanished as sent, because the first one matched it.
+    func testAnUnconfirmedRepeatIsNotTakenForTheTextBeforeIt() throws {
+        messages.receive(kind: SmsKinds.status, data: status(), from: phone)
+        let threads = try XCTUnwrap(lastRequestID(SmsKinds.threads))
+        messages.receive(kind: SmsKinds.threadsPage, data: json(["version": 1, "requestId": threads, "threads": [thread(7, date: 1_761_500_000_000)], "more": false]), from: phone)
+        func list(_ rows: [[String: Any]]) throws {
+            messages.open(phone, thread: 7)
+            let page = try XCTUnwrap(lastRequestID(SmsKinds.messages))
+            messages.receive(kind: SmsKinds.messagesPage, data: json(["version": 1, "requestId": page, "threadId": 7, "more": false, "messages": rows]), from: phone)
+        }
+        let first = message("s121", out: true, body: "Yes")
+        try list([first])
+        _ = try XCTUnwrap(messages.send("Yes", to: .thread(7), phoneID: phone))
+        messages.disconnected(phone)
+        clock += 60
+        try list([first])
+        XCTAssertEqual(messages.outgoing.map(\.unconfirmed), [true])
+        clock += 60
+        try list([message("s122", out: true, body: "Yes"), first])
+        XCTAssertTrue(messages.outgoing.isEmpty)
+    }
+
+    func testAnUnsentTextOpensOnlyWhereThereIsABoxForIt() {
+        var data = SmsPhoneData()
+        let anna = SmsParticipant(address: "+919876543210", name: "Anna"), ben = SmsParticipant(address: "+919876543211", name: "Ben")
+        data.cache.threads = [SmsThread(threadId: 7, participants: [anna], snippet: "", date: 2, unread: 0),
+                              SmsThread(threadId: 8, participants: [anna, ben], snippet: "", date: 1, unread: 0)]
+        XCTAssertEqual(data.replyTarget(7), .thread(7))
+        XCTAssertNil(data.replyTarget(8), "a group is read only")
+        XCTAssertNil(data.replyTarget(9))
+    }
+
+    /// The bug: two phones number their conversations alike, and one's half-typed text stayed in the box for the other's.
+    func testTheSameConversationNumberOnAnotherPhoneIsAnotherBox() {
+        var model = MessagesModel()
+        model.phoneID = "phone-a"
+        model.target = .thread(5)
+        let before = model.place
+        XCTAssertEqual(model.place, before)
+        model.phoneID = "phone-b"
+        XCTAssertNotEqual(model.place, before)
+    }
+
     func testADropKeepsConversationsAndDraftsAndTurningOffDeletesThem() throws {
         messages.receive(kind: SmsKinds.status, data: status(sims: [["subId": 1, "slot": 0, "label": "Jio"]]), from: phone)
         let id = try XCTUnwrap(lastRequestID(SmsKinds.threads))

@@ -185,10 +185,9 @@ extension PairingCoordinator {
         case let .copyReply(reply):
             UnsentReplyText.copy(reply.text)
         case let .openReply(reply):
-            // Under what is typed in its conversation already. Without one, the text waits in a new message.
-            if reply.sms, opensInMessages(reply) {
-                MessagesWindowController.show(pairing: self, phoneID: reply.deviceID, target: reply.threadID.map(MessagesTarget.thread) ?? .compose,
-                                              draft: reply.text)
+            // Under what is typed in its conversation already.
+            if let target = conversation(for: reply) {
+                MessagesWindowController.show(pairing: self, phoneID: reply.deviceID, target: target, draft: reply.text)
             } else {
                 AppAlertsWindowController.show(
                     pairing: self,
@@ -201,12 +200,13 @@ extension PairingCoordinator {
         }
     }
 
-    /// Away, the phone's kept conversations still open; otherwise the alerts window has the text and Copy.
-    private func opensInMessages(_ reply: UnsentReply) -> Bool {
-        if textMessagesAvailable(for: reply.deviceID) { return true }
-        guard let threadID = reply.threadID else { return false }
+    /// The conversation an unsent text can go on in, also while its phone is away. Nil where Messages has no box to put it
+    /// in (a group, or a phone that does not let Bridgey send texts): the alerts window has the text and Copy.
+    private func conversation(for reply: UnsentReply) -> MessagesTarget? {
+        guard reply.sms, let threadID = reply.threadID else { return nil }
         loadKeptMessages()
-        return messagesPhones.contains { $0.id == reply.deviceID } && textMessages.data(reply.deviceID).cache.thread(threadID) != nil
+        guard textMessagesAvailable(for: reply.deviceID) || messagesPhones.contains(where: { $0.id == reply.deviceID }) else { return nil }
+        return textMessages.data(reply.deviceID).replyTarget(threadID)
     }
 }
 
