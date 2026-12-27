@@ -147,6 +147,13 @@ android {
     testOptions.unitTests.isIncludeAndroidResources = true
 }
 
+// Each Robolectric test starts the whole app and its threads outlive it. In Gradle's default 512 MB one process ran out
+// after about 2,200 tests: more room, and a fresh process now and then.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2g"
+    setForkEvery(150)
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
