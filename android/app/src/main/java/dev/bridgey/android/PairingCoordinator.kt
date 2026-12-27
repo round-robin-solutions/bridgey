@@ -159,6 +159,10 @@ data class FileTransferState(
     val deviceName: String = "",
     /** Waiting in the send queue; not offered to the device yet. */
     val queued: Boolean = false,
+    /** This phone sends it; false: it arrives here; null: not known. */
+    val outgoing: Boolean? = null,
+    /** The files it moves with, on one card (TransferBatches.kt). */
+    val batch: TransferBatch? = null,
     /** A file, or a whole folder in one row (6.5). */
     val kind: TransferKind = TransferKind.FILE,
     /** Folders: files and bytes, destination, waiting state, current file, failures and the last names. */
@@ -273,18 +277,29 @@ class PairingCoordinator(
         return chooseRoutingTarget(candidates, settings.state.value.preferredNotificationDeviceId, SystemClock.elapsedRealtime())
     }
 
-    fun deviceActivityLabel(deviceId: String): String? {
+    fun deviceActivityLabel(deviceId: String): String? = deviceActivityRes(deviceId)?.let { appContext.getString(it) }
+
+    /** The same for Home's send bar, where a few letters fit; null when there is nothing worth the room. */
+    fun deviceActivityShort(deviceId: String): String? {
+        val label = deviceActivityRes(deviceId) ?: return null
+        return when (label) {
+            R.string.destination_activity_unavailable -> null
+            R.string.destination_active -> appContext.getString(R.string.composer_in_use)
+            else -> appContext.getString(label)
+        }
+    }
+
+    private fun deviceActivityRes(deviceId: String): Int? {
         if (registry.session(deviceId) == null) return null
-        val unavailable = appContext.getString(R.string.destination_activity_unavailable)
-        val presence = sharePresence(deviceId) ?: return unavailable
+        val presence = sharePresence(deviceId) ?: return R.string.destination_activity_unavailable
         val now = SystemClock.elapsedRealtime()
-        if (!presence.fresh(now)) return unavailable
-        return appContext.getString(when (presence.packet.state) {
+        if (!presence.fresh(now)) return R.string.destination_activity_unavailable
+        return when (presence.packet.state) {
             PresenceState.ACTIVE -> if (presence.activeAge(now) != null) R.string.destination_active else R.string.destination_idle
             PresenceState.IDLE -> R.string.destination_idle
             PresenceState.LOCKED -> R.string.destination_locked
             PresenceState.UNKNOWN -> R.string.destination_activity_unavailable
-        })
+        }
     }
 
     private fun notificationTargets(): List<Session> = notificationTargets(
@@ -607,6 +622,9 @@ class PairingCoordinator(
     private val mutablePhoneRinging = MutableStateFlow(false)
     val phoneRinging: StateFlow<Boolean> = mutablePhoneRinging.asStateFlow()
     @Volatile private var phoneRingingFrom: String? = null
+
+    /** The device that rings this phone, while [phoneRinging]. */
+    val phoneRingingDeviceId: String? get() = phoneRingingFrom
     private val mutableMacRinging = MutableStateFlow(false)
 
     /** Any connected device is ringing. Per device: [connections]. */
@@ -1601,9 +1619,10 @@ class PairingCoordinator(
 
     /**
      * Send clipboard (Home, a device page): the whole clip, images and files included when the Mac
-     * takes them, or a screenshot from the last minute when Send a fresh screenshot is on.
+     * takes them, or a screenshot from the last minute when Send a fresh screenshot is on. [onResult] may come on any
+     * thread.
      */
-    fun sendClipboard(deviceId: String? = null) {
+    fun sendClipboard(deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) {
         val clip = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
         sendCopiedItem(readClipTimestamp(appContext), deviceId, sendClipboard = {
             if (clip == null || clip == LocalClip.Own) {
@@ -1612,10 +1631,12 @@ class PairingCoordinator(
                 } else {
                     appContext.getString(R.string.clip_status_unavailable)
                 }
+                onResult(ClipboardSendResult.EMPTY)
             } else {
-                sendClip(clip, deviceId = deviceId)
+                sendClip(clip, deviceId = deviceId, onResult = onResult)
             }
         }) { result, peerName ->
+            onResult(result)
             if (result == ClipboardSendResult.DELIVERED) {
                 mutableClipboardStatus.value = appContext.getString(R.string.screenshot_sent, peerName)
             }
@@ -2316,6 +2337,7 @@ class PairingCoordinator(
                 retryable = folder.end == dev.bridgey.android.folders.FolderEnd.INTERRUPTED && folder.resumable,
                 deviceId = folder.deviceId,
                 deviceName = folder.deviceName,
+                outgoing = folder.outgoing,
                 kind = TransferKind.FOLDER,
                 folder = folder,
                 outcome = when (folder.end) {
@@ -3292,8 +3314,11 @@ class PairingCoordinator(
     fun hasOutgoingFileSource(uri: Uri): Boolean = outgoingFileSources.values.contains(uri)
     fun hasOutgoingFolderSource(treeUri: String): Boolean = folderSender.ownsTree(treeUri)
 
-    /** Queues [uris]; [admit] may refuse the batch, then [beforeBatch] sees every ID and [beforeStart] the first before any transfer can start. Returns the first ID, or null. */
-    private fun queueFiles(uris: List<Uri>, deviceId: String?, beforeBatch: ((List<String>) -> Unit)? = null,
+    /**
+     * Queues [uris]; [admit] may refuse the batch, then [beforeBatch] sees every ID and [beforeStart] the first before any transfer can start.
+     * [retryOf] is the row this send replaces: the file keeps its name and its batch. Returns the first ID, or null.
+     */
+    private fun queueFiles(uris: List<Uri>, deviceId: String?, beforeBatch: ((List<String>) -> Unit)? = null, retryOf: FileTransferState? = null,
                            admit: ((List<Pair<String, Uri>>) -> Boolean)? = null, beforeStart: ((String) -> Unit)? = null): String? {
         if (uris.isEmpty()) return null
         val connectedSession = sessionFor(deviceId)
@@ -3308,11 +3333,13 @@ class PairingCoordinator(
         }
         val queuedAt = System.currentTimeMillis()
         val status = appContext.getString(R.string.file_queued)
-        val queued = uris.distinct().mapIndexed { index, uri ->
-            val transferId = UUID.randomUUID().toString()
+        val sources = uris.distinct()
+        val transferIds = sources.map { UUID.randomUUID().toString() }
+        val batch = if (retryOf != null) retryOf.batch else outgoingBatch(transferIds)
+        val queued = sources.mapIndexed { index, uri ->
             FileTransferState(
-                id = transferId,
-                name = "Selected file",
+                id = transferIds[index],
+                name = retryOf?.name ?: appContext.getString(R.string.file_selected_name),
                 status = status,
                 active = true,
                 progressPercent = null,
@@ -3320,6 +3347,8 @@ class PairingCoordinator(
                 deviceId = target,
                 deviceName = connectedSession.peerName,
                 queued = true,
+                outgoing = true,
+                batch = batch,
             ) to uri
         }
         if (admit?.invoke(queued.map { it.first.id to it.second }) == false) {
@@ -3335,13 +3364,16 @@ class PairingCoordinator(
         pruneTransferHistory()
         refreshFileTransferSummary(status)
         scope.launch {
+            var photos = 0
             queued.forEach { (transfer, uri) ->
                 val name = runCatching { displayName(uri) }.getOrNull() ?: return@forEach
+                if (isPhotoName(name)) photos++
                 mutableFileTransfers.update { transfers ->
                     val current = transfers[transfer.id]?.takeIf(FileTransferState::queued) ?: return@update transfers
                     transfers + (transfer.id to current.copy(name = name))
                 }
             }
+            if (batch != null && retryOf == null && photos == queued.size) mutableFileTransfers.update { markPhotos(it, batch.id) }
         }
         startNextQueuedFile(target)
         return queued.firstOrNull()?.first?.id
@@ -3374,8 +3406,8 @@ class PairingCoordinator(
     }
 
     /** Ends every file of [deviceId] that has not started yet with the given status. They remain retryable. */
-    private fun stopFileQueue(deviceId: String, status: String, outcome: TransferEnd = TransferEnd.FAILED) {
-        fileSendQueues[deviceId]?.removeAllPending()?.forEach { removeFileTransfer(it, status, outcome) }
+    private fun stopFileQueue(deviceId: String, status: String) {
+        fileSendQueues[deviceId]?.removeAllPending()?.forEach { removeFileTransfer(it, status, TransferEnd.FAILED) }
     }
 
     private fun startFile(transferId: String, uri: Uri, deviceId: String) {
@@ -3700,8 +3732,7 @@ class PairingCoordinator(
         }
         val queueDevice = transferDevices[transferId]
         if (queueDevice != null && fileSendQueues[queueDevice]?.removePending(transferId) == true) {
-            removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled))
-            diagnostics.record("transfer", "cancelled")
+            endCancelled(transferId)
             return
         }
         val current = transferDevices[transferId]?.let(registry::session)
@@ -3719,26 +3750,44 @@ class PairingCoordinator(
         pendingFileAccepts.remove(transferId)?.complete(false)
         pendingFileCompletions.remove(transferId)?.complete(false)
         interruptedFiles.remove(transferId)
+        endCancelled(transferId)
+    }
+
+    /**
+     * Cancelled here on purpose: nothing to retry, so the source and its read grant go. Last, after the send's own work
+     * was stopped: a failure that work still reports must find the source, or the stream would list it as failed.
+     */
+    private fun endCancelled(transferId: String) {
+        if (outgoingFileSources.remove(transferId) != null) outgoingOwnershipChanged()
         removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled))
         diagnostics.record("transfer", "cancelled")
     }
 
-    fun cancelFileTransfer() {
-        fileSendQueues.keys.forEach { stopFileQueue(it, appContext.getString(R.string.file_status_cancelled), TransferEnd.CANCELLED) }
-        mutableFileTransfers.value.values.filter { it.active }.forEach { cancelFileTransfer(it.id) }
+    fun cancelFileTransfer() = cancelFileTransfers(mutableFileTransfers.value.values.filter { it.active }.map { it.id })
+
+    /** Waiting files first: cancelling the one that runs would start the next. */
+    fun cancelFileTransfers(transferIds: List<String>) {
+        val rows = mutableFileTransfers.value
+        transferIds.sortedBy { rows[it]?.queued != true }.forEach { cancelFileTransfer(it) }
     }
 
     /** Retries to the same device the file first went to. */
     fun retryFileTransfer(transferId: String) {
         scope.launch(Dispatchers.Main.immediate) {
+            val row = mutableFileTransfers.value[transferId]
             if (folderSender.owns(transferId)) {
-                mutableFileTransfers.value[transferId]?.deviceId?.takeIf(::sendsFoldersTo)?.let(folderSender::deviceReady)
+                val folderDevice = row?.deviceId ?: return@launch
+                // Offline, the folder resumes as soon as its device is back: Retry brings it back now.
+                if (registry.session(folderDevice) == null) retryNow(folderDevice)
+                else if (sendsFoldersTo(folderDevice)) folderSender.deviceReady(folderDevice)
                 return@launch
             }
             val uri = outgoingFileSources[transferId] ?: return@launch
-            val deviceId = transferDevices[transferId] ?: mutableFileTransfers.value[transferId]?.deviceId
+            val deviceId = transferDevices[transferId] ?: row?.deviceId
             if (deviceId == null || registry.session(deviceId) == null) {
-                removeFileTransfer(transferId, appContext.getString(R.string.file_status_reconnect), TransferEnd.FAILED)
+                // An interrupted file stays interrupted, so it still goes by itself on reconnect.
+                removeFileTransfer(transferId, appContext.getString(R.string.file_status_reconnect),
+                    if (row?.outcome == TransferEnd.INTERRUPTED) TransferEnd.INTERRUPTED else TransferEnd.FAILED)
                 return@launch
             }
             if (!isFeatureAvailable(BridgeyFeature.FILES, deviceId)) {
@@ -3746,7 +3795,7 @@ class PairingCoordinator(
                 return@launch
             }
             // Keep F1's source until its read lease has moved to F2, before F2 can start.
-            val replacement = queueFiles(listOf(uri), deviceId,
+            val replacement = queueFiles(listOf(uri), deviceId, retryOf = row,
                 admit = { files -> attachDraftStore.replaceFileTransfer(transferId, files.single().first) }) ?: return@launch
             check(replacement != transferId)
             mutableFileTransfers.update { it - transferId }
@@ -3774,6 +3823,19 @@ class PairingCoordinator(
             devices = diagnosticDevices(),
             power = PowerFacts.summary(appContext),
         )
+    }
+
+    /** Dismiss on one card: that transfer goes, every other keeps its Retry and its automatic resume. */
+    fun dismissTransfer(id: String) {
+        scope.launch(Dispatchers.Main.immediate) {
+            if (mutableFileTransfers.value[id]?.active != false) return@launch
+            outgoingFileSources.remove(id)
+            transferDevices.remove(id)
+            interruptedFiles.remove(id)
+            mutableFileTransfers.update { leaveBatch(it, id) - id }
+            reconcileAttachDraftOwnership()
+            refreshFileTransferSummary()
+        }
     }
 
     fun clearTransferHistory() {
@@ -5506,8 +5568,13 @@ class PairingCoordinator(
                 changed = false
                 return@update transfers
             }
+            // A file cancelled here stays cancelled: its own work, winding down, must not turn it into a failure.
+            if (outcome == TransferEnd.FAILED && previous?.active == false && previous.outcome == TransferEnd.CANCELLED) {
+                changed = false
+                return@update transfers
+            }
             changed = true
-            transfers + (id to FileTransferState(
+            batched(transfers + (id to FileTransferState(
                 id = id,
                 name = name,
                 status = status,
@@ -5517,8 +5584,10 @@ class PairingCoordinator(
                 retryable = !active && outgoingFileSources.containsKey(id),
                 deviceId = deviceId ?: previous?.deviceId,
                 deviceName = deviceName ?: previous?.deviceName.orEmpty(),
+                outgoing = previous?.outgoing ?: outgoingFileSources.containsKey(id),
+                batch = previous?.batch,
                 outcome = outcome,
-            ))
+            )), id, System.currentTimeMillis())
         }
         if (!changed) return
         pruneTransferHistory()
@@ -5540,14 +5609,14 @@ class PairingCoordinator(
         if (outgoingFileJobs[id] == null) cameraTransferEnded(id)
         mutableFileTransfers.update { transfers ->
             val previous = transfers[id] ?: return@update transfers
-            transfers + (id to previous.copy(
+            batched(transfers + (id to previous.copy(
                 status = status,
                 active = false,
                 progressPercent = null,
                 retryable = outgoingFileSources.containsKey(id),
                 queued = false,
                 outcome = outcome,
-            ))
+            )), id, System.currentTimeMillis())
         }
         pruneTransferHistory()
         refreshFileTransferSummary(status)
@@ -5556,11 +5625,7 @@ class PairingCoordinator(
     private fun pruneTransferHistory() {
         var discarded: Set<String> = emptySet()
         mutableFileTransfers.update { transfers ->
-            val active = transfers.values.filter(FileTransferState::active)
-            val history = transfers.values.filterNot(FileTransferState::active)
-                .sortedByDescending(FileTransferState::startedAtMillis)
-                .take(MAX_TRANSFER_HISTORY)
-            val retained = (active + history).associateBy(FileTransferState::id)
+            val retained = retainedTransfers(transfers)
             discarded = transfers.keys - retained.keys
             retained
         }

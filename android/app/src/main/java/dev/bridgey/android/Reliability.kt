@@ -81,10 +81,11 @@ internal fun recoverInterruptedTransfers(
             outcome = TransferEnd.INTERRUPTED,
         ) else transfer
     }
-    .values
-    .sortedByDescending(FileTransferState::startedAtMillis)
-    .take(MAX_TRANSFER_HISTORY)
-    .associateBy(FileTransferState::id)
+    .let { rows ->
+        // A file that was arriving cannot be retried from here: it leaves its batch, so the count stays true.
+        rows.filterValues { it.outcome == TransferEnd.INTERRUPTED && !it.retryable }.keys.fold(rows) { left, id -> leaveBatch(left, id) }
+    }
+    .let(::retainedTransfers)
 
 /** A short reason token for a socket failure, for logs and diagnostics. */
 internal fun socketDropReason(error: Throwable): String {

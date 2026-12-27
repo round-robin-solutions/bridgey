@@ -911,6 +911,31 @@ class FileResumeSessionTest {
     }
 
     @Test
+    fun dismissingOneFileKeepsTheOthersAndACancelledFileCannotBeRetried() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            sourceFile(pattern())
+            pairing.sendFiles(listOf("one", "two", "three").map { Uri.parse("content://dev.bridgey.test.interop/$it.bin") }, macId)
+            offerFromPhone(link)
+            fun row(id: String) = pairing.fileTransfers.value[id]
+            val (first, second, third) = pairing.fileTransfers.value.values.sortedBy { it.startedAtMillis }.map { it.id }
+            assertEquals(3, row(first)!!.batch!!.total)
+
+            pairing.cancelFileTransfer(third)
+            assertEquals(TransferEnd.CANCELLED, row(third)!!.outcome)
+            assertFalse("no card, no Retry", row(third)!!.retryable)
+            assertEquals(2, row(first)!!.batch!!.total)
+
+            link.close()
+            assertTrue(waitFor(10_000) { listOf(first, second).all { row(it)?.outcome == TransferEnd.INTERRUPTED } })
+            pairing.dismissTransfer(first)
+            assertTrue(waitFor(5_000) { row(first) == null })
+            assertTrue("the other keeps its Retry", row(second)!!.retryable)
+        }
+    }
+
+    @Test
     fun interruptedFilesGoAgainWhenTheMacReconnects() {
         val (pairing, link) = interruptedSend(autoResume = true)
         val data = pattern()
