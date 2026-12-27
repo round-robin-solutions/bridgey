@@ -986,7 +986,6 @@
     <string name="feature_camera_detail">%1$s может попросить снимок, а вы снимаете здесь</string>
     <string name="settings_camera_detail">Другое устройство может запросить фото, которое вы сделаете на этом телефоне</string>
     <string name="camera_title">Снимок для %1$s</string>
-    <string name="camera_hint">Фото отправится на запросившее устройство сразу после съёмки</string>
     <string name="camera_shutter">Сделать снимок</string>
     <string name="camera_take_photo">Сделать снимок</string>
     <string name="camera_sending">Снимок отправляется на %1$s</string>

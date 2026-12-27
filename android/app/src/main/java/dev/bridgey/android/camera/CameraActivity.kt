@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -26,7 +27,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import dev.bridgey.android.AppNotifications
 import dev.bridgey.android.BridgeyApplication
 import dev.bridgey.android.NotificationUrgency
@@ -40,11 +43,14 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The full-screen camera for one Mac's photo request. It opens only from a tap on Bridgey's
- * notification or while Bridgey is already in front, never over the lock screen. One shutter;
- * the photo goes to that Mac as an ordinary file and leaves the cache once the Mac saved it.
+ * notification or while Bridgey is already in front, never over the lock screen. One shutter, then
+ * Retake or Send; the photo goes to that Mac as an ordinary file and leaves the cache once the Mac saved it.
  */
 class CameraActivity : ComponentActivity() {
     private var request: CameraRequest? = null
@@ -52,6 +58,10 @@ class CameraActivity : ComponentActivity() {
     private var capture: ImageCapture? = null
     private var previewView: PreviewView? = null
     private var openedSent = false
+    private var flashOn = false
+
+    /** Taken and waiting for Send or Retake. */
+    private var photo: File? = null
 
     /** The Mac heard how this ended (sent, cancelled, failed): nothing more to say. */
     private var outcomeSent = false
@@ -83,6 +93,11 @@ class CameraActivity : ComponentActivity() {
             hasCameraPermission() -> CameraUiState(current.macName, CameraPhase.STARTING)
             else -> CameraUiState(current.macName, CameraPhase.NEEDS_PERMISSION)
         }
+        flashOn = savedInstanceState?.getBoolean(STATE_FLASH) == true
+        // The phone turned while the photo waited for Send: it is still there.
+        savedInstanceState?.getString(STATE_PHOTO)?.let { File(File(cacheDir, CACHE_FOLDER), File(it).name) }?.takeIf(File::exists)?.let { file ->
+            if (current == null) file.delete() else review(file)
+        }
         previewView = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
         setContent {
             BridgeyTheme {
@@ -90,6 +105,9 @@ class CameraActivity : ComponentActivity() {
                     ui,
                     CameraUiActions(
                         shutter = ::takePhoto,
+                        retake = ::retake,
+                        send = ::sendPhoto,
+                        flash = ::setFlash,
                         cancel = ::cancel,
                         allow = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                         openAppSettings = {
@@ -102,9 +120,9 @@ class CameraActivity : ComponentActivity() {
                 )
             }
         }
-        // Back cancels the request, like the close button.
+        // Back returns from the photo to the camera, and there cancels the request, like the close button.
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = cancel()
+            override fun handleOnBackPressed() = if (ui.phase == CameraPhase.REVIEW) retake() else cancel()
         })
         if (current != null && ui.phase == CameraPhase.STARTING) startCamera()
     }
@@ -115,8 +133,18 @@ class CameraActivity : ComponentActivity() {
         if (ui.phase == CameraPhase.NEEDS_PERMISSION && hasCameraPermission() && request != null) startCamera()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_FLASH, flashOn)
+        photo?.let { outState.putString(STATE_PHOTO, it.name) }
+    }
+
     override fun onDestroy() {
-        if (isFinishing && !outcomeSent) sendOutcome(CameraStatus.CANCELLED)
+        if (isFinishing) {
+            // Never sent: the photo leaves this phone's cache with the camera.
+            photo?.delete()
+            if (!outcomeSent) sendOutcome(CameraStatus.CANCELLED)
+        }
         super.onDestroy()
     }
 
@@ -124,23 +152,27 @@ class CameraActivity : ComponentActivity() {
 
     private fun startCamera() {
         val view = previewView ?: return
-        ui = ui.copy(phase = CameraPhase.STARTING, problem = null)
+        if (photo == null) ui = ui.copy(phase = CameraPhase.STARTING, problem = null)
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             val started = runCatching {
                 val provider = future.get()
                 val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-                val imageCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+                val imageCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setFlashMode(flashMode()).build()
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+                val camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
                 capture = imageCapture
+                ui = ui.copy(flash = flashOn.takeIf { camera.cameraInfo.hasFlashUnit() })
             }.isSuccess
+            // A photo is waiting for Send: Retake starts the camera again if it could not start now.
+            if (!started && photo != null) return@addListener
             if (!started) {
                 ui = ui.copy(phase = CameraPhase.FAILED, problem = getString(R.string.camera_unavailable))
                 sendOutcome(CameraStatus.FAILED)
                 return@addListener
             }
-            ui = ui.copy(phase = CameraPhase.READY)
+            if (photo == null) ui = ui.copy(phase = CameraPhase.READY)
             val current = request
             if (!openedSent && current != null) {
                 openedSent = true
@@ -165,20 +197,74 @@ class CameraActivity : ComponentActivity() {
             ImageCapture.OutputFileOptions.Builder(file).build(),
             androidx.core.content.ContextCompat.getMainExecutor(this),
             object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) = send(current, file)
-
-                override fun onError(exception: ImageCaptureException) {
-                    file.delete()
-                    ui = ui.copy(phase = CameraPhase.READY, problem = getString(R.string.camera_capture_failed))
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    // Closed or turned while the photo was being taken: the new screen has the camera again.
+                    if (isDestroyed || isFinishing) file.delete() else review(file)
                 }
+
+                override fun onError(exception: ImageCaptureException) = captureFailed(file)
             },
         )
+    }
+
+    private fun captureFailed(file: File) {
+        file.delete()
+        photo = null
+        ui = ui.copy(phase = CameraPhase.READY, photo = null, problem = getString(R.string.camera_capture_failed))
+    }
+
+    /** Shows the photo with Retake and Send. */
+    private fun review(file: File) {
+        photo = file
+        lifecycleScope.launch {
+            val shown = withContext(Dispatchers.IO) { runCatching { decodeForReview(file) }.getOrNull() }
+            when {
+                photo != file -> Unit
+                shown == null -> captureFailed(file)
+                else -> { ui = ui.copy(phase = CameraPhase.REVIEW, photo = shown.asImageBitmap(), problem = null) }
+            }
+        }
+    }
+
+    /** At most as large as the screen, and the right way up. */
+    private fun decodeForReview(file: File): Bitmap? {
+        val metrics = resources.displayMetrics
+        return CameraPhotos.decode(file, maxOf(metrics.widthPixels, metrics.heightPixels))
+    }
+
+    private fun retake() {
+        photo?.delete()
+        photo = null
+        ui = ui.copy(photo = null, problem = null)
+        if (capture != null) ui = ui.copy(phase = CameraPhase.READY) else startCamera()
+    }
+
+    private fun flashMode() = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+
+    private fun setFlash(on: Boolean) {
+        flashOn = on
+        capture?.flashMode = flashMode()
+        ui = ui.copy(flash = on)
+    }
+
+    private fun sendPhoto() {
+        val current = request ?: return
+        val file = photo?.takeIf { ui.phase == CameraPhase.REVIEW } ?: return
+        photo = null
+        // The two minutes ran out, or the Mac went away, while the photo was on screen.
+        if (pairing().camera.current(current.deviceId, current.requestId) == null) {
+            file.delete()
+            ui = ui.copy(phase = CameraPhase.ENDED, photo = null)
+            outcomeSent = true
+            return
+        }
+        send(current, file)
     }
 
     private fun send(current: CameraRequest, file: File) {
         val pairing = pairing()
         val uri = runCatching { FileProvider.getUriForFile(this, "$packageName.fileprovider", file) }.getOrNull()
-        ui = ui.copy(phase = CameraPhase.SENDING)
+        ui = ui.copy(phase = CameraPhase.SENDING, photo = null)
         pairing.sendCameraStatus(current.deviceId, current.requestId, CameraStatus.SENDING)
         val queued = uri != null && pairing.sendCameraPhoto(current, uri) { saved ->
             // Saved on the Mac: the photo leaves this phone. A failed one stays for Retry, and is
@@ -214,6 +300,8 @@ class CameraActivity : ComponentActivity() {
         const val EXTRA_REQUEST_ID = "dev.bridgey.android.extra.CAMERA_REQUEST_ID"
         const val EXTRA_MAC_NAME = "dev.bridgey.android.extra.CAMERA_MAC_NAME"
         const val CACHE_FOLDER = "camera"
+        private const val STATE_PHOTO = "photo"
+        private const val STATE_FLASH = "flash"
 
         fun intent(context: Context, request: CameraRequest): Intent = Intent(context, CameraActivity::class.java)
             .putExtra(EXTRA_DEVICE_ID, request.deviceId)
