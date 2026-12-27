@@ -156,15 +156,22 @@ internal class WaitingFiles(
         }
     }
 
-    /** The device was forgotten: its waiting files go with it, without a word. */
+    /** The device was forgotten: its files go with it, without a word, also those a restart would have sent again. */
     fun forget(deviceId: String) {
         open()
-        val ids = synchronized(lock) {
-            ledger.files.filter { it.deviceId == deviceId && it.stage == WaitingFile.Stage.WAITING }.mapTo(HashSet()) { it.id }
+        val own = synchronized(lock) {
+            ledger.files.filter { it.deviceId == deviceId }.also { files ->
+                ledger = ledger.without(files.mapTo(HashSet()) { it.id })
+                armExpiry()
+            }
         }
-        if (ids.isEmpty()) return
-        rows.update { it - ids }
-        scope.launch { settle() }
+        if (own.isEmpty()) return
+        val ids = own.mapTo(HashSet()) { it.id }
+        rows.update { all -> all.filterNot { (id, row) -> id in ids && row.waiting } }
+        scope.launch {
+            save()
+            free(own)
+        }
     }
 
     /** Reads what an earlier process left. Every entry point calls it, so nothing is lost or let go before it is known. */

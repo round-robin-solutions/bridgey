@@ -216,11 +216,16 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
     fun turnOnBridgey() {
         if (flow.value.phase != SharePhase.OFF || !app.isPrimaryUser) return
         app.enableBridgey()
-        runCatching { app.startForegroundService(Intent(app, BridgeyConnectionService::class.java)) }
+        keepRunning()
         // Nothing is connected yet: the list fills as devices come back.
         ask = true
         refresh()
         mutableFlow.value = begin()
+    }
+
+    /** A share can be what started Bridgey: without its service, Android ends the process soon after the sheet closes. */
+    private fun keepRunning() {
+        runCatching { app.startForegroundService(Intent(app, BridgeyConnectionService::class.java)) }
     }
 
     private fun sentTo(id: String) {
@@ -309,6 +314,7 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
         mutableProgress.value = null
         mutableCanLeave.value = false
         mutableFlow.value = next
+        keepRunning()
         viewModelScope.launch {
             val waiting = pairing.waitingFiles
             val (success, message) = try {
@@ -333,6 +339,7 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun sendFiles(id: String, session: String, name: String, parked: () -> Unit): Pair<Boolean, String> {
         val files = remainingFiles
+        keepRunning()
         val sources = pairing.waitingFiles.sources
         // When Bridgey cannot keep them, the files still go, but only while this sheet is open.
         val held = (sources.hold(files, lasting = false, own = ownFiles) as? HoldResult.Held)?.files?.map { it.uri }
