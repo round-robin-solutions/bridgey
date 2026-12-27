@@ -133,6 +133,7 @@ enum BridgeyWindows {
     /// Popovers and sheets go before their window: a popover left on screen covers the window's
     /// controls, and a sheet left attached keeps the window from closing.
     static func detachTransients(of window: NSWindow) {
+        BridgeyMenu.shared.windowHidden(window)
         WindowWatchdog.shared.closePopovers(in: window)
         if let sheet = window.attachedSheet { window.endSheet(sheet) }
         for child in window.childWindows ?? [] {
