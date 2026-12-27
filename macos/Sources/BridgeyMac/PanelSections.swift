@@ -924,6 +924,8 @@ struct PanelActivity: View {
     var topInset: CGFloat = 0
     /// Set while rows lie above the top edge.
     var scrolled: Binding<Bool> = .constant(false)
+    /// Off for a second list that starts with an earlier day: its first row is not the newest.
+    var marksNewest = true
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
 
@@ -943,7 +945,7 @@ struct PanelActivity: View {
                         case let .header(section):
                             header(section)
                         case let .item(item, section):
-                            StreamRowView(item: item, section: section, highlighted: item.id == newestID, showPreviews: model.showPreviews,
+                            StreamRowView(item: item, section: section, highlighted: marksNewest && item.id == newestID, showPreviews: model.showPreviews,
                                           now: model.now, menu: menu(for: item), onDismiss: { actions.dismissActivity(item.id) },
                                           onOpen: open(item), file: item.kind.hasFile ? { actions.activityFile(item) } : nil)
                                 .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))

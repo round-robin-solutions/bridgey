@@ -74,7 +74,7 @@ struct WidePanelLayout: View {
             PanelMedia(model: model, actions: actions)
             PanelDock(model: model, actions: actions)
             if !days.older.isEmpty {
-                PanelActivity(model: showing(days.older), actions: actions, rows: Self.olderRows)
+                PanelActivity(model: showing(days.older), actions: actions, rows: Self.olderRows, marksNewest: false)
             }
         }
         .padding(.top, PanelMetrics.gap)
