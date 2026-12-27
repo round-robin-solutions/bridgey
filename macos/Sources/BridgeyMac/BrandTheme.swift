@@ -381,11 +381,21 @@ struct DeviceRingView: View {
         switch platform {
         case "macos": "laptopcomputer"
         case "windows", "linux": "desktopcomputer"
-        case "android": "smartphone"
+        case "android": BrandSymbol.phone
         case "ios": "ipad.and.iphone"
         // A server, or a device paired by address, never says what it is.
         default: "laptopcomputer.and.iphone"
         }
+    }
+}
+
+/// Symbols that came with macOS 14: on 13 they would draw nothing.
+enum BrandSymbol {
+    static var phone: String { newer("smartphone", before14: "candybarphone") }
+
+    static func newer(_ name: String, before14 older: String) -> String {
+        if #available(macOS 14, *) { return name }
+        return older
     }
 }
 
@@ -471,6 +481,8 @@ struct PillButtonStyle: ButtonStyle {
         configuration.label
             .font(BrandFont.body(13, .semibold))
             .lineLimit(1)
+            // Three buttons on a narrow card, or longer Russian words: smaller before they are cut.
+            .minimumScaleFactor(0.8)
             .foregroundStyle(foreground)
             .padding(.horizontal, 14)
             .frame(height: height)

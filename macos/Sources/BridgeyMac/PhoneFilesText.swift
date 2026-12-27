@@ -47,7 +47,7 @@ enum PhoneFilesText {
         case let .code(code):
             switch code {
             case "read_only":
-                return String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), phone)
+                return String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), phone)
             case "not_found":
                 return String(format: L10n.text("phonefiles.error.notFound", fallback: "This item is no longer on %@."), phone)
             case "place_unavailable":
@@ -88,7 +88,7 @@ enum PhoneFilesText {
     }
 
     static func notBrowsable(_ phone: String) -> String {
-        String(format: L10n.text("phonefiles.notBrowsable", fallback: "Turn on Let other devices browse this phone in Bridgey on %@, or update it."), phone)
+        String(format: L10n.text("phonefiles.notBrowsable", fallback: "Turn on \u{201C}Let other devices browse this phone\u{201D} in Bridgey on %@, or update it."), phone)
     }
 
     static func size(_ bytes: Int64?) -> String {

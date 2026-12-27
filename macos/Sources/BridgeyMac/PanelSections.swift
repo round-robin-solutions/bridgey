@@ -1064,7 +1064,7 @@ struct PanelActivity: View {
             Text(L10n.text("stream.empty.title", fallback: "Nothing has moved yet"))
                 .font(BrandFont.body(13, .semibold))
                 .foregroundStyle(c.on)
-            Text(L10n.text("stream.empty.body", fallback: "Send your clipboard below, or drop a file on it. What moves between your devices shows here for 7 days."))
+            Text(L10n.text("stream.empty.body", fallback: "Drop a file on the bar below to start. What moves between your devices shows here for 7 days."))
                 .font(BrandFont.body(12))
                 .foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)

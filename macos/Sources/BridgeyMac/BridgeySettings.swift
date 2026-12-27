@@ -26,15 +26,16 @@ enum BridgeyFeature: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .clipboard: "Clipboard"
-        case .files: "File transfer"
-        case .notifications: "Phone notifications"
-        case .battery: "Battery status"
-        case .findDevice: "Find Device"
-        case .ping: "Ping"
-        case .links: "Web links"
-        case .media: "Media controls"
-        case .calls: "Calls from Mac"
+        // As their cards in Settings.
+        case .clipboard: L10n.text("settings.clipboard", fallback: "Clipboard")
+        case .files: L10n.text("settings.files", fallback: "Files")
+        case .notifications: L10n.text("settings.notifications", fallback: "Notifications")
+        case .battery: L10n.text("settings.card.battery", fallback: "Battery")
+        case .findDevice: L10n.text("settings.card.find", fallback: "Find device")
+        case .ping: L10n.text("settings.card.ping", fallback: "Ping")
+        case .links: L10n.text("settings.card.links", fallback: "Links")
+        case .media: L10n.text("sync.name.media", fallback: "Media controls")
+        case .calls: L10n.text("settings.calls", fallback: "Calls")
         case .callQuiet: L10n.text("callMedia.title", fallback: "Quiet media during calls")
         case .remoteInput: L10n.text("settings.remoteControl", fallback: "Remote control")
         case .macActions: L10n.text("settings.macActions", fallback: "Mac actions")

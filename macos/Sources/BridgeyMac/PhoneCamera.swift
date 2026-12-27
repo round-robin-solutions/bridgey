@@ -156,7 +156,7 @@ func cameraStatusText(_ status: CameraStatus, phone: String) -> String {
     case .permissionRequired: String(format: L10n.text("camera.status.permission", fallback: "Allow the camera in Bridgey on %@"), phone)
     case .cancelled: L10n.text("camera.status.cancelled", fallback: "Photo cancelled")
     case .busy: String(format: L10n.text("camera.status.busy", fallback: "%@ is already taking a photo"), phone)
-    case .disabled: String(format: L10n.text("camera.status.disabled", fallback: "Take photos for another device is off on %@"), phone)
+    case .disabled: String(format: L10n.text("camera.status.disabled", fallback: "\u{201C}Take photos for another device\u{201D} is off on %@"), phone)
     case .sending: String(format: L10n.text("camera.status.sending", fallback: "Receiving the photo from %@"), phone)
     case .failed: L10n.text("camera.status.failed", fallback: "The photo could not be taken")
     }

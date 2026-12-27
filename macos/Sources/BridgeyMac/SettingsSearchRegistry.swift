@@ -84,7 +84,7 @@ enum SettingsSearchRegistry {
     static let sms = ["sms", "texts", "mms", "смс", "сообщения"]
     static let calls = ["phone", "dial", "звонок", "вызов"]
     static let files = ["send file", "airdrop", "share", "transfer", "transfers", "folder", "файлы", "передача", "передачи"]
-    static let media = ["music", "spotify", "play", "pause", "volume", "музыка", "громкость"]
+    static let media = ["music", "spotify", "player", "play", "pause", "volume", "музыка", "громкость"]
     static let browsers = ["browser", "extension", "add-on", "chrome", "edge", "firefox", "brave", "arc", "native messaging",
                            "браузер", "расширение", "дополнение"]
     static let find = ["ring", "lost", "locate", "найти"]
@@ -135,7 +135,7 @@ enum SettingsSearchRegistry {
         case .battery: battery
         case .findDevice: find
         case .ping: ping
-        case .links: ["url", "browser", "ссылки"]
+        case .links: ["url", "web", "browser", "ссылки"]
         case .media: media
         case .calls: calls
         case .remoteInput: remote
@@ -435,7 +435,7 @@ enum SettingsSearchRegistry {
             row("about.fonts", .about, more: true, L10n.text("about.fonts", fallback: "Fonts"),
                 L10n.text("about.fonts.detail", fallback: "Space Grotesk and Inter, under the SIL Open Font License 1.1."), ["font", "шрифты"]),
             row("about.data", .about, more: true, L10n.text("about.network", fallback: "Your data"),
-                L10n.text("about.network.detail", fallback: "Bridgey talks directly over your local network. Clipboard, files and notification content are encrypted in transit."),
+                L10n.text("about.network.detail", fallback: "On the same network your devices talk directly. Away from home they may use a relay that sees only encrypted data."),
                 ["privacy", "encryption", "шифрование"]),
         ]
         entries += LicenceDocument.allCases.map { document in

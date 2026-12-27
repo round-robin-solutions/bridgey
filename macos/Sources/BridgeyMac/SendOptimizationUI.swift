@@ -158,7 +158,7 @@ struct SendOptimizationPopover: View {
                 }
                 .toggleStyle(BrandSwitchStyle(scale: 0.6))
             }
-            Text(L10n.text("chip.popover.note", fallback: "Originals stay as they are. Defaults are in Settings, Files."))
+            Text(L10n.text("chip.popover.note", fallback: "Originals stay as they are. Defaults are in Settings > Sharing > Files."))
                 .font(BrandFont.body(11))
                 .foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)

@@ -22,7 +22,7 @@ enum SetupPermission: String, CaseIterable, Identifiable, Codable {
         case .localNetwork: "network"
         case .notifications: "bell.badge"
         case .bluetooth: "wave.3.right"
-        case .accessibility: "accessibility"
+        case .accessibility: BrandSymbol.newer("accessibility", before14: "figure.wave")
         case .automation: "music.note"
         case .browserAutomation: "safari"
         }
@@ -53,7 +53,7 @@ enum SetupPermission: String, CaseIterable, Identifiable, Codable {
         case .notifications: L10n.setup("permission.notifications.why", fallback: "Shows your phone\u{2019}s notifications, calls, codes and text replies on this Mac. Used by Notifications, Text messages and Calls.")
         case .bluetooth: L10n.setup("permission.bluetooth.why", fallback: "Lets your phone link to this Mac so Android shows Bridgey your codes.")
         case .accessibility: L10n.setup("permission.accessibility.why", fallback: "Lets a device you allow move the pointer and type when you turn on remote control, and lock this Mac with Mac actions.")
-        case .automation: L10n.setup("permission.automation.why", fallback: "Lets your phone play, pause and skip in Music or Spotify.")
+        case .automation: L10n.setup("permission.automation.why", fallback: "Lets your devices play, pause and skip in Music or Spotify.")
         case .browserAutomation: L10n.setup("permission.browserAutomation.why", fallback: "Lets you send the front Safari or Chrome tab to another device.")
         }
     }

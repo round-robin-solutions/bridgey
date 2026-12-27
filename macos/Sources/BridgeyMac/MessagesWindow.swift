@@ -1122,7 +1122,7 @@ struct MessagesView: View {
         case let .phoneOff(name):
             PhoneFilesMessage(symbol: "message.badge",
                               title: String(format: L10n.text("sms.phoneOff.title", fallback: "Turn on Text messages on %@"), name),
-                              detail: L10n.text("sms.phoneOff.detail", fallback: "On the phone, open Bridgey, then Settings, then Text messages."))
+                              detail: L10n.text("sms.phoneOff.detail", fallback: "In Bridgey on the phone: Settings > Notifications and calls > Text messages."))
         case let .needsPermission(name):
             PhoneFilesMessage(symbol: "lock.shield",
                               title: String(format: L10n.text("sms.permission.title", fallback: "Allow SMS on %@"), name),

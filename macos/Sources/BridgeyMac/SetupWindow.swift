@@ -212,7 +212,7 @@ private struct SetupWelcomeView: View {
                 ) { send(.chooseAdvanced) }
             }
             Spacer(minLength: 0)
-            Text(L10n.setup("setup.welcome.later", fallback: "You can run setup again from Settings > General."))
+            Text(L10n.setup("setup.welcome.later", fallback: "You can run setup again from Settings > App > General, More options."))
                 .font(BrandFont.body(12))
                 .foregroundStyle(c.on2)
                 .padding(.bottom, 28)
@@ -1226,14 +1226,14 @@ private struct SetupSummaryView: View {
                     // Settings sync (v0.10): one switch, the same as Settings > General.
                     SettingsCard {
                         SettingsToggle(title: L10n.setup("setup.summary.sync", fallback: "Settings stay the same on your devices"),
-                                       subtitle: L10n.setup("setup.summary.sync.detail", fallback: "Change what syncs any time in Settings > General."),
+                                       subtitle: L10n.setup("setup.summary.sync.detail", fallback: "Change what syncs any time in Settings > App > Sync settings."),
                                        divider: false, isOn: model.settingsSyncEnabled, set: actions.setSettingsSync)
                     }
                     // Let Bridgey handle copy and paste: while the clipboard is on, the same switch as Settings > Clipboard.
                     if flow.effective(facts).on(.featureClipboard) {
                         SettingsCard {
                             SettingsToggle(title: L10n.setup("setup.summary.handoff", fallback: "Let Bridgey handle copy and paste"),
-                                           subtitle: L10n.setup("setup.summary.handoff.detail", fallback: "Turns off Apple Handoff on this Mac, so it does not clash with Bridgey when you copy. Change it any time in Settings > Clipboard."),
+                                           subtitle: L10n.setup("setup.summary.handoff.detail", fallback: "Turns off Apple Handoff on this Mac, so it does not clash with Bridgey when you copy. Change it any time in Settings > Sharing > Clipboard, More options."),
                                            divider: false, isOn: model.handoff.takeover, set: actions.setHandoffTakeover)
                         }
                     }

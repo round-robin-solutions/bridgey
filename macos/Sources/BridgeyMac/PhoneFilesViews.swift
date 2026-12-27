@@ -204,10 +204,10 @@ private struct PhoneFilesToolbar: View {
                 .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
                 .menuAnchor(addMenu)
                 .disabled(!model.canAdd)
-                .help(model.online && !model.canAdd
-                      ? String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), model.phoneName)
-                      : L10n.text("phonefiles.add", fallback: "Add files or folders"))
                 .accessibilityLabel(L10n.text("phonefiles.add", fallback: "Add files or folders"))
+                .help(model.online && !model.canAdd
+                      ? String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), model.phoneName)
+                      : L10n.text("phonefiles.add", fallback: "Add files or folders"))
             Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
                 .disabled(!model.online)
@@ -322,10 +322,10 @@ private struct PhoneFilesContent: View {
 
     var body: some View {
         if model.phoneID == nil {
-            PhoneFilesMessage(symbol: "smartphone", title: L10n.text("phonefiles.noPhone", fallback: "No phone connected"),
+            PhoneFilesMessage(symbol: BrandSymbol.phone, title: L10n.text("phonefiles.noPhone", fallback: "No phone connected"),
                               detail: L10n.text("phonefiles.noPhone.detail", fallback: "Connect your phone to see its photos, documents and folders here."))
         } else if model.away, !model.hasContent {
-            PhoneFilesMessage(symbol: "smartphone", title: String(format: L10n.text("phonefiles.away", fallback: "%@ is away"), model.phoneName),
+            PhoneFilesMessage(symbol: BrandSymbol.phone, title: String(format: L10n.text("phonefiles.away", fallback: "%@ is away"), model.phoneName),
                               detail: L10n.text("phonefiles.away.detail", fallback: "Its files come back when it reconnects."))
         } else if !model.away, model.phone?.browsable != true {
             PhoneFilesMessage(symbol: "lock", title: String(format: L10n.text("phonefiles.browseOff.title", fallback: "Browsing is off on %@"), model.phoneName),
@@ -349,10 +349,10 @@ private struct PhoneFilesContent: View {
         }
         if model.newFolderName != nil { NewFolderRow(model: model) }
         if model.section == .folders, model.placeID != nil, listing.loaded, !listing.writable, !model.away {
-            PhoneFilesBanner(symbol: "lock", text: String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), model.phoneName))
+            PhoneFilesBanner(symbol: "lock", text: String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), model.phoneName))
         }
         if model.section == .media || model.section == .recent, listing.loaded, listing.access == .partial {
-            PhoneFilesBanner(symbol: "photo.badge.checkmark", text: String(format: L10n.text("phonefiles.media.partial", fallback: "Showing the photos you chose on %@. Allow all photos there to see everything."), model.phoneName))
+            PhoneFilesBanner(symbol: BrandSymbol.newer("photo.badge.checkmark", before14: "photo.on.rectangle"), text: String(format: L10n.text("phonefiles.media.partial", fallback: "Showing the photos you chose on %@. Allow all photos there to see everything."), model.phoneName))
         }
         if model.section == .files || model.section == .recent, listing.indexing {
             PhoneFilesBanner(symbol: "arrow.triangle.2.circlepath", text: String(format: L10n.text("phonefiles.indexing", fallback: "%@ is updating its list of documents."), model.phoneName))
@@ -987,7 +987,7 @@ struct PhoneDropHighlight: View {
             return String(format: L10n.text("phonefiles.drop.send", fallback: "Drop to send to %@"), model.phoneName)
         }
         guard model.writable else {
-            return String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), model.phoneName)
+            return String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), model.phoneName)
         }
         return String(format: L10n.text("phonefiles.drop.add", fallback: "Drop to add to %1$@ on %2$@"), model.path.last ?? model.place?.label ?? "", model.phoneName)
     }

@@ -838,7 +838,7 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.unavailable = { [weak self] id, name in
             guard let self, !self.screenAvailable(for: id) else { return nil }
             let known = self.registry.state(for: id)?.featureStateReceived == true
-            return String(format: known ? L10n.text("screen.status.disabled", fallback: "Share screen with other devices is off on %@")
+            return String(format: known ? L10n.text("screen.status.disabled", fallback: "\u{201C}Share screen with other devices\u{201D} is off on %@")
                               : L10n.text("screen.status.notConnected", fallback: "%@ is not connected"), name)
         }
         phoneScreen.phoneControlAvailable = { [weak self] id in self?.registry.state(for: id)?.remotePhoneControl == true }
@@ -1538,7 +1538,7 @@ final class PairingCoordinator: ObservableObject {
         }
         switch otherAppCallDecision(source: source, policy: settings.otherAppCallPolicy) {
         case .refuse:
-            setTransientCallStatus(L10n.text("call.refused", fallback: "Calls from other apps are off in Settings > Calls"))
+            setTransientCallStatus(L10n.text("call.refused", fallback: "Calls from other apps are off in Settings > Phone > Calls"))
             return
         case .ask:
             // Asked once the Service or the link handler has returned, so the other app does not wait on it.
