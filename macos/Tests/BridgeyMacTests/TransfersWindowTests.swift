@@ -93,7 +93,7 @@ final class TransfersWindowTests: XCTestCase {
         let interrupted = FileTransferRow(id: "queued", name: "Deck.key", status: "Transfer interrupted; reconnect to retry", active: false,
                                           startedAt: now.addingTimeInterval(-60), retryable: true, deviceID: phone)
         let running = FileTransferRow(id: "live", name: "VID.mp4", status: "Sending", active: true, deviceID: phone)
-        let finished = FileTransferRow(id: "done", name: "a.txt", status: "a.txt saved on Android", active: false, deviceID: phone)
+        let finished = FileTransferRow(id: "done", name: "a.txt", status: "a.txt saved on Pixel 8", active: false, deviceID: phone)
         let list = items([entry("pdf", now, "Design brief v3.pdf", direction: .sent, outcome: .failed)], rows: [failed, interrupted, running, finished])
         XCTAssertEqual(list.map(\.id), ["pdf", "queued"], "active and completed rows are not history")
         XCTAssertTrue(list[0].canRetry)
@@ -150,7 +150,7 @@ final class TransfersWindowTests: XCTestCase {
         }
         XCTAssertEqual(reason(TransferStall.message), "No data for 2 minutes")
         XCTAssertEqual(reason("File verification failed"), "The file arrived damaged")
-        XCTAssertEqual(reason("File transfer is turned off on Android"), "File transfer is off on Pixel 8")
+        XCTAssertEqual(reason("File transfer is turned off on Pixel 8"), "File transfer is off on Pixel 8")
         XCTAssertEqual(reason("Transfer cancelled"), "Cancelled")
         XCTAssertEqual(reason("Could not read the selected file"), "The file could not be read")
         // A file over the device's limit, or one still being written, says so instead of "could not be read".

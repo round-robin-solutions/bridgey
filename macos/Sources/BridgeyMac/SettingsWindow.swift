@@ -39,7 +39,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: L10n.text("settings.general", fallback: "General")
         case .about: L10n.text("settings.about", fallback: "About")
         case .permissions: L10n.setup("permissions.title", fallback: "Permissions")
-        case .reset: L10n.setup("reset.title", fallback: "Reset Bridgey on this device")
+        case .reset: L10n.setup("reset.title", fallback: "Reset Bridgey on this Mac")
         case .away: L10n.text("settings.away", fallback: "Connect away from home")
         case .developer: L10n.text("settings.developer", fallback: "Developer and experimental")
         }
@@ -1067,7 +1067,7 @@ extension ShortcutAction {
         case .clipboard: L10n.text("shortcut.clipboard", fallback: "Send clipboard")
         case .call: L10n.text("shortcut.call", fallback: "Call the copied number")
         case .link: L10n.text("shortcut.link", fallback: "Send the copied link")
-        case .ping: L10n.text("shortcut.ping", fallback: "Ping the phone")
+        case .ping: L10n.text("shortcut.ping", fallback: "Ping the selected device")
         }
     }
 }
@@ -1079,13 +1079,13 @@ extension BridgeyFeature {
         case .files: L10n.text("feature.files.detail", fallback: "Send and receive files")
         case .notifications: L10n.text("feature.notifications.detail", fallback: "Show the phone\u{2019}s notifications on this Mac")
         case .battery: L10n.text("feature.battery.detail", fallback: "Share battery level both ways")
-        case .findDevice: L10n.text("feature.find.detail", fallback: "Ring the phone from here, and back")
+        case .findDevice: L10n.text("feature.find.detail", fallback: "Ring the other device from here, and back")
         case .ping: L10n.text("feature.ping.detail", fallback: "A short alert, both ways")
         case .links: L10n.text("feature.links.detail", fallback: "Open links in either direction")
         case .media: L10n.text("feature.media.detail", fallback: "Control this Mac\u{2019}s music from the phone")
         case .calls: L10n.text("feature.calls.detail", fallback: "Start calls on the phone from this Mac")
         case .callQuiet: L10n.text("callMedia.detail", fallback: "Quiet supported media on allowed devices when a call starts. Later manual playback stays allowed.")
-        case .remoteInput: L10n.text("feature.remoteInput.detail", fallback: "Let a phone you allow move the pointer, type and change slides")
+        case .remoteInput: L10n.text("feature.remoteInput.detail", fallback: "Let a device you allow move the pointer, type and change slides")
         case .macActions: L10n.text("feature.macActions.detail", fallback: "Lock, sleep, volume, apps and Shortcuts from a phone you allow")
         case .dialer: L10n.text("calls.window.detail", fallback: "A keypad, your phone\u{2019}s contacts and recent calls. Calls go through the phone.")
         }
@@ -1337,8 +1337,8 @@ struct NotificationPermissionRow: View {
     var body: some View {
         SettingsRow(title: L10n.text("settings.macNotifications", fallback: "Mac notifications"),
                     subtitle: model.notificationsAuthorized
-                        ? L10n.text("settings.macNotifications.on", fallback: "Allowed, so Android alerts appear here")
-                        : L10n.text("settings.macNotifications.off", fallback: "Not allowed yet; Android alerts can\u{2019}t appear"),
+                        ? L10n.text("settings.macNotifications.on", fallback: "Allowed, so your phone\u{2019}s alerts appear here")
+                        : L10n.text("settings.macNotifications.off", fallback: "Not allowed yet; your phone\u{2019}s alerts can\u{2019}t appear"),
                     subtitleIsWarning: !model.notificationsAuthorized,
                     divider: divider) {
             if !model.notificationsAuthorized {
@@ -1470,7 +1470,7 @@ struct LoggingCard: View {
 
     var body: some View {
         FeatureCard(card: .logging,
-                    footnote: L10n.text("settings.logging.note", fallback: "Logs stay on this device; you choose what goes into exported diagnostics. Names and text only reach the local log.")) {
+                    footnote: L10n.text("settings.logging.note", fallback: "Logs stay on this Mac; you choose what goes into exported diagnostics. Names and text only reach the local log.")) {
             SettingsRow(title: L10n.text("settings.diagnostics.export", fallback: "Export diagnostics"),
                         subtitle: L10n.text("settings.diagnostics.detail", fallback: "A bounded event log without clipboard text, notification content, file names, addresses or device identifiers.")) {
                 Button(L10n.text("action.export", fallback: "Export\u{2026}"), action: actions.exportDiagnostics)
@@ -1598,7 +1598,7 @@ struct DeveloperPane: View {
             // Facts and an empty list, not settings: search skips them.
             SettingsCard(title: L10n.text("developer.transfers", fallback: "How files travel now")) {
                 if model.transferPaths.isEmpty {
-                    SettingsRow(title: L10n.text("developer.noPhones", fallback: "No phone connected"), subtitle: nil, divider: false) { EmptyView() }
+                    SettingsRow(title: L10n.text("developer.noPhones", fallback: "No device connected"), subtitle: nil, divider: false) { EmptyView() }
                 }
                 ForEach(Array(model.transferPaths.enumerated()), id: \.element.id) { index, path in
                     SettingsRow(title: path.name, subtitle: Self.describe(path), divider: index > 0) { EmptyView() }
@@ -1798,7 +1798,8 @@ struct LiveSettingsView: View {
         model.trustedDevices = pairing.trustedDevices
         model.restrictedDevices = settings.agentDevices
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,
-                                  pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates, held: pairing.disconnectHold)
+                                  pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates, held: pairing.disconnectHold,
+                                  known: devicePlatforms(pairing))
         model.speedPhones = pairing.speedPhones.map { SpeedPhone(id: $0.id, name: $0.name) }
         model.developerMenu = DeveloperMenu.shared.enabled
         model.transferPaths = model.developerMenu ? pairing.transferPaths : []

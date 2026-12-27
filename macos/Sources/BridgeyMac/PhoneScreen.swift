@@ -562,7 +562,7 @@ func screenStatusText(_ status: ScreenStatus, phone: String) -> String {
     switch status {
     case .waiting: String(format: L10n.text("screen.status.waiting", fallback: "Tap the notification on %@"), phone)
     case .declined: String(format: L10n.text("screen.status.declined", fallback: "%@ did not share its screen"), phone)
-    case .busy: String(format: L10n.text("screen.status.busy", fallback: "%@ is sharing its screen with another Mac"), phone)
+    case .busy: String(format: L10n.text("screen.status.busy", fallback: "%@ is sharing its screen with another device"), phone)
     case .disabled: String(format: L10n.text("screen.status.disabled", fallback: "Share screen with Macs is off on %@"), phone)
     case .failed: String(format: L10n.text("screen.status.failed", fallback: "%@ could not share its screen"), phone)
     }

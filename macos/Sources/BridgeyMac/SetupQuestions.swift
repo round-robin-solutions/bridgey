@@ -185,7 +185,7 @@ enum SetupFeatures {
         SetupFeature(id: "battery", title: BridgeyFeature.battery.title, detail: BridgeyFeature.battery.subtitle,
                      on: [.on(.featureBattery)], off: [.off(.featureBattery)], main: .featureBattery, pane: .media),
         SetupFeature(id: "away", title: SettingsPane.away.title,
-                     detail: L10n.setup("setup.feature.away.detail", fallback: "Reach your devices from any network, with no VPN on the phone."),
+                     detail: L10n.setup("setup.feature.away.detail", fallback: "Reach your devices from any network, with no VPN."),
                      on: [.on(.connectAway)], off: [.off(.connectAway)], main: .connectAway, pane: .away),
     ]
 
@@ -255,9 +255,9 @@ enum SetupQuestions {
     static let all: [SetupQuestion] = [
         SetupQuestion(
             id: "pair", section: .devices, feature: nil,
-            title: L10n.setup("setup.q.pair.title", fallback: "Let\u{2019}s connect your phone"),
-            context: L10n.setup("setup.q.pair.context", fallback: "Pairing happens once, so your phone and this Mac can trust each other."),
-            summary: L10n.setup("setup.q.pair.summary", fallback: "Paired with your phone"),
+            title: L10n.setup("setup.q.pair.title", fallback: "Let\u{2019}s connect a device"),
+            context: L10n.setup("setup.q.pair.context", fallback: "Pairing happens once, so this Mac and the other device can trust each other."),
+            summary: L10n.setup("setup.q.pair.summary", fallback: "Paired with a device"),
             answers: [], pane: .devices, covers: [.pairing],
             asks: { !$0.paired }
         ),
@@ -275,7 +275,7 @@ enum SetupQuestions {
         SetupQuestion(
             id: "clipboard", section: .clipboard, feature: "clipboard",
             title: L10n.setup("setup.q.clipboard.title", fallback: "How should copying work?"),
-            context: L10n.setup("setup.q.clipboard.context", fallback: "Text and links you copy move between your phone and this Mac."),
+            context: L10n.setup("setup.q.clipboard.context", fallback: "Text and links you copy move between this Mac and your other devices."),
             summary: L10n.setup("setup.q.clipboard.summary", fallback: "Copy and paste between devices"),
             answers: [
                 SetupAnswer(key: SetupAnswerKey.auto, label: L10n.setup("setup.a.clipboard.auto", fallback: "Automatically"),
@@ -328,7 +328,7 @@ enum SetupQuestions {
         SetupQuestion(
             id: "files_photos", section: .files, feature: "files",
             title: L10n.setup("setup.q.filesPhotos.title", fallback: "Should photos be made smaller before sending?"),
-            context: L10n.setup("setup.q.filesPhotos.context", fallback: "Smaller photos send faster and take less space on your phone."),
+            context: L10n.setup("setup.q.filesPhotos.context", fallback: "Smaller photos send faster and take less space on the other device."),
             summary: L10n.setup("setup.q.filesPhotos.summary", fallback: "Smaller photos when sending"),
             answers: [
                 SetupAnswer(key: SetupAnswerKey.yes, label: L10n.setup("setup.a.filesPhotos.yes", fallback: "Yes, make them smaller"),
@@ -367,8 +367,8 @@ enum SetupQuestions {
         ),
         SetupQuestion(
             id: "links", section: .quickActions, feature: "links",
-            title: L10n.setup("setup.q.links.title", fallback: "Open links from your phone right away?"),
-            context: L10n.setup("setup.q.links.context", fallback: "Share a link from your phone and it opens in your browser here."),
+            title: L10n.setup("setup.q.links.title", fallback: "Open links from your other devices right away?"),
+            context: L10n.setup("setup.q.links.context", fallback: "Share a link from another device and it opens in your browser here."),
             summary: L10n.setup("setup.q.links.summary", fallback: "Open links on the other device"),
             answers: [
                 SetupAnswer(key: SetupAnswerKey.rightAway, label: L10n.setup("setup.a.links.rightAway", fallback: "Yes, open them right away"),

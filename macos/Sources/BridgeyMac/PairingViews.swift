@@ -44,7 +44,7 @@ enum PairingCopy {
     static func request(_ name: String) -> String { String(format: L10n.text("pairing.request.title", fallback: "%@ wants to pair"), name) }
     static var requestDetail: String { L10n.text("pairing.request.detail", fallback: "Allow it only if you are pairing it now.") }
     static var allow: String { L10n.text("pairing.allow", fallback: "Allow pairing") }
-    static var allowPrompt: String { L10n.text("pairing.allow.prompt", fallback: "Pairing from a phone?") }
+    static var allowPrompt: String { L10n.text("pairing.allow.prompt", fallback: "Pairing from another device?") }
     static func allowed(_ seconds: Int) -> String {
         String(format: L10n.text("pairing.allowed", fallback: "Pairing allowed for %@"), pairingCountdownText(seconds))
     }
@@ -251,7 +251,7 @@ struct AllowPairingRow: View {
     var body: some View {
         let armed = armedSeconds > 0
         HStack(spacing: 10) {
-            Image(systemName: armed ? "lock.open" : "iphone.radiowaves.left.and.right")
+            Image(systemName: armed ? "lock.open" : "laptopcomputer.and.iphone")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(armed ? c.tgi : c.on2)
                 .frame(width: 18)
@@ -289,7 +289,7 @@ struct PairingRequestContent: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            IconTile(symbol: request.oldVersion ? "arrow.down.circle" : "iphone.radiowaves.left.and.right",
+            IconTile(symbol: request.oldVersion ? "arrow.down.circle" : "laptopcomputer.and.iphone",
                      tint: request.oldVersion ? .purple : .blue, size: 32, corner: 10)
             VStack(alignment: .leading, spacing: 4) {
                 Text(PairingCopy.request(request.peerName))

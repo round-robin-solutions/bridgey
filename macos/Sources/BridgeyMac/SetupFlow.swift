@@ -14,11 +14,11 @@ extension L10n {
     }
 }
 
-/// The quick path on the Mac: Local Network, Notifications, Pair a phone, then Done.
+/// The quick path on the Mac: Local Network, Notifications, Pair a device, then Done.
 enum SetupQuickStep: String, CaseIterable, Codable {
     case localNetwork, notifications, pairPhone
 
-    /// The permission the step asks for; Pair a phone asks for none.
+    /// The permission the step asks for; Pair a device asks for none.
     var permission: SetupPermission? {
         switch self {
         case .localNetwork: .localNetwork

@@ -326,7 +326,7 @@ private struct PhoneFilesContent: View {
             PhoneFilesMessage(symbol: "smartphone", title: String(format: L10n.text("phonefiles.away", fallback: "%@ is away"), model.phoneName),
                               detail: L10n.text("phonefiles.away.detail", fallback: "Its files come back when it reconnects."))
         } else if !model.away, model.phone?.browsable != true {
-            PhoneFilesMessage(symbol: "lock", title: L10n.text("phonefiles.browseOff.title", fallback: "Browsing is off on this phone"),
+            PhoneFilesMessage(symbol: "lock", title: String(format: L10n.text("phonefiles.browseOff.title", fallback: "Browsing is off on %@"), model.phoneName),
                               detail: PhoneFilesText.notBrowsable(model.phoneName))
         } else {
             // The same views while the phone is away, so the list keeps its place.
@@ -1119,7 +1119,7 @@ private struct PhoneFilesStatusStrip: View {
                             .foregroundStyle(c.on)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Text(activity.stage ?? PhoneFilesText.progress(activity.progress))
+                        Text(activity.stage ?? PhoneFilesText.progress(activity.progress, phone: model.phoneName))
                             .font(BrandFont.body(11).monospacedDigit())
                             .foregroundStyle(c.on2)
                             .lineLimit(1)
@@ -1202,7 +1202,7 @@ struct PhonePreviewOverlay: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let progress = state.originalProgress {
                     HStack(spacing: 10) {
-                        Text(PhoneFilesText.progress(progress))
+                        Text(PhoneFilesText.progress(progress, phone: model.phoneName))
                             .font(BrandFont.body(11).monospacedDigit())
                             .foregroundStyle(c.on2)
                         UpdateProgressBar(progress: progress.phase == .transferring ? progress.fraction : nil)

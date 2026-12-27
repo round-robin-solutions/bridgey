@@ -47,7 +47,7 @@ func batteryAlertText(_ kind: BatteryAlertKind, phone: String, level: Int) -> (t
     switch kind {
     case .low:
         return (String(format: L10n.text("battery.alert.low", fallback: "%@ at %d%%"), phone, level),
-                L10n.text("battery.alert.low.body", fallback: "The phone\u{2019}s battery is low."))
+                L10n.text("battery.alert.low.body", fallback: "Its battery is low."))
     case .full:
         if level >= 100 {
             return (String(format: L10n.text("battery.alert.full", fallback: "%@ fully charged"), phone),

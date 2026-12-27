@@ -36,9 +36,9 @@ enum IntentFailure: Error, CustomLocalizedStringResourceConvertible {
         switch self {
         case let .notConnected(name):
             if let name { return LocalizedStringResource("intent.error.notConnectedNamed", defaultValue: "\(name) is not connected to this Mac.") }
-            return LocalizedStringResource("intent.error.notConnected", defaultValue: "No phone is connected to this Mac.")
+            return LocalizedStringResource("intent.error.notConnected", defaultValue: "No device is connected to this Mac.")
         case let .featureOff(feature):
-            return LocalizedStringResource("intent.error.featureOff", defaultValue: "\(feature) is turned off on this Mac or the phone.")
+            return LocalizedStringResource("intent.error.featureOff", defaultValue: "\(feature) is turned off on this Mac or the other device.")
         case .nothingToSend:
             return LocalizedStringResource("intent.error.nothing", defaultValue: "There is nothing to send.")
         case .failed:
@@ -50,7 +50,7 @@ enum IntentFailure: Error, CustomLocalizedStringResourceConvertible {
 // MARK: - Phone
 
 struct PhoneEntity: AppEntity {
-    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("intent.phone", defaultValue: "Phone"))
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("intent.phone", defaultValue: "Device"))
     static var defaultQuery = PhoneQuery()
 
     let id: String
@@ -70,11 +70,11 @@ struct PhoneQuery: EntityQuery {
 }
 
 struct PhoneBatteryEntity: AppEntity {
-    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("intent.battery.type", defaultValue: "Phone battery"))
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("intent.battery.type", defaultValue: "Device battery"))
     static var defaultQuery = PhoneBatteryQuery()
 
     let id: String
-    @Property(title: LocalizedStringResource("intent.battery.phone", defaultValue: "Phone"))
+    @Property(title: LocalizedStringResource("intent.battery.phone", defaultValue: "Device"))
     var phone: String
     @Property(title: LocalizedStringResource("intent.battery.level", defaultValue: "Level"))
     var level: Int
@@ -100,9 +100,9 @@ struct PhoneBatteryQuery: EntityQuery {
 // MARK: - Actions
 
 struct SendClipboardIntent: AppIntent {
-    static var title: LocalizedStringResource = LocalizedStringResource("intent.clipboard.title", defaultValue: "Send Clipboard to Phone")
-    static var description = IntentDescription(LocalizedStringResource("intent.clipboard.description", defaultValue: "Sends what is on this Mac\u{2019}s clipboard to a paired phone."))
-    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Phone"))
+    static var title: LocalizedStringResource = LocalizedStringResource("intent.clipboard.title", defaultValue: "Send Clipboard to Device")
+    static var description = IntentDescription(LocalizedStringResource("intent.clipboard.description", defaultValue: "Sends what is on this Mac\u{2019}s clipboard to a paired device."))
+    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Device"))
     var phone: PhoneEntity?
 
     @MainActor
@@ -115,11 +115,11 @@ struct SendClipboardIntent: AppIntent {
 }
 
 struct SendTextIntent: AppIntent {
-    static var title: LocalizedStringResource = LocalizedStringResource("intent.text.title", defaultValue: "Send Text to Phone")
-    static var description = IntentDescription(LocalizedStringResource("intent.text.description", defaultValue: "Puts text on a paired phone\u{2019}s clipboard."))
+    static var title: LocalizedStringResource = LocalizedStringResource("intent.text.title", defaultValue: "Send Text to Device")
+    static var description = IntentDescription(LocalizedStringResource("intent.text.description", defaultValue: "Puts text on a paired device\u{2019}s clipboard."))
     @Parameter(title: LocalizedStringResource("intent.text", defaultValue: "Text"))
     var text: String
-    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Phone"))
+    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Device"))
     var phone: PhoneEntity?
 
     @MainActor
@@ -133,11 +133,11 @@ struct SendTextIntent: AppIntent {
 }
 
 struct SendFilesIntent: AppIntent {
-    static var title: LocalizedStringResource = LocalizedStringResource("intent.files.title", defaultValue: "Send Files to Phone")
-    static var description = IntentDescription(LocalizedStringResource("intent.files.description", defaultValue: "Sends files to a paired phone, one after another."))
+    static var title: LocalizedStringResource = LocalizedStringResource("intent.files.title", defaultValue: "Send Files to Device")
+    static var description = IntentDescription(LocalizedStringResource("intent.files.description", defaultValue: "Sends files to a paired device, one after another."))
     @Parameter(title: LocalizedStringResource("intent.files", defaultValue: "Files"), supportedTypeIdentifiers: ["public.item"])
     var files: [IntentFile]
-    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Phone"))
+    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Device"))
     var phone: PhoneEntity?
 
     @MainActor
@@ -152,9 +152,9 @@ struct SendFilesIntent: AppIntent {
 }
 
 struct RingPhoneIntent: AppIntent {
-    static var title: LocalizedStringResource = LocalizedStringResource("intent.ring.title", defaultValue: "Ring My Phone")
-    static var description = IntentDescription(LocalizedStringResource("intent.ring.description", defaultValue: "Rings a paired phone until you stop it there or in Bridgey."))
-    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Phone"))
+    static var title: LocalizedStringResource = LocalizedStringResource("intent.ring.title", defaultValue: "Ring My Device")
+    static var description = IntentDescription(LocalizedStringResource("intent.ring.description", defaultValue: "Rings a paired device until you stop it there or in Bridgey."))
+    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Device"))
     var phone: PhoneEntity?
 
     @MainActor
@@ -167,9 +167,9 @@ struct RingPhoneIntent: AppIntent {
 }
 
 struct PingPhoneIntent: AppIntent {
-    static var title: LocalizedStringResource = LocalizedStringResource("intent.ping.title", defaultValue: "Ping Phone")
-    static var description = IntentDescription(LocalizedStringResource("intent.ping.description", defaultValue: "Plays one short alert on a paired phone."))
-    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Phone"))
+    static var title: LocalizedStringResource = LocalizedStringResource("intent.ping.title", defaultValue: "Ping Device")
+    static var description = IntentDescription(LocalizedStringResource("intent.ping.description", defaultValue: "Plays one short alert on a paired device."))
+    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Device"))
     var phone: PhoneEntity?
 
     @MainActor
@@ -182,9 +182,9 @@ struct PingPhoneIntent: AppIntent {
 }
 
 struct GetPhoneBatteryIntent: AppIntent {
-    static var title: LocalizedStringResource = LocalizedStringResource("intent.battery.title", defaultValue: "Get Phone Battery")
-    static var description = IntentDescription(LocalizedStringResource("intent.battery.description", defaultValue: "Returns a paired phone\u{2019}s battery level and whether it is charging."))
-    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Phone"))
+    static var title: LocalizedStringResource = LocalizedStringResource("intent.battery.title", defaultValue: "Get Device Battery")
+    static var description = IntentDescription(LocalizedStringResource("intent.battery.description", defaultValue: "Returns a paired device\u{2019}s battery level and whether it is charging."))
+    @Parameter(title: LocalizedStringResource("intent.phone", defaultValue: "Device"))
     var phone: PhoneEntity?
 
     @MainActor
@@ -209,10 +209,11 @@ struct GetPhoneBatteryIntent: AppIntent {
 struct BridgeyShortcuts: AppShortcutsProvider {
     @AppShortcutsBuilder
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: SendClipboardIntent(), phrases: ["Send clipboard to my phone with \(.applicationName)"])
-        AppShortcut(intent: RingPhoneIntent(), phrases: ["Ring my phone with \(.applicationName)", "Find my phone with \(.applicationName)"])
-        AppShortcut(intent: PingPhoneIntent(), phrases: ["Ping my phone with \(.applicationName)"])
-        AppShortcut(intent: GetPhoneBatteryIntent(), phrases: ["Get my phone battery with \(.applicationName)"])
+        AppShortcut(intent: SendClipboardIntent(), phrases: ["Send clipboard to my phone with \(.applicationName)", "Send clipboard to my device with \(.applicationName)"])
+        AppShortcut(intent: RingPhoneIntent(), phrases: ["Ring my phone with \(.applicationName)", "Find my phone with \(.applicationName)",
+                                                          "Ring my device with \(.applicationName)", "Find my device with \(.applicationName)"])
+        AppShortcut(intent: PingPhoneIntent(), phrases: ["Ping my phone with \(.applicationName)", "Ping my device with \(.applicationName)"])
+        AppShortcut(intent: GetPhoneBatteryIntent(), phrases: ["Get my phone battery with \(.applicationName)", "Get my device battery with \(.applicationName)"])
     }
 }
 

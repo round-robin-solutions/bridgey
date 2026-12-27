@@ -687,7 +687,7 @@ final class UpdateControlTests: XCTestCase {
         wait(for: [received], timeout: 5)
         server?.stop()
         XCTAssertEqual(lines.first, "Bridgey by Round Robin is not running. Starting it...")
-        XCTAssertEqual(lines.last, "Result: up to date (this Mac and its connected phones report nothing newer)")
+        XCTAssertEqual(lines.last, "Result: up to date (this Mac and its connected devices report nothing newer)")
     }
 
     func testNothingRunningAndNoAppToStart() {

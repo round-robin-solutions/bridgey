@@ -283,7 +283,7 @@ struct SendOptimizationSettings: View {
                            subtitle: L10n.text("optimize.strip.camera.detail", fallback: "Make, model, lens and serial numbers."),
                            isOn: options.stripCamera) { var next = options; next.stripCamera = $0; change(next) }
             SettingsToggle(title: L10n.text("optimize.strip.dates", fallback: "Remove dates"),
-                           subtitle: L10n.text("optimize.strip.dates.detail", fallback: "When it was taken. The phone's gallery sorts by this."),
+                           subtitle: L10n.text("optimize.strip.dates.detail", fallback: "When it was taken. Photo galleries sort by this."),
                            isOn: options.stripDates) { var next = options; next.stripDates = $0; change(next) }
             SettingsRow(title: L10n.text("optimize.videos", fallback: "Videos"),
                         subtitle: L10n.text("optimize.videos.detail", fallback: "HEVC with this Mac's hardware encoder")) {

@@ -107,7 +107,7 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
         case .activity: L10n.text("settings.activity", fallback: "Activity")
         case .permissions: L10n.setup("permissions.title", fallback: "Permissions")
         case .logging: L10n.text("settings.logging", fallback: "Logging")
-        case .reset: L10n.setup("reset.title", fallback: "Reset Bridgey on this device")
+        case .reset: L10n.setup("reset.title", fallback: "Reset Bridgey on this Mac")
         case .updates: L10n.text("settings.updates", fallback: "Updates")
         case .general: L10n.text("settings.general", fallback: "General")
         case .sync: L10n.text("settings.card.sync", fallback: "Sync settings")
@@ -465,7 +465,7 @@ struct DeviceChoicesRow: View {
     let chips: [DeviceChoiceChip]
     /// The row's title: "Devices", or what a second row of chips chooses.
     var title: String?
-    /// The row's own search anchor, where an old list became this row ("Phones allowed to control this Mac").
+    /// The row's own search anchor, where an old list became this row ("Devices allowed to control this Mac").
     var anchor: String?
     /// A line under the title: the chips' notes, or why every chip is off.
     var subtitle: String?

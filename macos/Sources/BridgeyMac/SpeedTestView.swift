@@ -71,7 +71,7 @@ struct SpeedTestCard: View {
 
     private var subtitle: String {
         if phones.isEmpty {
-            return L10n.text("speed.noPhone", fallback: "Connect a phone with Bridgey 0.10 or later to test.")
+            return L10n.text("speed.noPhone", fallback: "Connect a device with Bridgey 0.10 or later to test.")
         }
         return String(format: L10n.text("speed.with", fallback: "With %@, over the connection you use for files"), target?.name ?? "")
     }
@@ -79,10 +79,10 @@ struct SpeedTestCard: View {
     private var liveText: String {
         let rate = SpeedFormat.megabytes(test.liveBytesPerSecond)
         switch test.phase {
-        case .connecting: return L10n.text("speed.phase.connecting", fallback: "Asking the phone\u{2026}")
+        case .connecting: return L10n.text("speed.phase.connecting", fallback: "Asking the other device\u{2026}")
         case .roundTrips: return L10n.text("speed.phase.roundTrips", fallback: "Measuring the round trip\u{2026}")
-        case .sending: return String(format: L10n.text("speed.phase.sending", fallback: "Mac to phone: %@"), rate)
-        case .receiving: return L10n.text("speed.phase.receiving", fallback: "Phone to Mac\u{2026}")
+        case .sending: return String(format: L10n.text("speed.phase.sending", fallback: "From this Mac: %@"), rate)
+        case .receiving: return L10n.text("speed.phase.receiving", fallback: "To this Mac\u{2026}")
         default: return ""
         }
     }
@@ -90,10 +90,10 @@ struct SpeedTestCard: View {
     private func failureText(_ reason: String) -> String {
         switch reason {
         case "cancelled": return L10n.text("speed.failed.cancelled", fallback: "Stopped.")
-        case "busy": return L10n.text("speed.failed.busy", fallback: "The phone is already running a speed test.")
-        case "disconnected": return L10n.text("speed.failed.disconnected", fallback: "The phone disconnected during the test.")
-        case "noAnswer": return L10n.text("speed.failed.noAnswer", fallback: "The phone did not answer. Open Bridgey on the phone and try again.")
-        case "unavailable": return L10n.text("speed.failed.unavailable", fallback: "Could not reach the phone. Check that it is connected and try again.")
+        case "busy": return L10n.text("speed.failed.busy", fallback: "The other device is already running a speed test.")
+        case "disconnected": return L10n.text("speed.failed.disconnected", fallback: "The other device disconnected during the test.")
+        case "noAnswer": return L10n.text("speed.failed.noAnswer", fallback: "The other device did not answer. Open Bridgey there and try again.")
+        case "unavailable": return L10n.text("speed.failed.unavailable", fallback: "Could not reach the other device. Check that it is connected and try again.")
         default: return L10n.text("speed.failed", fallback: "The test stopped because data stopped arriving. Try again; on Wi-Fi, move closer to the router.")
         }
     }
@@ -136,9 +136,9 @@ enum SpeedFormat {
         case .sameRouter:
             lines.append(L10n.text("speed.route.sameRouter", fallback: "Route: both on the same router, so every byte crosses the air twice."))
         case .macWired:
-            lines.append(L10n.text("speed.route.macWired", fallback: "Route: Mac on Ethernet, phone on Wi-Fi."))
+            lines.append(L10n.text("speed.route.macWired", fallback: "Route: this Mac on Ethernet, the other device on Wi-Fi."))
         case .hotspot:
-            lines.append(L10n.text("speed.route.hotspot", fallback: "Route: Mac on the phone\u{2019}s hotspot, one Wi-Fi hop."))
+            lines.append(L10n.text("speed.route.hotspot", fallback: "Route: this Mac on the other device\u{2019}s hotspot, one Wi-Fi hop."))
         case .unknown:
             lines.append(L10n.text("speed.route.unknown", fallback: "Route: not Wi-Fi or Ethernet on both sides (for example a cable, a VPN or an emulator), so there is no estimate to compare with."))
         }
@@ -157,11 +157,11 @@ enum SpeedFormat {
         }
         for advice in verdict.advice {
             switch advice {
-            case .phone24: lines.append(L10n.text("speed.advice.phone24", fallback: "The phone is on 2.4 GHz. Join the router\u{2019}s 5 GHz network or move closer."))
+            case .phone24: lines.append(L10n.text("speed.advice.phone24", fallback: "The other device is on 2.4 GHz. Join the router\u{2019}s 5 GHz network or move closer."))
             case .mac24: lines.append(L10n.text("speed.advice.mac24", fallback: "This Mac is on 2.4 GHz. Join the router\u{2019}s 5 GHz network or move closer."))
             case .screenOff: lines.append(L10n.text("speed.advice.screenOff", fallback: "Keep the phone\u{2019}s screen on during big transfers: Android saves Wi-Fi power when it is off."))
             case .weakLink: lines.append(L10n.text("speed.advice.weak", fallback: "The signal may be weak or the network busy. Move closer to the router."))
-            case .tryHotspot: lines.append(L10n.text("speed.advice.hotspot", fallback: "For more, connect the Mac to the phone\u{2019}s hotspot: one Wi-Fi hop instead of two."))
+            case .tryHotspot: lines.append(L10n.text("speed.advice.hotspot", fallback: "For more, connect this Mac to the other device\u{2019}s hotspot: one Wi-Fi hop instead of two."))
             }
         }
         return lines.joined(separator: " ")
@@ -177,13 +177,13 @@ struct SpeedReportView: View {
         // The results of a run, not settings: search skips them.
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                figure(L10n.text("speed.macToPhone", fallback: "Mac to phone"), report.macToPhone)
-                figure(L10n.text("speed.phoneToMac", fallback: "Phone to Mac"), report.phoneToMac)
+                figure(L10n.text("speed.macToPhone", fallback: "From this Mac"), report.macToPhone)
+                figure(L10n.text("speed.phoneToMac", fallback: "To this Mac"), report.phoneToMac)
             }
             .padding(.bottom, 10)
             SettingsRow(title: L10n.text("speed.roundTrip", fallback: "Round trip"), subtitle: roundTrip) { EmptyView() }.settingsSearchSkip()
             SettingsRow(title: L10n.text("speed.thisMac", fallback: "This Mac"), subtitle: SpeedFormat.link(report.mac)) { EmptyView() }.settingsSearchSkip()
-            SettingsRow(title: L10n.text("speed.phone", fallback: "Phone"),
+            SettingsRow(title: L10n.text("speed.phone", fallback: "Other device"),
                         subtitle: [SpeedFormat.link(report.phone), SpeedFormat.lock(report.phone)].compactMap { $0 }.joined(separator: ". ")) { EmptyView() }
                 .settingsSearchSkip()
             Text(SpeedFormat.verdict(report.verdict))

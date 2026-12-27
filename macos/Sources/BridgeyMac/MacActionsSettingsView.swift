@@ -217,7 +217,7 @@ struct ConnectionHealthRow: View {
         if health.connected {
             var first = [routeText(health.route)]
             if let outbound = health.outbound {
-                first.append(outbound ? L10n.text("health.dialled.mac", fallback: "this Mac connected") : L10n.text("health.dialled.phone", fallback: "the phone connected"))
+                first.append(outbound ? L10n.text("health.dialled.mac", fallback: "this Mac connected") : L10n.text("health.dialled.phone", fallback: "the other device connected"))
             }
             if let since = health.connectedSince {
                 first.append(String(format: L10n.text("health.since", fallback: "since %@"), since.formatted(date: .omitted, time: .shortened)))
@@ -286,7 +286,7 @@ struct BatteryAlertsRow: View {
 
     var body: some View {
         SettingsRow(title: L10n.text("battery.alerts", fallback: "Battery alerts"),
-                    subtitle: device ?? L10n.text("battery.alerts.detail", fallback: "A notification when the phone runs low, and when it has charged. Once per charge.")) {
+                    subtitle: device ?? L10n.text("battery.alerts.detail", fallback: "A notification when a device runs low, and when it has charged. Once per charge.")) {
             ChoiceButton(value: label(L10n.text("battery.alerts.low", fallback: "Low"), thresholds.low)) {
                 BatteryAlertThresholds.lowChoices.map { value in
                     PopUpMenuItem(title: choiceTitle(value), checked: value == thresholds.low) {

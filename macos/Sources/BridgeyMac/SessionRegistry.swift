@@ -98,7 +98,7 @@ enum PairingFailure: String, Equatable, CaseIterable {
         case .codeRejected:
             L10n.text("pairing.failure.rejected", fallback: "The devices could not verify each other. Check that the codes match and try again.")
         case .identityChanged:
-            L10n.text("pairing.failure.identity", fallback: "This device\u{2019}s identity changed. Forget it on both devices, then pair again.")
+            String(format: L10n.text("pairing.failure.identity", fallback: "%@\u{2019}s identity changed. Forget it on both devices, then pair again."), name)
         case .connectionLost:
             String(format: L10n.text("pairing.failure.lostWith", fallback: "The connection to %@ was lost. Check both are on the same Wi-Fi, then try again."), name)
         case .busy:
