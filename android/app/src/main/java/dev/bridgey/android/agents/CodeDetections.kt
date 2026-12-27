@@ -50,7 +50,7 @@ fun macsReportingCodes(links: List<ReaderLink>): Int = links.count { !it.agent &
 /**
  * Whether this phone reads a code text message over cloud itself: only when no Mac reads codes, some agent has Read
  * codes on, no agent with Detect codes is connected (servers come before the cloud), and the person chose "Use cloud
- * when no Mac is reading". Text messages only: the caller never passes mail.
+ * when no device is reading". Text messages only: the caller never passes mail.
  */
 fun cloudReads(macReaders: Int, anyReader: Boolean, detectors: Int, cloudOn: Boolean): Boolean =
     cloudOn && anyReader && macReaders == 0 && detectors == 0

@@ -76,7 +76,7 @@ class LastShotSenderTest {
         assertEquals(listOf("No screenshots or screen recordings yet"), tap(FakeLink()))
         assertEquals(listOf("No computer is connected"), tap(FakeLink(target = null), row(ShotKind.SCREENSHOT)))
         val filesOff = FakeLink(files = false)
-        assertEquals(listOf("File transfer is turned off on one of your devices"), tap(filesOff, row(ShotKind.RECORDING)))
+        assertEquals(listOf("Files is turned off on one of your devices"), tap(filesOff, row(ShotKind.RECORDING)))
         assertTrue(filesOff.sentFiles.isEmpty())
     }
 }

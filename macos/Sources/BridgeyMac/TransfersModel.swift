@@ -183,7 +183,7 @@ enum TransferFailure {
             if status.contains("stalled") { return L10n.text("transfers.window.reason.stalled", fallback: "No data for 2 minutes") }
             if status.contains("verification") { return L10n.text("transfers.window.reason.damaged", fallback: "The file arrived damaged") }
             if status.contains("turned off") {
-                return String(format: L10n.text("transfers.window.reason.filesOff", fallback: "File transfer is off on %@"), device)
+                return String(format: L10n.text("transfers.window.reason.filesOff", fallback: "Files is off on %@"), device)
             }
             if status.contains("not enough") { return L10n.text("transfers.window.reason.space", fallback: "Not enough free space") }
             // FileSendError: over the device's limit, or still being written. The row's words say it all.

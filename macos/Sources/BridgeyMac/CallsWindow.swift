@@ -972,7 +972,7 @@ private struct CallsStateCard: View {
     private var detail: String? {
         switch model.availability {
         case .macOff: L10n.text("calls.state.macOff.detail", fallback: "Your phone places each call. Call audio stays on the phone or its earbuds.")
-        case .phoneOff: L10n.text("calls.state.phoneOff.detail", fallback: "In Bridgey on the phone: Settings > Calls > Calls window, then turn on this Mac.")
+        case .phoneOff: L10n.text("calls.state.phoneOff.detail", fallback: "In Bridgey on the phone: Settings > Notifications and calls > Calls window, then turn on this Mac.")
         case .phoneTooOld: L10n.text("calls.state.tooOld.detail", fallback: "The Calls window needs the newest Bridgey on both devices.")
         case .noPhone, .loading, .ready: nil
         }

@@ -117,18 +117,18 @@
         }
       }
     },
-    "%@ doesn’t share its screen with this %@. Allow it in Bridgey on the Mac, in Settings › Remote control." : {
+    "%@ doesn’t share its screen with this %@. Allow it in Bridgey on the Mac, in Settings › Control › This Mac’s screen." : {
       "localizations" : {
         "en-GB" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%1$@ doesn’t share its screen with this %2$@. Allow it in Bridgey on the Mac, in Settings › Remote control."
+            "value" : "%1$@ doesn’t share its screen with this %2$@. Allow it in Bridgey on the Mac, in Settings › Control › This Mac’s screen."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ не показывает свой экран этому %2$@. Разрешите это в Bridgey на Mac: Настройки › Удалённое управление."
+            "value" : "%1$@ не показывает свой экран этому %2$@. Разрешите это в Bridgey на Mac: Настройки › Управление › Экран этого Mac."
           }
         }
       }
@@ -2004,12 +2004,12 @@
         }
       }
     },
-    "On %@, allow the request, or turn on Bridgey in Accessibility settings to share without asking." : {
+    "On %@, allow the request, or turn on Bridgey control in Accessibility settings to share without asking." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На %@ разрешите запрос или включите Bridgey в настройках специальных возможностей, чтобы показывать экран без вопроса."
+            "value" : "На %@ разрешите запрос или включите «Управление Bridgey» в настройках специальных возможностей, чтобы показывать экран без вопроса."
           }
         }
       }
@@ -3370,12 +3370,12 @@
         }
       }
     },
-    "Turn on Bridgey in Accessibility settings on %@." : {
+    "Turn on Bridgey control in Accessibility settings on %@." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Включите Bridgey в настройках специальных возможностей на %@."
+            "value" : "Включите «Управление Bridgey» в настройках специальных возможностей на %@."
           }
         }
       }
@@ -3385,7 +3385,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Включите в Bridgey на %@ «Разрешить другим устройствам просматривать этот телефон»."
+            "value" : "Включите в Bridgey на %@ «Разрешить другим устройствам просматривать телефон»."
           }
         }
       }

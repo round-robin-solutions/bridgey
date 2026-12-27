@@ -170,7 +170,7 @@ data class BridgeySettingsState(
      */
     val emailCodesChoice: Boolean? = null,
     /**
-     * Notifications > Codes > Use cloud when no Mac is reading (docs/mesh-and-codes.md, phase 2): off until chosen, never
+     * Notifications > Codes > Use cloud when no device is reading (docs/mesh-and-codes.md, phase 2): off until chosen, never
      * synced. Text messages only; email previews never go to the cloud.
      */
     val cloudCodes: Boolean = false,
@@ -458,7 +458,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(connectAwayChoice = enabled)
     }
 
-    /** Use cloud when no Mac is reading: only ever switched by the person on this phone, after the consent dialog. */
+    /** Use cloud when no device is reading: only ever switched by the person on this phone, after the consent dialog. */
     fun setCloudCodes(enabled: Boolean) {
         // Turning it off also forgets the install id, so a later opt-in starts as a new install at the relay.
         preferences.edit().putBoolean(KEY_CLOUD_CODES, enabled).apply { if (!enabled) remove(KEY_CLOUD_INSTALL_ID) }.apply()

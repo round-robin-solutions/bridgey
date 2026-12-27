@@ -32,8 +32,8 @@
     <string name="file_status_transferring">Передача…</string>
     <string name="file_status_not_connected">Нет соединения, файл не отправлен</string>
     <string name="file_status_connection_lost">Соединение потеряно, файл не отправлен</string>
-    <string name="file_status_off_somewhere">Передача файлов выключена на одном из ваших устройств</string>
-    <string name="file_status_off_on">Передача файлов выключена на %1$s</string>
+    <string name="file_status_off_somewhere">«Файлы» выключены на одном из ваших устройств</string>
+    <string name="file_status_off_on">«Файлы» выключены на %1$s</string>
     <string name="file_status_no_size">Приложение с этим файлом не сообщило его размер</string>
     <string name="file_status_too_large">Слишком большой файл: Bridgey отправляет файлы до %1$d ГБ</string>
     <string name="file_status_changed">Файл изменился, пока Bridgey его читал. Попробуйте снова, когда он будет готов.</string>

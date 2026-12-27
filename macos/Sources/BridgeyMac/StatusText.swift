@@ -85,7 +85,7 @@ enum StatusText {
         ("status.pingNoAnswer", #"^(.+) did not acknowledge the ping$"#, "%@ did not acknowledge the ping"),
         ("status.pingFrom", #"^Ping from (.+)$"#, "Ping from %@"),
         ("status.clipFrom", #"^This clip came from (.+)$"#, "This clip came from %@"),
-        ("status.filesOffOn", #"^File transfer is turned off on (.+)$"#, "File transfer is turned off on %@"),
+        ("status.filesOffOn", #"^File transfer is turned off on (.+)$"#, "Files is turned off on %@"),
         ("status.fileTooLarge", #"^Too large: Bridgey sends files up to (\d+) GB$"#, "Too large: Bridgey sends files up to %@ GB"),
     ].map { Pattern(key: $0.0, regex: try! NSRegularExpression(pattern: $0.1), fallback: $0.2) }
 }
