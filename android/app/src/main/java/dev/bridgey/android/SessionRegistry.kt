@@ -38,6 +38,8 @@ data class DeviceLinkState(
     val remoteAgentsMirror: Boolean = false,
     /** An agent advertised codes_detect_draft1: it has the code model and reads codes.candidate. */
     val remoteCodesDetect: Boolean = false,
+    /** An agent whose command saves files sent to it (AgentFiles.kt): the person may send it files. */
+    val remoteInbox: Boolean = false,
     /** The device advertised lan_first_draft1: the duplicate rule ranks sessions by tier (LanFirst.kt). */
     val remoteLanFirst: Boolean = false,
     /** The Mac advertised phone_control_draft1: it may control this phone inside a screen share it sees. */
