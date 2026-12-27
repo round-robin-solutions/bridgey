@@ -551,33 +551,3 @@ private struct TrayRoot: View {
         }
     }
 }
-
-// MARK: - Panel entry
-
-/// The panel's entry to the send sheet and the Tray, above the send bar.
-struct SendPanelEntry: View {
-    let model: PanelModel
-    let actions: PanelActions
-    @ObservedObject private var tray = TrayStore.shared
-    @Environment(\.brand) private var c
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: actions.chooseFile) {
-                Label(L10n.text("panel.sendFiles", fallback: "Send files"), systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
-            .disabled(!model.isConnected || !model.available.contains(.files))
-            Button(action: actions.openTray) {
-                Label(tray.items.isEmpty
-                      ? L10n.text("tray.title", fallback: "Tray")
-                      : String(format: L10n.text("panel.trayCount", fallback: "Tray \u{00B7} %d"), tray.items.count),
-                      systemImage: "tray.full")
-            }
-            .buttonStyle(PillButtonStyle(kind: tray.items.isEmpty ? .neutral : .tonal, height: 28))
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 10)
-    }
-}

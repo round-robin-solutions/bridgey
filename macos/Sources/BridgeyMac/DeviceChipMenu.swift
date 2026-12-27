@@ -23,12 +23,12 @@ extension PairingCoordinator {
 
 /// The menu of a device in the panel: how it is connected, then what it supports.
 enum DeviceChipMenu {
-    /// `chosen`: whether the panel sends to this device; nil while there is only one to choose.
-    static func items(for ring: DeviceRing, offers: DeviceChipOffers, battery: RemoteBatteryStatus?, chosen: Bool?, rediscovering: Bool, now: Date,
+    /// A click on the chip has already made the device the one the panel sends to, so nothing here chooses it.
+    static func items(for ring: DeviceRing, offers: DeviceChipOffers, battery: RemoteBatteryStatus?, rediscovering: Bool, now: Date,
                       actions: PanelActions) -> [PopUpMenuItem] {
         var groups: [[PopUpMenuItem]] = []
         if ring.state == .connected, let id = ring.deviceID {
-            groups = connected(id, name: ring.name, offers: offers, chosen: chosen, actions: actions)
+            groups = connected(id, offers: offers, actions: actions)
         } else {
             var connect: [PopUpMenuItem] = []
             if ring.canRetry, let id = ring.deviceID {
@@ -40,6 +40,9 @@ enum DeviceChipMenu {
                 connect.append(PopUpMenuItem(title: ring.trusted ? L10n.text("panel.connect", fallback: "Connect")
                                                  : String(format: L10n.text("panel.chip.pair.help", fallback: "Pair with %@"), ring.name),
                                              symbol: "link") { actions.connect(ring) })
+            } else if ring.trusted, ring.state != .connecting, let id = ring.deviceID {
+                // Not in sight: its known addresses are still worth a try.
+                connect.append(PopUpMenuItem(title: L10n.text("panel.connect", fallback: "Connect"), symbol: "link") { actions.retryDevice(id) })
             }
             groups = [connect, [settings(actions)]]
         }
@@ -57,7 +60,7 @@ enum DeviceChipMenu {
         return "\(status) \u{00B7} \(level)"
     }
 
-    private static func connected(_ id: String, name: String, offers: DeviceChipOffers, chosen: Bool?, actions: PanelActions) -> [[PopUpMenuItem]] {
+    private static func connected(_ id: String, offers: DeviceChipOffers, actions: PanelActions) -> [[PopUpMenuItem]] {
         var reach: [PopUpMenuItem] = []
         if offers.ping {
             reach.append(PopUpMenuItem(title: L10n.text("quick.ping", fallback: "Ping"), symbol: "dot.radiowaves.left.and.right") { actions.pingDevice(id) })
@@ -77,13 +80,7 @@ enum DeviceChipMenu {
         if offers.files {
             use.append(PopUpMenuItem(title: L10n.text("menu.device.files", fallback: "Phone Files"), symbol: "folder") { actions.openPhoneFiles(id) })
         }
-        var manage: [PopUpMenuItem] = []
-        if let chosen {
-            manage.append(PopUpMenuItem(title: String(format: L10n.text("panel.useDevice", fallback: "Use %@"), name), symbol: "paperplane", checked: chosen) {
-                actions.selectDevice(id)
-            })
-        }
-        manage.append(settings(actions))
+        var manage = [settings(actions)]
         manage.append(PopUpMenuItem(title: offers.moving
                                         ? L10n.text("menu.device.disconnect.moving", fallback: "Disconnect (files are moving)")
                                         : L10n.text("menu.device.disconnect", fallback: "Disconnect"),

@@ -358,7 +358,6 @@ final class PairingCoordinator: ObservableObject {
     /// denied). Pairing and reconnects wait until it clears; the panel explains why.
     @Published private(set) var pairingStoreIssue: PairingStoreIssue?
     @Published private(set) var clipboardStatus: String? = nil
-    @Published private(set) var remoteBattery: RemoteBatteryStatus? = nil
     @Published private(set) var notificationsAuthorized = false
     @Published private(set) var notificationPermissionDetermined = false
     @Published private(set) var fileTransferStatus: String? = nil
@@ -1356,7 +1355,6 @@ final class PairingCoordinator: ObservableObject {
         if state != newState { state = newState }
         let link = target?.state ?? PhoneLinkState()
         if remoteFeatures != link.remoteFeatures { remoteFeatures = link.remoteFeatures }
-        if remoteBattery != link.battery { remoteBattery = link.battery }
         if androidRinging != link.ringing { androidRinging = link.ringing }
         remoteFeatureStateReceived = link.featureStateReceived
         remoteClipboardFiles = link.remoteClipboardFiles
@@ -5955,7 +5953,7 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.enabled && registry.state(for: id)?.remoteScreen == true
     }
 
-    /// Panel > Show Phone Screen, or the device menu: the request ID, if one was sent.
+    /// Show Screen in a device's menu: the request ID, if one was sent.
     @discardableResult
     func showPhoneScreen(with id: String? = nil) -> String? {
         guard let target = id ?? registry.target(selected: selectedDeviceID), screenAvailable(for: target) else { return nil }
@@ -5967,7 +5965,7 @@ final class PairingCoordinator: ObservableObject {
         registry.state(for: id)?.remoteCamera == true && isFeatureAvailable(.files, for: id)
     }
 
-    /// Panel > File > Take Photo with [phone], or the Shortcuts action: the request ID, if sent.
+    /// Take a Photo in a device's menu, or the Shortcuts action: the request ID, if sent.
     @discardableResult
     func takePhoto(with id: String? = nil) -> String? {
         guard let target = id ?? registry.target(selected: selectedDeviceID), cameraAvailable(for: target) else { return nil }

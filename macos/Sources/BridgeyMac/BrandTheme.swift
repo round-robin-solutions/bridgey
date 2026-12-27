@@ -57,22 +57,6 @@ struct BrandPalette: Equatable {
         isDark: false
     )
 
-    /// The midnight band used in light mode (the panel header and the Settings sidebar).
-    static let band = BrandPalette(
-        bg: Color(hex: 0x050B18), s1: Color(hex: 0x0D1321), s2: Color(hex: 0x151C29), s3: Color(hex: 0x1B2333), s4: Color(hex: 0x232A38),
-        on: Color(hex: 0xF4F7FA), on2: Color(hex: 0x9AA8B8),
-        ol: Color(hex: 0x2A303F), olv: Color(hex: 0x19202D),
-        pri: Color(hex: 0x54C7F5), onpri: Color(hex: 0x050B18), good: Color(hex: 0x5EF2B2),
-        tp: Color(red: 155 / 255, green: 124 / 255, blue: 1, opacity: 0.2), tpi: Color(hex: 0xCDBDFF),
-        tb: Color(red: 84 / 255, green: 199 / 255, blue: 245 / 255, opacity: 0.18), tbi: Color(hex: 0x6AD3FF),
-        tg: Color(red: 94 / 255, green: 242 / 255, blue: 178 / 255, opacity: 0.15), tgi: Color(hex: 0x5EF2B2),
-        warn: Color(hex: 0xFFB4A8),
-        panel: Color(hex: 0x0D1321), panelBorder: Color.white.opacity(0.08),
-        switchOn: Color(hex: 0x54C7F5), switchThumb: Color(hex: 0x050B18), switchOff: Color(hex: 0x232A38),
-        ringGap: Color(hex: 0x050B18),
-        isDark: true
-    )
-
     static func forScheme(_ scheme: ColorScheme) -> BrandPalette { scheme == .dark ? .dark : .light }
 
     /// The aurora gradient: purple, blue, green.
@@ -382,15 +366,12 @@ struct DeviceRingView: View {
                 startAngle: .degrees(110),
                 endAngle: .degrees(470)
             ))
-        case .connecting, .privateNetwork:
+        case .connecting:
             Circle().fill(BrandPalette.auroraBlue)
         case .nearby:
             Circle()
                 .strokeBorder(c.good, style: StrokeStyle(lineWidth: 2, dash: [3.2, 2.6]))
                 .padding(0.5)
-        case .relay:
-            Circle()
-                .strokeBorder(BrandPalette.auroraPurple, style: StrokeStyle(lineWidth: 3, dash: [3, 3]))
         case .offline:
             Circle().fill(c.ol)
         }

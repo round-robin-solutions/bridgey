@@ -278,6 +278,9 @@
 "menu.position" = "%1$d из %2$d";
 "menu.selected" = "Выбрано";
 "menu.submenu" = "Подменю";
+"dock.clipboard" = "Буфер";
+"dock.clipboard.help" = "Текст и изображения за последние 7 дней";
+"dock.transfers.moving" = "Передаются файлы";
 "panel.battery" = "Заряд %d%%";
 "panel.battery.charging" = "Заряд %d%%, заряжается";
 "panel.call.usePhone" = "Управляйте звонком на телефоне.";
@@ -290,10 +293,7 @@
 "panel.batch.filesTo" = "На %2$@, файлов: %1$d";
 "panel.batch.itemsFrom" = "С %2$@, объектов: %1$d";
 "panel.batch.itemsTo" = "На %2$@, объектов: %1$d";
-"panel.chip.connected.help" = "Подключено. Нажмите, чтобы открыть действия.";
 "panel.chip.pair.help" = "Связать с %@";
-"panel.chip.reconnect.help" = "Подключиться к %@";
-"panel.chip.select.help" = "Отправлять на %@. Действия по правому щелчку.";
 "panel.connect" = "Подключить";
 "panel.connecting" = "Подключение к %@";
 "panel.connecting.detail" = "Устанавливается защищённое соединение";
@@ -310,10 +310,11 @@
 "panel.quit" = "Выйти из Bridgey";
 "panel.searching" = "Поиск устройств";
 "panel.searching.detail" = "Подключите оба устройства к одной сети Wi-Fi.";
+"panel.send.callCopied" = "Позвонить на скопированный номер";
+"panel.send.more" = "Отправить другое";
 "panel.settings" = "Настройки…";
-"panel.settings.help" = "Настройки";
+"panel.settings.help" = "Настройки и другое";
 "panel.transfer.details" = "Подробнее";
-"panel.useDevice" = "Выбрать %@";
 "panel.verify.match" = "Коды совпадают";
 "quit.moving.title" = "Файлы ещё передаются. Выйти из Bridgey?";
 "quit.moving.detail" = "Передача остановится. Недостающее можно отправить снова.";
@@ -325,19 +326,8 @@
 "paste.progress.percent" = "Вставка с %1$@… %2$d%%";
 "permission.offEverywhere" = "Выключено для всех устройств";
 "permission.offRemote" = "Выключено на %@";
-"quick.call" = "Звонок";
-"quick.call.help" = "Позвонить на номер из буфера обмена";
 "quick.find" = "Найти";
-"quick.find.help" = "Звонить на устройство, пока вы не остановите";
-"quick.link" = "Ссылка";
-"quick.link.help" = "Открыть скопированную ссылку или текущую вкладку браузера на другом устройстве";
-"quick.media" = "Медиа";
-"quick.media.help" = "Выберите плеер, которым управляют другие устройства";
-"quick.media.refresh" = "Обновить плеер";
-"quick.phone" = "Телефон";
-"quick.phone.help" = "Сделать фото на телефоне или посмотреть его экран";
 "quick.ping" = "Пинг";
-"quick.ping.help" = "Воспроизвести короткий сигнал на другом устройстве";
 "remote.accessibility" = "Универсальный доступ";
 "remote.accessibility.allowed" = "Разрешено";
 "remote.accessibility.off" = "Нужен, чтобы двигать указатель и печатать. macOS спросит, когда вы впервые разрешите устройство. Если вы отказали, включите Bridgey в разделе «Конфиденциальность и безопасность» > «Универсальный доступ».";
@@ -394,8 +384,6 @@
 "ring.new" = "Новое устройство";
 "ring.tailnet" = "В вашей сети Tailscale";
 "ring.offline" = "Не в сети";
-"ring.private" = "Частная сеть";
-"ring.relay" = "Через сервер";
 "send.connect" = "Подключите устройство, чтобы отправить";
 "send.empty" = "Ничего не скопировано";
 "send.help" = "Отправить буфер обмена";
@@ -710,11 +698,11 @@
 "ring.retrying" = "Повторные попытки…";
 "ring.cantReach" = "Нет связи. Пробуем снова";
 "ring.lastSeen" = "%1$@ (был в сети %2$@)";
-"ring.reconnecting.help" = "Переподключение к %@. Нажмите, чтобы повторить сейчас.";
-"ring.cantReach.help" = "Нет связи с %@. Bridgey продолжает попытки. Нажмите, чтобы повторить сейчас.";
+"ring.reconnecting.help" = "Переподключение к %@.";
+"ring.cantReach.help" = "Нет связи с %@. Bridgey продолжает попытки.";
 "ring.away" = "Не рядом";
 "ring.away.detail" = "Не в этой сети";
-"ring.away.help" = "%@ больше часа не появлялось в этой сети. Bridgey проверяет каждые 10 минут. Нажмите, чтобы повторить сейчас.";
+"ring.away.help" = "%@ больше часа не появлялось в этой сети. Bridgey проверяет каждые 10 минут.";
 "ring.namesake.help" = "Рядом новое устройство с именем %@. Если это устройство было сброшено, создайте пару с новым и удалите это.";
 "panel.retryNow" = "Повторить сейчас";
 "panel.lookAgain" = "Искать устройства снова";
@@ -990,7 +978,6 @@
 "history.download" = "Загружено";
 "history.empty" = "Передач пока нет";
 "history.empty.detail" = "Файлы и папки, которые вы отправляете или получаете, хранятся здесь 30 дней.";
-"history.entry" = "История";
 "history.entry.help" = "Все отправленные и полученные файлы";
 "history.files" = "Файлов: %d";
 "history.filter.all" = "Отправленные и полученные";
@@ -1233,8 +1220,6 @@
 "tray.sent" = "Отправлено на %2$@, объектов: %1$d";
 "tray.notSent.one" = "Объект не отправлен";
 "tray.notSent" = "Отправлено не всё";
-"panel.sendFiles" = "Отправить файлы";
-"panel.trayCount" = "Лоток · %d";
 "chip.original" = "Оригинал";
 "chip.noLocation" = "Оригинал, без геопозиции";
 "chip.noMetadata" = "Оригинал, без метаданных";
@@ -1455,7 +1440,7 @@
 "camera.feature" = "Фото для Mac";
 "camera.settings.clipboard" = "Копировать фото с камеры телефона в буфер обмена";
 "camera.settings.clipboard.detail" = "Можно вставить, как только фото придёт";
-"camera.settings.note" = "В панели в строке меню: «Телефон» > «Сделать фото на телефоне». Телефон откроет камеру, когда будет разблокирован; фото попадёт в папку полученных файлов.";
+"camera.settings.note" = "В панели в строке меню нажмите на телефон и выберите «Сделать фото». Телефон откроет камеру, когда будет разблокирован; фото попадёт в папку полученных файлов.";
 "camera.status.asked" = "Сделайте фото на %@";
 "camera.status.busy" = "%@ уже делает фото";
 "camera.status.cancelled" = "Фото отменено";
@@ -1469,8 +1454,6 @@
 "camera.status.saved" = "Фото с %@ сохранено";
 "camera.status.sending" = "Получаем фото с %@";
 "camera.status.waiting" = "Ждём фото с %@";
-"quick.file.photo" = "Сделать фото на %@";
-"quick.file.photo.none" = "Сделать фото на телефоне";
 "intent.camera.description" = "Открывает камеру на сопряжённом телефоне и возвращает фото, когда вы его сделаете.";
 "intent.camera.title" = "Сделать фото на телефоне";
 "call.confirm.title" = "Позвонить на %1$@ с %2$@?";
@@ -1551,12 +1534,10 @@
 "updates.remoteStart" = "Разрешить сопряжённым устройствам запускать обновление этого Mac";
 "updates.remoteStart.detail" = "Запускает только собственное подписанное обновление Bridgey с канала этого Mac.";
 /* Phone screen to Mac */
-"panel.phoneScreen" = "Показать экран телефона";
-"quick.file.screen" = "Показать экран: %@";
 "screen.settings.card" = "Экран телефона";
 "screen.settings.switch" = "Показывать экраны телефонов";
 "screen.settings.switch.detail" = "Экран телефона в окне на этом Mac.";
-"screen.settings.note" = "В панели меню выберите Телефон > Показать экран или начните показ на телефоне. Если телефон разрешает это Mac, кнопка «Управлять» в окне нажимает, листает и печатает на нём. Пока идёт показ, телефон показывает уведомление с кнопкой Стоп; запись не ведётся, а на этом Mac остаются только сохранённые вами снимки.";
+"screen.settings.note" = "В панели в строке меню нажмите на телефон и выберите «Показать экран» или начните показ на телефоне. Если телефон разрешает это Mac, кнопка «Управлять» в окне нажимает, листает и печатает на нём. Пока идёт показ, телефон показывает уведомление с кнопкой Стоп; запись не ведётся, а на этом Mac остаются только сохранённые вами снимки.";
 "screen.status.notConnected" = "%@ не подключён";
 "screen.status.asked" = "Просим %@ показать экран";
 "screen.status.expired" = "%@ не ответил";
@@ -2223,7 +2204,6 @@
 
 /* Clipboard History window (ClipboardHistoryWindow.swift) and Settings > Clipboard. */
 "cliphistory.title" = "История буфера обмена";
-"cliphistory.menu" = "История буфера обмена…";
 "cliphistory.image.size" = "Изображение · %@";
 "cliphistory.image.title" = "Изображение · %1$@ · %2$@";
 "cliphistory.dimensions" = "%1$d × %2$d";

@@ -1035,27 +1035,3 @@ private extension String {
     func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
     func ifEmpty(_ fallback: String?) -> String? { isEmpty ? fallback : self }
 }
-
-// MARK: - Panel entry
-
-/// The menu bar panel's way into the Calls window, while it is on for the phone.
-struct CallsPanelButton: View {
-    let action: () -> Void
-    @Environment(\.brand) private var c
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "phone").font(.system(size: 12, weight: .medium))
-                Text(L10n.text("calls.window", fallback: "Calls")).font(BrandFont.body(12, .medium))
-            }
-            .foregroundStyle(c.on)
-            .frame(maxWidth: .infinity)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.s2))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleStyle())
-        .help(L10n.text("calls.entry.help", fallback: "Call through your phone from this Mac"))
-    }
-}

@@ -5,9 +5,9 @@ import Foundation
  * Mirrors android/.../ui/StreamModel.kt.
  */
 
-/// How a device is reached right now. Each has its own ring style.
+/// Whether a device is reached right now. Each has its own ring style; the route is in the device's menu.
 enum RingState: Equatable {
-    /// Connected over the local network: the aurora gradient ring.
+    /// Connected, on any route: the aurora gradient ring.
     case connected
     /// Pairing or reconnecting.
     case connecting
@@ -15,10 +15,6 @@ enum RingState: Equatable {
     case nearby
     /// Paired but not seen: plain grey ring.
     case offline
-    /// Reached through the relay: dashed purple ring. Drawn for a connected device by its route (`shownState`).
-    case relay
-    /// Reached over a private network or directly over the internet: solid blue ring. Drawn like `relay`.
-    case privateNetwork
 }
 
 /// A trusted device that is not connected while both apps keep trying to reach it.
@@ -51,16 +47,6 @@ struct DeviceRing: Identifiable, Equatable {
     var route: TransferRouteChip? = nil
     /// Disconnected here; it stays off until Connect.
     var held = false
-
-    /// What the ring and its colour show: a connected device by its route, any other by its state.
-    var shownState: RingState {
-        guard state == .connected, let route else { return state }
-        switch route.style {
-        case .lan: return .connected
-        case .privateNetwork, .direct: return .privateNetwork
-        case .relay: return .relay
-        }
-    }
 
     var canConnect: Bool { peer?.host != nil && peer?.port != nil && (state == .nearby) }
     /// Offers "Retry now", or Connect on a device disconnected here.
@@ -517,8 +503,6 @@ func ringStatusText(_ ring: DeviceRing) -> String {
     case .nearby where ring.peer?.tailnet == true: L10n.text("ring.tailnet", fallback: "On your tailnet")
     case .nearby: ring.trusted ? L10n.text("ring.nearby", fallback: "Nearby") : L10n.text("ring.new", fallback: "New device")
     case .offline: L10n.text("ring.offline", fallback: "Offline")
-    case .relay: L10n.text("ring.relay", fallback: "Relay")
-    case .privateNetwork: L10n.text("ring.private", fallback: "Private")
     }
 }
 
@@ -537,7 +521,32 @@ func ringStatusDetail(_ ring: DeviceRing, now: Date, locale: Locale = .current, 
     return String(format: L10n.text("ring.lastSeen", fallback: "%1$@ (last seen %2$@)"), base, when)
 }
 
-/// The chip's tooltip: what is happening, with the device's name, and what a click does.
+/// What VoiceOver says after the name on a chip, and its tooltip: the chip itself shows only the ring and the battery.
+/// "Connected, Same Wi-Fi, Battery 76%".
+func ringSpokenStatus(_ ring: DeviceRing, battery: RemoteBatteryStatus?, now: Date, locale: Locale = .current, calendar: Calendar = .current) -> String {
+    var parts = ring.state == .connected
+        ? [L10n.text("ring.connected", fallback: "Connected"), ring.route?.text].compactMap { $0 }
+        : [ringStatusDetail(ring, now: now, locale: locale, calendar: calendar)]
+    if let battery {
+        parts.append(String(format: battery.isCharging
+            ? L10n.text("panel.battery.charging", fallback: "Battery %d%%, charging")
+            : L10n.text("panel.battery", fallback: "Battery %d%%"), battery.level))
+    }
+    return parts.joined(separator: ", ")
+}
+
+func batterySymbol(_ battery: RemoteBatteryStatus) -> String {
+    if battery.isCharging { return "battery.100.bolt" }
+    switch battery.level {
+    case ..<13: return "battery.0"
+    case ..<38: return "battery.25"
+    case ..<63: return "battery.50"
+    case ..<88: return "battery.75"
+    default: return "battery.100"
+    }
+}
+
+/// The tooltip of a device that is not connected: what is happening, with the device's name.
 func ringRetryHelp(_ ring: DeviceRing) -> String {
     if ring.held {
         return String(format: L10n.text("ring.held.help", fallback: "You disconnected %@. It stays off until you choose Connect."), ring.name)
@@ -545,11 +554,11 @@ func ringRetryHelp(_ ring: DeviceRing) -> String {
     let struggling = ring.reconnect?.struggling == true
     let help: String
     if ring.reconnect?.away == true {
-        help = String(format: L10n.text("ring.away.help", fallback: "%@ has not been on this network for over an hour. Bridgey checks every 10 minutes. Click to retry now."), ring.name)
+        help = String(format: L10n.text("ring.away.help", fallback: "%@ has not been on this network for over an hour. Bridgey checks every 10 minutes."), ring.name)
     } else {
         help = String(format: struggling
-            ? L10n.text("ring.cantReach.help", fallback: "Can\u{2019}t reach %@. Bridgey keeps retrying. Click to retry now.")
-            : L10n.text("ring.reconnecting.help", fallback: "Reconnecting to %@. Click to retry now."), ring.name)
+            ? L10n.text("ring.cantReach.help", fallback: "Can\u{2019}t reach %@. Bridgey keeps retrying.")
+            : L10n.text("ring.reconnecting.help", fallback: "Reconnecting to %@."), ring.name)
     }
     guard ring.namesakeNearby else { return help }
     // The usual reason: the device was reset or reinstalled and now has a new identity.
