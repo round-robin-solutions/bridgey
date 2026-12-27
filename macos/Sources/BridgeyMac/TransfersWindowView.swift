@@ -386,11 +386,11 @@ private struct TransfersHistoryList: View, Equatable {
         let urls = actions.urls(targets)
         let available = !urls.isEmpty
         var items: [PopUpMenuItem] = [
-            PopUpMenuItem(title: L10n.text("action.open", fallback: "Open"), enabled: available) { actions.open(urls) },
-            PopUpMenuItem(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"), enabled: available) { actions.quickLook(urls) },
-            PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), enabled: available) { actions.showInFinder(urls) },
-            PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), enabled: available) { actions.copy(urls) },
-            PopUpMenuItem(title: L10n.text("transfers.window.sendTo", fallback: "Send to"), enabled: available,
+            PopUpMenuItem(title: L10n.text("action.open", fallback: "Open"), symbol: "arrow.up.forward.app", enabled: available) { actions.open(urls) },
+            PopUpMenuItem(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"), symbol: "eye", enabled: available) { actions.quickLook(urls) },
+            PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), symbol: "magnifyingglass", enabled: available) { actions.showInFinder(urls) },
+            PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), symbol: "doc.on.doc", enabled: available) { actions.copy(urls) },
+            PopUpMenuItem(title: L10n.text("transfers.window.sendTo", fallback: "Send to"), symbol: "paperplane", enabled: available,
                           submenu: devices.map { device in
                               PopUpMenuItem(title: device.away ? WaitingText.menuTitle(device.name, held: device.held) : device.name) { actions.send(urls, device.id) }
                           }) {},
@@ -398,14 +398,14 @@ private struct TransfersHistoryList: View, Equatable {
         let retryable = targets.filter { $0.canRetry && !$0.canResume && !actions.urls([$0]).isEmpty }
         if targets.count == 1, item.canResume {
             // While its device is away an interrupted folder resumes by itself later.
-            items.append(PopUpMenuItem(title: L10n.text("folders.action.resume", fallback: "Resume"),
+            items.append(PopUpMenuItem(title: L10n.text("folders.action.resume", fallback: "Resume"), symbol: "play",
                                        enabled: devices.contains { $0.id == item.deviceID && !$0.away }) { actions.resume(item.id) })
         } else if !retryable.isEmpty {
-            items.append(PopUpMenuItem(title: L10n.text("action.retry", fallback: "Retry")) { actions.retry(retryable) })
+            items.append(PopUpMenuItem(title: L10n.text("action.retry", fallback: "Retry"), symbol: "arrow.clockwise") { actions.retry(retryable) })
         }
         items.append(.separator)
-        items.append(PopUpMenuItem(title: L10n.text("history.remove", fallback: "Remove from History")) { actions.remove(targets) })
-        items.append(PopUpMenuItem(title: L10n.text("transfers.window.clear", fallback: "Clear History\u{2026}")) { confirmClear() })
+        items.append(PopUpMenuItem(title: L10n.text("history.remove", fallback: "Remove from History"), symbol: "minus.circle") { actions.remove(targets) })
+        items.append(PopUpMenuItem(title: L10n.text("transfers.window.clear", fallback: "Clear History\u{2026}"), symbol: "trash", destructive: true) { confirmClear() })
         return items
     }
 }

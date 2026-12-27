@@ -14,7 +14,7 @@ struct PhoneItemActions {
     var hover: (Bool) -> Void = { _ in }
     /// The entries a drag carries (the selection when this item is in it).
     var dragEntries: () -> [PhoneFileEntry] = { [] }
-    var menu: () -> NSMenu? = { nil }
+    var menu: () -> [PopUpMenuItem] = { [] }
     var isSelected: () -> Bool = { false }
 }
 
@@ -54,6 +54,7 @@ struct PhoneItemInteraction: NSViewRepresentable {
         override func mouseExited(with event: NSEvent) { actions.hover(false) }
 
         override func mouseDown(with event: NSEvent) {
+            if RightClickView.asksForMenu(event) { return rightMouseDown(with: event) }
             window?.makeFirstResponder((window as? PhoneFilesNSWindow)?.fileListResponder ?? self)
             downEvent = event
             let flags = event.modifierFlags.intersection([.command, .shift])
@@ -93,10 +94,10 @@ struct PhoneItemInteraction: NSViewRepresentable {
             downEvent = nil
         }
 
-        override func menu(for event: NSEvent) -> NSMenu? {
+        override func rightMouseDown(with event: NSEvent) {
             window?.makeFirstResponder((window as? PhoneFilesNSWindow)?.fileListResponder ?? self)
             if !actions.isSelected() { actions.click(false, false) }
-            return actions.menu()
+            PopUpMenuPresenter.show(actions.menu(), for: event)
         }
 
         override func keyDown(with event: NSEvent) {
@@ -312,48 +313,5 @@ final class PhoneFilesNSWindow: NSWindow {
             panel.delegate = nil
         }
         super.close()
-    }
-}
-
-/// One row of a cell's context menu. An alternate replaces the row before it while its extra modifier is held.
-struct PhoneMenuEntry {
-    var title = ""
-    var enabled = true
-    var key = ""
-    var modifiers: NSEvent.ModifierFlags = []
-    var alternate = false
-    var separator = false
-    var action: () -> Void = {}
-
-    static var divider: PhoneMenuEntry { PhoneMenuEntry(separator: true) }
-}
-
-/// Builds a cell's context menu.
-@MainActor
-enum PhoneItemMenu {
-    private final class Target: NSObject {
-        let action: () -> Void
-        init(_ action: @escaping () -> Void) { self.action = action }
-        @objc func run() { action() }
-    }
-
-    static func make(_ entries: [PhoneMenuEntry]) -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for entry in entries {
-            if entry.separator {
-                menu.addItem(.separator())
-                continue
-            }
-            let target = Target(entry.action)
-            let item = NSMenuItem(title: entry.title, action: #selector(Target.run), keyEquivalent: entry.key)
-            item.keyEquivalentModifierMask = entry.modifiers
-            item.isAlternate = entry.alternate
-            item.target = target
-            item.representedObject = target
-            item.isEnabled = entry.enabled
-            menu.addItem(item)
-        }
-        return menu
     }
 }

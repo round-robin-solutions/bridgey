@@ -427,7 +427,7 @@ final class SettingsSearchKeys: ObservableObject {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        guard event.window?.identifier == Self.windowID else { return false }
+        guard !BridgeyMenu.shared.isOpen, event.window?.identifier == Self.windowID else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
             commands.send(.focus)

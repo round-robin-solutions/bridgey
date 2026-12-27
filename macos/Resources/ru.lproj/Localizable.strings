@@ -270,6 +270,14 @@
 "folders.status.waitingConflict" = "Ожидание %1$@: папка уже существует (%2$@)";
 "folders.status.waitingDestination" = "Ожидание %1$@: выберите, куда сохранить (%2$@)";
 "folders.unsupported" = "%@ пока не умеет принимать папки. Обновите там Bridgey.";
+"menu.device.disconnect" = "Отключить";
+"menu.device.disconnect.moving" = "Отключить (передаются файлы)";
+"menu.device.files" = "Файлы телефона";
+"menu.device.photo" = "Сделать фото";
+"menu.device.screen" = "Показать экран";
+"menu.position" = "%1$d из %2$d";
+"menu.selected" = "Выбрано";
+"menu.submenu" = "Подменю";
 "panel.battery" = "Заряд %d%%";
 "panel.battery.charging" = "Заряд %d%%, заряжается";
 "panel.call.usePhone" = "Управляйте звонком на телефоне.";
@@ -290,8 +298,6 @@
 "panel.connecting" = "Подключение к %@";
 "panel.connecting.detail" = "Устанавливается защищённое соединение";
 "panel.deviceSettings" = "Настройки устройства…";
-"panel.disconnect" = "Отключить %@";
-"panel.disconnect.moving" = "Отключить %@ (передаются файлы)";
 "panel.failed" = "Не удалось подключиться";
 "panel.find.detail" = "Поиск устройства";
 "panel.find.mac" = "%@ ищет этот Mac";

@@ -286,7 +286,8 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
                 }
             }
         }
-        DropMenu.show(items)
+        // The toast that offered it is on its way out.
+        PopUpMenuPresenter.show(items, owner: nil)
     }
 }
 
@@ -539,30 +540,5 @@ struct DropTilesOverlay: View {
             }
             .transition(.opacity)
         }
-    }
-}
-
-/// A native menu under the pointer (BrandTheme's presenter is private to its file).
-@MainActor
-enum DropMenu {
-    private final class Target: NSObject {
-        let action: () -> Void
-        init(_ action: @escaping () -> Void) { self.action = action }
-        @objc func run() { action() }
-    }
-
-    static func show(_ items: [PopUpMenuItem]) {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for item in items {
-            let target = Target(item.action)
-            let menuItem = NSMenuItem(title: item.title, action: #selector(Target.run), keyEquivalent: "")
-            menuItem.target = target
-            menuItem.state = item.checked ? .on : .off
-            menuItem.isEnabled = item.enabled
-            menuItem.representedObject = target
-            menu.addItem(menuItem)
-        }
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 }
