@@ -7,11 +7,11 @@ import dev.bridgey.android.folders.ConflictChoice
 import dev.bridgey.android.folders.FolderCodes
 import dev.bridgey.android.folders.FolderEnd
 import dev.bridgey.android.PairingCoordinator
-import dev.bridgey.android.DeviceConnection
 import dev.bridgey.android.PairingState
 import dev.bridgey.android.PeerActivity
 import dev.bridgey.android.PeerEvent
 import dev.bridgey.android.ClipboardSendResult
+import dev.bridgey.android.routing.NotificationRecipient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -93,13 +93,14 @@ fun folderRecord(transfer: FileTransferState): FolderRecord? {
 /**
  * Feeds the activity stream by watching the coordinator's existing state flows, plus the
  * coordinator's [PairingCoordinator.activityListener] for events that leave no state behind
- * (clipboard, ping or call from the Mac). Records only kinds, device and file names.
+ * (clipboard, ping or call from the Mac). Records kinds, device and file names and where a received file was
+ * saved; previews, app names, callers and link addresses only while previews are on.
  */
 class ActivityRecorder(
     private val log: ActivityLog,
     private val pairing: PairingCoordinator,
     private val scope: CoroutineScope,
-    /** Settings > Privacy > Show previews in activity. Off: no preview text or app names are kept. */
+    /** Settings > Privacy > Show previews in activity. Off: no preview text, app names or link addresses are kept. */
     private val showPreviews: () -> Boolean = { true },
 ) {
     private val recordedTransfers = LinkedHashSet<String>()
@@ -109,17 +110,12 @@ class ActivityRecorder(
         // One event at a time: two devices answering together must not both record the copy's item.
         pairing.activityListener = { event -> synchronized(clipGroups) { recordPeerEvent(log, event, showPreviews(), clipGroups) } }
         // Ping sent, Find Mac and Find phone arrive as PeerEvents tagged with their own device.
+        // Links name the device they went to or came from, whichever one is selected.
         scope.launch {
-            pairing.quickActions.linkDelivered.collect {
-                connected()?.let { log.record(ActivityKind.LINK_SENT, it.deviceId, it.peerName) }
-            }
+            pairing.quickActions.sentLinks.collect { recordLink(log, ActivityKind.LINK_SENT, it.deviceId, it.deviceName, it.url, showPreviews()) }
         }
         scope.launch {
-            var previous = pairing.quickActions.receivedLink.value
-            pairing.quickActions.receivedLink.collect { link ->
-                if (link != null && link != previous) connected()?.let { log.record(ActivityKind.LINK_RECEIVED, it.deviceId, it.peerName) }
-                previous = link
-            }
+            pairing.quickActions.receivedLinks.collect { recordLink(log, ActivityKind.LINK_RECEIVED, it.deviceId, it.deviceName, it.url, showPreviews()) }
         }
         scope.launch {
             var known = pairing.trustedDeviceIds.value
@@ -140,6 +136,7 @@ class ActivityRecorder(
                         log.record(
                             folder.kind, ownDevice, ownName, fileName = transfer.name, bytes = folder.bytes,
                             fileCount = folder.fileCount, destination = folder.destination, detail = folder.detail,
+                            target = transfer.savedUri?.toString(),
                         )
                         return@forEach
                     }
@@ -150,7 +147,7 @@ class ActivityRecorder(
                         TransferOutcome.RECEIVED -> ActivityKind.FILE_RECEIVED
                         TransferOutcome.FAILED -> ActivityKind.FILE_FAILED
                     }
-                    log.record(kind, ownDevice, ownName, transfer.name)
+                    log.record(kind, ownDevice, ownName, transfer.name, target = transfer.savedUri?.toString())
                 }
             }
         }
@@ -161,13 +158,9 @@ class ActivityRecorder(
         while (recordedTransfers.size > 256) recordedTransfers.remove(recordedTransfers.first())
     }
 
-    /** Called by the notification listener after it forwards a notification to the connected device. */
-    fun notificationForwarded(devices: List<DeviceConnection>, isCall: Boolean, appName: String?, caller: String?) {
-        // One item per device it went to, so each device's page shows it.
-        devices.forEach { device ->
-            recordNotification(log, device.deviceId, device.peerName, isCall, appName, caller, showPreviews())
-        }
-    }
+    /** Called once an alert or call was sent, with the devices that really received it. */
+    fun notificationForwarded(recipients: List<NotificationRecipient>, alert: ForwardedAlert) =
+        recordNotification(log, recipients, alert, showPreviews())
 
     private fun connected(): PairingState.Connected? = pairing.state.value as? PairingState.Connected
 }
@@ -244,18 +237,39 @@ internal fun recordPeerEvent(log: ActivityLog, event: PeerEvent, previews: Boole
     if (id != null && arrivalHash != null) groups?.rememberArrival(arrivalHash, id, event.deviceId, event.deviceName, now())
 }
 
-internal fun recordNotification(
-    log: ActivityLog,
-    deviceId: String,
-    deviceName: String,
-    isCall: Boolean,
-    appName: String?,
-    caller: String?,
-    previews: Boolean,
-) {
-    if (isCall) {
-        log.record(ActivityKind.CALL_SHOWN, deviceId, deviceName, preview = if (previews) caller else null)
-    } else {
-        log.record(ActivityKind.NOTIFICATIONS_SHOWN, deviceId, deviceName, appName = if (previews) appName else null)
+/** What the timeline may keep about a forwarded alert or call. */
+data class ForwardedAlert(
+    val appName: String,
+    val packageName: String,
+    /** Bridgey's hashed ID, never Android's key. */
+    val notificationId: String,
+    val isCall: Boolean = false,
+    val caller: String? = null,
+    /** The phone's own dialler, not an app's call. */
+    val phoneCall: Boolean = false,
+)
+
+/** One item for one alert, however many devices got it. Named after a device that alerted, when one did. */
+internal fun recordNotification(log: ActivityLog, recipients: List<NotificationRecipient>, alert: ForwardedAlert, previews: Boolean) {
+    val first = recipients.firstOrNull { it.alerted } ?: recipients.firstOrNull() ?: return
+    val peers = (listOf(first) + (recipients - first)).map {
+        ActivityPeer(it.deviceId, it.deviceName, if (it.alerted) ActivityPeerState.DELIVERED else ActivityPeerState.QUIET)
     }
+    if (alert.isCall) {
+        log.record(
+            ActivityKind.CALL_SHOWN, first.deviceId, first.deviceName, preview = alert.caller.takeIf { previews }, peers = peers,
+            packageName = alert.packageName.takeIf { previews && !alert.phoneCall },
+            content = if (alert.phoneCall) CALL_FROM_PHONE else CALL_FROM_APP,
+        )
+    } else {
+        log.record(
+            ActivityKind.NOTIFICATIONS_SHOWN, first.deviceId, first.deviceName, appName = alert.appName.takeIf { previews }, peers = peers,
+            packageName = alert.packageName.takeIf { previews }, notificationIds = listOf(alert.notificationId),
+        )
+    }
+}
+
+/** Link addresses can hold sign-in tokens: kept only with previews on. */
+internal fun recordLink(log: ActivityLog, kind: ActivityKind, deviceId: String?, deviceName: String, url: String, previews: Boolean) {
+    log.record(kind, deviceId, deviceName, url = url.takeIf { previews })
 }

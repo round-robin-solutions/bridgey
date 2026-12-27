@@ -54,6 +54,20 @@ class NotificationAlertRoutes(private val capacity: Int = 1_024) {
     @Synchronized fun clear() { owners.clear() }
 }
 
+/** A device that received an alert or call. [alerted]: it alerted there; otherwise it went quietly into its history. */
+data class NotificationRecipient(val deviceId: String, val deviceName: String, val alerted: Boolean)
+
+/** The devices [dispatchNotification] delivered to, by the same rule it used to choose who alerts. */
+fun <T> notificationRecipients(
+    ticket: NotificationDispatchTicket,
+    delivered: List<T>,
+    allDevices: Boolean,
+    deviceId: (T) -> String,
+    deviceName: (T) -> String,
+): List<NotificationRecipient> = delivered.map {
+    NotificationRecipient(deviceId(it), deviceName(it), alerted = allDevices || deviceId(it) == ticket.owner)
+}
+
 /** Executed on the coordinator's serial notification lane, using an immutable owner per fanout. */
 fun <T> dispatchNotification(
     ticket: NotificationDispatchTicket,

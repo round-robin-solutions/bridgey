@@ -65,6 +65,16 @@ class SmartRoutingTest {
             { _, _ -> fail("removed work must not send after the removal frame"); true }).isEmpty())
     }
 
+    /** Report 1, bug 1: the timeline said "Shown on" for every planned computer, before anything was sent. */
+    @Test fun theTimelineHearsOnlyWhoReceivedAnAlertAndWhoAlerted() {
+        val routes = NotificationAlertRoutes()
+        val ticket = routes.plan("notification") { "A" }!!
+        val delivered = dispatchNotification(ticket, listOf("A", "B", "C"), false, { routes.current(ticket) }, { it }, { mac, _ -> mac != "C" })
+        fun recipients(allDevices: Boolean) = notificationRecipients(ticket, delivered, allDevices, { it }, { "Mac $it" })
+        assertEquals(listOf(NotificationRecipient("A", "Mac A", true), NotificationRecipient("B", "Mac B", false)), recipients(false))
+        assertTrue(recipients(true).all { it.alerted })
+    }
+
     @Test fun activityChangeDuringFanoutCannotMoveItsCapturedOwner() {
         val routes = NotificationAlertRoutes()
         var activeMac = "A"
