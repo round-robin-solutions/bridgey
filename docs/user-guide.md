@@ -107,6 +107,11 @@ After this the devices reconnect on their own. To stop trusting a device, open i
   the original Bridgey only text up to 32 KiB moves.
 - **Fresh screenshot:** if you took a screenshot in the last minute, **Send copied item** sends
   it instead. This needs access to all photos.
+- **Clipboard history on the phone:** the clipboard button at the top of Home lists the text and images Bridgey
+  sent or received in the last 7 days. Tap one to copy it again. The ⋯ menu, or a long press, has Send to,
+  Share, Pin and Delete, and Open for a link. Pinned items stay until you unpin them. Passwords, codes and
+  files are never kept. To stop keeping clips, turn off **Keep new clips** there, or **Keep clipboard history**
+  in Settings > Privacy. The Mac has the same list: **Clipboard History** in the panel's File menu.
 
 Anything marked sensitive (for example by a password manager) is not sent.
 
@@ -377,7 +382,7 @@ build.
 On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are four choices.
 Each asks you to confirm and lists what it will delete. In short:
 
-- **Activity and logs:** the activity stream and the diagnostics log.
+- **Activity and logs:** the activity stream, the clipboard history (pinned items too) and the diagnostics log.
 - **Downloaded models and caches:** downloaded files and cached items that Bridgey can fetch again.
 - **Settings:** your preferences, back to defaults.
 - **Everything, including pairings:** all of the above, and the trust records. You must pair again.
