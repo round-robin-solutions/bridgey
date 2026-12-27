@@ -270,6 +270,14 @@
 "folders.status.waitingConflict" = "Waiting for %1$@: the folder already exists (%2$@)";
 "folders.status.waitingDestination" = "Waiting for %1$@: choose where to save (%2$@)";
 "folders.unsupported" = "%@ can’t receive folders yet. Update Bridgey there.";
+"menu.device.disconnect" = "Disconnect";
+"menu.device.disconnect.moving" = "Disconnect (files are moving)";
+"menu.device.files" = "Phone Files";
+"menu.device.photo" = "Take a Photo";
+"menu.device.screen" = "Show Screen";
+"menu.position" = "%1$d of %2$d";
+"menu.selected" = "Selected";
+"menu.submenu" = "Submenu";
 "panel.battery" = "Battery %d%%";
 "panel.battery.charging" = "Battery %d%%, charging";
 "panel.call.usePhone" = "Use the phone to control this call.";
@@ -290,8 +298,6 @@
 "panel.connecting" = "Connecting to %@";
 "panel.connecting.detail" = "Setting up a secure session";
 "panel.deviceSettings" = "Device Settings…";
-"panel.disconnect" = "Disconnect %@";
-"panel.disconnect.moving" = "Disconnect %@ (files are moving)";
 "panel.failed" = "Couldn’t connect";
 "panel.find.detail" = "Find device";
 "panel.find.mac" = "%@ is ringing this Mac";

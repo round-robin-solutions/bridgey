@@ -93,7 +93,7 @@ After this the devices reconnect on their own. To stop trusting a device, open i
 
 To take a device off for a while, click its chip in the Mac's menu-bar panel and choose **Disconnect**. It stays off,
 also after Bridgey restarts, until you choose **Connect** there. With several devices connected, a click on a chip picks
-the one Bridgey sends to; its options are on a right-click.
+the one Bridgey sends to; its options are on a right-click. The menu starts with how the device is connected and its battery.
 
 ## Send the clipboard and files
 
