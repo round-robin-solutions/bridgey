@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.bridgey.android.history.KeystoreHistoryKeys
 import dev.bridgey.android.updates.AutoUpdateController
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -43,11 +44,15 @@ class LocalDataResetTest {
         "bridgey.sync", "bridgey.sync.answers",
         // Update all's saved run and Update all devices automatically's records: only Everything clears them.
         "bridgey.updates.run",
+        // Notification history: its switch, the apps left out and the view.
+        "bridgey.notification_history",
     )
 
     /** Every file and directory, relative to its root. */
     private val files = listOf(
         ResetRoot.NO_BACKUP to "activity-stream.json",
+        ResetRoot.NO_BACKUP to "notification-history/history.db",
+        ResetRoot.NO_BACKUP to "notification-history/key",
         ResetRoot.NO_BACKUP to "diagnostics.json",
         ResetRoot.NO_BACKUP to "clipboard-cache/offer-1/0/data",
         ResetRoot.NO_BACKUP to "folder-transfers/abc.journal",
@@ -70,6 +75,7 @@ class LocalDataResetTest {
         preferences.forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().putString("seed", it).commit() }
         files.forEach { (root, path) -> File(roots.getValue(root), path).apply { parentFile!!.mkdirs(); writeText(path) } }
         aliases += LocalDataReset.IDENTITY_ALIAS
+        aliases += KeystoreHistoryKeys.ALIAS
         aliases += "someone.else"
     }
 
@@ -89,11 +95,18 @@ class LocalDataResetTest {
     @Test
     fun activityAndLogs() {
         reset(ResetChoice.ACTIVITY_AND_LOGS)
-        assertState(emptySet(), setOf("activity-stream.json", "diagnostics.json", "diagnostics/Bridgey-Diagnostics.json"))
+        assertState(
+            emptySet(),
+            setOf("activity-stream.json", "notification-history/history.db", "notification-history/key", "diagnostics.json", "diagnostics/Bridgey-Diagnostics.json"),
+        )
         assertEquals(
-            listOf(ResetHook.CLEAR_ACTIVITY, ResetHook.CLEAR_DIAGNOSTICS, ResetHook.CLEAR_CONNECTION_HEALTH, ResetHook.CLEAR_TRANSFER_HISTORY),
+            listOf(
+                ResetHook.CLEAR_ACTIVITY, ResetHook.CLEAR_NOTIFICATION_HISTORY, ResetHook.CLEAR_DIAGNOSTICS, ResetHook.CLEAR_CONNECTION_HEALTH,
+                ResetHook.CLEAR_TRANSFER_HISTORY,
+            ),
             hooks,
         )
+        assertFalse(KeystoreHistoryKeys.ALIAS in aliases)
         assertTrue(LocalDataReset.IDENTITY_ALIAS in aliases)
     }
 
@@ -119,11 +132,13 @@ class LocalDataResetTest {
             setOf(
                 "bridgey.settings", "bridgey.ui", "bridgey.remote", "bridgey.screenshot", "bridgey.attach", "bridgey.widgets", "bridgey.updates",
                 "bridgey.places", "bridgey.setup", "bridgey_onboarding", "bridgey.sms.asked", "bridgey.sync",
+                "bridgey.notification_history",
             ),
-            emptySet(),
+            // The history is off again, so what it kept goes too.
+            setOf("notification-history/history.db", "notification-history/key"),
         )
         // The Do Not Disturb that Follow turned on is handed back before the Focus switches go.
-        assertEquals(listOf(ResetHook.RELEASE_FOCUS, ResetHook.RELEASE_FOLDER_GRANTS), hooks)
+        assertEquals(listOf(ResetHook.CLEAR_NOTIFICATION_HISTORY, ResetHook.RELEASE_FOCUS, ResetHook.RELEASE_FOLDER_GRANTS), hooks)
         assertTrue(LocalDataReset.needsRestart(ResetChoice.SETTINGS))
     }
 
@@ -159,9 +174,12 @@ class LocalDataResetTest {
     @Test
     fun itemsAndKeptListsDoNotOverlap() {
         val small = ResetChoice.entries - ResetChoice.EVERYTHING
+        // Notification history goes with the logs and with the settings: each of them ends it.
+        val shared = setOf(ResetItem.NOTIFICATION_HISTORY)
         small.forEach { a ->
-            small.filter { it != a }.forEach { b -> assertTrue(LocalDataReset.items(a).intersect(LocalDataReset.items(b).toSet()).isEmpty()) }
+            small.filter { it != a }.forEach { b -> assertTrue((LocalDataReset.items(a).intersect(LocalDataReset.items(b).toSet()) - shared).isEmpty()) }
         }
+        assertEquals("nothing twice in the dialog", LocalDataReset.items(ResetChoice.EVERYTHING).toSet().size, LocalDataReset.items(ResetChoice.EVERYTHING).size)
         assertEquals(ResetItem.entries.toSet(), LocalDataReset.items(ResetChoice.EVERYTHING).toSet())
         ResetChoice.entries.forEach { assertTrue(LocalDataReset.kept(it).isNotEmpty()) }
         assertFalse(LocalDataReset.needsRestart(ResetChoice.ACTIVITY_AND_LOGS))

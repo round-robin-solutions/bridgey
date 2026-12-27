@@ -158,6 +158,7 @@ fun resetDoneText(choice: ResetChoice): String = stringResource(
 private fun resetItemText(item: ResetItem): String = stringResource(
     when (item) {
         ResetItem.ACTIVITY -> R.string.reset_item_activity
+        ResetItem.NOTIFICATION_HISTORY -> R.string.reset_item_notification_history
         ResetItem.DIAGNOSTICS -> R.string.reset_item_diagnostics
         ResetItem.TRANSFER_HISTORY -> R.string.reset_item_transfers
         ResetItem.LOG_FILES -> R.string.reset_item_logs

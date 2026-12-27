@@ -28,6 +28,7 @@ enum class ResetHook {
     /** Close every session before pairings go (so no Mac is told anything half-way). */
     DISCONNECT,
     CLEAR_ACTIVITY,
+    CLEAR_NOTIFICATION_HISTORY,
     CLEAR_DIAGNOSTICS,
     CLEAR_TRANSFER_HISTORY,
     CLEAR_CLIPBOARD_CACHE,
@@ -51,6 +52,15 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Live(ResetHook.CLEAR_ACTIVITY),
             ResetTarget.Path(ResetRoot.NO_BACKUP, "activity-stream.json"),
             ResetTarget.Path(ResetRoot.NO_BACKUP, "activity-stream.json.tmp"),
+        ),
+    ),
+    /** Every app's notifications kept on this phone, with the key they were sealed with. */
+    NOTIFICATION_HISTORY(
+        "notification_history",
+        listOf(
+            ResetTarget.Live(ResetHook.CLEAR_NOTIFICATION_HISTORY),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.history.HistoryStore.DIRECTORY),
+            ResetTarget.KeystoreAlias(dev.bridgey.android.history.KeystoreHistoryKeys.ALIAS),
         ),
     ),
     DIAGNOSTICS(
@@ -101,6 +111,8 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
         "features",
         listOf(
             ResetTarget.Live(ResetHook.RELEASE_FOCUS), ResetTarget.Preferences("bridgey.settings"),
+            // Notification history: its switch, the apps it leaves out and the chosen view.
+            ResetTarget.Preferences(dev.bridgey.android.history.NotificationHistory.PREFERENCES),
             ResetTarget.Preferences(dev.bridgey.android.sync.SettingsSyncController.PREFERENCES),
         ),
     ),
@@ -201,18 +213,19 @@ class LocalDataReset(private val environment: ResetEnvironment) {
         const val IDENTITY_ALIAS = "bridgey.identity.p256.v1"
 
         fun items(choice: ResetChoice): List<ResetItem> = when (choice) {
-            ResetChoice.ACTIVITY_AND_LOGS -> listOf(ResetItem.ACTIVITY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)
+            ResetChoice.ACTIVITY_AND_LOGS -> listOf(ResetItem.ACTIVITY, ResetItem.NOTIFICATION_HISTORY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)
             ResetChoice.MODELS_AND_CACHES -> listOf(
                 ResetItem.UPDATE_APKS, ResetItem.CLIPBOARD_CACHE, ResetItem.FOLDER_JOURNALS, ResetItem.MAC_ACTION_CATALOGS, ResetItem.OTHER_CACHES,
             )
-            ResetChoice.SETTINGS -> listOf(ResetItem.FEATURE_SETTINGS, ResetItem.APP_PREFERENCES, ResetItem.UPDATE_CHANNEL, ResetItem.FOLDER_PLACES, ResetItem.SETUP)
+            // The history goes back to off, so what it kept goes too.
+            ResetChoice.SETTINGS -> listOf(ResetItem.NOTIFICATION_HISTORY, ResetItem.FEATURE_SETTINGS, ResetItem.APP_PREFERENCES, ResetItem.UPDATE_CHANNEL, ResetItem.FOLDER_PLACES, ResetItem.SETUP)
             ResetChoice.EVERYTHING -> (
                 items(ResetChoice.ACTIVITY_AND_LOGS) + items(ResetChoice.MODELS_AND_CACHES) + items(ResetChoice.SETTINGS) +
                     listOf(
                         ResetItem.TRUSTED_DEVICES, ResetItem.IDENTITY, ResetItem.RECONNECT_ADDRESSES, ResetItem.CODES_LINK, ResetItem.WHATS_NEW,
                         ResetItem.UPDATE_RECORDS,
                     )
-                )
+                ).distinct()
         }
 
         fun kept(choice: ResetChoice): List<ResetKept> = when (choice) {

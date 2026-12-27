@@ -106,6 +106,8 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
         val bridgey = application as BridgeyApplication
         if (sbn.packageName != packageName) ShownNotifications.posted(notificationToken(sbn.key), sbn.isClearable)
         if (!bridgey.isPrimaryUser || !bridgey.isBridgeyEnabled || sbn.packageName == packageName) return
+        // Before every forwarding rule: the history on this phone keeps apps that no computer gets.
+        bridgey.notificationHistory.posted(sbn.notification, sbn.key, sbn.packageName, sbn.postTime)
         if (bridgey.settings.state.value.globalFeatures[BridgeyFeature.CALL_QUIET] == true) {
             bridgey.pairing.callQuietNotificationPosted(sbn,
                 sbn.notification.category == Notification.CATEGORY_CALL && isTelephonyCallSource(sbn.packageName))
@@ -283,6 +285,7 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         super.onNotificationRemoved(sbn)
         ShownNotifications.removed(notificationToken(sbn.key))
+        (application as BridgeyApplication).takeIf { it.isPrimaryUser }?.notificationHistory?.removed(sbn.key)
         runCatching { (application as BridgeyApplication).pairing.callQuietNotificationRemoved(sbn) }
         // A call's card waits for the call to end; a re-posted call continues it.
         callLifecycle.notificationRemoved(sbn.key)?.let { callId ->
