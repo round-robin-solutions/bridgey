@@ -6212,7 +6212,8 @@ final class PairingCoordinator: ObservableObject {
             call.notificationID,
             deviceID: call.deviceID,
             actionToken: action.id,
-            replyText: nil
+            replyText: nil,
+            source: nil
         )
         // Other actions (speaker, mute) change nothing the phone reports, so there is nothing to wait for.
         if role != .other { followCallAction(CallCardProgress(call: call, actionID: action.id, role: role, state: reachable ? .waiting : .failed)) }
