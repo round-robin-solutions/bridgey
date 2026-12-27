@@ -54,7 +54,7 @@ struct SettingsCardView: View {
         case .ping: PingCard(model: model, actions: actions)
         case .clipboard: ClipboardCard(model: model, actions: actions)
         case .files: FilesCard(model: model, actions: actions)
-        case .media: MediaCard(model: model, actions: actions)
+        case .media: MediaSettingsCard(model: model, actions: actions)
         case .links: LinksCard(model: model, actions: actions)
         case .notifications: NotificationsCard(model: model, actions: actions)
         case .codes: CodesCard(model: model, actions: actions)
@@ -313,7 +313,7 @@ struct FilesCard: View {
     }
 }
 
-struct MediaCard: View {
+struct MediaSettingsCard: View {
     let model: SettingsModel
     let actions: SettingsActions
 
