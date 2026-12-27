@@ -262,6 +262,8 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
     var onOpenConversation: ((String, Int?) -> Void)?
     /// A Bridgey notification that points at Settings (the email code model prompt): the pane's raw value.
     var onOpenSettingsPane: ((String) -> Void)?
+    /// A Bridgey notification that points at the Transfers window (a send that waited too long).
+    var onOpenTransfers: (() -> Void)?
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -284,6 +286,10 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
         }
         if let pane = userInfo[openSettingsPaneUserInfoKey] as? String {
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier { onOpenSettingsPane?(pane) }
+            return
+        }
+        if userInfo[openTransfersUserInfoKey] as? Bool == true {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier { onOpenTransfers?() }
             return
         }
         if let codeReference = userInfo[codeReferenceUserInfoKey] as? String,
@@ -373,6 +379,8 @@ final class PairingCoordinator: ObservableObject {
     private var macScreenTestDisplays: SyntheticDisplays?
     /// Files 2.0: every finished transfer, for the History window and Show in Finder (owner-only, 30 days).
     let transferHistory = TransferHistoryStore()
+    /// Sends to paired devices that are away: they go when the device is back (WaitingSends.swift).
+    let waitingSends = WaitingSends()
     /// Notifications for files and folders that arrive from a phone (Files 2.0 quick win).
     private let receivedNotifier = ReceivedNotifier()
     /// Without notification permission: what arrives together is revealed in Finder once, together.
@@ -655,6 +663,7 @@ final class PairingCoordinator: ObservableObject {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.keepResumableIncoming()
+                    self?.recordUnfinishedSends()
                     self?.transferHistory.flush()
                 }
             }
@@ -695,6 +704,14 @@ final class PairingCoordinator: ObservableObject {
             Task { @MainActor [weak self] in
                 if let pane = SettingsPane(rawValue: raw) { self?.openSettingsPane?(pane) }
             }
+        }
+        notificationPresenter.onOpenTransfers = { [weak self] in
+            Task { @MainActor [weak self] in self?.showFileTransferWindow(history: true) }
+        }
+        waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, expired: true) }
+        DispatchQueue.main.async { [weak self] in
+            self?.waitingSends.expire()
+            DroppedData.prune(now: Date())
         }
         notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text in
             Task { @MainActor [weak self] in self?.sendSmsReply(notificationID, deviceID: deviceID, text: text) }
@@ -1239,6 +1256,7 @@ final class PairingCoordinator: ObservableObject {
         folders.forget(deviceID)
         folderReceiver.forget(deviceID)
         transferHistory.forget(deviceID: deviceID)
+        waitingSends.forget(deviceID: deviceID)
         clearClipboardCache()
         trustRegistry.remove(deviceID: deviceID)
         protocolPins.remove(deviceID)
@@ -2053,6 +2071,38 @@ final class PairingCoordinator: ObservableObject {
         return true
     }
 
+    /// Sends a history item to one connected device, as copying it here would. Nil when it is on its way, else why not.
+    func sendClipboardHistory(_ entry: ClipboardHistoryEntry, to deviceID: String) -> String? {
+        guard let current = registry.session(for: deviceID), registry.isActive(current) else {
+            return L10n.text("sendsheet.failed", fallback: "Could not send. Check the connection.")
+        }
+        guard let data = clipboardHistory.data(of: entry) else { return StatusText.localized("Could not prepare the clipboard") }
+        guard isFeatureAvailable(.clipboard, for: deviceID) else { return StatusText.localized("Clipboard is turned off on one of your devices") }
+        let offers = settings.clipboardFilesEnabled && registry.state(for: deviceID)?.remoteClipboardFiles == true
+        switch entry.kind {
+        case .text:
+            let text = String(decoding: data, as: UTF8.self)
+            if clipboardTextFits(text) {
+                sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+            } else if offers {
+                sendClipboardOffer(.offerText(text: text, html: nil), sensitive: false, automatic: false, to: [current])
+            } else {
+                return StatusText.localized("Clipboard exceeds 32 KiB. Send large text or diagnostics as a file.")
+            }
+        case .image:
+            if offers {
+                sendClipboardOffer(.offerImages([ClipboardImageClip(data: data, mime: entry.mime ?? "image/png")]), sensitive: false, automatic: false, to: [current])
+            } else {
+                // A device that takes no copied images gets the picture as a file.
+                let payload = DropPayload.image(data, ext: clipboardFileExtension(forMime: entry.mime ?? "image/png"))
+                guard SendDispatcher.send([payload], to: deviceID, pairing: self, optimization: .original) != nil else {
+                    return SendDispatcher.failure([payload], to: deviceID, pairing: self)
+                }
+            }
+        }
+        return nil
+    }
+
     /// A clip arrived from `current`. The same clip passed on by another device within a minute
     /// joins the first item instead of adding a row.
     private func recordClipArrival(hash: String, in current: Session, record: () -> Int64?) {
@@ -2399,7 +2449,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     @discardableResult
-    private func sendItems(_ urls: [URL], to targetID: String) -> Bool {
+    private func sendItems(_ urls: [URL], to targetID: String, quietly: Bool = false) -> Bool {
         var files: [URL] = []
         var directories: [URL] = []
         for url in urls where url.isFileURL {
@@ -2416,10 +2466,10 @@ final class PairingCoordinator: ObservableObject {
             }
         }
         guard !files.isEmpty || !directories.isEmpty else { return false }
-        if !files.isEmpty { queueFiles(files, to: targetID) }
+        if !files.isEmpty { queueFiles(files, to: targetID, quietly: quietly) }
         // A phone without folder support gets the files only; the status says why the folders stayed here.
-        let foldersAccepted = !directories.isEmpty && folders.send(directories, to: targetID)
-        if foldersAccepted { beginFileTransferUI() }
+        let foldersAccepted = !directories.isEmpty && folders.send(directories, to: targetID, quietly: quietly)
+        if foldersAccepted, !quietly { beginFileTransferUI() }
         return !files.isEmpty || foldersAccepted
     }
 
@@ -2436,9 +2486,10 @@ final class PairingCoordinator: ObservableObject {
         return sendItems(urls)
     }
 
-    /// Sends files and folders to one phone (drop tiles, Tray, send sheet). Nil: the selected phone.
+    /// Sends files and folders to one phone (drop tiles, Tray, send sheet). Nil: the selected phone. `quietly`: nobody
+    /// asked just now (a send that waited), so no window comes forward.
     @discardableResult
-    func sendDroppedFiles(_ urls: [URL], to deviceID: String?) -> Bool {
+    func sendDroppedFiles(_ urls: [URL], to deviceID: String?, quietly: Bool = false) -> Bool {
         guard let id = deviceID else { return sendDroppedFiles(urls) }
         guard registry.session(for: id) != nil else {
             fileTransferStatus = "Not connected, so the file was not sent"
@@ -2448,7 +2499,7 @@ final class PairingCoordinator: ObservableObject {
             fileTransferStatus = "File transfer is turned off on one of your devices"
             return false
         }
-        return sendItems(urls, to: id)
+        return sendItems(urls, to: id, quietly: quietly)
     }
 
     /// Sends text as a clipboard update to one phone (Tray text and links). Nil: the selected phone.
@@ -2562,7 +2613,7 @@ final class PairingCoordinator: ObservableObject {
         queueFiles(urls, to: targetID)
     }
 
-    private func queueFiles(_ urls: [URL], to targetID: String) {
+    private func queueFiles(_ urls: [URL], to targetID: String, quietly: Bool = false) {
         let queuedAt = Date()
         let status = L10n.text("files.queued", fallback: "Queued")
         var queue = fileSendQueues[targetID] ?? FileSendQueue<OutgoingQueueItem>()
@@ -2577,13 +2628,15 @@ final class PairingCoordinator: ObservableObject {
                 active: true,
                 startedAt: queuedAt.addingTimeInterval(Double(index) / 1_000),
                 queued: true,
+                localURL: url,
                 deviceID: targetID
             )
             queue.enqueue(id: transferID, item: .file(url))
         }
         fileSendQueues[targetID] = queue
         pruneTransferHistory()
-        beginFileTransferUI()
+        fileTransferActive = true
+        if !quietly { beginFileTransferUI() }
         startNextQueuedFile(for: targetID)
     }
 
@@ -2626,7 +2679,6 @@ final class PairingCoordinator: ObservableObject {
         let limit = FileLimits.maximum(large: registry.session(for: targetID)?.largeFiles == true)
         let preparationCancellation = FileCancellationToken()
         filePreparationCancellations[transferID] = preparationCancellation
-        beginFileTransferUI()
         fileTransferStatus = "Preparing \(url.lastPathComponent)…"
         updateFileTransfer(id: transferID, name: url.lastPathComponent, status: fileTransferStatus!, active: true)
         diagnostics.record(category: "transfer", event: "send_started")
@@ -2745,6 +2797,7 @@ final class PairingCoordinator: ObservableObject {
                         }
                         self.fileTransferStatus = "File transfer interrupted"
                         self.markFileTransferFinished(id: transferID, status: "Transfer interrupted; reconnect to retry")
+                        self.recordUnfinishedSend(transferID, phoneID: current.remoteDeviceID)
                         self.fileTransferActive = self.fileTransfers.values.contains(where: { $0.active })
                         self.finishQueuedFile(transferID)
                         return
@@ -2814,9 +2867,15 @@ final class PairingCoordinator: ObservableObject {
         finishQueuedFile(transferID)
     }
 
-    func retryFileTransfer(id transferID: String) {
+    func retryFileTransfer(id transferID: String, quietly: Bool = false) {
+        if let targetID = transferDevices[transferID] ?? fileTransfers[transferID]?.deviceID ?? session?.remoteDeviceID,
+           registry.session(for: targetID) == nil {
+            retryWhenBack(transferID, to: targetID)
+            return
+        }
         if folders.owns(transferID) {
             transferDevices.removeValue(forKey: transferID)
+            transferHistory.remove(transferID)
             folders.sendAgain(transferID)
             return
         }
@@ -2835,8 +2894,52 @@ final class PairingCoordinator: ObservableObject {
         fileTransfers.removeValue(forKey: transferID)
         outgoingFileSources.removeValue(forKey: transferID)
         transferDevices.removeValue(forKey: transferID)
+        // The new attempt has an entry of its own.
+        transferHistory.remove(transferID)
         diagnostics.record(category: "transfer", event: "retry_started")
-        queueFiles([url], to: targetID)
+        queueFiles([url], to: targetID, quietly: quietly)
+    }
+
+    /// Retry while the device is away: the file or folder goes when the device is back (WaitingSends.swift).
+    private func retryWhenBack(_ transferID: String, to deviceID: String) {
+        // An interrupted folder resumes by itself then, from where it stopped.
+        guard !folders.canResume(transferID) else {
+            fileTransferStatus = WaitingText.whenBack(phoneName(deviceID))
+            return
+        }
+        guard let url = folders.owns(transferID) ? folders.root(of: transferID) : outgoingFileSources[transferID] else { return }
+        // What went out before is sent as it is.
+        guard hold([.files([url])], for: deviceID, optimization: .original) else {
+            if !folders.owns(transferID) {
+                markFileTransferFinished(id: transferID, status: isAway(deviceID) ? "Could not read the selected file"
+                    : "File transfer is turned off on one of your devices")
+            }
+            return
+        }
+        autoResume.remove(transferID)
+        transferHistory.remove(transferID)
+        if folders.owns(transferID) {
+            folders.release(transferID)
+        } else {
+            fileTransfers.removeValue(forKey: transferID)
+            outgoingFileSources.removeValue(forKey: transferID)
+            transferDevices.removeValue(forKey: transferID)
+        }
+        fileTransferStatus = WaitingText.whenBack(phoneName(deviceID))
+    }
+
+    /// A send that stopped before its end is in the history too, so Retry is still there after a restart.
+    private func recordUnfinishedSend(_ transferID: String, phoneID: String) {
+        // Forgetting a device disconnects it after its history went.
+        guard trustedDeviceIDs.contains(phoneID), let source = outgoingFileSources[transferID], let row = fileTransfers[transferID] else { return }
+        recordFileHistory(transferID, direction: .sent, outcome: .incomplete, name: row.name, bytes: 0, localURL: source, phoneID: phoneID)
+    }
+
+    /// Quitting: the files still being sent or queued.
+    private func recordUnfinishedSends() {
+        for row in fileTransfers.values where row.active {
+            if let phoneID = transferDevices[row.id] { recordUnfinishedSend(row.id, phoneID: phoneID) }
+        }
     }
 
     /// Resume on a folder row: the same transfer, offered again with resume.
@@ -2870,8 +2973,9 @@ final class PairingCoordinator: ObservableObject {
         fileDropWindow?.show()
     }
 
-    /// A transfer starts: the Transfers window comes forward once for a run of transfers (until none is left), not
-    /// for every file, so a batch does not take focus file after file and a window closed meanwhile stays closed.
+    /// A send started on this Mac: the Transfers window comes forward once for a run of transfers (until none is left),
+    /// not for every file, so a batch does not take focus file after file and a window closed meanwhile stays closed.
+    /// Files that arrive never bring it forward: someone may be typing, and they have their own notification.
     private func beginFileTransferUI() {
         fileTransferActive = true
         if fileTransferWindow == nil {
@@ -3355,6 +3459,8 @@ final class PairingCoordinator: ObservableObject {
                 // Single files a disconnect interrupted go again, within 24 hours (files_resume_draft1).
                 if current.fileResume { fileResumePhones.insert(phoneID) } else { fileResumePhones.remove(phoneID) }
                 resumeInterruptedFiles(phoneID, in: current)
+                // What was sent to it while it was away.
+                sendWaiting(to: phoneID)
                 refreshPhoneFreeSpace(phoneID)
                 sendActionsCatalog(to: current)
                 if draftKeys[focusSyncFeatureKey] == true, let active = focusSync.stateForNewPhone {
@@ -3607,7 +3713,6 @@ final class PairingCoordinator: ObservableObject {
                 }
                 incomingFiles[offer.transferId] = transfer
                 transferDevices[offer.transferId] = current.remoteDeviceID
-                beginFileTransferUI()
                 if case let .checking(length, _) = transfer.phase {
                     // A partial kept from an earlier attempt: read it again before proposing to resume after it.
                     let status = String(format: L10n.text("files.resume.checking", fallback: "Checking the part of %@ already received…"), transfer.displayName)
@@ -4214,6 +4319,7 @@ final class PairingCoordinator: ObservableObject {
             let files = interrupted.filter { outgoingFileSources[$0] != nil }.map { ($0, fileTransfers[$0]?.startedAt ?? Date()) }
             autoResume.interrupted(files.map { (id: $0.0, startedAt: $0.1) }, phone: id, at: Date())
         }
+        interrupted.forEach { recordUnfinishedSend($0, phoneID: id) }
         let affected = fileTransfers.filter { ids.contains($0.key) }
         fileTransfers = fileTransfers.filter { !ids.contains($0.key) }.merging(recoverInterruptedTransfers(affected)) { $1 }
         pruneTransferHistory()
@@ -8559,7 +8665,7 @@ extension PairingCoordinator {
         for transferID in autoResume.due(phone: phoneID, now: Date(), enabled: settings.autoResumeFiles)
             where outgoingFileSources[transferID] != nil && fileTransfers[transferID]?.active != true {
             BridgeyLog.files.notice("file sent again after an interruption transfer=\(String(transferID.prefix(8)), privacy: .public)")
-            retryFileTransfer(id: transferID)
+            retryFileTransfer(id: transferID, quietly: true)
         }
     }
 }

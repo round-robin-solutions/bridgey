@@ -78,6 +78,8 @@ final class FolderSender {
         var upload: UploadRequest?
         /// Why it ended, for the upload's completion.
         var endCode: String?
+        /// It waited for the phone to come back (WaitingSends.swift): the last place used, or the first, without asking.
+        var quiet = false
 
         init(id: String, phoneID: String, root: URL, options: FolderScanOptions, startedAt: Date) {
             self.id = id
@@ -250,7 +252,7 @@ final class FolderSender {
     /// Folders dropped or picked for one phone. Each becomes one queue item. False when the phone cannot
     /// receive folders (nothing is sent; the status says so).
     @discardableResult
-    func send(_ folders: [URL], to phoneID: String) -> Bool {
+    func send(_ folders: [URL], to phoneID: String, quietly: Bool = false) -> Bool {
         guard let host else { return false }
         guard let support = host.folderSupport(for: phoneID), support.folders else {
             host.folderStatus(FolderText.cannotReceive(host.phoneName(phoneID)))
@@ -260,6 +262,7 @@ final class FolderSender {
         for (index, url) in folders.enumerated() {
             let item = Item(id: UUID().uuidString.lowercased(), phoneID: phoneID, root: url, options: host.folderScanDefaults,
                             startedAt: now.addingTimeInterval(Double(index) / 1_000))
+            item.quiet = quietly
             items[item.id] = item
             publish(item)
             startScan(item)
@@ -303,7 +306,13 @@ final class FolderSender {
                 item.mode = listed.mode
                 switch listed.mode {
                 case .senderPicks:
-                    self.presentSheet(item, listed: listed)
+                    if item.quiet, let place = self.quietPlace(item, listed: listed) {
+                        item.destination = place.destination
+                        item.destinationLabel = place.label
+                        self.enqueue(item)
+                    } else {
+                        self.presentSheet(item, listed: listed)
+                    }
                 case .receiverAsks:
                     self.enqueue(item)
                 case .fixed:
@@ -318,6 +327,16 @@ final class FolderSender {
                 self.end(item, state: .incomplete, text: FolderText.rejection(code: code, phone: host.phoneName(item.phoneID), needed: nil, free: nil), sendAgain: true)
             }
         }
+    }
+
+    /// Where a folder goes when nobody is there to choose: the last place used for this phone, or the first available.
+    private func quietPlace(_ item: Item, listed: PlacesListedPayload) -> (destination: FolderDestination, label: String)? {
+        let available = listed.places.filter(\.available)
+        if let last = memory.last(for: item.phoneID), let place = available.first(where: { $0.placeId == last.placeId }) {
+            return (last, ([place.label] + FolderPaths.components(last.path)).joined(separator: "/"))
+        }
+        guard let place = available.first(where: { $0.placeId == defaultPlaceID }) ?? available.first else { return nil }
+        return (FolderDestination(placeId: place.placeId, path: ""), place.label)
     }
 
     private func enqueue(_ item: Item) {
@@ -627,6 +646,15 @@ final class FolderSender {
         send([root], to: item.phoneID)
     }
 
+    func root(of id: String) -> URL? { items[id].map { $0.journal?.resolveRoot() ?? $0.root } }
+
+    /// The folder waits for its phone with the other sends (WaitingSends.swift), so it leaves this list.
+    func release(_ id: String) {
+        guard let item = items.removeValue(forKey: id) else { return }
+        item.scanToken.cancel()
+        host?.folderRowRemoved(id)
+    }
+
     func canResume(_ id: String) -> Bool { items[id].map { $0.journal != nil && ($0.state == .interrupted || $0.canResume) } ?? false }
     func canSendAgain(_ id: String) -> Bool { items[id]?.canSendAgain ?? false }
 
@@ -933,12 +961,14 @@ final class FolderSender {
                                   bytes: item.progress.bytesTotal, destination: item.destinationLabel, detail: detail)
         let outcome: TransferHistoryEntry.Outcome = kind == .folderSent ? .completed : (end == "cancelled" ? .cancelled : .incomplete)
         let singleFile = item.into && item.roots.count == 1 && item.progress.filesTotal == 1 && item.hashed?.folderCount == 0
-        host.recordHistory(TransferHistoryEntry(
+        var entry = TransferHistoryEntry(
             id: item.id, date: Date(), direction: .sent, deviceID: item.phoneID, deviceName: host.phoneName(item.phoneID),
             name: item.displayName, isFolder: !singleFile, fileCount: item.progress.filesTotal,
             bytes: outcome == .completed ? item.progress.bytesTotal : item.progress.bytesDone, outcome: outcome,
             localPath: (item.into ? item.roots.first : item.root)?.path, destination: item.destinationLabel
-        ))
+        )
+        if item.into { entry.upload = true }
+        host.recordHistory(entry)
     }
 
     // MARK: Rows
