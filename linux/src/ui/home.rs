@@ -174,8 +174,8 @@ fn device_icon(d: &Device) -> &'static str {
         Some("android") | Some("ios") => "phone-symbolic",
         Some("macos") | Some("windows") | Some("linux") => "computer-symbolic",
         Some("cli") => "network-server-symbolic",
-        // Discovery tells the platform; a device paired by address may not have said: most are phones.
-        _ => "phone-symbolic",
+        // Only discovery tells the platform: a server, or a device paired by address, may not have said.
+        _ => "network-workgroup-symbolic",
     }
 }
 
@@ -481,4 +481,17 @@ pub fn render(app: &Rc<App>) {
     h.activity_box.set_visible(!st.activity.is_empty());
     drop(shown);
     let _ = glib::ControlFlow::Continue;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_of_an_unknown_kind_is_not_drawn_as_a_phone() {
+        let icon = |platform: Option<&str>| device_icon(&Device { platform: platform.map(str::to_string), ..Default::default() });
+        assert_eq!(icon(None), "network-workgroup-symbolic");
+        assert_eq!(icon(Some("cli")), "network-server-symbolic");
+        assert_eq!(icon(Some("android")), "phone-symbolic");
+    }
 }
