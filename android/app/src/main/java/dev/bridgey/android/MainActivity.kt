@@ -727,7 +727,7 @@ private fun BridgeyApp(
     var forgetting by remember { mutableStateOf<DeviceRing?>(null) }
     val targetPick = rememberSaveable(saver = dev.bridgey.android.ui.TargetPick.Saver) { dev.bridgey.android.ui.TargetPick() }
     var pickedTarget by targetPick::deviceId
-    val pageActivity = LocalContext.current as? android.app.Activity
+    val pageActivity = androidx.activity.compose.LocalActivity.current
     androidx.lifecycle.compose.LifecycleStartEffect(targetPick) {
         targetPick.started()
         onStopOrDispose { targetPick.stopped(rotating = pageActivity?.isChangingConfigurations == true) }
