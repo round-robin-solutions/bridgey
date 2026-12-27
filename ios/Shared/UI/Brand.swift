@@ -302,8 +302,10 @@ struct DeviceRingView: View {
         switch platform {
         case "macos": "laptopcomputer"
         case "windows", "linux": "pc"
-        case "ios": "iphone"
-        default: "smartphone"
+        case "android": "smartphone"
+        // An iPad says "ios" too, and a device paired by its address may not have said what it is.
+        case "ios": "ipad.and.iphone"
+        default: "laptopcomputer.and.iphone"
         }
     }
 }
