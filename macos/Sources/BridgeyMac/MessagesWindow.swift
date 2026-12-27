@@ -760,11 +760,11 @@ private struct MessagesLiveView: View {
         let number = String(url.absoluteString.dropFirst("tel:".count))
         var items: [PopUpMenuItem] = []
         if let phoneID, pairing.canCall(through: phoneID) {
-            items.append(PopUpMenuItem(title: String(format: L10n.text("calls.menu.call", fallback: "Call %@"), number)) { call(number) })
+            items.append(PopUpMenuItem(title: String(format: L10n.text("calls.menu.call", fallback: "Call %@"), number), symbol: "phone") { call(number) })
         }
-        items.append(PopUpMenuItem(title: String(format: L10n.text("sms.to.number", fallback: "Text %@"), number)) { actions.message(number) })
-        items.append(PopUpMenuItem(title: L10n.text("calls.menu.copy", fallback: "Copy Number")) { copy(number) })
-        DispatchQueue.main.async { DropMenu.show(items) }
+        items.append(PopUpMenuItem(title: String(format: L10n.text("sms.to.number", fallback: "Text %@"), number), symbol: "message") { actions.message(number) })
+        items.append(PopUpMenuItem(title: L10n.text("calls.menu.copy", fallback: "Copy Number"), symbol: "doc.on.doc") { copy(number) })
+        DispatchQueue.main.async { PopUpMenuPresenter.show(items, owner: MessagesWindowController.current) }
     }
 
     private func call(_ number: String) {
@@ -908,7 +908,7 @@ private struct MessagesLiveView: View {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
-        guard MessagesWindowController.owns(event.window), model.availability == .ready else { return false }
+        guard !BridgeyMenu.shared.isOpen, MessagesWindowController.owns(event.window), model.availability == .ready else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let editing = event.window?.firstResponder is NSText
@@ -1164,28 +1164,32 @@ private struct ConversationMenu {
         return row.id
     }
 
-    @ViewBuilder var items: some View {
+    var items: [PopUpMenuItem] {
+        let pinned = allPinned, muted = allMuted
+        let mark = PopUpMenuShortcut(key: "u", modifiers: [.command, .shift])
+        var items: [PopUpMenuItem] = []
         if anyUnread {
-            Button(L10n.text("sms.action.read", fallback: "Mark as read")) { actions.markRead(ids) }
-                .keyboardShortcut("u", modifiers: [.command, .shift])
+            items.append(PopUpMenuItem(title: L10n.text("sms.action.read", fallback: "Mark as read"), symbol: "envelope.open", shortcut: mark) { actions.markRead(ids) })
         } else {
-            Button(L10n.text("sms.action.unread", fallback: "Mark as unread")) { actions.markUnread(ids) }
-                .keyboardShortcut("u", modifiers: [.command, .shift])
+            items.append(PopUpMenuItem(title: L10n.text("sms.action.unread", fallback: "Mark as unread"), symbol: "envelope.badge", shortcut: mark) { actions.markUnread(ids) })
         }
-        Button(allPinned ? L10n.text("sms.action.unpin", fallback: "Unpin") : L10n.text("sms.action.pin", fallback: "Pin")) { actions.pin(ids, !allPinned) }
-        Button(allMuted ? L10n.text("sms.action.unmute", fallback: "Unmute") : L10n.text("sms.action.mute", fallback: "Mute")) { actions.mute(ids, !allMuted) }
+        items.append(PopUpMenuItem(title: pinned ? L10n.text("sms.action.unpin", fallback: "Unpin") : L10n.text("sms.action.pin", fallback: "Pin"),
+                                   symbol: pinned ? "pin.slash" : "pin") { actions.pin(ids, !pinned) })
+        items.append(PopUpMenuItem(title: muted ? L10n.text("sms.action.unmute", fallback: "Unmute") : L10n.text("sms.action.mute", fallback: "Mute"),
+                                   symbol: muted ? "bell" : "bell.slash") { actions.mute(ids, !muted) })
         if allArchived {
-            Button(L10n.text("sms.action.unarchive", fallback: "Unarchive")) { actions.unarchive(ids) }
+            items.append(PopUpMenuItem(title: L10n.text("sms.action.unarchive", fallback: "Unarchive"), symbol: "tray.and.arrow.up") { actions.unarchive(ids) })
         } else {
-            Button(L10n.text("sms.action.archive", fallback: "Archive")) { actions.archive(ids) }
+            items.append(PopUpMenuItem(title: L10n.text("sms.action.archive", fallback: "Archive"), symbol: "archivebox") { actions.archive(ids) })
         }
         if let blockable {
-            Divider()
-            Button(L10n.text("sms.action.block", fallback: "Block on phone\u{2026}")) { actions.blockOnPhone(blockable) }
+            items.append(.separator)
+            items.append(PopUpMenuItem(title: L10n.text("sms.action.block", fallback: "Block on phone\u{2026}"), symbol: "hand.raised") { actions.blockOnPhone(blockable) })
         }
-        Divider()
-        Button(L10n.text("sms.action.deleteMenu", fallback: "Delete\u{2026}"), role: .destructive) { actions.delete(ids) }
-            .keyboardShortcut(.delete, modifiers: [.command])
+        items.append(.separator)
+        items.append(PopUpMenuItem(title: L10n.text("sms.action.deleteMenu", fallback: "Delete\u{2026}"), symbol: "trash", destructive: true,
+                                   shortcut: PopUpMenuShortcut(key: PopUpMenuShortcut.delete)) { actions.delete(ids) })
+        return items
     }
 }
 
@@ -1254,11 +1258,11 @@ private struct MessagesSidebar: View {
     }
 
     private var phonePicker: some View {
-        Button {
-            DropMenu.show(model.phones.map { phone in
+        PopUpMenuButton(items: {
+            model.phones.map { phone in
                 PopUpMenuItem(title: phone.away ? String(format: L10n.text("sms.away", fallback: "%@ is away"), phone.name) : phone.name, checked: phone.id == model.phoneID) { actions.selectPhone(phone.id) }
-            })
-        } label: {
+            }
+        }) {
             HStack(spacing: 6) {
                 Image(systemName: "iphone").font(.system(size: 11))
                 Text(model.phoneName).font(BrandFont.body(12, .medium)).lineLimit(1)
@@ -1269,7 +1273,6 @@ private struct MessagesSidebar: View {
             .frame(height: 26)
             .background(Capsule().fill(c.s2))
         }
-        .buttonStyle(.plain)
         .padding(.horizontal, 16)
         .padding(.top, 8)
     }
@@ -1451,7 +1454,7 @@ private struct MessagesSidebar: View {
                 let flags = NSEvent.modifierFlags
                 actions.click(row.id, flags.contains(.command), flags.contains(.shift))
             }
-            .contextMenu { ConversationMenu(model: model, actions: actions, ids: ids).items }
+            .popUpContextMenu { ConversationMenu(model: model, actions: actions, ids: ids).items }
     }
 
     // MARK: Search
@@ -1764,7 +1767,6 @@ private struct ConversationPane: View {
     /// The open conversation's buttons; the rest are in More and the right-click menu.
     private func tools(_ row: SmsThreadRow) -> some View {
         let ids = [row.id]
-        let menu = ConversationMenu(model: model, actions: actions, ids: ids)
         return HStack(spacing: 6) {
             tool(row.unread > 0 ? "envelope.open" : "envelope.badge",
                  help: row.unread > 0 ? L10n.text("sms.action.read.help", fallback: "Mark as read (\u{21E7}\u{2318}U)") : L10n.text("sms.action.unread.help", fallback: "Mark as unread on this Mac (\u{21E7}\u{2318}U)")) {
@@ -1778,21 +1780,23 @@ private struct ConversationPane: View {
                 if row.archived { actions.unarchive(ids) } else { actions.archive(ids) }
             }
             tool("trash", help: L10n.text("sms.action.delete.help", fallback: "Delete from this Mac (\u{2318}\u{232B})")) { actions.delete(ids) }
-            tool("ellipsis", help: L10n.text("sms.action.more", fallback: "More")) {
-                ConversationMenuPresenter.show(menu: menu, row: row)
-            }
+            PopUpMenuButton(items: { ConversationMenu(model: model, actions: actions, ids: ids).items }, scales: true) { toolLabel("ellipsis") }
+                .help(L10n.text("sms.action.more", fallback: "More"))
+                .accessibilityLabel(L10n.text("sms.action.more", fallback: "More"))
         }
     }
 
     private func tool(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(c.on)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(c.s2))
-        }
-        .buttonStyle(PressScaleStyle())
-        .help(help)
-        .accessibilityLabel(help)
+        Button(action: action) { toolLabel(symbol) }
+            .buttonStyle(PressScaleStyle())
+            .help(help)
+            .accessibilityLabel(help)
+    }
+
+    private func toolLabel(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(c.on)
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(c.s2))
     }
 
     private var subtitle: String {
@@ -1912,55 +1916,6 @@ private struct ConversationPane: View {
     }
 }
 
-/// The More button's menu: the same items as the right-click menu.
-@MainActor
-private enum ConversationMenuPresenter {
-    private final class Target: NSObject {
-        let action: () -> Void
-        init(_ action: @escaping () -> Void) { self.action = action }
-        @objc func run() { action() }
-    }
-
-    static func show(menu: ConversationMenu, row: SmsThreadRow) {
-        let ids = menu.ids
-        let actions = menu.actions
-        var items: [(String, String, NSEvent.ModifierFlags, () -> Void)?] = []
-        if menu.anyUnread {
-            items.append((L10n.text("sms.action.read", fallback: "Mark as read"), "u", [.command, .shift], { actions.markRead(ids) }))
-        } else {
-            items.append((L10n.text("sms.action.unread", fallback: "Mark as unread"), "u", [.command, .shift], { actions.markUnread(ids) }))
-        }
-        items.append((menu.allPinned ? L10n.text("sms.action.unpin", fallback: "Unpin") : L10n.text("sms.action.pin", fallback: "Pin"), "", [], { actions.pin(ids, !menu.allPinned) }))
-        items.append((menu.allMuted ? L10n.text("sms.action.unmute", fallback: "Unmute") : L10n.text("sms.action.mute", fallback: "Mute"), "", [], { actions.mute(ids, !menu.allMuted) }))
-        if menu.allArchived {
-            items.append((L10n.text("sms.action.unarchive", fallback: "Unarchive"), "", [], { actions.unarchive(ids) }))
-        } else {
-            items.append((L10n.text("sms.action.archive", fallback: "Archive"), "", [], { actions.archive(ids) }))
-        }
-        if let blockable = menu.blockable {
-            items.append(nil)
-            items.append((L10n.text("sms.action.block", fallback: "Block on phone\u{2026}"), "", [], { actions.blockOnPhone(blockable) }))
-        }
-        items.append(nil)
-        items.append((L10n.text("sms.action.deleteMenu", fallback: "Delete\u{2026}"), "\u{8}", [.command], { actions.delete(ids) }))
-        let nsMenu = NSMenu()
-        nsMenu.autoenablesItems = false
-        for item in items {
-            guard let (title, key, modifiers, action) = item else {
-                nsMenu.addItem(.separator())
-                continue
-            }
-            let target = Target(action)
-            let entry = NSMenuItem(title: title, action: #selector(Target.run), keyEquivalent: key)
-            entry.keyEquivalentModifierMask = modifiers
-            entry.target = target
-            entry.representedObject = target
-            nsMenu.addItem(entry)
-        }
-        nsMenu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-}
-
 private struct UnreadDivider: View {
     @Environment(\.brand) private var c
 
@@ -2020,15 +1975,7 @@ private struct MessageBubble: View {
             ForEach(message.parts, id: \.partId) { part in
                 SmsImageView(partID: part.partId, image: model.images[part.partId], failed: model.failedImages.contains(part.partId),
                              away: model.away, actions: actions)
-                    .contextMenu {
-                        if model.images[part.partId] != nil {
-                            Button(L10n.text("phonefiles.quickLook.short", fallback: "Quick Look")) { actions.openPicture(part.partId) }
-                            Button(L10n.text("sms.image.copy", fallback: "Copy Picture")) { actions.copyPicture(part.partId) }
-                            Button(L10n.text("sms.image.save", fallback: "Save Picture\u{2026}")) { actions.savePicture(part.partId) }
-                            Divider()
-                        }
-                        menu
-                    }
+                    .popUpContextMenu { pictureMenu(part.partId) }
             }
             if !message.body.isEmpty {
                 // Not selectable, as in Messages: selectable text would take the right-click for the
@@ -2073,7 +2020,7 @@ private struct MessageBubble: View {
         }
         .frame(maxWidth: 520, alignment: mine ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .contextMenu { menu }
+        .popUpContextMenu { menu }
     }
 
     private var links: [SmsLink] { SmsLinks.find(in: message.body, truncated: message.truncated) }
@@ -2091,45 +2038,64 @@ private struct MessageBubble: View {
         return styled
     }
 
-    /// Open and copy the addresses, then what can be done with each number.
-    @ViewBuilder private var linkMenu: some View {
-        let addresses = SmsLinks.addresses(links), numbers = SmsLinks.numbers(links)
-        if addresses.count == 1 {
-            Button(L10n.text("sms.link.open", fallback: "Open Link")) { actions.openLink(addresses[0]) }
-            Button(L10n.text("sms.link.copy", fallback: "Copy Link")) { actions.copyLink(addresses[0]) }
-        } else if !addresses.isEmpty {
-            Menu(L10n.text("sms.link.open", fallback: "Open Link")) {
-                ForEach(addresses, id: \.self) { url in Button(SmsLinks.menuTitle(url)) { actions.openLink(url) } }
-            }
-            Menu(L10n.text("sms.link.copy", fallback: "Copy Link")) {
-                ForEach(addresses, id: \.self) { url in Button(SmsLinks.menuTitle(url)) { actions.copyLink(url) } }
-            }
-        }
-        ForEach(numbers, id: \.self) { number in
-            Menu(number) {
-                if model.canCall && !model.away { Button(L10n.text("calls.call", fallback: "Call")) { actions.call(number) } }
-                Button(L10n.text("calls.message", fallback: "Message")) { actions.message(number) }
-                Button(L10n.text("calls.menu.copy", fallback: "Copy Number")) { actions.copyNumber(number) }
-            }
-        }
-        if !addresses.isEmpty || !numbers.isEmpty { Divider() }
+    private func pictureMenu(_ part: String) -> [PopUpMenuItem] {
+        guard model.images[part] != nil else { return menu }
+        let picture: [PopUpMenuItem] = [
+            PopUpMenuItem(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"), symbol: "eye") { actions.openPicture(part) },
+            PopUpMenuItem(title: L10n.text("sms.image.copy", fallback: "Copy Picture"), symbol: "photo.on.rectangle") { actions.copyPicture(part) },
+            PopUpMenuItem(title: L10n.text("sms.image.save", fallback: "Save Picture\u{2026}"), symbol: "square.and.arrow.down") { actions.savePicture(part) },
+            .separator,
+        ]
+        return picture + menu
     }
 
-    @ViewBuilder private var menu: some View {
-        linkMenu
+    /// Open and copy the addresses, then what can be done with each number.
+    private var linkMenu: [PopUpMenuItem] {
+        let addresses = SmsLinks.addresses(links), numbers = SmsLinks.numbers(links)
+        let open = L10n.text("sms.link.open", fallback: "Open Link"), copy = L10n.text("sms.link.copy", fallback: "Copy Link")
+        var items: [PopUpMenuItem] = []
+        if addresses.count == 1 {
+            items.append(PopUpMenuItem(title: open, symbol: "safari") { actions.openLink(addresses[0]) })
+            items.append(PopUpMenuItem(title: copy, symbol: "link") { actions.copyLink(addresses[0]) })
+        } else if !addresses.isEmpty {
+            items.append(PopUpMenuItem(title: open, symbol: "safari", submenu: addresses.map { url in
+                PopUpMenuItem(title: SmsLinks.menuTitle(url)) { actions.openLink(url) }
+            }) {})
+            items.append(PopUpMenuItem(title: copy, symbol: "link", submenu: addresses.map { url in
+                PopUpMenuItem(title: SmsLinks.menuTitle(url)) { actions.copyLink(url) }
+            }) {})
+        }
+        for number in numbers {
+            var choices: [PopUpMenuItem] = []
+            if model.canCall && !model.away {
+                choices.append(PopUpMenuItem(title: L10n.text("calls.call", fallback: "Call"), symbol: "phone") { actions.call(number) })
+            }
+            choices.append(PopUpMenuItem(title: L10n.text("calls.message", fallback: "Message"), symbol: "message") { actions.message(number) })
+            choices.append(PopUpMenuItem(title: L10n.text("calls.menu.copy", fallback: "Copy Number"), symbol: "doc.on.doc") { actions.copyNumber(number) })
+            items.append(PopUpMenuItem(title: number, symbol: "phone", submenu: choices) {})
+        }
+        if !items.isEmpty { items.append(.separator) }
+        return items
+    }
+
+    private var menu: [PopUpMenuItem] {
+        var items = linkMenu
         if !message.body.isEmpty {
-            Button(L10n.text("sms.message.copy", fallback: "Copy text")) { actions.copyText(message) }
-            Button(L10n.text("sms.message.select", fallback: "Select text\u{2026}")) { selectingText = true }
+            items.append(PopUpMenuItem(title: L10n.text("sms.message.copy", fallback: "Copy text"), symbol: "doc.on.doc") { actions.copyText(message) })
+            items.append(PopUpMenuItem(title: L10n.text("sms.message.select", fallback: "Select text\u{2026}"), symbol: "text.cursor") { selectingText = true })
         }
         if hasCode {
-            Button(L10n.text("codes.copy", fallback: "Copy code")) { actions.copyCode(message) }
+            items.append(PopUpMenuItem(title: L10n.text("codes.copy", fallback: "Copy code"), symbol: "number") { actions.copyCode(message) })
         }
         if !message.body.isEmpty {
-            Button(L10n.text("sms.message.forward", fallback: "Forward\u{2026}")) { actions.forward(message) }
+            items.append(PopUpMenuItem(title: L10n.text("sms.message.forward", fallback: "Forward\u{2026}"), symbol: "arrowshape.turn.up.right") { actions.forward(message) })
         }
-        Button(L10n.text("sms.message.details", fallback: "Details")) { details = true }
-        Divider()
-        Button(L10n.text("sms.message.delete", fallback: "Delete from this Mac\u{2026}"), role: .destructive) { actions.deleteMessage(message) }
+        items.append(PopUpMenuItem(title: L10n.text("sms.message.details", fallback: "Details"), symbol: "info.circle") { details = true })
+        items.append(.separator)
+        items.append(PopUpMenuItem(title: L10n.text("sms.message.delete", fallback: "Delete from this Mac\u{2026}"), symbol: "trash", destructive: true) {
+            actions.deleteMessage(message)
+        })
+        return items
     }
 
     @ViewBuilder private var statusLabel: some View {
@@ -2414,9 +2380,9 @@ private struct ComposerBar: View {
     }
 
     private var simPicker: some View {
-        Button {
-            DropMenu.show(model.sims.map { sim in PopUpMenuItem(title: simTitle(sim), checked: sim.subId == subId) { chosenSim = sim.subId } })
-        } label: {
+        PopUpMenuButton(items: {
+            model.sims.map { sim in PopUpMenuItem(title: simTitle(sim), checked: sim.subId == subId) { chosenSim = sim.subId } }
+        }) {
             HStack(spacing: 4) {
                 Image(systemName: "simcard").font(.system(size: 12))
                 Text(model.sim(subId).map { String(format: L10n.text("sms.sim.short", fallback: "SIM %d"), $0.slot + 1) } ?? "SIM")
@@ -2428,7 +2394,6 @@ private struct ComposerBar: View {
             .frame(height: 34)
             .background(Capsule().fill(c.s2))
         }
-        .buttonStyle(.plain)
         .help(L10n.text("sms.sim.pick", fallback: "The SIM to send from"))
     }
 

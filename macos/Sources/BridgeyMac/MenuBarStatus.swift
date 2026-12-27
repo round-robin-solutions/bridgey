@@ -461,7 +461,7 @@ final class MenuBarStatusController: NSObject, NSWindowDelegate {
     // MARK: NSWindowDelegate (the panel) and the status window's drag route
 
     func windowDidResignKey(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === panel, !openedByDrag else { return }
+        guard (notification.object as? NSWindow) === panel, !openedByDrag, !BridgeyMenu.shared.holdsKeyboard(from: panel) else { return }
         // Another window of this app (Settings, the send sheet) took the keyboard, or the icon was
         // clicked: like a menu, close.
         dismissFromOutside()

@@ -162,6 +162,7 @@ private struct PhoneFilesToolbar: View {
     let showInFinder: (URL) -> Void
     let addFiles: () -> Void
     @Environment(\.brand) private var c
+    @State private var addMenu = BridgeyMenuAnchor()
 
     var body: some View {
         HStack(spacing: 8) {
@@ -198,9 +199,10 @@ private struct PhoneFilesToolbar: View {
             PhoneDownloadButton(model: model) { model.downloadSelection($0) }
                 .disabled(model.selection.isEmpty || !model.online)
             Button {
-                if model.canCreateFolder { PopUpMenuPresenter.show(addItems()) } else { addFiles() }
+                if model.canCreateFolder { PopUpMenuPresenter.show(addItems(), from: addMenu) } else { addFiles() }
             } label: { Image(systemName: "plus") }
                 .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                .menuAnchor(addMenu)
                 .disabled(!model.canAdd)
                 .help(model.online && !model.canAdd
                       ? String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), model.phoneName)
@@ -249,8 +251,8 @@ private struct PhoneFilesToolbar: View {
 
     private func addItems() -> [PopUpMenuItem] {
         [
-            PopUpMenuItem(title: L10n.text("phonefiles.add.choose", fallback: "Files or Folders\u{2026}"), action: addFiles),
-            PopUpMenuItem(title: L10n.text("folders.sheet.newFolder", fallback: "New Folder")) { model.newFolderName = model.newFolderName ?? "" },
+            PopUpMenuItem(title: L10n.text("phonefiles.add.choose", fallback: "Files or Folders\u{2026}"), symbol: "doc.badge.plus", action: addFiles),
+            PopUpMenuItem(title: L10n.text("folders.sheet.newFolder", fallback: "New Folder"), symbol: "folder.badge.plus") { model.newFolderName = model.newFolderName ?? "" },
         ]
     }
 
@@ -1028,37 +1030,38 @@ struct FileURLDrop: ViewModifier {
 @MainActor
 enum PhoneItemMenus {
     static func menu(for entry: PhoneFileEntry, model: PhoneFilesModel, quickLook: @escaping ([PhoneFileEntry]) -> Void,
-                     showInFinder: @escaping (URL) -> Void) -> NSMenu {
+                     showInFinder: @escaping (URL) -> Void) -> [PopUpMenuItem] {
         let targets = model.targets(for: entry)
-        var items: [PhoneMenuEntry] = []
+        var items: [PopUpMenuItem] = []
         if entry.isDirectory {
-            items.append(PhoneMenuEntry(title: L10n.text("phonefiles.open", fallback: "Open")) { model.enter(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.open", fallback: "Open"), symbol: "folder") { model.enter(entry) })
         } else {
-            items.append(PhoneMenuEntry(title: L10n.text("phonefiles.preview", fallback: "Preview")) { model.openPreview(entry) })
-            items.append(PhoneMenuEntry(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"),
-                                        enabled: targets.contains(where: PhoneFilesText.quickLookable)) {
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.preview", fallback: "Preview"), symbol: "photo") { model.openPreview(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"), symbol: "eye",
+                                       enabled: targets.contains(where: PhoneFilesText.quickLookable)) {
                 quickLook(targets.filter(PhoneFilesText.quickLookable))
             })
         }
-        items.append(.divider)
+        items.append(.separator)
         items += transfers(targets, model: model)
         if let url = model.savedURL(entry) {
-            items.append(.divider)
-            items.append(PhoneMenuEntry(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { showInFinder(url) })
+            items.append(.separator)
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), symbol: "magnifyingglass") { showInFinder(url) })
         }
-        return PhoneItemMenu.make(items)
+        return items
     }
 
     /// Copy and Download, the preferred quality first with Command-C on it. Holding Option swaps each pair, as
     /// Option-Command-C picks the other quality. Nothing to optimise (documents, folders): plain Copy and Download.
-    static func transfers(_ targets: [PhoneFileEntry], model: PhoneFilesModel) -> [PhoneMenuEntry] {
+    static func transfers(_ targets: [PhoneFileEntry], model: PhoneFilesModel) -> [PopUpMenuItem] {
         func select() { model.selection = Set(targets.map(\.id)) }
+        let copySymbol = "doc.on.doc", downloadSymbol = "square.and.arrow.down"
         guard targets.contains(where: PhoneFilesOptimization.applies) else {
             return [
-                PhoneMenuEntry(title: L10n.text("phonefiles.copy", fallback: "Copy"), key: "c", modifiers: .command) {
+                PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), symbol: copySymbol, shortcut: PopUpMenuShortcut(key: "c")) {
                     select(); model.copy(targets, quality: .original)
                 },
-                PhoneMenuEntry(title: L10n.text("phonefiles.download", fallback: "Download")) {
+                PopUpMenuItem(title: L10n.text("phonefiles.download", fallback: "Download"), symbol: downloadSymbol) {
                     select(); model.download(targets, quality: .original)
                 },
             ]
@@ -1068,15 +1071,17 @@ enum PhoneItemMenus {
         func copy(_ quality: PhoneFetchQuality) -> () -> Void { { select(); model.copy(targets, quality: quality) } }
         func download(_ quality: PhoneFetchQuality) -> () -> Void { { select(); model.download(targets, quality: quality) } }
         return [
-            PhoneMenuEntry(title: first.copyTitle, key: "c", modifiers: .command, action: copy(first)),
-            PhoneMenuEntry(title: second.copyTitle, key: "c", modifiers: [.command, .option], alternate: true, action: copy(second)),
-            PhoneMenuEntry(title: second.copyTitle, action: copy(second)),
-            PhoneMenuEntry(title: first.copyTitle, modifiers: .option, alternate: true, action: copy(first)),
-            .divider,
-            PhoneMenuEntry(title: first.downloadTitle, action: download(first)),
-            PhoneMenuEntry(title: second.downloadTitle, modifiers: .option, alternate: true, action: download(second)),
-            PhoneMenuEntry(title: second.downloadTitle, action: download(second)),
-            PhoneMenuEntry(title: first.downloadTitle, modifiers: .option, alternate: true, action: download(first)),
+            PopUpMenuItem(title: first.copyTitle, symbol: copySymbol, shortcut: PopUpMenuShortcut(key: "c"),
+                          alternate: PopUpMenuAlternate(title: second.copyTitle, shortcut: PopUpMenuShortcut(key: "c", modifiers: [.command, .option]),
+                                                        action: copy(second)),
+                          action: copy(first)),
+            PopUpMenuItem(title: second.copyTitle, symbol: copySymbol, alternate: PopUpMenuAlternate(title: first.copyTitle, action: copy(first)),
+                          action: copy(second)),
+            .separator,
+            PopUpMenuItem(title: first.downloadTitle, symbol: downloadSymbol,
+                          alternate: PopUpMenuAlternate(title: second.downloadTitle, action: download(second)), action: download(first)),
+            PopUpMenuItem(title: second.downloadTitle, symbol: downloadSymbol,
+                          alternate: PopUpMenuAlternate(title: first.downloadTitle, action: download(first)), action: download(second)),
         ]
     }
 }

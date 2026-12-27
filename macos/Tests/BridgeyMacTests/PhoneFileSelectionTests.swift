@@ -189,7 +189,7 @@ final class PhoneFileSelectionTests: XCTestCase {
         view.actions.click = { command, shift in model.click(entries[3], command: command, shift: shift) }
         view.actions.isSelected = { model.selection.contains(entries[3].id) }
         view.actions.dragEntries = { model.targets(for: entries[3]) }
-        _ = view.menu(for: mouse(window: window, type: .rightMouseDown))
+        view.rightMouseDown(with: mouse(window: window, type: .rightMouseDown))
         XCTAssertEqual(model.selection.count, 5)
         view.mouseDown(with: mouse(window: window))
         XCTAssertEqual(view.actions.dragEntries().count, 5, "drag setup sees the intact selection before mouse-up")

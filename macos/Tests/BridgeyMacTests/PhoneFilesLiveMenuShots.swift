@@ -71,57 +71,27 @@ final class PhoneFilesLiveMenuShots: XCTestCase {
         let context = PhoneItemMenus.menu(for: entries[1], model: model, quickLook: { _ in }, showInFinder: { _ in })
         try shoot(context, at: menuPoint, in: content, window: window, name: "mac-phonefiles-menu-\(suffix)")
         try shoot(context, at: menuPoint, in: content, window: window, name: "mac-phonefiles-menu-option-\(suffix)", option: true)
-        let download = PopUpMenuPresenter.menu(PhoneDownloadButton.items(preferred: model.preferredQuality, download: { _ in }))
+        let download = PhoneDownloadButton.items(preferred: model.preferredQuality, download: { _ in })
         let downloadPoint = NSPoint(x: content.bounds.width - 220, y: content.isFlipped ? 52 : content.bounds.height - 52)
         try shoot(download, at: downloadPoint, in: content, window: window, name: "mac-phonefiles-download-menu-\(suffix)")
     }
 
-    /// Opens `menu` (blocking, as AppKit does), captures the window's area once drawn, then closes it. With `option`,
-    /// an Option key-down goes to this process only, as if Option were held while the menu is open.
-    private func shoot(_ menu: NSMenu, at point: NSPoint, in view: NSView, window: NSWindow, name: String, option: Bool = false) throws {
+    /// Opens `menu`, captures the window's area once it is drawn, then closes it. With `option`, as if Option were held.
+    private func shoot(_ menu: [PopUpMenuItem], at point: NSPoint, in view: NSView, window: NSWindow, name: String, option: Bool = false) throws {
         let frame = window.frame
         let screenHeight = NSScreen.screens.first?.frame.height ?? frame.maxY
         let file = directory.appendingPathComponent("\(name).png")
         try? FileManager.default.removeItem(at: file)
-        let shooter = MenuShooter(menu: menu, file: file, option: option,
-                                  rect: "\(Int(frame.minX)),\(Int(screenHeight - frame.maxY)),\(Int(frame.width)),\(Int(frame.height))")
-        if option { shooter.perform(#selector(MenuShooter.holdOption), with: nil, afterDelay: 0.25, inModes: [.common]) }
-        shooter.perform(#selector(MenuShooter.capture), with: nil, afterDelay: 0.7, inModes: [.common])
-        menu.popUp(positioning: nil, at: point, in: view)
-        spin(0.3)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "\(name) was not captured")
-    }
-}
-
-/// Runs inside the menu's tracking loop (perform(afterDelay:inModes:) with the common modes).
-private final class MenuShooter: NSObject {
-    let menu: NSMenu
-    let file: URL
-    let option: Bool
-    let rect: String
-
-    init(menu: NSMenu, file: URL, option: Bool, rect: String) {
-        self.menu = menu
-        self.file = file
-        self.option = option
-        self.rect = rect
-    }
-
-    @objc func holdOption() { post(down: true) }
-
-    @objc func capture() {
+        BridgeyMenu.shared.open(menu, at: .pointer(window.convertPoint(toScreen: view.convert(point, to: nil))), owner: window)
+        BridgeyMenu.shared.setOption(option)
+        spin(0.7)
         let shot = Process()
         shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        shot.arguments = ["-x", "-R\(rect)", file.path]
-        try? shot.run()
+        shot.arguments = ["-x", "-R\(Int(frame.minX)),\(Int(screenHeight - frame.maxY)),\(Int(frame.width)),\(Int(frame.height))", file.path]
+        try shot.run()
         shot.waitUntilExit()
-        if option { post(down: false) }
-        MainActor.assumeIsolated { menu.cancelTracking() }
-    }
-
-    private func post(down: Bool) {
-        let event = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: down)
-        event?.flags = down ? .maskAlternate : []
-        event?.postToPid(getpid())
+        BridgeyMenu.shared.close()
+        spin(0.3)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "\(name) was not captured")
     }
 }

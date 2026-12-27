@@ -56,20 +56,12 @@ final class PhoneFilesCopyTests: XCTestCase {
     private func size(_ url: URL) -> Int64 { Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
 
     /// Visible rows, as the menu shows them without Option.
-    private func visible(_ menu: NSMenu) -> [String] {
-        menu.items.filter { !$0.isAlternate }.map { $0.isSeparatorItem ? "-" : $0.title }
-    }
+    private func visible(_ menu: [PopUpMenuItem]) -> [String] { menu.map { $0.isSeparator ? "-" : $0.title } }
 
-    /// Rows with Option held: each alternate takes the place of the row before it.
-    private func withOption(_ menu: NSMenu) -> [String] {
-        var rows: [String] = []
-        for item in menu.items {
-            if item.isAlternate { rows[rows.count - 1] = item.title } else { rows.append(item.isSeparatorItem ? "-" : item.title) }
-        }
-        return rows
-    }
+    /// Rows with Option held.
+    private func withOption(_ menu: [PopUpMenuItem]) -> [String] { menu.map { $0.isSeparator ? "-" : $0.alternate?.title ?? $0.title } }
 
-    private func menu(_ model: PhoneFilesModel, _ entry: PhoneFileEntry) -> NSMenu {
+    private func menu(_ model: PhoneFilesModel, _ entry: PhoneFileEntry) -> [PopUpMenuItem] {
         PhoneItemMenus.menu(for: entry, model: model, quickLook: { _ in }, showInFinder: { _ in })
     }
 
@@ -85,9 +77,7 @@ final class PhoneFilesCopyTests: XCTestCase {
         let model = makeModel(fake)
         let menu = menu(model, model.listing(.media).entries[0])
         XCTAssertEqual(visible(menu), ["Preview", "Quick Look", "-", "Copy Optimised", "Copy Original", "-", "Download Optimised", "Download Original"])
-        let copy = menu.items.first { $0.title == "Copy Optimised" && !$0.isAlternate }
-        XCTAssertEqual(copy?.keyEquivalent, "c")
-        XCTAssertEqual(copy?.keyEquivalentModifierMask, .command)
+        XCTAssertEqual(menu.first { $0.title == "Copy Optimised" }?.shortcut, PopUpMenuShortcut(key: "c"))
     }
 
     func testOptionSwapsEachPair() {
@@ -96,15 +86,9 @@ final class PhoneFilesCopyTests: XCTestCase {
         let model = makeModel(fake)
         let menu = menu(model, model.listing(.media).entries[0])
         XCTAssertEqual(withOption(menu), ["Preview", "Quick Look", "-", "Copy Original", "Copy Optimised", "-", "Download Original", "Download Optimised"])
-        for (index, item) in menu.items.enumerated() where item.isAlternate {
-            let base = menu.items[index - 1]
-            XCTAssertFalse(base.isAlternate)
-            XCTAssertEqual(item.keyEquivalent, base.keyEquivalent, "an alternate shares its row's key")
-            XCTAssertEqual(item.keyEquivalentModifierMask, base.keyEquivalentModifierMask.union(.option), "\(item.title) shows while Option is held")
-        }
-        let optionCopy = menu.items.first { $0.isAlternate && $0.keyEquivalent == "c" }
+        let optionCopy = menu.compactMap(\.alternate).first { $0.shortcut != nil }
         XCTAssertEqual(optionCopy?.title, "Copy Original")
-        XCTAssertEqual(optionCopy?.keyEquivalentModifierMask, [.command, .option])
+        XCTAssertEqual(optionCopy?.shortcut, PopUpMenuShortcut(key: "c", modifiers: [.command, .option]))
     }
 
     func testMultiSelectionMenuActsOnEverySelectedItem() throws {
@@ -115,9 +99,7 @@ final class PhoneFilesCopyTests: XCTestCase {
         model.click(entries[0], command: false, shift: false)
         model.click(entries[2], command: true, shift: false)
         let menu = menu(model, entries[2])
-        let copyOriginal = try XCTUnwrap(menu.items.first { $0.title == "Copy Original" && !$0.isAlternate })
-        // What AppKit does on a click (performActionForItem needs a running NSApp).
-        _ = (copyOriginal.target as? NSObject)?.perform(copyOriginal.action, with: copyOriginal)
+        try XCTUnwrap(menu.first { $0.title == "Copy Original" }).action()
         XCTAssertEqual(fake.downloads.last?.refs, [entries[0].ref, entries[2].ref], "one transfer for the whole selection")
         XCTAssertEqual(fake.downloads.last?.purpose, .preview)
         wait(until: { self.pasted().count == 2 })
@@ -132,7 +114,7 @@ final class PhoneFilesCopyTests: XCTestCase {
         XCTAssertEqual(model.preferredQuality, .original)
         let menu = menu(model, model.listing(.media).entries[0])
         XCTAssertEqual(visible(menu), ["Preview", "Quick Look", "-", "Copy Original", "Copy Optimised", "-", "Download Original", "Download Optimised"])
-        XCTAssertEqual(menu.items.first { $0.keyEquivalentModifierMask == .command && $0.keyEquivalent == "c" }?.title, "Copy Original")
+        XCTAssertEqual(menu.first { $0.shortcut == PopUpMenuShortcut(key: "c") }?.title, "Copy Original")
         XCTAssertEqual(PhoneDownloadButton.items(preferred: model.preferredQuality, download: { _ in }).map(\.title), ["Download Original", "Download Optimised"])
         defaults.removeObject(forKey: PhoneFetchQuality.defaultsKey)
         XCTAssertEqual(model.preferredQuality, .optimized, "Optimised when nothing is set")
@@ -147,7 +129,7 @@ final class PhoneFilesCopyTests: XCTestCase {
         XCTAssertEqual(model.section, .files)
         let menu = menu(model, model.listing(.files).entries[0])
         XCTAssertEqual(visible(menu), ["Preview", "Quick Look", "-", "Copy", "Download"])
-        XCTAssertFalse(menu.items.contains(where: \.isAlternate))
+        XCTAssertFalse(menu.contains { $0.alternate != nil })
     }
 
     // MARK: Keys
