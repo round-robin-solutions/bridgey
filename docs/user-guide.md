@@ -75,6 +75,8 @@ With the DMG:
 
 Bridgey needs macOS 13 or later.
 
+For a menu-bar panel with two columns, set Settings > App > General (More options) > **Panel layout** to **Wide**.
+
 The edition installs next to the original Bridgey. Both listen on the same port, so quit one
 before you run the other on a Mac.
 

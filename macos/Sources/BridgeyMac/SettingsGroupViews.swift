@@ -469,6 +469,13 @@ struct GeneralCard: View {
                            synced: model.syncs(.reduceMotion), isOn: model.reduceMotion, set: actions.setReduceMotion)
             SyncStatusLine(key: .reduceMotion, model: model, actions: actions)
         } more: {
+            SettingsRow(title: L10n.text("panel.layout", fallback: "Panel layout"), subtitle: nil) {
+                ChoiceButton(value: model.panelLayout.title) {
+                    PanelLayout.allCases.map { layout in
+                        PopUpMenuItem(title: layout.title, checked: layout == model.panelLayout) { actions.setPanelLayout(layout) }
+                    }
+                }
+            }
             SettingsToggle(title: L10n.text("settings.panelMotion", fallback: "Animate the menu bar panel"),
                            isOn: model.panelMoves, set: actions.setPanelMoves)
             RunSetupAgainCard(actions: actions)

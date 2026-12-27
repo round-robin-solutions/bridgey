@@ -484,6 +484,9 @@
 "settings.receivedFiles" = "Received files";
 "settings.reduceMotion" = "Reduce motion";
 "settings.panelMotion" = "Animate the menu bar panel";
+"panel.layout" = "Panel layout";
+"panel.layout.standard" = "Standard";
+"panel.layout.wide" = "Wide";
 "settings.reduceMotion.detail" = "Fade between screens; nothing moves or bounces";
 "settings.remoteControl" = "Remote control";
 "settings.shortcut" = "Keyboard shortcut";

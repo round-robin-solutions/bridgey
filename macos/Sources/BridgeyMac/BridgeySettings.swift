@@ -109,6 +109,8 @@ final class BridgeySettings: ObservableObject {
     @Published private(set) var reduceMotion: Bool
     /// Settings > General > Animate the menu bar panel: movement and fade (default) or fade only.
     @Published private(set) var panelMotion: MenuBarPanelMotion
+    /// Settings > App > Panel layout: Standard (default) or Wide. This Mac only, not synced.
+    @Published private(set) var panelLayout: PanelLayout
     /// Automatic clipboard for every device. On by default, like Universal Clipboard.
     @Published private(set) var autoClipboardEnabled: Bool
     /// Per-device Automatic clipboard; a missing entry follows the global switch.
@@ -213,6 +215,7 @@ final class BridgeySettings: ObservableObject {
         showActivityPreviews = storedDefaults.object(forKey: "settings.activity.previews") as? Bool ?? true
         reduceMotion = storedDefaults.bool(forKey: "settings.reduceMotion")
         panelMotion = MenuBarPanelMotion(rawValue: storedDefaults.string(forKey: MenuBarPanelMotion.defaultsKey) ?? "") ?? .move
+        panelLayout = PanelLayout.stored(storedDefaults.string(forKey: PanelLayout.defaultsKey))
         ringForIncomingCalls = storedDefaults.object(forKey: "settings.calls.ring") as? Bool ?? true
         otherAppCallPolicy = MacOtherAppCallPolicy(rawValue: storedDefaults.string(forKey: "settings.calls.otherApps") ?? "") ?? .ask
         callMediaMode = CallMediaMode(rawValue: storedDefaults.string(forKey: "settings.calls.quiet.mode") ?? "") ?? .pauseThenMute
@@ -469,6 +472,11 @@ final class BridgeySettings: ObservableObject {
     func setPanelMotion(_ motion: MenuBarPanelMotion) {
         defaults.set(motion.rawValue, forKey: MenuBarPanelMotion.defaultsKey)
         panelMotion = motion
+    }
+
+    func setPanelLayout(_ layout: PanelLayout) {
+        defaults.set(layout.rawValue, forKey: PanelLayout.defaultsKey)
+        panelLayout = layout
     }
 
     func setAutoClipboard(_ enabled: Bool) {
