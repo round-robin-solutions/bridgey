@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Remote control keys, the Mac screen viewer in landscape and the camera's Retake and Send. -->
+<resources>
+    <string name="remote_key_copy">Copy</string>
+    <string name="remote_key_paste">Paste</string>
+    <string name="display_controls_show">Show controls</string>
+    <string name="display_controls_hide">Hide controls</string>
+    <string name="camera_retake">Retake</string>
+    <string name="camera_send">Send</string>
+    <string name="camera_photo">The photo you took</string>
+    <string name="camera_flash_on">Turn flash on</string>
+    <string name="camera_flash_off">Turn flash off</string>
+</resources>

@@ -1151,6 +1151,7 @@ private fun BridgeyApp(
                     deviceName = rings.firstOrNull { it.deviceId == route.deviceId }?.name ?: stringResource(R.string.remote_default_name),
                     controller = remoteInput,
                     preferences = remotePrefs,
+                    editKeys = connections.any { it.deviceId == route.deviceId && it.state.remoteEdit },
                     onBack = { stack.pop() },
                 )
                 Route.Settings, is Route.SettingsGroupPage, Route.Setup, Route.Permissions, Route.Reset, Route.SettingsSearch -> {

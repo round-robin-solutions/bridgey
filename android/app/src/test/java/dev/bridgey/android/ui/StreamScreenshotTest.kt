@@ -205,7 +205,7 @@ class StreamScreenshotTest {
         volumeKeys: Boolean = false,
     ) = capture("$name-${if (dark()) "dark" else "light"}") {
         RemoteScreen(
-            state = RemoteScreenState("Work MacBook", session, pointerSpeed = 3, volumeKeys = volumeKeys),
+            state = RemoteScreenState("Work MacBook", session, pointerSpeed = 3, volumeKeys = volumeKeys, editKeys = keyboard),
             actions = RemoteActions(),
             initialMode = mode,
             initialKeyboard = keyboard,
@@ -232,6 +232,13 @@ class StreamScreenshotTest {
     @Test fun remoteSlidesLight() = remote("remote-slides", dev.bridgey.android.remote.RemoteMode.PRESENTATION, volumeKeys = true)
 
     @Test @Config(qualifiers = "+night") fun remoteSlidesDark() = remote("remote-slides", dev.bridgey.android.remote.RemoteMode.PRESENTATION, volumeKeys = true)
+
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun remoteSlidesRotatedLight() {
+        remote("remote-slides-rotated", dev.bridgey.android.remote.RemoteMode.PRESENTATION)
+        org.junit.Assert.assertTrue("a phone on its side puts the laser pad beside the buttons", slidesSideBySide(883f, 230f))
+        org.junit.Assert.assertFalse("a phone upright keeps it above them", slidesSideBySide(380f, 700f))
+        org.junit.Assert.assertFalse("a tablet on its side has room for all of it", slidesSideBySide(800f, 760f))
+    }
 
     @Test fun remoteNotAllowedLight() = remote(
         "remote-not-allowed", dev.bridgey.android.remote.RemoteMode.TOUCHPAD,

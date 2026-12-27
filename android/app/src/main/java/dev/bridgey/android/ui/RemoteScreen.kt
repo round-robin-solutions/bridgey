@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bridgey.android.R
+import dev.bridgey.android.remote.EditAction
 import dev.bridgey.android.remote.MotionBatcher
 import dev.bridgey.android.remote.PointerButton
 import dev.bridgey.android.remote.PresentAction
@@ -109,6 +111,8 @@ data class RemoteScreenState(
     /** 1 (slow) to 5 (fast). */
     val pointerSpeed: Int,
     val volumeKeys: Boolean,
+    /** The Mac takes the Copy and Paste keys (remote_edit_draft1). */
+    val editKeys: Boolean = false,
 ) {
     val active: Boolean get() = session is RemoteSessionState.Active
 }
@@ -256,7 +260,7 @@ private fun TouchpadPane(
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
         TouchSurface(state, actions, batcher, Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp))
         if (keyboard) {
-            SpecialKeysRow(state.active, actions, Modifier.padding(top = 12.dp))
+            SpecialKeysRow(state.active, state.editKeys, actions, Modifier.padding(top = 12.dp))
             TextComposer(state.active, actions, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
         Row(
@@ -403,36 +407,48 @@ private val KeyChips = listOf(
 
 /** The allowlisted special keys: everything a phone can press besides typed text. */
 @Composable
-private fun SpecialKeysRow(enabled: Boolean, actions: RemoteActions, modifier: Modifier = Modifier) {
-    val colors = BridgeyTheme.colors
+private fun SpecialKeysRow(enabled: Boolean, editKeys: Boolean, actions: RemoteActions, modifier: Modifier = Modifier) {
     val view = LocalView.current
+    fun press(input: RemoteInput) {
+        if (actions.input(input)) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
     LazyRow(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(KeyChips, key = { "${it.key.wire}:${it.shift}" }) { chip ->
-            val label = stringResource(chip.label)
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = label) {
-                        if (actions.input(RemoteInput.Key(chip.key, chip.shift))) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    }
-                    .semantics(mergeDescendants = true) { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    // The key's description is its label: the row's text is not read again.
-                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2).padding(horizontal = 12.dp)
-                        .clearAndSetSemantics {},
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val tint = if (enabled) colors.onSurface else colors.onSurfaceVariant
-                    if (chip.icon != null) Icon(chip.icon, null, tint = tint, modifier = Modifier.size(18.dp))
-                    if (chip.icon == null || chip.key == RemoteKey.PREVIOUS_APP) {
-                        Text(label, style = BridgeyType.label, color = tint, maxLines = 1)
-                    }
-                }
+        if (editKeys) {
+            items(EditAction.entries, key = { "edit:${it.wire}" }) { action ->
+                val label = stringResource(if (action == EditAction.COPY) R.string.remote_key_copy else R.string.remote_key_paste)
+                KeyChipButton(label, null, enabled) { press(RemoteInput.Edit(action)) }
             }
+        }
+        items(KeyChips, key = { "${it.key.wire}:${it.shift}" }) { chip ->
+            KeyChipButton(stringResource(chip.label), chip.icon, enabled, showLabel = chip.icon == null || chip.key == RemoteKey.PREVIOUS_APP) {
+                press(RemoteInput.Key(chip.key, chip.shift))
+            }
+        }
+    }
+}
+
+/** One key above the text field, here and in the Mac screen viewer: its icon, or its name when it has none. */
+@Composable
+internal fun KeyChipButton(label: String, icon: ImageVector?, enabled: Boolean = true, showLabel: Boolean = icon == null, onClick: () -> Unit) {
+    val colors = BridgeyTheme.colors
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            // The key's description is its label: the row's text is not read again.
+            Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2).padding(horizontal = 12.dp)
+                .clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val tint = if (enabled) colors.onSurface else colors.onSurfaceVariant
+            if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+            if (showLabel) Text(label, style = BridgeyType.label, color = tint, maxLines = 1)
         }
     }
 }
@@ -495,27 +511,58 @@ private fun PresentationPane(state: RemoteScreenState, actions: RemoteActions, b
         }
         onDispose { dev.bridgey.android.remote.VolumeKeyRouter.handler = null }
     }
-    Column(
-        Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        LaserPad(state.active, actions, batcher, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SlideAction(stringResource(R.string.remote_present_start), BridgeyIcons.PlayArrow, state.active, Modifier.weight(1f)) { press(PresentAction.START) }
-            SlideAction(stringResource(R.string.remote_present_black), BridgeyIcons.TvOff, state.active, Modifier.weight(1f)) { press(PresentAction.BLACK) }
-            SlideAction(stringResource(R.string.remote_present_end), BridgeyIcons.Close, state.active, Modifier.weight(1f)) { press(PresentAction.END) }
-        }
-        Spacer(Modifier.weight(1f))
-        if (state.volumeKeys) {
-            Note(stringResource(R.string.remote_volume_keys_on), Modifier.fillMaxWidth().padding(horizontal = 8.dp), center = true)
-        }
-        Row(Modifier.fillMaxWidth().height(144.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SlideStep(stringResource(R.string.remote_present_previous), BridgeyIcons.SkipPrevious, primary = false, state.active, Modifier.weight(1f)) {
-                press(PresentAction.PREVIOUS)
+    BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp)) {
+        if (slidesSideBySide(maxWidth.value, maxHeight.value)) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
+                    LaserPad(state.active, actions, batcher, Modifier.aspectRatio(16f / 9f))
+                }
+                Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SlideActionsRow(state.active, press)
+                    SlideStepsRow(state.active, press, Modifier.weight(1f))
+                }
             }
-            SlideStep(stringResource(R.string.remote_present_next), BridgeyIcons.SkipNext, primary = true, state.active, Modifier.weight(1.5f)) {
-                press(PresentAction.NEXT)
+        } else {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LaserPad(state.active, actions, batcher, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                SlideActionsRow(state.active, press)
+                Spacer(Modifier.weight(1f))
+                if (state.volumeKeys) {
+                    Note(stringResource(R.string.remote_volume_keys_on), Modifier.fillMaxWidth().padding(horizontal = 8.dp), center = true)
+                }
+                SlideStepsRow(state.active, press, Modifier.height(144.dp))
             }
+        }
+    }
+}
+
+/**
+ * The laser pad stands beside the buttons when it would push Previous and Next off the screen, as on a phone held
+ * sideways. Sizes in dp, inside the page's padding.
+ */
+internal fun slidesSideBySide(width: Float, height: Float): Boolean {
+    // Below the 16:9 pad: Start, Black screen and End (72), a two-line note (40), Previous and Next (144), four gaps of 12.
+    val below = 72f + 40f + 144f + 48f
+    return width > height && width * 9f / 16f + below > height
+}
+
+@Composable
+private fun SlideActionsRow(enabled: Boolean, press: (PresentAction) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SlideAction(stringResource(R.string.remote_present_start), BridgeyIcons.PlayArrow, enabled, Modifier.weight(1f)) { press(PresentAction.START) }
+        SlideAction(stringResource(R.string.remote_present_black), BridgeyIcons.TvOff, enabled, Modifier.weight(1f)) { press(PresentAction.BLACK) }
+        SlideAction(stringResource(R.string.remote_present_end), BridgeyIcons.Close, enabled, Modifier.weight(1f)) { press(PresentAction.END) }
+    }
+}
+
+@Composable
+private fun SlideStepsRow(enabled: Boolean, press: (PresentAction) -> Unit, modifier: Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SlideStep(stringResource(R.string.remote_present_previous), BridgeyIcons.SkipPrevious, primary = false, enabled, Modifier.weight(1f)) {
+            press(PresentAction.PREVIOUS)
+        }
+        SlideStep(stringResource(R.string.remote_present_next), BridgeyIcons.SkipNext, primary = true, enabled, Modifier.weight(1.5f)) {
+            press(PresentAction.NEXT)
         }
     }
 }
@@ -725,7 +772,8 @@ val RemoteSessionState.deviceId: String?
 /**
  * The remote control screen for [deviceId], wired to the controller: it starts once when opened,
  * keeps the screen on, and stops when the screen closes, the app leaves the foreground or the
- * display turns off. Coming back shows Start again rather than restarting by itself.
+ * display turns off. Turning the phone keeps the session. Coming back starts it again while the Mac
+ * still allows this phone; after any other ending Start again waits for a tap.
  */
 @Composable
 fun RemoteRoute(
@@ -733,6 +781,7 @@ fun RemoteRoute(
     deviceName: String,
     controller: dev.bridgey.android.remote.RemoteInputController,
     preferences: dev.bridgey.android.remote.RemotePreferencesState,
+    editKeys: Boolean,
     onBack: () -> Unit,
 ) {
     val session by controller.state.collectAsStateWithLifecycle()
@@ -740,6 +789,7 @@ fun RemoteRoute(
     var autoStarted by rememberSaveable(deviceId) { mutableStateOf(false) }
     val view = LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
     DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
@@ -748,15 +798,20 @@ fun RemoteRoute(
         if (!autoStarted) {
             autoStarted = true
             controller.start(deviceId, RemoteMode.TOUCHPAD)
+        } else {
+            controller.resume(deviceId)
         }
         onStopOrDispose {
-            val interactive = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
-            controller.stop(if (interactive) RemoteStopReason.LEFT_SCREEN else RemoteStopReason.SCREEN_OFF)
+            // The phone turned: the activity comes straight back with this screen, and the session lives in the app.
+            if (activity?.isChangingConfigurations != true) {
+                val interactive = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+                controller.leave(if (interactive) RemoteStopReason.LEFT_SCREEN else RemoteStopReason.SCREEN_OFF)
+            }
         }
     }
-    DisposableEffect(deviceId) { onDispose { controller.clear() } }
+    DisposableEffect(deviceId) { onDispose { if (activity?.isChangingConfigurations != true) controller.clear() } }
     RemoteScreen(
-        state = RemoteScreenState(deviceName, shown, preferences.pointerSpeed, preferences.volumeKeysChangeSlides),
+        state = RemoteScreenState(deviceName, shown, preferences.pointerSpeed, preferences.volumeKeysChangeSlides, editKeys),
         actions = RemoteActions(
             back = onBack,
             start = { controller.start(deviceId, it) },

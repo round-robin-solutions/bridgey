@@ -366,6 +366,7 @@ class BridgeyApplication : Application() {
             object : RemoteInputTransport {
                 override fun send(deviceId: String, kind: String, payload: ByteArray) = pairing.sendRemoteInput(deviceId, kind, payload)
                 override fun isAvailable(deviceId: String) = pairing.isFeatureAvailable(BridgeyFeature.REMOTE_INPUT, deviceId)
+                override fun allowsEdit(deviceId: String) = pairing.remoteEditAvailable(deviceId)
             },
             clock = android.os.SystemClock::elapsedRealtime,
         )

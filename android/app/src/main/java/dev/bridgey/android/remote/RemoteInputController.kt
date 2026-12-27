@@ -20,6 +20,9 @@ interface RemoteInputTransport {
 
     /** Remote control is on here and the Mac advertises it for this phone. */
     fun isAvailable(deviceId: String): Boolean
+
+    /** The Mac takes the Copy and Paste keys ([REMOTE_EDIT_FEATURE_KEY]). */
+    fun allowsEdit(deviceId: String): Boolean = false
 }
 
 sealed interface RemoteSessionState {
@@ -59,6 +62,9 @@ class RemoteInputController(
     private var heartbeatMillis = RemoteInputLimits.HEARTBEAT_MILLIS
     private var timer: Job? = null
 
+    /** The session [leave] ended, until it starts again, another one starts or its screen closes. */
+    private var left: RemoteSessionState.Starting? = null
+
     /** Input dropped here: over the rate limit, invalid, or the outbox was full. */
     var dropped = 0
         private set
@@ -73,6 +79,7 @@ class RemoteInputController(
     fun start(deviceId: String, mode: RemoteMode) {
         synchronized(lock) {
             endLocked(RemoteStopReason.USER, notify = true, show = false)
+            left = null
             if (!transport.isAvailable(deviceId)) {
                 mutableState.value = RemoteSessionState.Ended(deviceId, RemoteStopReason.DISABLED)
                 return
@@ -96,6 +103,7 @@ class RemoteInputController(
             dropped += 1
             return false
         }
+        if (input is RemoteInput.Edit && !transport.allowsEdit(active.deviceId)) return false
         if (!limiter.allow(input.rateClass, clock())) {
             dropped += 1
             return false
@@ -108,9 +116,31 @@ class RemoteInputController(
         synchronized(lock) { endLocked(reason, notify = true, show = true) }
     }
 
+    /** Another app or the lock screen covers the controls: a running session ends, and [resume] may start it again. */
+    fun leave(reason: RemoteStopReason) {
+        synchronized(lock) {
+            left = when (val current = mutableState.value) {
+                is RemoteSessionState.Starting -> current
+                is RemoteSessionState.Active -> RemoteSessionState.Starting(current.deviceId, current.mode)
+                else -> return
+            }
+            endLocked(reason, notify = true, show = true)
+        }
+    }
+
+    /**
+     * The controls are back: starts the session [leave] ended, if [deviceId] still allows this phone. The Mac answers a
+     * start from its own settings and never asks anyone there. A session stopped any other way stays stopped.
+     */
+    fun resume(deviceId: String) {
+        val session = synchronized(lock) { left.also { left = null } } ?: return
+        if (session.deviceId == deviceId && transport.isAvailable(deviceId)) start(deviceId, session.mode)
+    }
+
     /** Forgets an ended session, for example when its screen closes. */
     fun clear() {
         synchronized(lock) {
+            left = null
             endLocked(RemoteStopReason.USER, notify = true, show = false)
             mutableState.value = RemoteSessionState.Idle
         }

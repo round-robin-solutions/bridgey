@@ -33,6 +33,7 @@ devices can show. Note anything surprising with the time, so it can be matched t
 | Keyboard: type "Hello, Привет 👋" and send | The text appears exactly; nothing else happens (no shortcuts) |
 | Special keys: Esc, Tab, Shift Tab, arrows, Backspace, Return, Space, Page up/down, Home, End, F5 | Each does what the key does in TextEdit or Safari |
 | Previous app | Switches to the previous app, like Command-Tab |
+| Select text on the Mac, then Copy; click in a text field, then Paste | Copies and pastes as Command-C and Command-V do. With a Mac on an older version the two keys are not shown |
 | Type 300 characters | The field stops at 256 and the counter shows 256/256 |
 
 ## Presentation (Keynote, then Google Slides in Chrome)
@@ -55,7 +56,8 @@ devices can show. Note anything surprising with the time, so it can be matched t
 | Stop in the Mac pill (one click, Bridgey not in front) | Ends at once, even over a full-screen slideshow; the phone says "Stopped on <Mac>"; log: "Stopped on this Mac" |
 | Control-Option-Escape on the Mac | Same as the pill |
 | Press the phone's power button | Ends within a second; log: "Phone screen turned off" |
-| Home gesture or switch apps on the phone | Ends; back in Bridgey it shows "Paused when you left this screen" with Start again, and does not restart by itself |
+| Home gesture or switch apps on the phone | Ends; back in Bridgey it starts again by itself while the Mac still allows this phone. After Stop on either end, or once the Mac no longer allows it, it waits for Start again |
+| Turn the phone on its side and back during a session | The session goes on: the pill stays on the Mac and nothing is asked again. In Slides the laser pad stands beside the buttons |
 | Turn off Wi-Fi on the phone during a session | The Mac ends the session within about 6 seconds (or at once when the connection drops); the pill goes; no button stays pressed |
 | Hold a drag, then stop from the Mac | The drag drops; nothing stays pressed |
 | Turn off the phone's permission on the Mac during a session | Ends at once; the phone explains how to allow it again |
