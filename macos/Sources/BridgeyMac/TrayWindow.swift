@@ -103,7 +103,8 @@ struct TrayView: View {
                     Text(banner.text)
                         .font(BrandFont.body(12, .medium))
                         .foregroundStyle(c.on)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
                     if banner.canUndo {
                         Button(L10n.text("drop.toast.undo", fallback: "Undo"), action: actions.undo)
@@ -324,6 +325,8 @@ final class TrayModel: ObservableObject {
     private let preferences = SendPreferences.shared
     private var subscriptions: [AnyCancellable] = []
     private var undoItems: [TrayItem] = []
+    /// What each item of the last send went as. Neither: there was nothing left to send.
+    private var carried: [String: (url: URL?, text: String?)] = [:]
     /// The send the banner follows, how many items it carried and where it went.
     private var sending: (handle: SendHandle, count: Int, device: String)?
     private let estimator = SendEstimator()
@@ -430,7 +433,14 @@ final class TrayModel: ObservableObject {
 
     private func send() {
         guard let target = state.targetID, !store.isEmpty, !state.freeSpace.refuses else { return }
-        let (urls, texts) = store.sendables(forSending: true)
+        var urls: [URL] = [], texts: [String] = []
+        carried = [:]
+        for item in store.items {
+            let parts = store.sendables([item], forSending: true)
+            urls += parts.urls
+            texts += parts.texts
+            carried[item.id] = (parts.urls.first, parts.texts.first)
+        }
         let payloads: [DropPayload] = (urls.isEmpty ? [] : [.files(urls)]) + texts.map { DropPayload.text($0) }
         guard let handle = SendDispatcher.send(payloads, to: target, pairing: pairing, optimization: state.optimization) else {
             state.status = SendDispatcher.failure(payloads, to: target, pairing: pairing)
@@ -438,16 +448,33 @@ final class TrayModel: ObservableObject {
         }
         preferences.rememberDevice(target)
         let name = state.targets.first { $0.id == target }?.name ?? ""
-        let count = store.items.count
+        let count = carried.values.filter { $0.url != nil || $0.text != nil }.count
         undoItems = store.clear()
         override = nil
         sending = (handle, count, name)
+        keepRefused()
         show(.of(handle.progress(in: pairing), count: count, device: name, reason: pairing.waitingReason(target)))
+    }
+
+    /// What the device does not take comes back at once, instead of going with the rest.
+    private func keepRefused() {
+        guard let handle = sending?.handle else { return }
+        let kept = undoItems.filter { item in
+            guard let part = carried[item.id] else { return false }
+            if let url = part.url { return handle.refused(url) }
+            if let text = part.text { return handle.refused(text) }
+            return true
+        }
+        guard !kept.isEmpty else { return }
+        let ids = Set(kept.map(\.id))
+        undoItems.removeAll { ids.contains($0.id) }
+        store.restore(kept)
     }
 
     /// Follows the send in the banner: Sending until every item has gone, then Sent.
     private func followSend() {
         guard let sending else { return }
+        if sending.handle.hasRefused { keepRefused() }
         let banner = TrayBanner.of(sending.handle.progress(in: pairing), count: sending.count, device: sending.device,
                                    reason: pairing.waitingReason(sending.handle.deviceID))
         if banner != state.banner { show(banner) }
@@ -468,14 +495,23 @@ final class TrayModel: ObservableObject {
         bannerWork?.cancel()
         state.banner = nil
         undoItems = []
+        carried = [:]
         sending = nil
         store.purge()
     }
 
-    /// Stops the send, then puts the items back. What has already arrived cannot be called back, so nothing returns then.
+    /// Stops the send, then puts back what has not arrived: nothing calls the rest back, and it must not go twice.
     private func undo() {
         let stopped = sending?.handle.cancel(in: pairing) ?? true
-        if stopped { store.restore(undoItems) }
+        if stopped {
+            let handle = sending?.handle
+            let completed: Set<String> = handle == nil ? [] : SendHandle.completed(in: pairing)
+            store.restore(undoItems.filter { item in
+                guard let handle, let part = carried[item.id] else { return true }
+                if let url = part.url { return !handle.delivered(url, completed: completed) }
+                return part.text.map { !handle.delivered($0) } ?? true
+            })
+        }
         dismissBanner()
         if !stopped { state.status = L10n.text("drop.toast.tooLate", fallback: "Already delivered") }
     }

@@ -18,6 +18,11 @@ final class SendHandle {
     private var followUps: [SendHandle] = []
     /// Nothing could be sent after all (the device refused what was prepared for it).
     private var failed = false
+    /// What became of the parts, for the Tray: files by path, as they were given to this send.
+    private var sources: [String: String] = [:]
+    private var refusedPaths: Set<String> = []
+    private var sentTexts: Set<String> = []
+    private var refusedTexts: Set<String> = []
 
     init(deviceID: String, payloads: [DropPayload]) {
         self.deviceID = deviceID
@@ -29,10 +34,49 @@ final class SendHandle {
         if cancelled { ids.forEach(cancelTransfer) }
     }
 
+    /// The transfers `rows` carry `urls`; `sent` is what went for each, in the same order (an optimised copy has a name of
+    /// its own). What became no transfer, the device does not take.
+    func started(_ rows: [String: FileTransferRow], urls: [URL], sent: [URL]) {
+        var places: [String: [String]] = [:]
+        for (id, row) in rows { if let url = row.localURL { places[Self.path(url), default: []].append(id) } }
+        for (url, went) in zip(urls, sent) {
+            if let id = places[Self.path(went)]?.popLast() { sources[id] = Self.path(url) } else { refuse([url]) }
+        }
+        started(Set(rows.keys))
+    }
+
+    func refuse(_ urls: [URL]) { refusedPaths.formUnion(urls.map(Self.path)) }
+
+    func text(_ text: String, sent: Bool) {
+        if sent { sentTexts.insert(text) } else { refusedTexts.insert(text) }
+    }
+
+    /// Something in this send could not go, although the rest did.
+    var hasRefused: Bool { !refusedPaths.isEmpty || !refusedTexts.isEmpty }
+    func refused(_ url: URL) -> Bool { refusedPaths.contains(Self.path(url)) }
+    func refused(_ text: String) -> Bool { refusedTexts.contains(text) }
+
+    /// `completed`: the transfers that arrived.
+    func delivered(_ url: URL, completed: Set<String>) -> Bool {
+        let path = Self.path(url)
+        return sources.contains { $0.value == path && completed.contains($0.key) } || followUps.contains { $0.delivered(url, completed: completed) }
+    }
+
+    func delivered(_ text: String) -> Bool { sentTexts.contains(text) || followUps.contains { $0.delivered(text) } }
+
+    private static func path(_ url: URL) -> String { url.resolvingSymlinksInPath().path }
+
     func waits(_ ids: [String]) { waitingIDs.formUnion(ids) }
 
     /// The device was back and `sent` carries what waited.
     func wentOut(_ sent: SendHandle) { followUps.append(sent) }
+
+    /// The device dropped off again: these transfers are gone, and their items wait once more.
+    func waitsAgain(_ transfers: Set<String>) {
+        transferIDs.subtract(transfers)
+        sources = sources.filter { !transfers.contains($0.key) }
+        followUps.forEach { $0.waitsAgain(transfers) }
+    }
 
     func couldNotSend() { failed = true }
 
@@ -67,10 +111,13 @@ final class SendHandle {
         let parts = followUps.map { $0.progress(in: pairing) }
         if parts.contains(.sending) { return .sending }
         if pairing.waitingSends.items.contains(where: { waitingIDs.contains($0.id) }) || parts.contains(.waiting) { return .waiting }
-        if failed || parts.contains(.notSent) { return .notSent }
+        if failed || hasRefused || parts.contains(.notSent) { return .notSent }
         // Every item that arrives has a completed entry; one that failed, was cancelled or never left has none.
-        let arrived = Set(pairing.transferHistory.entries.filter { $0.outcome == .completed }.map(\.id))
-        return transferIDs.isSubset(of: arrived) ? .sent : .notSent
+        return transferIDs.isSubset(of: Self.completed(in: pairing)) ? .sent : .notSent
+    }
+
+    static func completed(in pairing: PairingCoordinator) -> Set<String> {
+        Set(pairing.transferHistory.entries.filter { $0.outcome == .completed }.map(\.id))
     }
 
     var itemCount: Int { payloads.reduce(0) { $0 + $1.itemCount } }
@@ -112,7 +159,8 @@ enum SendDispatcher {
             let options = optimization ?? SendPreferences.shared.optimization
             if urls.contains(where: { SendOptimizer.mightChange($0, with: options) }) {
                 guard pairing.connectedPhones.contains(where: { $0.id == deviceID }), pairing.isFeatureAvailable(.files, for: deviceID) else {
-                    return texts.isEmpty ? nil : sendTexts(texts, handle: handle, pairing: pairing)
+                    handle.refuse(urls)
+                    return sendTexts(texts, handle: handle, pairing: pairing) ? handle : nil
                 }
                 SendPreparation.start(urls, options: options, handle: handle, pairing: pairing, returning: returning)
                 sent = true
@@ -120,20 +168,27 @@ enum SendDispatcher {
                 let before = Set(pairing.fileTransfers.keys)
                 if pairing.sendDroppedFiles(urls, to: deviceID, quietly: returning != nil) {
                     sent = true
-                    let started = Set(pairing.fileTransfers.keys).subtracting(before)
-                    handle.started(started)
-                    if let returning { pairing.followWaiting(returning, sent: urls, transferIDs: started) }
+                    let rows = pairing.fileTransfers.filter { !before.contains($0.key) }
+                    handle.started(rows, urls: urls, sent: urls)
+                    if let returning { pairing.followWaiting(returning, sent: urls, transferIDs: Set(rows.keys)) }
+                } else {
+                    handle.refuse(urls)
                 }
             }
         }
-        for text in texts where pairing.sendText(text, to: deviceID) { sent = true }
+        if sendTexts(texts, handle: handle, pairing: pairing) { sent = true }
         return sent ? handle : nil
     }
 
-    private static func sendTexts(_ texts: [String], handle: SendHandle, pairing: PairingCoordinator) -> SendHandle? {
-        var sent = false
-        for text in texts where pairing.sendText(text, to: handle.deviceID) { sent = true }
-        return sent ? handle : nil
+    /// True when any of them went.
+    private static func sendTexts(_ texts: [String], handle: SendHandle, pairing: PairingCoordinator) -> Bool {
+        var any = false
+        for text in texts {
+            let sent = pairing.sendText(text, to: handle.deviceID)
+            handle.text(text, sent: sent)
+            if sent { any = true }
+        }
+        return any
     }
 
     /// Why `send` gave nil, in words for the window it was asked from.
@@ -218,9 +273,9 @@ enum SendPreparation {
                 }
                 let before = Set(pairing.fileTransfers.keys)
                 if pairing.sendDroppedFiles(finished, to: handle.deviceID, quietly: returning != nil) {
-                    let started = Set(pairing.fileTransfers.keys).subtracting(before)
-                    handle.started(started)
-                    if let returning { pairing.followWaiting(returning, sent: finished, transferIDs: started) }
+                    let rows = pairing.fileTransfers.filter { !before.contains($0.key) }
+                    handle.started(rows, urls: urls, sent: finished)
+                    if let returning { pairing.followWaiting(returning, sent: finished, transferIDs: Set(rows.keys)) }
                 } else if let returning {
                     if pairing.isAway(handle.deviceID) {
                         pairing.waitingSends.putBack(returning, handle: handle)
@@ -231,7 +286,7 @@ enum SendPreparation {
                     }
                 } else if !pairing.hold([.files(urls)], for: handle.deviceID, optimization: options, handle: handle) {
                     // Neither sent nor kept for a device that went away meanwhile.
-                    handle.couldNotSend()
+                    handle.refuse(urls)
                 }
             }
         }
@@ -252,6 +307,22 @@ enum DroppedData {
         let folder = directory().appendingPathComponent(UUID().uuidString.lowercased(), isDirectory: true)
         let url = folder.appendingPathComponent(name ?? "Image \(formatter.string(from: now)).\(ext)")
         return TrayStore.writeOwnerOnly(data, to: url) ? url : nil
+    }
+
+    /// Everything but the folders these files are in.
+    static func clear(except kept: [URL], in root: URL = directory()) {
+        let manager = FileManager.default
+        let keep = Set(kept.map { $0.resolvingSymlinksInPath().deletingLastPathComponent().path })
+        for folder in (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            where !keep.contains(folder.resolvingSymlinksInPath().path) {
+            try? manager.removeItem(at: folder)
+        }
+    }
+
+    /// At launch and hourly, so a Mac that stays on keeps nothing longer than a day either.
+    static func pruneHourly() {
+        prune(now: Date())
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3_600) { pruneHourly() }
     }
 
     static func prune(now: Date) {

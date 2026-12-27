@@ -94,6 +94,11 @@ struct FileTransferRow: Identifiable, Equatable {
         active && !TransferStall.isStalled(lastProgressAt: lastProgressAt, now: now)
     }
 
+    /// The transfers under way with one device, oldest first.
+    static func active(in rows: [String: FileTransferRow], with deviceID: String) -> [String] {
+        rows.values.filter { $0.active && $0.deviceID == deviceID }.sorted { $0.startedAt < $1.startedAt }.map(\.id)
+    }
+
     init(
         id: String,
         name: String,
@@ -740,7 +745,7 @@ final class PairingCoordinator: ObservableObject {
         waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, .expired) }
         DispatchQueue.main.async { [weak self] in
             self?.startWaitingSends()
-            DroppedData.prune(now: Date())
+            DroppedData.pruneHourly()
         }
         notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text, source in
             Task { @MainActor [weak self] in self?.sendSmsReply(notificationID, deviceID: deviceID, text: text, source: source) }
@@ -829,7 +834,7 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.presenter = phoneScreenWindows
         phoneScreenWindows.controlling = phoneScreen
         phoneScreenWindows.reduceMotion = { [weak self] in self?.settings.reduceMotion == true }
-        phoneScreenWindows.sendFiles = { [weak self] urls, id in self?.sendDroppedFiles(urls, to: id) == true }
+        phoneScreenWindows.sendFiles = { [weak self] urls, id in self?.sendToDefaultFolder(urls, phoneID: id) == true }
         phoneScreen.unavailable = { [weak self] id, name in
             guard let self, !self.screenAvailable(for: id) else { return nil }
             let known = self.registry.state(for: id)?.featureStateReceived == true
@@ -967,6 +972,8 @@ final class PairingCoordinator: ObservableObject {
                     self.mediaController.refresh()
                     self.publishLocalBattery(force: true)
                     self.refreshAutoClipboard()
+                    // Files or Clipboard may be back on: what waited for that goes now.
+                    for id in self.registry.connectedIDs where self.registry.state(for: id)?.featureStateReceived == true { self.sendWaiting(to: id) }
                 }
             }
         configureConnect()
@@ -2752,7 +2759,9 @@ final class PairingCoordinator: ObservableObject {
 
     /// Ends every file of one phone that has not started yet with the given status. They remain retryable.
     private func stopFileQueue(for targetID: String, status: String) {
-        fileSendQueues[targetID]?.removeAllPending().forEach { id in
+        let ids = fileSendQueues[targetID]?.removeAllPending() ?? []
+        let waiting = waitAgain(Set(ids))
+        for id in ids where !waiting.contains(id) {
             if folders.owns(id) {
                 folders.removedFromQueue(id, text: status)
             } else {
@@ -2823,6 +2832,19 @@ final class PairingCoordinator: ObservableObject {
         }
     }
 
+    /// Files went off on a device: what moves to or from it ends, and nothing of any other device.
+    private func cancelFileTransfers(with deviceID: String) {
+        let waited = waitingSends.transfers(to: deviceID)
+        guard !waited.isEmpty || !FileTransferRow.active(in: fileTransfers, with: deviceID).isEmpty else { return }
+        for id in waited where outgoingFiles[id] != nil {
+            markTransferCancelled(id)
+            sendFileCancel(id)
+        }
+        waitAgain(waited)
+        FileTransferRow.active(in: fileTransfers, with: deviceID).forEach { cancelFileTransfer(id: $0) }
+        fileTransferStatus = nil
+    }
+
     func cancelFileTransfer() {
         filePreparationCancellations.values.forEach { $0.cancel() }
         filePreparationCancellations.removeAll()
@@ -2873,6 +2895,16 @@ final class PairingCoordinator: ObservableObject {
                     current.send(completion)
                 case .failure:
                     self.outgoingFiles.removeValue(forKey: transferID)
+                    // Stopped by `waitAgain`: it is back on the waiting list, and this attempt leaves no trace.
+                    if transfer.isCancelled, self.outgoingFileSources[transferID] == nil { return }
+                    // One that had waited for the device waits again, so it is still there after a restart.
+                    if !transfer.isCancelled, self.waitingSends.follows(transferID: transferID) {
+                        self.markTransferCancelled(transferID)
+                        if !transfer.resumable { self.sendFileCancel(transferID) }
+                        self.waitAgain([transferID])
+                        self.startNextQueuedFile(for: current.remoteDeviceID)
+                        return
+                    }
                     if transfer.resumable && !transfer.isCancelled {
                         // A resumable file that stopped moving (no acknowledgement in time, or the connection failed)
                         // was interrupted, not refused: the phone keeps what it has until its own timeout or the end
@@ -3019,8 +3051,39 @@ final class PairingCoordinator: ObservableObject {
     /// A send that stopped before its end is in the history too, so Retry is still there after a restart.
     private func recordUnfinishedSend(_ transferID: String, phoneID: String) {
         // Forgetting a device disconnects it after its history went.
-        guard trustedDeviceIDs.contains(phoneID), let source = outgoingFileSources[transferID], let row = fileTransfers[transferID] else { return }
-        recordFileHistory(transferID, direction: .sent, outcome: .incomplete, name: row.name, bytes: 0, localURL: source, phoneID: phoneID)
+        guard trustedDeviceIDs.contains(phoneID), let source = outgoingFileSources[transferID] else { return }
+        // In a large batch the oldest rows may be gone already.
+        recordFileHistory(transferID, direction: .sent, outcome: .incomplete, name: fileTransfers[transferID]?.name ?? source.lastPathComponent,
+                          bytes: 0, localURL: source, phoneID: phoneID)
+    }
+
+    /// Sends that had waited for their device and were stopped by a dropped connection, or by Files going off: they go
+    /// back to the waiting list, which survives a restart, and nothing here holds them any more, so they go once.
+    /// Returns the transfers this ended.
+    @discardableResult
+    private func waitAgain(_ transferIDs: Set<String>) -> Set<String> {
+        // A folder the device accepted resumes from its journal instead.
+        let (ended, unsure) = waitingSends.interrupted(transferIDs.filter { !folders.isJournalled($0) })
+        guard !ended.isEmpty else { return [] }
+        for id in ended {
+            if let deviceID = transferDevices[id], fileSendQueues[deviceID]?.finish(id: id) != true {
+                fileSendQueues[deviceID]?.removePending(id: id)
+            }
+            if folders.owns(id) {
+                folders.release(id)
+                continue
+            }
+            filePreparationCancellations.removeValue(forKey: id)?.cancel()
+            outgoingFiles.removeValue(forKey: id)?.cancel()
+            autoResume.remove(id)
+            outgoingFileSources.removeValue(forKey: id)
+            transferDevices.removeValue(forKey: id)
+            fileTransfers.removeValue(forKey: id)
+        }
+        fileTransferActive = fileTransfers.values.contains(where: { $0.active })
+        fileTransferStatus = "File transfer interrupted"
+        waitingEnded(unsure, .unsure)
+        return ended
     }
 
     /// The list of waiting sends takes up what the last run left, then follows the transfers its items become.
@@ -3550,16 +3613,13 @@ final class PairingCoordinator: ObservableObject {
                     // Parallel files now on: files waiting may start beside the one running.
                     startNextQueuedFile(for: phoneID)
                 }
+                if features[.files] == false { cancelFileTransfers(with: phoneID) }
                 let isTarget = current === session
                 if isTarget {
                     if !isFeatureAvailable(.links) { quickActions.reset() }
                     if features[.ping] == false { clearPingStatus() }
                     if features[.clipboard] == false { clearClipboardSendStatus() }
                     if features[.calls] == false { clearCallStatus() }
-                    if features[.files] == false && fileTransferActive {
-                        cancelFileTransfer()
-                        fileTransferStatus = nil
-                    }
                 }
                 mediaDevicesChanged()
                 mediaController.reset()
@@ -4029,6 +4089,7 @@ final class PairingCoordinator: ObservableObject {
                       let transfer = outgoingFiles.removeValue(forKey: transferID) else { return }
                 transfer.cancel()
                 markTransferCancelled(transferID)
+                waitAgain([transferID])
                 markFileTransferFinished(id: transferID, status: "File transfer is turned off on \(current.peerName)")
                 fileTransferStatus = "File transfer is turned off on \(current.peerName)"
                 stopFileQueue(for: current.remoteDeviceID, status: "File transfer is turned off on \(current.peerName)")
@@ -4421,6 +4482,8 @@ final class PairingCoordinator: ObservableObject {
     /// One phone disconnected: only its file transfers stop, and its queue is interrupted (retryable).
     /// Its folders stop where they are and resume when it reconnects.
     private func cancelTransfers(for id: String) {
+        // First, while their transfers still count as running.
+        waitAgain(waitingSends.transfers(to: id))
         folders.phoneDisconnected(id)
         folderReceiver.phoneDisconnected(id)
         forgetPhoneFreeSpace(id)
@@ -6900,6 +6963,11 @@ extension PairingCoordinator: FolderSenderHost {
         }
         guard let ciphertext = message.ciphertext else {
             if folderReceiver.receive(kind: message.kind, payload: nil, outerTransferID: message.transferId, from: phoneID) { return }
+            // Files is off there: a folder that had waited waits again.
+            if message.kind == FolderKind.rejected, let id = message.transferId, transferDevices[id] == phoneID, !waitAgain([id]).isEmpty {
+                startNextQueuedFile(for: phoneID)
+                return
+            }
             folders.receive(kind: message.kind, payload: nil, outerTransferID: message.transferId, from: phoneID)
             return
         }
@@ -7062,7 +7130,8 @@ extension PairingCoordinator: PhoneFilesHost {
         folders.cancel(id)
     }
 
-    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool { sendDroppedFiles(urls, to: phoneID) }
+    /// As Send does: what Before sending changes (a photo's location goes) is changed here too.
+    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool { SendDispatcher.send(urls: urls, to: phoneID, pairing: self) != nil }
 
     func createsFolders(_ phoneID: String) -> Bool { folderSupport(for: phoneID)?.places == true }
 

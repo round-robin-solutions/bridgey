@@ -61,7 +61,9 @@ final class DevicePlatforms {
 enum SendTargetChoice {
     /// The device a send surface aims at. What is chosen stays while the surface is open, connected or away, so a brief
     /// drop never moves a send to another device. Opening again prefers a connected device to one that is away.
-    static func pick(_ targets: [SendTarget], current: String?, opening: Bool = false, preferred: ([String]) -> String?) -> String? {
+    /// `asked`: the device the surface was opened for, which wins.
+    static func pick(_ targets: [SendTarget], current: String?, asked: String? = nil, opening: Bool = false, preferred: ([String]) -> String?) -> String? {
+        if let asked, targets.contains(where: { $0.id == asked }) { return asked }
         let connected = targets.filter { !$0.away }.map(\.id)
         if let current, let target = targets.first(where: { $0.id == current }), !(opening && target.away && !connected.isEmpty) {
             return current

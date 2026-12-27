@@ -87,7 +87,11 @@ final class TransfersWindowModel: ObservableObject {
     @Published var filter = TransfersFilter()
     @Published private(set) var selection = TransferSelection()
     @Published var pendingSend: [URL]?
+    /// Several items Delete was pressed on, until that is confirmed.
+    @Published var removing: [TransferItem]?
     @Published var scrollToken = 0
+    /// Where the arrow keys or Delete took the selection, scrolled into view. A click needs no scrolling.
+    @Published private(set) var revealed: String?
     @Published private(set) var state = TransfersWindowState()
     let feed = TransfersLiveFeed()
     let meter = TransferRollingSpeed()
@@ -129,13 +133,16 @@ final class TransfersWindowModel: ObservableObject {
     }
 
     func click(_ id: String, command: Bool, shift: Bool) {
+        revealed = nil
         selection.click(id, command: command, shift: shift, order: shown.map(\.id))
     }
 
     /// The arrow keys move the selection through the items shown, as in Finder, and extend it with Shift. False when
     /// nothing is shown.
     func moveSelection(by step: Int, extending: Bool) -> Bool {
-        selection.move(by: step, extending: extending, order: shown.map(\.id))
+        guard selection.move(by: step, extending: extending, order: shown.map(\.id)) else { return false }
+        revealed = selection.focus
+        return true
     }
 
     func selectAll() -> Bool {
@@ -164,16 +171,22 @@ final class TransfersWindowModel: ObservableObject {
         NSPasteboard.general.writeObjects(urls.map { $0 as NSURL })
     }
 
-    /// The Delete key: off the list; the files stay. The item after the last one is selected, so Delete can go on.
+    /// The Delete key: off the list; the files stay. Several at once are asked about first, as there is no Undo. The item
+    /// after the last one is selected, so Delete can go on.
     func removeSelection() -> Bool {
         let items = selectedItems
         guard !items.isEmpty else { return false }
+        guard items.count == 1 else {
+            removing = items
+            return true
+        }
         let ids = Set(items.map(\.id)), list = shown.map(\.id)
         let last = list.lastIndex { ids.contains($0) } ?? 0
         let next = list[(last + 1)...].first ?? list[..<last].last { !ids.contains($0) }
         remove(items)
         selection = TransferSelection()
         if let next { selection.click(next, command: false, shift: false, order: list) }
+        revealed = next
         return true
     }
 
@@ -190,6 +203,7 @@ final class TransfersWindowModel: ObservableObject {
     /// Escape closes the picker, then clears the selection.
     func escape() -> Bool {
         if pendingSend != nil { pendingSend = nil; return true }
+        if removing != nil { removing = nil; return true }
         if !selection.isEmpty { clearSelection(); return true }
         return false
     }
@@ -358,7 +372,8 @@ private struct TransfersLiveView: View {
     var body: some View {
         BrandRoot(reduceMotion: reduceMotion) {
             TransfersWindowView(state: model.state, live: model.feed, filter: $model.filter, selection: model.selection.ids,
-                                pendingSend: $model.pendingSend, scrollToken: model.scrollToken, actions: actions)
+                                pendingSend: $model.pendingSend, removing: $model.removing, scrollToken: model.scrollToken,
+                                revealed: model.revealed, actions: actions)
         }
         .ignoresSafeArea()
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
@@ -373,9 +388,9 @@ private struct TransfersLiveView: View {
             guard let pairing, let model else { return }
             TransfersSend.choose(pairing: pairing, model: model)
         }
-        actions.send = { [weak pairing] urls, id in
+        actions.send = { [weak pairing, weak model] urls, id in
             guard let pairing else { return }
-            _ = SendDispatcher.send(urls: urls, to: id, pairing: pairing)
+            TransfersSend.send(urls, to: id, pairing: pairing, window: model?.window)
         }
         actions.cancel = { [weak pairing] in pairing?.cancelTransferOrWaiting(id: $0) }
         actions.cancelAll = { [weak pairing] in pairing?.cancelEverything() }
@@ -427,10 +442,22 @@ enum TransfersSend {
         }
     }
 
+    /// A send that cannot go says why.
+    static func send(_ urls: [URL], to deviceID: String, pairing: PairingCoordinator, window: NSWindow?) {
+        guard SendDispatcher.send(urls: urls, to: deviceID, pairing: pairing) == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = SendFailures.title(pairing.phoneName(deviceID))
+        alert.informativeText = SendDispatcher.failure([.files(urls)], to: deviceID, pairing: pairing)
+        // Not from inside the drop that asked for it.
+        DispatchQueue.main.async {
+            if let window { alert.beginSheetModal(for: window) } else { _ = alert.runModal() }
+        }
+    }
+
     static func route(_ urls: [URL], pairing: PairingCoordinator, model: TransfersWindowModel) {
         let phones = pairing.connectedPhones
         if phones.count == 1 {
-            SendDispatcher.send(urls: urls, to: phones[0].id, pairing: pairing)
+            send(urls, to: phones[0].id, pairing: pairing, window: model.window)
         } else if phones.count > 1 || !awaySendTargets(pairing).isEmpty {
             model.pendingSend = urls
         }

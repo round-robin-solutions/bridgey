@@ -173,5 +173,7 @@ final class TransfersLiveSplitTests: XCTestCase {
         XCTAssertEqual(row.id, "i7")
         XCTAssertEqual(Set(lines.map(\.id)).count, lines.count, "ids are unique")
         XCTAssertEqual(TransferHistoryLine.lines(days, columns: 0).count, 1 + 7 + 3, "at least one column")
+        XCTAssertEqual(TransferHistoryLine.id(of: "i5", in: lines), lines[2].id, "the arrow keys scroll to the grid row an item is in")
+        XCTAssertEqual(TransferHistoryLine.id(of: "i7", in: lines), "i7")
     }
 }
