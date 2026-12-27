@@ -2,49 +2,6 @@
 
 Bridgey by Round Robin releases, newest first. Nightly builds are not listed. From 1.0 the edition has its own version numbers. Before that, versions followed the upstream Bridgey roadmap milestone a release contained, with -rr.N for Round Robin.
 
-## 1.1 Beta 3 (1.1.0-beta.3), 28 December 2026
-
-### Android
-
-- Send copied item now sends what you copied, to the computer you are using. This goes for the notification, the Quick Settings tile, the shortcut and the widget.
-- A small button beside it sends your last screenshot or screen recording.
-- Clipboard history has its own button on Home: text and images from the last 7 days, with search and pins.
-- Notification history keeps every app's notifications for 7 days, on this phone only. Tap the bell on Home to turn it on.
-- Activity shows an alert once, however many computers got it. Tap a row to open it, swipe to delete it with Undo.
-- Received files and links open from their own notification, and an APK opens Android's installer. A file that failed offers Retry.
-- Android's share sheet lists your computers by name, and selected text can go to a device too. Files for a computer that is away can wait until it is back.
-- Send files to a server. It needs a `bridgey` command newer than 0.3.0.
-- Files sent together share one card with one Cancel.
-- Remote control has Copy and Paste keys and carries on when you turn the phone. A Mac's screen can be zoomed and fills the phone on its side.
-- Take a photo for a computer: check it, retake it, then send.
-- Start calls on speaker is a new switch in Calls, off until you turn it on.
-- Quick setup also turns on files, links and Find device.
-- Fewer settings. Where you had chosen to share less, that stays. The phone now always skips hidden files in folders, and asks when a folder already exists.
-- Smart notification routing is always on. If you had turned it off, alerts now sound on one device and the others get them quietly.
-
-### Mac
-
-- A new menu bar panel, with Messages, Calls, Clipboard, Transfers and Tray in one row. Click a device for Ping, Find, its screen and its files.
-- An optional Wide layout with two columns: Settings > App > General > More options > Panel layout.
-- A media card for all your devices: play, skip, seek and volume.
-- Menus are Bridgey's own, in every window.
-- Disconnect keeps a device off until you press Connect.
-- Files for a device that is away wait and go when it is back. Drag files out of Transfers, the Tray and the panel.
-- Messages keeps your conversation and draft when the phone drops out. Links and numbers can be clicked, and pictures open.
-- The call card names the phone and says when it did not respond. Recent calls update by themselves.
-- Phone files has search and New Folder, takes dropped files anywhere, and stays open when the phone is away.
-- The phone's screen window stays when sharing ends, with Show again. Drop files on it, or save a screenshot.
-- Click an alert to read it in full. A reply that could not be sent comes back with its text.
-- Find my Mac rings at full volume, even when the Mac is muted.
-- Setup starts with a QR code for the phone app. Record shortcuts by pressing the keys, and rename a paired device.
-
-### All devices
-
-- What plays on your phone shows on your Macs, and they can control it, with Media controls on.
-- Bridgey says device, computer or server where it used to say phone or Mac, on every app and in the `bridgey` command.
-- A device that wants to pair, or a file that did not go through, tells you with a notification on the phone and the Mac.
-- Computers and servers are no longer drawn as phones.
-
 ## 1.1 Beta 2 (1.1.0-beta.2), 21 December 2026
 
 - Alerts on the Mac have Dismiss and a ⋯ menu, and swipe away with two fingers. From the menu, mute an app on this Mac or stop the phone forwarding it at all. Muted apps are listed in Settings > Notifications.

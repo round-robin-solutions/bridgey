@@ -96,7 +96,7 @@ enum AgentsText {
     static func waitingLine(_ waiting: [AgentWaiting]) -> String {
         let agents = Set(waiting.map { "\($0.phoneID)|\($0.agentID)" }).count
         guard agents == 1, let first = waiting.first else {
-            return String(format: L10n.agents("mac.waiting", fallback: "%1$d agents are waiting for you"), agents)
+            return String(format: L10n.agents("mac.waiting", fallback: "%1$d servers are waiting for you"), agents)
         }
         return String(format: L10n.agents("mac.waiting.one", fallback: "%1$@ is waiting for you"), first.agentName)
     }

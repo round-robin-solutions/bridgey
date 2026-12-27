@@ -46,7 +46,7 @@
 "mac.offline" = "Offline";
 "mac.lastKnown" = "%1$@ is not connected. This is the last state it sent.";
 "mac.waiting.one" = "%1$@ is waiting for you";
-"mac.waiting" = "%1$d agents are waiting for you";
+"mac.waiting" = "%1$d servers are waiting for you";
 "mac.pending" = "Changing on %1$@";
 "mac.show" = "Show permissions and activity";
 "mac.hide" = "Hide permissions and activity";
