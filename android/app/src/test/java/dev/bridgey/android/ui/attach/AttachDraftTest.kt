@@ -84,8 +84,11 @@ class AttachDraftTest {
         store.open("mac-a"); store.addFiles(listOf(a, b)); store.addFolder(tree)
         assertTrue(store.dismiss())
         assertFalse(store.value.visible)
-        assertTrue(store.open("mac-b"))
+        assertTrue(store.open(null))
         assertEquals("mac-a", store.value.targetId)
+        // Opened from another device's page: the picks stay, and the sheet names that device.
+        assertTrue(store.open("mac-b"))
+        assertEquals("mac-b", store.value.targetId)
         assertEquals(listOf(a, b), store.value.files)
         assertEquals(tree, store.value.folder)
         assertTrue(store.cancel())

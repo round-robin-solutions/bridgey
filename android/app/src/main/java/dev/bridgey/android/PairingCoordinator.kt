@@ -163,6 +163,8 @@ data class FileTransferState(
     val outgoing: Boolean? = null,
     /** The files it moves with, on one card (TransferBatches.kt). */
     val batch: TransferBatch? = null,
+    /** Also [queued]: its computer is away, and it goes when that reconnects (sharing/WaitingFiles.kt). */
+    val waiting: Boolean = false,
     /** A file, or a whole folder in one row (6.5). */
     val kind: TransferKind = TransferKind.FILE,
     /** Folders: files and bytes, destination, waiting state, current file, failures and the last names. */
@@ -676,6 +678,16 @@ class PairingCoordinator(
     private val interruptedFiles = ConcurrentHashMap<String, InterruptedFile>()
     /** Devices whose latest map showed files_resume_draft1 on a protocol 2 session. */
     private val resumePeers = ConcurrentHashMap.newKeySet<String>()
+
+    /** Send when it reconnects: files for a computer that is away. */
+    internal val waitingFiles = dev.bridgey.android.sharing.WaitingFiles(appContext, scope, mutableFileTransfers, object : dev.bridgey.android.sharing.WaitingFiles.Host {
+        override fun ready(deviceId: String) =
+            registry.session(deviceId) != null && !isAgent(deviceId) && isFeatureAvailable(BridgeyFeature.FILES, deviceId)
+        override fun start(deviceId: String, files: List<Pair<String, Uri>>) = startWaitingFiles(deviceId, files)
+        override fun sends(uri: Uri) = outgoingFileSources.containsValue(uri)
+        override fun releaseRead(uri: Uri) { scope.launch(Dispatchers.Main) { releaseCompletedFolderRead(uri.toString()) } }
+        override fun ownersChanged() = outgoingOwnershipChanged()
+    })
     /** Tests only: the answer window, the files.resume.wait interval, and a hold before each re-read. */
     internal var resumeAnswerWindowMillis = FileResume.ANSWER_WINDOW_MILLIS
     internal var resumeWaitEveryMillis = FileResume.WAIT_EVERY_MILLIS
@@ -933,6 +945,7 @@ class PairingCoordinator(
 
     fun start() {
         observeAttachDraftOwnership()
+        waitingFiles.start()
         if (!partialsSwept) {
             partialsSwept = true
             scope.launch(Dispatchers.IO) { runCatching { sweepPartials() } }
@@ -1570,6 +1583,7 @@ class PairingCoordinator(
         }
         synchronized(resumeLock) { partialsChanged(resumeStore.forget(deviceId)) }
         interruptedFiles.entries.removeIf { it.value.deviceId == deviceId }
+        waitingFiles.forget(deviceId)
         resumePeers -= deviceId
         held.release(deviceId)
         folderJournals.deleteForPeer(deviceId).forEach { record -> record.header.oneOffTree?.let(placesStore::releaseOneOff) }
@@ -3355,7 +3369,32 @@ class PairingCoordinator(
         return accepted
     }
 
-    fun hasOutgoingFileSource(uri: Uri): Boolean = outgoingFileSources.values.contains(uri)
+    fun hasOutgoingFileSource(uri: Uri): Boolean = outgoingFileSources.values.contains(uri) || waitingFiles.owns(uri)
+
+    /** A paired computer that is away: files for it can wait on this phone. Never a server. */
+    fun filesCanWaitFor(deviceId: String): Boolean = registry.session(deviceId) == null && !isAgent(deviceId) &&
+        deviceId in trust.trustedDeviceIds.value && settings.isEnabled(BridgeyFeature.FILES, deviceId)
+
+    /** A dropped connection ended this file, and it goes again without a tap when the device is back. */
+    fun resumesByItself(transferId: String): Boolean = settings.state.value.autoResumeFiles && interruptedFiles.containsKey(transferId)
+
+    /** The computer is back: its waiting files join its queue under the same IDs. Returns those it could not queue. */
+    private fun startWaitingFiles(deviceId: String, files: List<Pair<String, Uri>>): Set<String> {
+        files.forEach { (id, uri) -> outgoingFileSources[id] = uri; transferDevices[id] = deviceId }
+        val status = appContext.getString(R.string.file_queued)
+        mutableFileTransfers.update { rows ->
+            rows + files.mapNotNull { (id, _) -> rows[id]?.takeIf { it.active }?.let { id to it.copy(status = status, waiting = false) } }
+        }
+        val queue = fileSendQueues.getOrPut(deviceId) { FileSendQueue() }
+        files.forEach { (id, uri) -> queue.enqueue(id, uri) }
+        // Cancelled a moment ago, or the computer left again: neither may stay in the queue.
+        val gone = registry.session(deviceId) == null
+        val back = files.map { it.first }.filter { id -> (gone || mutableFileTransfers.value[id]?.active != true) && queue.removePending(id) }.toSet()
+        back.forEach { outgoingFileSources.remove(it); transferDevices.remove(it) }
+        refreshFileTransferSummary()
+        startNextQueuedFile(deviceId)
+        return back
+    }
     fun hasOutgoingFolderSource(treeUri: String): Boolean = folderSender.ownsTree(treeUri)
 
     /**
@@ -3632,6 +3671,7 @@ class PairingCoordinator(
                     }
                     updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_verifying, metadata.first, peer))
                 }
+                waitingFiles.confirming(transferId)
                 val completionPayload = Crypto.encrypt(
                     connectedSession.pairingKey!!,
                     JSONObject().put("transferId", transferId).put("sha256", hash).toString().toByteArray(),
@@ -3845,6 +3885,7 @@ class PairingCoordinator(
             val replacement = queueFiles(listOf(uri), deviceId, retryOf = row,
                 admit = { files -> attachDraftStore.replaceFileTransfer(transferId, files.single().first) }) ?: return@launch
             check(replacement != transferId)
+            waitingFiles.replaced(transferId, replacement)
             mutableFileTransfers.update { it - transferId }
             outgoingFileSources.remove(transferId)
             transferDevices.remove(transferId)
@@ -6166,6 +6207,8 @@ class PairingCoordinator(
         if (sendsFoldersTo(deviceId)) folderSender.deviceReady(deviceId)
         // Single files a disconnect interrupted go again and resume from what it kept (files_resume_draft1).
         resendInterrupted(deviceId)
+        // Files sent while this computer was away go now.
+        scope.launch { waitingFiles.deviceReady(deviceId) }
         // Focus sync: a Mac that understands it hears this phone's Do Not Disturb once per map.
         if (drafts[dev.bridgey.android.focus.FOCUS_SYNC_FEATURE_KEY] == true && focusSync.advertised()) focusSync.peerReady(deviceId)
         if (!isFeatureAvailable(BridgeyFeature.CAMERA, deviceId)) endCameraRequest(deviceId)

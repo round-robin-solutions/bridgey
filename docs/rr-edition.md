@@ -218,7 +218,7 @@ The Mac can show the phone's screen in a window, view only, through the draft `s
   or the "MacBook Air wants to see your screen" notification with Share and Not now. Android's own
   dialog asks every time. While it runs: "Your screen is being shared with MacBook Air" with Stop;
   locking the phone stops it.
-- **Mac:** Settings > Remote control > Show phone screens. Phone Screen is in the panel's File menu
+- **Mac:** Settings > Remote control > Show phone screens. Show Screen is in the panel's Phone menu
   and the device menu. The window keeps the phone's shape, follows rotation, shows latency, Mb/s and
   frames a second, and closing it stops the share. Nothing is recorded; Save screenshot keeps one picture.
 - **Control** from the Mac: see "The Mac controls the phone" below.

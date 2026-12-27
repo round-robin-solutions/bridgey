@@ -21,6 +21,18 @@
         <item quantity="many">Отправка %1$d фото на %2$s</item>
         <item quantity="other">Отправка %1$d фото на %2$s</item>
     </plurals>
+    <plurals name="live_batch_waiting_files">
+        <item quantity="one">%1$d файл для %2$s</item>
+        <item quantity="few">%1$d файла для %2$s</item>
+        <item quantity="many">%1$d файлов для %2$s</item>
+        <item quantity="other">%1$d файла для %2$s</item>
+    </plurals>
+    <plurals name="live_batch_waiting_photos">
+        <item quantity="one">%1$d фото для %2$s</item>
+        <item quantity="few">%1$d фото для %2$s</item>
+        <item quantity="many">%1$d фото для %2$s</item>
+        <item quantity="other">%1$d фото для %2$s</item>
+    </plurals>
     <plurals name="live_batch_not_sent">
         <item quantity="one">%1$d файл не отправлен на %2$s</item>
         <item quantity="few">%1$d файла не отправлены на %2$s</item>

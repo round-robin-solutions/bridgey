@@ -83,6 +83,9 @@ sealed interface LiveCard {
     data class Batch(val batch: TransferBatch, val rows: List<FileTransferState>, val cancelAll: Boolean = false, val expanded: Boolean = false) : LiveCard {
         override val key get() = "transfer:${batch.id}"
         val active: Boolean get() = rows.any { it.active }
+
+        /** Every file left waits for its computer to come back (sharing/WaitingFiles.kt). */
+        val waiting: Boolean get() = rows.all { it.waiting }
         val outgoing: Boolean get() = rows.first().outgoing != false
         val deviceId: String? get() = rows.first().deviceId
         val deviceName: String get() = rows.first().deviceName

@@ -17,6 +17,14 @@
         <item quantity="one">Sending %1$d photo to %2$s</item>
         <item quantity="other">Sending %1$d photos to %2$s</item>
     </plurals>
+    <plurals name="live_batch_waiting_files">
+        <item quantity="one">%1$d file for %2$s</item>
+        <item quantity="other">%1$d files for %2$s</item>
+    </plurals>
+    <plurals name="live_batch_waiting_photos">
+        <item quantity="one">%1$d photo for %2$s</item>
+        <item quantity="other">%1$d photos for %2$s</item>
+    </plurals>
     <plurals name="live_batch_not_sent">
         <item quantity="one">%1$d file not sent to %2$s</item>
         <item quantity="other">%1$d files not sent to %2$s</item>

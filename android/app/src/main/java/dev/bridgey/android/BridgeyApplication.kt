@@ -18,7 +18,6 @@ import dev.bridgey.android.activity.ActivityRecorder
 import dev.bridgey.android.remote.RemoteInputController
 import dev.bridgey.android.remote.RemoteInputPreferences
 import dev.bridgey.android.remote.RemoteInputTransport
-import dev.bridgey.android.remote.RemoteShortcuts
 import dev.bridgey.android.remote.remoteShortcutTargets
 import dev.bridgey.android.ui.UiPreferences
 import dev.bridgey.core.discovery.LocalDiscoveryIdentity
@@ -225,6 +224,7 @@ class BridgeyApplication : Application() {
         screenShare = dev.bridgey.android.screen.ScreenShareHub(this, pairing, { startedActivityCount > 0 }, phoneControl = { phoneControlOrNull })
         pairing.screenListener = screenShare
         startDisplay()
+        startSharing()
         busyMonitor.start()
         registerForegroundClipboardWatcher()
         BridgeyNotices(this, pairing, applicationScope) { startedActivityCount > 0 }.start()
@@ -384,14 +384,31 @@ class BridgeyApplication : Application() {
                 }
             }
         }
-        val shortcuts = RemoteShortcuts(this)
         applicationScope.launch {
-            // A session ends when its Mac disconnects or stops allowing it; the launcher's
-            // Remote control quick action follows the same rule.
+            // A session ends when its Mac disconnects or stops allowing it.
             combine(pairing.connections, settings.state) { connections, _ -> connections }.collect { connections ->
                 remoteInput.connectionsChanged(connections.mapTo(HashSet()) { it.deviceId })
-                shortcuts.publish(remoteShortcutTargets(connections) { settings.isEnabled(BridgeyFeature.REMOTE_INPUT, it) })
             }
+        }
+    }
+
+    /** The launcher's quick actions, computers in Android's share sheet, and a word about waiting files that were not sent. */
+    private fun startSharing() {
+        pairing.waitingFiles.onEnded = { end ->
+            end.names.forEach { name ->
+                activityLog.record(dev.bridgey.android.activity.ActivityKind.FILE_FAILED, end.deviceId, end.deviceName, fileName = name)
+            }
+            dev.bridgey.android.sharing.WaitingFilesNotifier.show(this, end, uiPreferences.showPreviews.value)
+        }
+        val shortcuts = dev.bridgey.android.sharing.AppShortcuts(this)
+        applicationScope.launch {
+            // Remote control is offered only while both sides allow it.
+            combine(pairing.connections, pairing.trustedDevices, settings.state) { connections, paired, state ->
+                dev.bridgey.android.sharing.appShortcuts(
+                    paired, remoteShortcutTargets(connections) { settings.isEnabled(BridgeyFeature.REMOTE_INPUT, it) },
+                    state.lastSharedMac, shortcuts.max,
+                )
+            }.distinctUntilChanged().collect(shortcuts::publish)
         }
     }
 

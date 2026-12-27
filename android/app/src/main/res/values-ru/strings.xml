@@ -521,7 +521,6 @@
     <string name="feature_remote_input_detail">Телефон как тачпад и пульт слайдов для %1$s</string>
     <string name="remote_entry_title">Удалённое управление</string>
     <string name="remote_default_name">Mac</string>
-    <string name="remote_shortcut_short">Пульт</string>
     <string name="remote_shortcut_long">Управлять %1$s</string>
     <string name="remote_status_active">Вы управляете</string>
     <string name="remote_status_starting">Подключение…</string>

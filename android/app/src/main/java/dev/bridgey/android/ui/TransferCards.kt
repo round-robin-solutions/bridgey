@@ -75,7 +75,7 @@ internal fun BatchCardContent(card: LiveCard.Batch, actions: LiveActions) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
         )
-        if (card.active) TransferProgressBar(card.progress)
+        if (card.active && !card.waiting) TransferProgressBar(card.progress)
         Text(toggleLabel, style = BridgeyType.smallStrong, color = BridgeyTheme.colors.primary, modifier = Modifier.padding(top = 8.dp))
     }
     if (expanded) BatchFiles(card.rows, actions)
@@ -96,6 +96,7 @@ private fun batchTitle(card: LiveCard.Batch): String {
     val total = card.batch.total
     return when {
         !card.active -> pluralStringResource(R.plurals.live_batch_not_sent, card.failed, card.failed, card.deviceName)
+        card.waiting -> pluralStringResource(if (card.batch.photos) R.plurals.live_batch_waiting_photos else R.plurals.live_batch_waiting_files, total, total, card.deviceName)
         card.outgoing -> pluralStringResource(
             if (card.batch.photos) R.plurals.live_batch_sending_photos else R.plurals.live_batch_sending_files, total, total, card.deviceName,
         )
@@ -106,7 +107,7 @@ private fun batchTitle(card: LiveCard.Batch): String {
 /** "4 of 30 sent · 1 not sent", "4 received · IMG_2041.jpg", or why the files that are left did not go. */
 @Composable
 private fun batchDetail(card: LiveCard.Batch): String = when {
-    !card.active -> card.rows.first().status
+    !card.active || card.waiting -> card.rows.first().status
     card.outgoing -> listOfNotNull(
         stringResource(R.string.live_batch_sent_count, card.done, card.batch.total),
         if (card.failed > 0) stringResource(R.string.live_batch_failed_count, card.failed) else null,

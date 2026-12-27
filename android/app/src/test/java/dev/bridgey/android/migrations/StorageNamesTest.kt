@@ -57,6 +57,7 @@ class StorageNamesTest {
         assertEquals("clipboard-history", ClipHistoryStore.DIRECTORY)
         assertEquals("clipboard_history_paused", ClipHistoryStore.KEY_PAUSED)
         assertEquals("document-index.json", TreeDocumentIndex.FILE_NAME)
+        assertEquals("waiting-files.json", dev.bridgey.android.sharing.WaitingFiles.FILE_NAME)
         assertSource("browse/TreeDocumentIndex.kt", "File(context.applicationContext.noBackupFilesDir, FILE_NAME)")
         assertSource("BridgeySettings.kt", "KEY_FILES_ALLOW_BROWSE = \"files.allow_browse\"", "KEY_FOLDER_ALLOW_REPLACE = \"files.folder_allow_replace\"")
         // 0.10: the Mac's settings.folders.includeHidden and .includeSystem, same meaning and defaults (off).
