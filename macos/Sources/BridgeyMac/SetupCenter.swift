@@ -340,7 +340,7 @@ final class SetupCenter: ObservableObject {
              .clipboardEagerLimit, .shortcutClipboard, .codesAutoCopy, .codesModel, .codesPhoneLink, .focusShortcuts,
              .shortcutCall, .receiveFolder, .folderIncludeHidden, .folderIncludeSystem, .folderConflict, .tagReceivedFiles,
              .sendOptionsDetail, .menuBarDropMode, .macActionApps, .macActionShortcuts, .macActionsLog, .shortcutLink,
-             .shortcutPing, .remoteLog, .loggingDetail, .shortcutShift:
+             .shortcutPing, .remoteLog, .loggingDetail:
             break
         }
     }

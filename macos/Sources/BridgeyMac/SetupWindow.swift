@@ -200,7 +200,7 @@ private struct SetupWelcomeView: View {
                     symbol: "bolt.fill", tint: .blue,
                     title: L10n.setup("setup.quick.title", fallback: "Get started quickly"),
                     badge: L10n.setup("setup.quick.badge", fallback: "Recommended"),
-                    detail: L10n.setup("setup.quick.detail", fallback: "Turns on the Essentials: pair your phone, clipboard when you click Send, and your phone\u{2019}s notifications. Everything else stays off."),
+                    detail: L10n.setup("setup.quick.detail", fallback: "Turns on the Essentials: pair your phone, clipboard when you click Send, notifications, files, links and finding your phone. Everything else stays off."),
                     highlighted: true
                 ) { send(.chooseQuick) }
                 SetupChoiceCard(
@@ -502,9 +502,10 @@ private struct SetupPairing: View {
         VStack(alignment: .leading, spacing: 10) {
             switch model.pairingFlow {
             case .idle, .connected:
-                TailscaleSetupCard(display: model.tailscaleSetup, actions: actions)
+                GetBridgeyCard()
                 PairNewCard(model: model, actions: actions)
                 SetupPairFromPhoneLine()
+                TailscaleSetupCard(display: model.tailscaleSetup, actions: actions)
             default:
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 12) {
@@ -577,7 +578,7 @@ private struct SetupDoneView: View {
                 .foregroundStyle(c.on)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 10)
-            Text(L10n.setup("setup.done.body", fallback: "The Essentials are on: clipboard when you click Send, and your phone\u{2019}s notifications. Connect away from home is on too. Everything else stays off until you turn it on in Settings."))
+            Text(L10n.setup("setup.done.body", fallback: "The Essentials are on: clipboard when you click Send, notifications, files, links and finding your phone. Connect away from home is on too. Everything else stays off until you turn it on in Settings."))
                 .font(BrandFont.body(14))
                 .foregroundStyle(c.on2)
                 .multilineTextAlignment(.center)

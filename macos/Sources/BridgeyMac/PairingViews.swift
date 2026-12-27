@@ -113,6 +113,7 @@ struct PairingFlowContent: View {
         switch state {
         case let .connecting(name):
             header(symbol: "lock.shield", tint: .blue, title: PairingCopy.connecting(name), detail: PairingCopy.connectingDetail)
+            buttons { secondary(PairingCopy.cancel, actions.cancel) }
         case let .waitingForAllow(name):
             header(symbol: "hand.tap", tint: .blue, title: PairingCopy.waitingForAllow(name), detail: nil, live: true)
             buttons { secondary(PairingCopy.cancel, actions.cancel) }

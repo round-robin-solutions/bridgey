@@ -61,7 +61,7 @@ enum SetupSetting: String, CaseIterable {
     // Updates
     case updateChannel, updatesAutomatic, updatesAutoAll
     // General
-    case launchAtLogin, reduceMotion, shortcutShift
+    case launchAtLogin, reduceMotion
     // Settings sync: the summary's own switch (v0.10)
     case settingsSync
     /// Clipboard > Let Bridgey handle copy and paste (HandoffTakeover.swift): a summary switch while the clipboard
@@ -446,7 +446,7 @@ enum SetupQuestions {
         .remoteLog: .remoteControl,
         .showPreviews: .privacy, .loggingConnection: .privacy, .loggingDetail: .privacy,
         .updateChannel: .updates, .updatesAutomatic: .updates, .updatesAutoAll: .updates,
-        .launchAtLogin: .general, .reduceMotion: .general, .shortcutShift: .general,
+        .launchAtLogin: .general, .reduceMotion: .general,
     ]
 
     /// Settings with their own switch on the summary.
@@ -613,11 +613,14 @@ enum SetupBundles {
                     answers: [("away", SetupAnswerKey.pick)]),
     ]
 
-    /// "Get started quickly": pair, then clipboard when you click Send, and your phone's
-    /// notifications. Only features that are off change, so a rerun keeps an automatic clipboard.
+    /// "Get started quickly": pair, then clipboard when you click Send, your phone's notifications,
+    /// files, links and Find device, as on Android. Only features that are off change, so a rerun keeps an automatic clipboard.
     static let essentials: [(feature: String, changes: [SettingChange])] = [
         ("clipboard", [.on(.featureClipboard), .off(.autoClipboard)]),
         ("notifications", [.on(.featureNotifications)]),
+        ("files", [.on(.featureFiles)]),
+        ("links", [.on(.featureLinks)]),
+        ("find", [.on(.featureFindDevice)]),
     ]
 
     static func essentialChanges(_ effective: SetupEffective) -> [SettingChange] {

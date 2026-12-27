@@ -144,6 +144,8 @@ struct FileTransferRow: Identifiable, Equatable {
 struct TrustedDeviceInfo: Identifiable, Equatable {
     let id: String
     let name: String
+    /// The device's own name, when this Mac calls it something else (Settings > Devices > Rename).
+    var announcedName: String?
 }
 
 private struct BatteryPayload: Codable {
@@ -251,13 +253,17 @@ private func defaultRemoteFeatureState() -> [BridgeyFeature: Bool] {
 
 private final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     var onDismiss: ((String, String) -> Void)?
-    var onAction: ((String, String, String, String?) -> Void)?
+    var onAction: ((String, String, String, String?, NotificationHistoryItem?) -> Void)?
+    /// A click on a phone app's banner.
+    var onOpenAlert: ((NotificationHistoryItem) -> Void)?
+    /// A click on one of Bridgey's own notices (BridgeyNotices.swift).
+    var onNotice: ((BridgeyNotice) -> Void)?
     /// Copy code, or a click on a code banner: the in-memory reference of the code to copy.
     var onCopyCode: ((String) -> Void)?
     /// Open or Show in Finder on a received-file notification (Files 2.0).
     var onReceived: ((ReceivedNotificationAction) -> Void)?
-    /// Text messages: Reply on an SMS notification (notification ID, phone, text).
-    var onSmsReply: ((String, String, String) -> Void)?
+    /// Text messages: Reply on an SMS notification (notification ID, phone, text, what was answered).
+    var onSmsReply: ((String, String, String, NotificationHistoryItem?) -> Void)?
     /// Text messages: a click on an SMS notification opens its conversation (phone, thread when known).
     var onOpenConversation: ((String, Int?) -> Void)?
     /// A Bridgey notification that points at Settings (the email code model prompt): the pane's raw value.
@@ -282,6 +288,10 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
             onReceived?(ReceivedNotificationAction.route(actionIdentifier: response.actionIdentifier, userInfo: userInfo))
             return
         }
+        if let notice = BridgeyNotice.route(actionIdentifier: response.actionIdentifier, userInfo: userInfo) {
+            onNotice?(notice)
+            return
+        }
         if let pane = userInfo[openSettingsPaneUserInfoKey] as? String {
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier { onOpenSettingsPane?(pane) }
             return
@@ -293,8 +303,10 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
         }
         guard let notificationID = response.notification.request.content.userInfo["androidNotificationId"] as? String,
               let deviceID = response.notification.request.content.userInfo["androidDeviceId"] as? String else { return }
+        let alert = openedAlert(identifier: response.notification.request.identifier, content: response.notification.request.content,
+                                date: response.notification.date)
         if response.actionIdentifier == smsReplyActionIdentifier {
-            if let text = (response as? UNTextInputNotificationResponse)?.userText { onSmsReply?(notificationID, deviceID, text) }
+            if let text = (response as? UNTextInputNotificationResponse)?.userText { onSmsReply?(notificationID, deviceID, text, alert) }
             return
         }
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier, userInfo[smsConversationUserInfoKey] as? Bool == true {
@@ -305,7 +317,9 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
             onDismiss?(notificationID, deviceID)
         } else if response.actionIdentifier != UNNotificationDefaultActionIdentifier {
             let replyText = (response as? UNTextInputNotificationResponse)?.userText
-            onAction?(notificationID, deviceID, response.actionIdentifier, replyText)
+            onAction?(notificationID, deviceID, response.actionIdentifier, replyText, alert)
+        } else if let alert {
+            onOpenAlert?(alert)
         }
     }
 }
@@ -318,12 +332,15 @@ final class PairingCoordinator: ObservableObject {
     }
     /// The pairing in progress only: connecting, waiting for Allow pairing, verification, paired or failed, else idle.
     /// Owns the prompt.
-    @Published private(set) var pairingFlow: PairingState = .idle
+    @Published private(set) var pairingFlow: PairingState = .idle { didSet { updatePairingAttention() } }
     /// Allow pairing: whether committed offers are answered now, the seconds left on the button's two minutes (0 when
     /// off or only held by an open pairing screen), and a device that tried while they were not.
     @Published private(set) var pairingArmed = false
     @Published private(set) var armedRemainingSeconds = 0
-    @Published private(set) var pairingRequest: PairingRequest?
+    @Published private(set) var pairingRequest: PairingRequest? { didSet { updatePairingAttention() } }
+    private let pairingAttention = PairingAttention()
+    /// Setup's pair step is on screen (it draws the pairing itself).
+    private var pairingScreenOpen = false
     /// Bridgey devices on the tailnet that answered on Bridgey's port (TailnetDiscovery.swift), for "Pair a new device".
     @Published private(set) var tailnetPeers: [DiscoveredPeer] = []
     private var tailnetRefresh: Task<Void, Never>?
@@ -429,7 +446,7 @@ final class PairingCoordinator: ObservableObject {
 
     var trustedDevices: [TrustedDeviceInfo] {
         trustRegistry.devices.map { device in
-            TrustedDeviceInfo(id: device.id, name: device.name)
+            TrustedDeviceInfo(id: device.id, name: settings.localDeviceNames[device.id] ?? device.name, announcedName: device.name)
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -631,6 +648,11 @@ final class PairingCoordinator: ObservableObject {
     /// Accessibility allowed or removed: Lock's "needs permission" mark changes in the catalogs.
     private var accessibilityCancellable: AnyCancellable?
     private var alertedNotificationIdentifiers = AlertedNotificationIdentifiers()
+    /// Replies typed in notifications: the ones the phone has not been heard from since, and the text notifications
+    /// answered through sms.send, so a failure can say what was typed and where (BridgeyNotices.swift). Memory only.
+    private var replyReceipts = ReplyReceipts()
+    fileprivate var smsReplySources: [String: NotificationHistoryItem] = [:]
+    private let sendFailures = SendFailureWatcher()
     private var cancelledTransferIDs = Set<String>()
     private var findDeviceSound: NSSound?
     private var lastSentBattery: LocalBatteryStatus?
@@ -696,8 +718,14 @@ final class PairingCoordinator: ObservableObject {
                 if let pane = SettingsPane(rawValue: raw) { self?.openSettingsPane?(pane) }
             }
         }
-        notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text in
-            Task { @MainActor [weak self] in self?.sendSmsReply(notificationID, deviceID: deviceID, text: text) }
+        notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text, source in
+            Task { @MainActor [weak self] in self?.sendSmsReply(notificationID, deviceID: deviceID, text: text, source: source) }
+        }
+        notificationPresenter.onOpenAlert = { [weak self] item in
+            Task { @MainActor [weak self] in self?.openAlert(item) }
+        }
+        notificationPresenter.onNotice = { [weak self] notice in
+            Task { @MainActor [weak self] in self?.perform(notice) }
         }
         notificationPresenter.onOpenConversation = { [weak self] deviceID, threadID in
             Task { @MainActor [weak self] in
@@ -705,13 +733,14 @@ final class PairingCoordinator: ObservableObject {
                 MessagesWindowController.show(pairing: self, phoneID: deviceID, threadID: threadID)
             }
         }
-        notificationPresenter.onAction = { [weak self] notificationID, deviceID, actionToken, replyText in
+        notificationPresenter.onAction = { [weak self] notificationID, deviceID, actionToken, replyText, source in
             Task { @MainActor [weak self] in
                 self?.performAndroidNotificationAction(
                     notificationID,
                     deviceID: deviceID,
                     actionToken: actionToken,
-                    replyText: replyText
+                    replyText: replyText,
+                    source: source
                 )
             }
         }
@@ -723,6 +752,7 @@ final class PairingCoordinator: ObservableObject {
         )
         remoteNotificationCategories[remoteNotificationCategory.identifier] = remoteNotificationCategory
         remoteNotificationCategories[receivedNotificationCategory] = ReceivedNotifier.category
+        remoteNotificationCategories[BridgeyNotice.replyCategory] = BridgeyNotice.replyNotificationCategory
         notificationPresenter.onReceived = { action in
             Task { @MainActor in action.perform() }
         }
@@ -904,6 +934,7 @@ final class PairingCoordinator: ObservableObject {
                 }
             }
         configureConnect()
+        sendFailures.watch(self)
         startReconnecting()
     }
 
@@ -1110,6 +1141,7 @@ final class PairingCoordinator: ObservableObject {
 
     /// A pairing screen (setup's pair step) keeps pairing allowed while it is open.
     func holdPairingArmed(_ on: Bool) {
+        pairingScreenOpen = on
         arming.hold(on)
         refreshArming()
     }
@@ -1143,6 +1175,10 @@ final class PairingCoordinator: ObservableObject {
         let expiry = DispatchWorkItem { [weak self] in self?.clearPairingRequest() }
         pairingRequestExpiry = expiry
         DispatchQueue.main.asyncAfter(deadline: .now() + PairingArming.duration, execute: expiry)
+    }
+
+    private func updatePairingAttention() {
+        pairingAttention.update(request: pairingRequest, flow: pairingFlow, onScreen: MenuBarHost.isPanelOpen || pairingScreenOpen)
     }
 
     private func clearPairingRequest() {
@@ -1298,7 +1334,10 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.disconnected(id)
         macScreen.disconnected(id)
         speedTest.phoneDisconnected(id)
+        replyReceipts.lost(deviceID: id).forEach { BridgeyNotice.post($0) }
+        let interruptedReplies = textMessages.outgoing.filter { $0.phoneID == id && $0.isNotificationReply && $0.state == .sending }
         textMessages.disconnected(id)
+        interruptedReplies.forEach { postReplyFailed($0, interrupted: true) }
         phoneCalls.disconnected(id)
         settingsSync.sessionEnded(id)
         var record = healthRecords[id] ?? DeviceHealthRecord()
@@ -2863,6 +2902,18 @@ final class PairingCoordinator: ObservableObject {
         fileTransferWindow?.show(history: history)
     }
 
+    /// The panel or the Transfers window shows what moves, so a failed send needs no notification.
+    var transfersOnScreen: Bool {
+        if MenuBarHost.isPanelOpen { return true }
+        guard let window = fileTransferWindow?.window else { return false }
+        return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+    }
+
+    /// An interrupted file goes again when its device is back (Resume interrupted files automatically).
+    func resendsByItself(_ transferID: String) -> Bool {
+        settings.autoResumeFiles && autoResume.entries.contains { $0.id == transferID }
+    }
+
     func showFileDropWindow() {
         if fileDropWindow == nil {
             fileDropWindow = FileDropWindowController(pairing: self)
@@ -3035,6 +3086,7 @@ final class PairingCoordinator: ObservableObject {
             case "heartbeat.pong":
                 guard message.sessionId == current.id, registry.isActive(current) else { return }
                 current.heartbeatSupported = true
+                replyReceipts.answered(ping: message.messageId)
                 if healthRecords[current.remoteDeviceID]?.roundTrips.received(message.messageId, at: Date()) != nil {
                     publishHealth()
                 }
@@ -4041,6 +4093,7 @@ final class PairingCoordinator: ObservableObject {
                 // disconnect: its transfers end here, or they would stay active for good. With a LAN first peer the
                 // rule never replaces a session with a transfer running, so this is only a safety net there.
                 cancelTransfers(for: id)
+                replyReceipts.lost(deviceID: id).forEach { BridgeyNotice.post($0) }
             }
         }
         current.authenticated = true
@@ -4051,6 +4104,8 @@ final class PairingCoordinator: ObservableObject {
         current.connectionTimeout?.cancel()
         dialFinished(current)
         saveTrust(current)
+        // The device's own name is stored; from here on this Mac uses the one given to it in Settings, if any.
+        applyLocalName(to: current)
         let source: AddressSource = current.initiatedLocally ? .outbound : .inbound
         let port = current.initiatedLocally ? current.endpoint?.port ?? ReconnectPolicy.listeningPort : ReconnectPolicy.listeningPort
         let attempts = reconnect.schedule.entry(id)?.attempts ?? 0
@@ -4642,8 +4697,26 @@ final class PairingCoordinator: ObservableObject {
         disconnectedTrustedIDs.filter { !reconnect.isAway($0) }
     }
 
+    /// Rename on this Mac only: nothing is sent, and an empty name goes back to the device's own.
+    func renameDevice(_ id: String, to name: String) {
+        settings.setLocalDeviceName(name, for: id)
+        if let current = registry.session(for: id) {
+            current.peerName = trustRegistry.devices.first { $0.id == id }?.name ?? current.peerName
+            registry.rename(id, to: current.peerName)
+            applyLocalName(to: current)
+        }
+        publish()
+    }
+
+    private func applyLocalName(to current: Session) {
+        guard let name = settings.localDeviceNames[current.remoteDeviceID] else { return }
+        current.peerName = name
+        registry.rename(current.remoteDeviceID, to: name)
+    }
+
     private func trustedName(_ id: String) -> String {
-        lastPeers.first { $0.deviceIDHint == id }?.deviceNameHint
+        settings.localDeviceNames[id]
+            ?? lastPeers.first { $0.deviceIDHint == id }?.deviceNameHint
             ?? trustRegistry.devices.first { $0.id == id }?.name
             ?? "Android device"
     }
@@ -5161,6 +5234,7 @@ final class PairingCoordinator: ObservableObject {
         }
         content.userInfo = [
             "androidPackage": payload.packageName,
+            "androidApplication": payload.applicationName,
             "androidNotificationId": payload.notificationId,
             "androidDeviceId": deviceID,
         ].merging(smsUserInfo(payload, deviceID: deviceID)) { $1 }
@@ -5330,6 +5404,7 @@ final class PairingCoordinator: ObservableObject {
             "androidPackage": payload.packageName,
             "androidNotificationId": payload.notificationId,
             "androidDeviceId": deviceID,
+            "androidApplication": payload.applicationName,
             codeReferenceUserInfoKey: card.id,
         ].merging(smsUserInfo(payload, deviceID: deviceID)) { $1 }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { error in
@@ -6326,8 +6401,9 @@ final class PairingCoordinator: ObservableObject {
             intentIdentifiers: [],
             options: [.customDismissAction]
         )
+        let permanent: Set<String> = ["bridgey.android.notification", receivedNotificationCategory, BridgeyNotice.replyCategory]
         while remoteNotificationCategories.count > 129,
-              let staleID = remoteNotificationCategories.keys.first(where: { $0 != "bridgey.android.notification" }) {
+              let staleID = remoteNotificationCategories.keys.first(where: { !permanent.contains($0) && $0 != categoryID }) {
             remoteNotificationCategories.removeValue(forKey: staleID)
         }
         UNUserNotificationCenter.current().setNotificationCategories(Set(remoteNotificationCategories.values))
@@ -6356,20 +6432,34 @@ final class PairingCoordinator: ObservableObject {
         _ notificationID: String,
         deviceID: String,
         actionToken: String,
-        replyText: String?
+        replyText: String?,
+        source: NotificationHistoryItem?
     ) {
+        // The phone it came from may be gone: a reply that cannot go comes back with its text.
+        let reply = replyText.flatMap { text -> UnsentReply? in
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return UnsentReply(text: text, appName: source?.applicationName, packageName: source?.packageName, deviceID: deviceID,
+                               deviceName: phoneName(deviceID),
+                               reason: UnsentReply.reason(connected: registry.session(for: deviceID) != nil, length: text.count))
+        }
         guard let current = registry.session(for: deviceID),
               featureEnabled(.notifications, current: current),
               !notificationID.isEmpty,
               notificationID.count <= 512,
               actionToken.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
-              (replyText?.count ?? 0) <= 4_096,
+              (replyText?.count ?? 0) <= UnsentReply.maximumLength,
               let plaintext = try? JSONEncoder().encode(NotificationActionCommandPayload(
                 notificationId: notificationID,
                 actionToken: actionToken,
                 replyText: replyText
               )),
-              let encrypted = try? encrypt(plaintext, key: current.pairingKey!) else { return }
+              let encrypted = try? encrypt(plaintext, key: current.pairingKey!) else {
+            if let reply {
+                BridgeyNotice.post(reply)
+                diagnostics.record(category: "notification", event: "reply_failed", outcome: reply.reason.rawValue)
+            }
+            return
+        }
         current.send(PairingMessage(
             kind: "notifications.action",
             sessionId: current.id,
@@ -6378,6 +6468,12 @@ final class PairingCoordinator: ObservableObject {
             ciphertext: encrypted.ciphertext
         ))
         diagnostics.record(category: "notification", event: replyText == nil ? "action_sent" : "reply_sent")
+        if var reply, current.heartbeatSupported {
+            let ping = UUID().uuidString.lowercased()
+            reply.reason = .uncertain
+            replyReceipts.sent(reply, ping: ping)
+            current.send(PairingMessage(kind: "heartbeat.ping", sessionId: current.id, messageId: ping))
+        }
     }
 
     private func receiveNotificationReference(_ message: PairingMessage, in current: Session) throws -> NotificationReferencePayload? {
@@ -7977,9 +8073,11 @@ extension PairingCoordinator {
 
     /// Reply on a text message notification: through the phone, which picks the messaging app's own
     /// reply or SMS (docs/protocol.md). A reply that cannot go says so in a notification.
-    func sendSmsReply(_ notificationID: String, deviceID: String, text: String) {
+    func sendSmsReply(_ notificationID: String, deviceID: String, text: String, source: NotificationHistoryItem? = nil) {
         let body = String(text.utf16.prefix(SmsLimits.body)) ?? text
         guard SmsRequests.isSendableBody(body) else { return }
+        if smsReplySources.count >= 50 { smsReplySources.removeAll() }
+        smsReplySources["\(deviceID)|\(notificationID)"] = source
         if textMessages.send(body, to: .notification(notificationID), phoneID: deviceID) == nil {
             postReplyFailed(SmsOutgoing(id: UUID().uuidString.lowercased(), phoneID: deviceID, target: .notification(notificationID),
                                         body: body, subId: nil, createdAt: Date(), state: .failed,
@@ -7988,12 +8086,18 @@ extension PairingCoordinator {
         diagnostics.record(category: "notification", event: "sms_reply_sent")
     }
 
-    fileprivate func postReplyFailed(_ item: SmsOutgoing) {
-        let content = UNMutableNotificationContent()
-        content.title = L10n.text("sms.replyFailed", fallback: "Couldn\u{2019}t send your reply")
-        content.body = smsFailureText(item.reason)
-        content.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "bridgey.sms.failed.\(item.id)", content: content, trigger: nil))
+    /// The typed text comes back with the reason. `interrupted`: the phone went before it said how it went.
+    fileprivate func postReplyFailed(_ item: SmsOutgoing, interrupted: Bool = false) {
+        var source: NotificationHistoryItem?
+        if case let .notification(notificationID) = item.target {
+            source = smsReplySources["\(item.phoneID)|\(notificationID)"]
+        }
+        let connected = registry.session(for: item.phoneID) != nil
+        BridgeyNotice.post(UnsentReply(
+            text: item.body, appName: source?.applicationName, packageName: source?.packageName, deviceID: item.phoneID,
+            deviceName: phoneName(item.phoneID), reason: interrupted ? .uncertain : connected ? .failed : .away, sms: true,
+            threadID: source?.smsThreadID, detail: connected && !interrupted ? smsFailureText(item.reason) : nil
+        ), id: item.id)
         diagnostics.record(category: "notification", event: "sms_reply_failed", outcome: item.reason?.rawValue ?? "failed")
     }
 

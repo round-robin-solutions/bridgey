@@ -117,11 +117,15 @@
 "setup.bundle.files" = "Send files and photos both ways.";
 "setup.bundle.notifications" = "Your phone’s notifications on this Mac.";
 "setup.bundle.remote" = "Your phone as a touchpad and slide clicker, and its screen on this Mac.";
-"setup.done.body" = "The Essentials are on: clipboard when you click Send, and your phone’s notifications. Connect away from home is on too. Everything else stays off until you turn it on in Settings.";
+"setup.done.body" = "The Essentials are on: clipboard when you click Send, notifications, files, links and finding your phone. Connect away from home is on too. Everything else stays off until you turn it on in Settings.";
 "setup.done.openSettings" = "Open Settings";
 "setup.done.skipped" = "Skipped: %@. Allow it any time in Settings > Privacy > Permissions.";
 "setup.done.start" = "Start";
 "setup.done.title" = "You’re set";
+"setup.get.copy" = "Copy link";
+"setup.get.detail" = "Scan this with your Android phone, then download the file ending in Android.apk and open it.";
+"setup.get.qr" = "QR code for the Android download";
+"setup.get.title" = "Get Bridgey on your phone";
 "setup.feature.away.detail" = "Reach your devices from any network, with no VPN on the phone.";
 "setup.intro.apply" = "Turn these on and continue";
 "setup.intro.body" = "Pick what brought you here or type it in your own words. Everything else stays off until you turn it on, except Connect away from home.";
@@ -186,7 +190,7 @@
 "setup.q.pair.title" = "Let’s connect your phone";
 "setup.q.updates.summary" = "Updates";
 "setup.quick.badge" = "Recommended";
-"setup.quick.detail" = "Turns on the Essentials: pair your phone, clipboard when you click Send, and your phone’s notifications. Everything else stays off.";
+"setup.quick.detail" = "Turns on the Essentials: pair your phone, clipboard when you click Send, notifications, files, links and finding your phone. Everything else stays off.";
 "setup.quick.title" = "Get started quickly";
 "setup.section.calls" = "Calls";
 "setup.section.clipboard" = "Clipboard";
