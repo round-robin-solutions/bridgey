@@ -303,6 +303,21 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         )
     }
 
+    /** When each app last posted, for the order of the Notification apps page. */
+    internal val notificationAppTimes = NotificationAppTimes(preferences)
+
+    /**
+     * Drops uninstalled apps from the Notification apps page. An app that was off stays off should it return: only its
+     * name goes, never the choice to keep its notifications on this phone.
+     */
+    @Synchronized
+    fun forgetNotificationApplications(packages: Set<String>) {
+        if (packages.isEmpty()) return
+        preferences.edit().apply { packages.forEach { remove("$KEY_NOTIFICATION_APPLICATION_PREFIX$it") } }.apply()
+        notificationAppTimes.forget(packages)
+        mutableState.value = mutableState.value.copy(notificationApplications = mutableState.value.notificationApplications - packages)
+    }
+
     @Synchronized
     fun observeNotificationApplication(packageName: String, applicationName: String) {
         val safePackage = packageName.take(256)
