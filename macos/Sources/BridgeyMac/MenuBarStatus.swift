@@ -390,7 +390,7 @@ final class MenuBarStatusController: NSObject, NSWindowDelegate {
 
     private func matchScreen() {
         presentation.setMaximumHeight(room?.height)
-        presentation.setLayout(panelLayout().fitting(room?.width))
+        presentation.setLayout(panelLayout().fitting(room))
     }
 
     /// The setting changed, setup finished, or the first device was paired or the last one forgotten. Content and window

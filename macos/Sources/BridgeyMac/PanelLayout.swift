@@ -26,9 +26,12 @@ enum PanelLayout: String, CaseIterable {
         onboardingDone && hasPairedDevice ? chosen : .standard
     }
 
-    /// Standard when this one is wider than the room on the screen; nil: the screen is not known yet.
-    func fitting(_ room: CGFloat?) -> PanelLayout {
-        guard let room, width > room else { return self }
+    /// The least height for Wide: its right column does not scroll.
+    static let wideMinimumHeight: CGFloat = 490
+
+    /// Standard when Wide has no room on the screen; nil: the screen is not known yet.
+    func fitting(_ room: CGSize?) -> PanelLayout {
+        guard self == .wide, let room, room.width < width || room.height < Self.wideMinimumHeight else { return self }
         return .standard
     }
 }
