@@ -187,6 +187,8 @@ is not shown in the notification or stored for these actions.
   opens Android's installer, which asks before it installs anything. Several files at once share one notification,
   which opens the folder. A file that could not be sent or received says so, with **Retry** when the phone can
   send it again.
+- **Browsing the phone:** with Files on, your paired computers can also look through the phone's photos and folders.
+  To stop that, turn off **Let other devices browse this phone** in Settings > Sharing > Files.
 - **Folders sent to the phone:** Settings > Sharing > Files > **Folders sent to this phone** has one choice: choose on
   the sending device, ask on the phone each time, or always save to one of your places. When a folder with that name
   is already there, the phone asks. Removing a place offers **Undo** for a few seconds.
@@ -363,6 +365,9 @@ other's music and videos:
 - **On the phone:** a computer's page has the controls for what plays there.
 - **The phone needs notification access** to see what its apps play. Without it the Mac says so. Bridgey does not read
   your notifications for this.
+- **What the phone shows:** title, artist, artwork and the app's name, to your own Macs only. An app that is off in
+  **Notification apps**, or left out of the notification history, is not shown. To share nothing, turn off Media
+  controls on the phone.
 - **This Mac's player:** Settings > Sharing > Media > **Player**. Automatic follows whatever plays.
 
 Titles and artwork go only between your own paired devices, never to servers, and are not kept.
