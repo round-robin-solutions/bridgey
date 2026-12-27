@@ -84,7 +84,8 @@ above for servers with the grant.
   what is still to come no longer fits, the file stops and its partial is deleted, resumable or not. A resumed file
   needs room only for what is left of it, and a refused resume keeps its partial. The daemon log and the audit log
   record each refusal (`insufficient_space`) with the sizes and the device, never the name or contents.
-  `bridgey transfers` shows it as `refused`. files.v1 has no field for the reason, so the sender sees a cancel.
+  `bridgey transfers` shows it as `refused`. The cancel carries the encrypted reason
+  (`insufficient_space`, or `busy` when four files from that device are already coming in), so the sender can show it.
 - **Partial files** follow security review 1.0, F1. A new partial is created with `O_CREAT | O_EXCL | O_NOFOLLOW`,
   so it needs no owner or link check. A kept partial reopens only without following a link, as a plain file of this
   user with one name, and is read again through that same handle before a resume. A file is published only while

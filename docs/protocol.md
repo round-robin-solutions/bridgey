@@ -135,7 +135,7 @@ advertises them explicitly. Draft keys (`clipboard_files_draft1`, `remote_input_
 show it. They send `remote_edit_draft1` while remote control is on and granted to that device. Phones, Macs and computers
 send `media_peers_draft1` while Media is on for that device ([Media of every device](#media-of-every-device-media_peers_draft1)).
 
-**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 50, and a sender
+**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 51, and a sender
 sends only listed keys). A receiver reads every key it knows from any map that fits in a frame, however many other keys
 it holds, and never closes the session because a map is larger: Android and the Mac look up each key they know, and
 `rust/client` reads every listed key first and keeps unknown ones, for its host app, only until it holds 128. Keys over
@@ -2859,9 +2859,10 @@ binary frames do (protocol 2). The key adds no messages: only the detail of the 
   still need, as it already is.
 - Folder entries and clipboard files are counted apart from these 4.
 - A further offer while 4 are in progress is refused with the outer `files.cancel` for its transfer ID, carrying the
-  encrypted detail `{transferId, code}` with `code` `busy` (Android already refuses this way when it has no room, with
-  `neededBytes` and `freeBytes`). Never with `files.rejected`, which a Mac reads as Files being off and stops its whole
-  queue on. The sender ends that file as for any cancel; a client that ignores the detail loses nothing.
+  encrypted detail `{transferId, code}` with `code` `busy`. Android and the `bridgey` command refuse the same way with
+  `insufficient_space` when there is no room (Android adds `neededBytes` and `freeBytes`). Never with
+  `files.rejected`, which a Mac reads as Files being off and stops its whole queue on. The sender ends that file as
+  for any cancel; a client that ignores the detail loses nothing.
 - A receiver may also cap files across all its peers (Android takes 8 in all), so a sender within its 4 can still be
   refused `busy` while several devices send to the same receiver.
 

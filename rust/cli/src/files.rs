@@ -605,6 +605,11 @@ impl InboxState {
     }
 }
 
+/// `files.cancel` with the encrypted reason, `insufficient_space` or `busy`, so the sender can say why.
+fn refuse_with(h: &Handle, id: &str, code: &str) {
+    h.send_encrypted("files.cancel", json!({"version": 1, "transferId": id, "code": code}).to_string().into_bytes(), Some(id.into()));
+}
+
 impl Inbox {
     /// The inbox, with the records of partials kept from an earlier run, less those that can no longer be resumed
     /// (expired, nothing verified, gone or shorter than recorded), whose files are deleted.
@@ -692,9 +697,11 @@ impl Inbox {
         if other_purpose || transfer_id != outer || !crypto::is_uuid(transfer_id) || name.is_empty() || size > transfer::max_file(keys.large) {
             return cancel();
         }
-        let taken = st.incoming.contains_key(transfer_id) || st.ended.iter().any(|e| e == transfer_id);
-        if taken || st.incoming.values().filter(|i| i.peer == peer).count() >= MAX_INCOMING {
+        if st.incoming.contains_key(transfer_id) || st.ended.iter().any(|e| e == transfer_id) {
             return cancel();
+        }
+        if st.incoming.values().filter(|i| i.peer == peer).count() >= MAX_INCOMING {
+            return refuse_with(h, &outer, "busy");
         }
         let name = transfer::safe_name(name);
         let dir = st.config.dir.clone();
@@ -743,7 +750,7 @@ impl Inbox {
                 if let Some((needed, free, floor)) = st.short_of_room(&dir, size.saturating_sub(r.length)) {
                     st.release(&part, true);
                     self.tell(Report::NoSpace { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size, needed, free, floor, during: false });
-                    return cancel();
+                    return refuse_with(h, &outer, "insufficient_space");
                 }
                 match (opened, prefix) {
                     (Ok((reader, file)), Some(prefix)) => {
@@ -764,7 +771,7 @@ impl Inbox {
         // cannot take: `files.cancel`.
         if let Some((needed, free, floor)) = st.short_of_room(&dir, size) {
             self.tell(Report::NoSpace { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size, needed, free, floor, during: false });
-            return cancel();
+            return refuse_with(h, &outer, "insufficient_space");
         }
         let part = transfer::part_path(&dir, transfer_id);
         let Ok(file) = create_partial(&part) else { return refuse("storage") };
@@ -917,7 +924,7 @@ impl Inbox {
                 st.ended(id);
                 self.tell(Report::NoSpace { transfer_id: id.into(), device: i.peer.clone(), name: i.name.clone(), size: i.size, needed, free, floor, during: true });
                 drop(st);
-                h.send_outer("files.cancel", id, None);
+                refuse_with(&h, id, "insufficient_space");
                 return;
             }
         }

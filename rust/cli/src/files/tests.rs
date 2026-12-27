@@ -958,7 +958,11 @@ async fn a_file_that_would_leave_too_little_free_is_refused() {
     let sha = crypto::b64(ring::digest::digest(&ring::digest::SHA256, b"x").as_ref());
     let offer = json!({"transferId": big, "name": "backup.tar", "mimeType": "application/x-tar", "size": GIB, "sha256": sha}).to_string();
     r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&big), Some(offer.as_bytes()));
-    assert_eq!(sent(&mut out), vec!["files.cancel"]);
+    // The sender hears why, or it could only say that the file was cancelled.
+    let Ok(Wire::Encrypted { kind, plaintext, transfer_id, .. }) = out.try_recv() else { panic!("no refusal with a reason") };
+    assert_eq!((kind.as_str(), transfer_id.as_deref()), ("files.cancel", Some(big.as_str())));
+    let detail: Value = serde_json::from_slice(&plaintext).unwrap();
+    assert_eq!((detail["transferId"].as_str(), detail["code"].as_str()), (Some(big.as_str()), Some("insufficient_space")));
     let report = r.wait("refused", |x| match x {
         Report::NoSpace { transfer_id, needed, free, floor, during: false, .. } if *transfer_id == big => Some((*needed, *free, *floor)),
         _ => None,
