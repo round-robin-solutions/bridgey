@@ -187,6 +187,8 @@ final class MediaController: ObservableObject {
     private var callActive = false
     private var pendingPause = false
     private var pendingRefresh = false
+    /// Commands from this Mac's media card that came during a read.
+    private var ownCommands: [(action: String, value: String, completion: (Bool) -> Void)] = []
     /// The Now Playing app last shown, so a command only reaches the app the phone was showing.
     private var shown: String?
     /// Automatic fell back to this AppleScript player on the last read.
@@ -223,6 +225,11 @@ final class MediaController: ObservableObject {
         guard mediaCommand(action, value: value) != nil else { completion(false); return }
         perform((action, value), completion: completion)
     }
+    /// A command from this Mac's own media card: it waits for a read in progress instead of being refused.
+    func commandWhenReady(action: String, value: String, completion: @escaping (Bool) -> Void) {
+        guard busy else { command(action: action, value: value, completion: completion); return }
+        ownCommands.append((action, value, completion))
+    }
     func callChanged(active: Bool) {
         let started = active && !callActive
         callActive = active
@@ -245,9 +252,14 @@ final class MediaController: ObservableObject {
         // A player change during an old read invalidates that result. Read the new player
         // before pausing, especially Automatic whose target is supplied by the read.
         if pendingRefresh { pendingRefresh = false; refresh(); return }
-        guard pendingPause else { return }
-        pendingPause = false
-        if callActive && pauseForCalls { command(action: "pause", value: "", completion: { _ in }) }
+        if pendingPause {
+            pendingPause = false
+            if callActive && pauseForCalls { command(action: "pause", value: "", completion: { _ in }) }
+        }
+        while !busy, !ownCommands.isEmpty {
+            let next = ownCommands.removeFirst()
+            command(action: next.action, value: next.value, completion: next.completion)
+        }
     }
 
     func updateChoices() {

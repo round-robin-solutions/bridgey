@@ -82,6 +82,8 @@ struct PanelModel {
     var mediaPlayer: MediaPlayer = .off
     var mediaChoices: [MediaPlayer] = MediaPlayer.fixed
     var mediaDetail = ""
+    /// What plays on every device (MediaCard.swift); nil when there is nothing to show.
+    var mediaCard: MediaCardState?
     var callMediaEnabled = false
     var callMediaManual = false
     /// The browser "Send the current tab" asks (Safari or Chrome), nil when none is running.
@@ -177,6 +179,7 @@ struct PanelActions {
     var stopFinding: () -> Void = {}
     var setPlayer: (MediaPlayer) -> Void = { _ in }
     var refreshMedia: () -> Void = {}
+    var media = MediaCardActions()
     var setManualCall: (Bool) -> Void = { _ in }
     var openLink: () -> Void = {}
     var dismissLink: () -> Void = {}
@@ -1698,7 +1701,7 @@ private struct QuickActionBar: View {
                 QuickActionLabel(symbol: "music.note", title: L10n.text("quick.media", fallback: "Media"), position: .last)
             }
             .disabled(!model.available.contains(.media))
-            .help(model.mediaDetail.isEmpty ? L10n.text("quick.media.help", fallback: "Choose the Mac player the phone controls") : model.mediaDetail)
+            .help(model.mediaDetail.isEmpty ? L10n.text("quick.media.help", fallback: "Choose the player your other devices control") : model.mediaDetail)
         }
     }
 
@@ -1902,6 +1905,7 @@ struct BridgeyPanel: View {
     @ObservedObject var activity: ActivityLog
     @ObservedObject var quickActions: QuickActions
     @ObservedObject var media: MediaController
+    @ObservedObject var mediaDevices: MediaDevices
     @ObservedObject var updater: AppUpdater
     @ObservedObject var codeModel: CodeModelStore
     @ObservedObject var setupCenter = SetupCenter.shared
@@ -1925,6 +1929,7 @@ struct BridgeyPanel: View {
         activity = pairing.activity
         quickActions = pairing.quickActions
         media = pairing.mediaController
+        mediaDevices = pairing.mediaDevices
         codeModel = pairing.codeModel
         browserTab = pairing.browserTab
         camera = pairing.camera
@@ -1940,7 +1945,11 @@ struct BridgeyPanel: View {
                 StreamPanelView(model: model, actions: actions, maximumHeight: presentation.maximumHeight)
             }
         }
-        .onChange(of: presentation.isPresented) { presented in if presented { now = Date() } }
+        .onChange(of: presentation.isPresented) { presented in
+            if presented { now = Date() }
+            mediaDevices.panelOpen = presented
+        }
+        .onAppear { mediaDevices.panelOpen = presentation.isPresented }
         .onReceive(presentation.isPresented ? ticker.eraseToAnyPublisher() : Empty<Date, Never>().eraseToAnyPublisher()) { date in
             presentation.refreshClipboard()
             // A copied code counts down "Clears in 42 s" and a code's age ("40 s ago") moves while its card is up;
@@ -2020,6 +2029,9 @@ struct BridgeyPanel: View {
         model.mediaPlayer = media.player
         model.mediaChoices = media.choices
         model.mediaDetail = media.snapshot.detail
+        let platforms = devicePlatforms(pairing)
+        model.mediaCard = mediaDevices.card(devices: pairing.connectedPhones.map { (id: $0.id, name: pairing.phoneName($0.id), platform: platforms[$0.id]) },
+                                            player: media.player, choices: media.choices, live: presentation.isPresented)
         model.callMediaEnabled = settings.globalFeatures[.callQuiet] == true
         model.callMediaManual = pairing.callMedia.manualActive
         model.browserName = browserTab.browser?.name
@@ -2082,6 +2094,8 @@ struct BridgeyPanel: View {
         actions.stopFinding = { pairing.stopFinding() }
         actions.setPlayer = { media.player = $0 }
         actions.refreshMedia = { media.refresh() }
+        actions.media = MediaCardActions(select: { mediaDevices.select($0) }, send: { mediaDevices.send($0, to: $1) },
+                                         setPlayer: { media.player = $0 }, dismissNote: { mediaDevices.dismissNote($0) })
         actions.setManualCall = { pairing.callMedia.setManualCall($0) }
         actions.openLink = { quickActions.openLink() }
         actions.dismissLink = { quickActions.dismissLink() }

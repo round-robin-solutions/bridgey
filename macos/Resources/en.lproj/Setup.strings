@@ -13,7 +13,7 @@
 "permission.accessibility.without" = "Remote control cannot move the pointer or type, and Lock from the phone is refused.";
 "permission.automation" = "Automation (Music, Spotify)";
 "permission.automation.why" = "Lets your phone play, pause and skip in Music or Spotify.";
-"permission.automation.without" = "Media controls from the phone do nothing.";
+"permission.automation.without" = "Music and Spotify cannot be controlled from Bridgey.";
 "permission.bluetooth" = "Bluetooth";
 "permission.bluetooth.why" = "Lets your phone link to this Mac so Android shows Bridgey your codes.";
 "permission.bluetooth.without" = "Codes from messages may show “hidden” on Android 15 and later.";
@@ -182,8 +182,8 @@
 "setup.q.links.context" = "Share a link from another device and it opens in your browser here.";
 "setup.q.links.summary" = "Open links on the other device";
 "setup.q.links.title" = "Open links from your other devices right away?";
-"setup.q.media.context" = "Play, pause and skip from your phone. Automatic follows whatever is playing. For Music or Spotify, macOS asks once to let Bridgey control it. You can pick another app in Settings.";
-"setup.q.media.summary" = "Media controls from your phone";
+"setup.q.media.context" = "Play, pause and skip on any of your devices from another one. Automatic follows whatever is playing. For Music or Spotify, macOS asks once to let Bridgey control it. You can pick another app in Settings.";
+"setup.q.media.summary" = "Media controls between your devices";
 "setup.q.media.title" = "Which player do you use on this Mac?";
 "setup.q.pair.context" = "Pairing happens once, so this Mac and the other device can trust each other.";
 "setup.q.pair.summary" = "Paired with a device";

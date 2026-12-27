@@ -78,6 +78,7 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
                 it to (it.notification.category == Notification.CATEGORY_CALL && isTelephonyCallSource(it.packageName))
             })
         }
+        if (bridgey.isPrimaryUser && bridgey.isBridgeyEnabled) bridgey.pairing.phoneMediaAccessChanged()
         // A tracked call keeps its own id even when the dialer re-posted it under a new key.
         active.filterNot { callLifecycle.isTracked(it.key) }
             .forEach { forwardedNotifications.record(notificationToken(it.key), it.key, it.packageName) }
@@ -91,6 +92,7 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         runCatching { (application as BridgeyApplication).pairing.callQuietNotificationsDisconnected() }
+        runCatching { (application as BridgeyApplication).pairing.phoneMediaAccessChanged() }
         unregisterTelephonyCallback()
         if (activeService?.get() === this) activeService = null
         ShownNotifications.replace(emptyMap())

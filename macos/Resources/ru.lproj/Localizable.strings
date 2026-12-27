@@ -150,7 +150,7 @@
 "feature.files.detail" = "Отправка и получение файлов";
 "feature.find.detail" = "Найти другое устройство отсюда и наоборот";
 "feature.links.detail" = "Открывать ссылки в обе стороны";
-"feature.media.detail" = "Управлять музыкой на этом Mac с телефона";
+"feature.media.detail" = "Управляйте тем, что играет на других устройствах, а они смогут управлять этим Mac";
 "feature.notifications.detail" = "Показывать уведомления телефона на этом Mac";
 "feature.ping.detail" = "Короткий сигнал в обе стороны";
 "feature.remoteInput.detail" = "Разрешённое устройство двигает указатель, печатает и листает слайды";
@@ -332,7 +332,7 @@
 "quick.link" = "Ссылка";
 "quick.link.help" = "Открыть скопированную ссылку или текущую вкладку браузера на другом устройстве";
 "quick.media" = "Медиа";
-"quick.media.help" = "Выберите плеер на Mac, которым управляет телефон";
+"quick.media.help" = "Выберите плеер, которым управляют другие устройства";
 "quick.media.refresh" = "Обновить плеер";
 "quick.phone" = "Телефон";
 "quick.phone.help" = "Сделать фото на телефоне или посмотреть его экран";
@@ -470,6 +470,15 @@
 "settings.media.pauseForCalls.detail" = "После звонка воспроизведение остаётся на паузе; продолжите, когда будете готовы.";
 "settings.media.player" = "Плеер";
 "settings.media.player.detail" = "Автоматический режим управляет тем, что играет на этом Mac. Или выберите одно приложение.";
+"media.card.failed" = "%@: не получилось";
+"media.card.next" = "Следующий трек";
+"media.card.pause" = "Пауза";
+"media.card.play" = "Воспроизвести";
+"media.card.player" = "Плеер на этом Mac";
+"media.card.position" = "Позиция";
+"media.card.position.value" = "%1$@ из %2$@";
+"media.card.previous" = "Предыдущий трек";
+"media.card.volume" = "Громкость";
 "media.player.automatic" = "Автоматически (то, что играет)";
 "media.player.automatic.short" = "Автоматически";
 "media.player.off" = "Выключено";

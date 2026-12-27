@@ -521,7 +521,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Media controls" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Your phone can play, pause, skip and seek what's playing on this PC, and shows what it is." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="Your phones and Macs can play, pause, skip and seek what's playing on this PC, and show what it is." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.Media, Mode=TwoWay}" AutomationProperties.Name="Media controls" AutomationProperties.AutomationId="MediaOn" />
                         </Grid>
