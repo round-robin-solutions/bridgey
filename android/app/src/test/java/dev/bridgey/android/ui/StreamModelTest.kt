@@ -3,6 +3,7 @@ package dev.bridgey.android.ui
 import dev.bridgey.android.FileTransferState
 import dev.bridgey.android.PairingState
 import dev.bridgey.android.TrustedDevice
+import dev.bridgey.android.activity.ActivityCategory
 import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.activity.ActivityKind
 import dev.bridgey.android.activity.TransferOutcome
@@ -104,7 +105,7 @@ class StreamModelTest {
     @Test
     fun streamGroupsByDayFiltersAndMarksRailEnds() {
         val items = listOf(
-            item(5, ActivityKind.CLIPBOARD_SENT, "b", 1),
+            item(5, ActivityKind.PING_SENT, "b", 1),
             item(4, ActivityKind.CALL_SHOWN, "b", 30),
             item(3, ActivityKind.FILE_RECEIVED, "c", 60),
             item(2, ActivityKind.NOTIFICATIONS_SHOWN, "b", 60 * 24),
@@ -126,6 +127,16 @@ class StreamModelTest {
             listOf("header:TODAY", "item:5", "item:4", "header:YESTERDAY", "item:2"),
             streamRows(items, StreamFilter.ALL, "b", now, zone).map { it.key },
         )
+    }
+
+    /** Clips recorded by earlier versions: they have their own screen now. */
+    @Test
+    fun streamLeavesClipsOut() {
+        val clips = ActivityKind.entries.filter { it.category == ActivityCategory.CLIPBOARD }
+        val items = (clips + ActivityKind.FILE_RECEIVED).mapIndexed { index, kind -> item(index.toLong(), kind, "a", index.toLong()) }
+        val shown = streamRows(items, StreamFilter.ALL, null, now, zone).filterIsInstance<StreamRow.Item>().map { it.item.kind }
+        assertEquals(listOf(ActivityKind.FILE_RECEIVED), shown)
+        assertFalse(StreamFilter.CLIPBOARD in StreamFilter.chips)
     }
 
     @Test

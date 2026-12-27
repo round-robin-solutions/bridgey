@@ -134,13 +134,23 @@ fun sendTarget(rings: List<DeviceRing>, pickedId: String?): DeviceRing? {
         ?: targets.firstOrNull { it.trusted }
 }
 
-/** The filter chips on Home. */
+/** The filter chips on Home ([chips]). */
 enum class StreamFilter(val category: ActivityCategory?) {
     ALL(null),
-    CLIPBOARD(ActivityCategory.CLIPBOARD),
+
+    /**
+     * Not a chip any more: clips have their own screen (ClipboardHistoryScreen.kt). Kept because Android saves the chosen
+     * chip by name, and a name that is gone would crash the first start after an update.
+     */
+    CLIPBOARD(null),
     FILES(ActivityCategory.FILES),
     ALERTS(ActivityCategory.ALERTS),
     CALLS(ActivityCategory.CALLS),
+    ;
+
+    companion object {
+        val chips: List<StreamFilter> = entries - CLIPBOARD
+    }
 }
 
 enum class DaySection { TODAY, YESTERDAY, EARLIER }
@@ -179,7 +189,7 @@ private fun startOfDay(millis: Long, zone: TimeZone): Long = Calendar.getInstanc
 /**
  * The stream as list rows: newest first, filtered by category and (on a device page) by device,
  * grouped under Today, Yesterday and Earlier. Items past the seven day limit are dropped even
- * before the log prunes them.
+ * before the log prunes them. Clips recorded by earlier versions stay out: they have their own screen.
  */
 fun streamRows(
     items: List<ActivityItem>,
@@ -189,6 +199,7 @@ fun streamRows(
     zone: TimeZone,
 ): List<StreamRow> {
     val visible = ActivityHistory.prune(items, now)
+        .filter { it.kind.category != ActivityCategory.CLIPBOARD }
         .filter { filter.category == null || it.kind.category == filter.category }
         .filter { deviceId == null || it.deviceId == deviceId }
     val rows = mutableListOf<StreamRow>()

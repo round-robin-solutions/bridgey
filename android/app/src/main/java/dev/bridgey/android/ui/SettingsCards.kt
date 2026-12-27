@@ -103,6 +103,7 @@ enum class SettingsCard(val group: SettingsGroup) {
     PHONE_CONTROL(SettingsGroup.CONTROL),
     MAC_ACTIONS(SettingsGroup.CONTROL),
     ACTIVITY(SettingsGroup.PRIVACY),
+    CLIPBOARD_HISTORY(SettingsGroup.PRIVACY),
     PERMISSIONS(SettingsGroup.PRIVACY),
     LOGGING(SettingsGroup.PRIVACY),
     UPDATES(SettingsGroup.APP),
@@ -142,6 +143,7 @@ val SettingsCard.titleRes: Int?
         SettingsCard.PHONE_CONTROL -> R.string.control_settings_title
         SettingsCard.MAC_ACTIONS -> R.string.feature_mac_actions
         SettingsCard.ACTIVITY, SettingsCard.PERMISSIONS -> null
+        SettingsCard.CLIPBOARD_HISTORY -> R.string.clips_title
         SettingsCard.LOGGING -> R.string.settings_logging
         SettingsCard.UPDATES -> R.string.settings_updates
         SettingsCard.GENERAL -> R.string.settings_general

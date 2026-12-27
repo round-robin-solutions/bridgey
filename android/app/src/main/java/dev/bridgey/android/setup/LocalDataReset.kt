@@ -1,6 +1,7 @@
 package dev.bridgey.android.setup
 
 import android.content.Context
+import dev.bridgey.android.clipboard.ClipHistoryStore
 import java.io.File
 
 /** Settings > Privacy > Reset Bridgey on this device: the four choices, smallest first. */
@@ -28,6 +29,8 @@ enum class ResetHook {
     /** Close every session before pairings go (so no Mac is told anything half-way). */
     DISCONNECT,
     CLEAR_ACTIVITY,
+    /** The clipboard history, pinned items too. */
+    CLEAR_CLIPBOARD_HISTORY,
     CLEAR_DIAGNOSTICS,
     CLEAR_TRANSFER_HISTORY,
     CLEAR_CLIPBOARD_CACHE,
@@ -51,6 +54,14 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Live(ResetHook.CLEAR_ACTIVITY),
             ResetTarget.Path(ResetRoot.NO_BACKUP, "activity-stream.json"),
             ResetTarget.Path(ResetRoot.NO_BACKUP, "activity-stream.json.tmp"),
+        ),
+    ),
+    CLIPBOARD_HISTORY(
+        "clipboard_history",
+        listOf(
+            ResetTarget.Live(ResetHook.CLEAR_CLIPBOARD_HISTORY),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, ClipHistoryStore.DIRECTORY),
+            ResetTarget.Path(ResetRoot.CACHE, ClipHistoryStore.EXPORTS),
         ),
     ),
     DIAGNOSTICS(
@@ -201,7 +212,9 @@ class LocalDataReset(private val environment: ResetEnvironment) {
         const val IDENTITY_ALIAS = "bridgey.identity.p256.v1"
 
         fun items(choice: ResetChoice): List<ResetItem> = when (choice) {
-            ResetChoice.ACTIVITY_AND_LOGS -> listOf(ResetItem.ACTIVITY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)
+            ResetChoice.ACTIVITY_AND_LOGS -> listOf(
+                ResetItem.ACTIVITY, ResetItem.CLIPBOARD_HISTORY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES,
+            )
             ResetChoice.MODELS_AND_CACHES -> listOf(
                 ResetItem.UPDATE_APKS, ResetItem.CLIPBOARD_CACHE, ResetItem.FOLDER_JOURNALS, ResetItem.MAC_ACTION_CATALOGS, ResetItem.OTHER_CACHES,
             )

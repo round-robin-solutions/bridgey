@@ -99,7 +99,7 @@
     <string name="reset_detail">Удалить события, кэш, настройки или всё</string>
     <string name="reset_intro">Выберите, что удалить. Для каждого варианта точно указано, что удаляется и что остаётся. Данные на ваших Mac не затрагиваются.</string>
     <string name="reset_choice_activity">События и журналы</string>
-    <string name="reset_choice_activity_summary">События, история уведомлений, диагностика и история передач. Настройки и связи сохраняются.</string>
+    <string name="reset_choice_activity_summary">События, история буфера обмена, история уведомлений, диагностика и история передач. Настройки и связи сохраняются.</string>
     <string name="reset_choice_caches">Загруженные модели и кэш</string>
     <string name="reset_choice_caches_summary">Загруженные обновления, кэш буфера обмена и журналы папок. Настройки, связи и история сохраняются.</string>
     <string name="reset_choice_settings">Настройки</string>

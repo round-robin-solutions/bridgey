@@ -95,6 +95,8 @@ data class HomeState(
 
 class HomeActions(
     val openSettings: () -> Unit = {},
+    /** The Clipboard history screen. */
+    val openClipboard: () -> Unit = {},
     val selectRing: (DeviceRing) -> Unit = {},
     val openDevice: (DeviceRing) -> Unit = {},
     val pairRing: (DeviceRing) -> Unit = {},
@@ -120,16 +122,17 @@ private val HomeBand = 192.dp
 fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostState, deviceName: (ActivityItem) -> String) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    var filter by rememberSaveable { mutableStateOf(StreamFilter.ALL) }
+    var chosen by rememberSaveable { mutableStateOf(StreamFilter.ALL) }
+    val filter = chosen.takeIf { it in StreamFilter.chips } ?: StreamFilter.ALL
     ScreenBackdrop(bandHeight = statusTop + HomeBand) {
         Column(Modifier.fillMaxSize()) {
             OnBand {
                 Column(Modifier.statusBarsPadding()) {
-                    HomeAppBar(actions.openSettings, actions.lookForDevices, state.rediscovering)
+                    HomeAppBar(actions.openSettings, actions.openClipboard, actions.lookForDevices, state.rediscovering)
                     RingStrip(state, actions)
                 }
             }
-            FilterChips(filter, onFilter = { filter = it }, modifier = Modifier.padding(top = 28.dp))
+            FilterChips(filter, onFilter = { chosen = it }, modifier = Modifier.padding(top = 28.dp))
             val motion = LocalMotion.current
             AnimatedContent(
                 targetState = filter,
@@ -180,7 +183,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostSta
 }
 
 @Composable
-private fun HomeAppBar(openSettings: () -> Unit, lookForDevices: () -> Unit, rediscovering: Boolean) {
+private fun HomeAppBar(openSettings: () -> Unit, openClipboard: () -> Unit, lookForDevices: () -> Unit, rediscovering: Boolean) {
     val colors = BridgeyTheme.colors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp),
@@ -199,6 +202,7 @@ private fun HomeAppBar(openSettings: () -> Unit, lookForDevices: () -> Unit, red
             }
         }
         BarIconButton(BridgeyIcons.Refresh, stringResource(R.string.look_again), lookForDevices, enabled = !rediscovering)
+        BarIconButton(BridgeyIcons.ContentPaste, stringResource(R.string.clips_title), openClipboard)
         BarIconButton(BridgeyIcons.Settings, stringResource(R.string.settings_title), openSettings)
     }
 }
@@ -298,12 +302,11 @@ private fun FilterChips(filter: StreamFilter, onFilter: (StreamFilter) -> Unit, 
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        StreamFilter.entries.forEach { chip ->
+        StreamFilter.chips.forEach { chip ->
             FilterChip(
                 label = stringResource(
                     when (chip) {
-                        StreamFilter.ALL -> R.string.filter_all
-                        StreamFilter.CLIPBOARD -> R.string.filter_clipboard
+                        StreamFilter.ALL, StreamFilter.CLIPBOARD -> R.string.filter_all
                         StreamFilter.FILES -> R.string.filter_files
                         StreamFilter.ALERTS -> R.string.filter_alerts
                         StreamFilter.CALLS -> R.string.filter_calls
