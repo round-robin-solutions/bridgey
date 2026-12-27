@@ -255,7 +255,10 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     let general = group(t("settings.general"), "");
     general.add(&switch(app, t("settings.autostart"), t("settings.autostart_detail"), |s| s.start_at_sign_in, |s, v| s.start_at_sign_in = v));
     general.add(&switch(app, t("settings.keep_running"), t("settings.keep_running_detail"), |s| s.keep_running, |s, v| s.keep_running = v));
-    general.add(&switch(app, t("settings.app_menu"), t("settings.app_menu_detail"), |s| s.app_menu_entry, |s, v| s.app_menu_entry = v));
+    // A .deb or .rpm brings its own menu entry, which this switch cannot take away.
+    if !crate::update::from_package() {
+        general.add(&switch(app, t("settings.app_menu"), t("settings.app_menu_detail"), |s| s.app_menu_entry, |s, v| s.app_menu_entry = v));
+    }
     let themes = gtk::StringList::new(&[t("theme.system"), t("theme.light"), t("theme.dark")]);
     let theme = adw::ComboRow::builder()
         .title(t("settings.appearance"))

@@ -57,6 +57,19 @@ public sealed class MessagesViewModelTests
         Assert.False(mac.MessagesReady || mac.CallsReady || mac.ScreenReady);
     }
 
+    /// <summary>A Mac paired by address has no kind until a later connection names it.</summary>
+    [Fact]
+    public void A_computer_whose_kind_arrives_with_the_connection_is_not_a_phone()
+    {
+        var device = new SnapshotDevice { DeviceId = Phone, Name = "Work Mac", Local = new() { ["sms_draft1"] = true } };
+        _client.State.Devices.Add(device);
+        var model = new MainViewModel(_client, new SettingsViewModel(_settings, _ => { }, "Test PC"), new InlineDispatcher(), new FakeClipboard(), new FakeAlerts());
+        device.Platform = "macos";
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Connected, 0, 0, Phone, "Work Mac", null, null));
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Features, 0, 0, Phone, null, Both, Both));
+        Assert.False(model.Devices.Single().MessagesReady);
+    }
+
     [Fact]
     public void A_ready_phone_shows_its_conversations_unread_first()
     {
@@ -96,6 +109,31 @@ public sealed class MessagesViewModelTests
         Assert.True(messages.Messages[1].HasImage);
 
         messages.Messages[2].Retry();
+        Assert.Equal("retry", Ops()[^1]);
+    }
+
+    /// <summary>A text the phone never answered may have gone out: sending it again is asked about first.</summary>
+    [Fact]
+    public void A_text_without_an_answer_is_sent_again_only_after_a_question()
+    {
+        var (_, messages) = Connected();
+        _client.PhoneAnswers["open"] = _client.PhoneAnswers["messages"] = Thread12.Replace("\"reason\":\"radio_off\"", "\"reason\":\"failed\",\"unconfirmed\":true");
+        messages.Selected = messages.Conversations[0];
+        var item = messages.Messages[2];
+        Assert.True(item.CanRetry);
+        Assert.Equal("Pixel 9 didn't confirm it.", item.State);
+
+        var (answer, asked) = (false, new List<string>());
+        messages.Confirm = (title, text, action) =>
+        {
+            asked.Add($"{title} {text} {action}");
+            return Task.FromResult(answer);
+        };
+        item.Retry();
+        Assert.Equal(["Send this text again? Pixel 9 didn't confirm the first one, so it may arrive twice. Send again"], asked);
+        Assert.DoesNotContain("retry", Ops());
+        answer = true;
+        item.Retry();
         Assert.Equal("retry", Ops()[^1]);
     }
 

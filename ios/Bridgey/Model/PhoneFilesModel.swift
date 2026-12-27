@@ -236,7 +236,7 @@ final class PhoneFilesModel: ObservableObject, SessionFeature {
         guard let id = phoneID else { return nil }
         let name = app?.deviceName(id) ?? String(localized: "the phone")
         guard app?.device(id)?.connected == true else { return String(localized: "\(name) isn’t connected.") }
-        guard available else { return String(localized: "Turn on Let other devices browse this phone in Bridgey on \(name).") }
+        guard available else { return String(localized: "Turn on “Let other devices browse this phone” in Bridgey on \(name).") }
         return nil
     }
 
@@ -409,12 +409,12 @@ final class PhoneFilesModel: ObservableObject, SessionFeature {
         case "timeout": return String(localized: "\(phone) didn’t answer. Try again.")
         case "cancelled": return String(localized: "Cancelled")
         case "interrupted": return String(localized: "It stopped: \(phone) disconnected.")
-        case "read_only": return String(localized: "Turn on Allow other devices to change files here on \(phone) to add files.")
+        case "read_only": return String(localized: "Turn on “Allow other devices to change files here” on \(phone) to add files.")
         case "not_found": return String(localized: "This item is no longer on \(phone).")
         case "place_unavailable": return String(localized: "Bridgey on \(phone) lost access to this folder. Grant it again on the phone.")
         case "busy": return String(localized: "\(phone) is busy. Try again in a moment.")
         case "insufficient_space": return String(localized: "There isn’t enough free space.")
-        case "policy", "feature_off": return String(localized: "Turn on Let other devices browse this phone in Bridgey on \(phone).")
+        case "policy", "feature_off": return String(localized: "Turn on “Let other devices browse this phone” in Bridgey on \(phone).")
         case "no_folder": return String(localized: "Files is off in Settings, so there’s nowhere to save.")
         default: return String(localized: "Something went wrong on \(phone).")
         }

@@ -335,6 +335,7 @@ private struct MessageBubble: View {
     let row: MessagesModel.MessageRow
     @EnvironmentObject private var messages: MessagesModel
     @Environment(\.brand) private var c
+    @State private var asking = false
 
     var body: some View {
         HStack {
@@ -357,7 +358,16 @@ private struct MessageBubble: View {
                     .foregroundStyle(row.state == .failed ? c.warn : c.on2)
                 if row.canRetry {
                     HStack(spacing: 8) {
-                        Button("Try again") { messages.retry(row) }.buttonStyle(PillButtonStyle(kind: .tonal))
+                        Button("Try again") {
+                            if row.unconfirmed { asking = true } else { messages.retry(row) }
+                        }
+                        .buttonStyle(PillButtonStyle(kind: .tonal))
+                        .confirmationDialog("Send this text again?", isPresented: $asking, titleVisibility: .visible) {
+                            Button("Send again") { messages.retry(row) }
+                                .accessibilityIdentifier("messages.sendAgain")
+                        } message: {
+                            Text("\(messages.phoneName) didn’t confirm the first one, so it may arrive twice.")
+                        }
                         Button("Discard") { messages.discard(row) }.buttonStyle(PillButtonStyle(kind: .outline))
                     }
                 }
@@ -393,7 +403,7 @@ private struct MessageBubble: View {
         case .sending: String(localized: "Sending…")
         case .sent: String(localized: "Sent")
         case .delivered: String(localized: "Delivered")
-        case .failed: String(localized: "Not sent")
+        case .failed: row.unconfirmed ? MessagesModel.unconfirmedText(messages.phoneName) : String(localized: "Not sent")
         }
     }
 

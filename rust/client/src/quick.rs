@@ -196,6 +196,18 @@ mod tests {
         assert_eq!(media_command("shell", "rm"), None);
     }
 
+    /// The commands the Mac and Android check too (protocol/test-vectors/media-peers-v1.json).
+    #[test]
+    fn media_commands_match_the_vectors() {
+        let all: Value = serde_json::from_str(include_str!("../../../protocol/test-vectors/media-peers-v1.json")).unwrap();
+        let commands = all["command"].as_array().unwrap();
+        assert!(commands.len() > 10);
+        for v in commands {
+            let got = media_command(v["action"].as_str().unwrap(), v["value"].as_str().unwrap()).map_or(Value::Null, |(action, amount)| json!({"action": action, "amount": amount}));
+            assert_eq!(got, v["expect"], "{}", v["name"]);
+        }
+    }
+
     #[test]
     fn media_state_is_bounded() {
         let host = json!({"player": "Spotify", "title": "x".repeat(400), "playing": true, "position": -5, "duration": 999_999, "volume": 300, "controls": ["toggle", "next", "bogus"]}).to_string();

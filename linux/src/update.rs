@@ -66,6 +66,11 @@ fn installed_format() -> Option<Format> {
     std::fs::read_to_string(paths::resources().join("package-format")).ok().as_deref().and_then(Format::parse)
 }
 
+/// A .deb or .rpm install, not an AppImage.
+pub fn from_package() -> bool {
+    installed_format().is_some()
+}
+
 /// The edition's feeds, download prefix and release key. A test profile may point them at a local server and name
 /// the package format and installer; a normal install never reads these overrides.
 pub fn source() -> Source {

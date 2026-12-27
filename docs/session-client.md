@@ -87,6 +87,7 @@ changed.
   forgotten (`keep` off stores nothing). Ops: `status`, `threads` (unread first; `filter: unread`), `refresh`,
   `older_threads`, `open`, `close`, `messages`, `older_messages`, `send` (to a conversation, a number or an SMS
   notification), `retry`, `discard`, `image`, `contacts`, `mark_read`, `mark_unread`, `block`, `forget`, `keep`.
+  A send the phone never answered is `failed` with `unconfirmed` true: it may have gone out, so a host asks before `retry`.
   Events: `status`, `changed`, `send`, `image` (base64, kept in the host's memory only), `contacts`, `notice`,
   `reply_failed`. Notifications carry `smsReply` and `smsThreadId`, so a text's notification can be answered and
   opens its conversation.

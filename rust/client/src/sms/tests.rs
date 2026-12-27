@@ -279,6 +279,33 @@ fn read_here_and_unread_first() {
     assert!(!cache.read_through.contains_key(&2));
 }
 
+/// No answer is not "not sent": the row says so, and goes once the phone shows the text.
+#[test]
+fn a_text_without_an_answer_is_unconfirmed_until_the_phone_has_it() {
+    let send = |body: &str| Outgoing {
+        id: body.into(),
+        target: Target::Thread(1),
+        body: body.into(),
+        sub_id: None,
+        created_ms: 1_000_000,
+        state: "sending".into(),
+        reason: None,
+        via: None,
+        unconfirmed: false,
+    };
+    let (mut lost, mut refused) = (send("s1"), send("s2"));
+    assert_eq!(lost.to_json()["unconfirmed"], json!(false));
+    lost.unanswered();
+    assert_eq!((lost.to_json()["state"].clone(), lost.to_json()["unconfirmed"].clone()), (json!("failed"), json!(true)));
+    refused.state = "failed".into();
+    let mut p = PhoneData { outgoing: vec![lost, refused], ..Default::default() };
+    // The same words a minute earlier are another text.
+    reconcile_outgoing(&mut p, &[message("s1", 1, 940_000, false, true)]);
+    assert_eq!(p.outgoing.len(), 2);
+    reconcile_outgoing(&mut p, &[message("s1", 1, 1_002_000, false, true), message("s2", 1, 1_002_000, false, true)]);
+    assert_eq!(p.outgoing.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), vec!["s2"], "one the phone said it did not send stays");
+}
+
 #[test]
 fn numbers() {
     assert_eq!(normalized_address("+91 98765-43210").as_deref(), Some("+919876543210"));

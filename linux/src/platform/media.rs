@@ -63,6 +63,21 @@ fn micros(meta: &HashMap<String, OwnedValue>, key: &str) -> i64 {
     }
 }
 
+/// `detail` stays empty: anything in it tells the other device that this player cannot be used.
+fn describe(player: &str, meta: &HashMap<String, OwnedValue>, playing: bool, position: i64, volume: Option<f64>, controls: &[&str]) -> serde_json::Value {
+    json!({
+        "player": player,
+        "title": text(meta, "xesam:title"),
+        "artist": text(meta, "xesam:artist"),
+        "playing": playing,
+        "position": position / 1_000_000,
+        "duration": micros(meta, "mpris:length") / 1_000_000,
+        "volume": (volume.unwrap_or(0.0).clamp(0.0, 1.0) * 100.0).round() as i64,
+        "controls": controls,
+        "detail": "",
+    })
+}
+
 impl Media {
     async fn players(conn: &zbus::Connection) -> Vec<String> {
         let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else { return vec![] };
@@ -114,24 +129,11 @@ impl Media {
         if volume.is_some() {
             controls.push("volume");
         }
-        let title = text(&meta, "xesam:title");
-        if title.is_empty() && !playing {
+        if text(&meta, "xesam:title").is_empty() && !playing {
             return None;
         }
-        Some(
-            json!({
-                "player": if identity.is_empty() { dest.trim_start_matches(PREFIX).to_string() } else { identity },
-                "title": title,
-                "artist": text(&meta, "xesam:artist"),
-                "playing": playing,
-                "position": p.position().await.unwrap_or(0) / 1_000_000,
-                "duration": micros(&meta, "mpris:length") / 1_000_000,
-                "volume": (volume.unwrap_or(0.0).clamp(0.0, 1.0) * 100.0).round() as i64,
-                "controls": controls,
-                "detail": text(&meta, "xesam:album"),
-            })
-            .to_string(),
-        )
+        let player = if identity.is_empty() { dest.trim_start_matches(PREFIX).to_string() } else { identity };
+        Some(describe(&player, &meta, playing, p.position().await.unwrap_or(0), volume, &controls).to_string())
     }
 
     /// Runs one of the phone's media commands; true once the player took it.
@@ -158,5 +160,20 @@ impl Media {
             _ => return false,
         };
         result.is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An album in `detail` hid the player on a Mac and turned the phone's buttons off.
+    #[test]
+    fn a_track_with_an_album_can_be_controlled() {
+        let of = |s: &str| OwnedValue::try_from(Value::from(s)).unwrap();
+        let meta = HashMap::from([("xesam:title".to_string(), of("Song")), ("xesam:album".to_string(), of("Album"))]);
+        let state = describe("Player", &meta, true, 3_000_000, Some(0.5), &["toggle"]);
+        assert_eq!((state["title"].as_str(), state["detail"].as_str()), (Some("Song"), Some("")));
+        assert_eq!((state["position"].as_i64(), state["volume"].as_i64()), (Some(3), Some(50)));
     }
 }

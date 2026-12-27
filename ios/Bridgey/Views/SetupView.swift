@@ -60,7 +60,7 @@ struct SetupView: View {
         page {
             IconTile(symbol: "wifi", tint: .blue, size: 72)
             Text("Find your devices").font(BrandFont.heading(32, relativeTo: .largeTitle)).foregroundStyle(c.on)
-            Text("Bridgey looks for your devices on this Wi-Fi and talks to them directly. Nothing goes through the internet.")
+            Text("Bridgey looks for your devices on this Wi-Fi and talks to them directly.")
                 .font(.body).foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Next, iOS asks whether Bridgey may find devices on your local network. Choose Allow.")

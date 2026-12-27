@@ -120,9 +120,10 @@ notification data.
 
 Remote call requests are accepted only from an authenticated paired session,
 are encrypted and replay-protected, and are subject to per-peer feature policy,
-strict phone-number validation, and rate limiting. Android requires local
-confirmation by default. The higher-risk direct-call path is a separate local
-opt-in and never handles a platform-recognized emergency number directly.
+strict phone-number validation, and rate limiting. Android asks for confirmation on
+the phone until the person turns Calls on and allows Android's Phone permission there.
+From then on a paired computer with Calls on starts a call with no tap on the phone.
+A platform-recognised emergency number is never dialled directly.
 
 ## Bridgey by Round Robin edition: Mac key storage
 
