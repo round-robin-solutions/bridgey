@@ -322,7 +322,7 @@ Done since the 4 November update:
 - [x] Route notifications to the active or preferred device and show explicit sharing
       destinations ([#7](https://github.com/round-robin-solutions/bridgey/pull/7), shipped in #20)
 - [x] Share screen/control capabilities and session rules in Rust ([#13](https://github.com/round-robin-solutions/bridgey/pull/13))
-- [x] Calls window with a dialer, contacts and WhatsApp voice/video actions ([#23](https://github.com/round-robin-solutions/bridgey/pull/23))
+- [x] Calls window with a dialler, contacts and WhatsApp voice/video actions ([#23](https://github.com/round-robin-solutions/bridgey/pull/23))
 - [x] Phone-to-computer and computer-to-phone screen sharing with input control on the shared
       Rust rules; unattended access for your own devices (one switch, on by default, never for
       servers; [decision](docs/screen-control-decision.md))
@@ -503,10 +503,10 @@ Open **Settings** on Android or the gear menu on macOS to:
 To call from macOS, copy a phone number and choose **Call the Copied Number**
 behind the **+** in Bridgey's panel, or press `Control-Option-P`. In applications
 that expose macOS Services, select a phone number and choose **Services → Call
-with Bridgey RR**. Android uses confirmation mode by default: tap the call-request
-notification to review the number in the system dialer. The **Calls** switch in the
-phone's Settings enables call status and controls. It asks for `CALL_PHONE`, `READ_PHONE_STATE`, and
-`ANSWER_PHONE_CALLS` so Bridgey can start a validated call, distinguish
+with Bridgey RR**. Until **Calls** is on and Phone access is allowed on the phone, the phone shows
+a notification: tap it to review the number in the system dialler. After that the call starts without a
+tap on the phone. The **Calls** switch in the phone's Settings also enables call status and controls. It
+asks for `CALL_PHONE`, `READ_PHONE_STATE`, and `ANSWER_PHONE_CALLS` so Bridgey can start a validated call, distinguish
 ringing from an active call, and answer, decline, or hang up from the paired
 computer. That switch does not ask for contacts or call history (the Calls window
 does), and emergency numbers are never dialled directly by Bridgey.

@@ -252,8 +252,9 @@ progress), are not kept either.
 
 - **Call from the Mac:** copy a phone number, then choose **Call the Copied Number** behind the **+** of the panel's
   send bar, or press Control-Option-P. In
-  apps with macOS Services, select a number and choose **Services > Call with Bridgey RR**. By
-  default the phone shows a notification naming the Mac; tap it within two minutes to review the number in the dialer.
+  apps with macOS Services, select a number and choose **Services > Call with Bridgey RR**. With
+  **Calls** on and Phone access allowed on the phone, the call starts at once, except to an emergency number.
+  Otherwise the phone shows a notification naming the Mac; tap it within two minutes to review the number in the dialler.
 - **Call status and answer controls on the Mac:** on the phone turn on **Settings > Notifications and calls > Calls**.
   Android asks for Phone permissions. After that the Mac shows incoming and active calls with **Answer**, **Decline** and
   **Hang Up**. If you do not allow it, Calls stays on, says what is missing and offers **Allow**. It does not ask for
@@ -326,6 +327,8 @@ Then:
 - Deleting removes a conversation or message from this Mac only; it stays on your phone. A deleted
   conversation comes back when a new message arrives in it, and so does an archived one unless
   it is muted.
+- When the connection drops while a text is going out, Bridgey says the phone didn't confirm it. It may have
+  been sent, so Bridgey asks before it sends the text again.
 - Group conversations can be read on the Mac; answer them on the phone.
 - Your messages go only to your own paired computers, encrypted. Bridgey never becomes your default SMS
   app. Turning Text messages off, or forgetting the phone, deletes the copy on the Mac.

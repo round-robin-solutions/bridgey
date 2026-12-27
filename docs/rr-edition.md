@@ -107,7 +107,7 @@ session, settings sync, diagnostics report, log, agent command or the file brows
 - **At rest:** `noBackupFilesDir/notification-history/`. Each row is sealed with AES-256-GCM under a
   random key, which an Android Keystore key wraps. Only a row's number and time are in the clear.
   Damaged data or a lost key starts an empty history.
-- **Deleting:** Clear, Reset > Activity and logs, Settings or Everything delete the rows and the key.
+- **Deleting:** Clear, Reset settings and Erase everything delete the rows and the key.
 
 ### macOS activity stream and privacy
 
@@ -122,8 +122,8 @@ Nothing from the stream is logged or exported with diagnostics.
 
 ### macOS Automatic clipboard
 
-Settings > Clipboard > "Automatic clipboard" (on by default, like Universal Clipboard; each device
-can turn it off in Devices and permissions) sends what you copy on the Mac to the connected phone.
+Settings > Sharing > Clipboard > "Automatic clipboard" (on by default, like Universal Clipboard; it can be
+turned off for one device under More options) sends what you copy on the Mac to the connected phone.
 It uses the existing `clipboard.update` / `clipboard.rich` messages and acknowledgements, so the
 wire protocol is unchanged and upstream peers receive it like a manual send.
 
@@ -141,7 +141,7 @@ wire protocol is unchanged and upstream peers receive it like a manual send.
 
 ### Images, files and long text (draft protocol)
 
-Settings > Clipboard > "Copy images and files" (on by default) lifts the 32 KiB limit between two
+On the Mac, Settings > Sharing > Clipboard > "Copy images and files" (on by default) lifts the 32 KiB limit between two
 edition devices: images, videos, several files at once, and text of any size. It works like
 Universal Clipboard: the other device learns about a copy at once, and the data moves when you
 paste, with progress for big items. "Send right away up to" (5, 25 (default) or 100 MB, or Always
@@ -162,7 +162,7 @@ off on either side, only text up to 32 KiB moves, as before.
 - The stream shows "Copied image from Personal Mac (2.1 MB)", "Pasted video.mp4 from OnePlus 11
   (340 MB)", "Copied 3 files"; with previews off, no file names.
 
-The optional notification history (Settings > Notifications, off by default) is a different
+The Mac's optional notification history (Settings > Phone > Notifications, off by default) is a different
 thing and stays separate: it keeps forwarded notifications with their titles and text so you
 can read them later in the Alerts window, while the stream only says that "4 WhatsApp alerts" arrived.
 
@@ -204,8 +204,8 @@ The phone can be a touchpad, keyboard and presentation remote for a Mac, through
 `remote_input_draft1` messages in `docs/protocol.md` (with its security review). It is off on both
 sides until turned on, and only works between two edition devices.
 
-- **Mac:** Settings > Remote control turns it on for this Mac; each phone then needs its own
-  "Allow remote control" (in that pane, or Settings > Devices > [phone]). Bridgey asks macOS for
+- **Mac:** Settings > Control > Remote control turns it on for this Mac; each phone then needs its own
+  "Allow remote control" (in that card, or Settings > Devices > [phone]). Bridgey asks macOS for
   Accessibility only when remote control first becomes usable (on, and a phone allowed), and
   explains why; sessions are refused while Accessibility is missing. During a session the menu-bar
   icon changes and a pill at the top of the screen says "OnePlus 11 is controlling this Mac" with
@@ -214,7 +214,7 @@ sides until turned on, and only works between two edition devices.
   `~/Library/Application Support/in.roundrobin.bridgey`, `0600`, 30 days, at most 500 entries,
   Clear in the pane) records device, start, end, the reason and how many moves, clicks, keys and
   slide actions there were. Never typed text, key names or positions.
-- **Android:** Settings > Remote control turns it on for this phone (pointer speed, and volume
+- **Android:** Settings > Control > Remote control turns it on for this phone (pointer speed, and volume
   keys for slides, off by default). A Mac that allows it gets "Remote control" on its device page
   and a launcher quick action ("Control Personal Mac"). The screen has a touchpad (one finger moves,
   tap clicks, two-finger tap right-clicks, two fingers scroll, touch and hold then move drags), a
@@ -244,7 +244,7 @@ The Mac can show the phone's screen in a window, view only, through the draft `s
   or the "MacBook Air wants to see your screen" notification with Share and Not now. Android's own
   dialog asks every time. While it runs: "Your screen is being shared with MacBook Air" with Stop;
   locking the phone stops it.
-- **Mac:** Settings > Remote control > Show phone screens. Show Screen is in the phone's menu in
+- **Mac:** Settings > Control > Phone screen > Show phone screens. Show Screen is in the phone's menu in
   the panel. The window keeps the phone's shape, follows rotation, shows latency, Mb/s and
   frames a second, and closing it stops the share. Nothing is recorded; Save screenshot keeps one picture.
 - **Control** from the Mac: see "The Mac controls the phone" below.
@@ -281,7 +281,7 @@ The phone can show a Mac's screen, and control it when the Mac allows that, thro
 [screen-sharing.md](screen-sharing.md)). It uses the shared screen and control contract in
 [screen-control-core.md](screen-control-core.md).
 
-- **Mac:** Settings > Remote control > This Mac's screen. Unattended access is on by default: a phone on
+- **Mac:** Settings > Control > This Mac's screen. Unattended access is on by default: a phone on
   Default sees this Mac without asking; each phone can instead be Off, Ask each time or Allow without
   asking (also on Settings > Devices > the phone). Servers are not listed and never get access. Screen to share picks the
   display. macOS asks for Screen Recording when you allow a phone or turn Unattended access on in Settings,
@@ -289,7 +289,7 @@ The phone can show a Mac's screen, and control it when the Mac allows that, thro
   screen" (or "viewing and controlling") with Stop; Control-Option-Escape stops it too. Locking the
   Mac stops it. Grants and the switch stay on this Mac: they never sync, and a phone that pairs again
   starts on Default.
-- **Android:** Settings > Remote control > See Mac screens, then See screen on the Mac's device page.
+- **Android:** Settings > Control > See Mac screens, then See screen on the Mac's device page.
   Control appears under the picture when the Mac allows remote control for this phone: a tap clicks
   where it lands, two fingers scroll or right-click, touch and hold drags, and Keyboard types. A pinch
   zooms the picture, and a drag moves it while only viewing. With the phone on its side the picture has
@@ -309,7 +309,7 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
   stricter check that needs a code word and turns away promo codes. Codes are listed newest first by
   the phone's post time with their age; the same code by SMS and email, or from two mail apps, is one
   card; a newer code from the same service marks the older one "Older, replaced".
-- **Mac, Settings > Notifications > Codes from messages:** "Show codes from text messages" is off
+- **Mac, Settings > Phone > Codes from messages:** "Show codes from text messages" is off
   by default. Only an SMS that looks like it has a code (from the phone's default SMS app, not
   hidden by Android) is read. **Read codes** picks the engine:
   - **On this Mac (private)**, the default: a fine-tuned Gemma 3 270M (GGUF Q4_K_M, 253 MB) runs
@@ -339,7 +339,7 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
   is closed; a newer code replaces it and starts the 60 seconds again. It never takes focus (a
   non-activating panel), closes through the shared window close path, closes at once when the screen
   locks or sleeps, and is hidden from screenshots and screen sharing. Esc closes it while it has
-  keyboard focus. Settings > Codes from messages > "Keep the copy button on screen for": 60 seconds
+  keyboard focus. Settings > Phone > Codes from messages > "Keep the copy button on screen for": 60 seconds
   (default), 30 seconds, or Only the notification (no card). The setting is `settings.codes.float`,
   stays on that Mac and is not synced. The notification keeps its normal level: Time Sensitive needs a
   restricted entitlement from a provisioning profile that these builds do not have. The phone posts no
@@ -350,7 +350,7 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
   outcome (found, none, timeout, rate limited, unavailable, model missing). llama.cpp's own log is
   switched off.
 - **Code access (Android 15 and later):** Android hides the text of notifications it thinks hold a
-  code from notification readers it does not trust. Settings > Notifications on the phone shows
+  code from notification readers it does not trust. Settings > Notifications and calls > Codes from messages on the phone shows
   "Code access: allowed / hidden by Android / not linked" (the Mac shows the same for the selected
   phone). **Link this phone to the Mac** (on the phone, or from the Mac, which sends the phone a
   notification to tap) has the Mac advertise over Bluetooth for a minute, Android's own dialog finds
@@ -359,7 +359,7 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
   `adb shell cmd appops set --user 0 in.roundrobin.bridgey RECEIVE_SENSITIVE_NOTIFICATIONS allow`,
   shown with Copy on the phone. Removing the link in Android settings may also turn off Bridgey's
   notification access. The Mac asks for Bluetooth permission the first time it advertises.
-- **Code reader test (Phase 0, beta and nightly only):** Settings > About, tap the version 7 times,
+- **Code reader test (Phase 0, beta and nightly only):** Settings > App > About, tap the version 7 times,
   Performance test, Code reader test. It reads the last 500, 2,000 or 5,000 SMS on the phone into
   memory, runs the pattern baseline and, only if "Send code-like test messages to the cloud
   provider" is ticked (off by default), the relay on up to 120 code-like messages (every one the
@@ -379,9 +379,9 @@ reply directly from notifications. And then something pushbullet here maybe?" Th
 the draft `sms_draft1` in `docs/protocol.md`; the permission and Play position is in
 [sms-call-policy.md](sms-call-policy.md).
 
-- **Off until chosen, on both devices.** Phone: Settings > Text messages (or the Text messages
-  bundle and question in setup), per Mac like the other features. Mac: Settings > Text messages, a
-  page of its own like the phone's. The phone asks for SMS, contacts and, on dual-SIM phones, phone
+- **Off until chosen, on both devices.** Phone: Settings > Notifications and calls > Text messages (or the Text messages
+  bundle and question in setup), per Mac like the other features. Mac: Settings > Phone > Text
+  messages. The phone asks for SMS, contacts and, on dual-SIM phones, phone
   state on the Permissions page only when the feature is turned on; refusing SMS leaves it off. On
   Android 15 and later, with notifications on too, the same page asks for the phone-to-Mac link that
   Codes from messages uses ("Lets Bridgey see who sent a text, so replies go to the right
@@ -414,13 +414,13 @@ stays on the phone. Wire format: `dialer_draft1` in `docs/protocol.md`; permissi
 in [sms-call-policy.md](sms-call-policy.md).
 
 - **Off until chosen, per device on both sides.** Phone: Settings > Notifications and calls > Calls > Calls window, then each
-  computer under "Devices that can call" (or its device page). Mac: Settings > Calls > Calls window, then each
+  computer under "Devices that can call" (or its device page). Mac: Settings > Phone > Calls window, then each
   phone, or Turn On in the window itself. The phone asks for Phone, Contacts and Call history only
   when the window is turned on. Protocol 2 only; agent devices never get it.
 - **Keyboard first.** Type digits or a name; the arrows move through the list; Return calls;
   Option-Return is a WhatsApp call and Shift-Option-Return a WhatsApp video call; Command-1 and
   Command-2 pick the SIM; Escape clears, then closes. Opens from the menu bar panel and Settings.
-- **Defaults you can change (Mac, Settings > Calls > Calls window):** Call from (Ask each time, SIM 1,
+- **Defaults you can change (Mac, Settings > Phone > Calls window):** Call from (Ask each time, SIM 1,
   SIM 2; Ask each time by default, and a phone with one SIM never asks), Show WhatsApp calls (on),
   Recent calls (last 10, 20 or 50; 20). Phone: Ask on this phone first (off).
 - **Never silent on the phone.** Every call from a Mac opens the phone's call screen or waits for a
@@ -492,7 +492,7 @@ so no real keyboard or mouse was used. Screenshots are in PA `outputs/bridgey/se
   from backups).
 - **Licence:** the app code stays MIT. The model is a Model Derivative of Gemma, so it ships under
   the Gemma Terms of Use: `NOTICE` and `licences/` in the repository, the same texts in the app
-  (Settings > About > Licences) and on the `models` release, and Bridgey's model terms
+  (Settings > App > About > Licences) and on the `models` release, and Bridgey's model terms
   (`licences/BRIDGEY-MODEL-TERMS.txt`) pass on Google's use restrictions as a condition of use.
   llama.cpp (b11899, MIT) is a SwiftPM binary target; `build-app.sh` embeds it, thins it to the
   app's architectures and signs it. It is built for macOS 13.3 and later; on older systems On this
@@ -673,7 +673,7 @@ Security → Open Anyway).
 Each device tells the devices connected to it its version, channel and update state (draft
 `updates_draft1`, [protocol.md](protocol.md#update-all-updates_draft1)). When any of them, or the
 device you are using, has an update, **Update all** appears: on Android on the device home and in
-Settings > Updates, on the Mac in the menu-bar panel and in Settings > Updates. "All" means the
+Settings > App > Updates, on the Mac in the menu-bar panel and in Settings > App > Updates. "All" means the
 devices connected to the one you use: from the phone, every connected Mac ("Updates this phone and 3
 connected Macs"); from a Mac, every connected phone and every connected Mac it is paired with.
 
@@ -694,14 +694,14 @@ connected Macs"); from a Mac, every connected phone and every connected Mac it i
 - **Didn't apply.** If a device starts again on its old build, it reports "Update didn't apply".
   Nothing installs that version again on its own, even when another device asks; Retry (a tap on
   that row) or updating on the device itself tries again.
-- **Setting.** "Let paired devices start updates on this device" (Settings > Updates, on by
+- **Setting.** "Let paired devices start updates on this device" (Settings > App > Updates, on by
   default). Off: the device refuses and shows as skipped. Why it is on by default is in
   [SECURITY.md](../SECURITY.md#bridgey-by-round-robin-edition-update-all).
 
 ### Update all devices automatically
 
 Rahul, 2026-10-29: "from now on, whenever you publish, also trigger update for all automatically."
-**Update all devices automatically** (Settings > Updates on both apps, and setup's Updates answer)
+**Update all devices automatically** (Settings > App > Updates on both apps, and setup's Updates answer)
 runs Update all by itself when this device's own check finds a newer build on its channel: connected
 devices first, this device last. Each device still updates from its own channel with its own
 signature checks, and a device whose "Let paired devices start updates" is off is skipped as before.
@@ -735,7 +735,7 @@ signature checks, and a device whose "Let paired devices start updates" is off i
   the build was found to check again.
 - **Honest.** The activity stream gets "Updated automatically to 1.0 Beta 2", "Waiting: call
   in progress", "Skipped Work Mac: updates from other devices are off", "Update started automatically
-  by Work Mac" and "Automatic update didn't finish on ...". Settings > Updates shows what the setting is
+  by Work Mac" and "Automatic update didn't finish on ...". Settings > App > Updates shows what the setting is
   doing now (checking every 30 minutes, waiting, put off until, which device starts) and the last
   automatic run with its result.
 - **Command line (Mac).** `"/Applications/Bridgey by Round Robin.app/Contents/MacOS/BridgeyMac" --update-all`
@@ -925,7 +925,7 @@ releases are built.
   where the regex matches the version at the end of our release titles (Beta: `1.0.0` or `1.0.0-beta.N`;
   Nightly adds `1.0.0-nightly.N`; titles from before 1.0 match too), which keeps the `channels`, `models` and
   `cli-*` releases out. Beta and Nightly entries added to Obtainium before 1.0 only know the `-rr.N` titles;
-  re-adding from Settings > About fixes them, and Bridgey's own updater keeps those phones up to date anyway. The Android app builds the
+  re-adding from Settings > App > About fixes them, and Bridgey's own updater keeps those phones up to date anyway. The Android app builds the
   same links and must match this builder. Regenerate the links in `README.md`, `docs/user-guide.md`
   and `website/index.html` with `python3 scripts/rr/obtainium.py update README.md docs/user-guide.md website/index.html`;
   a test fails when they are out of date.
