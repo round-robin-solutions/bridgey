@@ -7,10 +7,8 @@
     <string name="share_another">Send to another device</string>
     <string name="share_active">Using now</string>
     <string name="share_offline">Offline</string>
-    <string name="share_feature_off">Turned off for this device</string>
     <string name="share_no_mac">Connect a device to send.</string>
     <string name="share_nothing">There\'s nothing here to send. Share text, a link or a file.</string>
-    <string name="share_app_off">Turn on Bridgey, then share again.</string>
     <string name="share_sending_soon">Sending in a moment</string>
     <string name="share_sending">Sending...</string>
     <string name="share_unavailable">%1$s disconnected or sharing is turned off.</string>

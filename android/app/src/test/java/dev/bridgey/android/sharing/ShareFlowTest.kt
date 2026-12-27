@@ -1,5 +1,7 @@
 package dev.bridgey.android.sharing
 
+import dev.bridgey.android.FileTransferState
+import dev.bridgey.android.TransferEnd
 import dev.bridgey.android.routing.*
 import java.io.File
 import org.json.JSONObject
@@ -69,6 +71,39 @@ class ShareFlowTest {
         val failed = sending.finish(false, "timeout")
         assertEquals(SharePhase.SENDING, failed.send(listOf(a), "offline").phase)
         assertEquals(SharePhase.CHOOSING, failed.change().phase)
+    }
+    @Test fun aNamedDeviceSkipsTheListButNeverForAServerOrAlwaysAsk() {
+        val a = mac("a", presence()); val b = mac("b"); val server = mac("s").copy(server = true)
+        val all = listOf(a, b, server)
+        assertEquals(ShareFlow(SharePhase.GRACE, "b", "session"), ShareFlow.begin(all, null, false, 0, wanted = "b"))
+        assertEquals(ShareFlow(SharePhase.CHOOSING, "b", "session"), ShareFlow.begin(all, null, true, 0, wanted = "b"))
+        assertEquals(ShareFlow(SharePhase.CHOOSING, "s", "session"), ShareFlow.begin(all, null, false, 0, wanted = "s"))
+        assertEquals("a forgotten device never becomes another one", ShareFlow(SharePhase.CHOOSING), ShareFlow.begin(all, "b", false, 0, wanted = "gone"))
+        assertNull("a server is never suggested", shareDestination(listOf(server), "s", 0))
+    }
+    @Test fun anAwayComputerWaitsOnlyAfterATap() {
+        val away = ShareMac("a", "a", null, false, canWait = true)
+        val chosen = ShareFlow(SharePhase.CHOOSING).choose(away)
+        assertEquals("a", chosen.target)
+        assertEquals(SharePhase.SENDING, chosen.sendLater(listOf(away)).phase)
+        val grace = ShareFlow(SharePhase.GRACE, "a", "session")
+        assertSame(grace, grace.sendLater(listOf(away)))
+        val back = away.copy(sessionId = "new", allowed = true, canWait = false)
+        assertSame("it came back: send now", chosen, chosen.sendLater(listOf(back)))
+        assertEquals("nothing to pick", ShareFlow(SharePhase.CHOOSING), ShareFlow(SharePhase.CHOOSING).choose(away.copy(canWait = false)))
+    }
+    @Test fun progressCountsTheWholeBatch() {
+        fun row(id: String, percent: Int?, status: String = "Sending $id: 40% · 4 MB of 10 MB") =
+            FileTransferState(id, id, status, active = true, progressPercent = percent)
+        val sent = row("a", null).copy(active = false, outcome = TransferEnd.SENT)
+        val rows = mapOf("a" to sent, "b" to row("b", 50))
+        val progress = shareProgress(listOf("a", "b", "c", "d"), rows, mapOf("a" to sent))
+        assertEquals(1, progress.sent)
+        assertEquals(0.375f, progress.fraction!!, 0.001f)
+        assertNull(progress.detail)
+        val one = shareProgress(listOf("b"), mapOf("b" to row("b", 40)), emptyMap())
+        assertEquals("40% · 4 MB of 10 MB", one.detail)
+        assertNull("not a full bar before the first byte", shareProgress(listOf("b"), mapOf("b" to row("b", null)), emptyMap()).fraction)
     }
     @Test fun presenceSessionAndSequenceFencesSurviveOptOutAndExpire() {
         val store = DevicePresenceStore()

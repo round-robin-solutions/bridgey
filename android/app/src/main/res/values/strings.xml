@@ -501,7 +501,6 @@
     <string name="remote_entry_title">Remote control</string>
     <string name="remote_entry_detail">Touchpad, keyboard and slides</string>
     <string name="remote_default_name">Mac</string>
-    <string name="remote_shortcut_short">Remote</string>
     <string name="remote_shortcut_long">Control %1$s</string>
     <string name="remote_status_active">You are in control</string>
     <string name="remote_status_starting">Connecting…</string>

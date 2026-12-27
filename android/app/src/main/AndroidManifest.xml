@@ -147,6 +147,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="bridgey" android:host="pair" />
             </intent-filter>
+            <!-- Paired computers by name in Android's share sheet; the names are published by sharing/AppShortcuts.kt. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <!-- Agent devices: Send on "<agent> wants your clipboard" reads the clipboard in the front for a moment. -->
         <activity
@@ -279,6 +281,12 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Send to device in the menu for selected text. It only reads the selection. -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
         <receiver

@@ -254,6 +254,7 @@ class MainActivity : ComponentActivity() {
         bridgeySettings = bridgey.settings
         remoteTarget = intent.toRemoteTarget()
         if (savedInstanceState == null) settingsTarget = intent.getStringExtra(SettingsDeepLink.EXTRA_SECTION)
+        if (savedInstanceState == null) dev.bridgey.android.ui.attach.AttachRequests.from(intent)
         folderQuestion = intent.getStringExtra(FolderNotifier.EXTRA_FOLDER_QUESTION)
         linkRequest = intent.toLinkRequest()
         inviteLink = intent.toInviteLink()
@@ -367,6 +368,7 @@ class MainActivity : ComponentActivity() {
             setIntent(Intent(this, MainActivity::class.java))
         }
         remoteTarget = intent.toRemoteTarget()
+        dev.bridgey.android.ui.attach.AttachRequests.from(intent)
         intent.getStringExtra(SettingsDeepLink.EXTRA_SECTION)?.let { settingsTarget = it }
         intent.getStringExtra(FolderNotifier.EXTRA_FOLDER_QUESTION)?.let { folderQuestion = it }
         intent.toLinkRequest()?.let { linkRequest = it }
