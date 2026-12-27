@@ -52,6 +52,9 @@ class LocalDataResetTest {
         ResetRoot.NO_BACKUP to "clipboard-cache/offer-1/0/data",
         ResetRoot.NO_BACKUP to "folder-transfers/abc.journal",
         ResetRoot.NO_BACKUP to "folder-sends/def.plan",
+        // Files waiting for a computer, and copies the share sheet kept for them.
+        ResetRoot.NO_BACKUP to "waiting-files.json",
+        ResetRoot.FILES to "shared-files/6f0c/photo.jpg",
         ResetRoot.NO_BACKUP to "document-index.json",
         ResetRoot.NO_BACKUP to "connect-core-state.json",
         // Phone control grants: only Everything (with the pairings) clears them.
@@ -104,6 +107,7 @@ class LocalDataResetTest {
             setOf("bridgey.mac_actions"),
             setOf(
                 "clipboard-cache/offer-1/0/data", "folder-transfers/abc.journal", "folder-sends/def.plan", "document-index.json",
+                "waiting-files.json", "shared-files/6f0c/photo.jpg",
                 "updates/bridgey-610.apk", "perf-test/bench.bin", "camera/photo-1.jpg",
             ),
         )

@@ -7,4 +7,8 @@
     <cache-path
         name="camera"
         path="camera/" />
+    <!-- Copies of shared files another app would let Bridgey read only while the share sheet is open. -->
+    <files-path
+        name="shared"
+        path="shared-files/" />
 </paths>

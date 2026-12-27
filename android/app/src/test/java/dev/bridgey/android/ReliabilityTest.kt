@@ -73,4 +73,11 @@ class ReliabilityTest {
         assertNull(recovered.getValue("a").progressPercent)
         assertEquals("Saved", recovered.getValue("b").status)
     }
+
+    @Test fun filesWaitingForAComputerAreNotInterruptedOrPruned() {
+        val waiting = (1..MAX_TRANSFER_HISTORY + 5).associate {
+            "w$it" to FileTransferState("w$it", "f", "Waiting", true, null, it.toLong(), queued = true, waiting = true)
+        }
+        assertEquals(waiting, recoverInterruptedTransfers(waiting))
+    }
 }

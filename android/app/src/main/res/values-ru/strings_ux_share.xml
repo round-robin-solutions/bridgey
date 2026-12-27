@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Send to device: progress, files that wait for a computer, switches turned on from the sheet, launcher shortcuts. -->
+<resources>
+    <string name="ux_share_bridgey_off">Bridgey выключен.</string>
+    <string name="ux_share_turn_on_bridgey">Включить Bridgey</string>
+    <string name="ux_share_turn_on_files">Включить файлы</string>
+    <string name="ux_share_turn_on_links">Включить веб-ссылки</string>
+    <string name="ux_share_turn_on_clipboard">Включить буфер обмена</string>
+    <string name="ux_share_off_here">Выключено на этом телефоне</string>
+    <string name="ux_share_off_there">Выключено на %1$s</string>
+    <string name="ux_share_server">Сервер</string>
+
+    <string name="ux_share_progress">Отправлено %1$d из %2$d</string>
+    <string name="ux_share_continue">Продолжить в фоне</string>
+    <string name="ux_share_keep_open">Не закрывайте это окно, пока всё не отправится.</string>
+    <string name="ux_share_resumes">Связь прервалась. Остальное отправится, когда %1$s снова подключится.</string>
+
+    <string name="ux_share_offline">%1$s не в сети.</string>
+    <string name="ux_share_offline_waits">Не в сети. Файлы отправятся после подключения.</string>
+    <string name="ux_share_send_later">Отправить после подключения</string>
+    <string name="ux_share_will_send">Отправится, когда %1$s подключится, в течение 24 часов.</string>
+    <string name="ux_share_waiting">Ждём подключения %1$s</string>
+    <string name="ux_share_too_many">Слишком много файлов уже ждут отправки. Сначала отмените часть из них в Bridgey.</string>
+    <string name="ux_share_no_space">На телефоне не хватает места, чтобы сохранить копию до отправки.</string>
+    <string name="ux_share_folders_need_connection">Папки можно отправить, только пока %1$s в сети.</string>
+    <string name="ux_share_server_files_only">%1$s принимает файлы, но не папки.</string>
+
+    <string name="ux_share_not_sent_one">Не отправлено: %1$s</string>
+    <plurals name="ux_share_not_sent">
+        <item quantity="one">Не отправлен %1$d файл</item>
+        <item quantity="few">Не отправлено %1$d файла</item>
+        <item quantity="many">Не отправлено %1$d файлов</item>
+        <item quantity="other">Не отправлено %1$d файла</item>
+    </plurals>
+    <string name="ux_share_unsure_one">Возможно, не отправлено: %1$s</string>
+    <plurals name="ux_share_unsure">
+        <item quantity="one">Возможно, не отправлен %1$d файл</item>
+        <item quantity="few">Возможно, не отправлено %1$d файла</item>
+        <item quantity="many">Возможно, не отправлено %1$d файлов</item>
+        <item quantity="other">Возможно, не отправлено %1$d файла</item>
+    </plurals>
+    <string name="ux_share_expired">%1$s не подключился в течение 24 часов. Поделитесь ещё раз, чтобы отправить.</string>
+    <string name="ux_share_source_gone">Bridgey больше не может прочитать то, чем вы поделились. Поделитесь ещё раз, чтобы отправить.</string>
+    <string name="ux_share_unsure_body">Bridgey остановился, пока %1$s сохранял данные. Проверьте там, прежде чем отправлять снова.</string>
+
+    <string name="ux_share_shortcut_copied">Отправить скопированное</string>
+    <string name="ux_share_shortcut_files">Отправить файлы</string>
+    <string name="ux_share_shortcut_remote">Пульт %1$s</string>
+</resources>

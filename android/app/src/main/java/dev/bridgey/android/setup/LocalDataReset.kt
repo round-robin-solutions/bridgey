@@ -70,10 +70,18 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
         "clipboard",
         listOf(ResetTarget.Live(ResetHook.CLEAR_CLIPBOARD_CACHE), ResetTarget.Path(ResetRoot.NO_BACKUP, "clipboard-cache")),
     ),
-    /** Folders this phone receives (folder-transfers) and, since Files 2.0, sends (folder-sends). */
+    /**
+     * Folders this phone receives (folder-transfers) and, since Files 2.0, sends (folder-sends), and files that wait
+     * for a computer (waiting-files.json), with the copies the share sheet kept.
+     */
     FOLDER_JOURNALS(
         "folders",
-        listOf(ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-transfers"), ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-sends")),
+        listOf(
+            ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-transfers"), ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-sends"),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME + ".tmp"),
+            ResetTarget.Path(ResetRoot.FILES, dev.bridgey.android.sharing.SharedSources.DIRECTORY),
+        ),
     ),
     /** v0.9: each Mac's last list of Mac actions (Device Controls, widgets, the Lock tile). The Mac sends it again. */
     MAC_ACTION_CATALOGS(
