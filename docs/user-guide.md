@@ -1,21 +1,21 @@
 # User guide
 
-Bridgey by Round Robin connects an Android phone and a Mac over your own Wi-Fi, and away from
-home through Round Robin's connect service (on by default, see
+Bridgey by Round Robin connects your phones, Macs, Windows PCs, Linux computers and servers over your
+own Wi-Fi, and away from home through Round Robin's connect service (on by default, see
 [Connect away from home](#connect-away-from-home)). It has no account. This guide covers the common tasks. For what has
 been tried on which devices, see [compatibility](compatibility.md).
 
-Contents: [install](#install), [pair](#pair-a-phone-and-a-mac), [clipboard and files](#send-the-clipboard-and-files),
+Contents: [install](#install), [pair](#pair-two-devices), [clipboard and files](#send-the-clipboard-and-files),
 [notifications](#notifications), [calls](#calls), [codes from messages](#codes-from-messages),
 [remote control](#remote-control), [connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates), [permissions](#permissions),
 [reset](#reset-local-data), [uninstall](#uninstall), [troubleshooting](#troubleshooting).
 
 ## Install
 
-Both apps are on the
+The apps are on the
 [releases page](https://github.com/round-robin-solutions/bridgey/releases) of
-`round-robin-solutions/bridgey`. Each release has an Android APK, a Mac DMG and ZIP, and a
-`SHA256SUMS` file.
+`round-robin-solutions/bridgey`. Each release has an Android APK, a Mac DMG and ZIP,
+Windows installers, Linux packages and a `SHA256SUMS` file.
 
 Quick ways in: on a Mac, `brew install --cask round-robin-solutions/tap/bridgey-rr`; on Android,
 [Obtainium](#android-with-obtainium) keeps the app updated from the same releases. The steps below
@@ -71,21 +71,21 @@ With the DMG:
 3. The first time, right-click the app and choose **Open**, or open System Settings > Privacy &
    Security and press **Open Anyway**. The app is not yet signed with an Apple Developer ID, so macOS
    asks once.
-4. Allow **local network** access when macOS asks. Bridgey needs it to find and reach your phone.
+4. Allow **local network** access when macOS asks. Bridgey needs it to find and reach your other devices.
 
 Bridgey needs macOS 13 or later.
 
 The edition installs next to the original Bridgey. Both listen on the same port, so quit one
 before you run the other on a Mac.
 
-## Pair a phone and a Mac
+## Pair two devices
 
 Keep both on the same Wi-Fi. Open Bridgey on both.
 
-1. On the Mac, the menu-bar panel lists nearby phones. On the phone, open **Settings > Devices > Pair a new
+1. On the Mac, the menu-bar panel lists nearby devices. On the phone, open **Settings > Devices > Pair a new
    device** (or tap **Add** on the home screen).
 2. Choose the other device. Either side can start.
-3. Both screens show a six-digit code. Press **Codes Match** (Mac) and confirm on the phone only if
+3. Both screens show a six-digit code. Press **Codes Match** (Mac) and confirm on the other device only if
    the two codes are the same. If they differ, cancel: someone else may be on the network.
 
 After this the devices reconnect on their own. To stop trusting a device, open it and choose
@@ -95,10 +95,10 @@ After this the devices reconnect on their own. To stop trusting a device, open i
 
 ### Clipboard
 
-- **Mac to phone:** copy on the Mac. With "Automatic clipboard" on (default), it reaches the phone
-  without a tap. The Mac shortcut for "Send clipboard" is Control-Option-C (you can change it in
+- **From a Mac:** copy on the Mac. With "Automatic clipboard" on (default), it reaches your other
+  devices without a tap. The Mac shortcut for "Send clipboard" is Control-Option-C (you can change it in
   Settings).
-- **Phone to Mac:** while Bridgey is open it is automatic. Otherwise tap **Send copied item** in the
+- **From the phone:** while Bridgey is open it is automatic. Otherwise tap **Send copied item** in the
   Bridgey notification, or add the **Send copied item** tile to Quick Settings. Android does not
   let an ordinary app read the clipboard in the background (Android 10 and later); see
   [why](rr-edition.md#automatic-clipboard-and-why-it-is-not-fully-automatic-from-the-phone).
@@ -154,7 +154,7 @@ a paired device.
 
 ## Notifications
 
-Phone notifications can appear on the Mac.
+Phone notifications can appear on your computer. On a Mac:
 
 1. On the phone, open **Settings > Notifications and calls** and turn on **Notification forwarding**.
 2. Choose **Notification forwarding** and allow **notification access** for Bridgey in Android's
@@ -185,7 +185,7 @@ Dismissals sync both ways. A notification history on the Mac is off by default.
 
 ## Codes from messages
 
-When a text message has a one-time code, the Mac can show "Code 482913 from HDFC Bank" with **Copy
+When a text message has a one-time code, your computer can show "Code 482913 from HDFC Bank" with **Copy
 code**. It is off by default.
 
 1. **On the Mac:** Settings > Phone > **Codes from messages** > turn on **Show codes from text
@@ -209,12 +209,12 @@ seconds. Codes and message text are never written to logs or diagnostics.
 
 ## Text messages
 
-Read and answer your phone's text messages on the Mac. It is off until you turn it on.
+Read and answer your phone's text messages on your Mac or PC. It is off until you turn it on.
 
 1. On the phone, open **Settings > Notifications and calls > Text messages**, turn it on and choose your
-   Mac in its Devices row. Allow SMS access
+   computer in its Devices row. Allow SMS access
    when asked; contacts access is optional (without it you see numbers instead of names).
-2. On the Mac, open **Settings > Phone > Text messages** and turn it on.
+2. On the Mac, open **Settings > Phone > Text messages** and turn it on. On a PC, it is **Settings > Text messages**.
 
 Then:
 
@@ -239,7 +239,7 @@ Then:
   conversation comes back when a new message arrives in it, and so does an archived one unless
   it is muted.
 - Group conversations can be read on the Mac; answer them on the phone.
-- Your messages go only to your own paired Macs, encrypted. Bridgey never becomes your default SMS
+- Your messages go only to your own paired computers, encrypted. Bridgey never becomes your default SMS
   app. Turning Text messages off, or forgetting the phone, deletes the copy on the Mac.
 
 ## Remote control
@@ -268,7 +268,7 @@ It is on by default.
   Round Robin relay.
 - **What the relay sees.** Only encrypted data: your devices' public addresses, and the timing and
   size of the traffic. Never device names, content or file names.
-- **Turn it off.** Settings > Devices > Connect away from home, on the phone or the Mac. With
+- **Turn it off.** Settings > Devices > Connect away from home, on the phone or the Mac (Settings > Away from home on a PC). With
   settings sync on, your other devices turn it off too. Once you turn it off it stays off, including
   after updates. Same Wi-Fi keeps working either way.
 
@@ -280,7 +280,7 @@ and pairing. This method is independent of the Bridgey service switch above.
 
 ## Update channels and updates
 
-Bridgey updates itself. Open **Settings > App > Updates** on either device.
+Bridgey updates itself. Open **Settings > App > Updates** on the phone or the Mac, or **Settings > Updates** on a PC.
 
 | Channel | For |
 | --- | --- |
