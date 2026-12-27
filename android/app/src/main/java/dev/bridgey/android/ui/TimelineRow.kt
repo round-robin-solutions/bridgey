@@ -242,7 +242,7 @@ private fun RowTile(item: ActivityItem, facts: RowFacts) {
         else -> null
     }
     PictureTile(key) {
-        val (icon, tint) = item.visual()
+        val (icon, tint) = item.kind.visual()
         IconTile(icon, tint, corner = 20.dp)
     }
 }
