@@ -195,8 +195,6 @@ class MainActivity : ComponentActivity() {
     /** Codes from messages: the Mac chosen in the link picker. */
     private var pickedLinkTarget by mutableStateOf<String?>(null)
     private val notificationPermission = PermissionAsk.register(this) { refreshPermissionState() }
-    /** Photo access for Settings > Clipboard > Send a fresh screenshot. */
-    private val screenshotAccess = ScreenshotAccessController(this) { bridgeySettings }
     private val callPermission = PermissionAsk.register(this) {
         bridgeySettings.setDirectCallsEnabled(hasCallIntegrationPermissions())
         BridgeyNotificationListenerService.callPermissionsChanged()
@@ -298,7 +296,6 @@ class MainActivity : ComponentActivity() {
                     onRequestDirectCalls = ::requestDirectCalls,
                     onExportDiagnostics = ::exportDiagnostics,
                     onAddTile = ::requestAddClipboardTile,
-                    screenshotAccess = screenshotAccess,
                     codes = CodesHooks(
                         linker = companionLinker,
                         access = bridgey.codeAccess,
@@ -339,7 +336,6 @@ class MainActivity : ComponentActivity() {
         // Connect anywhere: the foreground is a moment to try a better route (spec 4.6).
         dev.bridgey.android.connect.ConnectTiming.mark("app.foreground")
         if (::pairing.isInitialized) (application as BridgeyApplication).connect.takeIf { it.running }?.foreground()
-        screenshotAccess.onResume()
         autoSendClipboardOnResume()
     }
 
@@ -676,7 +672,6 @@ private fun BridgeyApp(
     onRequestDirectCalls: () -> Unit,
     onExportDiagnostics: () -> Unit,
     onAddTile: () -> Unit,
-    screenshotAccess: ScreenshotAccessController,
     codes: CodesHooks,
     setup: SetupHooks,
     agentHooks: AgentHooks,
@@ -771,7 +766,7 @@ private fun BridgeyApp(
 
     // Problems reported by the coordinator (clipboard empty, not connected, ...) show once as a snackbar.
     LaunchedEffect(pairing) {
-        merge(pairing.clipboardStatus.drop(1), pairing.pingStatus.drop(1), pairing.quickActions.status.drop(1), screenshotAccess.messages)
+        merge(pairing.clipboardStatus.drop(1), pairing.pingStatus.drop(1), pairing.quickActions.status.drop(1))
             .filterNotNull()
             .collect { status ->
                 if (QuietStatuses.none { context.getString(it) == status }) {
@@ -1108,11 +1103,8 @@ private fun BridgeyApp(
                         addDevice = { pairDialog = true },
                         pickTarget = { pickedTarget = it; pairing.selectDevice(it) },
                         sendClipboard = {
-                            val deviceId = target?.deviceId
-                            screenshotAccess.beforeSend(pairing.clipboardOffersAvailable(deviceId)) {
-                                pairing.sendClipboard(deviceId) { result ->
-                                    if (result == ClipboardSendResult.DELIVERED) homeScope.launch { clipboardDeliveries++ }
-                                }
+                            pairing.sendClipboard(target?.deviceId) { result ->
+                                if (result == ClipboardSendResult.DELIVERED) homeScope.launch { clipboardDeliveries++ }
                             }
                         },
                         attach = { attach.open(target?.deviceId) },
@@ -1213,9 +1205,7 @@ private fun BridgeyApp(
                                     if (notificationAccessEnabled) onOpenNotificationAccessSettings()
                                     else permissionPrompt = PermissionPrompt.NotificationForwarding
                                 },
-                                sendClipboard = {
-                                    screenshotAccess.beforeSend(pairing.clipboardOffersAvailable(ring.deviceId)) { pairing.sendClipboard(ring.deviceId) }
-                                },
+                                sendClipboard = { pairing.sendClipboard(ring.deviceId) },
                                 sendText = { text, done ->
                                     pairing.sendText(text, deviceId = ring.deviceId) { done(it == ClipboardSendResult.DELIVERED) }
                                 },
@@ -1301,7 +1291,6 @@ private fun BridgeyApp(
                             backgroundClipboardStatus = backgroundStatus,
                             backgroundClipboardCommand = backgroundCommand,
                             clipboardFilesEnabled = settingsState.clipboardFilesEnabled,
-                            screenshotSendEnabled = settingsState.screenshotSendEnabled,
                             shareAlwaysAsk = settingsState.shareAlwaysAsk,
                             tileAddSupported = Build.VERSION.SDK_INT >= 33,
                             tileAdded = tileAdded,
@@ -1434,7 +1423,6 @@ private fun BridgeyApp(
                             ),
                             setAutoClipboard = settings::setAutoClipboardGlobal,
                             setBackgroundClipboard = settings::setBackgroundClipboardEnabled,
-                            setScreenshotSend = screenshotAccess::setEnabled,
                             setShareAlwaysAsk = settings::setShareAlwaysAsk,
                             copyCommand = {
                                 context.getSystemService(ClipboardManager::class.java)
@@ -1826,8 +1814,6 @@ private fun BridgeyApp(
             dismiss = pairing::dismiss,
         ),
     )
-
-    ScreenshotAccessDialog(screenshotAccess)
 
     // The explainer the first time a feature needs the permission; straight on once explained.
     permissionPrompt?.let { prompt ->

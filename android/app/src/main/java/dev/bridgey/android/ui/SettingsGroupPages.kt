@@ -308,15 +308,6 @@ private fun ClipboardCard(state: SettingsState, actions: SettingsActions) {
         },
         more = {
             row { shape ->
-                // A screenshot goes as an image offer, so it needs images to go with Clipboard.
-                val on = state.screenshotSendEnabled && state.clipboardFilesEnabled
-                SwitchRow(
-                    shape, stringResource(R.string.screenshot_send_title), stringResource(R.string.screenshot_send_detail),
-                    BridgeyIcons.Smartphone, if (on) Tint.BLUE else Tint.NEUTRAL,
-                    on, actions.setScreenshotSend, enabled = state.clipboardFilesEnabled,
-                )
-            }
-            row { shape ->
                 when {
                     state.tileAddSupported && !state.tileAdded -> ListRow(
                         shape, stringResource(R.string.settings_tile), stringResource(R.string.settings_tile_one_tap),

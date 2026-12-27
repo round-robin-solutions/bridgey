@@ -6,4 +6,6 @@
     <color name="notification_aurora_blue">#54C7F5</color>
     <color name="notification_aurora_green">#5EF2B2</color>
     <color name="notification_on_aurora">#050B18</color>
+    <!-- The icon on the small button beside that pill. -->
+    <color name="notification_shot_icon">#050B18</color>
 </resources>

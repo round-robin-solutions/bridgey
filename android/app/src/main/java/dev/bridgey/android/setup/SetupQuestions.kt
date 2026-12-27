@@ -37,7 +37,6 @@ enum class SetupSetting(val default: String) {
     PAIRING("false"),
     FEATURE_CLIPBOARD("true"),
     AUTO_CLIPBOARD("true"),
-    SCREENSHOT_SEND("true"),
     BACKGROUND_CLIPBOARD("false"),
     FEATURE_NOTIFICATIONS("true"),
     NOTIFICATION_ACCESS("false"),
@@ -376,7 +375,6 @@ object SetupQuestions {
 
     /** Settings that left the path: reached from their Settings page (More options, Change details in Settings). */
     val moreOptions: Map<SetupSetting, String> = mapOf(
-        SetupSetting.SCREENSHOT_SEND to "CLIPBOARD",
         SetupSetting.BACKGROUND_CLIPBOARD to "DEVELOPER",
         SetupSetting.FOCUS_SHARE to "NOTIFICATIONS",
         SetupSetting.FOCUS_FOLLOW to "NOTIFICATIONS",

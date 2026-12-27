@@ -1,3 +1,4 @@
 <resources>
     <color name="bridgey_window">#050B18</color>
+    <color name="notification_shot_icon">#F4F7FA</color>
 </resources>

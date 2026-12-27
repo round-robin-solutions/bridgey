@@ -12,14 +12,14 @@ class PermissionCatalogTest {
         granted: Set<PermissionKind> = emptySet(),
         notifications: Boolean = true,
         calls: Boolean = true,
-        screenshot: Boolean = true,
+        lastShot: Boolean = true,
         background: Boolean = false,
         media: Boolean = false,
         camera: Boolean = true,
         focusFollow: Boolean = true,
         sms: Boolean = false,
         dualSim: Boolean = false,
-    ) = PermissionFacts(sdk, lab, granted, notifications, calls, screenshot, background, media, camera, focusFollow, sms, dualSim)
+    ) = PermissionFacts(sdk, lab, granted, notifications, calls, lastShot, background, media, camera, focusFollow, sms, dualSim)
 
     private fun states(facts: PermissionFacts) = PermissionCatalog.entries(facts).associate { it.kind to it.state }
 
@@ -47,7 +47,7 @@ class PermissionCatalogTest {
 
     @Test
     fun featureOffMeansNotNeededYet() {
-        val off = states(facts(notifications = false, calls = false, screenshot = false, background = false))
+        val off = states(facts(notifications = false, calls = false, lastShot = false, background = false))
         assertEquals(PermissionState.NOT_NEEDED_YET, off[PermissionKind.NOTIFICATION_ACCESS])
         assertEquals(PermissionState.NOT_NEEDED_YET, off[PermissionKind.COMPANION_LINK])
         assertEquals(PermissionState.NOT_NEEDED_YET, off[PermissionKind.PHONE_CALLS])
@@ -58,10 +58,11 @@ class PermissionCatalogTest {
     }
 
     @Test
-    fun photosAreNeededForFiles2EvenWithFreshScreenshotsOff() {
-        assertEquals(PermissionState.NOT_ALLOWED, states(facts(screenshot = false, media = true))[PermissionKind.PHOTOS])
-        assertEquals(PermissionState.NOT_NEEDED_YET, states(facts(screenshot = false, media = false))[PermissionKind.PHOTOS])
-        assertEquals(PermissionState.ALLOWED, states(facts(screenshot = false, media = true, granted = setOf(PermissionKind.PHOTOS)))[PermissionKind.PHOTOS])
+    fun photosAreNeededForFilesEvenWithClipboardOff() {
+        assertEquals(PermissionState.NOT_ALLOWED, states(facts(lastShot = false, media = true))[PermissionKind.PHOTOS])
+        assertEquals(PermissionState.NOT_NEEDED_YET, states(facts(lastShot = false, media = false))[PermissionKind.PHOTOS])
+        assertEquals(PermissionState.NOT_ALLOWED, states(facts(lastShot = true, media = false))[PermissionKind.PHOTOS])
+        assertEquals(PermissionState.ALLOWED, states(facts(lastShot = false, media = true, granted = setOf(PermissionKind.PHOTOS)))[PermissionKind.PHOTOS])
     }
 
     @Test

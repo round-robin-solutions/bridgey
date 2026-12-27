@@ -103,8 +103,6 @@ data class BridgeySettingsState(
      * once) someone chose while this was a setting, until they turn Clipboard on again.
      */
     val clipboardEagerLimit: Long = ClipLimits.DEFAULT_EAGER_LIMIT,
-    /** Clipboard > Send a fresh screenshot: Send copied item sends a screenshot from the last minute. On by default. */
-    val screenshotSendEnabled: Boolean = true,
     /** This phone > Keep Wi-Fi awake: a Wi-Fi lock while connected (Android 13 and older; off by default). */
     val keepWifiAwake: Boolean = false,
     /** Files > Folders sent to this phone (3.2). Synced later with settings sync; per phone for now. */
@@ -396,11 +394,6 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(lastSharedMac = deviceId)
     }
 
-    fun setScreenshotSendEnabled(enabled: Boolean) {
-        preferences.edit().putBoolean(KEY_SCREENSHOT_SEND, enabled).apply()
-        mutableState.value = mutableState.value.copy(screenshotSendEnabled = enabled)
-    }
-
     fun setKeepWifiAwake(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_KEEP_WIFI_AWAKE, enabled).apply()
         mutableState.value = mutableState.value.copy(keepWifiAwake = enabled)
@@ -607,7 +600,6 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
             clipboardFilesEnabled = preferences.getBoolean(KEY_CLIPBOARD_FILES, true),
             clipboardEagerLimit = preferences.getLong(KEY_CLIPBOARD_EAGER_LIMIT, ClipLimits.DEFAULT_EAGER_LIMIT)
                 .takeIf { it in ClipLimits.SMALLER_EAGER_LIMITS } ?: ClipLimits.DEFAULT_EAGER_LIMIT,
-            screenshotSendEnabled = preferences.getBoolean(KEY_SCREENSHOT_SEND, true),
             keepWifiAwake = preferences.getBoolean(KEY_KEEP_WIFI_AWAKE, false),
             folderMode = DestinationMode.fromWire(preferences.getString(KEY_FOLDER_MODE, null)) ?: DestinationMode.SENDER_PICKS,
             folderDefaultPlace = preferences.getString(KEY_FOLDER_DEFAULT_PLACE, null)?.takeIf(::isPlaceId) ?: DEFAULT_PLACE_ID,
@@ -642,7 +634,6 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         private const val KEY_BACKGROUND_CLIPBOARD = "clipboard.background.enabled"
         internal const val KEY_CLIPBOARD_FILES = "clipboard.files.enabled"
         private const val KEY_CLIPBOARD_EAGER_LIMIT = "clipboard.files.eager_limit"
-        private const val KEY_SCREENSHOT_SEND = "clipboard.screenshot.enabled"
         private const val KEY_KEEP_WIFI_AWAKE = "connection.keep_wifi_awake"
         internal const val KEY_FOLDER_MODE = "files.folder_destination"
         private const val KEY_FOLDER_DEFAULT_PLACE = "files.folder_default_place"

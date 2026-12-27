@@ -83,7 +83,7 @@ Categories seen in the code, with example events (not a complete list):
 | `protocol` | `message_rejected`, `session_failed` |
 | `transfer` | `send_started`, `send_completed` (Android), `interrupted`, `retry_started`, `cancelled` |
 | `folder` (Android) | the end state of a folder transfer, with its end code |
-| `clipboard` | `text_received`, `rich_received`, `offer_sent`, `offer_received`, `paste_fetched`, `paste_failed` (with the reason, Mac), `item_pasted`, `screenshot_sent` |
+| `clipboard` | `text_received`, `rich_received`, `offer_sent`, `offer_received`, `paste_fetched`, `paste_failed` (with the reason, Mac), `item_pasted` |
 | `notification` | `dismiss_requested`, `dismiss_sent`, `action_requested`, `reply_requested`, `removed_remotely`, and on the Mac `code_read` (outcome: found, none, or a failure reason), `code_copied`, `code_copied_auto` |
 | `call` and `calls` | call state changes with a short reason, and the result of a call request |
 | `remote` | remote control session start and end, with a short detail |

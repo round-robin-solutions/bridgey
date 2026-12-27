@@ -111,8 +111,12 @@ the one Bridgey sends to; its options are on a right-click.
   files** switch there. If you had turned them off on the phone, the Clipboard card says "Text only": turn Clipboard off
   and on to include them. This works between two Round Robin edition apps. With the original Bridgey only text up to
   32 KiB moves.
-- **Fresh screenshot:** if you took a screenshot in the last minute, **Send copied item** sends
-  it instead. This needs access to all photos.
+- **Last screenshot or recording:** the small button beside **Send copied item** in the Bridgey notification sends the
+  newest screenshot or screen recording on the phone, whichever is newer, to the computer you are using. Tap it again to
+  send it again. A screenshot can be pasted there straight away; a recording goes as a file, with its progress. The first
+  tap asks for photos and videos: allow all of them, since Android never shows Bridgey a new screenshot when you choose
+  only some. If a recording is still being saved, Bridgey waits up to 10 seconds for it. For the first 10 minutes after
+  you install Bridgey the button is called **Last screenshot**.
 - **Clipboard history on the phone:** the clipboard button at the top of Home lists the text and images Bridgey
   sent or received in the last 7 days. Tap one to copy it again. The ⋯ menu, or a long press, has Send to,
   Share, Pin and Delete, and Open for a link. Pinned items stay until you unpin them. Passwords, codes and
@@ -129,12 +133,12 @@ connects or disconnects. While nothing is connected it offers **Retry now**. **T
 notification. Tap it to open the link, or use **Copy** or **Share**.
 
 When Bridgey can identify the current phone clipboard, its connection notification
-also offers **Open link**, **Call** or **Email**, beside **Send copied item**. These
+also offers **Open link**, **Call** or **Email**, below **Send copied item** when you expand it. These
 actions open the item on this phone: Call fills the dialler for you to confirm,
 and Email opens a draft. They do not send the item to a linked device.
 
 Android limits background clipboard access. When the type is unknown, the
-notification keeps **Send copied item** only. Sensitive items and short code-like
+notification leaves that button out. Sensitive items and short code-like
 numbers get no local action. On a local-action tap, Bridgey reads the clipboard
 again with input focus; if it changed, the old action is refused. Clipboard text
 is not shown in the notification or stored for these actions.
@@ -429,7 +433,7 @@ What the optional permissions are for:
 | SMS | Text messages: your conversations on the Mac and sending replies (only if you turn it on) |
 | Contacts | Text messages: names instead of numbers, and finding a contact for a new message |
 | Phone | Call status and Answer, Decline, Hang Up (only if you turn on Calls); choosing the SIM for Text messages on a dual-SIM phone |
-| Photos | Sending a fresh screenshot (needs all photos) |
+| Photos and videos | Choosing files to send, letting your other devices browse them, and sending the last screenshot or recording (needs all of them) |
 | Battery optimisation | Staying connected while the phone sleeps |
 | Install unknown apps | Installing Bridgey's own updates |
 | Companion link (Bluetooth dialog) | Android 15+ code access |

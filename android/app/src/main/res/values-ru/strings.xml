@@ -294,17 +294,6 @@
     <string name="pair_new_suffix">Новое устройство, нажмите для связи</string>
     <string name="action_close">Закрыть</string>
     <!-- Clipboard offers: images, files and long text (draft protocol clipboard_files_draft1) -->
-    <!-- Clipboard > Send a fresh screenshot: Send copied item sends a screenshot from the last minute -->
-    <string name="screenshot_send_title">Отправлять свежий скриншот</string>
-    <string name="screenshot_send_detail">Если вы сделали скриншот за последнюю минуту, «Отправить скопированное» отправит его</string>
-    <string name="screenshot_sent">Скриншот отправлен на %1$s</string>
-    <string name="screenshot_off_denied">«Отправлять свежий скриншот» выключено. Bridgey нужен доступ к фото, чтобы находить скриншоты.</string>
-    <string name="screenshot_off_partial">«Отправлять свежий скриншот» выключено. Нужен доступ ко всем фото, а не только к выбранным.</string>
-    <string name="screenshot_access_title">Разрешите доступ ко всем фото</string>
-    <string name="screenshot_access_partial">Bridgey видит только выбранные вами фото, поэтому не видит новый скриншот. Чтобы отправлять свежие скриншоты, откройте Настройки, затем Разрешения, затем Фото и видео, и выберите «Разрешить все».</string>
-    <string name="screenshot_access_blocked">Доступ к фото для Bridgey выключен. Чтобы отправлять свежие скриншоты, откройте Настройки, затем Разрешения, затем Фото и видео, и разрешите доступ.</string>
-    <string name="screenshot_access_open_settings">Открыть настройки</string>
-    <string name="screenshot_access_not_now">Не сейчас</string>
     <string name="stream_clip_failed_title">Не удалось вставить с %1$s</string>
     <string name="stream_clip_failed_detail">Скопируйте ещё раз и вставьте</string>
     <string name="paste_progress_title">Вставка с %1$s</string>
