@@ -281,9 +281,9 @@ private struct TrayRow: View {
 
     private var menu: [PopUpMenuItem] {
         var items: [PopUpMenuItem] = []
-        if canOpen { items.append(PopUpMenuItem(title: L10n.text("action.open", fallback: "Open"), action: open)) }
-        if url != nil { items.append(PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), action: showInFinder)) }
-        items.append(PopUpMenuItem(title: L10n.text("tray.remove", fallback: "Remove from the Tray"), action: remove))
+        if canOpen { items.append(PopUpMenuItem(title: L10n.text("action.open", fallback: "Open"), symbol: "arrow.up.forward.app", action: open)) }
+        if url != nil { items.append(PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), symbol: "magnifyingglass", action: showInFinder)) }
+        items.append(PopUpMenuItem(title: L10n.text("tray.remove", fallback: "Remove from the Tray"), symbol: "minus.circle", action: remove))
         return items
     }
 

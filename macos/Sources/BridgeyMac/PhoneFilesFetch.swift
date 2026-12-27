@@ -180,7 +180,7 @@ struct SplitPillButton: View {
             Rectangle()
                 .fill(c.tbi.opacity(0.28))
                 .frame(width: 1, height: height - 12)
-            Button { PopUpMenuPresenter.show(items()) } label: {
+            PopUpMenuButton(items: items, scales: true) {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .padding(.leading, 8)
@@ -188,7 +188,6 @@ struct SplitPillButton: View {
                     .frame(height: height)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(PressScaleStyle())
             .help(menuHelp)
             .accessibilityLabel(menuHelp)
         }

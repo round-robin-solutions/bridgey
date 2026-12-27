@@ -456,6 +456,7 @@ private struct AgentGrantRow: View {
     let now: Date
     let actions: SettingsActions
     @Environment(\.brand) private var c
+    @State private var anchor = BridgeyMenuAnchor()
 
     var body: some View {
         let grant = agent.grant(key)
@@ -476,6 +477,7 @@ private struct AgentGrantRow: View {
         .padding(.vertical, 8)
         .frame(minHeight: 44)
         .settingsSearchAnchor(AgentsText.grantTitle(key))
+        .menuAnchor(anchor)
         .overlay(alignment: .top) { Rectangle().fill(c.olv).frame(height: 1) }
         .opacity(pending == nil ? 1 : 0.7)
         .disabled(!live || !key.changeableFromMac || pending != nil)
@@ -486,13 +488,18 @@ private struct AgentGrantRow: View {
             actions.setAgentGrant(phoneID, agent.deviceId, key, false, nil)
             return
         }
-        var items = [PopUpMenuItem(title: L10n.agents("window.ask", fallback: "How long?"), enabled: false, action: {})]
+        var items = [PopUpMenuItem.header(L10n.agents("window.ask", fallback: "How long?"))]
         for window in AgentGrantWindow.allCases {
             items.append(PopUpMenuItem(title: AgentsText.window(window)) {
                 actions.setAgentGrant(phoneID, agent.deviceId, key, true, window)
             })
         }
-        PopUpMenuPresenter.show(items)
+        // The row is wide: a click opens the menu where the switch is.
+        if NSApp.currentEvent?.type == .leftMouseUp {
+            PopUpMenuPresenter.show(items, owner: anchor.view?.window)
+        } else {
+            PopUpMenuPresenter.show(items, from: anchor, selectsFirst: true)
+        }
     }
 }
 
