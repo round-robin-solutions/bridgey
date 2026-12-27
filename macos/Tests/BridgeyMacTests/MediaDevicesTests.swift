@@ -239,6 +239,19 @@ final class MediaDevicesTests: XCTestCase {
         XCTAssertEqual(refreshes, 2, "a closed panel reads nothing")
     }
 
+    /// The bug: with no device connected, the panel opened on the song this Mac had played long before.
+    func testAnOldSongWaitsForTheReadThatOpeningStarts() {
+        media.receive(payload("Song"), from: MediaDevices.thisMac)
+        media.panelOpen = true
+        XCTAssertEqual(shown?.id, MediaDevices.thisMac, "read a moment ago")
+        media.panelOpen = false
+        now += 3_600
+        media.panelOpen = true
+        XCTAssertNil(card)
+        media.receive(payload("Song 2"), from: MediaDevices.thisMac)
+        XCTAssertEqual(shown?.state.title, "Song 2")
+    }
+
     func testAPhoneExplainsItselfUntilDismissedAndAComputerDoesNot() {
         media.receive(payload("", playing: false, player: "Off", detail: "Allow notification access"), from: "phone")
         media.receive(payload("", playing: false, player: "Off", detail: "Nothing is playing on this computer"), from: "pc")

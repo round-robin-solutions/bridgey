@@ -82,6 +82,13 @@ struct ClipboardOffer: Codable, Equatable {
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
     var isText: Bool { items.first?.kind == .text }
 
+    func marked(sensitive: Bool) -> ClipboardOffer {
+        guard sensitive else { return self }
+        var offer = self
+        offer.sensitive = true
+        return offer
+    }
+
     /// Decodes and validates a received plaintext; nil when malformed or out of bounds.
     static func decode(_ plaintext: Data) -> ClipboardOffer? {
         guard plaintext.count <= ClipboardOfferLimits.maximumPlaintextBytes,

@@ -1703,11 +1703,12 @@ final class PairingCoordinator: ObservableObject {
         }
         if clipboardOffersAvailable {
             let snapshot = ClipboardContentReader.snapshot(of: pasteboard, changeCount: pasteboard.changeCount, offersAvailable: true)
-            let decision = AutoClipboardFilter.content(of: snapshot)
+            let concealed = pasteboardIsConcealed(pasteboard)
+            let decision = AutoClipboardFilter.marked(AutoClipboardFilter.content(of: snapshot), concealed: concealed)
             switch decision {
             case .offerText, .offerImages, .offerFiles:
                 autoClipboard.noteSent(decision)
-                sendClipboardOffer(decision, sensitive: pasteboardIsConcealed(pasteboard), automatic: false, to: [current],
+                sendClipboardOffer(decision, sensitive: concealed, automatic: false, to: [current],
                                    types: (pasteboard.types ?? []).map(\.rawValue))
                 return
             case .skip(.folder):
@@ -1883,7 +1884,9 @@ final class PairingCoordinator: ObservableObject {
     }
 
     /// Builds and sends one clipboard offer to `targets`; the stream records it once a device acknowledges.
-    private func sendClipboardOffer(_ decision: AutoClipboardDecision, sensitive: Bool, automatic: Bool, to targets: [Session], types: [String] = []) {
+    /// `copied` false: what is sent is not what this Mac's pasteboard holds, so a clip waiting there stays pasteable.
+    private func sendClipboardOffer(_ decision: AutoClipboardDecision, sensitive: Bool, automatic: Bool, to targets: [Session], types: [String] = [],
+                                    copied: Bool = true) {
         guard let first = targets.first else { return }
         let built: (ClipboardOffer, [ClipboardOutgoingSource])?
         switch decision {
@@ -1894,12 +1897,13 @@ final class PairingCoordinator: ObservableObject {
             if skippedFolders { clipboardStatus = "Folders aren\u{2019}t sent yet" }
         default: built = nil
         }
-        guard let (draft, allSources) = built, let (offer, plaintext) = draft.encodedForSending() else {
+        // Pictures and files carry the mark too.
+        guard let (draft, allSources) = built, let (offer, plaintext) = draft.marked(sensitive: sensitive).encodedForSending() else {
             clipboardStatus = "Could not prepare the clipboard"
             return
         }
         let sources = Array(allSources.prefix(offer.items.count))
-        clipboardInbox.supersede()
+        if copied { clipboardInbox.supersede() }
         clipboardOutbox.begin(offer: offer, sources: sources, changeCount: AppPasteboard.current.changeCount, deviceID: first.remoteDeviceID)
         clearClipboardSendStatus()
         let group = beginClipGroup(kind: .clipOfferSent, preview: nil, sensitive: sensitive, automatic: automatic, summary: ClipboardOfferSummary(offer))
@@ -2164,15 +2168,16 @@ final class PairingCoordinator: ObservableObject {
         case .text:
             let text = String(decoding: data, as: UTF8.self)
             if clipboardTextFits(text) {
-                sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+                sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
             } else if offers {
-                sendClipboardOffer(.offerText(text: text, html: nil), sensitive: false, automatic: false, to: [current])
+                sendClipboardOffer(.offerText(text: text, html: nil), sensitive: false, automatic: false, to: [current], copied: false)
             } else {
                 return StatusText.localized("Clipboard exceeds 32 KiB. Send large text or diagnostics as a file.")
             }
         case .image:
             if offers {
-                sendClipboardOffer(.offerImages([ClipboardImageClip(data: data, mime: entry.mime ?? "image/png")]), sensitive: false, automatic: false, to: [current])
+                sendClipboardOffer(.offerImages([ClipboardImageClip(data: data, mime: entry.mime ?? "image/png")]), sensitive: false, automatic: false, to: [current],
+                                   copied: false)
             } else {
                 // A device that takes no copied images gets the picture as a file.
                 let payload = DropPayload.image(data, ext: clipboardFileExtension(forMime: entry.mime ?? "image/png"))
@@ -2208,10 +2213,14 @@ final class PairingCoordinator: ObservableObject {
 
     /// Sends one copy through the existing clipboard.update / clipboard.rich messages to each
     /// target, each with its own message id and acknowledgement; the stream shows one item.
-    private func sendClipboardContent(text: String, html: String?, concealed: Bool, automatic: Bool, to targets: [Session], types: [String] = []) {
-        // Any clipboard text supersedes the clipboard offers in both directions.
-        clipboardOutbox.supersede()
-        clipboardInbox.supersede()
+    private func sendClipboardContent(text: String, html: String?, concealed: Bool, automatic: Bool, to targets: [Session], types: [String] = [],
+                                      copied: Bool = true) {
+        // Any copied text supersedes the clipboard offers in both directions. Text from elsewhere (the history, the Tray, a
+        // send that waited) leaves this Mac's pasteboard as it is, and what waits there must still paste.
+        if copied {
+            clipboardOutbox.supersede()
+            clipboardInbox.supersede()
+        }
         let richContent = RichClipboardContent(text: text, html: html)
         let plaintext = richContent.flatMap { try? JSONEncoder().encode($0) } ?? Data(text.utf8)
         let group = beginClipGroup(kind: .clipboardSent, preview: concealed ? nil : ActivityHistory.preview(text),
@@ -2372,7 +2381,8 @@ final class PairingCoordinator: ObservableObject {
             }
             guard isFeatureAvailable(.media, for: current.remoteDeviceID), let action = payload["action"] as? String,
                   let value = payload["value"] as? String else { reply(false); return }
-            mediaController.command(action: action, value: value, completion: reply)
+            // This Mac may be reading its player just now: the command waits for that.
+            mediaController.commandWhenReady(action: action, value: value, completion: reply)
         } else if message.kind == "quick.result", payload["feature"] as? String == "media" {
             // The answer to this Mac's media card.
             if let requestID = payload["requestId"] as? String {
@@ -2609,7 +2619,7 @@ final class PairingCoordinator: ObservableObject {
             clipboardStatus = "Clipboard exceeds 32 KiB. Send large text or diagnostics as a file."
             return false
         }
-        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
         return true
     }
 
@@ -6013,7 +6023,9 @@ final class PairingCoordinator: ObservableObject {
 
     /// The phone shares its screen with Macs and Show phone screens is on here.
     func screenAvailable(for id: String) -> Bool {
-        phoneScreen.enabled && registry.state(for: id)?.remoteScreen == true
+        guard phoneScreen.enabled, let link = registry.state(for: id), link.remoteScreen else { return false }
+        // Computers show the same key because they can watch a phone; they have no screen to give this way.
+        return !["macos", "windows", "linux"].contains(browserPlatform(id, link: link))
     }
 
     /// Show Screen in a device's menu: the request ID, if one was sent.
@@ -6077,7 +6089,7 @@ final class PairingCoordinator: ObservableObject {
     func sendText(_ text: String, to id: String) -> Bool {
         guard let current = registry.session(for: id), registry.isActive(current), isFeatureAvailable(.clipboard, for: id),
               !text.isEmpty, clipboardTextFits(text) else { return false }
-        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
         return true
     }
 

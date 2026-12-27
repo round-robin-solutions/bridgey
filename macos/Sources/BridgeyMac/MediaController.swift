@@ -187,7 +187,7 @@ final class MediaController: ObservableObject {
     private var callActive = false
     private var pendingPause = false
     private var pendingRefresh = false
-    /// Commands from this Mac's media card that came during a read.
+    /// Commands that came during a read, from this Mac's media card or another device.
     private var ownCommands: [(action: String, value: String, completion: (Bool) -> Void)] = []
     /// The Now Playing app last shown, so a command only reaches the app the phone was showing.
     private var shown: String?
@@ -225,9 +225,10 @@ final class MediaController: ObservableObject {
         guard mediaCommand(action, value: value) != nil else { completion(false); return }
         perform((action, value), completion: completion)
     }
-    /// A command from this Mac's own media card: it waits for a read in progress instead of being refused.
+    /// It waits for a read in progress instead of being refused.
     func commandWhenReady(action: String, value: String, completion: @escaping (Bool) -> Void) {
         guard busy else { command(action: action, value: value, completion: completion); return }
+        guard ownCommands.count < 8 else { completion(false); return }
         ownCommands.append((action, value, completion))
     }
     func callChanged(active: Bool) {
@@ -236,7 +237,16 @@ final class MediaController: ObservableObject {
         if !active { pendingPause = false }
         if started { requestCallPause() }
     }
-    func reset() { generation += 1; pendingPause = false; pendingRefresh = false; shown = nil; scriptedFallback = nil; snapshot = MediaSnapshot(); playingName = "" }
+    func reset() {
+        generation += 1; pendingPause = false; pendingRefresh = false; shown = nil; scriptedFallback = nil; snapshot = MediaSnapshot(); playingName = ""
+        refuseOwnCommands()
+    }
+
+    private func refuseOwnCommands() {
+        let refused = ownCommands
+        ownCommands = []
+        refused.forEach { $0.completion(false) }
+    }
 
     private func requestCallPause() {
         guard callActive, pauseForCalls, player != .off else { pendingPause = false; return }
@@ -251,7 +261,13 @@ final class MediaController: ObservableObject {
         guard !busy else { return }
         // A player change during an old read invalidates that result. Read the new player
         // before pausing, especially Automatic whose target is supplied by the read.
-        if pendingRefresh { pendingRefresh = false; refresh(); return }
+        if pendingRefresh {
+            pendingRefresh = false
+            refresh()
+            // No read started (the new player is Off or not open): what waits is answered now, not after a read minutes later.
+            if !busy { refuseOwnCommands() }
+            return
+        }
         if pendingPause {
             pendingPause = false
             if callActive && pauseForCalls { command(action: "pause", value: "", completion: { _ in }) }
