@@ -76,7 +76,7 @@
     "description": "Heading when the native messaging host is not installed"
   },
   "errorNotInstalledDetail": {
-    "message": "In Bridgey's Settings, choose Install next to Browser extensions. Bridgey needs to be installed on this computer.",
+    "message": "In Bridgey's Settings, find Browser extensions and choose Install or turn it on. Bridgey needs to be installed on this computer.",
     "description": "Detail"
   },
   "errorAppNotRunning": {
