@@ -951,6 +951,59 @@ class FileResumeSessionTest {
         pairing.stop()
     }
 
+    /** The files left after a dropped connection were remembered in memory only: a restart lost them without a word. */
+    @Test
+    fun aFileInterruptedOnItsWaySurvivesARestartAndGoesOnce() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val port = freePort()
+            storeAutoResume(true)
+            val first = coordinator(port)
+            first.start()
+            val link = pair(first, server)
+            sourceFile(pattern())
+            first.sendFile(sourceUri, macId)
+            val (id, _) = offerFromPhone(link)
+            link.close()
+            assertTrue("interrupted", waitFor(10_000) { first.fileTransfers.value[id]?.outcome == TransferEnd.INTERRUPTED })
+            first.stop()
+
+            val pairing = coordinator(port)
+            pairing.start()
+            assertTrue("it waits for its computer", waitFor(5_000) { pairing.fileTransfers.value.values.singleOrNull()?.waiting == true })
+            val back = reconnect(pairing, port)
+            offerFromPhone(back)
+            assertNull("only once", back.next(setOf("files.offer"), 2_000))
+            back.close()
+            pairing.stop()
+        }
+    }
+
+    /** A refusal used to look like the person's own Cancel: no notification, and a file that waited was gone. */
+    @Test
+    fun aFileTheOtherEndRefusesFailsAndSaysWhy() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            sourceFile(pattern())
+            fun refused(code: String?): FileTransferState {
+                pairing.sendFile(sourceUri, macId)
+                val (id, _) = offerFromPhone(link)
+                if (code == null) link.outer("files.cancel", id)
+                else link.encrypted("files.cancel", JSONObject().put("version", 1).put("transferId", id).put("code", code).toString().toByteArray(), transferId = id)
+                assertTrue(waitFor(5_000) { pairing.fileTransfers.value[id]?.active == false })
+                return pairing.fileTransfers.value.getValue(id)
+            }
+            for ((code, reason) in listOf("insufficient_space" to R.string.ux_file_no_space_there, "busy" to R.string.ux_file_busy_there, null to R.string.file_status_refused)) {
+                val row = refused(code)
+                assertEquals(TransferEnd.FAILED, row.outcome)
+                assertEquals(context.getString(reason, "Fake Mac"), row.status)
+                assertTrue("Retry stays", row.retryable)
+            }
+            link.close()
+            pairing.stop()
+        }
+    }
+
     @Test
     fun whereItWasTurnedOffInterruptedFilesWaitForRetry() {
         val (pairing, link) = interruptedSend(autoResume = false)

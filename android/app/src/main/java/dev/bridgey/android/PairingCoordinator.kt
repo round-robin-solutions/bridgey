@@ -667,6 +667,8 @@ class PairingCoordinator(
     private val outgoingResumes = ConcurrentHashMap<String, OutgoingResume>()
     /** Single files to a device that a disconnect interrupted: sent again when it reconnects, if the setting is on. */
     private val interruptedFiles = ConcurrentHashMap<String, InterruptedFile>()
+    /** Files whose every byte went, until the other end answers: from here they may have arrived. */
+    private val confirmingFiles = ConcurrentHashMap.newKeySet<String>()
     /** Devices whose latest map showed files_resume_draft1 on a protocol 2 session. */
     private val resumePeers = ConcurrentHashMap.newKeySet<String>()
 
@@ -928,6 +930,8 @@ class PairingCoordinator(
                 phoneControlPolicy()
                 smsAvailabilityChanged()
                 dialerAvailabilityChanged()
+                // Files turned on while the computer is connected: what waits for it can go.
+                registry.connectedIds().forEach { id -> scope.launch { waitingFiles.deviceReady(id) } }
                 scope.launch(Dispatchers.Main.immediate) { callQuietPolicyChanged(); phoneMedia.peersChanged() }
             }
         }
@@ -3633,6 +3637,7 @@ class PairingCoordinator(
                     }
                     updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_verifying, metadata.first, peer))
                 }
+                confirmingFiles += transferId
                 waitingFiles.confirming(transferId)
                 val completionPayload = Crypto.encrypt(
                     connectedSession.pairingKey!!,
@@ -3657,7 +3662,7 @@ class PairingCoordinator(
                     // interrupted, not refused: the receiver keeps what it has until its own timeout or the end of the
                     // session, so no files.cancel, which would delete it. It goes again on reconnect, or with Retry.
                     markTransferCancelled(transferId)
-                    if (deviceId in resumePeers) interruptedFiles[transferId] = InterruptedFile(deviceId, System.currentTimeMillis())
+                    if (deviceId in resumePeers) keepInterrupted(listOfNotNull(mutableFileTransfers.value[transferId]))
                     removeFileTransfer(transferId, appContext.getString(R.string.file_status_interrupted_retry), TransferEnd.INTERRUPTED)
                     return@launch
                 }
@@ -3682,6 +3687,7 @@ class PairingCoordinator(
         job.invokeOnCompletion {
             outgoingFileJobs.remove(transferId, job)
             offeredFiles.remove(transferId)
+            confirmingFiles.remove(transferId)
             connectedSession.personsFiles -= transferId
             outgoingResumes.remove(transferId)
             cameraTransferEnded(transferId)
@@ -3834,7 +3840,11 @@ class PairingCoordinator(
             val uri = outgoingFileSources[transferId] ?: return@launch
             val deviceId = transferDevices[transferId] ?: row?.deviceId
             if (deviceId == null || registry.session(deviceId) == null) {
-                // An interrupted file stays interrupted, so it still goes by itself on reconnect.
+                // An interrupted file stays interrupted, so it still goes by itself on reconnect, also when the device came
+                // back and left again before this ran.
+                if (row?.outcome == TransferEnd.INTERRUPTED && row.deviceId in resumePeers) {
+                    interruptedFiles.putIfAbsent(transferId, InterruptedFile(row.deviceId!!, System.currentTimeMillis()))
+                }
                 removeFileTransfer(transferId, appContext.getString(R.string.file_status_reconnect),
                     if (row?.outcome == TransferEnd.INTERRUPTED) TransferEnd.INTERRUPTED else TransferEnd.FAILED)
                 return@launch
@@ -4743,7 +4753,7 @@ class PairingCoordinator(
                     clipboardOutbox.onCancelled(transferId)
                     current.send(Message(kind = "files.cancel.ack", sessionId = current.id, transferId = transferId))
                 }
-                else -> receiveFileCancel(current, message.transferId)
+                else -> receiveFileCancel(current, message)
             }
             "files.cancel.ack" -> message.transferId?.let {
                 if (folderSender.ownsFile(it)) return@let
@@ -5542,17 +5552,38 @@ class PairingCoordinator(
         BridgeyLogging.i(LogCategory.FILES, LogLines.file(BridgeyLogging.policy, "received", transferId, transfer.displayName))
     }
 
-    private fun receiveFileCancel(current: Session, transferId: String?) {
+    private fun receiveFileCancel(current: Session, message: Message) {
+        val transferId = message.transferId
         if (transferId == null || !ownsTransfer(current, transferId)) return
+        // A file this phone was sending did not arrive, whether the other end refused it or someone cancelled it there: it
+        // ends as failed, with Retry. A cancel that comes after the end changes nothing.
+        val row = mutableFileTransfers.value[transferId]
+        val sending = row?.outgoing ?: outgoingFileSources.containsKey(transferId)
         markTransferCancelled(transferId)
         // A cancel is someone saying they do not want the file: a kept partial goes too.
         incomingFiles.remove(transferId)?.let { endIncoming(it, keep = false) }
         outgoingFileJobs.remove(transferId)?.cancel()
         pendingFileAccepts.remove(transferId)?.complete(false)
         pendingFileCompletions.remove(transferId)?.complete(false)
-        removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled_by, current.peerName))
+        if (!sending) removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled_by, current.peerName))
+        else if (row?.active == true) {
+            val reason = when (cancelCode(current, message)) {
+                dev.bridgey.android.folders.FolderCodes.INSUFFICIENT_SPACE -> R.string.ux_file_no_space_there
+                dev.bridgey.android.folders.FolderCodes.BUSY -> R.string.ux_file_busy_there
+                else -> R.string.file_status_refused
+            }
+            removeFileTransfer(transferId, appContext.getString(reason, current.peerName), TransferEnd.FAILED)
+        }
         current.send(Message(kind = "files.cancel.ack", sessionId = current.id, transferId = transferId))
         BridgeyLogging.i(LogCategory.FILES, LogLines.file(BridgeyLogging.policy, "cancellation received", transferId))
+    }
+
+    /** Why the other end refused a file, from the encrypted detail of its files.cancel; null when it does not say. */
+    private fun cancelCode(current: Session, message: Message): String? {
+        val key = current.pairingKey ?: return null
+        val plaintext = Crypto.decrypt(key, message.nonce ?: return null, message.ciphertext ?: return null) ?: return null
+        return runCatching { JSONObject(plaintext.toString(Charsets.UTF_8)) }.getOrNull()
+            ?.takeIf { it.optString("transferId") == message.transferId }?.optString("code")
     }
 
     /**
@@ -5560,12 +5591,23 @@ class PairingCoordinator(
      * device) that can resume there, to send again when it reconnects (Settings > Files > Resume interrupted files
      * automatically).
      */
-    private fun rememberInterrupted(deviceId: String?) {
-        val now = System.currentTimeMillis()
+    private fun rememberInterrupted(deviceId: String?) = keepInterrupted(
         mutableFileTransfers.value.values.filter {
             it.active && it.kind == TransferKind.FILE && outgoingFileSources.containsKey(it.id) && !incomingFiles.containsKey(it.id) &&
                 (deviceId == null || it.deviceId == deviceId) && it.deviceId in resumePeers
-        }.forEach { interruptedFiles[it.id] = InterruptedFile(it.deviceId!!, now) }
+        },
+    )
+
+    /** These go again on reconnect; where that needs no tap, a restart of Bridgey does not lose them either. */
+    private fun keepInterrupted(rows: List<FileTransferState>) {
+        val now = System.currentTimeMillis()
+        rows.forEach { row -> row.deviceId?.let { interruptedFiles[row.id] = InterruptedFile(it, now) } }
+        if (!settings.state.value.autoResumeFiles) return
+        waitingFiles.interrupted(
+            rows.filter { row -> row.deviceId?.let(::isAgent) == false }.sortedBy { it.startedAtMillis }
+                .mapNotNull { row -> outgoingFileSources[row.id]?.let { row to it } },
+            confirmingFiles::contains,
+        )
     }
 
     /**

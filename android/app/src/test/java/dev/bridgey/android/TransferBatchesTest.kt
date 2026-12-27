@@ -49,11 +49,12 @@ class TransferBatchesTest {
     }
 
     @Test fun aDroppedConnectionKeepsEveryFileThatCanGoAgain() {
-        val batch = TransferBatch("f0", 50)
-        val interrupted = (0 until 50).associate { "f$it" to row("f$it", active = false, batch = batch, outcome = TransferEnd.INTERRUPTED, retryable = true) }
+        // The share sheet takes a thousand files; none may be dropped without a word.
+        val batch = TransferBatch("f0", 1_000)
+        val interrupted = (0 until 1_000).associate { "f$it" to row("f$it", active = false, batch = batch, outcome = TransferEnd.INTERRUPTED, retryable = true) }
         val done = (0 until 30).associate { "d$it" to row("d$it", active = false, outcome = TransferEnd.SENT, startedAt = now + it) }
         val kept = retainedTransfers(interrupted + done)
-        assertEquals(50, kept.values.count { it.retryable })
+        assertEquals(1_000, kept.values.count { it.retryable })
         assertEquals((10 until 30).map { "d$it" }.toSet(), kept.keys.filter { it.startsWith("d") }.toSet())
     }
 }

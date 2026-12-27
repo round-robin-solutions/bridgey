@@ -147,6 +147,8 @@ internal class SharedSources(
                 }
             }
             if (full) return CopyResult.NoSpace
+            // The other app stopped early: a part must not go as the whole file.
+            if (size != null && target.length() < size) return CopyResult.Failed
             val copy = uriFor(target)
             preparing += copy.toString()
             done = true

@@ -128,6 +128,9 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
     private var ownFiles = false
     private var remainingFiles = emptyList<Uri>()
 
+    /** The rows of files that failed here. The sheet sends those again itself, so their own Retry goes once it has. */
+    private var failedRows = emptyList<String>()
+
     /** The transfers of this sheet that are under way. */
     private var batch = emptyList<String>()
     private val mutableFlow = MutableStateFlow(ShareFlow(SharePhase.CHOOSING))
@@ -208,7 +211,11 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
     fun turnOnFeature() {
         val id = flow.value.target ?: return
         if (macs.value.none { it.id == id && it.offHere }) return
-        if (app.settings.state.value.globalFeatures[feature] == false) app.settings.setGlobal(feature, true)
+        if (app.settings.state.value.globalFeatures[feature] == false) {
+            // The tap was about this device: the others keep the feature off, and Files with it browsing.
+            pairing.trustedDevices.value.filter { it.id != id }.forEach { app.settings.setForDevice(it.id, feature, false) }
+            app.settings.setGlobal(feature, true)
+        }
         if (!app.settings.isEnabled(feature, id)) app.settings.setForDevice(id, feature, true)
         refresh()
     }
@@ -320,6 +327,7 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
             val (success, message) = try {
                 when (val held = waiting.sources.hold(remainingFiles, lasting = true, own = ownFiles)) {
                     is HoldResult.Held -> if (withContext(NonCancellable + Dispatchers.IO) { waiting.add(mac.id, mac.name, held.files) }) {
+                        dismissFailed()
                         true to app.getString(R.string.ux_share_will_send, mac.name)
                     } else {
                         waiting.sources.release(held.files.map { it.uri })
@@ -337,6 +345,11 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun dismissFailed() {
+        failedRows.forEach(pairing::dismissTransfer)
+        failedRows = emptyList()
+    }
+
     private suspend fun sendFiles(id: String, session: String, name: String, parked: () -> Unit): Pair<Boolean, String> {
         val files = remainingFiles
         keepRunning()
@@ -348,6 +361,7 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
         val queued = pairing.sendSharedFiles(uris, id, session) { ids = it }
         sources.release(uris)
         if (!queued) return false to app.getString(R.string.share_unavailable, name)
+        dismissFailed()
         batch = ids
         mutableCanLeave.value = held != null
         // Retain terminal results as they arrive, even when the normal transfer history is pruned.
@@ -367,6 +381,7 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
         if (held == null) resuming.forEach { pairing.cancelFileTransfer(ids[it]) }
         val failed = if (held == null) unsent else unsent - resuming.toSet()
         remainingFiles = failed.map { files[it] }
+        failedRows = failed.map { ids[it] }
         return when {
             unsent.isEmpty() -> true to app.getString(R.string.share_files_sent, name)
             failed.isEmpty() -> { parked(); true to app.getString(R.string.ux_share_resumes, name) }

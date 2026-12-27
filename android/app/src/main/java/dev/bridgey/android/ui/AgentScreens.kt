@@ -146,7 +146,7 @@ fun AgentDeviceScreen(state: AgentPageState, actions: AgentPageActions, snackbar
     var clearing by remember { mutableStateOf(false) }
     val motion = LocalMotion.current
     // A file on its way shows its progress under Activity.
-    val transferring = state.live.any { it is LiveCard.Transfer && it.transfer.active }
+    val transferring = state.live.any { it is LiveCard.Transfer && it.transfer.active || it is LiveCard.Batch && it.active }
     LaunchedEffect(transferring) { if (transferring) tab = AgentTab.ACTIVITY }
     ScreenBackdrop(bandHeight = statusTop + AgentBand, modifier = Modifier.semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {

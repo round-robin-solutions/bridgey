@@ -1090,7 +1090,9 @@ private fun BridgeyApp(
                         activity = activity,
                         live = if (homeMedia) homeLive + LiveCard.Media(media, homeArtwork) else homeLive,
                         canSendClipboard = target != null && BridgeyFeature.CLIPBOARD in availableWith(target.deviceId),
-                        canAttach = target != null && BridgeyFeature.FILES in availableWith(target.deviceId),
+                        canAttach = target != null && dev.bridgey.android.ui.canStart(
+                            BridgeyFeature.FILES, availableWith(target.deviceId), filesWait = target.deviceId?.let(pairing::filesCanWaitFor) == true,
+                        ),
                         now = now,
                         rediscovering = rediscover == RediscoverState.Running,
                     ),
@@ -1186,6 +1188,7 @@ private fun BridgeyApp(
                                         onThere = connection?.state?.remoteFeatures?.get(feature) != false,
                                     )?.let { feature to it }
                                 }.toMap(),
+                                filesWait = pairing.filesCanWaitFor(route.deviceId),
                             ),
                             actions = DeviceActions(
                                 back = { stack.pop() },

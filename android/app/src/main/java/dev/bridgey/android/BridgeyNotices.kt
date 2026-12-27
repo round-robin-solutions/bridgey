@@ -59,9 +59,9 @@ internal class BridgeyNotices(
     private val inFront: () -> Boolean,
 ) {
     fun start() {
-        // Rows from before a restart are gone, so their Retry could do nothing.
-        AppNotifications.cancelWhere(context) { tag, _ -> tag == FAILURE_TAG }
-        scope.launch { pairing.quickActions.receivedLinks.collect { LinkNotifier.show(context, it) } }
+        withoutRetry()
+        // In front, its card on Home says so, and stays until it is opened or dismissed.
+        scope.launch { pairing.quickActions.receivedLinks.collect { if (!inFront()) LinkNotifier.show(context, it) } }
         scope.launch { pairing.pairingRequest.collect(::pairingRequestChanged) }
         scope.launch { pairing.pairingFlow.collect(::pairingFlowChanged) }
         scope.launch { pairing.fileTransfers.collect(::transfersChanged) }
@@ -70,6 +70,18 @@ internal class BridgeyNotices(
                 val reason = context.getString(R.string.file_receive_no_space)
                 fail(FailureGroup(deviceId, outgoing = false), deviceName, FailedTransfer(transferId, name, reason, retry = false, listed = false))
             }
+        }
+    }
+
+    /** Rows from before a restart are gone, so their Retry could do nothing. What it says is still true, so it stays. */
+    private fun withoutRetry() {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java).activeNotifications
+                .filter { it.tag == FAILURE_TAG && !it.notification.actions.isNullOrEmpty() }
+                .forEach { shown ->
+                    val notification = Notification.Builder.recoverBuilder(context, shown.notification).setActions().build()
+                    AppNotifications.post(context, shown.id, notification, tag = FAILURE_TAG)
+                }
         }
     }
 
