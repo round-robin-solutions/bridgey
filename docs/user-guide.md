@@ -110,6 +110,13 @@ After this the devices reconnect on their own. To stop trusting a device, open i
 
 Anything marked sensitive (for example by a password manager) is not sent.
 
+The connection notification can be swiped away on Android 14 and later: it stays away until a device
+connects or disconnects. While nothing is connected it offers **Retry now**. **Turn off** leaves a
+"Bridgey is off" notification with **Turn on**.
+
+**Links:** a link sent to the phone, for example from the browser extension, arrives as its own
+notification. Tap it to open the link, or use **Copy** or **Share**.
+
 When Bridgey can identify the current phone clipboard, its connection notification
 also offers **Open link**, **Call** or **Email**, beside **Send copied item**. These
 actions open the item on this phone: Call fills the dialler for you to confirm,
@@ -134,6 +141,10 @@ is not shown in the notification or stored for these actions.
   send can be retried once the devices reconnect.
 - **Where they land:** Android saves to `Download/Bridgey`. The Mac saves to `Downloads/Bridgey` by
   default; change it in Settings > Sharing > Files (Received files). A file never replaces an existing one.
+- **On the phone, a received file's notification** opens the file, with **Share** and **Show in folder**. An APK
+  opens Android's installer, which asks before it installs anything. Several files at once share one notification,
+  which opens the folder. A file that could not be sent or received says so, with **Retry** when the phone can
+  send it again.
 - **Hidden files in folders:** a folder skips hidden files (names that start with a dot, such as
   `.gitignore`) and system clutter (`.DS_Store`, `._` files, `Thumbs.db`). Two switches in Settings >
   Sharing > Files (More options) on the phone and on the Mac, "Include hidden files when sending folders" and "Include system
@@ -169,7 +180,7 @@ Dismissals sync both ways. A notification history on the Mac is off by default.
 
 - **Call from the Mac:** copy a phone number and press **Call** in Bridgey or Control-Option-P. In
   apps with macOS Services, select a number and choose **Services > Call with Bridgey RR**. By
-  default the phone shows a notification; tap it to review the number in the dialer.
+  default the phone shows a notification naming the Mac; tap it within two minutes to review the number in the dialer.
 - **Call status and answer controls on the Mac:** on the phone open **Settings > Notifications and calls > Calls** and turn on
   **Call status and controls**. Android asks for Phone permissions. After that the Mac shows incoming
   and active calls with **Answer**, **Decline** and **Hang Up**. This option does not ask for contacts or
