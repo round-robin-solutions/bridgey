@@ -84,6 +84,8 @@ final class MessagesModel: ObservableObject, SessionFeature {
         var partID: String?
         /// This device's send, until the phone's own list has it.
         var requestID: String?
+        /// The phone never said how it went, so it may have been sent.
+        var unconfirmed = false
 
         var canRetry: Bool { state == .failed && requestID != nil }
     }
@@ -142,7 +144,8 @@ final class MessagesModel: ObservableObject, SessionFeature {
         case "send":
             if let open = openThread { showMessages(command(["op": "messages", "threadId": open])) }
             if let state = detail["state"] as? String, state == "failed" || state == "refused" {
-                notice = Self.sendProblem(detail["reason"] as? String, phone: phoneName)
+                notice = detail["unconfirmed"] as? Bool == true ? Self.unconfirmedText(phoneName)
+                    : Self.sendProblem(detail["reason"] as? String, phone: phoneName)
             }
         case "image":
             guard let part = detail["partId"] as? String else { break }
@@ -406,8 +409,11 @@ final class MessagesModel: ObservableObject, SessionFeature {
         case "delivered": .delivered
         default: .failed
         }
-        return MessageRow(id: "out:\(request)", incoming: false, body: o["body"] as? String ?? "", date: int(o["date"]) ?? 0, state: state, requestID: request)
+        return MessageRow(id: "out:\(request)", incoming: false, body: o["body"] as? String ?? "", date: int(o["date"]) ?? 0, state: state, requestID: request,
+                          unconfirmed: o["unconfirmed"] as? Bool ?? false)
     }
+
+    static func unconfirmedText(_ phone: String) -> String { String(localized: "\(phone) didn’t confirm it.") }
 
     /// Why the phone didn't send a text.
     static func sendProblem(_ reason: String?, phone: String) -> String {

@@ -290,7 +290,8 @@ public sealed partial class MessagesViewModel : ObservableObject
                 break;
             case "send":
                 if (_selected is { } c) ShowMessages(Command(new JsonObject { ["op"] = "messages", ["threadId"] = c.ThreadId }));
-                if (Str(detail?["state"]) is "failed" or "refused") Notice = SendProblem(Str(detail?["reason"]), PhoneName);
+                if (Str(detail?["state"]) is "failed" or "refused")
+                    Notice = Bool(detail?["unconfirmed"]) ? UnconfirmedText : SendProblem(Str(detail?["reason"]), PhoneName);
                 break;
             case "image" when Str(detail?["partId"]) is { } part:
                 if (Str(detail?["data"]) is { } data)
@@ -311,6 +312,8 @@ public sealed partial class MessagesViewModel : ObservableObject
                 break;
         }
     }
+
+    internal string UnconfirmedText => $"{PhoneName} didn't confirm it.";
 
     internal static string SendProblem(string? reason, string phone) => reason switch
     {
@@ -388,9 +391,15 @@ public sealed partial class MessagesViewModel : ObservableObject
         else if (_selected is { } open) ShowMessages(Command(new JsonObject { ["op"] = "messages", ["threadId"] = open.ThreadId }));
     }
 
-    public void Retry(MessageItem item)
+    /// <summary>Asks a question with one action and Cancel; the page sets it.</summary>
+    public Func<string, string, string, Task<bool>>? Confirm { get; set; }
+
+    /// <summary>A text the phone never answered may have been sent, so that one is asked about first.</summary>
+    public async Task Retry(MessageItem item)
     {
-        if (item.RequestId is { } id) Command(new JsonObject { ["op"] = "retry", ["requestId"] = id });
+        if (item.RequestId is not { } id) return;
+        if (item.Unconfirmed && (Confirm is null || !await Confirm("Send this text again?", $"{PhoneName} didn't confirm the first one, so it may arrive twice.", "Send again"))) return;
+        Command(new JsonObject { ["op"] = "retry", ["requestId"] = id });
     }
 
     public void Discard(MessageItem item)
@@ -684,7 +693,10 @@ public sealed partial class MessageItem(MessagesViewModel owner, string id) : Ob
 
     public bool HasBody => _body.Length > 0;
 
-    /// <summary>Sending, Sent, Delivered or Not sent (outgoing only).</summary>
+    /// <summary>The phone never said how it went, so it may have been sent.</summary>
+    public bool Unconfirmed { get; private set; }
+
+    /// <summary>Sending, Sent, Delivered, Not sent, or that the phone didn't confirm it (outgoing only).</summary>
     public string State
     {
         get => _state;
@@ -696,7 +708,7 @@ public sealed partial class MessageItem(MessagesViewModel owner, string id) : Ob
         }
     }
 
-    public bool Failed => _state == "Not sent";
+    public bool Failed => Unconfirmed || _state == "Not sent";
     public bool CanRetry => Failed && RequestId is not null;
     public string Meta => _incoming || _state.Length == 0 ? MessagesViewModel.When(_date) : $"{MessagesViewModel.When(_date)} · {_state}";
     public string Label => $"{(_incoming ? "Received" : "Sent")} {Meta}. {(HasPicture ? "Picture. " : "")}{_body}";
@@ -745,7 +757,8 @@ public sealed partial class MessageItem(MessagesViewModel owner, string id) : Ob
         RequestId = MessagesViewModel.Str(o["requestId"]);
         Body = MessagesViewModel.Str(o["body"]) ?? "";
         _date = MessagesViewModel.Long(o["date"]);
-        State = MessagesViewModel.Str(o["state"]) switch
+        Unconfirmed = MessagesViewModel.Bool(o["unconfirmed"]);
+        State = Unconfirmed ? owner.UnconfirmedText : MessagesViewModel.Str(o["state"]) switch
         {
             "sending" => "Sending",
             "sent" => "Sent",
@@ -763,7 +776,7 @@ public sealed partial class MessageItem(MessagesViewModel owner, string id) : Ob
         ImageFailed = failed && bytes is null;
     }
 
-    public void Retry() => owner.Retry(this);
+    public void Retry() => _ = owner.Retry(this);
     public void Discard() => owner.Discard(this);
 
     public override string ToString() => Label;

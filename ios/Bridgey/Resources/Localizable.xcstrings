@@ -81,6 +81,26 @@
         }
       }
     },
+    "%@ didn’t confirm it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ не подтвердил отправку."
+          }
+        }
+      }
+    },
+    "%@ didn’t confirm the first one, so it may arrive twice." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ не подтвердил первую отправку, поэтому сообщение может прийти дважды."
+          }
+        }
+      }
+    },
     "%@ disconnected." : {
       "localizations" : {
         "ru" : {
@@ -744,12 +764,12 @@
         }
       }
     },
-    "Bridgey looks for your devices on this Wi-Fi and talks to them directly. Nothing goes through the internet." : {
+    "Bridgey looks for your devices on this Wi-Fi and talks to them directly." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bridgey ищет ваши устройства в этой сети Wi-Fi и связывается с ними напрямую. Ничего не идёт через интернет."
+            "value" : "Bridgey ищет ваши устройства в этой сети Wi-Fi и связывается с ними напрямую."
           }
         }
       }
@@ -2514,6 +2534,16 @@
         }
       }
     },
+    "Send again" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправить снова"
+          }
+        }
+      }
+    },
     "Send files" : {
       "localizations" : {
         "ru" : {
@@ -2550,6 +2580,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Отправить ответ"
+          }
+        }
+      }
+    },
+    "Send this text again?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправить это сообщение снова?"
           }
         }
       }
@@ -2919,7 +2959,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Текстовые сообщения"
+            "value" : "SMS"
           }
         }
       }
@@ -2935,7 +2975,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На %2$@ текстовые сообщения для этого %1$@ выключены."
+            "value" : "На %2$@ SMS для этого %1$@ выключены."
           }
         }
       }
@@ -3350,16 +3390,6 @@
         }
       }
     },
-    "Turn on Allow other devices to change files here on %@ to add files." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтобы добавлять файлы, включите на %@ «Разрешить другим устройствам менять файлы здесь»."
-          }
-        }
-      }
-    },
     "Turn on Bluetooth to link this %@, then try again." : {
       "localizations" : {
         "ru" : {
@@ -3380,22 +3410,32 @@
         }
       }
     },
-    "Turn on Let other devices browse this phone in Bridgey on %@." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включите в Bridgey на %@ «Разрешить другим устройствам просматривать телефон»."
-          }
-        }
-      }
-    },
     "Turn on Text messages" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Включить текстовые сообщения"
+            "value" : "Включить SMS"
+          }
+        }
+      }
+    },
+    "Turn on “Allow other devices to change files here” on %@ to add files." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы добавлять файлы, включите на %@ «Разрешить другим устройствам менять файлы здесь»."
+          }
+        }
+      }
+    },
+    "Turn on “Let other devices browse this phone” in Bridgey on %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включите в Bridgey на %@ «Разрешить другим устройствам просматривать телефон»."
           }
         }
       }

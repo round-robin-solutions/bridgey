@@ -81,6 +81,7 @@ final class MessagesModelTests: XCTestCase {
         XCTAssertEqual(messages.messages.map(\.id), ["s101", "m40", "s103", "out:r0"])
         XCTAssertEqual(messages.messages[0].state, .delivered)
         XCTAssertTrue(messages.messages[3].canRetry, "a failed send can be tried again")
+        XCTAssertFalse(messages.messages[3].unconfirmed)
         XCTAssertTrue(messages.olderMessages)
         let image = try XCTUnwrap(client.phoneCommands.last { $0.command["op"] as? String == "image" })
         XCTAssertEqual(image.command["partId"] as? String, "p42")
@@ -130,6 +131,21 @@ final class MessagesModelTests: XCTestCase {
         XCTAssertFalse(messages.messages.contains { $0.id == failed.id })
         messages.markUnread(messages.conversations[1])
         XCTAssertEqual(client.phoneCommands.last { $0.command["op"] as? String == "mark_unread" }?.command["threadIds"] as? [Int64], [3])
+    }
+
+    /// A text the phone never answered may have gone out, so it is not called "Not sent" and is asked about before it goes again.
+    func testATextWithoutAnAnswerIsUnconfirmed() throws {
+        var page = Self.page
+        page["outgoing"] = [["requestId": "r0", "body": "On my way", "state": "failed", "reason": "failed", "unconfirmed": true, "date": 1_793_091_700_000, "threadId": 12]]
+        client.phoneAnswers["open"] = page
+        client.phoneAnswers["messages"] = page
+        messages.show(Self.phone)
+        messages.open(12)
+        let row = try XCTUnwrap(messages.messages.last)
+        XCTAssertTrue(row.canRetry)
+        XCTAssertTrue(row.unconfirmed)
+        sms("send", ["requestId": "r0", "state": "failed", "reason": "failed", "unconfirmed": true])
+        XCTAssertEqual(messages.notice, "Pixel 9 didn’t confirm it.")
     }
 
     func testContactsSearchOnlyForNames() {

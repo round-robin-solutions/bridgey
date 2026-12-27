@@ -99,6 +99,31 @@ public sealed class MessagesViewModelTests
         Assert.Equal("retry", Ops()[^1]);
     }
 
+    /// <summary>A text the phone never answered may have gone out: sending it again is asked about first.</summary>
+    [Fact]
+    public void A_text_without_an_answer_is_sent_again_only_after_a_question()
+    {
+        var (_, messages) = Connected();
+        _client.PhoneAnswers["open"] = _client.PhoneAnswers["messages"] = Thread12.Replace("\"reason\":\"radio_off\"", "\"reason\":\"failed\",\"unconfirmed\":true");
+        messages.Selected = messages.Conversations[0];
+        var item = messages.Messages[2];
+        Assert.True(item.CanRetry);
+        Assert.Equal("Pixel 9 didn't confirm it.", item.State);
+
+        var (answer, asked) = (false, new List<string>());
+        messages.Confirm = (title, text, action) =>
+        {
+            asked.Add($"{title} {text} {action}");
+            return Task.FromResult(answer);
+        };
+        item.Retry();
+        Assert.Equal(["Send this text again? Pixel 9 didn't confirm the first one, so it may arrive twice. Send again"], asked);
+        Assert.DoesNotContain("retry", Ops());
+        answer = true;
+        item.Retry();
+        Assert.Equal("retry", Ops()[^1]);
+    }
+
     [Fact]
     public void Sending_goes_to_the_open_conversation_from_the_chosen_SIM()
     {
