@@ -1,6 +1,7 @@
 package dev.bridgey.android.controls
 
 import dev.bridgey.android.BridgeyFeature
+import dev.bridgey.android.TrustedDevice
 import dev.bridgey.android.actions.MacActionCatalog
 import dev.bridgey.android.actions.MacActionEntry
 import dev.bridgey.android.actions.MacVolume
@@ -76,6 +77,11 @@ class MacControlsTest {
         assertNull("Send opens the clipboard reader instead", controlCommand(specs.getValue("send")))
         val offline = controlSpecs(listOf(mac(connected = false))).first { it.kind == ControlKind.PING }
         assertNull(controlCommand(offline))
+    }
+
+    @Test fun serversAreNotOffered() {
+        val mac = TrustedDevice(work, "Work MacBook")
+        assertEquals(listOf(mac), controlDevices(listOf(mac, TrustedDevice("server", "rr-server", platform = "cli"))))
     }
 
     @Test fun controlIdsRoundTrip() {

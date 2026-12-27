@@ -41,6 +41,7 @@ class ScreenShareTileService : TileService() {
                         subtitle = when {
                             share.active -> share.macName
                             hasTargets -> getString(R.string.destination_choose)
+                            !app.isBridgeyEnabled || app.pairing.connections.value.isEmpty() -> getString(R.string.control_status_offline)
                             else -> getString(R.string.tile_screen_unavailable)
                         }
                     }
