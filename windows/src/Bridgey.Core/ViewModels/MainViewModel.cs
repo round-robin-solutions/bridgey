@@ -715,7 +715,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         switch (ready.Count)
         {
             case 0:
-                Notice = Devices.Count == 0 ? "Pair a phone or Mac first, then send files to it." : "Connect a device with Files on to send files.";
+                Notice = Devices.Count == 0 ? "Pair a device first, then send files to it." : "Connect a device with Files on to send files.";
                 break;
             case 1:
                 SendFiles(ready[0], paths);
