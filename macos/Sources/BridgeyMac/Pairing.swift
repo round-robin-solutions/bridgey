@@ -5808,6 +5808,9 @@ final class PairingCoordinator: ObservableObject {
         Set(connectedPhones.filter(\.state.remoteAgentsMirror).map(\.id))
     }
 
+    /// Permissions agents on connected phones are waiting for, for the panel. Settings > Devices answers them.
+    var agentsWaiting: [AgentWaiting] { agentsMirror.waiting(on: agentsMirrorPhones) }
+
     /// agents.state and codes.read from a phone that advertised the mirror. A malformed payload is dropped; the
     /// session stays.
     private func receiveAgentsMirrorMessage(_ message: PairingMessage, in current: Session) {
@@ -5823,7 +5826,9 @@ final class PairingCoordinator: ObservableObject {
                 diagnostics.record(category: "agents", event: "state_rejected")
                 return
             }
+            let waiting = agentsWaiting
             agentsMirror.received(agents, from: phoneID)
+            if agentsWaiting != waiting { objectWillChange.send() }
             registry.update(phoneID) { $0.agentsStateReceived = true }
             publish()
             BridgeyLog.pairing.notice("agents state peer=\(shortDeviceID(phoneID), privacy: .public) agents=\(agents.count, privacy: .public) codes=\(AgentsMirrorRules.sendsCodesFound(peerSupports: true, stateThisSession: true, agents: agents, now: Date()), privacy: .public)")

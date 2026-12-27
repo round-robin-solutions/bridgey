@@ -288,6 +288,16 @@ struct AgentGrantPending: Equatable {
     let sentAt: Date
 }
 
+/// "Waiting for you": a permission an agent asked for. Answered in Settings > Devices, or on the phone.
+struct AgentWaiting: Equatable, Identifiable {
+    let phoneID: String
+    let agentID: String
+    let agentName: String
+    let key: AgentGrantKey
+
+    var id: String { AgentsMirror.pendingKey(phone: phoneID, agent: agentID, key: key) }
+}
+
 // MARK: - The codes.read log
 
 /// One codes.read, kept on this Mac. Never the code.
@@ -430,9 +440,20 @@ final class AgentsMirror: ObservableObject {
         codeReads = logStore?.load(now: clock()) ?? []
     }
 
-    static func pendingKey(phone: String, agent: String, key: AgentGrantKey) -> String { "\(phone)|\(agent)|\(key.rawValue)" }
+    nonisolated static func pendingKey(phone: String, agent: String, key: AgentGrantKey) -> String { "\(phone)|\(agent)|\(key.rawValue)" }
 
     func agents(on phoneID: String) -> [AgentDevice]? { phones[phoneID]?.agents }
+
+    /// Permissions agents asked for on `live` phones that wait for an answer, in the order Settings lists them.
+    func waiting(on live: Set<String>) -> [AgentWaiting] {
+        live.sorted().flatMap { phoneID in
+            (agents(on: phoneID) ?? []).flatMap { agent in
+                AgentGrantKey.allCases.filter { agent.grant($0)?.state == .waiting }.map { key in
+                    AgentWaiting(phoneID: phoneID, agentID: agent.deviceId, agentName: agent.name, key: key)
+                }
+            }
+        }
+    }
 
     /// A new agents.state: it replaces the phone's agents and settles every change waiting for that phone.
     func received(_ agents: [AgentDevice], from phoneID: String) {

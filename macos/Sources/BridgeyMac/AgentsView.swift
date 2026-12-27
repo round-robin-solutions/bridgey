@@ -210,7 +210,10 @@ struct AgentsOnPhoneCard: View {
         }
     }
 
-    private var note: String { L10n.agents("mac.note", fallback: "Permissions live on the phone. Changes here apply there.") }
+    private var note: String {
+        L10n.agents("mac.note", fallback: "Permissions live on the phone. Changes here apply there.") + " "
+            + String(format: L10n.agents("mac.forget", fallback: "To forget an agent, open it in Bridgey on %1$@ and choose Forget in its menu."), phoneName)
+    }
 }
 
 private enum AgentTab: CaseIterable {

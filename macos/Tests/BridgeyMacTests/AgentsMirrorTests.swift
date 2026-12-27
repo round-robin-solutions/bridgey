@@ -198,6 +198,15 @@ final class AgentsMirrorTests: XCTestCase {
         XCTAssertEqual(pendingTimeout, 5)
     }
 
+    func testWaitingListsWhatAgentsOnConnectedPhonesAskedFor() {
+        let mirror = AgentsMirror(stateStore: nil, logStore: nil)
+        mirror.received([agent(AgentGrant(key: .codes, state: .waiting))], from: "phone")
+        mirror.received([agent(AgentGrant(key: .codes, state: .waiting))], from: "away")
+        XCTAssertEqual(mirror.waiting(on: ["phone"]).map(\.id), ["phone|a|codes"])
+        mirror.received([agent(AgentGrant(key: .codes, state: .on, window: .forever))], from: "phone")
+        XCTAssertTrue(mirror.waiting(on: ["phone"]).isEmpty)
+    }
+
     // MARK: The codes.read log
 
     private func read(_ at: Date, phone: String = "phone", agent: String = "a") -> AgentCodesReadEntry {
