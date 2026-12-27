@@ -161,7 +161,7 @@ removes the Do Not Disturb Bridgey set).
 
 "Take Photo with OnePlus 11" is in the menu bar panel's File menu and is a Shortcuts action (Take
 Photo with Phone, which waits up to two minutes and returns the photo). The phone shows a
-full-screen camera with one shutter button; it asks for the camera permission the first time. It
+full-screen camera with one shutter button and a flash button, then the photo with Retake and Send; it asks for the camera permission the first time. It
 opens only when the phone is unlocked and the person taps (Android does not let an app start an
 activity from the background): a locked phone shows "Unlock your phone to take the photo" and the
 Mac shows "Unlock OnePlus 11 to take the photo". The photo arrives as an ordinary file in Received

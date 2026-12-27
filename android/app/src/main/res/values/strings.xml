@@ -926,7 +926,6 @@
     <string name="feature_camera_detail">%1$s can ask for a photo; you take it here</string>
     <string name="settings_camera_detail">Another device can ask for a photo, and you take it on this phone</string>
     <string name="camera_title">Photo for %1$s</string>
-    <string name="camera_hint">The photo goes to the requesting device as soon as you take it</string>
     <string name="camera_shutter">Take photo</string>
     <string name="camera_take_photo">Take photo</string>
     <string name="camera_sending">Sending the photo to %1$s</string>

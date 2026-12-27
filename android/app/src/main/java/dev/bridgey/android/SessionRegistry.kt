@@ -42,6 +42,8 @@ data class DeviceLinkState(
     val remoteLanFirst: Boolean = false,
     /** The Mac advertised phone_control_draft1: it may control this phone inside a screen share it sees. */
     val remotePhoneControl: Boolean = false,
+    /** The Mac advertised remote_edit_draft1: it takes the Copy and Paste keys of remote control. */
+    val remoteEdit: Boolean = false,
     /** The session's tunnel route (Connect anywhere); null for a plain LAN session. */
     val connectRoute: dev.bridgey.android.connect.ConnectRoute? = null,
     val battery: RemoteBatteryStatus? = null,

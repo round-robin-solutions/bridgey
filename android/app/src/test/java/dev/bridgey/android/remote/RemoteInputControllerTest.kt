@@ -16,6 +16,7 @@ class RemoteInputControllerTest {
 
     private val sent = mutableListOf<Sent>()
     private var available = setOf("mac")
+    private var edits = false
     private var now = 10_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val controller = RemoteInputController(
@@ -26,6 +27,7 @@ class RemoteInputControllerTest {
                 return true
             }
             override fun isAvailable(deviceId: String) = deviceId in available
+            override fun allowsEdit(deviceId: String) = edits
         },
         clock = { now },
         outboxDispatcher = Dispatchers.Unconfined,
@@ -188,6 +190,41 @@ class RemoteInputControllerTest {
         assertEquals("input.session.stop", sent.single().kind)
         assertEquals("unsupported", sent.single().json.getString("reason"))
         assertEquals(RemoteSessionState.Idle, controller.state.value)
+    }
+
+    @Test fun comingBackStartsOnlyWhatLeavingEnded() {
+        startActive()
+        controller.leave(RemoteStopReason.LEFT_SCREEN)
+        assertEquals("left_screen", sent.last().json.getString("reason"))
+        controller.resume("mac")
+        assertEquals(RemoteSessionState.Starting("mac", RemoteMode.TOUCHPAD), controller.state.value)
+        host("input.session.started", 1)
+        // Stopped by the person here, or on the Mac: leaving and coming back changes nothing.
+        controller.stop()
+        controller.leave(RemoteStopReason.LEFT_SCREEN)
+        controller.resume("mac")
+        assertEquals(RemoteSessionState.Ended("mac", RemoteStopReason.USER), controller.state.value)
+        startActive()
+        host("input.session.stop", 2, reason = "local_stop")
+        controller.leave(RemoteStopReason.SCREEN_OFF)
+        controller.resume("mac")
+        assertEquals(RemoteSessionState.Ended("mac", RemoteStopReason.LOCAL_STOP), controller.state.value)
+        // The Mac no longer allows this phone: Start again stays the person's choice.
+        startActive()
+        controller.leave(RemoteStopReason.LEFT_SCREEN)
+        available = emptySet()
+        controller.resume("mac")
+        assertEquals(RemoteSessionState.Ended("mac", RemoteStopReason.LEFT_SCREEN), controller.state.value)
+    }
+
+    @Test fun copyAndPasteGoOnlyToAMacThatTakesThem() {
+        startActive()
+        assertFalse(controller.send(RemoteInput.Edit(EditAction.COPY)))
+        assertEquals("input.session.start", sent.last().kind)
+        edits = true
+        assertTrue(controller.send(RemoteInput.Edit(EditAction.PASTE)))
+        assertEquals("input.edit", sent.last().kind)
+        assertEquals("paste", sent.last().json.getString("action"))
     }
 
     @Test fun clearForgetsTheEndedSession() {

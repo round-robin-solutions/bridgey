@@ -31,6 +31,9 @@ enum RemoteInputLimits {
     static let maximumSequence = 9_007_199_254_740_991
 }
 
+/// Draft, edition only: this Mac takes `input.edit`, the Copy and Paste keys. Advertised with `remote_input_draft1`.
+let remoteEditFeatureKey = "remote_edit_draft1"
+
 enum RemoteInputMode: String, Codable, Equatable {
     case touchpad, presentation
 }
@@ -74,6 +77,11 @@ enum RemoteKey: String, CaseIterable, Equatable {
     case previousApp = "previous_app"
 }
 
+/// `input.edit`: the action only, and the host picks the keys. Its own message because `input.key` is frozen.
+enum RemoteEditAction: String, CaseIterable, Equatable {
+    case copy, paste
+}
+
 enum PresentAction: String, CaseIterable, Equatable {
     case next, previous, start, end, black
     case laserOn = "laser_on"
@@ -105,6 +113,7 @@ enum RemoteInputCommand: Equatable {
     case dragEnd
     case text(String)
     case key(RemoteKey, shift: Bool)
+    case edit(RemoteEditAction)
     case present(PresentAction, x: Int?, y: Int?)
 
     var rateClass: RemoteInputRateClass {
@@ -112,7 +121,7 @@ enum RemoteInputCommand: Equatable {
         case .start, .heartbeat, .stop: .control
         case .pointer, .scroll, .dragMove: .motion
         case let .present(action, _, _): action == .laserMove ? .motion : .discrete
-        case .button, .dragStart, .dragEnd, .text, .key: .discrete
+        case .button, .dragStart, .dragEnd, .text, .key, .edit: .discrete
         }
     }
 
@@ -124,7 +133,7 @@ enum RemoteInputCommand: Equatable {
         case .scroll: .scroll
         case .dragStart, .dragMove, .dragEnd: .drag
         case .text: .text
-        case .key: .key
+        case .key, .edit: .key
         case .present: .present
         }
     }
@@ -138,7 +147,8 @@ struct RemoteInputMessage: Equatable {
 
     static let kinds: Set<String> = [
         "input.session.start", "input.session.heartbeat", "input.session.stop",
-        "input.pointer", "input.button", "input.scroll", "input.drag", "input.text", "input.key", "input.present",
+        "input.pointer", "input.button", "input.scroll", "input.drag", "input.text", "input.key", "input.edit",
+        "input.present",
     ]
 
     /// Parses and bounds-checks a plaintext payload; nil for anything malformed or out of range.
@@ -189,6 +199,8 @@ struct RemoteInputMessage: Equatable {
             guard let key = (object["key"] as? String).flatMap(RemoteKey.init(rawValue:)),
                   let shift = allowedShift(object["modifiers"], key: key) else { return nil }
             return .key(key, shift: shift)
+        case "input.edit":
+            return (object["action"] as? String).flatMap(RemoteEditAction.init(rawValue:)).map(RemoteInputCommand.edit)
         case "input.present":
             guard let action = (object["action"] as? String).flatMap(PresentAction.init(rawValue:)) else { return nil }
             guard action.carriesPosition else { return .present(action, x: nil, y: nil) }

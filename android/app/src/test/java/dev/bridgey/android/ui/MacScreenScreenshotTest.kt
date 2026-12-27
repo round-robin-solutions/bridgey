@@ -78,10 +78,10 @@ class MacScreenScreenshotTest {
     private val stats = DisplaySourceMessage.Stats("s", 2, 28, 6, 4_000_000, 3_800_000, 30, 0)
     private val base = DisplayViewState(deviceId = "mac", macName = "MacBook Pro", displayName = "Built-in Retina Display")
 
-    private fun viewer(name: String, state: DisplayViewState, keyboard: Boolean = false) = capture(name) {
+    private fun viewer(name: String, state: DisplayViewState, keyboard: Boolean = false, controls: Boolean = false) = capture(name) {
         MacScreenScreen(state, MacScreenActions(), picture = { modifier ->
             Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF2B5876), Color(0xFF4E4376)))))
-        }, initialKeyboard = keyboard)
+        }, initialKeyboard = keyboard, initialControls = controls)
     }
 
     private fun streaming(control: DisplayViewState.ControlPhase = DisplayViewState.ControlPhase.OFF) = base.copy(
@@ -106,4 +106,7 @@ class MacScreenScreenshotTest {
         viewer("mac-screen-permission", base.copy(phase = DisplayViewState.Phase.ENDED, outcome = DisplayOutcome.Refused(DisplayStatus.PERMISSION)))
 
     @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun rotatedLight() = viewer("mac-screen-rotated", streaming(DisplayViewState.ControlPhase.ACTIVE))
+
+    @Test @Config(qualifiers = "w915dp-h412dp-land-xxhdpi") fun rotatedControlsLight() =
+        viewer("mac-screen-rotated-controls", streaming(DisplayViewState.ControlPhase.ACTIVE), controls = true)
 }

@@ -132,9 +132,9 @@ advertises them explicitly. Draft keys (`clipboard_files_draft1`, `remote_input_
 `ask_draft1`, `clipboard_request_draft1`, `agent_codes_draft1`, `agents_mirror_draft1` and `codes_detect_draft1`, and from phones
 `notification_app_off_draft1`) are optional booleans described in their own sections; a missing draft key means `false`. Macs also send
 `handoff_takeover_draft1` (always `true`): settings sync sends the Mac-only `handoff.takeover` setting only to peers that
-show it.
+show it. They send `remote_edit_draft1` while remote control is on and granted to that device.
 
-**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 49, and a sender
+**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 50, and a sender
 sends only listed keys). A receiver reads every key it knows from any map that fits in a frame, however many other keys
 it holds, and never closes the session because a map is larger: Android and the Mac look up each key they know, and
 `rust/client` reads every listed key first and keeps unknown ones, for its host app, only until it holds 128. Keys over
@@ -551,6 +551,7 @@ sent). Ending a session releases every mouse button the host still holds and hid
 | `input.drag` | `phase`: `start`, `move` or `end`; `dx`, `dy` with `move` | `start` presses the left button where the pointer is, `move` follows the pointer bounds, `end` releases |
 | `input.text` | `text` | 1 to 256 Unicode scalar values and at most 1,024 UTF-8 bytes, no control characters (Unicode category Cc; Return and Tab are keys). Typed as text, never as shortcuts. **Never logged or stored** |
 | `input.key` | `key`; optional `modifiers` | see the allowlist below |
+| `input.edit` (`remote_edit_draft1`) | `action`: `copy` or `paste` | see below |
 | `input.present` | `action`; `x`, `y` for the laser | see below |
 
 **Key allowlist.** `key` is one of `left`, `right`, `up`, `down`, `return`, `escape`, `tab`,
@@ -559,6 +560,13 @@ sent). Ending a session releases every mouse button the host still holds and hid
 `["shift"]`, and Shift may not combine with `previous_app`. There is no other modifier on the wire,
 so a controller cannot send Command, Control or Option shortcuts. One message is one press and
 release; holding a key on the controller sends repeated messages within the rate limit.
+
+**Copy and Paste (`remote_edit_draft1`, draft).** `input.edit` copies or pastes in the host's frontmost app. The
+controller names the action only, and the host picks the keys (macOS Command-C and Command-V), as it does for
+`previous_app`. It is a message of its own because `input.key` and its allowlist are frozen
+([protocol-v1.md](protocol-v1.md)). A host advertises `remote_edit_draft1` to a device exactly while it advertises
+`remote_input_draft1` to it. A controller hides the two keys, and never sends the message, unless the host's latest map
+shows the key, so an older host sees nothing new. Any other action is dropped.
 
 **Presentation actions.** `next` and `previous` press Page Down and Page Up, like presentation
 clickers. `start` plays the slideshow from the current slide in the host's frontmost presentation
@@ -572,7 +580,7 @@ controller never chooses key codes.
 
 **Rate limits.** Hosts apply token buckets per session and drop and count what exceeds them:
 *motion* (`input.pointer`, `input.scroll`, `input.drag` move, `laser_move`) 120 messages a second;
-*discrete* (`input.button`, `input.key`, `input.text`, `input.drag` start and end, other
+*discrete* (`input.button`, `input.key`, `input.edit`, `input.text`, `input.drag` start and end, other
 `input.present` actions) 20 messages a second; *control* (`input.session.heartbeat`,
 `input.session.stop`) 10 messages a second. Each bucket holds one second's worth, so a short burst
 passes. Controllers apply the same limits before sending.
@@ -594,7 +602,7 @@ passes. Controllers apply the same limits before sending.
 | --- | --- |
 | A stolen or borrowed phone controls the Mac | Remote control is off by default and granted per paired device on the Mac; the phone must also be unlocked and paired (pinned identity). Every session shows the indicator with the device's name; the Mac user can stop it from the pill, the shortcut or Settings, and revoke the grant or Forget the device. The audit log shows who connected and when |
 | Another device on the network injects or replays input | Only an authenticated session with the pinned identity key can send; payloads are AES-GCM encrypted with the session key. The per-session sequence rejects replays inside a session, the session key rejects them across sessions, and used `inputSessionId`s are not accepted again |
-| Dangerous shortcuts (quit, force quit, lock, Spotlight, empty Trash, screenshots, clipboard) | No modifier except Shift exists on the wire; keys come from a fixed list and presentation actions are mapped by the host. Typed text goes through the text path, never as key codes, so it cannot trigger shortcuts |
+| Dangerous shortcuts (quit, force quit, lock, Spotlight, empty Trash, screenshots) | No modifier except Shift exists on the wire; keys come from a fixed list, and presentation actions, Copy and Paste are mapped by the host. Copy and Paste add nothing the pointer could not already do from the Edit menu, and the clipboard's content is never in a remote input message. Typed text goes through the text path, never as key codes, so it cannot trigger shortcuts |
 | Keylogging-like misuse | The host injects input; it never captures or returns keystrokes, screen content or clipboard. The controller only receives session state. Typed text is never logged or stored on either side |
 | A flood of input, or a stuck button | Token buckets drop excess input; buttons are released and the laser hidden on stop, timeout, disconnect and any policy change |
 | Remote control left running unnoticed | A 6 second idle timeout without heartbeats; the controller stops when its screen closes, turns off or disconnects; the host's indicator stays on top of full-screen apps |
@@ -986,6 +994,7 @@ Mac sets it when it can ask (always, in builds that have the feature).
 The phone never opens the camera while it is locked or without the person tapping (Android does not
 let an app start an activity from the background). The photo is sent with `files.v1` as a JPEG; its
 encrypted `files.offer` payload adds `cameraRequestId`, which the Mac matches to its open request.
+The phone shows the photo first, with Retake and Send: `sending` and the file follow Send, never the shutter.
 The Mac saves it in the received files folder like any file and, if its "Copy photos to the
 clipboard" setting is on (off by default), also puts the image on the clipboard. Older Macs ignore
 the field and simply receive a file.

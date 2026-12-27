@@ -114,6 +114,49 @@ class DisplayGesturesTest {
         assertTrue("scrolled $total", total >= 50)
     }
 
+    @Test fun aPinchZoomsTheViewerAndSendsNothing() {
+        val g = gestures()
+        val steps = mutableListOf<ZoomStep>()
+        g.onZoom = { steps += it }
+        val sent = mutableListOf<DisplayAction>()
+        sent += g.onDown(1, 440f, 1170f, 0)
+        sent += g.onDown(2, 640f, 1170f, 20)
+        // Apart by more than the slop: from here on it is a pinch, even when the centre moves as well.
+        sent += g.onMove(mapOf(1L to (420f to 1170f), 2L to (660f to 1170f)))
+        sent += g.onMove(mapOf(1L to (300f to 1190f), 2L to (780f to 1190f)))
+        sent += g.onUp(2, 200)
+        sent += g.onMove(mapOf(1L to (100f to 1500f)))
+        sent += g.onTimer(1_000)
+        sent += g.onUp(1, 1_100)
+        assertTrue("sent $sent", sent.isEmpty())
+        val step = steps.single()
+        close(2.0, step.factor)
+        close(540.0, step.focusX)
+        close(20.0, step.dy)
+        // Every finger is up: a tap clicks again.
+        g.onDown(3, 540f, 1170f, 2_000)
+        assertEquals(2, g.onUp(3, 2_050).size)
+    }
+
+    @Test fun aTapLandsOnWhatIsUnderTheFingerWhileZoomed() {
+        val view = 1080.0 to 2340.0
+        val fitted = portrait.onPixels()
+        // The Mac's point under the fingers before the pinch...
+        val before = letterboxFraction(fitted, 270.0, 1170.0)!!
+        val zoom = DisplayZoom().step(ZoomStep(5.0, 270.0, 1170.0, 0.0, 0.0), fitted, view.first, view.second)
+        // ...is where a tap at the same place clicks after it.
+        val g = gestures(zoom.rect(fitted))
+        g.onDown(1, 270f, 1170f, 0)
+        val click = g.onUp(1, 50).first() as DisplayAction.Button
+        close(before.first, click.x)
+        close(before.second, click.y)
+        // A drag past the picture's edge stops at the edge, and zooming out ends on the whole picture.
+        val edge = zoom.step(ZoomStep(1.0, 0.0, 0.0, 9_000.0, 0.0), fitted, view.first, view.second)
+        close(0.0, edge.rect(fitted).left)
+        assertEquals(DisplayZoom(), edge.step(ZoomStep(0.01, 500.0, 900.0, 40.0, 40.0), fitted, view.first, view.second))
+        assertEquals(DisplayZoom.MAX_SCALE, zoom.step(ZoomStep(100.0, 0.0, 0.0, 0.0, 0.0), fitted, view.first, view.second).scale, 0.0)
+    }
+
     @Test fun resetForgetsTheGestureInProgress() {
         val g = gestures()
         g.onDown(1, 540f, 1170f, 0)

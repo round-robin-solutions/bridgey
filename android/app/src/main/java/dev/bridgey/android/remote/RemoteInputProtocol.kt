@@ -27,6 +27,9 @@ object RemoteInputLimits {
     const val MAX_SEQUENCE = 9_007_199_254_740_991L
 }
 
+/** Draft, edition only: the Mac takes `input.edit`, the Copy and Paste keys. */
+const val REMOTE_EDIT_FEATURE_KEY = "remote_edit_draft1"
+
 enum class RemoteMode(val wire: String) { TOUCHPAD("touchpad"), PRESENTATION("presentation") }
 
 /** Why a session ended. Only USER, LEFT_SCREEN and SCREEN_OFF are sent by this phone. */
@@ -68,6 +71,9 @@ enum class RemoteKey(val wire: String) {
     PAGE_UP("page_up"), PAGE_DOWN("page_down"), HOME("home"), END("end"), F5("f5"),
     PREVIOUS_APP("previous_app"),
 }
+
+/** `input.edit`: the action only, and the Mac picks the keys. Its own message because `input.key` is frozen. */
+enum class EditAction(val wire: String) { COPY("copy"), PASTE("paste") }
 
 enum class PresentAction(val wire: String) {
     NEXT("next"), PREVIOUS("previous"), START("start"), END("end"), BLACK("black"),
@@ -165,6 +171,13 @@ sealed interface RemoteInput {
             if (shift) json.put("modifiers", JSONArray().put("shift"))
         }
         override fun isValid() = !(shift && key == RemoteKey.PREVIOUS_APP)
+    }
+
+    /** Only to a Mac that shows [REMOTE_EDIT_FEATURE_KEY]. */
+    data class Edit(val action: EditAction) : RemoteInput {
+        override val kind get() = "input.edit"
+        override val rateClass get() = RateClass.DISCRETE
+        override fun fields(json: JSONObject) { json.put("action", action.wire) }
     }
 
     data class Present(val action: PresentAction, val x: Int? = null, val y: Int? = null) : RemoteInput {

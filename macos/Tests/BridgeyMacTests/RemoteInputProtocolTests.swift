@@ -156,6 +156,17 @@ final class RemoteInputProtocolTests: XCTestCase {
         }
     }
 
+    /// Copy and Paste name the action; this Mac picks Command-C and Command-V, and nothing else gets through.
+    func testEditTakesOnlyCopyAndPaste() {
+        XCTAssertEqual(parse("input.edit", ["action": "copy"]), .edit(.copy))
+        XCTAssertEqual(parse("input.edit", ["action": "paste"]), .edit(.paste))
+        for action in ["cut", "undo", "v", "Copy", ""] { XCTAssertNil(parse("input.edit", ["action": action]), action) }
+        XCTAssertEqual(RemoteEditAction.copy.stroke, KeyStroke(keyCode: 8, modifiers: .command))
+        XCTAssertEqual(RemoteEditAction.paste.stroke, KeyStroke(keyCode: 9, modifiers: .command))
+        XCTAssertEqual(RemoteInputCommand.edit(.copy).rateClass, .discrete)
+        XCTAssertEqual(RemoteInputCommand.edit(.copy).eventType, .key)
+    }
+
     // MARK: Sequence and replay
 
     func testSequenceAcceptsOnlyIncreasingValues() {

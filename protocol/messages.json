@@ -127,7 +127,8 @@
     {"key": "share_receive_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Mac accepts explicitly shared plain text on its clipboard and shows a small notification; requires Clipboard on for this phone."},
     {"key": "notification_routing_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "The Mac honors notifications.post presentation alert|quiet across ordinary banners, code side effects and call alerts; quiet history and all-device call/media state remain. Alert recipient choice uses device_presence_draft1 activity."},
     {"key": "handoff_takeover_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Macs only, always true there: the Mac applies the handoff.takeover setting (Let Bridgey handle copy and paste), so settings sync sends it only to peers that show this key. No messages of its own; phones never send it."},
-    {"key": "notification_app_off_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Phones only, while Notifications is on for that Mac: the phone accepts notifications.app_off, which turns one app off in its own Notification apps list (the same switch as that screen), so no device gets that app. The Mac sends the request only while the phone's latest map shows this key."}
+    {"key": "notification_app_off_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Phones only, while Notifications is on for that Mac: the phone accepts notifications.app_off, which turns one app off in its own Notification apps list (the same switch as that screen), so no device gets that app. The Mac sends the request only while the phone's latest map shows this key."},
+    {"key": "remote_edit_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Hosts only, while remote control is on and granted to that device: the host takes input.edit (Copy and Paste) in a remote input session. A controller shows its Copy and Paste keys, and sends the message, only while the host's latest map shows this key."}
   ],
   "messages": [
     { "kind": "pairing.offer", "status": "upstream-v1", "v1": "core", "direction": "either", "feature": null, "encrypted": false,
@@ -396,6 +397,11 @@
     { "kind": "input.key", "status": "edition-draft", "v1": "extension", "direction": "controller-to-host", "feature": "remote_input_draft1", "encrypted": true, "replay": "sequence", "maxPlaintextBytes": 2048,
       "outer": ["sessionId", "messageId", "nonce", "ciphertext"],
       "payload": { "version": "integer, 1", "inputSessionId": "string", "sequence": "integer", "key": "left | right | up | down | return | escape | tab | space | backspace | page_up | page_down | home | end | f5 | previous_app", "modifiers": "optional: [] or [\"shift\"] (not with previous_app)" },
+      "implemented": ["android", "macos"] },
+    { "kind": "input.edit", "status": "edition-draft", "v1": "draft", "direction": "controller-to-host", "feature": "remote_edit_draft1", "encrypted": true, "replay": "sequence", "maxPlaintextBytes": 2048,
+      "outer": ["sessionId", "messageId", "nonce", "ciphertext"],
+      "payload": { "version": "integer, 1", "inputSessionId": "string", "sequence": "integer", "action": "copy | paste" },
+      "notes": "Copy or Paste in the host's frontmost app; the host picks the keys (macOS Command-C and Command-V). A message of its own because input.key is frozen. Only to a host whose latest map shows remote_edit_draft1; anything else than the two actions is dropped.",
       "implemented": ["android", "macos"] },
     { "kind": "input.present", "status": "edition-draft", "v1": "extension", "direction": "controller-to-host", "feature": "remote_input_draft1", "encrypted": true, "replay": "sequence", "maxPlaintextBytes": 2048,
       "outer": ["sessionId", "messageId", "nonce", "ciphertext"],

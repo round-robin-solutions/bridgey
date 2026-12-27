@@ -4147,6 +4147,8 @@ final class PairingCoordinator: ObservableObject {
         features[phoneControlFeatureKey] = phoneScreen.enabled
         // Draft, edition only: this Mac's screen on that phone, only while the phone has a screen grant here.
         features[screenControlFeatureKey] = macScreen.advertised(to: current.remoteDeviceID)
+        // Draft, edition only: the Copy and Paste keys of remote control, exactly while remote control is on for it.
+        features[remoteEditFeatureKey] = settings.isEnabled(.remoteInput, for: current.remoteDeviceID)
         // Draft, edition only: Text messages, while its switch is on here (off by default).
         features[smsFeatureKey] = settings.smsEnabled
         // Draft, edition only: the Calls window, while it is on and allowed for this phone, protocol 2 only.

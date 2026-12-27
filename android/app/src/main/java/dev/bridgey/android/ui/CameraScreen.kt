@@ -1,5 +1,6 @@
 package dev.bridgey.android.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -35,7 +38,7 @@ import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
 
 /** Where the camera screen is. */
-enum class CameraPhase { STARTING, NEEDS_PERMISSION, READY, CAPTURING, SENDING, FAILED, ENDED }
+enum class CameraPhase { STARTING, NEEDS_PERMISSION, READY, CAPTURING, REVIEW, SENDING, FAILED, ENDED }
 
 data class CameraUiState(
     val macName: String,
@@ -44,18 +47,26 @@ data class CameraUiState(
     val permanentlyDenied: Boolean = false,
     /** A short problem line under the preview (a photo that could not be saved). */
     val problem: String? = null,
+    /** The photo just taken, shown until Send or Retake. */
+    val photo: ImageBitmap? = null,
+    /** Whether the flash fires; null when this camera has none. */
+    val flash: Boolean? = null,
 )
 
 class CameraUiActions(
     val shutter: () -> Unit = {},
+    val retake: () -> Unit = {},
+    val send: () -> Unit = {},
+    val flash: (Boolean) -> Unit = {},
     val cancel: () -> Unit = {},
     val allow: () -> Unit = {},
     val openAppSettings: () -> Unit = {},
 )
 
 /**
- * The camera a Mac asked for: Cancel and who it is for at the top, the live preview in the
- * middle (or the permission explanation), one big shutter at the bottom.
+ * The camera a Mac asked for: Cancel, who it is for and the flash at the top, the live preview in the
+ * middle (or the permission explanation), one big shutter at the bottom. After the shutter the photo
+ * takes the preview's place, with Retake and Send: nothing leaves the phone before Send.
  */
 @Composable
 fun CameraScreen(state: CameraUiState, actions: CameraUiActions, preview: @Composable () -> Unit) {
@@ -74,6 +85,14 @@ fun CameraScreen(state: CameraUiState, actions: CameraUiActions, preview: @Compo
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = 4.dp, end = 16.dp).semantics { heading() },
             )
+            if (state.flash != null && (state.phase == CameraPhase.READY || state.phase == CameraPhase.CAPTURING)) {
+                BarIconButton(
+                    if (state.flash) BridgeyIcons.FlashOn else BridgeyIcons.FlashOff,
+                    stringResource(if (state.flash) R.string.camera_flash_off else R.string.camera_flash_on),
+                    { actions.flash(!state.flash) },
+                    enabled = state.phase == CameraPhase.READY,
+                )
+            }
         }
         Box(
             Modifier
@@ -85,7 +104,18 @@ fun CameraScreen(state: CameraUiState, actions: CameraUiActions, preview: @Compo
             contentAlignment = Alignment.Center,
         ) {
             when (state.phase) {
-                CameraPhase.READY, CameraPhase.CAPTURING -> preview()
+                // The preview stays under the photo, so Retake has the camera at once.
+                CameraPhase.READY, CameraPhase.CAPTURING, CameraPhase.REVIEW -> {
+                    preview()
+                    if (state.phase == CameraPhase.REVIEW && state.photo != null) {
+                        Image(
+                            state.photo,
+                            stringResource(R.string.camera_photo),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().background(colors.surface2),
+                        )
+                    }
+                }
                 CameraPhase.NEEDS_PERMISSION -> PermissionExplanation(state, actions)
                 CameraPhase.ENDED -> Message(stringResource(R.string.camera_ended))
                 CameraPhase.FAILED -> Message(state.problem ?: stringResource(R.string.camera_failed))
@@ -97,8 +127,6 @@ fun CameraScreen(state: CameraUiState, actions: CameraUiActions, preview: @Compo
             when {
                 state.problem != null && state.phase != CameraPhase.FAILED -> state.problem
                 state.phase == CameraPhase.SENDING -> stringResource(R.string.camera_sending, state.macName)
-                state.phase == CameraPhase.READY || state.phase == CameraPhase.CAPTURING || state.phase == CameraPhase.STARTING ->
-                    stringResource(R.string.camera_hint)
                 else -> ""
             },
             minLines = 2,
@@ -107,11 +135,15 @@ fun CameraScreen(state: CameraUiState, actions: CameraUiActions, preview: @Compo
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp),
         )
-        Box(Modifier.fillMaxWidth().height(136.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(136.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             when (state.phase) {
                 CameraPhase.ENDED, CameraPhase.FAILED -> OutlinePillButton(stringResource(R.string.action_close), null, actions.cancel)
                 // The permission card holds the one action; the shutter comes once the camera is allowed.
                 CameraPhase.NEEDS_PERMISSION -> Unit
+                CameraPhase.REVIEW -> ButtonRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+                    OutlinePillButton(stringResource(R.string.camera_retake), BridgeyIcons.PhotoCamera, actions.retake)
+                    GradientButton(stringResource(R.string.camera_send), BridgeyIcons.Send, actions.send, height = 48.dp)
+                }
                 else -> Shutter(enabled = state.phase == CameraPhase.READY, onClick = actions.shutter)
             }
         }

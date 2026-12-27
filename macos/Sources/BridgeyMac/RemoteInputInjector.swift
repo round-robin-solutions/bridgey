@@ -48,8 +48,10 @@ struct KeyStroke: Equatable {
         static let down: CGKeyCode = 125
         static let up: CGKeyCode = 126
         static let b: CGKeyCode = 11
+        static let c: CGKeyCode = 8
         static let f: CGKeyCode = 3
         static let p: CGKeyCode = 35
+        static let v: CGKeyCode = 9
     }
 }
 
@@ -74,6 +76,16 @@ extension RemoteKey {
         case .end: return KeyStroke(keyCode: KeyStroke.Code.end, modifiers: modifiers)
         case .f5: return KeyStroke(keyCode: KeyStroke.Code.f5, modifiers: modifiers)
         case .previousApp: return KeyStroke(keyCode: KeyStroke.Code.tab, modifiers: .command)
+        }
+    }
+}
+
+extension RemoteEditAction {
+    /// Command-C or Command-V, chosen here rather than on the wire.
+    var stroke: KeyStroke {
+        switch self {
+        case .copy: KeyStroke(keyCode: KeyStroke.Code.c, modifiers: .command)
+        case .paste: KeyStroke(keyCode: KeyStroke.Code.v, modifiers: .command)
         }
     }
 }

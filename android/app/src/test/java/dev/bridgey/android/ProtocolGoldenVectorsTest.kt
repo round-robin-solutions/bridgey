@@ -460,18 +460,20 @@ class ProtocolGoldenVectorsTest {
     /** The phone is the controller: what it would send must be exactly what the Mac host accepts. */
     @Test fun remoteInputAsTheControllerSendsIt() {
         var checked = 0
-        each("remoteInput") { vector ->
-            val spec = vector.optJSONObject("android") ?: return@each true
-            checked++
-            val input = remoteInput(spec)
-            val plaintext = vector.getJSONObject("plaintext")
-            val valid = vector.get("expect") != "reject"
-            if (input.isValid() != valid) return@each false
-            if (input.kind != vector.getString("kind")) return@each false
-            val encoded = JSONObject(RemoteInputCodec.encode(input, plaintext.getString("inputSessionId"), plaintext.getLong("sequence")).toString(Charsets.UTF_8))
-            normalize(encoded) == normalize(plaintext)
+        listOf("remoteInput", "remoteEdit").forEach { group ->
+            each(group) { vector ->
+                val spec = vector.optJSONObject("android") ?: return@each true
+                checked++
+                val input = remoteInput(spec)
+                val plaintext = vector.getJSONObject("plaintext")
+                val valid = vector.get("expect") != "reject"
+                if (input.isValid() != valid) return@each false
+                if (input.kind != vector.getString("kind")) return@each false
+                val encoded = JSONObject(RemoteInputCodec.encode(input, plaintext.getString("inputSessionId"), plaintext.getLong("sequence")).toString(Charsets.UTF_8))
+                normalize(encoded) == normalize(plaintext)
+            }
         }
-        assertTrue(checked >= 20)
+        assertTrue(checked >= 22)
     }
 
     /** Update all: both platforms read updates.status alike, and write the marked vectors exactly. */
@@ -543,6 +545,7 @@ class ProtocolGoldenVectorsTest {
             "DragEnd" -> RemoteInput.DragEnd
             "Text" -> RemoteInput.Text(spec.getString("text"))
             "Key" -> RemoteInput.Key(RemoteKey.entries.first { it.wire == spec.getString("key") }, spec.optBoolean("shift"))
+            "Edit" -> RemoteInput.Edit(dev.bridgey.android.remote.EditAction.entries.first { it.wire == spec.getString("action") })
             "Present" -> RemoteInput.Present(
                 PresentAction.entries.first { it.wire == spec.getString("action") },
                 spec.opt("x") as? Int, spec.opt("y") as? Int,

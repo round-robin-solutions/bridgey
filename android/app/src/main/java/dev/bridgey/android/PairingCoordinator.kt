@@ -2481,6 +2481,9 @@ class PairingCoordinator(
     fun sendRemoteInput(deviceId: String, kind: String, payload: ByteArray): Boolean =
         registry.session(deviceId)?.let { sendEncrypted(it, kind, payload) } == true
 
+    /** The device's latest map shows remote_edit_draft1: it takes Copy and Paste from remote control. */
+    fun remoteEditAvailable(deviceId: String): Boolean = registry.state(deviceId)?.remoteEdit == true
+
     /** Input messages skip the shared message-ID window: their encrypted sequence guards replays. */
     private fun receiveRemoteInput(current: Session, message: Message) {
         if (!registry.isActive(current) || message.sessionId != current.id) return
@@ -6099,6 +6102,7 @@ class PairingCoordinator(
                 remoteConnect = drafts[dev.bridgey.android.connect.CONNECT_FEATURE_KEY] == true,
                 remoteLanFirst = lanFirst,
                 remotePhoneControl = phoneControl,
+                remoteEdit = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.remote.REMOTE_EDIT_FEATURE_KEY),
                 remoteAgentsMirror = !current.agent && drafts[dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY] == true,
                 remoteCodesDetect = current.agent && drafts[dev.bridgey.android.agents.CODES_DETECT_FEATURE_KEY] == true,
                 battery = state.battery.takeIf { received[BridgeyFeature.BATTERY] != false },
