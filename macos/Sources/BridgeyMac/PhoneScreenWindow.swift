@@ -86,7 +86,7 @@ struct PhoneScreenHeader: View {
     let saveScreenshot: () -> Void
     @Environment(\.brand) private var c
 
-    static let height: CGFloat = 44
+    nonisolated static let height: CGFloat = 44
 
     var body: some View {
         let ended = model.endedMessage != nil

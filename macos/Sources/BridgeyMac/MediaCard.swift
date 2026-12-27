@@ -37,17 +37,25 @@ struct MediaCard: View {
     }
 
     @MainActor @ViewBuilder private func chips(shown: String) -> some View {
-        let row = HStack(spacing: 6) {
+        if snapshot {
+            chipRow(shown: shown).frame(maxWidth: .infinity, alignment: .leading).clipped()
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) { chipRow(shown: shown) }
+        }
+    }
+
+    @MainActor private func chipRow(shown: String) -> some View {
+        HStack(spacing: 6) {
             ForEach(state.sources) { source in
-                MediaCardChip(source: source, selected: source.id == shown, players: source.id == MediaDevices.thisMac ? playerItems : nil,
-                              select: { actions.select(source.id) })
+                chip(source, selected: source.id == shown)
             }
         }
-        if snapshot {
-            row.frame(maxWidth: .infinity, alignment: .leading).clipped()
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) { row }
-        }
+    }
+
+    @MainActor private func chip(_ source: MediaCardSource, selected: Bool) -> MediaCardChip {
+        // Only this Mac's chip has a menu: its player.
+        let players: (() -> [PopUpMenuItem])? = source.id == MediaDevices.thisMac ? { playerItems() } : nil
+        return MediaCardChip(source: source, selected: selected, players: players, select: { actions.select(source.id) })
     }
 
     /// This Mac's player: Automatic, Music, Spotify or another app (also in Settings).

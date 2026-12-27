@@ -112,7 +112,9 @@ final class PhoneScreenInput {
     var begin: () -> Void = {}
     /// A right click holds this long, a long press on the phone.
     var longPressSeconds: TimeInterval = 0.65
-    var schedule: (TimeInterval, @escaping () -> Void) -> Void = { delay, work in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }
+    var schedule: (TimeInterval, @escaping @MainActor @Sendable () -> Void) -> Void = { delay, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(work) }
+    }
 
     private var dragging = false
     private var holding = false
