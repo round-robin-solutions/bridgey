@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-// Files 2.0: the Phone files window (Photos and Videos, Files, Folders, Recent from phone) and its entries
-// in the panel and on the Devices page.
+// Files 2.0: the Phone files window (Photos and Videos, Files, Folders, Recent from phone) and its entry on
+// the Devices page.
 
 @MainActor
 enum PhoneFilesWindowController {
@@ -127,49 +127,6 @@ private struct PhoneFilesLiveView: View {
             PhoneFilesWindowView(model: model, promises: promises, quickLook: quickLook, showInFinder: showInFinder, addFiles: addFiles)
         }
         .ignoresSafeArea()
-    }
-}
-
-/// The panel's entry to Phone files and History, under the quick actions.
-struct PhoneFilesPanelEntry: View {
-    let model: PanelModel
-    let actions: PanelActions
-    @Environment(\.brand) private var c
-
-    var body: some View {
-        if model.onboardingDone, model.isConnected || model.hasTransferHistory {
-            HStack(spacing: 8) {
-                if model.isConnected {
-                    entry(symbol: "photo.on.rectangle.angled", title: L10n.text("phonefiles.entry", fallback: "Phone files"),
-                          help: L10n.text("phonefiles.entry.help", fallback: "Browse photos, documents and folders on the phone")) {
-                        actions.openPhoneFiles(model.targetDeviceID)
-                    }
-                    .disabled(!model.available.contains(.files))
-                }
-                entry(symbol: "clock.arrow.circlepath", title: L10n.text("history.entry", fallback: "History"),
-                      help: L10n.text("history.entry.help", fallback: "Every file sent and received")) {
-                    actions.openTransferHistory()
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-        }
-    }
-
-    private func entry(symbol: String, title: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .medium))
-                Text(title).font(BrandFont.body(12, .medium))
-            }
-            .foregroundStyle(c.on)
-            .frame(maxWidth: .infinity)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.s2))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleStyle())
-        .help(help)
     }
 }
 

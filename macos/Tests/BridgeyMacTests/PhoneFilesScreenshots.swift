@@ -181,7 +181,6 @@ final class PhoneFilesScreenshots: XCTestCase {
         model.rings = [DeviceRing(id: phone, deviceID: phone, name: "OnePlus 11", state: .connected, trusted: true, platform: "android", peer: nil)]
         model.targetDeviceID = phone
         model.available = Set(BridgeyFeature.allCases)
-        model.hasTransferHistory = true
         model.now = now
         model.transfers = [
             FileTransferRow(id: "a", name: "IMG_4412.HEIC", status: "Saved to Downloads/Bridgey", active: false, startedAt: now,

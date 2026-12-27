@@ -63,11 +63,10 @@ final class PhoneScreenScreenshots: XCTestCase {
         let peer = DiscoveredPeer(serviceName: "OnePlus 11", deviceIDHint: phoneID, deviceNameHint: "OnePlus 11", platformHint: "android",
                                   protocolVersionHint: 1, host: "10.0.0.2", port: 4000)
         model.rings = deviceRings(trusted: trusted, peers: [peer], state: model.state)
-        model.battery = RemoteBatteryStatus(level: 76, isCharging: true)
+        model.batteries = [phoneID: RemoteBatteryStatus(level: 76, isCharging: true)]
         model.now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 27, hour: 9, minute: 41))!
         model.available = Set(BridgeyFeature.allCases)
         model.screenPhones = [phoneID]
-        model.screenPhone = "OnePlus 11"
         model.status = screenStatusText(.waiting, phone: "OnePlus 11")
         for scheme in [ColorScheme.light, .dark] {
             let view = BrandRoot(reduceMotion: false) {

@@ -123,7 +123,7 @@ final class CodeModelScreenshots: XCTestCase {
                 let peer = DiscoveredPeer(serviceName: "OnePlus 11", deviceIDHint: phone, deviceNameHint: "OnePlus 11", platformHint: "android",
                                           protocolVersionHint: 1, host: "10.0.0.2", port: 4000)
                 model.rings = deviceRings(trusted: [TrustedDeviceInfo(id: phone, name: "OnePlus 11")], peers: [peer], state: model.state)
-                model.battery = RemoteBatteryStatus(level: 76, isCharging: true)
+                model.batteries = [phone: RemoteBatteryStatus(level: 76, isCharging: true)]
                 model.available = Set(BridgeyFeature.allCases)
                 model.codeModel = card
                 let view = BrandRoot(reduceMotion: false) {

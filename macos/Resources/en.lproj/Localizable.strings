@@ -278,6 +278,9 @@
 "menu.position" = "%1$d of %2$d";
 "menu.selected" = "Selected";
 "menu.submenu" = "Submenu";
+"dock.clipboard" = "Clipboard";
+"dock.clipboard.help" = "Text and images from the last 7 days";
+"dock.transfers.moving" = "Files are moving";
 "panel.battery" = "Battery %d%%";
 "panel.battery.charging" = "Battery %d%%, charging";
 "panel.call.usePhone" = "Use the phone to control this call.";
@@ -290,10 +293,7 @@
 "panel.batch.filesTo" = "%1$d files to %2$@";
 "panel.batch.itemsFrom" = "%1$d items from %2$@";
 "panel.batch.itemsTo" = "%1$d items to %2$@";
-"panel.chip.connected.help" = "Connected. Click for options.";
 "panel.chip.pair.help" = "Pair with %@";
-"panel.chip.reconnect.help" = "Connect to %@";
-"panel.chip.select.help" = "Send to %@. Right-click for options.";
 "panel.connect" = "Connect";
 "panel.connecting" = "Connecting to %@";
 "panel.connecting.detail" = "Setting up a secure session";
@@ -310,10 +310,11 @@
 "panel.quit" = "Quit Bridgey";
 "panel.searching" = "Looking for devices";
 "panel.searching.detail" = "Keep both devices on the same Wi-Fi network.";
+"panel.send.callCopied" = "Call the Copied Number";
+"panel.send.more" = "Send something else";
 "panel.settings" = "Settings…";
-"panel.settings.help" = "Settings";
+"panel.settings.help" = "Settings and more";
 "panel.transfer.details" = "Details";
-"panel.useDevice" = "Use %@";
 "panel.verify.match" = "Codes match";
 "quit.moving.title" = "Files are still moving. Quit Bridgey?";
 "quit.moving.detail" = "They stop where they are. You can send what is missing again.";
@@ -325,19 +326,8 @@
 "paste.progress.percent" = "Pasting from %1$@… %2$d%%";
 "permission.offEverywhere" = "Off for every device";
 "permission.offRemote" = "Off on %@";
-"quick.call" = "Call";
-"quick.call.help" = "Call the phone number currently in the clipboard";
 "quick.find" = "Find";
-"quick.find.help" = "Ring the device until you stop it";
-"quick.link" = "Link";
-"quick.link.help" = "Open the copied link or the current browser tab on another device";
-"quick.media" = "Media";
-"quick.media.help" = "Choose the player your other devices control";
-"quick.media.refresh" = "Refresh Player";
-"quick.phone" = "Phone";
-"quick.phone.help" = "Take a photo with the phone or see its screen";
 "quick.ping" = "Ping";
-"quick.ping.help" = "Play a short alert on another device";
 "remote.accessibility" = "Accessibility access";
 "remote.accessibility.allowed" = "Allowed";
 "remote.accessibility.off" = "Needed to move the pointer and type. macOS asks when you first allow a device. If you said no, turn on Bridgey in Privacy & Security > Accessibility.";
@@ -394,8 +384,6 @@
 "ring.new" = "New device";
 "ring.tailnet" = "On your tailnet";
 "ring.offline" = "Offline";
-"ring.private" = "Private";
-"ring.relay" = "Relay";
 "send.connect" = "Connect a device to send";
 "send.empty" = "Nothing copied yet";
 "send.help" = "Send the clipboard";
@@ -713,11 +701,11 @@
 "ring.retrying" = "Retrying…";
 "ring.cantReach" = "Can’t reach. Retrying";
 "ring.lastSeen" = "%1$@ (last seen %2$@)";
-"ring.reconnecting.help" = "Reconnecting to %@. Click to retry now.";
-"ring.cantReach.help" = "Can’t reach %@. Bridgey keeps retrying. Click to retry now.";
+"ring.reconnecting.help" = "Reconnecting to %@.";
+"ring.cantReach.help" = "Can’t reach %@. Bridgey keeps retrying.";
 "ring.away" = "Not nearby";
 "ring.away.detail" = "Not on this network";
-"ring.away.help" = "%@ has not been on this network for over an hour. Bridgey checks every 10 minutes. Click to retry now.";
+"ring.away.help" = "%@ has not been on this network for over an hour. Bridgey checks every 10 minutes.";
 "ring.namesake.help" = "A new device named %@ is nearby. If this device was reset, pair the new one and remove this one.";
 "panel.retryNow" = "Retry now";
 "panel.lookAgain" = "Look for devices again";
@@ -993,7 +981,6 @@
 "history.download" = "Downloaded";
 "history.empty" = "No transfers yet";
 "history.empty.detail" = "Files and folders you send or receive show here for 30 days.";
-"history.entry" = "History";
 "history.entry.help" = "Every file sent and received";
 "history.files" = "%d files";
 "history.filter.all" = "Sent and received";
@@ -1236,8 +1223,6 @@
 "tray.sent" = "Sent %d items to %@";
 "tray.notSent.one" = "The item was not sent";
 "tray.notSent" = "Not everything was sent";
-"panel.sendFiles" = "Send files";
-"panel.trayCount" = "Tray · %d";
 "chip.original" = "Original";
 "chip.noLocation" = "Original, no location";
 "chip.noMetadata" = "Original, metadata removed";
@@ -1458,7 +1443,7 @@
 "camera.feature" = "Take photos for the Mac";
 "camera.settings.clipboard" = "Copy photos from the phone camera to the clipboard";
 "camera.settings.clipboard.detail" = "Ready to paste as soon as the photo arrives";
-"camera.settings.note" = "In the menu bar panel, choose Phone > Take Photo with your phone. The phone opens its camera once it is unlocked; the photo lands in Received files.";
+"camera.settings.note" = "In the menu bar panel, click your phone and choose Take a Photo. The phone opens its camera once it is unlocked; the photo lands in Received files.";
 "camera.status.asked" = "Take the photo on %@";
 "camera.status.busy" = "%@ is already taking a photo";
 "camera.status.cancelled" = "Photo cancelled";
@@ -1472,8 +1457,6 @@
 "camera.status.saved" = "Photo from %@ saved";
 "camera.status.sending" = "Receiving the photo from %@";
 "camera.status.waiting" = "Waiting for the photo from %@";
-"quick.file.photo" = "Take Photo with %@";
-"quick.file.photo.none" = "Take Photo with Phone";
 "intent.camera.description" = "Opens the camera on a paired phone and returns the photo when you take it.";
 "intent.camera.title" = "Take Photo with Phone";
 "call.confirm.title" = "Call %1$@ from %2$@?";
@@ -1554,12 +1537,10 @@
 "updates.remoteStart" = "Let paired devices start updates on this Mac";
 "updates.remoteStart.detail" = "Only starts Bridgey’s own signed update from this Mac’s channel.";
 /* Phone screen to Mac */
-"panel.phoneScreen" = "Show Phone Screen";
-"quick.file.screen" = "Show Screen of %@";
 "screen.settings.card" = "Phone screen";
 "screen.settings.switch" = "Show phone screens";
 "screen.settings.switch.detail" = "See your phone’s screen in a window on this Mac.";
-"screen.settings.note" = "In the menu bar panel, choose Phone > Show Screen, or start sharing on the phone. If the phone allows this Mac, Control in the window taps, scrolls and types on it. The phone shows a notification with Stop while it shares; nothing is recorded, and this Mac keeps only the screenshots you save.";
+"screen.settings.note" = "In the menu bar panel, click your phone and choose Show Screen, or start sharing on the phone. If the phone allows this Mac, Control in the window taps, scrolls and types on it. The phone shows a notification with Stop while it shares; nothing is recorded, and this Mac keeps only the screenshots you save.";
 "screen.status.notConnected" = "%@ is not connected";
 "screen.status.asked" = "Asking %@ to share its screen";
 "screen.status.expired" = "No answer from %@";
@@ -2226,7 +2207,6 @@
 
 /* Clipboard History window (ClipboardHistoryWindow.swift) and Settings > Clipboard. */
 "cliphistory.title" = "Clipboard History";
-"cliphistory.menu" = "Clipboard History…";
 "cliphistory.image.size" = "Image · %@";
 "cliphistory.image.title" = "Image · %1$@ · %2$@";
 "cliphistory.dimensions" = "%1$d × %2$d";

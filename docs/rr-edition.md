@@ -28,7 +28,7 @@ v0.10 is still stabilisation, before the v1.0 protocol freeze and wider device a
 | Releases | GitHub Actions on `v*` tags | `scripts/rr/release.sh` on our own machines; `release.yml` is manual-only |
 | Android design | Material defaults | Direction B "Stream": device rings, activity stream, send bar (Round Robin theme) |
 | Android activity stream | none | Local, private history of what moved between devices (see below) |
-| macOS design | SwiftUI defaults | Direction B "Stream": 360 pt menu-bar panel with device chips, live cards, activity stream, quick actions and send bar; Settings window with a sidebar (Round Robin theme, bundled Space Grotesk and Inter) |
+| macOS design | SwiftUI defaults | Direction B "Stream": 360 pt menu-bar panel with device chips, live cards, activity stream, media card, dock and send bar; Settings window with a sidebar (Round Robin theme, bundled Space Grotesk and Inter) |
 | macOS activity stream | none | The same private, local history on the Mac (see below) |
 | Remote control | planned for 0.7 | Phone as touchpad, keyboard and presentation remote for the Mac, through the draft `remote_input_draft1` (see below) |
 | Phone screen on the Mac | planned for 0.9 | View-only prototype: the Mac shows the phone's screen in a window, H.264 from MediaProjection to VideoToolbox over the session, off by default on both sides (draft `screen_draft1`, see below and [screen-sharing.md](screen-sharing.md)) |
@@ -243,8 +243,8 @@ The Mac can show the phone's screen in a window, view only, through the draft `s
   or the "MacBook Air wants to see your screen" notification with Share and Not now. Android's own
   dialog asks every time. While it runs: "Your screen is being shared with MacBook Air" with Stop;
   locking the phone stops it.
-- **Mac:** Settings > Remote control > Show phone screens. Show Screen is in the panel's Phone menu
-  and the device menu. The window keeps the phone's shape, follows rotation, shows latency, Mb/s and
+- **Mac:** Settings > Remote control > Show phone screens. Show Screen is in the phone's menu in
+  the panel. The window keeps the phone's shape, follows rotation, shows latency, Mb/s and
   frames a second, and closing it stops the share. Nothing is recorded; Save screenshot keeps one picture.
 - **Control** from the Mac: see "The Mac controls the phone" below.
 

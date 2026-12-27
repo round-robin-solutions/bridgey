@@ -150,9 +150,9 @@ final class BridgeyMenuTests: XCTestCase {
         DeviceRing(id: "d1", deviceID: "d1", name: "OnePlus 11", state: state, trusted: true, platform: "android", peer: nil, route: route, held: held)
     }
 
-    private func titles(_ ring: DeviceRing, _ offers: DeviceChipOffers = DeviceChipOffers(), battery: RemoteBatteryStatus? = nil, chosen: Bool? = nil,
+    private func titles(_ ring: DeviceRing, _ offers: DeviceChipOffers = DeviceChipOffers(), battery: RemoteBatteryStatus? = nil,
                         actions: PanelActions = PanelActions()) -> [String] {
-        DeviceChipMenu.items(for: ring, offers: offers, battery: battery, chosen: chosen, rediscovering: false, now: Date(), actions: actions)
+        DeviceChipMenu.items(for: ring, offers: offers, battery: battery, rediscovering: false, now: Date(), actions: actions)
             .map { $0.isSeparator ? "-" : $0.title }
     }
 
@@ -161,10 +161,10 @@ final class BridgeyMenuTests: XCTestCase {
         let phone = DeviceChipOffers(ping: true, find: true, screen: true, photo: true, files: true)
         XCTAssertEqual(titles(ring(.connected, route: wifi), phone, battery: RemoteBatteryStatus(level: 82, isCharging: false)),
                        ["Same Wi-Fi \u{00B7} Battery 82%", "Ping", "Find", "-", "Show Screen", "Take a Photo", "Phone Files", "-", "Device Settings\u{2026}", "Disconnect"])
-        XCTAssertEqual(titles(ring(.connected), DeviceChipOffers(ping: true, find: true, ringing: true, moving: true), chosen: false),
-                       ["Connected", "Ping", "Stop", "-", "Use OnePlus 11", "Device Settings\u{2026}", "Disconnect (files are moving)"])
+        XCTAssertEqual(titles(ring(.connected), DeviceChipOffers(ping: true, find: true, ringing: true, moving: true)),
+                       ["Connected", "Ping", "Stop", "-", "Device Settings\u{2026}", "Disconnect (files are moving)"])
         XCTAssertEqual(titles(ring(.offline, held: true)), ["Disconnected", "Connect", "Look for devices again", "-", "Device Settings\u{2026}"])
-        XCTAssertEqual(titles(ring(.offline)), ["Offline", "Device Settings\u{2026}"])
+        XCTAssertEqual(titles(ring(.offline)), ["Offline", "Connect", "-", "Device Settings\u{2026}"])
     }
 
     func testADevicesMenuActsOnThatDevice() throws {
@@ -173,7 +173,7 @@ final class BridgeyMenuTests: XCTestCase {
         actions.pingDevice = { calls.append("ping " + $0) }
         actions.findDevice = { calls.append("find " + $0) }
         actions.takePhotoWith = { calls.append("photo " + $0) }
-        let items = DeviceChipMenu.items(for: ring(.connected), offers: DeviceChipOffers(ping: true, find: true, photo: true), battery: nil, chosen: nil,
+        let items = DeviceChipMenu.items(for: ring(.connected), offers: DeviceChipOffers(ping: true, find: true, photo: true), battery: nil,
                                          rediscovering: false, now: Date(), actions: actions)
         XCTAssertTrue(try XCTUnwrap(items.first).isHeader)
         for title in ["Ping", "Find", "Take a Photo"] { try XCTUnwrap(items.first { $0.title == title }).action() }

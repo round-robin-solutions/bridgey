@@ -74,7 +74,7 @@ process argument, never through a shell. No input is passed. A run is stopped af
   the foreground could start it. If the Mac's "Open links from other devices right away" is on (off by
   default), the link opens in the Mac's default browser, at most one per phone every 3 seconds.
   Otherwise it waits on the Mac like any received link.
-- **Mac to phone:** the panel's Link button is now a menu: Send the Copied Link, and Send the
+- **Mac to phone:** the + of the panel's send bar has Send the Copied Link, and Send the
   Current Safari (or Chrome) Tab. A fixed AppleScript asks the browser used last for the front
   tab's address. macOS asks for Automation access to that browser the first time it is used, never
   before.
@@ -107,7 +107,7 @@ open apps or run Shortcuts. On real devices:
 4. Device Controls, the widget and the Lock Mac tile: see the Android steps in the report.
 5. Share a page from Chrome on the phone, choose Open on Mac, then Open. With "Open links from
    phones right away" on, the Mac's browser opens it; off, it waits in the panel.
-6. On the Mac, open a page in Safari, then panel > Link > Send the Current Safari Tab. Allow
+6. On the Mac, open a page in Safari, then panel > + > Send the Current Safari Tab. Allow
    Automation when asked. The phone shows the link.
 7. Settings > Devices on the Mac and the Connection tab on the phone: route, round trip, last
    disconnect after toggling Wi-Fi, reconnects today. Export diagnostics and check `health`.
@@ -159,7 +159,7 @@ removes the Do Not Disturb Bridgey set).
 
 ## Phone camera to Mac
 
-"Take Photo with OnePlus 11" is in the menu bar panel's Phone menu and is a Shortcuts action (Take
+Take a Photo is in the phone's menu in the menu bar panel and is a Shortcuts action (Take
 Photo with Phone, which waits up to two minutes and returns the photo). The phone shows a
 full-screen camera with one shutter button and a flash button, then the photo with Retake and Send; it asks for the camera permission the first time. It
 opens only when the phone is unlocked and the person taps (Android does not let an app start an
