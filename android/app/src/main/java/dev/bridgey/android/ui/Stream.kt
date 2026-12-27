@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -42,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,6 +55,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.bridgey.android.FileTransferState
 import dev.bridgey.android.MacMediaState
 import dev.bridgey.android.R
+import dev.bridgey.android.TransferBatch
 import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.activity.ActivityKind
 import dev.bridgey.android.activity.ActivityPeerState
@@ -77,7 +76,29 @@ sealed interface LiveCard {
 
     /** [expanded] opens a folder card on its file list at first (screenshots); the user toggles it by tapping. */
     data class Transfer(val transfer: FileTransferState, val cancelAll: Boolean = false, val expanded: Boolean = false) : LiveCard {
-        override val key get() = "transfer:${transfer.id}"
+        override val key get() = "transfer:${transfer.batch?.id ?: transfer.id}"
+    }
+
+    /** Files that move together (TransferBatches.kt). [rows] still run, wait or can be retried; the rest have arrived. */
+    data class Batch(val batch: TransferBatch, val rows: List<FileTransferState>, val cancelAll: Boolean = false, val expanded: Boolean = false) : LiveCard {
+        override val key get() = "transfer:${batch.id}"
+        val active: Boolean get() = rows.any { it.active }
+        val outgoing: Boolean get() = rows.first().outgoing != false
+        val deviceId: String? get() = rows.first().deviceId
+        val deviceName: String get() = rows.first().deviceName
+        val failed: Int get() = rows.count { !it.active }
+        val done: Int get() = (batch.total - rows.size).coerceAtLeast(0)
+
+        /** The file that moves now; with several at once, the one that started first. */
+        val current: FileTransferState? get() = rows.filter { it.active && !it.queued }.minByOrNull { it.startedAtMillis }
+
+        /** Sending: how much of the whole batch is there. Receiving, where nobody knows the total: the current file's own. */
+        val progress: Float?
+            get() = if (outgoing) {
+                ((done + rows.sumOf { it.progressPercent ?: 0 } / 100f) / batch.total.coerceAtLeast(1)).coerceIn(0f, 1f)
+            } else {
+                current?.progressPercent?.let { it / 100f }
+            }
     }
 
     data class Link(val url: String, val deviceName: String) : LiveCard {
@@ -116,8 +137,11 @@ sealed interface LiveCard {
 class LiveActions(
     val cancelTransfer: (String) -> Unit = {},
     val cancelAllTransfers: () -> Unit = {},
+    /** Every running or waiting file of one card. */
+    val cancelTransfers: (List<String>) -> Unit = {},
     val retryTransfer: (String) -> Unit = {},
-    val dismissTransfers: () -> Unit = {},
+    /** One ended transfer leaves its card; the others keep theirs. */
+    val dismissTransfer: (String) -> Unit = {},
     val openLink: () -> Unit = {},
     val dismissLink: () -> Unit = {},
     val stopRinging: () -> Unit = {},
@@ -451,7 +475,7 @@ private fun LazyListScope.liveItems(live: List<LiveCard>, actions: LiveActions, 
 
 @Composable
 private fun StreamHeader(section: DaySection, first: Boolean) {
-    SectionLabel(sectionTitle(section), Modifier.padding(top = if (first) 20.dp else 24.dp, bottom = 8.dp))
+    SectionLabel(sectionTitle(section), Modifier.padding(top = if (first) 12.dp else 24.dp, bottom = 8.dp))
 }
 
 /** A new row drops from 24 dp above and grows from 0.7 on the pop spring; opacity on the effects spring. */
@@ -495,6 +519,7 @@ private fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, la
     val colors = BridgeyTheme.colors
     val (icon, tint) = when (card) {
         is LiveCard.Transfer -> (if (card.transfer.kind == dev.bridgey.android.TransferKind.FOLDER) BridgeyIcons.Folder else BridgeyIcons.Description) to Tint.GREEN
+        is LiveCard.Batch -> (if (card.batch.photos) BridgeyIcons.Image else BridgeyIcons.Description) to Tint.GREEN
         is LiveCard.Link -> BridgeyIcons.Link to Tint.BLUE
         is LiveCard.Ringing -> BridgeyIcons.MyLocation to Tint.PURPLE
         is LiveCard.Media -> BridgeyIcons.MusicNote to Tint.BLUE
@@ -520,6 +545,7 @@ private fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, la
                 } else {
                     TransferCardContent(card.transfer, card.cancelAll, actions)
                 }
+                is LiveCard.Batch -> BatchCardContent(card, actions)
                 is LiveCard.Link -> {
                     CardText(stringResource(R.string.live_link_title, card.deviceName), card.url, singleLineDetail = false)
                     CardActions {
@@ -584,54 +610,6 @@ internal fun CardText(title: String, detail: String?, singleLineDetail: Boolean 
 internal fun CardActions(content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) { content() }
 }
-
-@Composable
-private fun TransferCardContent(transfer: FileTransferState, cancelAll: Boolean, actions: LiveActions) {
-    CardText(transfer.name, compactTransferStatus(transfer, stringResource(R.string.file_status_preparing)))
-    val percent = transfer.progressPercent
-    if (transfer.active && transfer.queued) {
-        CardActions {
-            if (cancelAll) TonalPillButton(stringResource(R.string.transfers_cancel_all), actions.cancelAllTransfers, tint = Tint.NEUTRAL)
-            TonalPillButton(stringResource(R.string.action_cancel), { actions.cancelTransfer(transfer.id) }, tint = Tint.NEUTRAL)
-        }
-    } else if (transfer.active) {
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (percent != null) {
-                LinearProgressIndicator(
-                    progress = { percent / 100f },
-                    modifier = Modifier.weight(1f).height(6.dp),
-                    color = BridgeyTheme.colors.primary,
-                    trackColor = BridgeyTheme.colors.surface3,
-                    strokeCap = StrokeCap.Round,
-                    drawStopIndicator = {},
-                )
-                Text("$percent%", style = BridgeyType.smallStrong)
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier.weight(1f).height(6.dp),
-                    color = BridgeyTheme.colors.primary,
-                    trackColor = BridgeyTheme.colors.surface3,
-                    strokeCap = StrokeCap.Round,
-                )
-            }
-        }
-        CardActions {
-            if (cancelAll) TonalPillButton(stringResource(R.string.transfers_cancel_all), actions.cancelAllTransfers, tint = Tint.NEUTRAL)
-            TonalPillButton(stringResource(R.string.action_cancel), { actions.cancelTransfer(transfer.id) }, tint = Tint.NEUTRAL)
-        }
-    } else {
-        CardActions {
-            TonalPillButton(stringResource(R.string.action_dismiss), actions.dismissTransfers, tint = Tint.NEUTRAL)
-            TonalPillButton(stringResource(R.string.action_retry), { actions.retryTransfer(transfer.id) })
-        }
-    }
-}
-
-/** Status line without the file name the card already shows. */
-internal fun compactTransferStatus(transfer: FileTransferState, preparing: String): String = transfer.status
-    .substringAfter(": ", transfer.status)
-    .replace(Regex("^(Sending|Receiving)\\s+${Regex.escape(transfer.name)}:?\\s*"), "")
-    .ifBlank { if (transfer.active) preparing else transfer.status }
 
 @Composable
 private fun MediaCardContent(card: LiveCard.Media, actions: LiveActions) {

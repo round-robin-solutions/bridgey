@@ -109,7 +109,9 @@ class FileSendQueueTest {
         ).associateBy { it.id }
 
         assertEquals(listOf("a", "b", "c"), dev.bridgey.android.ui.liveTransfers(transfers).map { it.id })
-        assertTrue(dev.bridgey.android.ui.showsCancelAll(transfers.values))
-        assertFalse(dev.bridgey.android.ui.showsCancelAll(listOf(transfers.getValue("a"))))
+        fun cancelAll(rows: Map<String, FileTransferState>) =
+            dev.bridgey.android.ui.transferCards(rows).map { (it as dev.bridgey.android.ui.LiveCard.Transfer).cancelAll }
+        assertEquals(listOf(true, false, false), cancelAll(transfers))
+        assertEquals(listOf(false), cancelAll(transfers.filterKeys { it == "a" }))
     }
 }

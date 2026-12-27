@@ -137,8 +137,10 @@ is not shown in the notification or stored for these actions.
   Use ⌘-click on Mac or Ctrl-click with an Android keyboard to toggle separate files; add Shift
   to include another range. ⌘A/Ctrl+A selects loaded files, and Escape clears the selection.
   [All selection shortcuts and keyboard controls](file-selection.md).
-- Several files go one after another in a queue. Each can be cancelled on its own. An interrupted
-  send can be retried once the devices reconnect.
+- Several files go one after another in a queue. On the phone, files sent together share one card on
+  Home: "Sending 30 photos to Work Mac", "4 of 30 sent". **Cancel** stops them all; **Show files** lists
+  them, and each can be cancelled on its own. An interrupted send can be retried once the devices
+  reconnect. **Dismiss** removes only that card.
 - **Where they land:** Android saves to `Download/Bridgey`. The Mac saves to `Downloads/Bridgey` by
   default; change it in Settings > Sharing > Files (Received files). A file never replaces an existing one.
 - **On the phone, a received file's notification** opens the file, with **Share** and **Show in folder**. An APK

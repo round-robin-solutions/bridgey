@@ -3,7 +3,6 @@ package dev.bridgey.android.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
@@ -76,26 +74,7 @@ internal fun FolderCardContent(transfer: FileTransferState, cancelAll: Boolean, 
         )
         if (transfer.active) {
             val progress = FolderText.progress(folder)
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (progress != null) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.weight(1f).height(6.dp),
-                        color = colors.primary,
-                        trackColor = colors.surface3,
-                        strokeCap = StrokeCap.Round,
-                        drawStopIndicator = {},
-                    )
-                    Text("${(progress * 100).toInt()}%", style = BridgeyType.smallStrong)
-                } else if (folder.waiting == FolderWaiting.MANIFEST) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.weight(1f).height(6.dp),
-                        color = colors.primary,
-                        trackColor = colors.surface3,
-                        strokeCap = StrokeCap.Round,
-                    )
-                }
-            }
+            if (progress != null || folder.waiting == FolderWaiting.MANIFEST) TransferProgressBar(progress)
         }
         if (expanded && canExpand) FolderFiles(folder)
         if (canExpand) {
@@ -121,8 +100,13 @@ internal fun FolderCardContent(transfer: FileTransferState, cancelAll: Boolean, 
                 if (cancelAll) TonalPillButton(stringResource(R.string.transfers_cancel_all), actions.cancelAllTransfers, tint = Tint.NEUTRAL)
                 TonalPillButton(stringResource(R.string.action_cancel), { actions.cancelTransfer(transfer.id) }, tint = Tint.NEUTRAL)
             }
-            folder.end == FolderEnd.INTERRUPTED -> TonalPillButton(stringResource(R.string.action_dismiss), actions.dismissTransfers, tint = Tint.NEUTRAL)
-            else -> TonalPillButton(stringResource(R.string.action_dismiss), actions.dismissTransfers, tint = Tint.NEUTRAL)
+            else -> {
+                TonalPillButton(stringResource(R.string.action_dismiss), { actions.dismissTransfer(transfer.id) }, tint = Tint.NEUTRAL)
+                // Only the sender can resume a folder; one that was arriving waits for the other device.
+                if (folder.end == FolderEnd.INTERRUPTED && folder.outgoing) {
+                    TonalPillButton(stringResource(R.string.action_retry), { actions.retryTransfer(transfer.id) })
+                }
+            }
         }
     }
 }

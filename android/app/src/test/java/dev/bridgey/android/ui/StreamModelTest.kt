@@ -159,6 +159,68 @@ class StreamModelTest {
     }
 
     @Test
+    fun filesSentTogetherShareOneCard() {
+        val batch = dev.bridgey.android.TransferBatch("p1", total = 30, photos = true)
+        fun photo(id: String, at: Long, active: Boolean, queued: Boolean = false, percent: Int? = null) = FileTransferState(
+            id, "$id.jpg", "status", active, percent, startedAtMillis = at, retryable = !active,
+            deviceId = "a", deviceName = "Work Mac", queued = queued, outgoing = true, batch = batch,
+        )
+        val single = FileTransferState("z", "z.pdf", "Receiving z.pdf: 10%", active = true, progressPercent = 10, startedAtMillis = 1, outgoing = false)
+        val rows = listOf(photo("p5", 5, active = true, percent = 50), photo("p2", 2, active = false), photo("p6", 6, active = true, queued = true), single)
+        val cards = transferCards(rows.associateBy { it.id })
+        val card = cards[0] as LiveCard.Batch
+        assertEquals("transfer:p1", card.key)
+        assertEquals(listOf("p5", "p2", "p6"), card.rows.map { it.id })
+        assertEquals(27, card.done)
+        assertEquals(1, card.failed)
+        assertEquals("p5", card.current?.id)
+        assertEquals(27.5f / 30f, card.progress!!, 0.0001f)
+        assertTrue(card.cancelAll)
+        assertEquals(LiveCard.Transfer(single), cards[1])
+
+        // Only one is left to retry: its own card names it.
+        assertEquals(listOf(LiveCard.Transfer(rows[1])), transferCards(mapOf("p2" to rows[1])))
+    }
+
+    @Test
+    fun aTransferCardSaysNothingTwice() {
+        fun t(status: String, active: Boolean = true) = FileTransferState("1", "a: b.pdf", status, active, null)
+        assertEquals("12 MB of 40 MB \u00B7 3 MB/s", compactTransferStatus(t("Sending a: b.pdf: 30% \u00B7 12 MB of 40 MB \u00B7 3 MB/s"), "Preparing"))
+        assertEquals("12 MB из 40 MB", compactTransferStatus(t("Отправка a: b.pdf: 30% \u00B7 12 MB из 40 MB"), "Preparing"))
+        assertEquals("Queued", compactTransferStatus(t("Queued"), "Preparing"))
+        // Why it ended stays whole.
+        assertEquals("Transfer stalled: no data", compactTransferStatus(t("Transfer stalled: no data", active = false), "Preparing"))
+    }
+
+    @Test
+    fun homeShowsTheTargetFirstAndServersAfterComputers() {
+        val trusted = listOf(TrustedDevice("s", "OVH", platform = "cli"), TrustedDevice("p", "Personal Mac"), TrustedDevice("w", "Work Mac"))
+        val rings = deviceRings(trusted, listOf(peer("z", "Studio")), PairingState.Connected("s", "OVH"))
+        assertEquals(listOf("w", "p", "s", "z"), homeRings(rings, "w").map { it.deviceId })
+        assertEquals(listOf("p", "w", "s", "z"), homeRings(rings, null).map { it.deviceId })
+    }
+
+    @Test
+    fun iPhonesAndIPadsAreNotLaptops() {
+        assertEquals("ios", devicePlatform(null, "ios", "Anna's phone"))
+        assertEquals("ipados", devicePlatform(null, "ios", "Anna's iPad"))
+        // Away, or trusted as a device again: only the name is left.
+        assertEquals("ipados", devicePlatform("device", null, "Anna's iPad"))
+        assertEquals("ios", devicePlatform(null, null, "Anna's iPhone"))
+        assertEquals("cli", devicePlatform("cli", null, "iPad backup server"))
+        assertEquals("macos", devicePlatform(null, "macos", "Work Mac"))
+        assertNull(devicePlatform("device", null, "Work Mac"))
+    }
+
+    @Test
+    fun homeKeepsTheMediaCardForAMomentAfterAPause() {
+        assertTrue(showsHomeMedia(playing = true, lastPlayedAt = 0, now = now))
+        assertTrue(showsHomeMedia(playing = false, lastPlayedAt = now - 60_000, now = now))
+        assertFalse(showsHomeMedia(playing = false, lastPlayedAt = now - HOME_MEDIA_LINGER_MILLIS, now = now))
+        assertFalse(showsHomeMedia(playing = false, lastPlayedAt = 0, now = now))
+    }
+
+    @Test
     fun finishedTransfersMapToStreamEvents() {
         // The outcome is set where a transfer ends (FolderActivityTest covers folders); the status is only text.
         fun t(outcome: dev.bridgey.android.TransferEnd?, active: Boolean = false, retryable: Boolean = false) =

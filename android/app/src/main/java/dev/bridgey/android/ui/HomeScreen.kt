@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,7 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -61,11 +62,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.bridgey.android.BridgeyFeature
 import dev.bridgey.android.R
 import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.ui.motion.LocalMotion
@@ -90,12 +91,17 @@ data class HomeState(
     val rediscovering: Boolean = false,
     /** Files can go to the target: the attach button opens the attach sheet. */
     val canAttach: Boolean = false,
+    /** A few letters about the target ("In use", "Idle"); null shows "Send to". */
     val targetDetail: String? = null,
+    /** Why the clipboard, or a file, cannot go to the target now; null when it can. */
+    val clipboardBlock: SendBlock? = null,
+    val filesBlock: SendBlock? = null,
+    /** Goes up by one each time the target confirms a clipboard sent from here. */
+    val clipboardDeliveries: Int = 0,
 )
 
 class HomeActions(
     val openSettings: () -> Unit = {},
-    val selectRing: (DeviceRing) -> Unit = {},
     val openDevice: (DeviceRing) -> Unit = {},
     val pairRing: (DeviceRing) -> Unit = {},
     val addDevice: () -> Unit = {},
@@ -103,14 +109,16 @@ class HomeActions(
     val sendClipboard: () -> Unit = {},
     /** Opens the attach sheet (photos, documents, folders) for the target. */
     val attach: () -> Unit = {},
+    /** A greyed Send or attach button was tapped: say why it is off. */
+    val explainBlock: (BridgeyFeature, SendBlock) -> Unit = { _, _ -> },
     /** Restarts discovery, announces this phone again and retries every paired device now. */
     val lookForDevices: () -> Unit = {},
     val live: LiveActions = LiveActions(),
     val timeline: TimelineActions = TimelineActions(),
 )
 
-/** Light mode band: status bar + 64 dp app bar + 112 dp rings + 16 dp. */
-private val HomeBand = 192.dp
+/** Light mode band: status bar + 56 dp app bar + 118 dp rings + 10 dp. */
+private val HomeBand = 184.dp
 
 /**
  * Home: device rings, then what moved between them, newest first. The one main action is
@@ -130,7 +138,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostSta
                     RingStrip(state, actions)
                 }
             }
-            FilterChips(filter, onFilter = { filter = it }, modifier = Modifier.padding(top = 28.dp))
+            FilterChips(filter, onFilter = { filter = it }, modifier = Modifier.padding(top = 12.dp))
             val motion = LocalMotion.current
             AnimatedContent(
                 targetState = filter,
@@ -150,7 +158,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostSta
                     StreamList(
                         rows = rows,
                         live = if (shownFilter == StreamFilter.ALL || shownFilter == StreamFilter.FILES) {
-                            state.live.filter { shownFilter == StreamFilter.ALL || it is LiveCard.Transfer }
+                            state.live.filter { shownFilter == StreamFilter.ALL || it is LiveCard.Transfer || it is LiveCard.Batch }
                         } else {
                             emptyList()
                         },
@@ -186,7 +194,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostSta
 private fun HomeAppBar(openSettings: () -> Unit, lookForDevices: () -> Unit, rediscovering: Boolean) {
     val colors = BridgeyTheme.colors
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -210,22 +218,29 @@ private fun HomeAppBar(openSettings: () -> Unit, lookForDevices: () -> Unit, red
 @Composable
 private fun ringWidth() = if (largeText()) 128.dp else 92.dp
 
-/** Device rings: 92 dp columns, centred, scrolling sideways after five. */
+/** Device rings: 92 dp columns, centred, scrolling sideways when they do not fit. The send bar's device leads. */
 @Composable
 private fun RingStrip(state: HomeState, actions: HomeActions) {
+    val targetId = state.target?.deviceId
+    val rings = remember(state.rings, targetId) { homeRings(state.rings, targetId) }
+    val listState = rememberLazyListState()
+    // The list keeps its place by key, so a new first device would sit out of sight to the left.
+    LaunchedEffect(targetId) { listState.scrollToItem(0) }
     LazyRow(
-        Modifier.fillMaxWidth().heightIn(min = 112.dp),
+        Modifier.fillMaxWidth(),
+        state = listState,
         contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        itemsIndexed(state.rings, key = { _, ring -> ring.key }) { _, ring ->
-            val selected = ring.trusted && ring.deviceId != null && ring.deviceId == state.target?.deviceId
+        items(rings, key = { it.key }) { ring ->
+            val selected = ring.trusted && ring.deviceId != null && ring.deviceId == targetId
             RingItem(ring, selected, actions)
         }
         item(key = "add") { AddRing(actions.addDevice) }
     }
 }
 
+/** One tap opens the device's page (a new device: pairs it). The send bar's device is marked. */
 @Composable
 private fun RingItem(ring: DeviceRing, selected: Boolean, actions: HomeActions) {
     val colors = BridgeyTheme.colors
@@ -237,23 +252,20 @@ private fun RingItem(ring: DeviceRing, selected: Boolean, actions: HomeActions) 
         Modifier
             .width(ringWidth())
             .clip(RoundedCornerShape(16.dp))
-            .then(
-                if (ring.trusted) {
-                    Modifier.selectable(selected = selected, role = Role.Tab, onClick = {
-                        // An agent is never a send target, so it is never selected: one tap opens its page.
-                        if (selected || ring.isAgent) actions.openDevice(ring) else actions.selectRing(ring)
-                    })
-                } else {
-                    Modifier.clickable(onClickLabel = pairLabel, role = Role.Button) { actions.pairRing(ring) }
-                },
-            )
+            .clickable(onClickLabel = if (ring.trusted) openLabel else pairLabel, role = Role.Button) {
+                if (ring.trusted) actions.openDevice(ring) else actions.pairRing(ring)
+            }
             .semantics(mergeDescendants = true) {
                 contentDescription = "${ring.name}, $status"
-                if (ring.trusted) {
-                    stateDescription = if (selected || ring.isAgent) openLabel else selectLabel
-                    customActions = listOf(CustomAccessibilityAction(openLabel) { actions.openDevice(ring); true })
+                if (ring.trusted) this.selected = selected
+                // An agent is never a send target.
+                val deviceId = ring.deviceId
+                if (ring.trusted && !selected && !ring.isAgent && deviceId != null) {
+                    customActions = listOf(CustomAccessibilityAction(selectLabel) { actions.pickTarget(deviceId); true })
                 }
-            },
+            }
+            // Inside the rounded shape, so its corners never cut a long status ("Relay (Mumbai)").
+            .padding(bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DeviceGlyph(ring.state.style(), deviceIcon(ring.platform), 60.dp, Modifier.padding(top = 6.dp).selectionPop(selected), selected = selected)
@@ -265,7 +277,7 @@ private fun RingItem(ring: DeviceRing, selected: Boolean, actions: HomeActions) 
             textAlign = TextAlign.Center,
             color = colors.onSurface,
             // The ring's description already says the name and status: read once.
-            modifier = Modifier.padding(top = 8.dp).clearAndSetSemantics {},
+            modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics {},
         )
         Text(
             status,
@@ -286,11 +298,12 @@ private fun AddRing(onAdd: () -> Unit) {
         Modifier
             .width(ringWidth())
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClickLabel = stringResource(R.string.ring_add_description), role = Role.Button, onClick = onAdd),
+            .clickable(onClickLabel = stringResource(R.string.ring_add_description), role = Role.Button, onClick = onAdd)
+            .padding(bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DeviceGlyph(RingStyle.ADD, BridgeyIcons.Add, 60.dp, Modifier.padding(top = 6.dp))
-        Text(stringResource(R.string.ring_add), style = BridgeyType.smallStrong, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(stringResource(R.string.ring_add), style = BridgeyType.smallStrong, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         Text(stringResource(R.string.ring_pair), style = BridgeyType.tiny, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
     }
 }
@@ -348,77 +361,77 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
 /** The send bar: who it sends to on the left, Send clipboard on the right. */
 @Composable
 private fun HomeComposer(state: HomeState, actions: HomeActions) {
+    val target = state.target
+    // Something is off or away: the picker says so in the place of the device's activity.
+    val detail = when (state.clipboardBlock) {
+        SendBlock.OFFLINE -> target?.let { ringStatusLabel(it) }
+        SendBlock.OFF_HERE, SendBlock.OFF_THERE -> stringResource(R.string.composer_clipboard_off)
+        SendBlock.NO_DEVICE, null -> state.targetDetail
+    } ?: stringResource(R.string.composer_send_to)
+    val name = target?.name ?: stringResource(R.string.composer_no_device)
+    ComposerSurface {
+        BarIconButton(
+            BridgeyIcons.AttachFile, stringResource(R.string.composer_attach), actions.attach, size = 48.dp, enabled = state.canAttach,
+            onDisabledClick = state.filesBlock?.let { block -> { actions.explainBlock(BridgeyFeature.FILES, block) } },
+        )
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val label = sendLabel(maxWidth, name, detail)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SendBarGap)) {
+                Box(Modifier.weight(1f)) { TargetPicker(state, name, detail, actions.pickTarget) }
+                SendClipboardButton(state, label, actions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetPicker(state: HomeState, name: String, detail: String, onPick: (String) -> Unit) {
     val colors = BridgeyTheme.colors
     var picking by remember { mutableStateOf(false) }
     val target = state.target
-    ComposerSurface {
-        BarIconButton(BridgeyIcons.AttachFile, stringResource(R.string.composer_attach), actions.attach, size = 48.dp, enabled = state.canAttach)
-        Box(Modifier.weight(1f)) {
-            Row(
-                Modifier
-                    .widthIn(max = if (largeText()) 320.dp else 220.dp)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable(enabled = state.rings.count { it.trusted } > 0, onClickLabel = stringResource(R.string.composer_pick_device), role = Role.Button) { picking = true }
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (target != null) {
-                    DeviceGlyph(target.state.style(), deviceIcon(target.platform), 36.dp, iconSize = 16.dp)
-                } else {
-                    DeviceGlyph(RingStyle.OFFLINE, BridgeyIcons.LaptopMac, 36.dp, iconSize = 16.dp)
-                }
-                Column(Modifier.weight(1f, fill = false)) {
-                    Text(state.targetDetail ?: stringResource(R.string.composer_send_to), style = BridgeyType.tinyLabel, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        target?.name ?: stringResource(R.string.composer_no_device),
-                        style = BridgeyType.label,
-                        maxLines = if (largeText()) 2 else 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Icon(BridgeyIcons.ArrowDropDown, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            }
-            DropdownMenu(
-                expanded = picking,
-                onDismissRequest = { picking = false },
-                modifier = Modifier.springIn(),
-                containerColor = colors.surface2,
-                shape = RoundedCornerShape(20.dp),
-            ) {
-                state.rings.filter { it.trusted && it.deviceId != null && !it.isAgent }.forEach { ring ->
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(ring.name, style = BridgeyType.label, color = colors.onSurface)
-                                Text(ringStatusLabel(ring), style = BridgeyType.small, color = ringStateColor(ring.state))
-                            }
-                        },
-                        leadingIcon = { DeviceGlyph(ring.state.style(), deviceIcon(ring.platform), 36.dp, iconSize = 16.dp) },
-                        trailingIcon = if (ring.deviceId == target?.deviceId) ({ Icon(BridgeyIcons.Check, null, tint = colors.primary) }) else null,
-                        onClick = {
-                            picking = false
-                            actions.pickTarget(ring.deviceId!!)
-                        },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    )
-                }
-            }
-        }
-        if (largeText()) {
-            // Large text: the icon alone (its name is read out), so the device picker keeps its room.
-            GradientCircleButton(BridgeyIcons.ContentPaste, stringResource(R.string.composer_send_clipboard), actions.sendClipboard, enabled = state.canSendClipboard)
+    Row(
+        Modifier
+            .widthIn(max = if (largeText()) 320.dp else PickerMaxWidth)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(enabled = state.rings.count { it.trusted } > 0, onClickLabel = stringResource(R.string.composer_pick_device), role = Role.Button) { picking = true }
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (target != null) {
+            DeviceGlyph(target.state.style(), deviceIcon(target.platform), 36.dp, iconSize = 16.dp)
         } else {
-            GradientButton(
-                text = stringResource(R.string.composer_send_clipboard),
-                icon = BridgeyIcons.ContentPaste,
-                onClick = actions.sendClipboard,
-                enabled = state.canSendClipboard,
-                height = 48.dp,
-                textStyle = BridgeyType.label,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                modifier = Modifier.weight(1f, fill = false),
+            DeviceGlyph(RingStyle.OFFLINE, BridgeyIcons.LaptopMac, 36.dp, iconSize = 16.dp)
+        }
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(detail, style = BridgeyType.tinyLabel, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = BridgeyType.label, maxLines = if (largeText()) 2 else 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(BridgeyIcons.ArrowDropDown, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+    }
+    DropdownMenu(
+        expanded = picking,
+        onDismissRequest = { picking = false },
+        modifier = Modifier.springIn(),
+        containerColor = colors.surface2,
+        shape = RoundedCornerShape(20.dp),
+    ) {
+        state.rings.filter { it.trusted && it.deviceId != null && !it.isAgent }.forEach { ring ->
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text(ring.name, style = BridgeyType.label, color = colors.onSurface)
+                        Text(ringStatusLabel(ring), style = BridgeyType.small, color = ringStateColor(ring.state))
+                    }
+                },
+                leadingIcon = { DeviceGlyph(ring.state.style(), deviceIcon(ring.platform), 36.dp, iconSize = 16.dp) },
+                trailingIcon = if (ring.deviceId == target?.deviceId) ({ Icon(BridgeyIcons.Check, null, tint = colors.primary) }) else null,
+                onClick = {
+                    picking = false
+                    onPick(ring.deviceId!!)
+                },
+                modifier = Modifier.heightIn(min = 56.dp),
             )
         }
     }
