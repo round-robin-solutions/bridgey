@@ -46,10 +46,14 @@ struct PanelModel {
     var transfersInDock = true
     /// Files is on for this Mac, so the Tray can send what it collects.
     var trayInDock = true
-    /// Text messages: unread texts on the target phone; nil when Text messages is not available.
+    /// The phone Messages opens on, and its unread texts; nil when no phone has Text messages on or conversations kept here.
+    var messagesPhone: String?
     var messagesUnread: Int?
-    /// The Calls window is on and allowed for the selected phone at both ends.
+    /// The phone Calls opens on; the Calls window is on and allowed for it at both ends.
+    var callsPhone: String?
     var callsAvailable = false
+    /// A device a file can be sent to, now or once it is back.
+    var hasSendTargets = false
     var receivedLink: String?
     /// Who sent the link; nil when that device is not known any more.
     var receivedLinkFrom: String?
@@ -161,6 +165,10 @@ struct PanelModel {
             }
         }
     }
+
+    /// The phone a window opens on: the picked device when it is one of `phones`, else the first of them. A click on a Mac
+    /// must not take Messages and Calls away.
+    static func phone(among phones: [String], picked: String?) -> String? { phones.first { $0 == picked } ?? phones.first }
 
     func deviceName(_ id: String?) -> String? { id.flatMap { id in rings.first { $0.deviceID == id }?.name } }
 
@@ -382,12 +390,14 @@ struct BridgeyPanel: View {
         model.transfersInDock = files || !pairing.fileTransfers.isEmpty || !pairing.transferHistory.entries.isEmpty
         model.trayInDock = files
         model.clipboardInDock = settings.globalFeatures[.clipboard] != false || !pairing.clipboardHistory.entries.isEmpty
-        if let target = model.targetDeviceID, pairing.textMessagesAvailable(for: target) {
-            model.messagesUnread = pairing.textMessages.unreadCount(target)
-        }
-        model.callsAvailable = model.targetDeviceID.map(pairing.callsAvailable(for:)) ?? false
+        let calling = pairing.connectedPhones.map(\.id).filter { pairing.callsAvailable(for: $0) }
+        model.messagesPhone = PanelModel.phone(among: pairing.messagesPhones.map(\.id), picked: model.targetDeviceID)
+        model.messagesUnread = model.messagesPhone.map { pairing.textMessages.unreadCount($0) }
+        model.callsPhone = PanelModel.phone(among: calling, picked: model.targetDeviceID)
+        model.callsAvailable = model.callsPhone != nil
+        model.hasSendTargets = !allSendTargets(pairing).isEmpty
         model.movingDevices = Set(moving.compactMap(\.deviceID))
-        model.callsDevices = Set(pairing.connectedPhones.map(\.id).filter { pairing.callsAvailable(for: $0) })
+        model.callsDevices = Set(calling)
         model.browsablePhones = Set(pairing.browsePhones().filter(\.browsable).map(\.id))
         if case let .connected(deviceID, _) = pairing.state {
             model.autoClipboard = pairing.isFeatureAvailable(.clipboard) && settings.isAutoClipboardEnabled(for: deviceID)
@@ -463,8 +473,11 @@ struct BridgeyPanel: View {
             }
         }
         actions.sendClipboard = { pairing.sendClipboard() }
-        actions.dropFiles = { pairing.sendDroppedFiles($0) }
-        actions.chooseFile = { SendSheetController.show(pairing: pairing) }
+        actions.dropFiles = { urls in
+            guard let target = model.targetDeviceID else { return false }
+            return SendDispatcher.send(urls: urls, to: target, pairing: pairing) != nil
+        }
+        actions.chooseFile = { SendSheetController.show(pairing: pairing, deviceID: model.targetDeviceID) }
         actions.showTransfers = { pairing.showFileTransferWindow() }
         actions.openClipboardHistory = { ClipboardHistoryWindowController.show(pairing: pairing) }
         actions.sendLink = { quickActions.sendClipboardLink() }
@@ -532,8 +545,8 @@ struct BridgeyPanel: View {
         actions.updateAll = updateAll.actions
         actions.retryPairingStore = { pairing.retryPairingStore() }
         actions.openPhoneFiles = { PhoneFilesWindowController.show(pairing: pairing, phoneID: $0) }
-        actions.openMessages = { MessagesWindowController.show(pairing: pairing, phoneID: model.targetDeviceID) }
-        actions.openCalls = { CallsWindowController.show(pairing: pairing, phoneID: model.targetDeviceID) }
+        actions.openMessages = { MessagesWindowController.show(pairing: pairing, phoneID: model.messagesPhone) }
+        actions.openCalls = { CallsWindowController.show(pairing: pairing, phoneID: model.callsPhone) }
         actions.openTray = { TrayController.show(pairing: pairing) }
         actions.showInFinder = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
         return actions
