@@ -67,6 +67,7 @@ class SettingsSectionOrderTest {
             val route = settingsRoute(group)
             assertEquals(route, Route.fromKey(route.key))
         }
+        assertEquals(Route.NotificationHistory, Route.fromKey(Route.NotificationHistory.key))
         // Keys saved before the groups open the group that took the page over.
         assertEquals(Route.SettingsGroupPage(SettingsGroup.APP), Route.fromKey("settings:updates"))
         assertEquals(Route.SettingsGroupPage(SettingsGroup.SHARING), Route.fromKey("settings:clipboard"))

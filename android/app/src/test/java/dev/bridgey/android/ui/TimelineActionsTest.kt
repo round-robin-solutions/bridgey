@@ -31,6 +31,11 @@ class TimelineActionsTest {
         val live = RowFacts(packageName = "x", opens = "x", showing = listOf("1"), clearable = setOf("1"), forwarding = true)
         assertEquals(RowActions(RowTap.NOTIFICATION, listOf(RowMenu.CLEAR_NOTIFICATION, RowMenu.STOP_FORWARDING, RowMenu.NOTIFICATION_APPS)), rowActions(alert, live))
         assertEquals(RowTap.APP, tap(alert, live.copy(showing = emptyList(), clearable = emptySet())))
+        // Gone, and the history on this phone may still have its words.
+        val gone = RowFacts(packageName = "x", opens = "x", history = true)
+        assertEquals(listOf(RowMenu.SHOW_IN_HISTORY, RowMenu.NOTIFICATION_APPS), rowActions(alert, gone).menu)
+        assertEquals("a tap stays as it was", RowTap.APP, tap(alert, gone))
+        assertTrue(RowMenu.SHOW_IN_HISTORY !in rowActions(alert, live.copy(history = true)).menu)
         // Uninstalled, or previews off: nothing names or opens the app.
         assertEquals(RowActions(null, listOf(RowMenu.NOTIFICATION_APPS)), rowActions(alert, RowFacts()))
     }
@@ -76,7 +81,7 @@ class TimelineActionsTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun oneUndoBringsBackEveryRowRemovedWhileItShowed() = runTest {
-        val undo = TimelineUndo(backgroundScope)
+        val undo = TimelineUndo<ActivityItem>(backgroundScope)
         val restored = mutableListOf<ActivityItem>()
         listOf(1L, 2L).forEach { id ->
             undo.removed(item(ActivityKind.PAIRED, id), { "$it" }, "Undo") { restored += it }

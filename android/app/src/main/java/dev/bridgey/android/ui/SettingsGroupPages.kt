@@ -124,6 +124,7 @@ private fun CardContent(card: SettingsCard, state: SettingsState, actions: Setti
         SettingsCard.PHONE_CONTROL -> PhoneControlCard(state.phoneControl, actions.phoneControl, CardGap)
         SettingsCard.MAC_ACTIONS -> ChoiceCard(card, BridgeyFeature.MAC_ACTIONS, R.string.feature_mac_actions, state, actions)
         SettingsCard.ACTIVITY -> ActivityCard(state, actions)
+        SettingsCard.NOTIFICATION_HISTORY -> NotificationHistoryCard(state.notificationHistory, actions.notificationHistory, CardGap)
         SettingsCard.PERMISSIONS -> FeatureCard(SettingsCard.PERMISSIONS, null, CardGap, rows = { privacySetupRows(actions.setup) })
         SettingsCard.LOGGING -> LoggingCard(state.logging, actions.setLogging, actions.exportDiagnostics, actions.clearLogs, CardGap)
         SettingsCard.UPDATES -> UpdatesCard(state, actions)

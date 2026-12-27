@@ -66,6 +66,11 @@ sealed interface Route {
         override val key = "settings_search"
     }
 
+    /** Every app's notifications kept on this phone, from Home's app bar, an alert's row or Settings › Privacy. */
+    data object NotificationHistory : Route {
+        override val key = "notification_history"
+    }
+
     data object NotificationApps : Route {
         override val key = "notification_apps"
     }
@@ -114,6 +119,7 @@ sealed interface Route {
             // Saved before the six groups (26 Nov 2026): the Devices page, and each old section's page.
             key == "devices" -> SettingsGroupPage(SettingsGroup.DEVICES)
             key == SettingsSearch.key -> SettingsSearch
+            key == NotificationHistory.key -> NotificationHistory
             key == NotificationApps.key -> NotificationApps
             key == PerfTest.key -> PerfTest
             key == SpeedTest.key -> SpeedTest

@@ -1010,6 +1010,11 @@ private fun BridgeyApp(
         }
     }
 
+    // Notification history: on this phone only (ui/NotificationHistoryHost.kt). The app to show when an alert's row opens it.
+    val notificationHistory = (context.applicationContext as BridgeyApplication).notificationHistory
+    val historyChoices by notificationHistory.choices.collectAsStateWithLifecycle()
+    var historyApp by rememberSaveable { mutableStateOf<String?>(null) }
+    val openNotificationHistory: (String?) -> Unit = { app -> historyApp = app; stack.push(Route.NotificationHistory) }
     val timeline = dev.bridgey.android.ui.rememberTimelineActions(
         log = activityLog,
         settings = settings,
@@ -1028,6 +1033,8 @@ private fun BridgeyApp(
             stack.push(route)
         },
         openNotificationApps = { stack.push(Route.NotificationApps) },
+        historyOn = historyChoices.on,
+        openHistory = openNotificationHistory,
     )
 
     val animatorScale = rememberAnimatorScale()
@@ -1049,6 +1056,7 @@ private fun BridgeyApp(
                     ),
                     actions = HomeActions(
                         openSettings = { stack.push(Route.Settings) },
+                        openNotificationHistory = { openNotificationHistory(null) },
                         selectRing = { ring -> pickedTarget = ring.deviceId; pairing.selectDevice(ring.deviceId) },
                         openDevice = { ring -> ring.deviceId?.let { stack.push(Route.Device(it)) } },
                         pairRing = { ring -> ring.peer?.host?.let { pairing.pair(it, ring.peer.port ?: 42_458, ring.peer.deviceNameHint, ring.peer.deviceIdHint, ring.peer.addresses) } ?: run { pairDialog = true } },
@@ -1216,6 +1224,9 @@ private fun BridgeyApp(
                         trustedDevices.filterNot { it.isAgent }.map { it.id to it.name },
                         sharingWith = { id -> settings.isEnabled(BridgeyFeature.SCREEN, id) },
                     )
+                    val (historySettings, historySettingsActions) = dev.bridgey.android.ui.rememberHistorySettings(
+                        notificationHistory, notificationAccessEnabled, onOpenNotificationAccessSettings,
+                    ) { openNotificationHistory(null) }
                     val settingsUi =
                         SettingsState(
                             deviceName = settingsState.deviceName,
@@ -1250,6 +1261,7 @@ private fun BridgeyApp(
                             reduceMotion = reduceMotion,
                             showPreviews = showPreviews,
                             activityCount = activity.size,
+                            notificationHistory = historySettings,
                             update = updateState,
                             installedVersion = updater.installedVersionName,
                             installedBuild = updater.installedVersionCode,
@@ -1381,6 +1393,7 @@ private fun BridgeyApp(
                             addTile = onAddTile,
                             setReduceMotion = uiPreferences::setReduceMotion,
                             setShowPreviews = uiPreferences::setShowPreviews,
+                            notificationHistory = historySettingsActions,
                             clearActivity = {
                                 activityLog.clear()
                                 pairing.clearClipboardCache()
@@ -1612,6 +1625,10 @@ private fun BridgeyApp(
                         remove = folderUi.placesActions.remove,
                         rename = folderUi.placesActions.rename,
                     ),
+                )
+                Route.NotificationHistory -> dev.bridgey.android.ui.NotificationHistoryRoute(
+                    notificationHistory, settings, historyApp, notificationAccessEnabled, onOpenNotificationAccessSettings,
+                    copied = pairing::timelineCopied, now = now, snackbar = snackbar, onBack = { stack.pop() },
                 )
                 Route.NotificationApps -> NotificationAppsScreen(
                     state = NotificationAppsState(

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -50,6 +51,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.bridgey.android.R
@@ -68,7 +70,6 @@ import kotlinx.coroutines.withContext
  * start takes the row out of the timeline (never the file, link or notification it is about).
  * [visit] changes each time the screen comes back, so a file deleted meanwhile is noticed.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TimelineRow(row: StreamRow.Item, device: String, now: Long, first: Boolean, visit: Int, timeline: TimelineActions) {
     val colors = BridgeyTheme.colors
@@ -78,28 +79,7 @@ internal fun TimelineRow(row: StreamRow.Item, device: String, now: Long, first: 
     val title = itemTitle(item, device)
     val detail = if (facts.saved.state == SavedState.GONE) stringResource(R.string.timeline_gone) else itemDetail(item, device)
     val time = timeLabel(item.atMillis, now, row.section)
-    var menu by remember { mutableStateOf(false) }
-    val hasMenu = offers.menu.isNotEmpty()
-    val more = stringResource(R.string.timeline_more)
-    val click = when {
-        offers.tap != null -> Modifier.combinedClickable(
-            onClickLabel = tapLabel(offers.tap, item, facts),
-            role = Role.Button,
-            onLongClickLabel = more.takeIf { hasMenu },
-            onLongClick = if (hasMenu) ({ menu = true }) else null,
-            onClick = { timeline.tap(item, offers.tap, facts) },
-        )
-        hasMenu -> Modifier.combinedClickable(
-            onClickLabel = more,
-            role = Role.Button,
-            onLongClickLabel = more,
-            onLongClick = { menu = true },
-            onClick = { menu = true },
-        )
-        else -> Modifier
-    }
-    val removeLabel = stringResource(R.string.timeline_remove)
-    val menuLabels = offers.menu.map { it to menuLabel(it, item, facts, timeline) }
+    val menu = offers.menu.map { action -> RowAction(menuLabel(action, item, facts, timeline), menuIcon(action)) { timeline.menu(item, action, facts) } }
     Row(
         Modifier
             .fillMaxWidth()
@@ -111,51 +91,115 @@ internal fun TimelineRow(row: StreamRow.Item, device: String, now: Long, first: 
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         RowTile(item, facts)
-        SwipeToRemove(item.id, { timeline.remove(item) }, Modifier.weight(1f)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 80.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colors.surface1)
-                    .then(click)
-                    .semantics(mergeDescendants = true) {
-                        // The menu and the swipe, for TalkBack and Switch Access; the ⋯ itself is not a second stop.
-                        customActions = menuLabels.map { (action, label) ->
-                            CustomAccessibilityAction(label) { timeline.menu(item, action, facts); true }
-                        } + CustomAccessibilityAction(removeLabel) { timeline.remove(item); true }
+        ActionCard(
+            id = item.id,
+            clickLabel = offers.tap?.let { tapLabel(it, item, facts) },
+            onClick = offers.tap?.let { tap -> { timeline.tap(item, tap, facts) } },
+            menu = menu,
+            removeLabel = stringResource(R.string.timeline_remove),
+            onRemove = { timeline.remove(item) },
+            modifier = Modifier.weight(1f),
+        ) {
+            RowText(item, title, detail, time, Modifier.weight(1f).padding(vertical = 12.dp))
+        }
+    }
+}
+
+/** One thing a row offers: in its ⋯ menu, on a long press and to TalkBack. */
+internal class RowAction(val label: String, val icon: ImageVector, val run: () -> Unit)
+
+/**
+ * A row's card, for the timeline and Notification history: a tap does [onClick] (the menu, when there is none), ⋯ and a
+ * long press open [menu], and a swipe towards the start does [onRemove] when there is one. [content] can open the menu too.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ActionCard(
+    id: Any,
+    clickLabel: String?,
+    onClick: (() -> Unit)?,
+    menu: List<RowAction>,
+    modifier: Modifier = Modifier,
+    onRemove: (() -> Unit)? = null,
+    /** The swipe's name for TalkBack; null when [menu] has the same action. */
+    removeLabel: String? = null,
+    minHeight: Dp = 80.dp,
+    /** Actions only TalkBack and Switch Access need, because touch has another way. */
+    spokenActions: List<RowAction> = emptyList(),
+    content: @Composable RowScope.(openMenu: () -> Unit) -> Unit,
+) {
+    val colors = BridgeyTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val hasMenu = menu.isNotEmpty()
+    val more = stringResource(R.string.timeline_more)
+    val click = when {
+        onClick != null -> Modifier.combinedClickable(
+            onClickLabel = clickLabel,
+            role = Role.Button,
+            onLongClickLabel = more.takeIf { hasMenu },
+            onLongClick = if (hasMenu) ({ open = true }) else null,
+            onClick = onClick,
+        )
+        hasMenu -> Modifier.combinedClickable(
+            onClickLabel = more,
+            role = Role.Button,
+            onLongClickLabel = more,
+            onLongClick = { open = true },
+            onClick = { open = true },
+        )
+        else -> Modifier
+    }
+    val card: @Composable (Modifier) -> Unit = { place ->
+        Row(
+            place
+                .fillMaxWidth()
+                .heightIn(min = minHeight)
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.surface1)
+                .then(click)
+                .semantics(mergeDescendants = true) {
+                    // The menu and the swipe, for TalkBack and Switch Access; the ⋯ itself is not a second stop.
+                    customActions = (spokenActions + menu).map { action -> CustomAccessibilityAction(action.label) { action.run(); true } } +
+                        listOfNotNull(if (removeLabel != null && onRemove != null) CustomAccessibilityAction(removeLabel) { onRemove(); true } else null)
+                }
+                .padding(start = 14.dp, end = if (hasMenu) 2.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            content { open = true }
+            if (hasMenu) {
+                Box {
+                    Box(Modifier.clearAndSetSemantics {}) {
+                        WithContentColor(colors.onSurfaceVariant) { BarIconButton(BridgeyIcons.MoreVert, more, { open = true }) }
                     }
-                    .padding(start = 14.dp, end = if (hasMenu) 2.dp else 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RowText(item, title, detail, time, Modifier.weight(1f).padding(vertical = 12.dp))
-                if (hasMenu) {
-                    Box {
-                        Box(Modifier.clearAndSetSemantics {}) {
-                            WithContentColor(colors.onSurfaceVariant) { BarIconButton(BridgeyIcons.MoreVert, more, { menu = true }) }
-                        }
-                        DropdownMenu(
-                            expanded = menu,
-                            onDismissRequest = { menu = false },
-                            modifier = Modifier.springIn(),
-                            containerColor = colors.surface2,
-                            shape = RoundedCornerShape(20.dp),
-                        ) {
-                            menuLabels.forEach { (action, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label, style = BridgeyType.label, color = colors.onSurface) },
-                                    leadingIcon = { Icon(menuIcon(action), null, tint = colors.onSurfaceVariant) },
-                                    onClick = {
-                                        menu = false
-                                        timeline.menu(item, action, facts)
-                                    },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                )
-                            }
-                        }
-                    }
+                    ActionMenu(open, { open = false }, menu)
                 }
             }
+        }
+    }
+    if (onRemove == null) card(modifier) else SwipeToRemove(id, onRemove, modifier) { card(Modifier) }
+}
+
+/** The menu a ⋯ opens. */
+@Composable
+internal fun ActionMenu(open: Boolean, onDismiss: () -> Unit, actions: List<RowAction>) {
+    val colors = BridgeyTheme.colors
+    DropdownMenu(
+        expanded = open,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.springIn(),
+        containerColor = colors.surface2,
+        shape = RoundedCornerShape(20.dp),
+    ) {
+        actions.forEach { action ->
+            DropdownMenuItem(
+                text = { Text(action.label, style = BridgeyType.label, color = colors.onSurface) },
+                leadingIcon = { Icon(action.icon, null, tint = colors.onSurfaceVariant) },
+                onClick = {
+                    onDismiss()
+                    action.run()
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
         }
     }
 }
@@ -189,7 +233,6 @@ private const val SEPARATOR = " \u00B7 "
 /** The app's icon, the picture itself, or the kind's icon. */
 @Composable
 private fun RowTile(item: ActivityItem, facts: RowFacts) {
-    val context = LocalContext.current
     val savedUri = facts.saved.uri
     val key = when {
         item.kind == ActivityKind.NOTIFICATIONS_SHOWN -> facts.packageName?.let(TimelineImages::appKey)
@@ -197,6 +240,16 @@ private fun RowTile(item: ActivityItem, facts: RowFacts) {
             TimelineImages.fileKey(savedUri)
         else -> null
     }
+    PictureTile(key) {
+        val (icon, tint) = item.visual()
+        IconTile(icon, tint, corner = 20.dp)
+    }
+}
+
+/** An app's icon or a picture, round, by its [TimelineImages] key; [fallback] while there is none. */
+@Composable
+internal fun PictureTile(key: String?, fallback: @Composable () -> Unit) {
+    val context = LocalContext.current
     val picture by produceState(TimelineImages.cached(key), key) { value = key?.let { TimelineImages.load(context, it) } }
     val shown = picture
     if (shown != null) {
@@ -205,8 +258,7 @@ private fun RowTile(item: ActivityItem, facts: RowFacts) {
             modifier = Modifier.size(40.dp).clip(CircleShape).background(BridgeyTheme.colors.surface1),
         )
     } else {
-        val (icon, tint) = item.visual()
-        IconTile(icon, tint, corner = 20.dp)
+        fallback()
     }
 }
 
@@ -216,7 +268,7 @@ private fun RowTile(item: ActivityItem, facts: RowFacts) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeToRemove(id: Long, onRemove: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+private fun SwipeToRemove(id: Any, onRemove: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val state = remember(id, density) {
         SwipeToDismissBoxState(
@@ -277,6 +329,7 @@ private fun rememberRowFacts(item: ActivityItem, timeline: TimelineActions, visi
         clearable = showing.filterTo(HashSet()) { shown[it] == true },
         forwarding = packageName != null && packageName in timeline.applications && packageName !in timeline.disabledApplications,
         saved = saved,
+        history = timeline.historyOn,
         devicePage = item.deviceId != null && item.deviceId in timeline.devicePages,
     )
 }
@@ -302,6 +355,7 @@ private fun tapLabel(tap: RowTap, item: ActivityItem, facts: RowFacts): String =
 @Composable
 private fun menuLabel(action: RowMenu, item: ActivityItem, facts: RowFacts, timeline: TimelineActions): String = when (action) {
     RowMenu.CLEAR_NOTIFICATION -> stringResource(if (facts.clearable.size > 1) R.string.timeline_clear_notifications else R.string.timeline_clear_notification)
+    RowMenu.SHOW_IN_HISTORY -> stringResource(R.string.notif_history_show)
     RowMenu.STOP_FORWARDING -> stringResource(R.string.timeline_stop_forwarding, facts.packageName?.let(timeline.applications::get) ?: item.appName.orEmpty())
     RowMenu.NOTIFICATION_APPS -> stringResource(R.string.settings_notification_apps)
     RowMenu.SHOW_IN_FOLDER -> stringResource(R.string.timeline_show_in_folder)
@@ -312,6 +366,7 @@ private fun menuLabel(action: RowMenu, item: ActivityItem, facts: RowFacts, time
 
 private fun menuIcon(action: RowMenu): ImageVector = when (action) {
     RowMenu.CLEAR_NOTIFICATION -> BridgeyIcons.Close
+    RowMenu.SHOW_IN_HISTORY -> BridgeyIcons.Search
     RowMenu.STOP_FORWARDING -> BridgeyIcons.Notifications
     RowMenu.NOTIFICATION_APPS -> BridgeyIcons.Settings
     RowMenu.SHOW_IN_FOLDER -> BridgeyIcons.Folder

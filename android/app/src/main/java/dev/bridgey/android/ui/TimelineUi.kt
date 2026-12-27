@@ -39,16 +39,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Undo for the timeline, in a bar of its own: a status message in the usual bar never takes it away. Rows removed
+ * Undo for the timeline and Notification history, in a bar of its own: a status message in the usual bar never takes it away. Rows removed
  * while it shows join it, and one Undo puts them all back.
  */
-class TimelineUndo(private val scope: CoroutineScope) {
+class TimelineUndo<T>(private val scope: CoroutineScope) {
     val host = SnackbarHostState()
-    private val removed = ArrayList<ActivityItem>()
+    private val removed = ArrayList<T>()
     private var job: Job? = null
 
     /** [message] says how many rows are gone; [restore] gets every one of them. */
-    fun removed(item: ActivityItem, message: (Int) -> String, action: String, restore: (List<ActivityItem>) -> Unit) {
+    fun removed(item: T, message: (Int) -> String, action: String, restore: (List<T>) -> Unit) {
         removed += item
         show(message(removed.size), action) { undone ->
             val items = removed.toList()
@@ -101,10 +101,12 @@ internal fun rememberTimelineActions(
     openUpdates: () -> Unit,
     openCodes: () -> Unit,
     openNotificationApps: () -> Unit,
+    historyOn: Boolean,
+    openHistory: (packageName: String) -> Unit,
 ): TimelineActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val undo = remember(scope) { TimelineUndo(scope) }
+    val undo = remember(scope) { TimelineUndo<ActivityItem>(scope) }
 
     fun say(message: Int) {
         scope.launch {
@@ -129,6 +131,7 @@ internal fun rememberTimelineActions(
         devicePages = devicePages,
         notificationAccess = notificationAccess,
         turnOnNotificationAccess = turnOnNotificationAccess,
+        historyOn = historyOn,
         tap = { item, tap, facts ->
             val saved = facts.saved.uri?.let(Uri::parse)
             when (tap) {
@@ -149,6 +152,7 @@ internal fun rememberTimelineActions(
             val saved = facts.saved.uri?.let(Uri::parse)
             when (action) {
                 RowMenu.CLEAR_NOTIFICATION -> BridgeyNotificationListenerService.clearShown(facts.clearable)
+                RowMenu.SHOW_IN_HISTORY -> facts.packageName?.let(openHistory)
                 RowMenu.STOP_FORWARDING -> facts.packageName?.let { packageName ->
                     setForwarding(packageName, false)
                     val name = settingsApplications[packageName] ?: item.appName.orEmpty()
@@ -185,10 +189,10 @@ internal fun rememberTimelineActions(
     )
 }
 
-private fun started(context: Context, intent: Intent): Boolean =
+internal fun started(context: Context, intent: Intent): Boolean =
     runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 
-private fun openApp(context: Context, packageName: String?): Boolean {
+internal fun openApp(context: Context, packageName: String?): Boolean {
     val intent = packageName?.let { runCatching { context.packageManager.getLaunchIntentForPackage(it) }.getOrNull() } ?: return false
     return started(context, intent)
 }

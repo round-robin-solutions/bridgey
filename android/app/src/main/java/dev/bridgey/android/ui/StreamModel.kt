@@ -167,7 +167,7 @@ fun daySection(atMillis: Long, now: Long, zone: TimeZone): DaySection {
     }
 }
 
-private fun startOfDay(millis: Long, zone: TimeZone): Long = Calendar.getInstance(zone).run {
+internal fun startOfDay(millis: Long, zone: TimeZone): Long = Calendar.getInstance(zone).run {
     timeInMillis = millis
     set(Calendar.HOUR_OF_DAY, 0)
     set(Calendar.MINUTE, 0)
