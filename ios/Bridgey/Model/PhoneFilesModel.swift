@@ -308,7 +308,7 @@ final class PhoneFilesModel: ObservableObject, SessionFeature {
             return
         }
         let title = items.count == 1 ? items[0].name : String(localized: "\(items.count) items")
-        transfers.insert(Transfer(id: id, download: true, title: title, detail: String(localized: "Preparing on the phone")), at: 0)
+        transfers.insert(Transfer(id: id, download: true, title: title, detail: String(localized: "Preparing on \(phoneName)")), at: 0)
     }
 
     /// Adds files picked in the Files app to a folder on the phone. They are copied first, as for sending.
@@ -364,7 +364,7 @@ final class PhoneFilesModel: ObservableObject, SessionFeature {
         case "hashing":
             t.detail = String(localized: "Getting ready")
         case "started", "offered":
-            t.detail = String(localized: "Preparing on the phone")
+            t.detail = String(localized: "Preparing on \(phoneName)")
         case "waiting":
             t.detail = String(localized: "Waiting for \(phoneName)")
         case "receiving", "sending":
@@ -399,7 +399,7 @@ final class PhoneFilesModel: ObservableObject, SessionFeature {
 
     // MARK: Helpers
 
-    private var phoneName: String { phoneID.flatMap { app?.deviceName($0) } ?? String(localized: "the phone") }
+    var phoneName: String { phoneID.flatMap { app?.deviceName($0) } ?? String(localized: "the phone") }
 
     /// What a code from the library or the phone means.
     func problem(_ code: String) -> String {
@@ -410,7 +410,7 @@ final class PhoneFilesModel: ObservableObject, SessionFeature {
         case "cancelled": return String(localized: "Cancelled")
         case "interrupted": return String(localized: "It stopped: \(phone) disconnected.")
         case "read_only": return String(localized: "Turn on Allow other devices to change files here on \(phone) to add files.")
-        case "not_found": return String(localized: "This item is no longer on the phone.")
+        case "not_found": return String(localized: "This item is no longer on \(phone).")
         case "place_unavailable": return String(localized: "Bridgey on \(phone) lost access to this folder. Grant it again on the phone.")
         case "busy": return String(localized: "\(phone) is busy. Try again in a moment.")
         case "insufficient_space": return String(localized: "There isn’t enough free space.")

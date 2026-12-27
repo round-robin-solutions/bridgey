@@ -114,7 +114,7 @@ final class MessagesModelTests: XCTestCase {
         XCTAssertFalse(messages.send("   ", thread: 12), "blank text never goes")
 
         sms("send", ["requestId": "r1", "state": "refused", "reason": "group"])
-        XCTAssertEqual(messages.notice, "Group conversations are answered on the phone.")
+        XCTAssertEqual(messages.notice, "Group conversations are answered on Pixel 9.")
         client.phoneAnswers["send"] = ["ok": false, "error": "invalid"]
         XCTAssertFalse(messages.send("Hi", address: "*123#"))
         XCTAssertEqual(messages.notice, "That number can’t take texts.")
@@ -146,13 +146,13 @@ final class MessagesModelTests: XCTestCase {
     }
 
     func testNotices() {
-        XCTAssertNil(MessagesModel.noticeText(["kind": "mark_read", "total": 2, "marked": 2]))
-        XCTAssertEqual(MessagesModel.noticeText(["kind": "mark_read", "total": 2, "marked": 1]), "1 conversation stays unread on your phone. Open it there to clear it.")
-        XCTAssertEqual(MessagesModel.noticeText(["kind": "mark_read", "total": 3, "marked": 0]), "3 conversations stay unread on your phone. Open them there to clear them.")
-        XCTAssertEqual(MessagesModel.noticeText(["kind": "mark_read", "noAnswer": true, "total": 1]), "Your phone didn’t answer, so it still counts them unread.")
-        XCTAssertEqual(MessagesModel.noticeText(["kind": "blocked", "result": "notified"]), "Tap the notification on your phone to open Blocked numbers.")
-        XCTAssertEqual(MessagesModel.sendProblem("radio_off"), "Your phone has no mobile signal right now.")
-        XCTAssertEqual(MessagesModel.sendProblem("something new"), "The text wasn’t sent.")
+        XCTAssertNil(MessagesModel.noticeText(["kind": "mark_read", "total": 2, "marked": 2], phone: "Pixel 9"))
+        XCTAssertEqual(MessagesModel.noticeText(["kind": "mark_read", "total": 2, "marked": 1], phone: "Pixel 9"), "1 conversation stays unread on Pixel 9. Open it there to clear it.")
+        XCTAssertEqual(MessagesModel.noticeText(["kind": "mark_read", "total": 3, "marked": 0], phone: "Pixel 9"), "3 conversations stay unread on Pixel 9. Open them there to clear them.")
+        XCTAssertEqual(MessagesModel.noticeText(["kind": "mark_read", "noAnswer": true, "total": 1], phone: "Pixel 9"), "Pixel 9 didn’t answer, so it still counts them unread.")
+        XCTAssertEqual(MessagesModel.noticeText(["kind": "blocked", "result": "notified"], phone: "Pixel 9"), "Tap the notification on Pixel 9 to open Blocked numbers.")
+        XCTAssertEqual(MessagesModel.sendProblem("radio_off", phone: "Pixel 9"), "Pixel 9 has no mobile signal right now.")
+        XCTAssertEqual(MessagesModel.sendProblem("something new", phone: "Pixel 9"), "The text wasn’t sent.")
     }
 
     func testTurnOnIsForThisPhoneOnly() {

@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en-GB",
   "strings" : {
+    "%@ can’t send to that number." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ не может отправить сообщение на этот номер."
+          }
+        }
+      }
+    },
     "%@ couldn’t share its screen." : {
       "localizations" : {
         "ru" : {
@@ -37,6 +47,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ не разрешил связать устройства вовремя."
+          }
+        }
+      }
+    },
+    "%@ didn’t answer, so it still counts them unread." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ не ответил, поэтому они всё ещё считаются непрочитанными."
           }
         }
       }
@@ -135,6 +155,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Свободно: %@"
+          }
+        }
+      }
+    },
+    "%@ has no Blocked numbers screen." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %@ нет экрана заблокированных номеров."
+          }
+        }
+      }
+    },
+    "%@ has no mobile signal right now." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %@ сейчас нет сотовой связи."
           }
         }
       }
@@ -241,6 +281,16 @@
         }
       }
     },
+    "%@ needs permission to send texts. Open Bridgey on the phone." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ нужно разрешение на отправку сообщений. Откройте Bridgey на телефоне."
+          }
+        }
+      }
+    },
     "%@ of %@" : {
       "localizations" : {
         "en-GB" : {
@@ -315,12 +365,18 @@
         }
       }
     },
-    "%lld conversations stay unread on your phone. Open them there to clear them." : {
+    "%lld conversations stay unread on %@. Open them there to clear them." : {
       "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld conversations stay unread on %2$@. Open them there to clear them."
+          }
+        },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На телефоне остаются непрочитанными %lld переписки. Откройте их там, чтобы снять отметку."
+            "value" : "На %2$@ остались непрочитанные переписки: %1$lld. Откройте их там, чтобы снять отметку."
           }
         }
       }
@@ -377,12 +433,12 @@
         }
       }
     },
-    "1 conversation stays unread on your phone. Open it there to clear it." : {
+    "1 conversation stays unread on %@. Open it there to clear it." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На телефоне остаётся непрочитанной 1 переписка. Откройте её там, чтобы снять отметку."
+            "value" : "На %@ остаётся непрочитанной 1 переписка. Откройте её там, чтобы снять отметку."
           }
         }
       }
@@ -557,16 +613,6 @@
         }
       }
     },
-    "Asking the phone…" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запрос к телефону…"
-          }
-        }
-      }
-    },
     "Automatic" : {
       "localizations" : {
         "ru" : {
@@ -607,12 +653,12 @@
         }
       }
     },
-    "Blocked numbers is open on your phone." : {
+    "Blocked numbers is open on %@." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На телефоне открыт список заблокированных номеров."
+            "value" : "На %@ открыт список заблокированных номеров."
           }
         }
       }
@@ -1466,12 +1512,12 @@
         }
       }
     },
-    "Group conversations are answered on the phone." : {
+    "Group conversations are answered on %@." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На групповые переписки отвечайте на телефоне."
+            "value" : "На групповые переписки отвечайте на %@."
           }
         }
       }
@@ -1998,12 +2044,12 @@
         }
       }
     },
-    "On for devices this one has already reached." : {
+    "On for devices this %@ has already reached." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Включено для устройств, с которыми уже была связь."
+            "value" : "Включено для устройств, с которыми этот %@ уже был на связи."
           }
         }
       }
@@ -2034,16 +2080,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Откройте Bridgey на другом устройстве в той же сети Wi-Fi."
-          }
-        }
-      }
-    },
-    "Open Bridgey on your Mac, PC or Android phone, on the same Wi-Fi." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Откройте Bridgey на Mac, ПК или телефоне Android в той же сети Wi-Fi."
           }
         }
       }
@@ -2178,12 +2214,12 @@
         }
       }
     },
-    "Pairs with this device." : {
+    "Pairs with %@." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Связывает с этим устройством."
+            "value" : "Связывает с %@."
           }
         }
       }
@@ -2278,12 +2314,12 @@
         }
       }
     },
-    "Preparing on the phone" : {
+    "Preparing on %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подготовка на телефоне"
+            "value" : "Подготовка на %@"
           }
         }
       }
@@ -2558,12 +2594,12 @@
         }
       }
     },
-    "Sends go to this device. Touch and hold for more." : {
+    "Sends go to %@. Touch and hold for more." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Отправка идёт на это устройство. Нажмите и удерживайте, чтобы увидеть больше."
+            "value" : "Отправка идёт на %@. Нажмите и удерживайте, чтобы увидеть больше."
           }
         }
       }
@@ -2848,12 +2884,12 @@
         }
       }
     },
-    "Tap the notification on your phone to open Blocked numbers." : {
+    "Tap the notification on %@ to open Blocked numbers." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нажмите уведомление на телефоне, чтобы открыть заблокированные номера."
+            "value" : "Нажмите уведомление на %@, чтобы открыть заблокированные номера."
           }
         }
       }
@@ -2888,12 +2924,18 @@
         }
       }
     },
-    "Text messages is off for this device on your phone." : {
+    "Text messages is off for this %@ on %@." : {
       "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Text messages is off for this %1$@ on %2$@."
+          }
+        },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На телефоне текстовые сообщения для этого устройства выключены."
+            "value" : "На %2$@ текстовые сообщения для этого %1$@ выключены."
           }
         }
       }
@@ -2928,22 +2970,22 @@
         }
       }
     },
-    "Text, links and files between this %@ and your Mac, PC and Android phone." : {
+    "Text, links and files between this %@ and your other devices." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Текст, ссылки и файлы между этим %@ и вашими Mac, ПК и телефоном Android."
+            "value" : "Текст, ссылки и файлы между этим %@ и другими вашими устройствами."
           }
         }
       }
     },
-    "That SIM isn’t active on your phone." : {
+    "That SIM isn’t active on %@." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Эта SIM-карта неактивна на телефоне."
+            "value" : "Эта SIM-карта неактивна на %@."
           }
         }
       }
@@ -3228,12 +3270,12 @@
         }
       }
     },
-    "This item is no longer on the phone." : {
+    "This item is no longer on %@." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Этого больше нет на телефоне."
+            "value" : "Этого больше нет на %@."
           }
         }
       }
@@ -3468,6 +3510,16 @@
         }
       }
     },
+    "Your Android phone’s notifications, messages and calls show while Bridgey is open." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомления, сообщения и звонки телефона Android видны, пока Bridgey открыт."
+          }
+        }
+      }
+    },
     "Your other devices see this name" : {
       "localizations" : {
         "ru" : {
@@ -3494,76 +3546,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ваш телефон"
-          }
-        }
-      }
-    },
-    "Your phone can’t send to that number." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Телефон не может отправить сообщение на этот номер."
-          }
-        }
-      }
-    },
-    "Your phone didn’t answer, so it still counts them unread." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Телефон не ответил, поэтому они всё ещё считаются непрочитанными."
-          }
-        }
-      }
-    },
-    "Your phone didn’t answer." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Телефон не ответил."
-          }
-        }
-      }
-    },
-    "Your phone has no Blocked numbers screen." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "На телефоне нет экрана заблокированных номеров."
-          }
-        }
-      }
-    },
-    "Your phone has no mobile signal right now." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "У телефона сейчас нет сотовой связи."
-          }
-        }
-      }
-    },
-    "Your phone needs permission to send texts. Open Bridgey on the phone." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Телефону нужно разрешение на отправку сообщений. Откройте Bridgey на телефоне."
-          }
-        }
-      }
-    },
-    "Your phone’s notifications, messages and calls show while Bridgey is open." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Уведомления, сообщения и звонки телефона видны, пока Bridgey открыт."
           }
         }
       }
@@ -3628,12 +3610,12 @@
         }
       }
     },
-    "iOS doesn’t let apps control what other apps play, so your phone can’t control media here." : {
+    "iOS doesn’t let apps control what other apps play, so your other devices can’t control media here." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iOS не даёт приложениям управлять тем, что играет в других приложениях, поэтому телефон не может управлять музыкой здесь."
+            "value" : "iOS не даёт приложениям управлять тем, что играет в других приложениях, поэтому другие ваши устройства не могут управлять музыкой здесь."
           }
         }
       }

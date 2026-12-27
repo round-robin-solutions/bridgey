@@ -27,7 +27,7 @@
 	<key>BridgeyKeychainGroup</key>
 	<string>$(BRIDGEY_KEYCHAIN_GROUP)</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Bridgey finds your Mac, PC and Android phone on this Wi-Fi and connects to them directly, to send text, links and files.</string>
+	<string>Bridgey finds your other devices on this Wi-Fi and connects to them directly, to send text, links and files.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_bridgey._tcp</string>

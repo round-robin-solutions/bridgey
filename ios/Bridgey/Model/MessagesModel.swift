@@ -142,7 +142,7 @@ final class MessagesModel: ObservableObject, SessionFeature {
         case "send":
             if let open = openThread { showMessages(command(["op": "messages", "threadId": open])) }
             if let state = detail["state"] as? String, state == "failed" || state == "refused" {
-                notice = Self.sendProblem(detail["reason"] as? String)
+                notice = Self.sendProblem(detail["reason"] as? String, phone: phoneName)
             }
         case "image":
             guard let part = detail["partId"] as? String else { break }
@@ -157,7 +157,7 @@ final class MessagesModel: ObservableObject, SessionFeature {
                 return ContactRow(name: name, address: address, label: c["label"] as? String)
             }
         case "notice":
-            if let text = Self.noticeText(detail) { notice = text }
+            if let text = Self.noticeText(detail, phone: phoneName) { notice = text }
         default:
             break
         }
@@ -346,6 +346,9 @@ final class MessagesModel: ObservableObject, SessionFeature {
 
     // MARK: Helpers
 
+    /// The phone's name for messages about it.
+    var phoneName: String { phoneID.flatMap { app?.deviceName($0) } ?? String(localized: "the phone") }
+
     private var notConnected: String {
         String(localized: "\(phoneID.flatMap { app?.deviceName($0) } ?? String(localized: "Your phone")) isn’t connected.")
     }
@@ -407,35 +410,35 @@ final class MessagesModel: ObservableObject, SessionFeature {
     }
 
     /// Why the phone didn't send a text.
-    nonisolated static func sendProblem(_ reason: String?) -> String {
+    static func sendProblem(_ reason: String?, phone: String) -> String {
         switch reason {
-        case "disabled": String(localized: "Text messages is off for this device on your phone.")
-        case "permission": String(localized: "Your phone needs permission to send texts. Open Bridgey on the phone.")
-        case "group": String(localized: "Group conversations are answered on the phone.")
-        case "no_sim": String(localized: "That SIM isn’t active on your phone.")
+        case "disabled": String(localized: "Text messages is off for this \(UIDevice.current.localizedModel) on \(phone).")
+        case "permission": String(localized: "\(phone) needs permission to send texts. Open Bridgey on the phone.")
+        case "group": String(localized: "Group conversations are answered on \(phone).")
+        case "no_sim": String(localized: "That SIM isn’t active on \(phone).")
         case "rate_limited": String(localized: "Too many texts at once. Try again in a moment.")
-        case "radio_off", "no_service": String(localized: "Your phone has no mobile signal right now.")
-        case "invalid": String(localized: "Your phone can’t send to that number.")
+        case "radio_off", "no_service": String(localized: "\(phone) has no mobile signal right now.")
+        case "invalid": String(localized: "\(phone) can’t send to that number.")
         default: String(localized: "The text wasn’t sent.")
         }
     }
 
     /// What Mark as read or Block on phone did, when it needs saying.
-    nonisolated static func noticeText(_ d: [String: Any]) -> String? {
+    static func noticeText(_ d: [String: Any], phone: String) -> String? {
         switch d["kind"] as? String {
         case "mark_read":
-            if d["noAnswer"] as? Bool == true { return String(localized: "Your phone didn’t answer, so it still counts them unread.") }
-            if d["disabled"] as? Bool == true { return String(localized: "Text messages is off for this device on your phone.") }
+            if d["noAnswer"] as? Bool == true { return String(localized: "\(phone) didn’t answer, so it still counts them unread.") }
+            if d["disabled"] as? Bool == true { return String(localized: "Text messages is off for this \(UIDevice.current.localizedModel) on \(phone).") }
             let left = Int(int(d["total"]) ?? 0) - Int(int(d["marked"]) ?? 0)
             guard left > 0 else { return nil }
-            if left == 1 { return String(localized: "1 conversation stays unread on your phone. Open it there to clear it.") }
-            return String(localized: "\(left) conversations stay unread on your phone. Open them there to clear them.")
+            if left == 1 { return String(localized: "1 conversation stays unread on \(phone). Open it there to clear it.") }
+            return String(localized: "\(left) conversations stay unread on \(phone). Open them there to clear them.")
         case "blocked":
             switch d["result"] as? String {
-            case "opened": return String(localized: "Blocked numbers is open on your phone.")
-            case "notified": return String(localized: "Tap the notification on your phone to open Blocked numbers.")
-            case "unavailable": return String(localized: "Your phone has no Blocked numbers screen.")
-            default: return String(localized: "Your phone didn’t answer.")
+            case "opened": return String(localized: "Blocked numbers is open on \(phone).")
+            case "notified": return String(localized: "Tap the notification on \(phone) to open Blocked numbers.")
+            case "unavailable": return String(localized: "\(phone) has no Blocked numbers screen.")
+            default: return String(localized: "\(phone) didn’t answer.")
             }
         default:
             return nil

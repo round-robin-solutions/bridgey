@@ -462,7 +462,7 @@ final class AlertsModel: ObservableObject, SessionFeature {
         case "online": String(localized: "On. Your devices can reach this \(UIDevice.current.localizedModel) from other networks while Bridgey is open.")
         case "connecting": String(localized: "Connecting…")
         case "unreachable": String(localized: "Can’t reach the Round Robin service right now. Devices on this Wi-Fi still connect.")
-        case "disabled": String(localized: "On for devices this one has already reached.")
+        case "disabled": String(localized: "On for devices this \(UIDevice.current.localizedModel) has already reached.")
         default: String(localized: "Off. Only devices on this Wi-Fi connect.")
         }
     }

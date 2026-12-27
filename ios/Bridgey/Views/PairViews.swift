@@ -71,7 +71,7 @@ struct PairContent: View {
                     .disabled(model.pairing.isActive)
                     .listRowBackground(c.s1)
                     .accessibilityLabel(device.name)
-                    .accessibilityHint("Pairs with this device.")
+                    .accessibilityHint("Pairs with \(device.name).")
                     .accessibilityIdentifier("pair.nearby")
                 }
             } footer: {

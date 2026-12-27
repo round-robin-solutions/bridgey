@@ -94,7 +94,7 @@ final class PhoneFilesModelTests: XCTestCase {
         let gone = answering("list")
         files.load(trip)
         event("list", ["requestId": gone, "error": "not_found"])
-        XCTAssertEqual(files.listings[trip]?.error, "This item is no longer on the phone.")
+        XCTAssertEqual(files.listings[trip]?.error, "This item is no longer on Pixel 9.")
     }
 
     func testPhotosAreAMediaList() {
