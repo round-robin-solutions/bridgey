@@ -19,6 +19,7 @@ import dev.bridgey.android.ui.SettingsGroup
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.MotionSpec
 import dev.bridgey.android.ui.motion.MotionTokens
+import dev.bridgey.android.ui.resetComposeDispatcher
 import dev.bridgey.android.ui.sampleSettingsState
 import dev.bridgey.android.ui.settingsRoute
 import dev.bridgey.android.ui.theme.BridgeyTheme
@@ -43,6 +44,7 @@ class SettingsSearchJumpTest {
 
     @Before
     fun setUp() {
+        resetComposeDispatcher()
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
     }
