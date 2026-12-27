@@ -254,15 +254,21 @@ class ActivityLogTest {
     fun previewsOffStoresNoTextOrAppNames() {
         val file = File(folder.root, ActivityLog.FILE_NAME)
         val log = log(file)
-        recordPeerEvent(log, dev.bridgey.android.PeerEvent(dev.bridgey.android.PeerActivity.CLIPBOARD_RECEIVED, "mac", "Mac", "secret note"), previews = false)
         recordNotification(log, "mac", "Mac", isCall = false, appName = "WhatsApp", caller = null, previews = false)
         recordNotification(log, "mac", "Mac", isCall = true, appName = "Phone", caller = "Mum", previews = false)
         assertTrue(log.items.value.all { it.preview == null && it.appName == null })
         val text = file.readText()
-        listOf("secret", "WhatsApp", "Mum", "Phone").forEach { assertFalse(text.contains(it)) }
+        listOf("WhatsApp", "Mum", "Phone").forEach { assertFalse(text.contains(it)) }
+    }
 
-        recordPeerEvent(log, dev.bridgey.android.PeerEvent(dev.bridgey.android.PeerActivity.CLIPBOARD_SENT, "mac", "Mac", "visible note"), previews = true)
-        assertEquals("visible note", log.items.value.first().preview)
+    /** Clips are in the clipboard history, which can be paused: the stream's file must not keep their text beside it. */
+    @Test
+    fun aClipThatArrivesIsNotRecorded() {
+        val log = log()
+        recordPeerEvent(log, dev.bridgey.android.PeerEvent(dev.bridgey.android.PeerActivity.CLIPBOARD_RECEIVED, "mac", "Mac", "secret note"))
+        assertTrue(log.items.value.isEmpty())
+        recordPeerEvent(log, dev.bridgey.android.PeerEvent(dev.bridgey.android.PeerActivity.PING_RECEIVED, "mac", "Mac"))
+        assertEquals(ActivityKind.PING_RECEIVED, log.items.value.single().kind)
     }
 
     @Test
@@ -274,31 +280,6 @@ class ActivityLogTest {
         val coordinator = File(root, "PairingCoordinator.kt").readText()
         val report = coordinator.substringAfter("fun diagnosticsReport()").substringBefore("\n    }\n")
         listOf("activity", "clipboardText", "preview").forEach { assertFalse(report.contains(it, ignoreCase = true)) }
-    }
-
-    @Test
-    fun clipOffersKeepSizeAndKindButNamesOnlyWithPreviews() {
-        val file = File(folder.root, ActivityLog.FILE_NAME)
-        val log = log(file)
-        val received = dev.bridgey.android.PeerEvent(
-            dev.bridgey.android.PeerActivity.CLIP_OFFER_RECEIVED, "mac", "Personal Mac", automatic = true,
-            clipContent = "file", clipCount = 1, clipBytes = 340_000_000, clipName = "holiday-video.mp4",
-        )
-        recordPeerEvent(log, received, previews = false)
-        val hidden = log.items.value.single()
-        assertNull(hidden.fileName)
-        assertEquals(340_000_000L, hidden.bytes)
-        assertEquals("file", hidden.content)
-        assertFalse(file.readText().contains("holiday"))
-
-        now += 120_000
-        recordPeerEvent(log, received, previews = true)
-        assertEquals("holiday-video.mp4", log.items.value.first().fileName)
-        // Several files never keep one name.
-        now += 120_000
-        recordPeerEvent(log, received.copy(clipCount = 3, clipName = "a.pdf"), previews = true)
-        assertNull(log.items.value.first().fileName)
-        assertEquals(3, log.items.value.first().count)
     }
 
     @Test
