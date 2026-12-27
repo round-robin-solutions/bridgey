@@ -392,13 +392,14 @@ impl App {
                 if me.clip_bg.borrow().is_some() || cb.is_local() {
                     return;
                 }
-                me.read_gtk_clipboard(false);
+                me.read_gtk_clipboard(false, None);
             });
         }
     }
 
-    /// Reads the clipboard through GTK (works while Bridgey's window is in front, and always on X11).
-    pub fn read_gtk_clipboard(self: &Rc<Self>, send_now: bool) {
+    /// Reads the clipboard through GTK (works while Bridgey's window is in front, and always on X11). With `send_now` it
+    /// goes to `device`, the one the button named.
+    pub fn read_gtk_clipboard(self: &Rc<Self>, send_now: bool, device: Option<String>) {
         let Some(display) = gdk::Display::default() else { return };
         let cb = display.clipboard();
         let me = self.clone();
@@ -423,7 +424,7 @@ impl App {
             };
             if let Some(clip) = clip {
                 if send_now {
-                    me.send_clip(clip, None);
+                    me.send_clip(clip, device);
                 } else {
                     me.clip_changed(clip);
                 }
@@ -548,11 +549,10 @@ impl App {
             // GNOME on Wayland gives the clipboard only to the app in front: come forward, then read it.
             self.present(None);
             let me = self.clone();
-            glib::timeout_add_local_once(Duration::from_millis(250), move || me.read_gtk_clipboard(true));
+            glib::timeout_add_local_once(Duration::from_millis(250), move || me.read_gtk_clipboard(true, device));
             return;
         }
-        let _ = device;
-        self.read_gtk_clipboard(true);
+        self.read_gtk_clipboard(true, device);
     }
 
     // ---- Files ----
