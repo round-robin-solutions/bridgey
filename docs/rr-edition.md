@@ -212,7 +212,7 @@ The Mac can show the phone's screen in a window, view only, through the draft `s
   locking the phone stops it.
 - **Mac:** Settings > Remote control > Show phone screens. Phone Screen is in the panel's File menu
   and the device menu. The window keeps the phone's shape, follows rotation, shows latency, Mb/s and
-  frames a second, and closing it stops the share. Nothing is recorded or saved.
+  frames a second, and closing it stops the share. Nothing is recorded; Save screenshot keeps one picture.
 - **Control** from the Mac: see "The Mac controls the phone" below.
 
 ### The Mac controls the phone (draft protocol)

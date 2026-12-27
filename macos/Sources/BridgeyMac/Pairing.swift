@@ -775,6 +775,13 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.presenter = phoneScreenWindows
         phoneScreenWindows.controlling = phoneScreen
         phoneScreenWindows.reduceMotion = { [weak self] in self?.settings.reduceMotion == true }
+        phoneScreenWindows.sendFiles = { [weak self] urls, id in self?.sendDroppedFiles(urls, to: id) == true }
+        phoneScreen.unavailable = { [weak self] id, name in
+            guard let self, !self.screenAvailable(for: id) else { return nil }
+            let known = self.registry.state(for: id)?.featureStateReceived == true
+            return String(format: known ? L10n.text("screen.status.disabled", fallback: "Share screen with Macs is off on %@")
+                              : L10n.text("screen.status.notConnected", fallback: "%@ is not connected"), name)
+        }
         phoneScreen.phoneControlAvailable = { [weak self] id in self?.registry.state(for: id)?.remotePhoneControl == true }
         phoneScreen.send = { [weak self] id, kind, payload in
             guard let self, let current = self.registry.session(for: id) else { return false }

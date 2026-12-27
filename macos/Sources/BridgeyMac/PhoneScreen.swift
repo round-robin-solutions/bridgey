@@ -20,10 +20,16 @@ protocol PhoneScreenPresenter: AnyObject {
     func update(deviceID: String, stats: ScreenStats)
     func resize(deviceID: String, width: Int, height: Int)
     func bringToFront(deviceID: String)
-    /// `message`: shown briefly before the window closes; nil closes it at once.
+    /// `message`: why the stream ended; the window stays with it and Show again. Nil closes the window.
     func close(deviceID: String, message: String?)
+    /// The phone was asked for its screen, or answered: the line for a window that shows Show again.
+    func asked(deviceID: String, waiting: Bool, line: String?)
     /// Phone control's state for the window's bar.
     func updateControl(deviceID: String, control: PhoneControlView)
+}
+
+extension PhoneScreenPresenter {
+    func asked(deviceID: String, waiting: Bool, line: String?) {}
 }
 
 /// What the window shows about controlling the phone.
@@ -34,6 +40,8 @@ struct PhoneControlView: Equatable {
     var capable = false
     /// The phone said control may be asked for now (its accessibility service is on).
     var allowed = false
+    /// A click on the picture starts control.
+    var startsOnClick = false
     var phase = Phase.off
     var input = ScreenControl.InputCapabilities()
     /// Why control ended or was refused, until it starts again.
@@ -77,6 +85,8 @@ final class PhoneScreen: ObservableObject {
         let connection: [UInt8]
         var control = PhoneControlView()
         var sender: PhoneControlSender?
+        /// Until control has ended once: after Stop on either side only the Control button starts it again.
+        var clickStarts = true
         /// Input sent this session, by operation, for the log (never positions or text).
         var sent: [String: Int] = [:]
 
@@ -116,6 +126,8 @@ final class PhoneScreen: ObservableObject {
     var onSettingsChange: () -> Void = {}
     /// The phone shows phone_control_draft1 (and this Mac shows phone screens): its stream may be controlled.
     var phoneControlAvailable: (_ deviceID: String) -> Bool = { _ in false }
+    /// Why this phone cannot be asked for its screen now, in words; nil when it can.
+    var unavailable: (_ deviceID: String, _ phoneName: String) -> String? = { _, _ in nil }
     weak var presenter: PhoneScreenPresenter?
     /// Monotonic milliseconds for the control sender's budgets.
     var monotonicMs: () -> UInt64 = { UInt64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
@@ -123,6 +135,9 @@ final class PhoneScreen: ObservableObject {
     private let defaults: UserDefaults?
     private let clock: () -> Date
     private var lastRequest: [String: Date] = [:]
+    /// Phones that asked someone there before allowing control ("Ask each time"). The wire does not say so ahead of
+    /// a request, so the first answer is remembered, and a click on their picture no longer asks.
+    private var asksForControl: Set<String> = []
     private(set) var streams: [String: Stream] = [:]
     private(set) var endedStreamIDs: [String] = []
     private var ticker: Timer?
@@ -139,7 +154,7 @@ final class PhoneScreen: ObservableObject {
         defaults?.set(on, forKey: Self.defaultsKey)
         enabled = on
         if !on {
-            for stream in Array(streams.values) { stop(stream, reason: .disabled, message: L10n.text("screen.ended.disabledHere", fallback: "Show phone screens is off on this Mac")) }
+            for stream in Array(streams.values) { stop(stream, reason: .disabled, message: nil) }
             pending.removeAll()
         }
         onSettingsChange()
@@ -159,6 +174,7 @@ final class PhoneScreen: ObservableObject {
         let now = clock()
         if pending[deviceID] != nil {
             status = screenStatusText(.waiting, phone: phoneName)
+            presenter?.asked(deviceID: deviceID, waiting: true, line: status)
             return nil
         }
         if let last = lastRequest[deviceID], now.timeIntervalSince(last) < Self.spacing { return nil }
@@ -166,14 +182,29 @@ final class PhoneScreen: ObservableObject {
         let id = UUID().uuidString.lowercased()
         guard send(deviceID, "screen.request", screenRequestPayload(id)) else {
             status = String(format: L10n.text("screen.status.notConnected", fallback: "%@ is not connected"), phoneName)
+            presenter?.asked(deviceID: deviceID, waiting: false, line: status)
             return nil
         }
         lastRequest[deviceID] = now
         pending[deviceID] = Request(id: id, deviceID: deviceID, phoneName: phoneName, at: now)
         status = String(format: L10n.text("screen.status.asked", fallback: "Asking %@ to share its screen"), phoneName)
+        presenter?.asked(deviceID: deviceID, waiting: true, line: status)
         ensureTicker()
         return id
     }
+
+    /// Show again in a window whose stream ended.
+    func showAgain(_ deviceID: String, phoneName: String) {
+        let problem = enabled ? unavailable(deviceID, phoneName) : L10n.text("screen.ended.disabledHere", fallback: "Show phone screens is off on this Mac")
+        if let problem {
+            presenter?.asked(deviceID: deviceID, waiting: false, line: problem)
+        } else {
+            request(from: deviceID, phoneName: phoneName)
+        }
+    }
+
+    /// The picture showing now, for Save screenshot.
+    func screenshot(_ deviceID: String) -> CGImage? { streams[deviceID]?.receiver.snapshotImage() }
 
     /// `screen.status` from a phone, for its open request only. `needs`: why a phone that allows this Mac without asking
     /// still waits for someone there.
@@ -182,6 +213,7 @@ final class PhoneScreen: ObservableObject {
         guard let request = pending[deviceID], request.id == requestID else { return }
         status = needs.map { screenNeedsText($0, phone: phoneName) } ?? screenStatusText(wire, phone: phoneName)
         if wire != .waiting { pending.removeValue(forKey: deviceID) }
+        presenter?.asked(deviceID: deviceID, waiting: wire == .waiting, line: status)
     }
 
     // MARK: Streams
@@ -248,7 +280,7 @@ final class PhoneScreen: ObservableObject {
                                       }) {
             receiver.attach(sink)
         }
-        if offer != nil { presenter?.updateControl(deviceID: deviceID, control: stream.control) }
+        if offer != nil { publishControl(stream) }
         _ = send(deviceID, "screen.started", screenStartedPayload(streamID: start.streamID, sequence: stream.nextSequence()))
         BridgeyLog.screen.notice("screen started stream=\(String(start.streamID.prefix(8)), privacy: .public) size=\(start.width, privacy: .public)x\(start.height, privacy: .public) fps=\(start.fps, privacy: .public) bitrate=\(start.bitrate, privacy: .public) requested=\(start.requestID != nil, privacy: .public) screenshots=\(start.stillFrames, privacy: .public)")
         ensureTicker()
@@ -267,7 +299,10 @@ final class PhoneScreen: ObservableObject {
     }
 
     func disconnected(_ deviceID: String) {
-        pending.removeValue(forKey: deviceID)
+        if let request = pending.removeValue(forKey: deviceID) {
+            presenter?.asked(deviceID: deviceID, waiting: false,
+                             line: String(format: L10n.text("screen.status.notConnected", fallback: "%@ is not connected"), request.phoneName))
+        }
         if let stream = streams[deviceID] {
             end(stream, message: String(format: L10n.text("screen.ended.disconnected", fallback: "%@ disconnected"), stream.phoneName))
         }
@@ -281,6 +316,7 @@ final class PhoneScreen: ObservableObject {
         for (deviceID, request) in pending where now.timeIntervalSince(request.at) >= Self.lifetime {
             pending.removeValue(forKey: deviceID)
             status = String(format: L10n.text("screen.status.expired", fallback: "No answer from %@"), request.phoneName)
+            presenter?.asked(deviceID: deviceID, waiting: false, line: status)
         }
         for stream in Array(streams.values) where now.timeIntervalSince(stream.receiver.lastActivity) >= Self.streamTimeout {
             stop(stream, reason: .timeout, message: String(format: L10n.text("screen.ended.timeout", fallback: "Lost the screen of %@"), stream.phoneName))
@@ -402,6 +438,7 @@ final class PhoneScreen: ObservableObject {
         case .waiting:
             guard stream.control.phase == .starting else { return }
             stream.control.phase = .waiting
+            asksForControl.insert(stream.deviceID)
         case let .active(session, input):
             guard stream.control.phase == .starting || stream.control.phase == .waiting, let geometry = stream.geometry else { return }
             let sender = PhoneControlSender(clock: monotonicMs)
@@ -412,6 +449,7 @@ final class PhoneScreen: ObservableObject {
                 endControlLocally(stream, note: .failed)
                 return
             }
+            if stream.control.phase == .starting { asksForControl.remove(stream.deviceID) }
             stream.sender = sender
             stream.sent = [:]
             stream.control.phase = .active
@@ -446,6 +484,7 @@ final class PhoneScreen: ObservableObject {
         stream.sender?.end()
         stream.sender = nil
         guard stream.control.phase != .off || note != nil else { return }
+        stream.clickStarts = false
         stream.control.phase = .off
         stream.control.note = note
         stream.control.epoch += 1
@@ -457,6 +496,8 @@ final class PhoneScreen: ObservableObject {
     }
 
     private func publishControl(_ stream: Stream) {
+        stream.control.startsOnClick = stream.clickStarts && stream.control.allowed && stream.control.phase == .off
+            && !asksForControl.contains(stream.deviceID)
         presenter?.updateControl(deviceID: stream.deviceID, control: stream.control)
     }
 
@@ -539,7 +580,7 @@ func screenNeedsText(_ needs: ScreenNeeds, phone: String) -> String {
     }
 }
 
-/// The line the window shows before it closes when the phone ends the stream.
+/// The line the window shows when the phone ends the stream.
 func screenEndedText(_ reason: ScreenStopReason, phone: String) -> String {
     switch reason {
     case .user, .ended: String(format: L10n.text("screen.ended.phone", fallback: "Sharing stopped on %@"), phone)

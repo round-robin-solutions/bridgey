@@ -1478,7 +1478,7 @@
 "screen.settings.card" = "Phone screen";
 "screen.settings.switch" = "Show phone screens";
 "screen.settings.switch.detail" = "See your phone’s screen in a window on this Mac.";
-"screen.settings.note" = "In the menu bar panel, choose File > Show Screen, or start sharing on the phone. If the phone allows this Mac, Control in the window taps, scrolls and types on it. The phone shows a notification with Stop while it shares; nothing is recorded or saved on this Mac.";
+"screen.settings.note" = "In the menu bar panel, choose File > Show Screen, or start sharing on the phone. If the phone allows this Mac, Control in the window taps, scrolls and types on it. The phone shows a notification with Stop while it shares; nothing is recorded, and this Mac keeps only the screenshots you save.";
 "screen.status.notConnected" = "%@ is not connected";
 "screen.status.asked" = "Asking %@ to share its screen";
 "screen.status.expired" = "No answer from %@";
@@ -1503,6 +1503,10 @@
 "screen.window.waiting" = "Waiting for the first frame…";
 "screen.window.stats" = "%1$@ ms · %2$@ Mb/s · %3$@ fps";
 "screen.window.stop.help" = "Stop showing the phone’s screen";
+"screen.window.again" = "Show again";
+"screen.window.screenshot" = "Save screenshot";
+"screen.window.screenshot.saved" = "Screenshot saved to Received files";
+"screen.window.screenshot.failed" = "The screenshot could not be saved";
 "screen.window.stillFrames" = "Slower mode";
 "screen.window.stillFrames.help" = "Nobody approved video on the phone, so it sends screenshots, about 3 a second.";
 /* Text messages (sms_draft1) */

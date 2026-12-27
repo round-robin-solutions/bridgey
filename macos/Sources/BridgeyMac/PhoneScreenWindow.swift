@@ -14,8 +14,17 @@ final class PhoneScreenWindowModel: ObservableObject {
     @Published var phoneName: String
     @Published var stats: ScreenStats?
     @Published var hasFrame = false
-    /// Set when the stream ended; shown over the last frame until the window closes.
+    /// Set when the stream ended: the window stays, black, with this line and Show again.
     @Published var endedMessage: String?
+    /// After Show again: waiting for the phone's answer, and the line about it.
+    @Published var asking = false
+    @Published var askedLine: String?
+    /// The phone takes one request every three seconds, so Show again rests that long after a press.
+    @Published var resting = false
+    /// A passing line in the header, such as a saved screenshot.
+    @Published private(set) var note: String?
+    @Published var dropTargeted = false
+    private var noteToken = 0
     /// Controlling the phone (phone_control_draft1): the bar's state.
     @Published var control = PhoneControlView()
     /// The stream has the control bar.
@@ -29,9 +38,22 @@ final class PhoneScreenWindowModel: ObservableObject {
         self.stillFrames = stillFrames
     }
 
+    func show(note text: String) {
+        noteToken += 1
+        let token = noteToken
+        note = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, self.noteToken == token else { return }
+            self.note = nil
+        }
+    }
+
     /// The header's line: control's note when it ended or was refused, else the stream's numbers, after "Slower mode"
     /// while the phone sends screenshots.
     var line: String {
+        if let note { return note }
+        // The window's middle says why it ended.
+        if endedMessage != nil { return "" }
         if control.phase == .waiting {
             return String(format: L10n.text("phonecontrol.waiting", fallback: "Allow control on %@"), phoneName)
         }
@@ -61,6 +83,7 @@ func screenStatsLine(_ stats: ScreenStats?) -> String {
 struct PhoneScreenHeader: View {
     @ObservedObject var model: PhoneScreenWindowModel
     let stop: () -> Void
+    let saveScreenshot: () -> Void
     @Environment(\.brand) private var c
 
     static let height: CGFloat = 44
@@ -77,13 +100,18 @@ struct PhoneScreenHeader: View {
             .padding(.horizontal, 9)
             .frame(height: 22)
             .background(Capsule().fill(ended ? c.s3 : c.tg))
-            Text(ended ? (model.endedMessage ?? "") : model.line)
+            Text(model.line)
                 .font(BrandFont.body(12).monospacedDigit())
                 .foregroundStyle(c.on2)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(model.stillFrames && !ended ? PhoneScreenStillFrames.help : "")
             Spacer(minLength: 8)
+            Button(action: saveScreenshot) { Image(systemName: "camera.viewfinder") }
+                .buttonStyle(PillButtonStyle(kind: .neutral, height: 26))
+                .disabled(ended || !model.hasFrame)
+                .help(L10n.text("screen.window.screenshot", fallback: "Save screenshot"))
+                .accessibilityLabel(L10n.text("screen.window.screenshot", fallback: "Save screenshot"))
             Button(L10n.text("action.stop", fallback: "Stop"), action: stop)
                 .buttonStyle(PillButtonStyle(kind: .danger, height: 26))
                 .disabled(ended)
@@ -104,11 +132,16 @@ struct PhoneScreenWindowContent<Video: View>: View {
     var begin: () -> Void = {}
     var end: () -> Void = {}
     var navigate: (ScreenControl.Navigation) -> Void = { _ in }
+    var showAgain: () -> Void = {}
+    var saveScreenshot: () -> Void = {}
+    /// Files dropped on the window, for this phone.
+    var drop: ([URL]) -> Bool = { _ in false }
     @ViewBuilder let video: Video
+    @Environment(\.brand) private var c
 
     var body: some View {
         VStack(spacing: 0) {
-            PhoneScreenHeader(model: model, stop: stop)
+            PhoneScreenHeader(model: model, stop: stop, saveScreenshot: saveScreenshot)
             ZStack {
                 Color.black
                 video
@@ -118,18 +151,49 @@ struct PhoneScreenWindowContent<Video: View>: View {
                         .foregroundStyle(Color.white.opacity(0.7))
                 }
                 if let message = model.endedMessage {
-                    Color.black.opacity(0.55)
-                    Text(message)
-                        .font(BrandFont.body(14, .medium))
-                        .foregroundStyle(Color.white)
-                        .multilineTextAlignment(.center)
-                        .padding(24)
+                    // Fully black: the phone stopped sharing, so its last picture does not stay here.
+                    Color.black
+                    ended(message)
                 }
+                if model.dropTargeted { dropHighlight }
             }
             if model.controllable {
                 PhoneControlBar(model: model, begin: begin, end: end, navigate: navigate)
             }
         }
+        .modifier(FileURLDrop(enabled: true, targeted: $model.dropTargeted, perform: drop))
+    }
+
+    private func ended(_ message: String) -> some View {
+        VStack(spacing: 12) {
+            Text(message)
+                .font(BrandFont.body(14, .medium))
+                .foregroundStyle(Color.white)
+            if let line = model.askedLine, line != message {
+                Text(line)
+                    .font(BrandFont.body(12))
+                    .foregroundStyle(Color.white.opacity(0.7))
+            }
+            Button(L10n.text("screen.window.again", fallback: "Show again"), action: showAgain)
+                .buttonStyle(PillButtonStyle(kind: .gradient, height: 32))
+                .disabled(model.asking || model.resting)
+        }
+        .multilineTextAlignment(.center)
+        .padding(24)
+    }
+
+    private var dropHighlight: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.7))
+            RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(c.pri, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            Text(String(format: L10n.text("phonefiles.drop.send", fallback: "Drop to send to %@"), model.phoneName))
+                .font(BrandFont.body(14, .semibold))
+                .foregroundStyle(Color.white)
+                .multilineTextAlignment(.center)
+                .padding(16)
+        }
+        .padding(10)
+        .allowsHitTesting(false)
     }
 }
 
@@ -159,8 +223,8 @@ final class ScreenVideoView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard let input, input.active() else { return super.mouseDown(with: event) }
-        window?.makeFirstResponder(self)
+        guard let input else { return super.mouseDown(with: event) }
+        if input.active() { window?.makeFirstResponder(self) }
         input.mouseDown(at: point(event))
     }
 
@@ -226,13 +290,16 @@ final class PhoneScreenWindowController: NSWindowController, NSWindowDelegate {
     private var closingOnPurpose = false
     private let input: PhoneScreenInput?
     private var videoSize: (width: Int, height: Int)
+    /// The person closed the window while the phone's screen was showing.
     var onClose: () -> Void = {}
+    /// The window is gone, however it closed.
+    var onGone: () -> Void = {}
 
     /// The header, plus the control bar for a control-capable stream.
     private var chrome: CGFloat { PhoneScreenHeader.height + (model.controllable ? PhoneControlBar.height : 0) }
 
     init(phoneName: String, width: Int, height: Int, reduceMotion: Bool, deviceID: String = "", controller: PhoneScreenControlling? = nil,
-         controllable: Bool = false, stillFrames: Bool = false) {
+         controllable: Bool = false, stillFrames: Bool = false, sendFiles: @escaping ([URL]) -> Bool = { _ in false }) {
         model = PhoneScreenWindowModel(phoneName: phoneName, controllable: controllable, stillFrames: stillFrames)
         aspect = CGFloat(max(width, 1)) / CGFloat(max(height, 1))
         videoSize = (width, height)
@@ -247,7 +314,21 @@ final class PhoneScreenWindowController: NSWindowController, NSWindowDelegate {
             PhoneScreenWindowContent(model: model, stop: { [weak self] in self?.close() },
                                      begin: { [weak controller] in controller?.beginControl(deviceID) },
                                      end: { [weak controller] in controller?.endControl(deviceID) },
-                                     navigate: { [weak controller] action in _ = controller?.controlInput(deviceID, .navigate(action)) }) {
+                                     navigate: { [weak controller] action in _ = controller?.controlInput(deviceID, .navigate(action)) },
+                                     showAgain: { [weak model, weak controller] in
+                                         guard let model, !model.asking, !model.resting else { return }
+                                         model.resting = true
+                                         DispatchQueue.main.asyncAfter(deadline: .now() + PhoneScreen.spacing + 0.1) { [weak model] in model?.resting = false }
+                                         controller?.showAgain(deviceID, phoneName: phoneName)
+                                     },
+                                     saveScreenshot: { [weak self, weak controller] in self?.save(controller?.screenshot(deviceID)) },
+                                     drop: { [weak model] urls in
+                                         let sent = sendFiles(urls)
+                                         if !sent {
+                                             model?.show(note: String(format: L10n.text("phonefiles.send.failed", fallback: "%@ can't receive files right now."), phoneName))
+                                         }
+                                         return sent
+                                     }) {
                 ScreenVideoRepresentable(view: videoView)
             }
         }
@@ -257,6 +338,9 @@ final class PhoneScreenWindowController: NSWindowController, NSWindowDelegate {
             input.send = { [weak controller] action in controller?.controlInput(deviceID, action) ?? false }
             input.press = { [weak controller] key, shift in controller?.pressKey(deviceID, key, shift: shift) ?? false }
             input.active = { [weak model] in model?.control.phase == .active }
+            input.begin = { [weak model, weak controller] in
+                if model?.control.startsOnClick == true { controller?.beginControl(deviceID) }
+            }
             input.layout = { [weak self] in
                 guard let self else { return (.zero, 0, 0) }
                 let control = self.model.control
@@ -291,6 +375,28 @@ final class PhoneScreenWindowController: NSWindowController, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Takes the place of the window it replaces (Show again): the same top left corner and height.
+    func takePlace(of frame: NSRect) {
+        guard let window else { return }
+        let height = window.contentRect(forFrameRect: frame).height
+        window.setContentSize(NSSize(width: max(((height - chrome) * aspect).rounded(), 220), height: height))
+        window.setFrameTopLeftPoint(NSPoint(x: frame.minX, y: frame.maxY))
+    }
+
+    /// Save screenshot: the picture as the phone sent it, in Received files.
+    private func save(_ image: CGImage?) {
+        let model = self.model
+        let phone = model.phoneName
+        let folder = PhoneFilesPaths.receivedFolder()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let saved = image.flatMap { try? PhoneScreenshot.save($0, phone: phone, to: folder) } != nil
+            DispatchQueue.main.async {
+                model.show(note: saved ? L10n.text("screen.window.screenshot.saved", fallback: "Screenshot saved to Received files")
+                                       : L10n.text("screen.window.screenshot.failed", fallback: "The screenshot could not be saved"))
+            }
+        }
     }
 
     /// The window as drawn, with `frame` as the picture, written as a PNG (test instances: no Screen Recording needed).
@@ -334,16 +440,24 @@ final class PhoneScreenWindowController: NSWindowController, NSWindowDelegate {
         window.setContentSize(size)
     }
 
-    /// Shows `message` over the video for a moment, then closes without telling the phone again.
+    /// The stream ended. With a `message` the window stays, with Show again; without one it closes. Either way the
+    /// phone is not told again.
     func end(message: String?) {
         closingOnPurpose = true
         guard let message else {
             close()
             return
         }
+        model.control = PhoneControlView()
+        input?.reset()
         model.endedMessage = message
-        // Holds the controller until the window closes.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self.close() }
+    }
+
+    /// The phone was asked again, or answered.
+    func asked(waiting: Bool, line: String?) {
+        guard model.endedMessage != nil else { return }
+        model.asking = waiting
+        model.askedLine = line
     }
 
     /// Keeps the video area at the stream's aspect ratio, following whichever edge is dragged more.
@@ -363,10 +477,13 @@ final class PhoneScreenWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if !closingOnPurpose {
-            closingOnPurpose = true
-            onClose()
-        }
+        let closedHere = !closingOnPurpose
+        let onClose = self.onClose
+        closingOnPurpose = true
+        // Out of the list first: ending the stream looks the window up there to close it. The list may hold the last
+        // reference to this controller, so nothing below uses it.
+        onGone()
+        if closedHere { onClose() }
     }
 }
 
@@ -377,17 +494,24 @@ final class PhoneScreenWindows: PhoneScreenPresenter {
     var reduceMotion: () -> Bool = { false }
     /// Where the windows' control actions go (PhoneScreen).
     weak var controlling: PhoneScreenControlling?
+    /// Sends files dropped on a phone's window to that phone; false when nothing was sent.
+    var sendFiles: (_ urls: [URL], _ deviceID: String) -> Bool = { _, _ in false }
 
     func open(deviceID: String, phoneName: String, width: Int, height: Int, controllable: Bool, stillFrames: Bool,
               onClose: @escaping () -> Void) -> ScreenDisplaySink? {
-        controllers.removeValue(forKey: deviceID)?.end(message: nil)
+        let previous = controllers.removeValue(forKey: deviceID)
+        let place = previous?.window?.frame
+        previous?.end(message: nil)
         let controller = PhoneScreenWindowController(phoneName: phoneName, width: width, height: height, reduceMotion: reduceMotion(),
                                                      deviceID: deviceID, controller: controlling, controllable: controllable,
-                                                     stillFrames: stillFrames)
-        controller.onClose = { [weak self] in
-            self?.controllers.removeValue(forKey: deviceID)
-            onClose()
+                                                     stillFrames: stillFrames,
+                                                     sendFiles: { [weak self] urls in self?.sendFiles(urls, deviceID) == true })
+        controller.onClose = onClose
+        controller.onGone = { [weak self, weak controller] in
+            guard let self, let controller, self.controllers[deviceID] === controller else { return }
+            self.controllers.removeValue(forKey: deviceID)
         }
+        if let place { controller.takePlace(of: place) }
         controllers[deviceID] = controller
         controller.show()
         return controller.sink
@@ -404,7 +528,8 @@ final class PhoneScreenWindows: PhoneScreenPresenter {
 
     func bringToFront(deviceID: String) { controllers[deviceID]?.show() }
 
-    func close(deviceID: String, message: String?) {
-        controllers.removeValue(forKey: deviceID)?.end(message: message)
-    }
+    /// An ended window stays in `controllers` until it is closed or the phone shows its screen again.
+    func close(deviceID: String, message: String?) { controllers[deviceID]?.end(message: message) }
+
+    func asked(deviceID: String, waiting: Bool, line: String?) { controllers[deviceID]?.asked(waiting: waiting, line: line) }
 }

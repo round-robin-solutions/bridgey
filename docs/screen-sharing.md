@@ -23,7 +23,9 @@ it, a separate grant and key (`phone_control_draft1`, "The Mac controls the phon
    `screen.started`, and frames follow.
 5. While it runs the phone shows "Your screen is being shared with MacBook Air" with Stop, and
    Android 15 and later add their own status bar indicator. Stop on either side, the window closing,
-   the phone's screen turning off, a disconnect or a switch going off ends it.
+   the phone's screen turning off, a disconnect or a switch going off ends it. When the phone or the
+   connection ends it, the Mac's window stays, black, with the reason and **Show again**, which asks
+   the phone as in step 2.
 
 Encoder settings: H.264, long side at most 1,600 pixels (stepping down to 1,280 and 960 when the
 encoder cannot do it), 30 frames a second, no B-frames, the previous frame repeated after 100 ms of
