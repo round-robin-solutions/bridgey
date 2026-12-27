@@ -26,13 +26,14 @@ enum PhoneFilesWindowController {
                                         backing: .buffered, defer: false)
         let root = PhoneFilesLiveView(model: model, promises: promises,
                                       quickLook: { [weak window] entries in quickLook(entries, model: model, window: window) },
-                                      showInFinder: { NSWorkspace.shared.activateFileViewerSelecting([$0]) })
+                                      showInFinder: { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
+                                      addFiles: { [weak window] in chooseFiles(model: model, window: window) })
         window.contentViewController = NSHostingController(rootView: root)
         window.title = L10n.text("phonefiles.window", fallback: "Phone files")
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 760, height: 480)
+        window.minSize = PhoneFilesWindowView.minSize
         window.setContentSize(PhoneFilesWindowView.size)
         window.setFrameAutosaveName("BridgeyPhoneFilesWindow")
         if window.frame.origin == .zero { window.center() }
@@ -75,6 +76,26 @@ enum PhoneFilesWindowController {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// A forgotten phone does not come back: the window leaves it.
+    static func forget(_ phoneID: String) {
+        if let model, model.phoneID == phoneID { model.start(preferred: nil) }
+    }
+
+    /// Add: files and folders from this Mac.
+    private static func chooseFiles(model: PhoneFilesModel, window: NSWindow?) {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.prompt = L10n.text("phonefiles.add.prompt", fallback: "Add")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.treatsFilePackagesAsDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK else { return }
+            model.add(panel.urls)
+        }
+    }
+
     /// Downloads the originals into the private preview folder (once per cache key), then opens Quick Look on the
     /// ones that arrived. A failure shows in the status strip; pressing again while it downloads joins that download.
     private static func quickLook(_ entries: [PhoneFileEntry], model: PhoneFilesModel, window: PhoneFilesNSWindow?) {
@@ -98,11 +119,12 @@ private struct PhoneFilesLiveView: View {
     let promises: PhoneFilePromises
     let quickLook: ([PhoneFileEntry]) -> Void
     let showInFinder: (URL) -> Void
+    let addFiles: () -> Void
     @AppStorage("settings.reduceMotion") private var reduceMotion = false
 
     var body: some View {
         BrandRoot(reduceMotion: reduceMotion) {
-            PhoneFilesWindowView(model: model, promises: promises, quickLook: quickLook, showInFinder: showInFinder)
+            PhoneFilesWindowView(model: model, promises: promises, quickLook: quickLook, showInFinder: showInFinder, addFiles: addFiles)
         }
         .ignoresSafeArea()
     }

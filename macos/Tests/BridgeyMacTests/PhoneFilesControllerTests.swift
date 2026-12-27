@@ -348,6 +348,20 @@ final class PhoneFilesControllerTests: XCTestCase {
         XCTAssertEqual(phone.uploads.first?.destination, FolderDestination(placeId: "default", path: "Inbox"))
     }
 
+    func testNewFolderAsksThePhoneAndNeedsItsPlacesFeature() throws {
+        var result: Result<String, PhoneFilesError>?
+        controller.createFolder(phoneID: phone.phoneID, placeId: "default", path: "Inbox", name: "Bills: 2026") { result = $0 }
+        let request = phone.decode(PlacesCreateFolderPayload.self, try XCTUnwrap(phone.requests(FolderKind.placesCreateFolder).first))
+        XCTAssertEqual(request.path, "Inbox")
+        XCTAssertEqual(request.name, "Bills_ 2026", "a name the phone can store")
+        phone.deliver(FolderKind.placesFolderCreated, PlacesFolderCreatedPayload(requestId: request.requestId, placeId: "default", path: "Inbox", name: request.name))
+        XCTAssertEqual(try result?.get(), "Bills_ 2026")
+        phone.makesFolders = false
+        controller.createFolder(phoneID: phone.phoneID, placeId: "default", path: "", name: "Bills") { result = $0 }
+        guard case .failure(.code(FolderCode.policy)) = result else { return XCTFail("older phones are not asked") }
+        XCTAssertEqual(phone.requests(FolderKind.placesCreateFolder).count, 1)
+    }
+
     func testRoutesFromAddresses() {
         XCTAssertEqual(PhoneRouteClassifier.route(host: "192.168.1.20"), .lan)
         XCTAssertEqual(PhoneRouteClassifier.route(host: "10.0.0.4"), .lan)

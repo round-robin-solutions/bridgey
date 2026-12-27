@@ -502,6 +502,118 @@ final class PhoneFilesUITests: XCTestCase {
         XCTAssertEqual(model.listing(.media).access, .full)
     }
 
+    /// A drop used to move the window to the first other device, and save that as the last one used.
+    func testTheWindowStaysOnItsPhoneThroughADropAndCarriesOn() {
+        let fake = UIFakePhoneFiles()
+        fake.media = UIFakeImages.media(300)
+        let phones = fake.phones
+        let other = BrowsablePhone(id: "33333333-3333-3333-3333-333333333333", name: "MacBook Air", browsable: false, route: .lan)
+        fake.phones = phones + [other]
+        let suite = UUID().uuidString
+        let model = makeModel(fake, suite: suite)
+        model.start(preferred: phone)
+        wait(until: { model.listing(.media).loaded && !model.listing(.media).loading })
+        model.loadMore()
+        wait(until: { model.currentEntries.count == 240 })
+        let picked = model.currentEntries[200]
+        model.click(picked, command: false, shift: false)
+        fake.phones = [other]
+        fake.onPhonesChanged?()
+        XCTAssertEqual(model.phoneID, phone)
+        XCTAssertTrue(model.away)
+        XCTAssertFalse(model.online)
+        XCTAssertEqual(model.phoneName, "OnePlus 11")
+        XCTAssertEqual(model.currentEntries.count, 240, "what was loaded stays")
+        XCTAssertEqual(UserDefaults(suiteName: suite)?.string(forKey: "phoneFiles.last.phone"), phone)
+        // Connected again before its features arrive, then with them.
+        fake.phones = [BrowsablePhone(id: phone, name: "OnePlus 11", browsable: false, route: .lan, featuresKnown: false), other]
+        fake.onPhonesChanged?()
+        XCTAssertTrue(model.away, "not the same as browsing turned off")
+        fake.phones = phones + [other]
+        fake.onPhonesChanged?()
+        XCTAssertTrue(model.online)
+        wait(until: { !model.listing(.media).loading })
+        XCTAssertEqual(model.currentEntries.count, 240, "an unchanged first page keeps the pages after it")
+        XCTAssertEqual(model.selection, [picked.id])
+        // Browsing turned off on the phone: nothing of it stays.
+        fake.phones = [BrowsablePhone(id: phone, name: "OnePlus 11", browsable: false, route: .lan), other]
+        fake.onPhonesChanged?()
+        XCTAssertFalse(model.away)
+        XCTAssertTrue(model.currentEntries.isEmpty)
+    }
+
+    func testSearchFiltersWhatIsLoadedAndLoadsMoreOnlyWhenAsked() {
+        let fake = UIFakePhoneFiles()
+        fake.media = UIFakeImages.media(300)
+        let model = makeModel(fake)
+        model.start(preferred: phone)
+        wait(until: { model.listing(.media).loaded && !model.listing(.media).loading })
+        model.selection = [model.currentEntries[1].id]
+        let revision = model.mediaRevision
+        model.query = "screenshots"
+        XCTAssertEqual(model.currentEntries.count, 24, "every fifth photo is in Screenshots")
+        XCTAssertEqual(model.mediaEntries, model.currentEntries)
+        XCTAssertNotEqual(model.mediaRevision, revision, "the grid rebuilds")
+        XCTAssertTrue(model.selection.isEmpty, "nothing hidden stays selected")
+        model.loadMore()
+        XCTAssertFalse(model.listing(.media).loading, "scrolling a search does not load the whole library")
+        model.loadMoreToSearch()
+        wait(until: { !model.listing(.media).loading })
+        XCTAssertEqual(model.currentEntries.count, 48)
+        model.query = "  "
+        XCTAssertEqual(model.currentEntries.count, 240)
+        model.query = "VID_"
+        model.section = .files
+        XCTAssertEqual(model.query, "", "another section starts without it")
+    }
+
+    func testAddingOutsideAFolderSendsToTheDefaultFolder() {
+        let fake = UIFakePhoneFiles()
+        fake.info = PhoneBrowseInfo(places: UIFakeImages.places, writable: false, media: .full, documents: true)
+        let model = makeModel(fake)
+        model.start(preferred: phone)
+        wait(until: { model.listing(.media).loaded && !model.listing(.media).loading && model.info != nil })
+        let file = URL(fileURLWithPath: "/tmp/a.txt")
+        for section in [PhoneFilesSection.media, .files, .recent] {
+            model.section = section
+            XCTAssertTrue(model.canAdd, "sending needs no switch for changing folders")
+            XCTAssertTrue(model.add([file]))
+        }
+        XCTAssertEqual(fake.defaultSends, [[file], [file], [file]])
+        XCTAssertTrue(fake.uploads.isEmpty)
+        fake.acceptsSends = false
+        XCTAssertFalse(model.add([file]))
+        XCTAssertEqual(model.notice, "OnePlus 11 can't receive files right now.")
+    }
+
+    func testAnEmptyFolderTakesFilesAndNewFolders() {
+        let place = "q3Jx0bVv1eG7tq8Wm2l5wA"
+        let fake = UIFakePhoneFiles()
+        fake.info = PhoneBrowseInfo(places: UIFakeImages.places, writable: true, media: .full, documents: true)
+        let model = makeModel(fake)
+        model.start(preferred: phone)
+        wait(until: { model.info != nil })
+        model.open(place: place)
+        wait(until: { model.listing(.folders).loaded && !model.listing(.folders).loading })
+        XCTAssertTrue(model.currentEntries.isEmpty)
+        XCTAssertTrue(model.canAdd)
+        XCTAssertTrue(model.add([URL(fileURLWithPath: "/tmp/a.txt")]))
+        XCTAssertEqual(fake.uploads.first?.placeId, place)
+        wait(until: { !model.listing(.folders).loading })
+        model.newFolderName = " Bills "
+        model.createFolder()
+        wait(until: { model.newFolderName == nil && !model.listing(.folders).loading })
+        XCTAssertEqual(fake.createdFolders, ["\(place)/:Bills"])
+        XCTAssertEqual(model.currentEntries.map(\.name), ["Bills"])
+        model.newFolderName = "Bills"
+        model.createFolder()
+        wait(until: { !model.creatingFolder })
+        XCTAssertEqual(model.newFolderName, "Bills", "the name stays to be changed")
+        XCTAssertEqual(model.notice, "A folder with that name is already there.")
+        fake.createsFolders = false
+        XCTAssertFalse(model.canCreateFolder)
+    }
+
     func testGridAsksForThumbnailsThatCoverASquareCell() {
         let fake = UIFakePhoneFiles()
         let shapes = [(1080, 2412), (4000, 3000), (3000, 3000), (1920, 1080)]

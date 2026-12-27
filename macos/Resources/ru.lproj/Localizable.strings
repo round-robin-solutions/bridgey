@@ -1001,6 +1001,13 @@
 "phonefiles.activity.more" = "и ещё %d";
 "phonefiles.activity.open" = "Открытие: %@";
 "phonefiles.activity.upload" = "Добавление: %@";
+"phonefiles.add" = "Добавить файлы или папки";
+"phonefiles.add.choose" = "Файлы или папки…";
+"phonefiles.add.prompt" = "Добавить";
+"phonefiles.away" = "%@ не на связи";
+"phonefiles.away.banner" = "%@ не на связи. Здесь то, что уже загружено. Список обновится, когда телефон подключится.";
+"phonefiles.away.detail" = "Файлы появятся снова, когда он подключится.";
+"phonefiles.away.short" = "Не на связи";
 "phonefiles.browseOff" = "Просмотр выключен";
 "phonefiles.browseOff.title" = "Просмотр на этом телефоне выключен";
 "phonefiles.connectHint" = "Подключите телефон, чтобы просматривать его";
@@ -1012,6 +1019,7 @@
 "phonefiles.day.yesterday" = "Вчера";
 "phonefiles.download" = "Загрузить";
 "phonefiles.drop.add" = "Отпустите, чтобы добавить в %1$@ на %2$@";
+"phonefiles.drop.send" = "Отпустите, чтобы отправить на %@";
 "phonefiles.entry" = "Файлы телефона";
 "phonefiles.entry.help" = "Фото, документы и папки на телефоне";
 "phonefiles.error.busy" = "%@ занят. Повторите чуть позже.";
@@ -1038,6 +1046,7 @@
 "phonefiles.media.none" = "Откройте Bridgey на %@ и разрешите доступ к фото и видео, чтобы видеть их здесь.";
 "phonefiles.media.none.title" = "Доступ к фото пока не выдан";
 "phonefiles.media.partial" = "Показаны фото, выбранные на %@. Разрешите доступ ко всем фото, чтобы видеть всё.";
+"phonefiles.newFolder.policy" = "%@ не разрешает другим устройствам создавать здесь папки.";
 "phonefiles.noPhone" = "Телефон не подключён";
 "phonefiles.noPhone.detail" = "Подключите телефон, чтобы видеть здесь его фото, документы и папки.";
 "phonefiles.notBrowsable" = "Включите «Разрешить другим устройствам просматривать этот телефон» в Bridgey на %@ или обновите приложение.";
@@ -1070,11 +1079,17 @@
 "phonefiles.route.lan" = "Та же сеть";
 "phonefiles.route.relay" = "Через ретранслятор";
 "phonefiles.saved" = "%@: сохранено в «Полученные файлы»";
+"phonefiles.search.count" = "Показано %1$d из %2$d загруженных";
+"phonefiles.search.more" = "Загрузить ещё";
+"phonefiles.search.none" = "Ничего не найдено";
+"phonefiles.search.none.detail" = "Поиск шёл только по тому, что уже загружено.";
 "phonefiles.section.files" = "Файлы";
 "phonefiles.section.folders" = "Папки";
 "phonefiles.section.media" = "Фото и видео";
 "phonefiles.section.recent" = "Недавнее с телефона";
 "phonefiles.selected" = "Выбрано: %1$d, %2$@";
+"phonefiles.send.failed" = "%@ сейчас не может принять файлы.";
+"phonefiles.sending" = "Отправляем на %2$@: %1$@";
 "phonefiles.showInFinder" = "Показать в Finder";
 "phonefiles.shown" = "Объектов: %d";
 "phonefiles.sort.help" = "Сортировка";

@@ -169,7 +169,7 @@ names). On the phone, Perfetto or `adb logcat` around opening the attach sheet.
   2 MB is cached on hover).
 - Drag-out to Finder does not resume after the Mac app restarts (the journal stays, the file
   promise is gone); the Download button path resumes.
-- Deleting, renaming and New Folder from the Phone files window.
+- Deleting and renaming from the Phone files window.
 - Hover prefetch on relay and metered routes (off until routes are classified).
 - Several downloads in a row are asked one at a time.
 - Copy and Download Optimised fetch like Quick Look (private cache, no resume after a disconnect;
@@ -191,4 +191,6 @@ names). On the phone, Perfetto or `adb logcat` around opening the attach sheet.
 | 10 | Optimised send of an iPhone photo (1280 px WebP) | WebP on the phone, no location |
 | 11 | History search and Show in Finder; Forget device | Entries found; Forget removes that phone's entries |
 | 12 | Select three photos and a video, Command-C, paste in Finder, Mail and Messages; Option-Command-C, paste again | Smaller copies first, then the originals; nothing appears on the phone's clipboard |
-| 13 | `adb logcat` and Console during 1 to 12 | No file names, paths or place labels |
+| 13 | With a second device connected, cut the phone's Wi-Fi for a minute while scrolled down in a folder | The window stays on the phone and says it is away, with the list where it was; it updates by itself when the phone is back |
+| 14 | Drop files on an empty folder, then on Photos and Videos; New Folder from the plus button | Into the folder; to the phone's default folder; the folder appears |
+| 15 | `adb logcat` and Console during 1 to 14 | No file names, paths or place labels |

@@ -1255,6 +1255,7 @@ final class PairingCoordinator: ObservableObject {
         agentsMirror.forget(deviceID)
         callMedia.drop(deviceID, reason: .permissionLost)
         disconnect(deviceID: deviceID)
+        PhoneFilesWindowController.forget(deviceID)
         connectSync()
         BridgeyLog.pairing.notice("pairing revoked peer=\(shortDeviceID(deviceID), privacy: .public)")
     }
@@ -6686,7 +6687,8 @@ extension PairingCoordinator: PhoneFilesHost {
             let browsable = link?.featureStateReceived == true && link?.remoteBrowse == true && isFeatureAvailable(.files, for: phone.id)
             return BrowsablePhone(id: phone.id, name: phone.name, browsable: browsable,
                                   route: registry.session(for: phone.id)?.tunnel.map { $0.route == ConnectRouteKind.lan.rawValue ? .lan : .relay }
-                                      ?? PhoneRouteClassifier.route(host: registry.session(for: phone.id)?.remoteHost))
+                                      ?? PhoneRouteClassifier.route(host: registry.session(for: phone.id)?.remoteHost),
+                                  featuresKnown: link?.featureStateReceived == true)
         }
     }
 
@@ -6705,6 +6707,10 @@ extension PairingCoordinator: PhoneFilesHost {
     func cancelUpload(_ id: String) {
         folders.cancel(id)
     }
+
+    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool { sendDroppedFiles(urls, to: phoneID) }
+
+    func createsFolders(_ phoneID: String) -> Bool { folderSupport(for: phoneID)?.places == true }
 
     func phoneFilesCopied(phoneID: String, changeCount: Int) {
         autoClipboard.noteOwnWrite(changeCount: changeCount)

@@ -90,6 +90,8 @@ final class LoopbackPhone: FolderTransport, PhoneFilesHost {
         return "upload-\(uploads.count)"
     }
     func cancelUpload(_ id: String) {}
+    var makesFolders = true
+    func createsFolders(_ phoneID: String) -> Bool { makesFolders }
 }
 
 struct AnyEncodable: Encodable {
