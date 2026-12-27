@@ -14,7 +14,7 @@
     <string name="attach_video_description">Video, %1$s</string>
     <string name="attach_media_access_title">See your photos and videos here</string>
     <string name="attach_media_access_body">Pick recent photos and videos right here, without the system picker. Android asks once.</string>
-    <string name="attach_media_access_mac">Paired Macs can browse them too while Settings › Sharing › Files › Let other devices browse this phone is on.</string>
+    <string name="attach_media_access_mac">Paired devices can browse them too while Settings › Sharing › Files › Let other devices browse this phone is on.</string>
     <string name="attach_media_allow">Allow access</string>
     <string name="attach_media_open_settings">Open settings</string>
     <string name="attach_media_partial">Bridgey sees only the photos and videos you selected.</string>
@@ -23,7 +23,7 @@
     <string name="attach_files_indexing">Looking for recent documents…</string>
     <string name="attach_files_empty">No recent documents in your folders yet</string>
     <string name="attach_files_add_folder">Add another folder</string>
-    <string name="attach_files_add_folder_detail">Its documents show here, and paired Macs can browse it</string>
+    <string name="attach_files_add_folder_detail">Its documents show here, and paired devices can browse it</string>
     <string name="attach_folders_add_detail">Choose a folder once; it stays in this list</string>
     <string name="attach_documents_title">Let Bridgey see your documents</string>
     <string name="attach_documents_body">Choose Documents once, and its files show here every time you send. Nothing else on the phone is read.</string>
@@ -44,7 +44,7 @@
     </plurals>
 
     <string name="settings_allow_browse">Let other devices browse this phone</string>
-    <string name="settings_allow_browse_detail">Paired devices with File transfer on can see your places, recent documents and the photos and videos you allowed, and download them. They change nothing</string>
+    <string name="settings_allow_browse_detail">Paired devices with Files on can see your places, recent documents and the photos and videos you allowed, and download them. They change nothing</string>
     <string name="settings_folders_note_browse">Folders need Android 10 or newer. With browsing on, paired devices can see and download what is in your places; they change files only with your permission.</string>
     <string name="places_intro_browse">Folders Bridgey may save into. Paired devices can browse and download what is inside them; changing files needs Allow other devices to change files here.</string>
 

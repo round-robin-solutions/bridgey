@@ -32,19 +32,19 @@ import dev.bridgey.android.ui.search.LocalSearchScope
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
 
-/** A paired Mac on the Share screen with Macs card: whether it may see this phone, and control it. */
+/** A paired Mac on the Share screen with other devices card: whether it may see this phone, and control it. */
 data class PhoneControlMac(
     val id: String,
     val name: String,
     /** What it may do now: its own choice, else what Unattended access gives. */
     val mode: PhoneControlGrantMode,
-    /** Share screen with Macs is on, and on for it: control happens inside a share, so without it nothing can start. */
+    /** Share screen with other devices is on, and on for it: control happens inside a share, so without it nothing can start. */
     val sharing: Boolean,
     /** Its own choice; null is Default (it follows Unattended access). */
     val choice: PhoneControlGrantMode? = mode,
 )
 
-/** Settings > Control > Share screen with Macs: Unattended access, Bridgey control and each Mac's choice. */
+/** Settings > Control > Share screen with other devices: Unattended access, Bridgey control and each Mac's choice. */
 data class PhoneControlSettingsState(
     /** This build has phone control (not the Play build). */
     val built: Boolean = true,
@@ -61,7 +61,7 @@ data class PhoneControlSettingsState(
     val unattended: Boolean = true,
     /** Screenshots need Android 11 or later (seeing this phone with nobody here). */
     val screenshots: Boolean = true,
-    /** Share screen with Macs was turned on by settings sync, not here: Macs are still asked. */
+    /** Share screen with other devices was turned on by settings sync, not here: Macs are still asked. */
     val screenOnBySync: Boolean = false,
 ) {
     /** What Default gives a Mac now. */
@@ -97,7 +97,7 @@ private data class MacAccess(val share: Boolean, val mode: PhoneControlGrantMode
 private val MacAccessChoices = listOf(MacAccess(share = true), MacAccess(share = false)) + PhoneControlGrantMode.entries.map { MacAccess(share = true, it) }
 
 /**
- * Share screen with Macs, in one card: its switch ([header]), Unattended access, Bridgey control's status with Android's
+ * Share screen with other devices, in one card: its switch ([header]), Unattended access, Bridgey control's status with Android's
  * settings one tap away, then one row per Mac (Default, Not shared, View only, Ask each time, Allow without asking), and
  * why Android asks for an accessibility service. [share] turns sharing on or off for one Mac, as its Devices chip did;
  * [offOn] are the Macs that turned it off on their side.
@@ -163,7 +163,7 @@ internal fun ShareScreenCard(
                                 !mac.sharing -> stringResource(R.string.control_mode_not_shared)
                                 else -> choiceLabel(mac.choice, state.defaultMode)
                             },
-                            BridgeyIcons.LaptopMac, if (!mac.sharing || offThere) Tint.NEUTRAL else Tint.PURPLE,
+                            namedDeviceIcon(mac.name), if (!mac.sharing || offThere) Tint.NEUTRAL else Tint.PURPLE,
                             compact = true,
                             detailWarning = offThere,
                             onClick = { choosing = mac.id },

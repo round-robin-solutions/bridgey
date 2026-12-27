@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Агентские устройства (команда bridgey). Ключи из docs/agent-cli-wording.md дословно. Без длинных тире. -->
 <resources>
-    <string name="agent_section">Что может этот агент</string>
+    <string name="agent_section">Что может этот сервер</string>
     <string name="agent_tab_permissions">Разрешения</string>
     <string name="agent_tab_activity">Действия</string>
-    <string name="agent_badge">Агент</string>
-    <string name="agent_subtitle">Агент командной строки на %1$s</string>
+    <string name="agent_badge">Сервер</string>
+    <string name="agent_subtitle">Команда bridgey на %1$s</string>
     <string name="agent_export">Экспортировать действия</string>
     <string name="agent_clear">Очистить действия</string>
     <string name="agent_empty">Пока ничего</string>
@@ -27,16 +27,15 @@
     <string name="agent_grant_codes">Читать коды</string>
     <string name="agent_grant_codes_detail">Одноразовые коды, которые Mac находит в сообщениях и почте</string>
     <string name="agent_trust_row">Доверять как своему устройству</string>
-    <string name="agent_trust_row_detail">Сопряжено через Tailscale, поэтому ничего не получает, пока вы не доверите ему. Только для вашего Mac или телефона.</string>
+    <string name="agent_trust_row_detail">Сопряжено через Tailscale, поэтому ничего не получает, пока вы не доверите ему. Только для вашего собственного устройства.</string>
     <string name="agent_trust_title">Доверять %1$s как своему устройству?</string>
-    <string name="agent_trust_body">Тогда оно получит то же, что ваши другие Mac (уведомления, буфер обмена, файлы), по его разрешениям. Устройство, которое называет себя сервером, остаётся ограниченным.</string>
+    <string name="agent_trust_body">Тогда оно получит то же, что другие ваши устройства (уведомления, буфер обмена, файлы), по его разрешениям. Устройство, которое называет себя сервером, остаётся ограниченным.</string>
     <string name="agent_trust_confirm">Доверять</string>
     <string name="agent_grant_codes_detect">Находить коды</string>
     <string name="agent_grant_codes_detect_detail">Читает сообщения с кодами, когда ни один Mac их не читает</string>
     <string name="agent_grant_notifications">Читать ваши уведомления</string>
     <string name="agent_grant_notifications_detail">Текущие уведомления, разрешённые телефоном; только чтение</string>
 
-    <string name="agent_state_on">Вкл.</string>
     <string name="agent_state_off">Выкл.</string>
     <string name="agent_state_waiting">Ждёт вашего решения</string>
     <string name="agent_until_time">Вкл. до %1$s</string>

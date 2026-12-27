@@ -152,7 +152,7 @@ object SettingsSearchRegistry {
     private val MEDIA_WORDS = listOf("music", "spotify", "play", "pause", "volume", "музыка", "громкость")
     private val MAC_ACTION_WORDS = listOf("lock", "sleep", "shortcuts", "заблокировать")
     private val CAMERA_WORDS = listOf("camera", "photo", "камера", "фото")
-    private val SHARE_SCREEN_WORDS = listOf("screen sharing", "mirror", "экран")
+    private val SHARE_SCREEN_WORDS = listOf("screen sharing", "mirror", "Mac", "computer", "экран", "компьютер")
     private val LINK_WORDS = listOf("url", "browser", "ссылки")
     private val FIND_WORDS = listOf("ring", "lost", "locate", "найти")
     private val PING_WORDS = listOf("alert", "пинг")
@@ -171,8 +171,8 @@ object SettingsSearchRegistry {
     private val DEVELOPER_WORDS = listOf("debug", "speed test", "perf")
     private val TURN_OFF_WORDS = listOf("quit", "stop", "disable", "выключить")
     private val PHONE_CONTROL_WORDS = listOf(
-        "control phone", "Bridgey control", "accessibility", "tap from Mac", "type from Mac", "unattended", "remote control phone",
-        "управление телефоном", "специальные возможности", "печатать с Mac",
+        "control phone", "Bridgey control", "accessibility", "tap from Mac", "type from Mac", "tap from computer", "type from computer", "unattended", "remote control phone",
+        "управление телефоном", "специальные возможности", "печатать с Mac", "печатать с компьютера",
     )
     private val ALLOW_WORDS = listOf("allow", "разрешить")
     private val SCREEN_CONTROL_WORDS = listOf("Mac screen", "screen sharing", "view Mac", "remote desktop", "экран Mac", "удалённый рабочий стол")
@@ -208,7 +208,7 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("notifications.access", SettingsCard.NOTIFICATIONS.place, null, R.string.perm_notification_access_name, R.string.perm_notification_access_why, NOTIFICATION_WORDS, revealedBy = R.string.settings_forwarding_title),
         SettingsSearchEntry("notifications.apps", SettingsCard.NOTIFICATIONS.place, null, R.string.settings_notification_apps, null, listOf("apps", "mute", "приложения"), revealedBy = R.string.settings_forwarding_title),
         SettingsSearchEntry("notifications.codes", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_title, null, CODES, revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
-        SettingsSearchEntry("notifications.codesLink", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_link, R.string.codes_link_detail, CODES + listOf("bluetooth", "companion"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
+        SettingsSearchEntry("notifications.codesLink", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_link, R.string.codes_link_detail, CODES + listOf("bluetooth", "companion", "Mac"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
         SettingsSearchEntry("notifications.codesEmail", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_email, R.string.codes_email_detail, CODES + CODES_EMAIL, syncKey = SyncKey.EMAIL_CODES, revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
         SettingsSearchEntry("notifications.codesCloud", SettingsCard.CODES.more, R.string.codes_title, R.string.codes_cloud, R.string.codes_cloud_detail, CODES + listOf("cloud", "облако"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
         SettingsSearchEntry("notifications.bridgey", SettingsCard.NOTIFICATIONS.more, null, R.string.settings_app_notifications, null, NOTIFICATION_WORDS),
@@ -282,7 +282,7 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("updates.status", SettingsCard.UPDATES.place, null, R.string.settings_search_check_updates, null, UPDATE_WORDS),
         SettingsSearchEntry("updates.channel", SettingsCard.UPDATES.place, null, R.string.updates_channel, R.string.updates_channel_note, UPDATE_WORDS + listOf("stable", "nightly", "стабильный")),
         SettingsSearchEntry("updates.auto", SettingsCard.UPDATES.place, null, R.string.update_auto_title, R.string.update_auto_detail, UPDATE_WORDS + listOf("automatic", "автоматически"), syncKey = SyncKey.AUTO_UPDATE_ALL),
-        SettingsSearchEntry("updates.devices", SettingsCard.UPDATES.more, null, R.string.update_all_devices_title, null, UPDATE_WORDS + listOf("update all", "mac")),
+        SettingsSearchEntry("updates.devices", SettingsCard.UPDATES.more, null, R.string.update_all_devices_title, null, UPDATE_WORDS + listOf("update all", "mac", "phone")),
         SettingsSearchEntry("updates.remoteStart", SettingsCard.UPDATES.more, null, R.string.update_all_remote_start_title, R.string.update_all_remote_start_detail, UPDATE_WORDS),
 
         // General

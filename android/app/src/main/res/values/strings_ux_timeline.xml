@@ -42,9 +42,9 @@
     <string name="timeline_stopped_forwarding">%1$s alerts stay on this phone</string>
     <string name="timeline_undo">Undo</string>
 
-    <string name="timeline_empty_alerts">Alerts sent to your computers show here for 7 days.</string>
-    <string name="timeline_empty_alerts_off">Bridgey needs notification access to send alerts to your computers.</string>
+    <string name="timeline_empty_alerts">Alerts sent to your other devices show here for 7 days.</string>
+    <string name="timeline_empty_alerts_off">Bridgey needs notification access to send alerts to your other devices.</string>
     <string name="timeline_turn_on_access">Turn on</string>
     <string name="timeline_empty_files">Files you send or receive show here for 7 days.</string>
-    <string name="timeline_empty_calls">Calls shown on your computers or started there show here for 7 days.</string>
+    <string name="timeline_empty_calls">Calls shown on your other devices or started there show here for 7 days.</string>
 </resources>

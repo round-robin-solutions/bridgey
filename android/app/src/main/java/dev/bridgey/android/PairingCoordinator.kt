@@ -286,15 +286,9 @@ class PairingCoordinator(
 
     fun deviceActivityLabel(deviceId: String): String? = deviceActivityRes(deviceId)?.let { appContext.getString(it) }
 
-    /** The same for Home's send bar, where a few letters fit; null when there is nothing worth the room. */
-    fun deviceActivityShort(deviceId: String): String? {
-        val label = deviceActivityRes(deviceId) ?: return null
-        return when (label) {
-            R.string.destination_activity_unavailable -> null
-            R.string.destination_active -> appContext.getString(R.string.composer_in_use)
-            else -> appContext.getString(label)
-        }
-    }
+    /** The same for Home's send bar; null when there is nothing worth the room. */
+    fun deviceActivityShort(deviceId: String): String? =
+        deviceActivityRes(deviceId)?.takeIf { it != R.string.destination_activity_unavailable }?.let { appContext.getString(it) }
 
     private fun deviceActivityRes(deviceId: String): Int? {
         if (registry.session(deviceId) == null) return null
@@ -1665,9 +1659,6 @@ class PairingCoordinator(
         inbox = registry.state(deviceId)?.remoteInbox == true,
     )
 
-    /** [deviceId] is ringing this phone. */
-    fun isRingingThisPhone(deviceId: String): Boolean = phoneRingingFrom == deviceId
-
     private val mutableDeviceMedia = MutableStateFlow<Map<String, MacMediaState>>(emptyMap())
     /** Each connected computer's own player, for its device page; [QuickActions.media] is the send target's. */
     val deviceMedia: StateFlow<Map<String, MacMediaState>> = mutableDeviceMedia.asStateFlow()
@@ -1757,7 +1748,7 @@ class PairingCoordinator(
             is LocalClip.Items -> if (clipboardOffersAvailable(id)) {
                 sendClipOffer(clip, automatic = false, targets = listOf(target), onResult = onResult)
             } else {
-                mutableClipboardStatus.value = appContext.getString(R.string.clip_status_needs_mac)
+                mutableClipboardStatus.value = appContext.getString(R.string.clip_status_needs_mac, target.peerName)
                 onResult(ClipboardSendResult.DISABLED)
             }
         }
@@ -2023,7 +2014,7 @@ class PairingCoordinator(
         (registry.connectedIds() + deviceId).toSet().forEach { autoClipboardTracker.record(it, hash) }
     }
 
-    /** A link a device sent was copied here from its notification: automatic clipboard does not send it back. */
+    /** A link that came from or went to a device was copied here, in its notification or the timeline: automatic clipboard does not send it back. */
     fun linkCopied(url: String) {
         val hash = clipboardHash(url)
         registry.connectedIds().forEach { autoClipboardTracker.record(it, hash) }
@@ -3100,12 +3091,6 @@ class PairingCoordinator(
     fun sendNotificationRemoved(notificationId: String, callEnded: Boolean = false) = synchronized(notificationDispatchLock) {
         notificationAlertRoutes.remove(notificationId)
         sendNotificationReference("notifications.remove", notificationId, callEnded)
-    }
-
-    /** Copied from the timeline: it came from or went to the computers already, so Automatic clipboard leaves it alone. */
-    fun timelineCopied(text: String) {
-        val hash = clipboardHash(text)
-        registry.connectedIds().forEach { autoClipboardTracker.record(it, hash) }
     }
 
     fun hasNotificationRoute(notificationId: String): Boolean = notificationAlertRoutes.contains(notificationId)
@@ -4845,7 +4830,7 @@ class PairingCoordinator(
     }
 
     fun speedTestDevices(): List<Pair<String, String>> =
-        registry.connections().filter { registry.state(it.deviceId)?.remoteFastTransfers == true }.map { it.deviceId to it.peerName }
+        registry.connections().filter { !isAgent(it.deviceId) && it.state.remoteFastTransfers }.map { it.deviceId to it.peerName }
 
     /**
      * A binary frame (draft files_fast_draft1) from an authenticated session. A file chunk goes where the same chunk as
@@ -5626,7 +5611,7 @@ class PairingCoordinator(
     /** An interrupted transfer that goes on without anyone here, once its device is back. */
     fun resumesByItself(transfer: FileTransferState): Boolean = when {
         transfer.folder != null -> transfer.folder.resumable
-        outgoingFileSources.containsKey(transfer.id) -> settings.state.value.autoResumeFiles && interruptedFiles.containsKey(transfer.id)
+        outgoingFileSources.containsKey(transfer.id) -> resumesByItself(transfer.id)
         // The sender sends it again when both ends can resume.
         else -> transfer.deviceId?.let(resumePeers::contains) == true
     }

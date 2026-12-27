@@ -46,9 +46,9 @@
     <string name="timeline_stopped_forwarding">Уведомления %1$s остаются на этом телефоне</string>
     <string name="timeline_undo">Отменить</string>
 
-    <string name="timeline_empty_alerts">Уведомления, отправленные на компьютеры, хранятся здесь 7 дней.</string>
-    <string name="timeline_empty_alerts_off">Чтобы отправлять уведомления на компьютеры, Bridgey нужен доступ к уведомлениям.</string>
+    <string name="timeline_empty_alerts">Уведомления, отправленные на другие устройства, хранятся здесь 7 дней.</string>
+    <string name="timeline_empty_alerts_off">Чтобы отправлять уведомления на другие устройства, Bridgey нужен доступ к уведомлениям.</string>
     <string name="timeline_turn_on_access">Включить</string>
     <string name="timeline_empty_files">Отправленные и полученные файлы хранятся здесь 7 дней.</string>
-    <string name="timeline_empty_calls">Звонки, показанные на компьютерах или начатые с них, хранятся здесь 7 дней.</string>
+    <string name="timeline_empty_calls">Звонки, показанные на других устройствах или начатые с них, хранятся здесь 7 дней.</string>
 </resources>

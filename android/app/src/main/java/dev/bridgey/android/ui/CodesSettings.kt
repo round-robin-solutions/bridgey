@@ -221,7 +221,7 @@ fun CodesLinkPicker(macs: List<CodeLinkMac>, current: String?, onDismiss: () -> 
                             onClick = null,
                             colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = colors.primary, unselectedColor = colors.onSurfaceVariant),
                         )
-                        DeviceGlyph(RingStyle.SAME_WIFI, BridgeyIcons.LaptopMac, 36.dp, iconSize = 16.dp)
+                        DeviceGlyph(RingStyle.SAME_WIFI, namedDeviceIcon(mac.name), 36.dp, iconSize = 16.dp)
                         Text(mac.name, style = BridgeyType.itemTitle, color = colors.onSurface, modifier = Modifier.weight(1f))
                     }
                 }

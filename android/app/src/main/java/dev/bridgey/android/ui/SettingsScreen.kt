@@ -147,7 +147,7 @@ data class SettingsState(
     val smartRouting: SmartRoutingSettingsState = SmartRoutingSettingsState(),
     /** The installed build number (versionCode), shown next to the version in About. */
     val installedBuild: Long = 0,
-    /** Remote control > Let Macs control this phone: Bridgey control and each Mac's choice. */
+    /** Remote control > Let other devices control this phone: Bridgey control and each Mac's choice. */
     val phoneControl: PhoneControlSettingsState = PhoneControlSettingsState(),
     /** Devices > Paired devices: every paired device and agent, with its ring. */
     val rings: List<DeviceRing> = emptyList(),

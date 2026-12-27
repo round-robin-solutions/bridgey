@@ -98,7 +98,7 @@ enum class SettingsCard(val group: SettingsGroup) {
     CALLS(SettingsGroup.PHONE),
     REMOTE(SettingsGroup.CONTROL),
     SEE_MAC_SCREEN(SettingsGroup.CONTROL),
-    /** Share screen with Macs, and what each Mac may do with it: Unattended access and one row per Mac. */
+    /** Share screen with other devices, and what each Mac may do with it: Unattended access and one row per Mac. */
     SHARE_SCREEN(SettingsGroup.CONTROL),
     MAC_ACTIONS(SettingsGroup.CONTROL),
     ACTIVITY(SettingsGroup.PRIVACY),

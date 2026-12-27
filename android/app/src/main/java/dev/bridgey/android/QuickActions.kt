@@ -163,9 +163,6 @@ class QuickActions(
     private val mutableStatus = MutableStateFlow<String?>(null)
     /** The last request's result, as the snackbar says it (in the phone's language). */
     val status = mutableStatus.asStateFlow()
-    private val mutableLinkDelivered = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
-    /** A link reached the selected device and waits there (Activity records it; the snackbar stays quiet). */
-    val linkDelivered = mutableLinkDelivered.asSharedFlow()
     private val mutableMedia = MutableStateFlow(MacMediaState())
     val media = mutableMedia.asStateFlow()
     private val pending = mutableMapOf<String, Pair<String, Job>>()
@@ -268,7 +265,6 @@ class QuickActions(
                         },
                     )
                 }
-                if (accepted && !opened && feature == "links") mutableLinkDelivered.tryEmit(Unit)
                 if (accepted && feature == "links") pendingLink?.let(mutableSentLinks::tryEmit)
                 mutableStatus.value = context.getString(
                     if (accepted) {

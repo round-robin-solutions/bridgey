@@ -6,16 +6,19 @@ import dev.bridgey.android.PairingCoordinator
 import dev.bridgey.android.R
 import dev.bridgey.android.ui.destinationChoices
 
-/** Where the attach sheet can send: computers first, the suggested one on top, then connected servers. */
+/** Where the attach sheet can send: computers first, the suggested one on top, then servers, with the reason when one cannot take files. */
 fun attachTargets(context: Context, pairing: PairingCoordinator): List<AttachTarget> {
-    val connected = pairing.connections.value.mapTo(HashSet()) { it.deviceId }
-    val computers = destinationChoices(context, pairing, BridgeyFeature.FILES).map {
+    val servers = pairing.trustedDevices.value.filter { it.isAgent }.mapTo(HashSet()) { it.id }
+    return destinationChoices(context, pairing, BridgeyFeature.FILES).map {
+        val server = it.deviceId in servers
         val waits = pairing.filesCanWaitFor(it.deviceId)
-        AttachTarget(it.deviceId, it.name, it.available, if (waits) context.getString(R.string.ux_share_offline_waits) else it.detail, it.suggested, waits)
+        val detail = when {
+            waits -> context.getString(R.string.ux_share_offline_waits)
+            server && it.available -> context.getString(R.string.ux_share_server)
+            else -> it.detail
+        }
+        AttachTarget(it.deviceId, it.name, it.available, detail, it.suggested, waits, server)
     }
-    val servers = pairing.trustedDevices.value.filter { it.isAgent && it.id in connected && pairing.canSendFilesTo(it.id) }
-        .map { AttachTarget(it.id, it.name, detail = context.getString(R.string.ux_share_server), server = true) }
-    return (computers + servers).distinctBy { it.deviceId }
 }
 
 /** The device Send files from the launcher opens on. Never a server, unless it was named. */

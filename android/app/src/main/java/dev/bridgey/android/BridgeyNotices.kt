@@ -33,8 +33,8 @@ internal data class FailureGroup(val deviceId: String, val outgoing: Boolean)
 /** [retry]: this phone can start it again. [listed]: it has a row in the app, so it goes when the row does. */
 internal data class FailedTransfer(val id: String, val name: String, val reason: String, val retry: Boolean, val listed: Boolean = true)
 
-/** This phone sent [transfer]. A single file that ended keeps its source here only when this phone sends it. */
-internal fun sentFromHere(transfer: FileTransferState): Boolean = transfer.folder?.outgoing ?: transfer.retryable
+/** This phone sent [transfer]. Where the row does not say, only a file sent from here can be retried here. */
+internal fun sentFromHere(transfer: FileTransferState): Boolean = transfer.folder?.outgoing ?: transfer.outgoing ?: transfer.retryable
 
 /**
  * Whether an ended transfer is worth a notification. Not when someone cancelled it, not when it goes on by itself

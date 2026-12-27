@@ -100,12 +100,18 @@ fun RingState.style(): RingStyle = when (this) {
     RingState.OFFLINE -> RingStyle.OFFLINE
 }
 
+/** By what the device is ([devicePlatform]); a neutral icon while that is not known. */
 fun deviceIcon(platform: String?): ImageVector = when (platform) {
     "android", "ios" -> BridgeyIcons.Smartphone
     "ipados" -> BridgeyIcons.Tablet
+    "macos" -> BridgeyIcons.LaptopMac
+    "windows", "linux" -> BridgeyIcons.DesktopMac
     dev.bridgey.android.agents.AGENT_PLATFORM -> BridgeyIcons.Terminal
-    else -> BridgeyIcons.LaptopMac
+    else -> BridgeyIcons.Devices
 }
+
+/** The icon of a device of which only the name is known here. */
+internal fun namedDeviceIcon(name: String): ImageVector = deviceIcon(devicePlatform(null, null, name))
 
 /**
  * A device glyph inside its ring. The ring shows how the device is reached: aurora gradient for

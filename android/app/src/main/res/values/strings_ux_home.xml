@@ -2,7 +2,6 @@
 <resources>
     <!-- Home: the send bar and the live cards. -->
     <string name="composer_send">Send</string>
-    <string name="composer_in_use">In use</string>
     <string name="composer_clipboard_off">Clipboard off</string>
     <string name="composer_blocked_no_device">Pair a device first</string>
     <string name="composer_blocked_clipboard_here">Clipboard is off for %1$s on this phone</string>

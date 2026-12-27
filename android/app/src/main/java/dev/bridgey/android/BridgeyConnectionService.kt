@@ -720,7 +720,8 @@ class ClipboardCaptureActivity : Activity() {
         ClipboardSendResult.DISABLED -> context.getString(R.string.clip_status_off_somewhere)
         ClipboardSendResult.NOT_CONNECTED -> context.getString(R.string.clip_status_clipboard_not_sent)
         ClipboardSendResult.CONNECTION_LOST -> context.getString(R.string.clip_status_connection_lost)
-        ClipboardSendResult.NO_ACKNOWLEDGEMENT -> context.getString(R.string.clip_status_mac_no_ack)
+        ClipboardSendResult.NO_ACKNOWLEDGEMENT ->
+            peerName?.let { context.getString(R.string.clip_status_mac_no_ack, it) } ?: context.getString(R.string.status_no_ack)
         ClipboardSendResult.TOO_LARGE -> context.getString(R.string.clip_status_too_large_short)
     }
 

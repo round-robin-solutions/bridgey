@@ -54,12 +54,6 @@
     <string name="stream_empty_unpaired">Откройте Bridgey на обоих устройствах в одной сети Wi-Fi и нажмите «Добавить» для сопряжения.</string>
     <string name="stream_empty_filter_title">Здесь пока пусто</string>
     <string name="stream_empty_filter_body">Выберите «Все», чтобы увидеть всё за последние 7 дней.</string>
-    <string name="stream_clipboard_sent_title">Отправлено на %1$s</string>
-    <string name="stream_clipboard_sent_detail">Буфер обмена</string>
-    <string name="stream_clipboard_received_title">Буфер обмена с %1$s</string>
-    <string name="stream_clipboard_received_detail">Можно вставить здесь</string>
-    <string name="stream_clipboard_auto">Автоматически</string>
-    <string name="stream_clipboard_received_auto">Автоматически, можно вставить</string>
     <string name="stream_clipboard_failed_title">Буфер обмена не сохранён</string>
     <string name="stream_clipboard_failed_detail">Не удалось записать на этом телефоне</string>
     <string name="stream_file_unnamed">Файл</string>
@@ -81,14 +75,7 @@
         <item quantity="other">%1$d входящего звонка</item>
     </plurals>
     <string name="stream_call_title">Входящий звонок</string>
-    <string name="stream_clipboard_hidden">Скрыто</string>
-    <string name="stream_clipboard_copied_to">Скопировано на %1$s</string>
     <string name="stream_list_and">" и "</string>
-    <string name="stream_clip_waiting">Ждём %1$s</string>
-    <string name="stream_clip_missed">Не доставлено на %1$s</string>
-    <string name="stream_clip_off">Буфер обмена выключен на %1$s</string>
-    <string name="stream_clip_offers_off">Копирование изображений и файлов выключено на %1$s</string>
-    <string name="stream_clip_also_from">Пришло и через %1$s</string>
     <string name="stream_call_from_title">Звонок: %1$s</string>
     <plurals name="stream_app_alerts_title">
         <item quantity="one">%1$d уведомление %2$s</item>
@@ -156,23 +143,12 @@
     <string name="feature_files">Файлы</string>
     <string name="feature_files_detail">Отправка и получение файлов</string>
     <string name="feature_notifications">Уведомления</string>
-    <plurals name="feature_notifications_detail">
-        <item quantity="one">%1$d приложение показывается на %2$s</item>
-        <item quantity="few">%1$d приложения показываются на %2$s</item>
-        <item quantity="many">%1$d приложений показываются на %2$s</item>
-        <item quantity="other">%1$d приложения показываются на %2$s</item>
-    </plurals>
-    <string name="feature_notifications_detail_none">Приложения появятся после первого уведомления</string>
     <string name="feature_calls">Звонки</string>
-    <string name="feature_calls_detail">Отвечайте и завершайте звонки на %1$s</string>
     <string name="feature_media">Управление медиа</string>
-    <string name="feature_media_detail">Управляйте музыкой на %1$s отсюда</string>
     <string name="feature_find_ping">Поиск и пинг</string>
-    <string name="feature_find_ping_detail">Звонок на этот телефон с %1$s и обратно</string>
     <string name="feature_links">Ссылки</string>
     <string name="feature_links_detail">Открывайте ссылки в обе стороны</string>
     <string name="feature_battery">Батарея</string>
-    <string name="feature_battery_detail">Показывать заряд этого телефона на %1$s</string>
     <string name="permission_off_everywhere">Выключено для всех устройств в настройках</string>
     <string name="permission_off_remote">Выключено на %1$s</string>
     <string name="permission_needs_notification_access">Нужен доступ к уведомлениям, нажмите</string>
@@ -182,7 +158,6 @@
     <string name="settings_media">Медиа и быстрые действия</string>
     <string name="settings_general">Основные</string>
     <string name="settings_about">О приложении</string>
-    <string name="settings_connection">Соединение</string>
     <string name="settings_status_connected">Подключено к %1$s</string>
     <string name="settings_status_connected_many">Подключено устройств: %1$d</string>
     <string name="settings_status_connecting">Подключение к %1$s</string>
@@ -198,12 +173,6 @@
     <string name="settings_licences_detail">Bridgey и используемые библиотеки</string>
     <string name="licences_body">Bridgey by Round Robin распространяется с открытым кодом по лицензии MIT.\n\nОснован на Bridgey Семёна Михайлова (MIT).\n\nЗначки: Material Symbols (Apache License 2.0).\nШрифты: Inter и Space Grotesk (SIL Open Font License 1.1).\nБиблиотеки: AndroidX и Jetpack Compose (Apache License 2.0), Kotlin (Apache License 2.0).</string>
     <string name="settings_devices">Устройства и разрешения</string>
-    <plurals name="settings_devices_count">
-        <item quantity="one">%1$d устройство</item>
-        <item quantity="few">%1$d устройства</item>
-        <item quantity="many">%1$d устройств</item>
-        <item quantity="other">%1$d устройства</item>
-    </plurals>
     <string name="settings_notification_apps">Приложения с уведомлениями</string>
     <plurals name="settings_notification_apps_count">
         <item quantity="one">%1$d из %2$d приложения</item>
@@ -211,8 +180,7 @@
         <item quantity="many">%1$d из %2$d приложений</item>
         <item quantity="other">%1$d из %2$d приложения</item>
     </plurals>
-    <string name="settings_forwarding">Пересылка уведомлений</string>
-    <string name="settings_forwarding_on">Уведомления Android появляются на других устройствах</string>
+    <string name="settings_forwarding_on">Уведомления этого телефона появляются на других устройствах</string>
     <string name="settings_forwarding_off">Нужен доступ к уведомлениям</string>
     <string name="settings_app_notifications">Уведомления Bridgey</string>
     <string name="settings_app_notifications_on">Подключение, передачи и поиск устройства</string>
@@ -337,57 +305,6 @@
     <string name="screenshot_access_blocked">Доступ к фото для Bridgey выключен. Чтобы отправлять свежие скриншоты, откройте Настройки, затем Разрешения, затем Фото и видео, и разрешите доступ.</string>
     <string name="screenshot_access_open_settings">Открыть настройки</string>
     <string name="screenshot_access_not_now">Не сейчас</string>
-    <string name="stream_clip_sent_image">Скопировано изображение (%1$s)</string>
-    <string name="stream_clip_sent_file">Скопировано: %1$s (%2$s)</string>
-    <string name="stream_clip_sent_file_unnamed">Скопирован файл (%1$s)</string>
-    <string name="stream_clip_sent_text">Скопирован текст (%1$s)</string>
-    <plurals name="stream_clip_sent_images">
-        <item quantity="one">Скопировано изображений: %1$d</item>
-        <item quantity="few">Скопировано изображений: %1$d</item>
-        <item quantity="many">Скопировано изображений: %1$d</item>
-        <item quantity="other">Скопировано изображений: %1$d</item>
-    </plurals>
-    <plurals name="stream_clip_sent_files">
-        <item quantity="one">Скопировано файлов: %1$d</item>
-        <item quantity="few">Скопировано файлов: %1$d</item>
-        <item quantity="many">Скопировано файлов: %1$d</item>
-        <item quantity="other">Скопировано файлов: %1$d</item>
-    </plurals>
-    <string name="stream_clip_sent_detail">Можно вставить на %1$s</string>
-    <string name="stream_clip_sent_auto">Автоматически, можно вставить на %1$s</string>
-    <string name="stream_clip_received_image">Скопировано изображение с %1$s (%2$s)</string>
-    <string name="stream_clip_received_file">Скопировано: %1$s с %2$s (%3$s)</string>
-    <string name="stream_clip_received_file_unnamed">Скопирован файл с %1$s (%2$s)</string>
-    <string name="stream_clip_received_text">Скопирован текст с %1$s (%2$s)</string>
-    <plurals name="stream_clip_received_images">
-        <item quantity="one">Скопировано изображений с %2$s: %1$d</item>
-        <item quantity="few">Скопировано изображений с %2$s: %1$d</item>
-        <item quantity="many">Скопировано изображений с %2$s: %1$d</item>
-        <item quantity="other">Скопировано изображений с %2$s: %1$d</item>
-    </plurals>
-    <plurals name="stream_clip_received_files">
-        <item quantity="one">Скопировано файлов с %2$s: %1$d</item>
-        <item quantity="few">Скопировано файлов с %2$s: %1$d</item>
-        <item quantity="many">Скопировано файлов с %2$s: %1$d</item>
-        <item quantity="other">Скопировано файлов с %2$s: %1$d</item>
-    </plurals>
-    <string name="stream_clip_pasted_image">Вставлено изображение с %1$s (%2$s)</string>
-    <string name="stream_clip_pasted_file">Вставлено: %1$s с %2$s (%3$s)</string>
-    <string name="stream_clip_pasted_file_unnamed">Вставлен файл с %1$s (%2$s)</string>
-    <string name="stream_clip_pasted_text">Вставлен текст с %1$s (%2$s)</string>
-    <plurals name="stream_clip_pasted_images">
-        <item quantity="one">Вставлено изображений с %2$s: %1$d</item>
-        <item quantity="few">Вставлено изображений с %2$s: %1$d</item>
-        <item quantity="many">Вставлено изображений с %2$s: %1$d</item>
-        <item quantity="other">Вставлено изображений с %2$s: %1$d</item>
-    </plurals>
-    <plurals name="stream_clip_pasted_files">
-        <item quantity="one">Вставлено файлов с %2$s: %1$d</item>
-        <item quantity="few">Вставлено файлов с %2$s: %1$d</item>
-        <item quantity="many">Вставлено файлов с %2$s: %1$d</item>
-        <item quantity="other">Вставлено файлов с %2$s: %1$d</item>
-    </plurals>
-    <string name="stream_clip_pasted_detail">Передано при вставке</string>
     <string name="stream_clip_failed_title">Не удалось вставить с %1$s</string>
     <string name="stream_clip_failed_detail">Скопируйте ещё раз и вставьте</string>
     <string name="paste_progress_title">Вставка с %1$s</string>
@@ -465,20 +382,8 @@
     <!-- Settings home: the live one-line summary under each section row. -->
     <string name="settings_summary_off">Выкл.</string>
     <string name="settings_summary_on">Вкл.</string>
-    <string name="settings_summary_all_on">Всё включено</string>
-    <string name="settings_summary_some_on">Включено %1$d из %2$d</string>
-    <string name="settings_summary_pair">%1$s, %2$s</string>
     <string name="settings_summary_dot">%1$s · %2$s</string>
-    <string name="settings_summary_clipboard_auto">Автоматически</string>
-    <string name="settings_summary_clipboard_manual">Вручную</string>
-    <string name="settings_summary_clipboard_images">изображения до %1$s</string>
-    <string name="settings_summary_clipboard_images_on_paste">изображения при вставке</string>
-    <string name="settings_summary_clipboard_text_only">только текст</string>
     <string name="settings_summary_notifications_access">Нужен доступ к уведомлениям</string>
-    <string name="settings_summary_calls_ring">Звонок на других устройствах</string>
-    <string name="settings_summary_remote_volume_keys">Вкл., клавиши громкости листают слайды</string>
-    <string name="settings_summary_previews_shown">Превью в активности показаны</string>
-    <string name="settings_summary_previews_hidden">Превью в активности скрыты</string>
     <string name="settings_summary_updates_current">актуальная версия</string>
     <string name="settings_summary_updates_not_checked">ещё не проверялось</string>
     <string name="settings_summary_updates_checking">проверка</string>
@@ -486,9 +391,7 @@
     <string name="settings_summary_updates_downloading">загрузка</string>
     <string name="settings_summary_updates_failed">не удалось обновить</string>
     <string name="settings_summary_update_dot">Обновление готово</string>
-    <string name="settings_summary_general_background">Работает в фоне</string>
     <string name="settings_summary_general_battery">Оптимизация батареи может приостанавливать Bridgey</string>
-    <string name="settings_summary_version">Версия %1$s</string>
     <string name="settings_remote_detail">Телефон как тачпад, клавиатура и пульт для презентаций на Mac, который это разрешает</string>
     <string name="remote_settings_note">Mac должен разрешить этот телефон в настройках Bridgey › Управление › Удалённое управление. Пока вы управляете, Mac это показывает и может остановить вас в любой момент.</string>
     <string name="remote_speed_title">Скорость указателя</string>
@@ -500,7 +403,6 @@
     <string name="remote_volume_keys_title">Клавиши громкости листают слайды</string>
     <string name="remote_volume_keys_detail">В пульте слайдов уменьшение громкости открывает следующий слайд, а увеличение открывает предыдущий</string>
     <string name="feature_remote_input">Удалённое управление</string>
-    <string name="feature_remote_input_detail">Телефон как тачпад и пульт слайдов для %1$s</string>
     <string name="remote_entry_title">Удалённое управление</string>
     <string name="remote_default_name">Mac</string>
     <string name="remote_shortcut_long">Управлять %1$s</string>
@@ -740,11 +642,11 @@
 
     <!-- Папки: Настройки, Файлы -->
     <string name="settings_folders_mode">Папки, присланные на этот телефон</string>
-    <string name="folder_mode_sender">Выбирать на Mac при отправке</string>
+    <string name="folder_mode_sender">Выбирать на отправляющем устройстве</string>
     <string name="folder_mode_receiver">Каждый раз спрашивать на телефоне</string>
     <string name="folder_mode_fixed">Всегда сохранять в: %1$s</string>
     <string name="settings_allow_replace">Разрешить другим устройствам менять файлы здесь</string>
-    <string name="settings_allow_replace_detail">Mac сможет загружать файлы в ваши папки. Пока выключено, загрузки отклоняются, а замена, выбранная на Mac, сначала спрашивает на телефоне</string>
+    <string name="settings_allow_replace_detail">Другие устройства смогут загружать файлы в ваши папки. Пока выключено, загрузки отклоняются, а замена, выбранная на другом устройстве, сначала спрашивает на этом телефоне</string>
     <string name="settings_places">Места</string>
     <plurals name="settings_places_detail">
         <item quantity="one">Download/Bridgey и %1$d добавленная папка</item>
@@ -752,10 +654,10 @@
         <item quantity="many">Download/Bridgey и %1$d добавленных папок</item>
         <item quantity="other">Download/Bridgey и %1$d добавленной папки</item>
     </plurals>
-    <string name="settings_places_detail_none">Download/Bridgey; добавьте папки, куда Mac может сохранять</string>
-    <string name="settings_folders_note">Для папок нужен Android 10 или новее. Mac видит только названия ваших мест и папок внутри них, но не ваши файлы.</string>
-    <string name="places_intro">Папки, в которые Bridgey может сохранять. Mac видит их названия и папки внутри, но не ваши файлы.</string>
-    <string name="places_default_fallback">Без полного доступа Bridgey видит здесь только свои папки, Mac не может создавать новые папки, а пустые папки могут быть пропущены.</string>
+    <string name="settings_places_detail_none">Download/Bridgey; добавьте папки, куда могут сохранять другие устройства</string>
+    <string name="settings_folders_note">Для папок нужен Android 10 или новее. Другие устройства видят только названия ваших мест и папок внутри них, но не ваши файлы.</string>
+    <string name="places_intro">Папки, в которые Bridgey может сохранять. Другие устройства видят их названия и папки внутри, но не ваши файлы.</string>
+    <string name="places_default_fallback">Без полного доступа Bridgey видит здесь только свои папки, другие устройства не могут создавать новые папки, а пустые папки могут быть пропущены.</string>
     <string name="places_default_full">Полный доступ</string>
     <string name="places_default_limited">Ограниченный доступ</string>
     <string name="places_allow_full_access">Разрешить полный доступ</string>
@@ -777,28 +679,28 @@
     <string name="codes_access_allowed">Доступ к кодам: разрешён</string>
     <string name="codes_access_hidden">Доступ к кодам: скрыт Android</string>
     <string name="codes_access_not_linked">Доступ к кодам: телефон не связан</string>
-    <string name="codes_link">Связать телефон с Mac</string>
+    <string name="codes_link">Связать телефон с устройством поблизости</string>
     <string name="codes_link_detail">Один диалог Android, один раз. По Bluetooth ничего не подключается.</string>
-    <string name="codes_link_asking">Обращаемся к Mac…</string>
-    <string name="codes_link_searching">Выберите Mac в диалоге Android и нажмите «Разрешить»</string>
+    <string name="codes_link_asking">Обращаемся к другому устройству…</string>
+    <string name="codes_link_searching">Выберите устройство в диалоге Android и нажмите «Разрешить»</string>
     <string name="codes_link_done">Связано. Bridgey заново подключил доступ к уведомлениям.</string>
-    <string name="codes_link_failed_no_mac">Сначала подключитесь к Mac</string>
-    <string name="codes_link_failed_mac_old">Обновите Bridgey на Mac, чтобы связать телефон</string>
-    <string name="codes_link_failed_no_answer">Mac не ответил. Откройте Bridgey на Mac и попробуйте снова.</string>
-    <string name="codes_link_failed_bluetooth_off">Включите Bluetooth на Mac и попробуйте снова</string>
-    <string name="codes_link_failed_bluetooth_denied">Разрешите Bluetooth для Bridgey на Mac: Системные настройки, Конфиденциальность и безопасность, Bluetooth</string>
-    <string name="codes_link_failed_mac_unsupported">Mac не может работать по Bluetooth так, как нужно. Используйте команду ADB ниже.</string>
+    <string name="codes_link_failed_no_mac">Сначала подключите устройство, которое читает коды</string>
+    <string name="codes_link_failed_mac_old">Обновите Bridgey на другом устройстве, чтобы связать телефон</string>
+    <string name="codes_link_failed_no_answer">Другое устройство не ответило. Откройте Bridgey на нём и попробуйте снова.</string>
+    <string name="codes_link_failed_bluetooth_off">Включите Bluetooth на другом устройстве и попробуйте снова</string>
+    <string name="codes_link_failed_bluetooth_denied">Разрешите Bluetooth для Bridgey в настройках конфиденциальности другого устройства</string>
+    <string name="codes_link_failed_mac_unsupported">Другое устройство не может работать по Bluetooth так, как нужно. Используйте команду ADB ниже.</string>
     <string name="codes_link_failed_phone">Этот телефон не умеет связываться с устройствами. Используйте команду ADB ниже.</string>
-    <string name="codes_link_failed_cancelled">Не связано. Если Android не нашёл Mac, включите на телефоне Bluetooth и геолокацию и попробуйте снова.</string>
+    <string name="codes_link_failed_cancelled">Не связано. Если Android не нашёл устройство, включите на этом телефоне Bluetooth и геолокацию и попробуйте снова.</string>
     <string name="codes_link_failed">Связать не получилось. Попробуйте снова или используйте команду ADB ниже.</string>
-    <string name="codes_note">Коды распознаются на Mac: включите «Коды из сообщений» в Bridgey на Mac. Начиная с Android 15 система скрывает текст сообщений с кодами от приложений вроде Bridgey, если телефон не связан с Mac. Если удалить связь в настройках Android, может отключиться и доступ Bridgey к уведомлениям.</string>
+    <string name="codes_note">Коды распознаются на других устройствах: включите «Коды из сообщений» в Bridgey на них. Начиная с Android 15 система скрывает текст сообщений с кодами от приложений вроде Bridgey, если телефон не связан с устройством поблизости. Если удалить связь в настройках Android, может отключиться и доступ Bridgey к уведомлениям.</string>
     <string name="codes_adb_title">Если связать не получается</string>
     <string name="codes_adb_step1">Включите отладку по USB и подключите телефон к компьютеру с ADB.</string>
     <string name="codes_adb_step2">Выполните эту команду один раз:</string>
     <string name="codes_adb_step3">Снова откройте Bridgey. После следующего сообщения с кодом доступ станет «разрешён».</string>
     <string name="codes_adb_copied">Команда скопирована</string>
     <string name="codes_channel">Связывание для кодов</string>
-    <string name="codes_channel_detail">Просит связать телефон, когда вы начинаете это на Mac</string>
+    <string name="codes_channel_detail">Просит связать телефон, когда вы начинаете это на другом устройстве</string>
     <string name="codes_link_notification_title">Свяжите телефон с %1$s</string>
     <string name="codes_link_notification_text">Нажмите, чтобы Android показывал Bridgey коды из SMS. Android спросит один раз.</string>
     <string name="pair_tailnet_title">Сопряжение по имени или адресу в Tailscale</string>
@@ -806,10 +708,10 @@
     <string name="pair_tailnet_hint">work или 100.64.0.10</string>
     <string name="pair_tailnet_pair">Сопрячь</string>
     <string name="pair_tailnet_not_found">Это имя или адрес не в вашей сети Tailscale. Проверьте, что Tailscale включён.</string>
-    <string name="codes_cloud">Облако, когда ни один Mac не читает</string>
+    <string name="codes_cloud">Облако, когда ни одно устройство не читает</string>
     <string name="codes_cloud_detail">Только SMS, для ваших серверов. Сообщение уходит через сервер-посредник Round Robin в Cloudflare. Превью писем никогда не уходят в облако.</string>
     <string name="codes_cloud_confirm_title">Отправлять сообщения с кодами в Cloudflare?</string>
-    <string name="codes_cloud_confirm_body">Когда ни один Mac и ни один сервер не читает коды, Bridgey отправляет текст каждого SMS, похожего на сообщение с кодом, вместе с кодом, в Cloudflare Workers AI через сервер-посредник Round Robin, чтобы ваши серверы получили код. Там ничего не хранится. Превью писем никогда не уходят в облако. Это можно выключить в любой момент.</string>
+    <string name="codes_cloud_confirm_body">Когда ни одно ваше устройство и ни один сервер не читает коды, Bridgey отправляет текст каждого SMS, похожего на сообщение с кодом, вместе с кодом, в Cloudflare Workers AI через сервер-посредник Round Robin, чтобы ваши серверы получили код. Там ничего не хранится. Превью писем никогда не уходят в облако. Это можно выключить в любой момент.</string>
     <string name="codes_cloud_turn_on">Включить</string>
     <string name="stream_code_cloud_title">Прочитал сообщение с кодом через облако · %1$s</string>
     <string name="stream_code_cloud_found">Код найден и сохранён для ваших серверов</string>
@@ -817,7 +719,7 @@
     <string name="stream_code_cloud_limited">Пропущено: слишком много за час</string>
     <string name="stream_code_cloud_failed">Облако не ответило; больше никуда ничего не отправлено</string>
     <string name="codes_email">Также читать коды в письмах</string>
-    <string name="codes_email_detail">Gmail, Outlook, Proton Mail и Spark. Bridgey отправляет на Mac текст уведомления, который телефон уже показывает, а коды читает Mac.</string>
+    <string name="codes_email_detail">Gmail, Outlook, Proton Mail и Spark. Bridgey отправляет на другие устройства текст уведомления, который телефон уже показывает, а коды читают они.</string>
     <string name="codetest_title">Тест распознавания кодов</string>
     <string name="codetest_open_detail">Насколько хорошо Bridgey находит коды в ваших SMS</string>
     <string name="codetest_intro">Тест читает последние SMS на этом телефоне и проверяет, насколько хорошо Bridgey находит коды. Ничего не покидает телефон, если вы не отметите пункт ниже. Сохраняются только итоги: ни сообщений, ни кодов, ни отправителей. Android попросит доступ к SMS; после теста его можно отозвать.</string>
@@ -858,7 +760,6 @@
     <string name="codetest_failed_empty">SMS не найдены.</string>
     <!-- Mac actions (draft mac_actions_draft1), connection health, Open on Mac, controls, widget, tile. -->
     <string name="feature_mac_actions">Действия на Mac</string>
-    <string name="feature_mac_actions_detail">Блокировка, сон, громкость и приложения, которые разрешает %1$s</string>
     <string name="settings_mac_actions_detail">Блокировка, сон, громкость, приложения и быстрые команды, которые Mac разрешает этому телефону</string>
     <string name="action_mac_lock">Блокировка</string>
     <string name="action_mac_sleep">Сон</string>
@@ -878,7 +779,7 @@
     <string name="mac_action_refused_invalid">%1$s не смог прочитать запрос</string>
     <string name="mac_action_refused_rate_limited">Слишком часто. Подождите немного и повторите.</string>
     <string name="mac_action_refused_busy">На %1$s ещё выполняется быстрая команда</string>
-    <string name="mac_action_refused_permission">%1$s сначала нужно разрешение. Откройте Bridgey на Mac.</string>
+    <string name="mac_action_refused_permission">%1$s сначала нужно разрешение. Откройте Bridgey там.</string>
     <string name="mac_action_refused_unavailable">Сейчас недоступно на %1$s: приложения или команды больше нет, либо нет вывода звука</string>
     <string name="mac_action_refused_failed">%1$s не удалось это выполнить</string>
     <string name="mac_action_not_confirmed">%1$s не подтвердил</string>
@@ -918,25 +819,20 @@
     <string name="open_on_mac_title">Открыть на %1$s?</string>
     <string name="open_on_mac_pick">На каком устройстве открыть?</string>
     <string name="open_on_mac_body">Если устройство разрешает сразу открывать ссылки, ссылка откроется в браузере. Иначе она будет ждать нажатия.</string>
-    <string name="open_on_mac_no_link">В том, чем вы поделились, нет веб-ссылки</string>
-    <string name="open_on_mac_no_mac">Ни на одном подключённом устройстве не включены веб-ссылки</string>
     <string name="open_on_mac_sending">Отправка на %1$s</string>
     <string name="open_on_mac_opened">Открыто на %1$s</string>
-    <string name="open_on_mac_queued">Отправлено. Откройте на %1$s.</string>
-    <string name="open_on_mac_declined">%1$s отклонил ссылку. Возможно, там уже ждёт другая.</string>
-    <string name="open_on_mac_not_sent">Не отправлено. Проверьте подключение к %1$s.</string>
     <string name="control_send">Отправить скопированное</string>
     <string name="control_status_ready">Готово</string>
     <string name="control_status_offline">Не в сети</string>
     <string name="control_status_unavailable">Выключено</string>
     <string name="control_status_blocked">Нужно разрешение на Mac</string>
     <string name="control_status_ringing">Звонит</string>
-    <string name="widget_name">Bridgey Mac</string>
-    <string name="widget_description">Блокировка, сон, громкость, пинг и отправка на Mac</string>
-    <string name="widget_choose_title">Выберите Mac для виджета</string>
-    <string name="widget_follow_selected">Mac, выбранный в Bridgey</string>
-    <string name="widget_follow_selected_detail">Меняется, когда вы выбираете другой Mac в приложении</string>
-    <string name="widget_no_mac">Сначала подключите Mac в Bridgey</string>
+    <string name="widget_name">Устройство Bridgey</string>
+    <string name="widget_description">Пинг и отправка скопированного на устройство, а также блокировка, сон и громкость Mac</string>
+    <string name="widget_choose_title">Выберите устройство для виджета</string>
+    <string name="widget_follow_selected">Устройство, выбранное в Bridgey</string>
+    <string name="widget_follow_selected_detail">Меняется, когда вы выбираете другое устройство в приложении</string>
+    <string name="widget_no_mac">Сначала добавьте устройство в Bridgey</string>
     <string name="tile_lock_label">Заблокировать Mac</string>
     <string name="tile_lock_unavailable">Не разрешено</string>
     <!-- Focus sync (focus_sync_draft1) -->
@@ -951,7 +847,6 @@
     <string name="focus_note">Каждое направление включается отдельно, а на Mac нужен такой же переключатель в настройках. Если вы включили «Не беспокоить» сами, окончание фокусирования на Mac его не выключит.</string>
     <!-- Phone camera to Mac (camera_draft1) -->
     <string name="feature_camera">Сделать фото для другого устройства</string>
-    <string name="feature_camera_detail">%1$s может попросить снимок, а вы снимаете здесь</string>
     <string name="settings_camera_detail">Другое устройство может запросить фото, которое вы сделаете на этом телефоне</string>
     <string name="camera_title">Снимок для %1$s</string>
     <string name="camera_shutter">Сделать снимок</string>
@@ -969,7 +864,7 @@
     <string name="camera_open_settings">Открыть настройки приложения</string>
     <string name="camera_channel">Фото для других устройств</string>
     <string name="camera_channel_detail">Когда другое устройство запрашивает фото с этого телефона</string>
-    <string name="camera_unlock_title">Разблокируйте телефон, чтобы сделать снимок</string>
+    <string name="camera_unlock_title">Разблокируйте этот телефон, чтобы сделать снимок</string>
     <string name="camera_unlock_text">%1$s просит снимок</string>
     <string name="camera_ask_title">%1$s просит снимок</string>
     <string name="camera_ask_text">Нажмите, чтобы открыть камеру</string>
@@ -1014,16 +909,16 @@
         <item quantity="other">Обновления для %1$d устройства</item>
     </plurals>
     <plurals name="update_all_summary_phone_and_macs">
-        <item quantity="one">Обновит этот телефон и %1$d подключённый Mac</item>
-        <item quantity="few">Обновит этот телефон и %1$d подключённых Mac</item>
-        <item quantity="many">Обновит этот телефон и %1$d подключённых Mac</item>
-        <item quantity="other">Обновит этот телефон и %1$d подключённого Mac</item>
+        <item quantity="one">Обновит этот телефон и %1$d подключённое устройство</item>
+        <item quantity="few">Обновит этот телефон и %1$d подключённых устройства</item>
+        <item quantity="many">Обновит этот телефон и %1$d подключённых устройств</item>
+        <item quantity="other">Обновит этот телефон и %1$d подключённого устройства</item>
     </plurals>
     <plurals name="update_all_summary_macs">
-        <item quantity="one">Обновит %1$d подключённый Mac</item>
-        <item quantity="few">Обновит %1$d подключённых Mac</item>
-        <item quantity="many">Обновит %1$d подключённых Mac</item>
-        <item quantity="other">Обновит %1$d подключённого Mac</item>
+        <item quantity="one">Обновит %1$d подключённое устройство</item>
+        <item quantity="few">Обновит %1$d подключённых устройства</item>
+        <item quantity="many">Обновит %1$d подключённых устройств</item>
+        <item quantity="other">Обновит %1$d подключённого устройства</item>
     </plurals>
     <string name="update_all_summary_phone">Обновит этот телефон</string>
     <string name="update_all_order">%1$s, затем этот телефон</string>
@@ -1114,8 +1009,8 @@
     <string name="updates_not_applied_title">Обновление не применилось</string>
     <string name="updates_not_applied_detail">Версия %1$s была установлена, но Bridgey снова запустился с %2$s. Сам он повторять не будет.</string>
     <!-- Text messages: Block on phone, from the Mac's Messages window -->
-    <string name="sms_block_channel">Блокировка номеров с Mac</string>
-    <string name="sms_block_channel_detail">Когда Mac просит открыть заблокированные номера на этом телефоне</string>
+    <string name="sms_block_channel">Блокировка номеров с другого устройства</string>
+    <string name="sms_block_channel_detail">Когда другое устройство просит открыть заблокированные номера на этом телефоне</string>
     <string name="sms_block_notification_title">Открыть заблокированные номера</string>
     <string name="sms_block_notification_text">Нажмите, чтобы открыть заблокированные номера Android, и добавьте туда %1$s.</string>
     <string name="sms_block_notification_text_plain">Нажмите, чтобы открыть заблокированные номера Android, и добавьте туда номер.</string>
@@ -1198,7 +1093,7 @@
     <string name="speed_failed_cancelled">Остановлено.</string>
     <string name="speed_failed_busy">На Mac уже идёт проверка скорости.</string>
     <string name="speed_failed_disconnected">Mac отключился во время проверки.</string>
-    <string name="speed_failed_no_answer">Mac не ответил. Убедитесь, что Bridgey там запущен, и попробуйте снова.</string>
+    <string name="speed_failed_no_answer">Другое устройство не ответило. Для проверки нужен Mac с открытым Bridgey; попробуйте снова.</string>
     <string name="speed_failed_unavailable">Не удалось связаться с Mac. Проверьте подключение и попробуйте снова.</string>
     <string name="speed_failed">Проверка остановилась: данные перестали приходить. Попробуйте снова; в Wi-Fi подойдите ближе к роутеру.</string>
     <string name="speed_round_trip_both">%1$.0f мс в покое, %2$.0f мс во время проверки</string>
@@ -1229,7 +1124,6 @@
 
     <!-- Developer and experimental menu (DeveloperMenu.kt) -->
     <string name="settings_developer">Для разработчиков и эксперименты</string>
-    <string name="settings_summary_developer">Проверки скорости и производительности, эксперименты</string>
     <string name="developer_on">Меню для разработчиков и экспериментов включено</string>
     <string name="developer_tools">Проверки</string>
     <string name="developer_perf_detail">Во что этому телефону обходится проверка полученных файлов</string>
@@ -1251,18 +1145,18 @@
     </plurals>
     <string name="destination_choose">Куда отправить</string>
     <string name="destination_suggested">Рекомендуется</string>
-    <string name="destination_active">Сейчас используется этот Mac</string>
-    <string name="destination_preferred">Ваш предпочтительный Mac</string>
+    <string name="destination_active">Используется</string>
+    <string name="destination_preferred">Ваше предпочтительное устройство</string>
     <string name="destination_connected">Подключено</string>
     <string name="destination_offline">Не в сети · подключите устройство для отправки</string>
     <string name="destination_feature_off">Эта функция отключена на одном из устройств</string>
-    <string name="destination_none">Пока нет сопряжённых устройств. Добавьте Mac в Bridgey, чтобы отправлять на него файлы.</string>
+    <string name="destination_none">Пока нет сопряжённых устройств. Добавьте устройство в Bridgey, чтобы отправлять на него файлы.</string>
     <string name="destination_unavailable">Устройство больше недоступно. Выбранные элементы сохранены; выберите другое устройство или подключите это снова.</string>
-    <string name="smart_routing_preferred">Предпочтительный Mac</string>
-    <string name="smart_routing_none">Не выбран · если активность неизвестна, уведомления останутся на телефоне</string>
-    <string name="smart_routing_note">Уведомления приходят на Mac, которым вы пользуетесь, затем на предпочтительный Mac. Остальные Mac получают копию без сигнала. Устройства сообщают только, как давно ими пользовались и заблокированы ли они.</string>
+    <string name="smart_routing_preferred">Предпочтительное устройство</string>
+    <string name="smart_routing_none">Не выбрано · если активность неизвестна, уведомления останутся на этом телефоне</string>
+    <string name="smart_routing_note">Уведомления приходят на устройство, которым вы пользуетесь, затем на предпочтительное. Остальные устройства получают копию без сигнала. Устройства сообщают только, как давно ими пользовались и заблокированы ли они.</string>
     <string name="screen_destination_title">Трансляция экрана</string>
-    <string name="screen_destination_note">Выберите Mac. Затем Android запросит разрешение на захват экрана.</string>
+    <string name="screen_destination_note">Выберите устройство. Затем Android запросит разрешение на захват экрана.</string>
     <string name="screen_destination_continue">Продолжить</string>
     <string name="smart_routing_change">Изменить</string>
     <plurals name="attach_browsed_count">
@@ -1279,5 +1173,5 @@
     <string name="attach_draft_access_lost">Доступ к выбранному элементу изменился. Снова выберите его через Обзор перед отправкой; остальные элементы сохранены.</string>
     <string name="attach_draft_preparing">Подготовка…</string>
     <string name="attach_draft_not_queued">Некоторые элементы не удалось поставить в очередь. Они всё ещё выбраны. Проверьте подключение устройства и доступ к файлам, затем повторите попытку.</string>
-    <string name="screen_destination_unavailable">Этот Mac недоступен. Выберите другой Mac или подключите его снова перед трансляцией экрана.</string>
+    <string name="screen_destination_unavailable">Это устройство недоступно. Выберите другое или подключите его снова перед трансляцией экрана.</string>
 </resources>

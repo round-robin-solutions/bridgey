@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Settings > Remote control with Let Macs control this phone: Bridgey control off with Macs to choose, and on with one
+ * Settings > Remote control with Let other devices control this phone: Bridgey control off with Macs to choose, and on with one
  * Mac allowed without asking. Light and dark. Always rendered; PNGs only with -Pscreenshots=<dir>.
  */
 @RunWith(AndroidJUnit4::class)

@@ -35,6 +35,13 @@ class BridgeyNoticesTest {
         assertFalse(failureToTell(folder(FolderEnd.INCOMPLETE, TransferEnd.FAILED, outgoing = true, download = true), resumesByItself = false))
     }
 
+    /** A file whose source is gone cannot be retried, and is still one this phone could not send. */
+    @Test fun aFailedSendIsNeverCalledAReceive() {
+        assertTrue(sentFromHere(file(TransferEnd.FAILED, retryable = false).copy(outgoing = true)))
+        assertFalse(sentFromHere(file(TransferEnd.FAILED, retryable = false).copy(outgoing = false)))
+        assertTrue("a row that does not say", sentFromHere(file(TransferEnd.FAILED, retryable = true)))
+    }
+
     @Test fun retryIsForDevicesTheseHandsDidNotDisconnect() {
         val states = mapOf("home" to ReconnectDisplay(null, struggling = false, disconnectedByUser = true), "work" to ReconnectDisplay(null, struggling = true))
         assertEquals(listOf("work"), retryableDevices(listOf("home", "work"), emptyList(), states))

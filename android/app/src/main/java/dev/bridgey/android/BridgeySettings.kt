@@ -39,7 +39,7 @@ enum class BridgeyFeature(val key: String, val title: String) {
      * Draft, edition only (v0.9 prototype, view only): a Mac may see this phone's screen. The person confirms in
      * Android's dialog every time; off by default on every install.
      */
-    SCREEN("screen_draft1", "Share screen with Macs"),
+    SCREEN("screen_draft1", "Share screen with other devices"),
 
     /**
      * Draft, edition only: the Mac shows this phone's SMS conversations, sends texts and answers SMS
@@ -230,7 +230,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
     }
 
     /**
-     * A switch turned on or off here. Share screen with Macs cannot be turned on while a Mac controls this phone: with
+     * A switch turned on or off here. Share screen with other devices cannot be turned on while a Mac controls this phone: with
      * Unattended access it would let a Mac on Default see the phone without asking (raisingBlocked).
      */
     fun setGlobal(feature: BridgeyFeature, enabled: Boolean) {
@@ -241,7 +241,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
     }
 
     /**
-     * The same switch, set by settings sync from another device. Share screen with Macs turned on this way never allows
+     * The same switch, set by settings sync from another device. Share screen with other devices turned on this way never allows
      * unattended viewing ([screenOnBySync]): a Mac's Show phone screens is not this phone's consent.
      */
     fun setGlobalFromSync(feature: BridgeyFeature, enabled: Boolean) {
@@ -270,7 +270,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         }
     }
 
-    /** Share screen with Macs is on because another device turned it on, not this phone's own choice. */
+    /** Share screen with other devices is on because another device turned it on, not this phone's own choice. */
     val screenOnBySync: Boolean get() = preferences.getBoolean(KEY_SCREEN_ON_BY_SYNC, false)
 
     private fun applyGlobal(feature: BridgeyFeature, enabled: Boolean): Boolean {

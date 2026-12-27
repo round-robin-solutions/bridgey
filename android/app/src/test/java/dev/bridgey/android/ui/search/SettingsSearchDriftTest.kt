@@ -44,8 +44,6 @@ import dev.bridgey.android.ui.DeviceScreen
 import dev.bridgey.android.ui.DeviceState
 import dev.bridgey.android.ui.DeviceSyncState
 import dev.bridgey.android.ui.DeviceTab
-import dev.bridgey.android.ui.DialerMac
-import dev.bridgey.android.ui.DialerSettingsState
 import dev.bridgey.android.ui.PhoneControlMac
 import dev.bridgey.android.ui.PhoneControlSettingsState
 import dev.bridgey.android.control.PhoneControlGrantMode
@@ -133,8 +131,7 @@ class SettingsSearchDriftTest {
             // Two paired Macs, so every card shows its chips, and the paired devices list.
             devices = listOf(work, home).map { SettingsDevice(it.id, it.name, on = BridgeyFeature.entries.associateWith { true }) },
             rings = deviceRings(listOf(work, home, agent), emptyList(), PairingState.Connected("work", "Work MacBook")),
-            // A paired Mac's own rows: Macs that can call, and control of this phone.
-            dialer = DialerSettingsState(macs = listOf(DialerMac(work.id, work.name, allowed = true))),
+            // A paired device's own rows: control of this phone.
             phoneControl = PhoneControlSettingsState(macs = listOf(work, home).map { PhoneControlMac(it.id, it.name, PhoneControlGrantMode.ASK, sharing = true) }),
             // Sync on with status lines, so the lines are drawn (and must not count as settings).
             sync = SyncUiState(
@@ -346,7 +343,7 @@ class SettingsSearchDriftTest {
         val entries = SettingsSearchRegistry.resolve(context, developerMenu = false, sync = SyncUiState(), devices = devices)
         val hits = topIds("build-server", entries)
         assertEquals("device.agent1", hits.first())
-        // A Mac's name leads to its page, then to its chips and its row on Share screen with Macs.
+        // A Mac's name leads to its page, then to its chips and its row on Share screen with other devices.
         val mac = topIds("work macbook", entries)
         assertEquals("device.work", mac.first())
         assertTrue("device.work.11" in mac && "device.work.12" in mac)

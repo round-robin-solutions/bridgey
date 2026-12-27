@@ -19,10 +19,7 @@ import dev.bridgey.android.R
 import dev.bridgey.android.setup.PermissionAsk
 import dev.bridgey.android.ui.theme.BridgeyTheme
 
-/** A paired Mac on the Calls page: whether it may use this phone for calls. */
-data class DialerMac(val id: String, val name: String, val allowed: Boolean)
-
-/** Settings > Calls > Calls window: what Android allows, Ask on this phone first, and the Macs allowed. */
+/** Settings > Calls > Calls window: what Android allows, and Ask on this phone first. */
 data class DialerSettingsState(
     /** CALL_PHONE (with READ_PHONE_STATE for the SIMs): calls start without a tap. */
     val placeAllowed: Boolean = false,
@@ -34,7 +31,6 @@ data class DialerSettingsState(
     val askFirst: Boolean = false,
     /** Ask on this phone first posts a notification for each call: without them every call is refused. */
     val notificationsAllowed: Boolean = true,
-    val macs: List<DialerMac> = emptyList(),
 )
 
 class DialerSettingsActions(
@@ -43,14 +39,7 @@ class DialerSettingsActions(
     val allowCallLog: () -> Unit = {},
     val setAskFirst: (Boolean) -> Unit = {},
     val allowNotifications: () -> Unit = {},
-    val setMacAllowed: (String, Boolean) -> Unit = { _, _ -> },
 )
-
-/** The rows under the Calls window switch: permissions and Ask on this phone first. */
-internal fun GroupScope.dialerRows(state: DialerSettingsState, actions: DialerSettingsActions) {
-    dialerMainRows(state, actions)
-    dialerMoreRows(state, actions)
-}
 
 /** The Calls window card's main rows: Place calls, Ask on this phone first (and the notifications it needs). */
 internal fun GroupScope.dialerMainRows(state: DialerSettingsState, actions: DialerSettingsActions) {
@@ -95,20 +84,6 @@ internal fun GroupScope.dialerMoreRows(state: DialerSettingsState, actions: Dial
                 shape, stringResource(R.string.perm_call_log_name),
                 stringResource(if (state.callLogAllowed) R.string.dialer_call_log_access_on else R.string.dialer_call_log_access_off),
                 state.callLogAllowed, BridgeyIcons.Update, actions.allowCallLog,
-            )
-        }
-    }
-}
-
-/** One switch per paired Mac: off until allowed. */
-internal fun GroupScope.dialerMacRows(state: DialerSettingsState, actions: DialerSettingsActions) {
-    state.macs.forEach { mac ->
-        row { shape ->
-            SwitchRow(
-                shape, mac.name,
-                stringResource(if (mac.allowed) R.string.dialer_mac_allowed else R.string.dialer_mac_not_allowed),
-                BridgeyIcons.LaptopMac, if (mac.allowed) Tint.GREEN else Tint.NEUTRAL, mac.allowed,
-                { actions.setMacAllowed(mac.id, it) }, compact = true,
             )
         }
     }

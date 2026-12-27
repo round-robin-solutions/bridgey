@@ -5,9 +5,9 @@
     <string name="sync_name_previews">Превью в активности</string>
     <string name="sync_name_reduce_motion">Меньше движения</string>
     <string name="sync_name_clipboard">Буфер обмена</string>
-    <string name="sync_name_files">Передача файлов</string>
+    <string name="sync_name_files">Файлы</string>
     <string name="sync_name_notifications">Пересылка уведомлений</string>
-    <string name="sync_name_battery">Состояние батареи</string>
+    <string name="sync_name_battery">Батарея</string>
     <string name="sync_name_find_device">Поиск устройства</string>
     <string name="sync_name_ping">Пинг</string>
     <string name="sync_name_links">Ссылки</string>
@@ -15,7 +15,7 @@
     <string name="sync_name_calls">Звонки</string>
     <string name="sync_name_remote_input">Удалённое управление</string>
     <string name="sync_name_mac_actions">Действия на Mac</string>
-    <string name="sync_name_camera">Снимки для Mac</string>
+    <string name="sync_name_camera">Сделать фото для другого устройства</string>
     <string name="sync_name_auto_clipboard">Автоматический буфер обмена</string>
     <string name="sync_name_clipboard_files">Копировать изображения и файлы</string>
     <string name="sync_name_focus_share">Передача фокусирования</string>
@@ -52,7 +52,6 @@
     <string name="settings_sync_needs_permission_on">Включено, нужно разрешение на %1$s</string>
     <string name="settings_sync_devices_more">%1$s +%2$d</string>
     <string name="devices_sync_title">Синхронизировать настройки с этим устройством</string>
-    <string name="devices_sync_detail">Настройки и функции одинаковы на обоих</string>
     <string name="sync_first_title">Использовать те же настройки, что на %1$s?</string>
     <string name="sync_first_body">«Использовать эти» переносит настройки и функции с %1$s на этот телефон. «Оставить мои» сохраняет настройки телефона и показывает, где они различаются.</string>
     <string name="sync_first_use">Использовать эти</string>

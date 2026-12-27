@@ -11,16 +11,15 @@
     <string name="setup_intro_body">Pick what brought you here, type it in your own words, or just answer a few short questions.</string>
     <string name="setup_intro_bundles">What brought you here?</string>
     <string name="setup_intro_type">Or type what you want</string>
-    <string name="setup_intro_placeholder">For example: my WhatsApp notifications, and sending photos to my Mac</string>
+    <string name="setup_intro_placeholder">For example: my WhatsApp notifications, and sending photos to my laptop</string>
     <string name="setup_intro_matched">Bridgey will set these. Nothing changes until you continue.</string>
     <string name="setup_intro_nothing">Nothing matched. Try words like notifications, photos, calls or clipboard.</string>
     <string name="setup_intro_apply">Turn these on and continue</string>
     <string name="setup_intro_start">Start the questions</string>
     <string name="setup_bundle_clipboard">Copy on one device, paste on the other.</string>
-    <string name="setup_bundle_notifications">Your phone\'s notifications on your Mac.</string>
-    <string name="setup_bundle_calls">See who\'s calling, and answer on your Mac.</string>
+    <string name="setup_bundle_notifications">This phone\'s notifications on your other devices.</string>
+    <string name="setup_bundle_calls">See who\'s calling, and answer on your computer.</string>
     <string name="setup_bundle_files">Send files and photos both ways.</string>
-    <string name="setup_bundle_remote">Your phone as a touchpad and slide clicker.</string>
 
     <!-- Every card -->
     <plurals name="setup_steps_left">
@@ -56,14 +55,14 @@
     <string name="setup_a_done">Done</string>
 
     <!-- Devices -->
-    <string name="setup_q_pair_title">Let\'s connect your Mac</string>
-    <string name="setup_q_pair_context">Open Bridgey on your Mac, on the same Wi-Fi. It shows up below.</string>
-    <string name="setup_q_pair_summary">Paired with your Mac</string>
+    <string name="setup_q_pair_title">Let\'s pair a device</string>
+    <string name="setup_q_pair_context">Open Bridgey on the other device, on the same Wi-Fi. It shows up below.</string>
+    <string name="setup_q_pair_summary">Paired with another device</string>
     <string name="setup_pair_done">Paired with %1$s</string>
 
     <!-- Clipboard -->
     <string name="setup_q_clipboard_title">Do you want to copy on one device and paste on the other?</string>
-    <string name="setup_q_clipboard_context">Text and links you copy move between this phone and your Mac.</string>
+    <string name="setup_q_clipboard_context">Text and links you copy move between this phone and your other devices.</string>
     <string name="setup_q_clipboard_summary">Copy and paste between devices</string>
     <string name="setup_a_clipboard_auto">Yes, automatically</string>
     <string name="setup_a_clipboard_auto_detail">Copy here, paste there. Nothing to tap.</string>
@@ -71,32 +70,32 @@
     <string name="setup_a_clipboard_tap_detail">Send what you copied with one tap, from the app or the tile.</string>
 
     <!-- Notifications -->
-    <string name="setup_q_notification_apps_title">Which apps already have a Mac app you use, like WhatsApp?</string>
-    <string name="setup_q_notification_apps_context">Bridgey keeps their notifications on this phone, so they don\'t show up twice on your Mac.</string>
+    <string name="setup_q_notification_apps_title">Which apps do you also use on your computer, like WhatsApp?</string>
+    <string name="setup_q_notification_apps_context">Bridgey keeps their notifications on this phone, so they don\'t show up twice on your computer.</string>
     <string name="setup_q_notification_apps_summary">Kept on this phone</string>
     <string name="setup_a_notification_apps_none">None of these</string>
-    <string name="setup_q_codes_title">Do you want codes from text messages shown on your Mac?</string>
-    <string name="setup_q_codes_context">Android hides one-time codes from other apps until this phone is linked to your Mac. Your Mac reads them on the Mac or in the cloud, as you choose there.</string>
-    <string name="setup_q_codes_summary">Codes from messages on your Mac</string>
-    <string name="setup_a_codes_yes">Yes, link my Mac</string>
+    <string name="setup_q_codes_title">Do you want codes from text messages shown on your other devices?</string>
+    <string name="setup_q_codes_context">Android hides one-time codes from other apps until this phone is linked to a nearby device. The other device reads them, or the cloud does, as you choose there.</string>
+    <string name="setup_q_codes_summary">Codes from messages on your other devices</string>
+    <string name="setup_a_codes_yes">Yes, link a device</string>
 
     <!-- Calls -->
-    <string name="setup_q_calls_title">Do you take calls on your Mac?</string>
-    <string name="setup_q_calls_context">See who\'s calling on your Mac, and answer or decline from there.</string>
-    <string name="setup_q_calls_summary">Phone calls on your Mac</string>
-    <string name="setup_a_calls_yes">Yes, answer and decline on my Mac</string>
-    <string name="setup_a_calls_yes_detail">Your Mac can also start calls through this phone.</string>
+    <string name="setup_q_calls_title">Do you take calls on your computer?</string>
+    <string name="setup_q_calls_context">See who\'s calling on your computer, and answer or decline from there.</string>
+    <string name="setup_q_calls_summary">Phone calls on your computer</string>
+    <string name="setup_a_calls_yes">Yes, answer and decline on my computer</string>
+    <string name="setup_a_calls_yes_detail">Your computer can also start calls through this phone.</string>
     <string name="setup_a_calls_see">Just show who\'s calling</string>
     <string name="setup_a_calls_see_detail">You answer on this phone.</string>
 
     <!-- Files -->
-    <string name="setup_q_files_browse_title">Can your Mac look through this phone\'s files and photos?</string>
-    <string name="setup_q_files_browse_context">Your Mac can list and download them. You choose if it may change anything.</string>
-    <string name="setup_q_files_browse_summary">Your Mac can browse this phone</string>
+    <string name="setup_q_files_browse_title">Can your other devices look through this phone\'s files and photos?</string>
+    <string name="setup_q_files_browse_context">They can list and download them. You choose if they may change anything.</string>
+    <string name="setup_q_files_browse_summary">Other devices can browse this phone</string>
     <string name="setup_a_files_browse_look">Yes, just look</string>
-    <string name="setup_a_files_browse_look_detail">Your Mac sees and downloads, and changes nothing.</string>
-    <string name="setup_a_files_browse_change">Yes, and let it change files</string>
-    <string name="setup_a_files_browse_change_detail">Your Mac may also upload and replace files here.</string>
+    <string name="setup_a_files_browse_look_detail">They see and download, and change nothing.</string>
+    <string name="setup_a_files_browse_change">Yes, and let them change files</string>
+    <string name="setup_a_files_browse_change_detail">They may also upload and replace files here.</string>
 
     <!-- Mac control -->
     <string name="setup_q_remote_volume_keys_title">Use the volume keys to change slides?</string>
@@ -135,7 +134,7 @@
     <string name="setup_allow_all">Allow all</string>
     <string name="setup_intro_on">On</string>
     <string name="setup_intro_off">Off</string>
-    <string name="setup_done_essentials">On now: files, links, Find device, the clipboard when you tap Send, and your phone\'s notifications on your computer.</string>
+    <string name="setup_done_essentials">On now: files, links, Find device, the clipboard when you tap Send, and this phone\'s notifications on your other devices.</string>
     <string name="setup_summary_turned_off">Not allowed, so this stays off: %1$s.</string>
     <string name="setup_q_away_title">Reach your devices away from home?</string>
     <string name="setup_q_away_context">Devices connect directly when they can, or through a Round Robin relay that only sees encrypted data. No account, and you can turn it off at any time.</string>

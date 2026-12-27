@@ -39,7 +39,7 @@ data class DeviceRing(
     val name: String,
     val state: RingState,
     val trusted: Boolean,
-    /** Platform from discovery ("macos", "android", "ios"; "ipados" for an iPad, by its name); null when unknown. */
+    /** Platform from discovery ("macos", "windows", "linux", "android", "ios"; "ipados" for an iPad, by its name); null when unknown. */
     val platform: String?,
     /** Where to connect to pair or reconnect; null when not on the network. */
     val peer: DiscoveredPeer?,
@@ -119,7 +119,7 @@ fun deviceRings(
 
 /**
  * What a device is. An iPad announces the same "ios" as an iPhone, and a paired one says nothing while it is away, so
- * its name fills in ("Anna's iPad"). [stored] "device" only means it is no longer an agent.
+ * its name fills in ("Anna's iPad", "Work Mac"). [stored] "device" only means it is no longer an agent.
  */
 internal fun devicePlatform(stored: String?, hint: String?, name: String): String? {
     val known = stored?.takeUnless { it == "device" } ?: hint
@@ -127,9 +127,12 @@ internal fun devicePlatform(stored: String?, hint: String?, name: String): Strin
         known != null && known != "ios" -> known
         name.contains("iPad", ignoreCase = true) -> "ipados"
         known == "ios" || name.contains("iPhone", ignoreCase = true) -> "ios"
+        MacName.containsMatchIn(name) -> "macos"
         else -> null
     }
 }
+
+private val MacName = Regex("""\b(i?Mac|MacBook)\b""")
 
 /** Home's strip: the send bar's device first, then computers and phones, then servers, then new devices to pair. */
 fun homeRings(rings: List<DeviceRing>, targetId: String?): List<DeviceRing> = rings.sortedBy { ring ->

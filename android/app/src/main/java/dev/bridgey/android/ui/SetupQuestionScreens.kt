@@ -343,7 +343,7 @@ private fun LazyListScope.pairQuestion(state: SetupUiState, actions: SetupAction
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    DeviceGlyph(if (mac.paired) RingStyle.SAME_WIFI else RingStyle.NEARBY, BridgeyIcons.LaptopMac, 40.dp, iconSize = 18.dp)
+                    DeviceGlyph(if (mac.paired) RingStyle.SAME_WIFI else RingStyle.NEARBY, deviceIcon(mac.platform), 40.dp, iconSize = 18.dp)
                     Column(Modifier.weight(1f)) {
                         Text(mac.name, style = BridgeyType.rowTitle, color = colors.onSurface)
                         Text(stringResource(if (mac.paired) R.string.pair_paired_suffix else R.string.pair_new_suffix), style = BridgeyType.itemBody, color = colors.onSurfaceVariant)

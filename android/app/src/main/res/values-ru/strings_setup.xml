@@ -4,10 +4,10 @@
     <!-- Первая настройка -->
     <string name="setup_title">Настройка</string>
     <string name="setup_welcome_title">Добро пожаловать в Bridgey</string>
-    <string name="setup_welcome_body">Телефон и Mac работают вместе в вашей собственной сети: буфер обмена, файлы, уведомления, звонки и многое другое.</string>
+    <string name="setup_welcome_body">Этот телефон и другие ваши устройства работают вместе в вашей собственной сети: буфер обмена, файлы, уведомления, звонки и многое другое.</string>
     <string name="setup_quick_title">Быстрый старт</string>
     <string name="setup_quick_badge">Рекомендуем</string>
-    <string name="setup_quick_body">Свяжите телефон с компьютером и включите файлы, ссылки, поиск устройства, буфер обмена по кнопке «Отправить» и уведомления телефона на компьютере. Остальное можно включить в настройках в любой момент.</string>
+    <string name="setup_quick_body">Свяжите телефон с другим устройством и включите файлы, ссылки, поиск устройства, буфер обмена по кнопке «Отправить» и уведомления телефона на нём. Остальное можно включить в настройках в любой момент.</string>
     <string name="setup_advanced_title">Подробная настройка</string>
     <string name="setup_advanced_body">Выберите, что вам нужно, ответьте на несколько коротких вопросов и включите остальное в одном списке.</string>
     <string name="setup_step_of">%1$d из %2$d</string>
@@ -17,12 +17,12 @@
     <string name="setup_why">Зачем: %1$s</string>
     <string name="setup_without">Без этого: %1$s</string>
     <string name="setup_allow">Разрешить</string>
-    <string name="setup_pair_title">Связать Mac</string>
-    <string name="setup_pair_why">Свяжите один раз, и дальше телефон и Mac сами находят друг друга в этой сети.</string>
-    <string name="setup_pair_without">На Mac ничего не попадёт, пока вы его не свяжете.</string>
+    <string name="setup_pair_title">Добавить устройство</string>
+    <string name="setup_pair_why">Свяжите один раз, и дальше телефон и другое устройство сами находят друг друга в этой сети.</string>
+    <string name="setup_pair_without">На другие устройства ничего не попадёт, пока вы не свяжете хотя бы одно.</string>
     <string name="setup_pair_later">Связать позже</string>
-    <string name="setup_pair_searching">Ищем Mac в этой сети. Откройте Bridgey на Mac.</string>
-    <string name="setup_pair_nearby">Mac поблизости</string>
+    <string name="setup_pair_searching">Ищем устройства в этой сети. Откройте Bridgey на другом устройстве.</string>
+    <string name="setup_pair_nearby">Устройства поблизости</string>
     <string name="setup_pair_action">Связать</string>
     <string name="setup_done_title">Всё готово</string>
     <string name="setup_done_body">Bridgey готов к работе. Всё можно изменить позже в настройках.</string>
@@ -46,29 +46,29 @@
     <string name="perm_explainer_title">Разрешить: %1$s?</string>
     <string name="perm_continue">Продолжить</string>
     <string name="perm_notification_access_name">Доступ к уведомлениям</string>
-    <string name="perm_notification_access_why">Показывает уведомления и звонки телефона на вашем Mac.</string>
-    <string name="perm_notification_access_why_restricted">Показывает уведомления и звонки телефона на вашем Mac. В Android 13 и новее приложению, установленному из файла или браузера, сначала может понадобиться «Разрешить доступ к настройкам» в разделе «О приложении».</string>
+    <string name="perm_notification_access_why">Показывает уведомления и звонки этого телефона на других ваших устройствах.</string>
+    <string name="perm_notification_access_why_restricted">Показывает уведомления и звонки этого телефона на других ваших устройствах. В Android 13 и новее приложению, установленному из файла или браузера, сначала может понадобиться «Разрешить доступ к настройкам» в разделе «О приложении».</string>
     <string name="restricted_hint_title">Возможно, Android блокирует это</string>
     <string name="restricted_hint_body">В Android 13 и новее приложение, установленное из файла или браузера, не может включить «%1$s», пока вы не разрешите доступ к настройкам.</string>
     <string name="restricted_hint_steps">1. Нажмите «О приложении».\n2. Нажмите на три точки вверху справа, затем «Разрешить доступ к настройкам».\n3. Вернитесь сюда и снова нажмите «Разрешить».</string>
     <string name="restricted_hint_open">О приложении</string>
-    <string name="perm_notification_access_without">На Mac не будет уведомлений, звонков и кодов с телефона.</string>
+    <string name="perm_notification_access_without">На других устройствах не будет уведомлений, звонков и кодов с телефона.</string>
     <string name="perm_post_notifications_name">Уведомления</string>
     <string name="perm_post_notifications_why">Bridgey показывает кнопку «Отправить скопированное», полученные файлы и запросы на звонок, камеру и показ экрана.</string>
-    <string name="perm_post_notifications_without">Вы не увидите ход передачи, запросы с Mac и кнопку «Стоп» для поиска устройства и показа экрана.</string>
+    <string name="perm_post_notifications_without">Вы не увидите ход передачи, запросы с других устройств и кнопку «Стоп» для поиска устройства и показа экрана.</string>
     <string name="perm_phone_calls_name">Телефон и звонки</string>
-    <string name="perm_phone_calls_why">Mac может отвечать, отклонять и совершать звонки через этот телефон и видит список SIM-карт для SMS и окна звонков.</string>
-    <string name="perm_phone_calls_without">Звонок с Mac открывает номеронабиратель для подтверждения; «Ответить» и «Отклонить» не работают.</string>
+    <string name="perm_phone_calls_why">Компьютер может отвечать, отклонять и совершать звонки через этот телефон и видит список SIM-карт для SMS и окна звонков.</string>
+    <string name="perm_phone_calls_without">Звонок с компьютера открывает номеронабиратель для подтверждения; «Ответить» и «Отклонить» не работают.</string>
     <string name="perm_photos_name">Фото и видео</string>
-    <string name="perm_photos_why">Показывает недавние фото и видео при отправке файлов, позволяет вашим Mac просматривать их и отправляет только что сделанный скриншот через «Отправить скопированное».</string>
-    <string name="perm_photos_without">Вкладка «Фото и видео» и ваши Mac не видят фото, а «Отправлять свежий скриншот» остаётся выключенным.</string>
+    <string name="perm_photos_why">Показывает недавние фото и видео при отправке файлов, позволяет другим вашим устройствам просматривать их и отправляет только что сделанный скриншот через «Отправить скопированное».</string>
+    <string name="perm_photos_without">Вкладка «Фото и видео» и другие ваши устройства не видят фото, а «Отправлять свежий скриншот» остаётся выключенным.</string>
     <string name="perm_camera_name">Камера</string>
-    <string name="perm_camera_why">Делает фото, когда его просит Mac, после того как вы разблокируете телефон и коснётесь экрана.</string>
-    <string name="perm_camera_without">«Сделать фото» на Mac покажет, что камера не разрешена.</string>
+    <string name="perm_camera_why">Делает фото, когда его просит другое устройство, после того как вы разблокируете этот телефон и коснётесь экрана.</string>
+    <string name="perm_camera_without">Устройство, которое попросит фото, узнает, что камера не разрешена.</string>
     <string name="perm_companion_link_name">Связь по Bluetooth</string>
     <string name="perm_companion_link_why">Android 15 и новее скрывает одноразовые коды от приложений, не связанных с устройством поблизости.</string>
     <string name="perm_companion_link_why_sms">Позволяет Bridgey видеть, кто прислал SMS, чтобы ответ ушёл в нужную переписку.</string>
-    <string name="perm_companion_link_without">Коды из сообщений на Mac показываются как «скрыто».</string>
+    <string name="perm_companion_link_without">Коды из сообщений на других устройствах показываются как «скрыто».</string>
     <string name="perm_do_not_disturb_name">Доступ к режиму «Не беспокоить»</string>
     <string name="perm_do_not_disturb_why">Включает здесь «Не беспокоить», пока на Mac включено фокусирование, если включено «Следовать за фокусированием Mac».</string>
     <string name="perm_do_not_disturb_without">Телефон не следует за фокусированием Mac.</string>
@@ -79,8 +79,8 @@
     <string name="perm_install_packages_why">Устанавливает обновления самого Bridgey.</string>
     <string name="perm_install_packages_without">Обновления скачиваются, но устанавливать их придётся вручную.</string>
     <string name="perm_sms_name">SMS</string>
-    <string name="perm_sms_why">SMS: показывает переписку на Mac и отправляет SMS, написанные там.</string>
-    <string name="perm_sms_without">SMS на Mac остаются выключенными. Коды из сообщений работают.</string>
+    <string name="perm_sms_why">SMS: показывает переписку на других ваших устройствах и отправляет SMS, написанные там.</string>
+    <string name="perm_sms_without">SMS остаются выключенными. Коды из сообщений работают.</string>
     <string name="perm_logs_name">Журналы (один шаг через ADB)</string>
     <string name="perm_logs_why">Фоновый буфер обмена (для опытных) читает буфер, пока Bridgey в фоне.</string>
     <string name="perm_logs_without">Скопированное на телефоне отправляется, только пока Bridgey открыт, или одним касанием.</string>
@@ -97,7 +97,7 @@
     <!-- Настройки, Конфиденциальность, Сброс -->
     <string name="reset_title">Сбросить Bridgey на этом устройстве</string>
     <string name="reset_detail">Сбросить настройки или стереть всё</string>
-    <string name="reset_intro">Для каждого варианта точно указано, что удаляется и что остаётся. Данные на ваших Mac не затрагиваются.</string>
+    <string name="reset_intro">Для каждого варианта точно указано, что удаляется и что остаётся. Данные на других ваших устройствах не затрагиваются.</string>
     <string name="reset_choice_settings">Сбросить настройки</string>
     <string name="reset_choice_settings_summary">Все настройки по умолчанию, и настройка запустится заново. Связи, история и кэш сохраняются.</string>
     <string name="reset_choice_everything">Стереть всё</string>
@@ -118,7 +118,7 @@
     <string name="reset_item_logs">Экспортированная диагностика и файлы журналов</string>
     <string name="reset_item_updates">Загруженные APK обновлений</string>
     <string name="reset_item_clipboard">Кэш буфера обмена</string>
-    <string name="reset_item_folders">Журналы передачи папок (прерванные папки не продолжатся)</string>
+    <string name="reset_item_folders">Журналы передачи папок (прерванные папки не продолжатся) и файлы, ожидающие отправки</string>
     <string name="reset_item_mac_actions">Сохранённые списки действий на Mac (элементы управления, виджеты и плитка блокировки)</string>
     <string name="reset_item_caches">Прочий кэш, включая указатель недавних документов и фото с камеры, ожидающие отправки</string>
     <string name="reset_item_features">Переключатели функций, настройки устройств, журналов и фокусирования, имя этого телефона</string>
@@ -192,9 +192,9 @@
     <!-- Коды из сообщений: связь и её Mac -->
     <string name="codes_link_to">Связать с %1$s</string>
     <string name="codes_linked_to">Связан с %1$s</string>
-    <string name="codes_linked_unknown">Связан с Mac</string>
+    <string name="codes_linked_unknown">Связан с устройством</string>
     <string name="codes_not_linked_yet">Пока не связан</string>
-    <string name="codes_picker_title">С каким Mac связать телефон?</string>
-    <string name="codes_picker_body">Android связывает телефон с одним Mac поблизости. Коды затем приходят на каждый Mac, который их читает.</string>
+    <string name="codes_picker_title">С каким устройством связать телефон?</string>
+    <string name="codes_picker_body">Android связывает телефон с одним устройством поблизости. Коды затем приходят на каждое устройство, которое их читает.</string>
     <string name="codes_picker_link">Связать</string>
 </resources>

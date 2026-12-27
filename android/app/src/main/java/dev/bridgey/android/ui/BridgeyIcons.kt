@@ -100,7 +100,7 @@ object BridgeyIcons {
     val Lan: ImageVector by lazy { icon24("lan", MacActionPaths.ROUTE) }
     val Timer: ImageVector by lazy { icon24("timer", MacActionPaths.TIMER) }
 
-    /** Share screen with Macs: Material Icons screen_share; the same path as res/drawable/ic_action_screen.xml. */
+    /** Share screen with other devices: Material Icons screen_share; the same path as res/drawable/ic_action_screen.xml. */
     val ScreenShare: ImageVector by lazy {
         icon24(
             "screen_share",

@@ -33,7 +33,7 @@ internal fun PreferredMacRow(shape: androidx.compose.ui.graphics.Shape, state: S
     var choosing by remember { mutableStateOf(false) }
     val preferredName = state.devices.firstOrNull { it.id == state.preferredId }?.name
     ListRow(shape, stringResource(R.string.smart_routing_preferred),
-        preferredName ?: stringResource(R.string.smart_routing_none), BridgeyIcons.LaptopMac, Tint.BLUE,
+        preferredName ?: stringResource(R.string.smart_routing_none), BridgeyIcons.Devices, Tint.BLUE,
         onClick = { choosing = true }) { Text(stringResource(R.string.smart_routing_change), style = BridgeyType.label, color = colors.primary) }
     if (choosing) {
         AlertDialog(

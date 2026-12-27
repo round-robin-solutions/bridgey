@@ -2,7 +2,6 @@
 <resources>
     <!-- Home: the send bar and the live cards. -->
     <string name="composer_send">Отправить</string>
-    <string name="composer_in_use">Используется</string>
     <string name="composer_clipboard_off">Буфер выключен</string>
     <string name="composer_blocked_no_device">Сначала добавьте устройство</string>
     <string name="composer_blocked_clipboard_here">Буфер обмена для %1$s выключен на этом телефоне</string>

@@ -4,7 +4,7 @@
     <string name="ux_share_bridgey_off">Bridgey выключен.</string>
     <string name="ux_share_turn_on_bridgey">Включить Bridgey</string>
     <string name="ux_share_turn_on_files">Включить файлы</string>
-    <string name="ux_share_turn_on_links">Включить веб-ссылки</string>
+    <string name="ux_share_turn_on_links">Включить ссылки</string>
     <string name="ux_share_turn_on_clipboard">Включить буфер обмена</string>
     <string name="ux_share_off_here">Выключено на этом телефоне</string>
     <string name="ux_share_off_there">Выключено на %1$s</string>

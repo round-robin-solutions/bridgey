@@ -48,7 +48,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Share screen with Macs, light and dark, at the design's phone size: the Settings switch, the device page's
+ * Share screen with other devices, light and dark, at the design's phone size: the Settings switch, the device page's
  * Share screen and running share, the request and sharing notifications, and the setup question. Always
  * rendered; PNGs only with -Pscreenshots=<dir>.
  */

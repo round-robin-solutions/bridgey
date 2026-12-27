@@ -4,7 +4,7 @@
     <string name="ux_share_bridgey_off">Bridgey is turned off.</string>
     <string name="ux_share_turn_on_bridgey">Turn on Bridgey</string>
     <string name="ux_share_turn_on_files">Turn on Files</string>
-    <string name="ux_share_turn_on_links">Turn on Web links</string>
+    <string name="ux_share_turn_on_links">Turn on Links</string>
     <string name="ux_share_turn_on_clipboard">Turn on Clipboard</string>
     <string name="ux_share_off_here">Turned off on this phone</string>
     <string name="ux_share_off_there">Turned off on %1$s</string>

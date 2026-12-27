@@ -3,7 +3,6 @@
 <resources>
     <string name="feature_screen_control">See Mac screens</string>
     <string name="settings_screen_control_detail">See a Mac\'s screen on this phone, and control it when the Mac allows that</string>
-    <string name="feature_screen_control_detail">See the screen of %1$s when it allows this phone</string>
     <string name="display_entry_title">See screen</string>
     <string name="display_picture">Screen of %1$s</string>
     <string name="display_status_asking">Asking the Mac…</string>

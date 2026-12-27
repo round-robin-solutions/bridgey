@@ -18,7 +18,6 @@
     <string name="pairing_done">Done</string>
     <string name="pairing_failed_title">Pairing didn\'t finish</string>
     <string name="pairing_try_again">Try again</string>
-    <string name="pairing_code_label">Code</string>
 
     <string name="pairing_failed_mismatch_remote">%1$s said the codes don\'t match. Nothing was paired. Try again and check both screens show the same code.</string>
     <string name="pairing_failed_mismatch_local">Nothing was paired. If the codes really differed, another device may be pretending to be %1$s. Try again.</string>
@@ -42,6 +41,6 @@
     <string name="pairing_request_body">Allow it only if you are pairing it now.</string>
     <string name="pairing_allow">Allow pairing</string>
     <string name="pairing_ready_title">Ready to pair · %1$s</string>
-    <string name="pairing_ready_body">Choose this phone on your Mac to pair.</string>
+    <string name="pairing_ready_body">Choose this phone on the other device to pair.</string>
     <string name="pairing_ready_held">Ready to pair while this screen is open</string>
 </resources>

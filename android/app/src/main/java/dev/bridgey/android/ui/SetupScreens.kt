@@ -66,7 +66,7 @@ import dev.bridgey.android.ui.theme.OnBand
 import dev.bridgey.android.ui.theme.ScreenBackdrop
 
 /** A Mac setup's Pair step can pair with: found on this network, or already paired. */
-data class SetupNearbyMac(val key: String, val name: String, val paired: Boolean)
+data class SetupNearbyMac(val key: String, val name: String, val paired: Boolean, val platform: String? = devicePlatform(null, null, name))
 
 /** Everything the setup screens show. [settings] is the same state the Settings pages read. */
 data class SetupUiState(
@@ -324,7 +324,7 @@ private fun QuickStepPage(step: QuickStep, state: SetupUiState, actions: SetupAc
         QuickStep.BATTERY -> permissionWhy(PermissionKind.BATTERY) to permissionWithout(PermissionKind.BATTERY)
     }
     val (icon, tint) = when (step) {
-        QuickStep.PAIR -> BridgeyIcons.LaptopMac to Tint.BLUE
+        QuickStep.PAIR -> BridgeyIcons.Devices to Tint.BLUE
         QuickStep.NOTIFICATIONS -> BridgeyIcons.Notifications to Tint.BLUE
         QuickStep.NOTIFICATION_ACCESS -> BridgeyIcons.Notifications to Tint.PURPLE
         QuickStep.BATTERY -> BridgeyIcons.Bolt to Tint.GREEN
@@ -436,7 +436,7 @@ private fun LazyListScope.pairRows(state: SetupUiState, actions: SetupActions) {
                             stringResource(if (mac.paired) R.string.pair_paired_suffix else R.string.pair_new_suffix),
                             null, Tint.NEUTRAL,
                             onClick = if (mac.paired) null else ({ actions.pair(mac) }),
-                            leading = { DeviceGlyph(if (mac.paired) RingStyle.SAME_WIFI else RingStyle.NEARBY, BridgeyIcons.LaptopMac, 40.dp, iconSize = 18.dp) },
+                            leading = { DeviceGlyph(if (mac.paired) RingStyle.SAME_WIFI else RingStyle.NEARBY, deviceIcon(mac.platform), 40.dp, iconSize = 18.dp) },
                         ) {
                             if (mac.paired) {
                                 Icon(BridgeyIcons.Check, null, tint = colors.onTintGreen)

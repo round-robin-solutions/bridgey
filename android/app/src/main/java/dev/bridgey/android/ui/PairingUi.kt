@@ -94,7 +94,7 @@ fun PairingSheet(state: PairingState, actions: PairingSheetActions, stillProgres
     val colors = BridgeyTheme.colors
     val content: PairingSheetContent = when (state) {
         is PairingState.Connecting -> PairingSheetContent(
-            icon = BridgeyIcons.LaptopMac, tint = Tint.BLUE,
+            icon = namedDeviceIcon(state.peerName), tint = Tint.BLUE,
             title = stringResource(R.string.pairing_connecting_title, state.peerName),
             body = stringResource(R.string.pairing_connecting_body),
             progress = true,
@@ -275,7 +275,7 @@ fun PairingReadyCard(
             .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            IconTile(if (request != null) BridgeyIcons.LaptopMac else BridgeyIcons.Timer, if (request?.oldVersion == true) Tint.NEUTRAL else Tint.PURPLE, corner = 20.dp)
+            IconTile(if (request != null) namedDeviceIcon(request.peerName) else BridgeyIcons.Timer, if (request?.oldVersion == true) Tint.NEUTRAL else Tint.PURPLE, corner = 20.dp)
             Column(Modifier.weight(1f)) { CardText(title, detail, singleLineDetail = false) }
         }
         CardActions {

@@ -166,11 +166,11 @@ is not shown in the notification or stored for these actions.
   which opens the folder. A file that could not be sent or received says so, with **Retry** when the phone can
   send it again.
 - **Folders sent to the phone:** Settings > Sharing > Files > **Folders sent to this phone** has one choice: choose on
-  the Mac while sending, ask on the phone each time, or always save to one of your places. When a folder with that name
+  the sending device, ask on the phone each time, or always save to one of your places. When a folder with that name
   is already there, the phone asks. Removing a place offers **Undo** for a few seconds.
 - **Hidden files in folders:** a folder skips hidden files (names that start with a dot, such as
-  `.gitignore`) and system clutter (`.DS_Store`, `._` files, `Thumbs.db`). The phone always skips them, also when a Mac
-  downloads a folder from it. On the Mac, two switches in Settings > Sharing > Files (More options), "Include hidden files
+  `.gitignore`) and system clutter (`.DS_Store`, `._` files, `Thumbs.db`). The phone always skips them, also when a
+  computer downloads a folder from it. On the Mac, two switches in Settings > Sharing > Files (More options), "Include hidden files
   when sending folders" and "Include system files when sending folders", turn each on; both are off by default.
 
 ## Send from your browser
@@ -193,11 +193,11 @@ Phone notifications can appear on your computer. On a Mac:
 2. Choose **Notification forwarding** and allow **notification access** for Bridgey in Android's
    own screen.
 3. On the Mac, allow notifications for Bridgey when asked.
-4. Under **Notification apps**, choose which apps may be shown on the Mac. The apps that posted last are at
+4. Under **Notification apps**, choose which apps may be shown on your computer. The apps that posted last are at
    the top, and you can search for the others.
 
-With more than one Mac, an alert shows on the one you are using and the others keep a quiet copy. When none is in use it
-goes to your **Preferred Mac** (More options), or stays on the phone.
+With more than one computer, an alert shows on the one you are using and the others keep a quiet copy. When none is in use it
+goes to your **Preferred device** (More options), or stays on the phone.
 
 You can dismiss, act on or reply to a notification from the Mac when the phone app offers that.
 Dismissals sync both ways. Click an alert on the Mac to read it in full in the Alerts window. That window
@@ -236,7 +236,7 @@ progress), are not kept either.
   contacts or call history, and Bridgey never dials emergency numbers itself.
 - **Calls window:** a keypad, your phone's contacts and recent calls on the Mac. Turn it on in
   the **Calls** card on the phone (Settings > Notifications and calls) and the **Calls window** card on the Mac
-  (Settings > Phone), and choose each Mac under **Macs that can call** on the phone (and each phone on the
+  (Settings > Phone), and choose each computer under **Devices that can call** on the phone (and each phone on the
   Mac); the phone asks for Phone, Contacts and Call history then. Open it from the menu bar panel. Type digits or a name, then press Return to call; Option-Return starts a WhatsApp call through
   the phone's WhatsApp and Shift-Option-Return a WhatsApp video call. Command-1 and Command-2 pick the
   SIM. The phone places every call, so the call audio stays on the phone or its earbuds.
@@ -255,7 +255,7 @@ code**. It is off by default.
    time) and reads messages on the Mac. **Cloud (Cloudflare)** sends the message text to Round Robin's
    relay. See [the edition notes](rr-edition.md#codes-from-text-messages-draft-protocol) for the details.
 2. **On the phone (Android 15 and later):** Android hides code text from apps it does not trust. Open
-   **Settings > Notifications and calls > Codes from messages** and tap **Link this phone to the Mac**. The
+   **Settings > Notifications and calls > Codes from messages** and tap **Link to** your Mac (**Link this phone to a nearby device** while none is connected). The
    Mac advertises over Bluetooth for a minute, Android's own dialog finds it, and you tap **Allow**
    once. Turn on Bluetooth (and, if Android finds no Mac, Location) on the phone. The Mac asks for
    Bluetooth permission the first time.
@@ -319,8 +319,8 @@ until you turn it on, and only works between two Round Robin edition apps.
 The Mac keeps a 30-day session record (device, times and counts, never what you typed) that you can
 clear in the same pane.
 
-The other way round, **Share screen with Macs** (phone, Settings > Control) lets your Macs see the phone, and control it.
-It has one row per Mac: Default (follows **Unattended access**), Not shared, View only, Ask each time or Allow without
+The other way round, **Share screen with other devices** (phone, Settings > Control) lets your computers, iPhones and iPads
+see the phone, and control it. It has one row per device: Default (follows **Unattended access**), Not shared, View only, Ask each time or Allow without
 asking.
 
 ## Connect away from home

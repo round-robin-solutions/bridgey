@@ -204,7 +204,7 @@ class AttachScreenshotTest {
     @Test @Config(qualifiers = "w390dp-h844dp-port-xxhdpi") fun smartScreenDestinations() {
         capture("smart-screen-devices-${theme()}") {
             ScreenDestinationSheet(listOf(
-                DeviceDestination("personal", "Personal Mac", true, "Active on this Mac", true),
+                DeviceDestination("personal", "Personal Mac", true, "In use", true),
                 DeviceDestination("work", "Work MacBook Pro", true, "Connected"),
                 DeviceDestination("offline", "MacBook Pro", false, "Offline · reconnect to send here"),
             ), "offline", true, {}, {}, {})
