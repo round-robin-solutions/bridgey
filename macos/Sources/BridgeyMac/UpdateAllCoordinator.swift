@@ -235,7 +235,11 @@ final class UpdateAllCoordinator: ObservableObject {
     }
 
     private func isComputer(_ id: String, _ link: PhoneLinkState?) -> Bool {
-        ["macos", "windows", "linux"].contains(pairing?.browserPlatform(id, link: link) ?? "")
+        guard let pairing else { return false }
+        let shown = pairing.browserPlatform(id, link: link)
+        let platform = shown.isEmpty ? devicePlatforms(pairing)[id] ?? "" : shown
+        // A server never says what it is.
+        return ["macos", "windows", "linux"].contains(platform) || (platform.isEmpty && pairing.observedSettings.isAgent(id))
     }
 
     func display(now: Date = Date()) -> UpdateAllDisplay {

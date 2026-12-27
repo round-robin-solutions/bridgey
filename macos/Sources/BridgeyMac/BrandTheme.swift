@@ -396,11 +396,14 @@ struct DeviceRingView: View {
         }
     }
 
-    private var symbol: String {
+    var symbol: String {
         switch platform {
         case "macos": "laptopcomputer"
         case "windows", "linux": "desktopcomputer"
-        default: "smartphone"
+        case "android": "smartphone"
+        case "ios": "ipad.and.iphone"
+        // A server, or a device paired by address, never says what it is.
+        default: "laptopcomputer.and.iphone"
         }
     }
 }

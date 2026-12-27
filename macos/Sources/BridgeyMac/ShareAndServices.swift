@@ -102,7 +102,7 @@ enum BridgeySharing {
                                   proposedSharingServices proposed: [NSSharingService]) -> [NSSharingService] {
             let payloads = BridgeySharing.payloads(self.items)
             guard !payloads.isEmpty else { return proposed }
-            let image = NSImage(systemSymbolName: "iphone.and.arrow.forward", accessibilityDescription: nil) ?? NSImage()
+            let image = NSImage(systemSymbolName: "laptopcomputer.and.iphone", accessibilityDescription: nil) ?? NSImage()
             let bridgey = NSSharingService(title: L10n.text("share.service", fallback: "Bridgey"), image: image, alternateImage: nil) { [present] in
                 present(payloads)
             }
