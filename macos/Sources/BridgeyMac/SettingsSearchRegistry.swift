@@ -403,7 +403,7 @@ enum SettingsSearchRegistry {
             // Updates
             row("updates.status", .updates, checkForUpdates, nil, updates + ["install", "check now", "установить"]),
             row("updates.devices", .updates, more: true, L10n.text("updateAll.devices", fallback: "Your devices"),
-                L10n.text("updateAll.devices.detail", fallback: "This Mac and the phones connected to it. Macs are not connected to each other."), updates + ["update all", "phone"]),
+                L10n.text("updateAll.devices.detail", fallback: "This Mac and the devices connected to it"), updates + ["update all", "phone"]),
             row("updates.channel", .updates, L10n.text("updates.channel", fallback: "Release channel"),
                 L10n.text("updates.channel.note", fallback: "Switching to a steadier channel waits for its next release; nothing is downgraded."),
                 updates + ["stable", "nightly", "стабильный"]),

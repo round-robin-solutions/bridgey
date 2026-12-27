@@ -7,13 +7,15 @@ struct UpdateAllDisplay: Equatable {
     var run: UpdateRun?
     var previewOpen = false
     var now = Date()
+    /// Later was chosen on the panel's card for these same updates.
+    var postponed = false
 
     /// A run that has not been closed.
     var activeRun: UpdateRun? { run.flatMap { $0.dismissed ? nil : $0 } }
 
     /// The panel shows the card when phones have something to update, or while a run lasts. An update for
     /// this Mac alone already has its own card there.
-    var showsPanelCard: Bool { activeRun != nil || (plan.visible && !plan.phoneTargets.isEmpty) }
+    var showsPanelCard: Bool { activeRun != nil || (!postponed && plan.visible && !plan.phoneTargets.isEmpty) }
 
     /// Settings offers Update all whenever any device has a known update and nothing is running.
     var offersUpdateAll: Bool { activeRun == nil && plan.visible }
@@ -28,6 +30,32 @@ struct UpdateAllActions {
     var retry: (String) -> Void = { _ in }
     var retryAll: () -> Void = {}
     var dismiss: () -> Void = {}
+    /// Later on the panel's card, before a run.
+    var putOff: () -> Void = {}
+}
+
+/// Later on the panel's Update all card: it stays away for a day, or until one of its devices has a newer version or
+/// another device has one too. Settings > Updates offers Update all all along.
+struct UpdateAllPostponement: Codable, Equatable {
+    static let defaultsKey = "updates.updateAllLater"
+    static let length: TimeInterval = 24 * 60 * 60
+
+    /// Device ID to the version put off.
+    let versions: [String: String]
+    let until: Date
+
+    init(_ plan: UpdatePlan, now: Date) {
+        versions = Self.versions(plan)
+        until = now.addingTimeInterval(Self.length)
+    }
+
+    func covers(_ plan: UpdatePlan, now: Date) -> Bool {
+        now < until && Self.versions(plan).allSatisfy { versions[$0.key] == $0.value }
+    }
+
+    private static func versions(_ plan: UpdatePlan) -> [String: String] {
+        Dictionary(plan.targets.compactMap { entry in entry.knownTarget.map { (entry.id, $0) } }, uniquingKeysWith: { $1 })
+    }
 }
 
 /// Update all on this Mac: sends this Mac's `updates.status` to phones that understand it, answers their
@@ -44,6 +72,7 @@ final class UpdateAllCoordinator: ObservableObject {
     @Published private(set) var run: UpdateRun?
     @Published private(set) var previewOpen = false
     @Published private(set) var now = Date()
+    @Published private(set) var postponement: UpdateAllPostponement?
 
     private weak var pairing: PairingCoordinator?
     private weak var updater: AppUpdater?
@@ -64,6 +93,8 @@ final class UpdateAllCoordinator: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         remoteStartAllowed = defaults.object(forKey: Self.remoteStartKey) as? Bool ?? true
+        postponement = defaults.data(forKey: UpdateAllPostponement.defaultsKey)
+            .flatMap { try? JSONDecoder().decode(UpdateAllPostponement.self, from: $0) }
     }
 
     func configure(pairing: PairingCoordinator, updater: AppUpdater) {
@@ -194,16 +225,23 @@ final class UpdateAllCoordinator: ObservableObject {
         for phone in pairing.connectedPhones {
             seen.insert(phone.id)
             phones.append(UpdateAllPhone(id: phone.id, name: phone.name, connected: true, supportsUpdates: phone.state.remoteUpdates,
-                                         status: phone.state.updateStatus))
+                                         status: phone.state.updateStatus, isComputer: isComputer(phone.id, phone.state)))
         }
         for device in pairing.trustedDevices where !seen.contains(device.id) {
-            phones.append(UpdateAllPhone(id: device.id, name: device.name, connected: false, supportsUpdates: false, status: nil))
+            phones.append(UpdateAllPhone(id: device.id, name: device.name, connected: false, supportsUpdates: false, status: nil,
+                                         isComputer: isComputer(device.id, nil)))
         }
         return UpdatePlan.make(local: local, localName: UpdateAllText.thisMac, phones: phones, now: now, refreshBefore: refreshBefore)
     }
 
+    private func isComputer(_ id: String, _ link: PhoneLinkState?) -> Bool {
+        ["macos", "windows", "linux"].contains(pairing?.browserPlatform(id, link: link) ?? "")
+    }
+
     func display(now: Date = Date()) -> UpdateAllDisplay {
-        UpdateAllDisplay(plan: plan(now: now), run: run, previewOpen: previewOpen, now: max(now, self.now))
+        let plan = plan(now: now)
+        return UpdateAllDisplay(plan: plan, run: run, previewOpen: previewOpen, now: max(now, self.now),
+                                postponed: postponement?.covers(plan, now: now) ?? false)
     }
 
     var actions: UpdateAllActions {
@@ -215,7 +253,8 @@ final class UpdateAllCoordinator: ObservableObject {
             restartNow: { [weak self] in self?.restartNow() },
             retry: { [weak self] id in self?.retry(id) },
             retryAll: { [weak self] in self?.retryAll() },
-            dismiss: { [weak self] in self?.dismiss() }
+            dismiss: { [weak self] in self?.dismiss() },
+            putOff: { [weak self] in self?.putOff() }
         )
     }
 
@@ -256,6 +295,20 @@ final class UpdateAllCoordinator: ObservableObject {
         mutateRun { $0.later(now: Date()) }
         installWhenOffered = false
         updater?.later()
+    }
+
+    private func putOff() {
+        let plan = plan()
+        let later = UpdateAllPostponement(plan, now: Date())
+        postponement = later
+        if let data = try? JSONEncoder().encode(later) { defaults.set(data, forKey: UpdateAllPostponement.defaultsKey) }
+        previewOpen = false
+        // The card spoke for this Mac's update as well: one Later answers both, so its own card does not come up instead.
+        guard plan.includesLocal, let updater else { return }
+        switch updater.flow {
+        case .available, .ready: updater.later()
+        default: break
+        }
     }
 
     private func restartNow() {
