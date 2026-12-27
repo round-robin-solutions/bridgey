@@ -39,6 +39,17 @@ class TailnetPairingTest {
         assertFalse(refusedTailnetLiteral("work.tail1234.ts.net"))
     }
 
+    /** What is dialled: only an address on the tailnet; anything else keeps the dialog open with the reason. */
+    @Test fun aTypedNameIsDialledOnlyOnTheTailnet() {
+        val names = mapOf("work" to listOf("192.168.1.10", "100.90.0.3"), "router" to listOf("192.168.1.1"), "100.90.0.3" to listOf("100.90.0.3"))
+        val lookup = { host: String -> names[host] ?: throw java.net.UnknownHostException(host) }
+        assertEquals(TailnetAddress("100.90.0.3", 42_481, "work"), tailnetAddress(" work:42481 ", lookup))
+        assertEquals(TailnetAddress("100.90.0.3", 42_458, "100.90.0.3"), tailnetAddress("100.90.0.3", lookup))
+        assertEquals(null, tailnetAddress("router", lookup))
+        assertEquals(null, tailnetAddress("wrok", lookup))
+        assertEquals(null, tailnetAddress("192.168.1.10") { error("an address off the tailnet is never looked up") })
+    }
+
     /** The saving rule in PairingCoordinator: tailnet first pairings are stored as agents and marked for promotion. */
     @Test fun aTailnetPairingIsSavedRestricted() {
         val source = java.io.File(java.io.File(System.getProperty("bridgey.repoRoot") ?: "../.."),
