@@ -11,7 +11,7 @@
                 <Image Source="ms-appx:///Assets/AppMark256.png" Width="72" Height="72" HorizontalAlignment="Left" />
                 <StackPanel Spacing="6">
                     <TextBlock Text="Welcome to Bridgey" Style="{StaticResource BrandHeadline}" />
-                    <TextBlock Text="Copy on this PC, paste on your phone or Mac, and back again." Style="{StaticResource BrandSecondary}" FontSize="14" />
+                    <TextBlock Text="Copy on this PC, paste on your other devices, and back again." Style="{StaticResource BrandSecondary}" FontSize="14" />
                 </StackPanel>
                 <TextBox x:Name="NameBox" Header="Name this PC" Text="{x:Bind Settings.DeviceName, Mode=OneTime}"
                          AutomationProperties.AutomationId="SetupName" />

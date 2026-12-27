@@ -134,9 +134,9 @@ public sealed class MessagesViewModelTests
     {
         var (_, messages) = Connected();
         _client.Emit(new BridgeyEvent(BridgeyEventKind.Sms, 0, 0, Phone, "notice", """{"kind":"mark_read","total":3,"marked":1}""", null));
-        Assert.Equal("2 conversations stay unread on your phone. Open them there to clear them.", messages.Notice);
+        Assert.Equal("2 conversations stay unread on Pixel 9. Open them there to clear them.", messages.Notice);
         _client.Emit(new BridgeyEvent(BridgeyEventKind.Sms, 0, 0, Phone, "notice", """{"kind":"blocked","result":"notified"}""", null));
-        Assert.Equal("Tap the notification on your phone to open Blocked numbers.", messages.Notice);
+        Assert.Equal("Tap the notification on Pixel 9 to open Blocked numbers.", messages.Notice);
         _client.Emit(new BridgeyEvent(BridgeyEventKind.Sms, 0, 0, Phone, "send", """{"requestId":"x","state":"refused","reason":"rate_limited"}""", null));
         Assert.Equal("Too many texts at once. Try again in a moment.", messages.Notice);
     }

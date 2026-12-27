@@ -595,7 +595,7 @@ public sealed partial class CallRowItem(CallsViewModel owner, string rowId) : Ob
         {
             case "number":
                 Title = $"Call {MessagesViewModel.Str(row["address"])}";
-                Detail = "Through the phone";
+                Detail = $"Through {owner.PhoneName}";
                 break;
             case "contact":
             {
@@ -693,6 +693,8 @@ public sealed partial class CallCardItem(CallsViewModel owner, string deviceId, 
     public bool HasActions => Actions.Count > 0;
     public bool HasNoActions => Actions.Count == 0;
     public string Label => $"{Status} on {PhoneName}: {_caller}";
+    /// <summary>Shown when the call came without buttons of its own.</summary>
+    public string UsePhoneText => $"Use {PhoneName} to control this call.";
 
     internal void Update(PhoneNotification n, string phoneName)
     {
@@ -706,6 +708,7 @@ public sealed partial class CallCardItem(CallsViewModel owner, string deviceId, 
         Raise(nameof(HasActions));
         Raise(nameof(HasNoActions));
         Raise(nameof(Label));
+        Raise(nameof(UsePhoneText));
     }
 
     public void Hide() => owner.Hide(this);

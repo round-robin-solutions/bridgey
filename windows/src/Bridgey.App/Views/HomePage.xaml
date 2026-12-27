@@ -145,10 +145,10 @@
                 <Grid Width="48" Height="48">
                     <Ellipse Stroke="{StaticResource BrandAuroraBrush}" StrokeThickness="3" />
                     <Ellipse Margin="6" Fill="{ThemeResource BrandTintPurpleBrush}" />
-                    <FontIcon Glyph="&#xE8EA;" FontSize="18" Foreground="{ThemeResource BrandTintPurpleInkBrush}" />
+                    <FontIcon Glyph="&#xE772;" FontSize="18" Foreground="{ThemeResource BrandTintPurpleInkBrush}" />
                 </Grid>
                 <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource BrandBody}"
-                           Text="Open Bridgey on your phone or Mac, then pair it with this PC." />
+                           Text="Open Bridgey on another device, then pair it with this PC." />
                 <Button Grid.Column="2" Content="Pair a device" Style="{StaticResource AccentButtonStyle}" Click="OnPair"
                         VerticalAlignment="Center" AutomationProperties.AutomationId="HomePair" />
             </Grid>
@@ -237,7 +237,7 @@
                     </ComboBox.ItemTemplate>
                 </ComboBox>
                 <Button Grid.Column="2" Content="Send link" Click="OnSendLink" Visibility="{x:Bind Model.CanSendLink, Mode=OneWay}"
-                        ToolTipService.ToolTip="The phone keeps it for you to open" AutomationProperties.AutomationId="SendLink" />
+                        ToolTipService.ToolTip="The other device opens it, or keeps it for you to open" AutomationProperties.AutomationId="SendLink" />
                 <Button Grid.Column="3" Content="Send" Style="{StaticResource AccentButtonStyle}" Click="OnSend"
                         IsEnabled="{x:Bind Model.CanSendDraft, Mode=OneWay}" AutomationProperties.AutomationId="SendDraft" />
             </Grid>

@@ -317,11 +317,11 @@ public sealed partial class NearbyItem(MainViewModel owner) : ObservableObject
 
     public string Detail => Platform switch
     {
-        "android" => "Android phone",
+        "android" => "Android phone or tablet",
         "ios" => "iPhone or iPad",
         "macos" => "Mac",
         "windows" => "Windows PC",
-        "linux" => "Linux",
+        "linux" => "Linux computer",
         _ => Host,
     };
 
