@@ -130,6 +130,9 @@ the tables at the end of this page are generated from it with
   (`payloads.rs`, `detect.rs`, `invite.rs`) check each group they write or read, the Mac (`AgentsMirrorTests`) the grants
   and its mirror kinds. [`agents-mirror-v1.json`](../protocol/test-vectors/agents-mirror-v1.json) pins `agents.state`
   and `codes.read`, written by the phone and read by the Mac.
+- Media of every device (`media_peers_draft1`): [`protocol/test-vectors/media-peers-v1.json`](../protocol/test-vectors/media-peers-v1.json)
+  (written by `protocol/tools/media_vectors.py`) pins which `media.state` payloads a viewer keeps and which media commands a
+  player's device runs; Android (`PhoneMediaTest`) and the Mac (`MediaDevicesTests`) check it.
 - Phone files: [`protocol/test-vectors/browse-v1.json`](../protocol/test-vectors/browse-v1.json) (written by
   `protocol/tools/browse_vectors.py`) pins the listing pages, download, thumbnail, preview and range answers and the
   media requests; Android (`BrowseVectorsTest`) and the Mac (`BrowseVectorsTests`) check it.
@@ -160,7 +163,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 16 draft; message kinds 30 core, 130 extension, 45 draft.
+Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 17 draft; message kinds 30 core, 130 extension, 45 draft.
 
 ### Feature keys
 
@@ -216,6 +219,7 @@ Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature
 | `handoff_takeover_draft1` | edition-draft | draft | no | false |
 | `notification_app_off_draft1` | edition-draft | draft | no | false |
 | `remote_edit_draft1` | edition-draft | draft | no | false |
+| `media_peers_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
 

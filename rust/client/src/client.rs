@@ -910,7 +910,7 @@ impl Client {
         self.inner.encrypted_to(device_id, "media", "quick.result", crate::quick::result_payload(request_id, "media", accepted, None, None))
     }
 
-    /// This device's player for phones that show Media (`media.state`, JSON: player, title, artist, playing, position,
+    /// This device's player for phones and Macs that show Media (`media.state`, JSON: player, title, artist, playing, position,
     /// duration, volume, controls, detail, artwork); None when nothing plays. Sent when it changes and every ten
     /// seconds while playing.
     pub fn set_media_state(&self, state: Option<&str>) -> Result<(), ClientError> {
@@ -1167,6 +1167,9 @@ impl Inner {
         policy.set(crate::transfer::PARALLEL_FEATURE, self.parallel_files.load(Ordering::Relaxed));
         // Connect away from home: while the node runs, for every peer.
         policy.set(CONNECT_FEATURE, self.connect.lock().unwrap().node.is_some());
+        // Macs may show and control this device's player as phones do: exactly while Media is on for the device.
+        let media = policy.get("media");
+        policy.set(crate::quick::MEDIA_PEERS, media);
         policy
     }
 
