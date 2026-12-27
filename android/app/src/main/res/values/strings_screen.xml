@@ -1,34 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Share screen with Macs (draft screen_draft1, v0.9 prototype, view only). -->
 <resources>
-    <string name="feature_screen">Share screen with Macs</string>
-    <string name="feature_screen_detail">%1$s can see this screen</string>
-    <string name="settings_screen_detail">Macs can see this screen. Each Mac\'s access is set below.</string>
-    <string name="setup_bundle_remote_screen">Your phone as a touchpad and slide clicker, and its screen on the Mac.</string>
-    <string name="setup_q_screen_title">Let your Mac see this screen?</string>
-    <string name="setup_q_screen_context">The Mac shows this phone\'s screen in a window. It only looks: it cannot tap or type. A notification with Stop stays while it is shared.</string>
-    <string name="setup_q_screen_summary">Macs can see this screen</string>
+    <string name="feature_screen">Share screen with other devices</string>
+    <string name="settings_screen_detail">Other devices can see this screen. Each device\'s access is set below.</string>
+    <string name="setup_bundle_remote_screen">This phone as a touchpad and slide clicker for a Mac, and its screen on your other devices.</string>
+    <string name="setup_q_screen_title">Let your other devices see this screen?</string>
+    <string name="setup_q_screen_context">The other device shows this phone\'s screen in a window. It only looks: it cannot tap or type. A notification with Stop stays while it is shared.</string>
+    <string name="setup_q_screen_summary">Other devices can see this screen</string>
     <string name="setup_a_screen_yes">Yes</string>
-    <string name="setup_a_screen_yes_detail">With Unattended access on, Macs see it without asking. Change it in Settings, Control.</string>
+    <string name="setup_a_screen_yes_detail">With Unattended access on, they see it without asking. Change it in Settings, Control.</string>
     <string name="screen_entry_title">Share screen</string>
     <string name="screen_entry_stop">Stop sharing</string>
     <string name="screen_entry_sharing">Your screen is being shared with %1$s</string>
     <string name="screen_entry_starting">Starting the share with %1$s</string>
     <string name="screen_entry_stats">%1$d ms · %2$s · %3$d fps</string>
     <string name="screen_ask_channel">Screen sharing requests</string>
-    <string name="screen_ask_channel_detail">A Mac asks to see this screen</string>
+    <string name="screen_ask_channel_detail">Another device asks to see this screen</string>
     <string name="screen_ask_title">%1$s wants to see your screen</string>
     <string name="screen_ask_text">Tap Share, then confirm in Android\'s dialog.</string>
     <string name="screen_ask_share">Share</string>
     <string name="screen_ask_not_now">Not now</string>
     <string name="screen_sharing_channel">Screen sharing</string>
-    <string name="screen_sharing_channel_detail">Shown for as long as a Mac sees this screen</string>
+    <string name="screen_sharing_channel_detail">Shown for as long as another device sees this screen</string>
     <string name="screen_sharing_title">Your screen is being shared with %1$s</string>
     <string name="screen_sharing_text">Tap Stop to end it. Locking the phone ends it too.</string>
-    <string name="screen_sharing_starting">Waiting for the Mac to open its window…</string>
+    <string name="screen_sharing_starting">Waiting for the other device to open its window…</string>
     <string name="screen_stop">Stop</string>
     <string name="tile_screen_label">Share screen</string>
-    <string name="tile_screen_unavailable">No Mac</string>
+    <string name="tile_screen_unavailable">No device</string>
     <!-- Unattended access: nobody approved video, so the share sends screenshots. -->
     <string name="screen_sharing_screenshots">Screenshots, about 3 a second. Tap Use video for a smooth picture.</string>
     <string name="screen_use_video">Use video</string>

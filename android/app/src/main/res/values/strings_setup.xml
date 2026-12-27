@@ -5,10 +5,10 @@
     <!-- First-run setup -->
     <string name="setup_title">Setup</string>
     <string name="setup_welcome_title">Welcome to Bridgey</string>
-    <string name="setup_welcome_body">Your phone and your Mac, working together on your own network: clipboard, files, notifications, calls and more.</string>
+    <string name="setup_welcome_body">This phone and your other devices, working together on your own network: clipboard, files, notifications, calls and more.</string>
     <string name="setup_quick_title">Get started quickly</string>
     <string name="setup_quick_badge">Recommended</string>
-    <string name="setup_quick_body">Pair with your computer, and turn on files, links, Find device, the clipboard when you tap Send, and your phone\'s notifications there. Turn on more any time in Settings.</string>
+    <string name="setup_quick_body">Pair with another device, and turn on files, links, Find device, the clipboard when you tap Send, and this phone\'s notifications there. Turn on more any time in Settings.</string>
     <string name="setup_advanced_title">Advanced setup</string>
     <string name="setup_advanced_body">Pick what you want, answer a few short questions, and turn on anything else from one list.</string>
     <string name="setup_step_of">%1$d of %2$d</string>
@@ -18,12 +18,12 @@
     <string name="setup_why">Why: %1$s</string>
     <string name="setup_without">Without it: %1$s</string>
     <string name="setup_allow">Allow</string>
-    <string name="setup_pair_title">Pair a Mac</string>
-    <string name="setup_pair_why">Pair once, and from then on your phone and Mac find each other on this network.</string>
-    <string name="setup_pair_without">Nothing reaches a Mac until you pair one.</string>
+    <string name="setup_pair_title">Pair a device</string>
+    <string name="setup_pair_why">Pair once, and from then on this phone and the other device find each other on this network.</string>
+    <string name="setup_pair_without">Nothing reaches another device until you pair one.</string>
     <string name="setup_pair_later">Pair later</string>
-    <string name="setup_pair_searching">Looking for Macs on this network. Open Bridgey on the Mac.</string>
-    <string name="setup_pair_nearby">Macs nearby</string>
+    <string name="setup_pair_searching">Looking for devices on this network. Open Bridgey on the other device.</string>
+    <string name="setup_pair_nearby">Devices nearby</string>
     <string name="setup_pair_action">Pair</string>
     <string name="setup_done_title">You\'re set</string>
     <string name="setup_done_body">Bridgey is ready. Change anything later in Settings.</string>
@@ -47,29 +47,29 @@
     <string name="perm_explainer_title">Allow %1$s?</string>
     <string name="perm_continue">Continue</string>
     <string name="perm_notification_access_name">Notification access</string>
-    <string name="perm_notification_access_why">Shows your phone\'s notifications and calls on your Mac.</string>
-    <string name="perm_notification_access_why_restricted">Shows your phone\'s notifications and calls on your Mac. On Android 13 and later, an app installed from a file or a browser may need Allow restricted settings in App info first.</string>
+    <string name="perm_notification_access_why">Shows this phone\'s notifications and calls on your other devices.</string>
+    <string name="perm_notification_access_why_restricted">Shows this phone\'s notifications and calls on your other devices. On Android 13 and later, an app installed from a file or a browser may need Allow restricted settings in App info first.</string>
     <string name="restricted_hint_title">Android may be blocking this</string>
     <string name="restricted_hint_body">On Android 13 and later, an app installed from a file or a browser cannot turn on %1$s until you allow restricted settings.</string>
     <string name="restricted_hint_steps">1. Tap Open App info.\n2. Tap the three dots at the top right, then Allow restricted settings.\n3. Come back here and tap Allow again.</string>
     <string name="restricted_hint_open">Open App info</string>
-    <string name="perm_notification_access_without">No phone notifications, call alerts or codes on the Mac.</string>
+    <string name="perm_notification_access_without">No phone notifications, call alerts or codes on your other devices.</string>
     <string name="perm_post_notifications_name">Notifications</string>
     <string name="perm_post_notifications_why">Lets Bridgey show the Send copied item button, received files, and call, camera and screen requests.</string>
-    <string name="perm_post_notifications_without">You will not see progress, requests from the Mac, or the Stop button for Find Device and screen sharing.</string>
+    <string name="perm_post_notifications_without">You will not see progress, requests from your other devices, or the Stop button for Find Device and screen sharing.</string>
     <string name="perm_phone_calls_name">Phone and calls</string>
-    <string name="perm_phone_calls_why">Lets the Mac answer, decline and place calls through this phone, and lists the SIMs for Text messages and the Calls window.</string>
-    <string name="perm_phone_calls_without">Calls from the Mac open the dialer for you to confirm; Answer and Decline do not work.</string>
+    <string name="perm_phone_calls_why">Lets your computer answer, decline and place calls through this phone, and lists the SIMs for Text messages and the Calls window.</string>
+    <string name="perm_phone_calls_without">Calls from your computer open the dialer for you to confirm; Answer and Decline do not work.</string>
     <string name="perm_photos_name">Photos and videos</string>
-    <string name="perm_photos_why">Shows your recent photos and videos when you send files, lets your Macs browse them, and sends a screenshot you just took with \"Send copied item\".</string>
-    <string name="perm_photos_without">The Photos and videos tab and your Macs see no photos, and \"Send a fresh screenshot\" stays off.</string>
+    <string name="perm_photos_why">Shows your recent photos and videos when you send files, lets your other devices browse them, and sends a screenshot you just took with \"Send copied item\".</string>
+    <string name="perm_photos_without">The Photos and videos tab and your other devices see no photos, and \"Send a fresh screenshot\" stays off.</string>
     <string name="perm_camera_name">Camera</string>
-    <string name="perm_camera_why">Takes a photo when a Mac asks for one, after you unlock the phone and tap.</string>
-    <string name="perm_camera_without">Take Photo on the Mac shows that the camera is not allowed.</string>
+    <string name="perm_camera_why">Takes a photo when another device asks for one, after you unlock this phone and tap.</string>
+    <string name="perm_camera_without">A device that asks for a photo is told that the camera is not allowed.</string>
     <string name="perm_companion_link_name">Bluetooth companion link</string>
     <string name="perm_companion_link_why">Android 15 and later hide one-time codes from apps that are not linked to a nearby device.</string>
     <string name="perm_companion_link_why_sms">Lets Bridgey see who sent a text, so replies go to the right conversation.</string>
-    <string name="perm_companion_link_without">Codes from messages show \"hidden\" on the Mac.</string>
+    <string name="perm_companion_link_without">Codes from messages show \"hidden\" on your other devices.</string>
     <string name="perm_do_not_disturb_name">Do Not Disturb access</string>
     <string name="perm_do_not_disturb_why">Turns on Do Not Disturb here while a Mac is in Focus, when Follow the Mac\'s Focus is on.</string>
     <string name="perm_do_not_disturb_without">The phone does not follow the Mac\'s Focus.</string>
@@ -80,7 +80,7 @@
     <string name="perm_install_packages_why">Installs Bridgey\'s own updates.</string>
     <string name="perm_install_packages_without">Updates download but you install them by hand.</string>
     <string name="perm_sms_name">SMS</string>
-    <string name="perm_sms_why">Text messages: shows your conversations on your Mac and sends the texts you write there.</string>
+    <string name="perm_sms_why">Text messages: shows your conversations on your other devices and sends the texts you write there.</string>
     <string name="perm_sms_without">Text messages stays off. Codes from messages still work.</string>
     <string name="perm_logs_name">Logs (one-time ADB step)</string>
     <string name="perm_logs_why">Background clipboard (advanced) reads the clipboard while Bridgey is in the background.</string>
@@ -98,7 +98,7 @@
     <!-- Settings > Privacy > Reset Bridgey on this device -->
     <string name="reset_title">Reset Bridgey on this device</string>
     <string name="reset_detail">Reset settings or erase everything</string>
-    <string name="reset_intro">Each choice lists exactly what goes and what stays. Your Macs keep their own data.</string>
+    <string name="reset_intro">Each choice lists exactly what goes and what stays. Your other devices keep their own data.</string>
     <string name="reset_choice_settings">Reset settings</string>
     <string name="reset_choice_settings_summary">Every setting back to its default, and setup runs again. Keeps pairings, history and caches.</string>
     <string name="reset_choice_everything">Erase everything</string>
@@ -119,7 +119,7 @@
     <string name="reset_item_logs">Exported diagnostics and log files</string>
     <string name="reset_item_updates">Downloaded update APKs</string>
     <string name="reset_item_clipboard">Clipboard cache</string>
-    <string name="reset_item_folders">Folder transfer journals (interrupted folders will not resume)</string>
+    <string name="reset_item_folders">Folder transfer journals (interrupted folders will not resume) and files waiting to be sent</string>
     <string name="reset_item_mac_actions">Each Mac\'s saved list of Mac actions (controls, widgets and the Lock tile)</string>
     <string name="reset_item_caches">Other caches, including the recent documents index and camera photos waiting to be sent</string>
     <string name="reset_item_features">Feature switches, per-device settings, logging switches, Focus switches and this phone\'s name</string>
@@ -193,9 +193,9 @@
     <!-- Codes from messages: the link and its Mac -->
     <string name="codes_link_to">Link to %1$s</string>
     <string name="codes_linked_to">Linked to %1$s</string>
-    <string name="codes_linked_unknown">Linked to a Mac</string>
+    <string name="codes_linked_unknown">Linked to a device</string>
     <string name="codes_not_linked_yet">Not linked yet</string>
-    <string name="codes_picker_title">Link this phone to which Mac?</string>
-    <string name="codes_picker_body">Android links the phone to one nearby Mac. Codes then reach every Mac that reads them.</string>
+    <string name="codes_picker_title">Link this phone to which device?</string>
+    <string name="codes_picker_body">Android links this phone to one nearby device. Codes then reach every device that reads them.</string>
     <string name="codes_picker_link">Link</string>
 </resources>

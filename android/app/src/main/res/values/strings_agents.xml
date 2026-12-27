@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Agent devices (the bridgey command). The keys marked "wording" come verbatim from docs/agent-cli-wording.md,
-    shared with the Mac and bridgey grants: change them there first. No em dashes.
+    shared with the Mac and bridgey grants (the phone's own page words are its phone.* rows): change them there first. No em dashes.
 -->
 <resources>
     <!-- wording: page and tabs -->
-    <string name="agent_section">What this agent can do</string>
+    <string name="agent_section">What this server can do</string>
     <string name="agent_tab_permissions">Permissions</string>
     <string name="agent_tab_activity">Activity</string>
-    <string name="agent_badge">Agent</string>
-    <string name="agent_subtitle">Command-line agent on %1$s</string>
+    <string name="agent_badge">Server</string>
+    <string name="agent_subtitle">bridgey command on %1$s</string>
     <string name="agent_export">Export activity</string>
     <string name="agent_clear">Clear activity</string>
     <string name="agent_empty">Nothing yet</string>
@@ -32,9 +32,9 @@
     <string name="agent_grant_codes">Read codes</string>
     <string name="agent_grant_codes_detail">One-time codes your Mac finds in messages and mail</string>
     <string name="agent_trust_row">Trust as my device</string>
-    <string name="agent_trust_row_detail">Paired over your tailnet, so it gets nothing until you trust it. Do this only for your own Mac or phone.</string>
+    <string name="agent_trust_row_detail">Paired over your tailnet, so it gets nothing until you trust it. Do this only for your own device.</string>
     <string name="agent_trust_title">Trust %1$s as your device?</string>
-    <string name="agent_trust_body">It then gets what your other Macs get here (notifications, clipboard, files), as set in its permissions. A device that says it is a server stays restricted.</string>
+    <string name="agent_trust_body">It then gets what your other devices get here (notifications, clipboard, files), as set in its permissions. A device that says it is a server stays restricted.</string>
     <string name="agent_trust_confirm">Trust</string>
     <string name="agent_grant_codes_detect">Detect codes</string>
     <string name="agent_grant_codes_detect_detail">Reads your code messages when no Mac is reading</string>
@@ -42,7 +42,6 @@
     <string name="agent_grant_notifications_detail">Current notifications allowed by the phone; read only</string>
 
     <!-- wording: states and windows -->
-    <string name="agent_state_on">On</string>
     <string name="agent_state_off">Off</string>
     <string name="agent_state_waiting">Waiting for you</string>
     <string name="agent_until_time">On until %1$s</string>

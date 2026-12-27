@@ -14,7 +14,7 @@
     <string name="attach_video_description">Видео, %1$s</string>
     <string name="attach_media_access_title">Ваши фото и видео здесь</string>
     <string name="attach_media_access_body">Выбирайте недавние фото и видео прямо здесь, без системного окна выбора. Android спросит один раз.</string>
-    <string name="attach_media_access_mac">Связанные Mac тоже смогут их просматривать, пока включено «Настройки › Обмен › Файлы › Разрешить другим устройствам просматривать телефон».</string>
+    <string name="attach_media_access_mac">Связанные устройства тоже смогут их просматривать, пока включено «Настройки › Обмен › Файлы › Разрешить другим устройствам просматривать телефон».</string>
     <string name="attach_media_allow">Разрешить доступ</string>
     <string name="attach_media_open_settings">Открыть настройки</string>
     <string name="attach_media_partial">Bridgey видит только выбранные вами фото и видео.</string>
@@ -23,7 +23,7 @@
     <string name="attach_files_indexing">Ищем недавние документы…</string>
     <string name="attach_files_empty">В ваших папках пока нет недавних документов</string>
     <string name="attach_files_add_folder">Добавить другую папку</string>
-    <string name="attach_files_add_folder_detail">Её документы появятся здесь, и связанные Mac смогут её просматривать</string>
+    <string name="attach_files_add_folder_detail">Её документы появятся здесь, и связанные устройства смогут её просматривать</string>
     <string name="attach_folders_add_detail">Выберите папку один раз, и она останется в этом списке</string>
     <string name="attach_documents_title">Покажите Bridgey ваши документы</string>
     <string name="attach_documents_body">Выберите папку «Документы» один раз, и её файлы будут здесь при каждой отправке. Больше ничего на телефоне не читается.</string>
@@ -48,7 +48,7 @@
     </plurals>
 
     <string name="settings_allow_browse">Разрешить другим устройствам просматривать телефон</string>
-    <string name="settings_allow_browse_detail">Связанные устройства с включённой передачей файлов видят ваши папки, недавние документы и разрешённые фото и видео и могут их скачивать. Изменить они ничего не могут</string>
+    <string name="settings_allow_browse_detail">Связанные устройства, для которых включены «Файлы», видят ваши папки, недавние документы и разрешённые фото и видео и могут их скачивать. Изменить они ничего не могут</string>
     <string name="settings_folders_note_browse">Для папок нужен Android 10 или новее. Когда просмотр включён, связанные устройства видят и могут скачивать содержимое ваших папок; менять файлы они могут только с вашего разрешения.</string>
     <string name="places_intro_browse">Папки, в которые Bridgey может сохранять. Связанные устройства могут просматривать и скачивать их содержимое; чтобы менять файлы, нужно «Разрешить другим устройствам менять файлы здесь».</string>
 

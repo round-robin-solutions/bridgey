@@ -8,16 +8,15 @@
     <string name="setup_intro_body">Выберите, зачем вам Bridgey, напишите своими словами или просто ответьте на несколько коротких вопросов.</string>
     <string name="setup_intro_bundles">Зачем вам Bridgey?</string>
     <string name="setup_intro_type">Или напишите, что вам нужно</string>
-    <string name="setup_intro_placeholder">Например: мои уведомления WhatsApp и отправка фото на Mac</string>
+    <string name="setup_intro_placeholder">Например: мои уведомления WhatsApp и отправка фото на ноутбук</string>
     <string name="setup_intro_matched">Bridgey настроит это. Ничего не изменится, пока вы не продолжите.</string>
     <string name="setup_intro_nothing">Ничего не нашлось. Попробуйте слова «уведомления», «фото», «звонки» или «буфер».</string>
     <string name="setup_intro_apply">Включить и продолжить</string>
     <string name="setup_intro_start">Начать вопросы</string>
     <string name="setup_bundle_clipboard">Копировать на одном устройстве, вставлять на другом.</string>
-    <string name="setup_bundle_notifications">Уведомления телефона на Mac.</string>
-    <string name="setup_bundle_calls">Видеть, кто звонит, и отвечать на Mac.</string>
+    <string name="setup_bundle_notifications">Уведомления этого телефона на других устройствах.</string>
+    <string name="setup_bundle_calls">Видеть, кто звонит, и отвечать на компьютере.</string>
     <string name="setup_bundle_files">Отправлять файлы и фото в обе стороны.</string>
-    <string name="setup_bundle_remote">Телефон как тачпад и пульт для слайдов.</string>
 
     <plurals name="setup_steps_left">
         <item quantity="one">Остался %d шаг</item>
@@ -50,43 +49,43 @@
     <string name="setup_a_no">Нет</string>
     <string name="setup_a_done">Готово</string>
 
-    <string name="setup_q_pair_title">Подключим ваш Mac</string>
-    <string name="setup_q_pair_context">Откройте Bridgey на Mac в той же сети Wi-Fi. Он появится ниже.</string>
-    <string name="setup_q_pair_summary">Связан с Mac</string>
+    <string name="setup_q_pair_title">Добавим устройство</string>
+    <string name="setup_q_pair_context">Откройте Bridgey на другом устройстве в той же сети Wi-Fi. Оно появится ниже.</string>
+    <string name="setup_q_pair_summary">Связан с другим устройством</string>
     <string name="setup_pair_done">Связан с %1$s</string>
 
     <string name="setup_q_clipboard_title">Хотите копировать на одном устройстве и вставлять на другом?</string>
-    <string name="setup_q_clipboard_context">Скопированные текст и ссылки переходят между телефоном и Mac.</string>
+    <string name="setup_q_clipboard_context">Скопированные текст и ссылки переходят между этим телефоном и другими вашими устройствами.</string>
     <string name="setup_q_clipboard_summary">Копирование и вставка между устройствами</string>
     <string name="setup_a_clipboard_auto">Да, автоматически</string>
     <string name="setup_a_clipboard_auto_detail">Копируете здесь, вставляете там. Ничего нажимать не нужно.</string>
     <string name="setup_a_clipboard_tap">Только когда я нажму «Отправить»</string>
     <string name="setup_a_clipboard_tap_detail">Отправляйте скопированное одним нажатием в приложении или плитке.</string>
 
-    <string name="setup_q_notification_apps_title">Для каких приложений у вас уже есть приложение на Mac, например WhatsApp?</string>
-    <string name="setup_q_notification_apps_context">Bridgey оставит их уведомления на телефоне, чтобы на Mac они не приходили дважды.</string>
+    <string name="setup_q_notification_apps_title">Какими приложениями вы пользуетесь и на компьютере, например WhatsApp?</string>
+    <string name="setup_q_notification_apps_context">Bridgey оставит их уведомления на этом телефоне, чтобы на компьютере они не приходили дважды.</string>
     <string name="setup_q_notification_apps_summary">Остаются на телефоне</string>
     <string name="setup_a_notification_apps_none">Ни одного из них</string>
-    <string name="setup_q_codes_title">Показывать коды из SMS на Mac?</string>
-    <string name="setup_q_codes_context">Android скрывает одноразовые коды от других приложений, пока телефон не связан с Mac. Mac читает их сам или через облако, как вы выберете там.</string>
-    <string name="setup_q_codes_summary">Коды из сообщений на Mac</string>
-    <string name="setup_a_codes_yes">Да, связать с Mac</string>
+    <string name="setup_q_codes_title">Показывать коды из SMS на других устройствах?</string>
+    <string name="setup_q_codes_context">Android скрывает одноразовые коды от других приложений, пока телефон не связан с устройством поблизости. Коды читает само другое устройство или облако, как вы выберете там.</string>
+    <string name="setup_q_codes_summary">Коды из сообщений на других устройствах</string>
+    <string name="setup_a_codes_yes">Да, связать с устройством</string>
 
-    <string name="setup_q_calls_title">Вы принимаете звонки на Mac?</string>
-    <string name="setup_q_calls_context">Видно, кто звонит, а отвечать и отклонять можно с Mac.</string>
-    <string name="setup_q_calls_summary">Звонки телефона на Mac</string>
-    <string name="setup_a_calls_yes">Да, отвечать и отклонять на Mac</string>
-    <string name="setup_a_calls_yes_detail">Mac также сможет звонить через телефон.</string>
+    <string name="setup_q_calls_title">Вы принимаете звонки на компьютере?</string>
+    <string name="setup_q_calls_context">На компьютере видно, кто звонит, а отвечать и отклонять можно с него.</string>
+    <string name="setup_q_calls_summary">Звонки телефона на компьютере</string>
+    <string name="setup_a_calls_yes">Да, отвечать и отклонять на компьютере</string>
+    <string name="setup_a_calls_yes_detail">Компьютер также сможет звонить через этот телефон.</string>
     <string name="setup_a_calls_see">Только показывать, кто звонит</string>
     <string name="setup_a_calls_see_detail">Отвечаете на телефоне.</string>
 
-    <string name="setup_q_files_browse_title">Может ли Mac просматривать файлы и фото на этом телефоне?</string>
-    <string name="setup_q_files_browse_context">Mac сможет видеть и скачивать их. Можно ли что-то менять, решаете вы.</string>
-    <string name="setup_q_files_browse_summary">Mac может просматривать телефон</string>
+    <string name="setup_q_files_browse_title">Могут ли другие ваши устройства просматривать файлы и фото на этом телефоне?</string>
+    <string name="setup_q_files_browse_context">Они смогут видеть и скачивать их. Можно ли что-то менять, решаете вы.</string>
+    <string name="setup_q_files_browse_summary">Другие устройства могут просматривать телефон</string>
     <string name="setup_a_files_browse_look">Да, только смотреть</string>
-    <string name="setup_a_files_browse_look_detail">Mac видит и скачивает, но ничего не меняет.</string>
+    <string name="setup_a_files_browse_look_detail">Они видят и скачивают, но ничего не меняют.</string>
     <string name="setup_a_files_browse_change">Да, и менять файлы</string>
-    <string name="setup_a_files_browse_change_detail">Mac также сможет загружать и заменять файлы здесь.</string>
+    <string name="setup_a_files_browse_change_detail">Они также смогут загружать и заменять файлы здесь.</string>
 
     <string name="setup_q_remote_volume_keys_title">Листать слайды кнопками громкости?</string>
     <string name="setup_q_remote_volume_keys_context">Пока открыт пульт для слайдов, громкость вниз листает вперёд, а вверх назад.</string>
@@ -118,7 +117,7 @@
     <string name="setup_allow_all">Разрешить всё</string>
     <string name="setup_intro_on">Вкл.</string>
     <string name="setup_intro_off">Выкл.</string>
-    <string name="setup_done_essentials">Сейчас включено: файлы, ссылки, поиск устройства, буфер обмена по кнопке «Отправить» и уведомления телефона на компьютере.</string>
+    <string name="setup_done_essentials">Сейчас включено: файлы, ссылки, поиск устройства, буфер обмена по кнопке «Отправить» и уведомления телефона на других устройствах.</string>
     <string name="setup_summary_turned_off">Нет доступа, поэтому выключено: %1$s.</string>
     <string name="setup_q_away_title">Связь с устройствами вне дома?</string>
     <string name="setup_q_away_context">Устройства соединяются напрямую, когда это возможно, или через ретранслятор Round Robin, который видит только зашифрованные данные. Без учётной записи, и это можно выключить в любой момент.</string>
