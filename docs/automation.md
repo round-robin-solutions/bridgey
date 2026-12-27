@@ -178,8 +178,9 @@ Google Play services, which this edition does not depend on.
   install. Stored values always win and Reset > Settings keeps the generation, so updates never
   switch anything off. An off feature is sent as false in `features.update`, as when a person
   switches it off.
-- **Get started quickly** turns on Essentials: pairing, the clipboard when you tap Send and phone
-  notifications (only features that are off change), and says so on its card and on Done.
+- **Get started quickly** turns on Essentials: pairing, the clipboard when you tap Send, phone
+  notifications, files, links and Find (only features that are off change), and says so on its card and
+  on Done. On Android 13 and later the phone asks for its own notifications right after pairing.
 - **Advanced setup** is short: the start (five bundles named like their Settings pages, and an
   optional "Type what you want" box with keyword rules on the device), a follow-up only for the
   features picked or typed, one page of plain switches for every other feature ("Change details in

@@ -386,6 +386,8 @@ private fun groupSummary(group: SettingsGroup, state: SettingsState): SectionSum
     SettingsGroup.SHARING -> SectionSummary(stringResource(R.string.settings_group_sharing_summary))
     SettingsGroup.PHONE -> if (state.featureOn(BridgeyFeature.NOTIFICATIONS) && !state.notificationAccessEnabled) {
         SectionSummary(stringResource(R.string.settings_summary_notifications_access), warning = true)
+    } else if (!state.appNotificationsEnabled) {
+        SectionSummary(stringResource(R.string.settings_summary_app_notifications), warning = true)
     } else {
         SectionSummary(stringResource(R.string.settings_group_phone_summary))
     }
@@ -949,37 +951,6 @@ internal fun Credit(actions: SettingsActions) {
         )
         TextButton(onClick = { actions.openUrl(UPSTREAM_URL) }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(stringResource(R.string.about_original), style = BridgeyType.smallStrong, color = BridgeyTheme.colors.primary)
-        }
-    }
-}
-
-
-data class NotificationAppsState(
-    val applications: List<Pair<String, String>>,
-    val disabled: Set<String>,
-)
-
-/** Which apps may forward notifications. */
-@Composable
-fun NotificationAppsScreen(state: NotificationAppsState, back: () -> Unit, setEnabled: (String, Boolean) -> Unit) {
-    SettingsPage(stringResource(R.string.settings_notification_apps), back) {
-        item(key = "note") {
-            Note(
-                stringResource(if (state.applications.isEmpty()) R.string.notification_apps_empty else R.string.notification_apps_intro),
-                Modifier.padding(start = 32.dp, end = 32.dp, top = 20.dp),
-            )
-        }
-        item(key = "apps") {
-            RowGroup(Modifier.padding(top = 12.dp)) {
-                state.applications.forEach { (packageName, label) ->
-                    row { shape ->
-                        SwitchRow(
-                            shape, label, packageName, null, Tint.NEUTRAL, packageName !in state.disabled,
-                            { setEnabled(packageName, it) }, compact = true,
-                        )
-                    }
-                }
-            }
         }
     }
 }

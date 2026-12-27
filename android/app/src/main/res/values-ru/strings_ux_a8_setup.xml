@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Настройка, разрешения, сопряжение и приложения с уведомлениями (обзор, декабрь 2026). -->
+<resources>
+    <!-- Приложения с уведомлениями -->
+    <string name="notification_apps_search">Поиск приложений</string>
+    <string name="notification_apps_no_match">Нет приложений по запросу «%1$s».</string>
+    <string name="notification_apps_recent">Недавние</string>
+    <string name="notification_apps_others">Остальные</string>
+
+    <!-- Главная страница настроек, под «Уведомления и звонки» -->
+    <string name="settings_summary_app_notifications">Уведомления Bridgey выключены</string>
+
+    <!-- Сопряжение -->
+    <string name="pair_nothing_found">Пока ничего не найдено. Проверьте, что Bridgey открыт на другом устройстве и что оба подключены к одной сети Wi-Fi, не гостевой.</string>
+    <string name="pair_look_again">Искать снова</string>
+    <string name="pair_tailnet_looking">Поиск…</string>
+</resources>

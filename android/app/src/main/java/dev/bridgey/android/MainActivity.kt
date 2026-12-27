@@ -14,7 +14,6 @@ import android.provider.Settings
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
@@ -85,14 +83,15 @@ import dev.bridgey.android.ui.LiveCard
 import dev.bridgey.android.ui.lastSeenText
 import dev.bridgey.android.ui.LocalShowPreviews
 import dev.bridgey.android.ui.MotionNavHost
-import dev.bridgey.android.ui.NotificationAppsScreen
-import dev.bridgey.android.ui.NotificationAppsState
+import dev.bridgey.android.ui.NotificationAppsRoute
 import dev.bridgey.android.ui.PermissionRow
 import dev.bridgey.android.ui.RemoteRoute
 import dev.bridgey.android.remote.RemoteInputController
 import dev.bridgey.android.remote.RemoteInputPreferences
 import dev.bridgey.android.remote.RemoteShortcuts
 import dev.bridgey.android.remote.VolumeKeyRouter
+import dev.bridgey.android.setup.PermissionAsk
+import dev.bridgey.android.setup.openNotificationAccess
 import dev.bridgey.android.ui.RingState
 import dev.bridgey.android.ui.Route
 import dev.bridgey.android.ui.SettingsActions
@@ -194,12 +193,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var setupHooks: SetupHooks
     /** Codes from messages: the Mac chosen in the link picker. */
     private var pickedLinkTarget by mutableStateOf<String?>(null)
-    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        refreshPermissionState()
-    }
+    private val notificationPermission = PermissionAsk.register(this) { refreshPermissionState() }
     /** Photo access for Settings > Clipboard > Send a fresh screenshot. */
     private val screenshotAccess = ScreenshotAccessController(this) { bridgeySettings }
-    private val callPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val callPermission = PermissionAsk.register(this) {
         bridgeySettings.setDirectCallsEnabled(hasCallIntegrationPermissions())
         BridgeyNotificationListenerService.callPermissionsChanged()
     }
@@ -295,9 +292,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestAppNotifications = ::requestAppNotifications,
                     onOpenAppNotificationSettings = ::openAppNotificationSettings,
-                    onOpenNotificationAccessSettings = {
-                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    },
+                    onOpenNotificationAccessSettings = { openNotificationAccess() },
                     onRequestDirectCalls = ::requestDirectCalls,
                     onExportDiagnostics = ::exportDiagnostics,
                     onAddTile = ::requestAddClipboardTile,
@@ -525,7 +520,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestAppNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            notificationPermission.ask(listOf(Manifest.permission.POST_NOTIFICATIONS), ::openAppNotificationSettings)
         } else {
             openAppNotificationSettings()
         }
@@ -536,7 +531,7 @@ class MainActivity : ComponentActivity() {
             bridgeySettings.setDirectCallsEnabled(true)
             BridgeyNotificationListenerService.callPermissionsChanged()
         } else {
-            callPermissionLauncher.launch(CALL_INTEGRATION_PERMISSIONS)
+            callPermission.ask(CALL_INTEGRATION_PERMISSIONS.toList())
         }
     }
 
@@ -1006,8 +1001,8 @@ private fun BridgeyApp(
     }
 
     var quietPhoneAccess by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) }
-    val quietPhonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        quietPhoneAccess = granted
+    val quietPhonePermission = PermissionAsk.remembered { _, _ ->
+        quietPhoneAccess = context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         dev.bridgey.android.media.CallQuietSources.permissionsChanged()
     }
     val quietLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -1024,7 +1019,7 @@ private fun BridgeyApp(
 
     val onSetGlobalFeature: (BridgeyFeature, Boolean) -> Unit = { feature, enabled ->
         settings.setGlobal(feature, enabled)
-        if (feature == BridgeyFeature.CALL_QUIET && enabled && !quietPhoneAccess) quietPhonePermission.launch(Manifest.permission.READ_PHONE_STATE)
+        if (feature == BridgeyFeature.CALL_QUIET && enabled && !quietPhoneAccess) quietPhonePermission.ask(listOf(Manifest.permission.READ_PHONE_STATE))
         if (feature == BridgeyFeature.FIND_DEVICE && !enabled) pairing.stopFinding()
         if (feature == BridgeyFeature.CALLS && !enabled) {
             settings.setDirectCallsEnabled(false)
@@ -1406,7 +1401,7 @@ private fun BridgeyApp(
                             callQuiet = dev.bridgey.android.ui.CallQuietSettingsActions(
                                 setMode = settings::setCallMediaMode,
                                 setRestoration = settings::setCallMediaRestoration,
-                                requestPhoneState = { quietPhonePermission.launch(Manifest.permission.READ_PHONE_STATE) },
+                                requestPhoneState = { quietPhonePermission.ask(listOf(Manifest.permission.READ_PHONE_STATE)) },
                                 openNotificationAccess = onOpenNotificationAccessSettings,
                             ),
                             setAutoClipboard = settings::setAutoClipboardGlobal,
@@ -1534,7 +1529,9 @@ private fun BridgeyApp(
                             ),
                             onAddDevice = { pairDialog = true },
                             onLookForDevices = pairing::lookForDevices,
+                            onRequestAppNotifications = onRequestAppNotifications,
                             onOpenNotificationAccess = onOpenNotificationAccessSettings,
+                            onBatteryAnswered = uiPreferences::setBatteryPromptShown,
                             onOpenSection = { showSection(it) },
                             onFinish = { openSettings ->
                                 onOnboardingComplete()
@@ -1655,19 +1652,7 @@ private fun BridgeyApp(
                         rename = folderUi.placesActions.rename,
                     ),
                 )
-                Route.NotificationApps -> NotificationAppsScreen(
-                    state = NotificationAppsState(
-                        applications = settingsState.notificationApplications.entries
-                            .sortedBy { "${it.value.lowercase()}\u0000${it.key}" }
-                            .map { it.key to it.value },
-                        disabled = settingsState.disabledNotificationPackages,
-                    ),
-                    back = { stack.pop() },
-                    setEnabled = { packageName, enabled ->
-                        settings.setNotificationApplicationEnabled(packageName, enabled)
-                        BridgeyNotificationListenerService.filterChanged(packageName, enabled)
-                    },
-                )
+                Route.NotificationApps -> NotificationAppsRoute(settings, onBack = { stack.pop() })
             }
         }
     }
@@ -1726,23 +1711,16 @@ private fun BridgeyApp(
                 pairDialog = false
                 inviteDialog = ""
             },
+            onLookAgain = pairing::lookForDevices,
             onAddress = { typed ->
-                pairDialog = false
-                val (host, port) = dev.bridgey.android.agents.tailnetTarget(typed)
-                // Only tailnet addresses: a name is looked up first and dialled only where it points into the tailnet.
-                val main = android.os.Handler(android.os.Looper.getMainLooper())
-                val notOnTailnet = {
-                    android.widget.Toast.makeText(context, context.getString(R.string.pair_tailnet_not_found), android.widget.Toast.LENGTH_LONG).show()
+                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dev.bridgey.android.agents.tailnetAddress(typed) { host -> java.net.InetAddress.getAllByName(host).map { it.hostAddress.orEmpty() } }
                 }
-                if (dev.bridgey.android.agents.refusedTailnetLiteral(host)) {
-                    notOnTailnet()
-                } else {
-                    Thread {
-                        val address = runCatching { java.net.InetAddress.getAllByName(host).map { it.hostAddress.orEmpty() } }.getOrDefault(emptyList())
-                            .firstOrNull { dev.bridgey.android.agents.isTailnetAddress(it) }
-                        main.post { if (address != null) pairing.pair(address, port, host) else notOnTailnet() }
-                    }.start()
+                if (found != null) {
+                    pairDialog = false
+                    pairing.pair(found.address, found.port, found.name)
                 }
+                found != null
             },
             tailscale = tailscaleState,
             tailscaleActions = tailscaleActions,
@@ -1895,33 +1873,6 @@ private fun AgentRoute(
     )
 }
 
-/**
- * Pairing over the tailnet (docs/mesh-and-codes.md, phase 2): with Tailscale on, a device's tailnet name (MagicDNS) or
- * address, dialled like a device found on this Wi-Fi. The other device taps Allow pairing (or runs
- * `bridgey pair --allow`); both then show the same code.
- */
-@Composable
-private fun TailnetAddressRow(onPair: (String) -> Unit) {
-    var address by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.pair_tailnet_title), style = BridgeyType.itemTitle)
-        Text(stringResource(R.string.pair_tailnet_detail), style = BridgeyType.itemBody, color = BridgeyTheme.colors.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.OutlinedTextField(
-                value = address,
-                onValueChange = { address = it.take(253) },
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.pair_tailnet_hint)) },
-                colors = dev.bridgey.android.ui.bridgeyTextFieldColors(),
-                modifier = Modifier.weight(1f).testTag("pair-tailnet-address"),
-            )
-            TextButton(onClick = { address.trim().takeIf { it.isNotEmpty() }?.let(onPair); address = "" }, enabled = address.isNotBlank()) {
-                Text(stringResource(R.string.pair_tailnet_pair))
-            }
-        }
-    }
-}
-
 /** Add: devices on this Wi-Fi, to pair or reconnect. */
 @Composable
 internal fun PairDialog(
@@ -1938,8 +1889,9 @@ internal fun PairDialog(
     onStop: () -> Unit = {},
     /** Remote pairing by invite (the bridgey command); null hides the entry. */
     onInvite: (() -> Unit)? = null,
-    /** Pairing over the tailnet: a typed tailnet name or address; null hides the field. */
-    onAddress: ((String) -> Unit)? = null,
+    /** Pairing over the tailnet: a typed tailnet name or address, false when it is not on the tailnet; null hides the field. */
+    onAddress: (suspend (String) -> Boolean)? = null,
+    onLookAgain: () -> Unit = {},
     tailscale: dev.bridgey.android.tailscale.TailscaleSetupState? = null,
     tailscaleActions: dev.bridgey.android.tailscale.TailscaleSetupActions = dev.bridgey.android.tailscale.TailscaleSetupActions(),
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
@@ -1963,7 +1915,9 @@ internal fun PairDialog(
                 Text(stringResource(R.string.pair_body), style = BridgeyType.bodyText, color = colors.onSurfaceVariant)
                 PairingReadyCard(request, armedSeconds, onAllow, onNotNow, onStop, Modifier.padding(top = 4.dp))
                 if (visible.isEmpty()) {
-                    Text(stringResource(R.string.pair_searching), style = BridgeyType.bodyText, modifier = Modifier.padding(top = 8.dp))
+                    dev.bridgey.android.ui.NothingNearby(
+                        stringResource(R.string.pair_searching), Modifier.padding(top = 8.dp), style = BridgeyType.bodyText, onLookAgain = onLookAgain,
+                    )
                 }
                 visible.forEach { peer ->
                     val trusted = peer.deviceIdHint in trustedIds
@@ -1991,7 +1945,7 @@ internal fun PairDialog(
                 onInvite?.let { dev.bridgey.android.ui.InviteEntryRow(it, Modifier.padding(top = 8.dp)) }
                 onAddress?.let { pairAddress ->
                     tailscale?.let { dev.bridgey.android.ui.TailscaleSetupGuidance(it, tailscaleActions, Modifier.padding(top = 8.dp)) }
-                    TailnetAddressRow(pairAddress)
+                    dev.bridgey.android.ui.TailnetAddressRow(pairAddress)
                 }
             }
         },

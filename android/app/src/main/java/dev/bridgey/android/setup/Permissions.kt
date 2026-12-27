@@ -95,6 +95,7 @@ object PermissionCatalog {
     /** The permission a quick step asks for, so a skipped step shows up on the Permissions page. */
     fun forStep(step: QuickStep): PermissionKind? = when (step) {
         QuickStep.PAIR -> null
+        QuickStep.NOTIFICATIONS -> PermissionKind.POST_NOTIFICATIONS
         QuickStep.NOTIFICATION_ACCESS -> PermissionKind.NOTIFICATION_ACCESS
         QuickStep.BATTERY -> PermissionKind.BATTERY
     }

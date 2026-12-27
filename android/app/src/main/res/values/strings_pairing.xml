@@ -14,7 +14,7 @@
     <string name="pairing_allow_wait_title">Allow pairing on %1$s</string>
     <string name="pairing_allow_wait_body">Open Bridgey on %1$s and tap Allow pairing.</string>
     <string name="pairing_paired_title">Paired with %1$s</string>
-    <string name="pairing_paired_body">From now on they connect by themselves on the same Wi-Fi. Next, choose what to share.</string>
+    <string name="pairing_paired_body">From now on they connect by themselves on the same Wi-Fi.</string>
     <string name="pairing_done">Done</string>
     <string name="pairing_failed_title">Pairing didn\'t finish</string>
     <string name="pairing_try_again">Try again</string>

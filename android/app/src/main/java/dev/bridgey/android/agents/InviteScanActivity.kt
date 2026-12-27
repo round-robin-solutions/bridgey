@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -37,6 +36,8 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import dev.bridgey.android.MainActivity
 import dev.bridgey.android.R
+import dev.bridgey.android.setup.PermissionAsk
+import dev.bridgey.android.setup.openAppInfo
 import dev.bridgey.android.ui.BarIconButton
 import dev.bridgey.android.ui.BridgeyIcons
 import dev.bridgey.android.ui.motion.springIn
@@ -54,9 +55,9 @@ class InviteScanActivity : ComponentActivity() {
     private val found = AtomicBoolean(false)
     private var previewView: PreviewView? = null
 
-    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startCamera() else finish()
-    }
+    private val permission = PermissionAsk.register(this) { if (cameraAllowed()) startCamera() else finish() }
+
+    private fun cameraAllowed() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,8 +81,14 @@ class InviteScanActivity : ComponentActivity() {
                 }
             }
         }
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
-        else permission.launch(Manifest.permission.CAMERA)
+        if (cameraAllowed()) {
+            startCamera()
+        } else {
+            permission.ask(listOf(Manifest.permission.CAMERA)) {
+                openAppInfo()
+                finish()
+            }
+        }
     }
 
     private fun startCamera() {

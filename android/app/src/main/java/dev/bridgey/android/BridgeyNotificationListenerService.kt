@@ -140,6 +140,7 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
             packageManager.getApplicationLabel(info).toString()
         }.getOrDefault(sbn.packageName)
         bridgey.settings.observeNotificationApplication(sbn.packageName, applicationName)
+        bridgey.settings.notificationAppTimes.posted(sbn.packageName, sbn.postTime)
         if (!bridgey.settings.isNotificationApplicationEnabled(sbn.packageName)) {
             // The app was turned off: an explicit choice, so its call card goes too.
             return retractForwardedNotification(sbn.key)

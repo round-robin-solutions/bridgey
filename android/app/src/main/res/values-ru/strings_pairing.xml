@@ -13,7 +13,7 @@
     <string name="pairing_allow_wait_title">Разрешите сопряжение на %1$s</string>
     <string name="pairing_allow_wait_body">Откройте Bridgey на %1$s и нажмите «Разрешить сопряжение».</string>
     <string name="pairing_paired_title">Связано с %1$s</string>
-    <string name="pairing_paired_body">Теперь устройства подключаются сами в одной сети Wi-Fi. Дальше выберите, чем делиться.</string>
+    <string name="pairing_paired_body">Теперь устройства подключаются сами в одной сети Wi-Fi.</string>
     <string name="pairing_done">Готово</string>
     <string name="pairing_failed_title">Сопряжение не завершено</string>
     <string name="pairing_try_again">Попробовать снова</string>

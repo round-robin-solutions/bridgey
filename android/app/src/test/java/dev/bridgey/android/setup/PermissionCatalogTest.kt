@@ -106,6 +106,7 @@ class PermissionCatalogTest {
         assertTrue(PermissionCatalog.entries(facts()).first { it.kind == PermissionKind.BATTERY }.offersRequest)
         assertFalse(PermissionEntry(PermissionKind.BATTERY, PermissionState.ALLOWED).offersRequest)
         assertEquals(null, PermissionCatalog.forStep(QuickStep.PAIR))
+        assertEquals(PermissionKind.POST_NOTIFICATIONS, PermissionCatalog.forStep(QuickStep.NOTIFICATIONS))
         assertEquals(PermissionKind.BATTERY, PermissionCatalog.forStep(QuickStep.BATTERY))
     }
 }

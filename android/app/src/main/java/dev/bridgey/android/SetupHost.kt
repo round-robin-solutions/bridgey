@@ -9,8 +9,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +31,7 @@ import dev.bridgey.android.setup.BundledNotes
 import dev.bridgey.android.setup.LocalDataReset
 import dev.bridgey.android.setup.OemBattery
 import dev.bridgey.android.setup.OemChecklist
+import dev.bridgey.android.setup.PermissionAsk
 import dev.bridgey.android.setup.PermissionCatalog
 import dev.bridgey.android.setup.PermissionEntry
 import dev.bridgey.android.setup.PermissionFacts
@@ -59,6 +58,8 @@ import dev.bridgey.android.setup.SetupState
 import dev.bridgey.android.setup.SetupStore
 import dev.bridgey.android.setup.WhatsNewDecision
 import dev.bridgey.android.setup.WhatsNewLogic
+import dev.bridgey.android.setup.openAppInfo
+import dev.bridgey.android.setup.openNotificationAccess
 import dev.bridgey.android.ui.PermissionExplainerDialog
 import dev.bridgey.android.ui.PermissionsScreen
 import dev.bridgey.android.ui.ResetScreen
@@ -327,7 +328,10 @@ internal fun SetupRoute(
     pairingReady: SetupPairing,
     onAddDevice: () -> Unit,
     onLookForDevices: () -> Unit,
+    onRequestAppNotifications: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    /** The battery question was answered in setup, so it is not asked again afterwards. */
+    onBatteryAnswered: () -> Unit,
     onOpenSection: (SettingsSection) -> Unit,
     onFinish: (openSettings: Boolean) -> Unit,
     onExit: () -> Unit,
@@ -348,6 +352,7 @@ internal fun SetupRoute(
     fun send(event: SetupEvent) {
         val current = flow
         val now = currentFacts()
+        if (SetupFlow.answersBattery(current, event)) onBatteryAnswered()
         when (event) {
             // Get started quickly: the Essentials, for the features that are off.
             SetupEvent.ChooseQuick -> SetupBundles.essentialChanges(SetupFlow.effective(current, now)).forEach(apply)
@@ -394,13 +399,13 @@ internal fun SetupRoute(
         }
     }
 
-    val runtimeRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+    val runtimeRequest = PermissionAsk.remembered { result, openedSettings ->
         if (result.keys.any { it == Manifest.permission.CALL_PHONE } && granted(PermissionKind.PHONE_CALLS)) {
             BridgeyNotificationListenerService.callPermissionsChanged()
         }
         if (result.keys.any { it in SmsPermissionNames }) (context.applicationContext as BridgeyApplication).pairing.smsPermissionsChanged()
         if (result.keys.any { it in DialerPermissionNames }) (context.applicationContext as BridgeyApplication).pairing.dialerPermissionsChanged()
-        nextInQueue()
+        if (!openedSettings) nextInQueue()
     }
 
     // Back from a system screen: the page shows the new status; Allow all goes on to the next screen.
@@ -413,7 +418,7 @@ internal fun SetupRoute(
         }
     }
 
-    fun runtimeNames(kinds: List<PermissionKind>): Array<String> = kinds.flatMap { kind ->
+    fun runtimeNames(kinds: List<PermissionKind>): List<String> = kinds.flatMap { kind ->
         when (kind) {
             PermissionKind.PHONE_CALLS -> listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS)
             PermissionKind.POST_NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
@@ -424,7 +429,7 @@ internal fun SetupRoute(
             PermissionKind.CALL_LOG -> listOf(Manifest.permission.READ_CALL_LOG)
             else -> emptyList()
         }
-    }.distinct().toTypedArray()
+    }.distinct()
 
     fun allow(kinds: List<SetupPermission>) {
         val open = kinds.filterNot { granted(it.kind) }
@@ -435,7 +440,8 @@ internal fun SetupRoute(
         val names = runtimeNames(runtime)
         if (names.isNotEmpty()) {
             send(SetupEvent.Asked(runtime.toSet()))
-            runtimeRequest.launch(names)
+            // Android shows nothing after a refusal for good: App info, or the next screen when Allow all has more.
+            runtimeRequest.ask(names) { if (queue.isEmpty()) context.openAppInfo() else nextInQueue() }
         } else {
             nextInQueue()
         }
@@ -462,7 +468,11 @@ internal fun SetupRoute(
             stopPairing = pairingReady.stop,
             addDevice = onAddDevice,
             lookForDevices = onLookForDevices,
-            // The quick step shows the explainer's why and without-it itself.
+            // The quick steps show the explainer's why and without-it themselves.
+            allowNotifications = {
+                hooks.store.markExplained(PermissionKind.POST_NOTIFICATIONS)
+                onRequestAppNotifications()
+            },
             allowNotificationAccess = {
                 hooks.store.markExplained(PermissionKind.NOTIFICATION_ACCESS)
                 onOpenNotificationAccess()
@@ -543,7 +553,7 @@ internal val DialerPermissionNames = setOf(
     Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG,
 )
 
-/** Route.Permissions: Manage opens the system screen, or the explainer then the request. */
+/** Route.Permissions: Manage opens the system screen (App info once allowed), or the explainer then the request. */
 @Composable
 internal fun PermissionsRoute(
     hooks: SetupHooks,
@@ -557,28 +567,32 @@ internal fun PermissionsRoute(
     var explaining by rememberSaveable { mutableStateOf<PermissionKind?>(null) }
     val entries = rememberPermissionEntries(settings)
     fun start(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    // The page reads the permissions again when Android's dialog closes.
+    val request = PermissionAsk.remembered { _, _ -> }
     fun open(kind: PermissionKind, allowed: Boolean) {
         when (kind) {
-            PermissionKind.NOTIFICATION_ACCESS -> start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            PermissionKind.NOTIFICATION_ACCESS -> context.openNotificationAccess()
             PermissionKind.POST_NOTIFICATIONS -> onRequestAppNotifications()
-            PermissionKind.PHONE_CALLS -> if (allowed) start(appDetails) else onRequestDirectCalls()
-            // Files 2.0 also needs videos, which the screenshot request does not ask for: App info allows both.
-            PermissionKind.PHOTOS -> if (allowed || settings.featureOn(BridgeyFeature.FILES)) start(appDetails) else actions.setScreenshotSend(true)
-            // Android asks for the camera the first time a Mac asks for a photo; App info allows or removes it.
-            PermissionKind.CAMERA -> start(appDetails)
+            PermissionKind.PHONE_CALLS -> if (allowed) context.openAppInfo() else onRequestDirectCalls()
+            // Files 2.0 also needs videos, which the screenshot request does not ask for.
+            PermissionKind.PHOTOS -> when {
+                allowed -> context.openAppInfo()
+                settings.featureOn(BridgeyFeature.FILES) -> request.ask(dev.bridgey.android.browse.MediaAccessRules.request(Build.VERSION.SDK_INT).toList())
+                else -> actions.setScreenshotSend(true)
+            }
+            PermissionKind.CAMERA -> request.ask(listOf(Manifest.permission.CAMERA))
             PermissionKind.COMPANION_LINK -> onOpenSection(SettingsSection.NOTIFICATIONS)
             PermissionKind.DO_NOT_DISTURB -> actions.focus.openAccess()
             PermissionKind.BATTERY -> if (allowed) start(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) else actions.requestBatteryExemption()
             PermissionKind.INSTALL_PACKAGES -> start(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
             // Text messages asks in its own page; once allowed, or refused for good, App info changes it.
-            PermissionKind.SMS -> if (allowed) start(appDetails) else onOpenSection(SettingsSection.MESSAGES)
+            PermissionKind.SMS -> if (allowed) context.openAppInfo() else onOpenSection(SettingsSection.MESSAGES)
             PermissionKind.CONTACTS -> when {
-                allowed -> start(appDetails)
+                allowed -> context.openAppInfo()
                 settings.featureOn(BridgeyFeature.SMS) || !settings.featureOn(BridgeyFeature.DIALER) -> onOpenSection(SettingsSection.MESSAGES)
                 else -> onOpenSection(SettingsSection.CALLS)
             }
-            PermissionKind.CALL_LOG -> if (allowed) start(appDetails) else onOpenSection(SettingsSection.CALLS)
+            PermissionKind.CALL_LOG -> if (allowed) context.openAppInfo() else onOpenSection(SettingsSection.CALLS)
             PermissionKind.LOGS -> onOpenSection(SettingsSection.CLIPBOARD)
         }
     }
