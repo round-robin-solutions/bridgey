@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.toSize
 import dev.bridgey.android.ui.motion.LocalMotion
@@ -59,14 +60,17 @@ class SettingsSearchHost {
         private set
     private var nextToken = 1L
 
-    /** The target's row has been drawn on its page (its token). */
+    /** The target's row has been composed on its page (its token). It may still be below the screen: see [rowBounds]. */
     internal var located by mutableLongStateOf(0L)
 
     /** The page has scrolled the row into place: the highlight may play (its token). */
     internal var arrived by mutableLongStateOf(0L)
 
-    /** Where the target's row is, in root coordinates, once drawn (unclipped: it may be below the visible part). */
-    internal var rowBounds: Rect? = null
+    /** The target's row once the list has placed it. */
+    internal var rowPlace: LayoutCoordinates? = null
+
+    /** Where that row is now, in root coordinates (unclipped: it may be below the visible part). */
+    internal val rowBounds: Rect? get() = rowPlace?.takeIf { it.isAttached }?.unclippedBounds()
 
     /**
      * Tests: every row drawn, with its page (route key), scope, title, whether search offers it, and an object that
@@ -75,7 +79,7 @@ class SettingsSearchHost {
     var recorder: ((route: String?, scope: String?, title: String, searchable: Boolean, row: Any) -> Unit)? = null
 
     fun open(routeKey: String, title: String, scope: String? = null, fallback: String? = null, expand: String? = null, fallbackScope: String? = scope) {
-        rowBounds = null
+        rowPlace = null
         pending = SearchTarget(routeKey, title, scope, nextToken++, fallback?.takeIf { it != title || fallbackScope != scope }, expand, fallbackScope)
     }
 
@@ -83,7 +87,7 @@ class SettingsSearchHost {
     internal fun useFallback(token: Long): Boolean {
         val target = pending?.takeIf { it.token == token } ?: return false
         val fallback = target.fallback ?: return false
-        rowBounds = null
+        rowPlace = null
         // The switch that shows the row is never inside More options.
         pending = target.copy(title = fallback, fallback = null, scope = target.fallbackScope, expand = null)
         return true
@@ -151,7 +155,7 @@ fun Modifier.settingsSearchHighlight(title: String, shape: Shape, searchable: Bo
         host.finish(target.token)
     }
     Modifier
-        .onGloballyPositioned { host.rowBounds = it.unclippedBounds() }
+        .onPlaced { host.rowPlace = it }
         .drawBehind {
             val a = alpha.value
             if (a > 0f) {
@@ -182,13 +186,15 @@ fun Modifier.settingsSearchScroll(listState: LazyListState): Modifier = this.com
         // Let the page arrive first, so the scroll is seen.
         if (motion.moves) delay(280)
         withFrameNanos {}
+        // The list composes the next item before it is on screen, so a row counts only once it has a place too.
+        fun placed() = host.located == target.token && host.rowBounds != null
         suspend fun locate() {
-            if (host.located == target.token) return
+            if (placed()) return
             val count = listState.layoutInfo.totalItemsCount
             for (index in 0 until count) {
                 listState.scrollToItem(index)
                 withFrameNanos {}
-                if (host.located == target.token) return
+                if (placed()) return
             }
         }
         locate()

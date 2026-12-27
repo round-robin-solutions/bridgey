@@ -76,9 +76,15 @@ final class WidePanelTests: XCTestCase {
         controller.currentEvent = { nil }
         controller.panelLayout = { chosen }
         hosting.rootView = AnyView(Fixture(presentation: controller.presentation))
+        // The menu bar places a new icon a few turns after it is made; until then it is below the screen, with no room.
+        func hasRoom() -> Bool {
+            guard let icon = controller.iconFrame, let screen = controller.statusItem.button?.window?.screen ?? NSScreen.main else { return false }
+            return PanelLayout.wide.fitting(MenuBarPanelPlacement.room(icon: icon, visible: screen.visibleFrame)) == .wide
+        }
+        let deadline = Date(timeIntervalSinceNow: 3)
+        while !hasRoom(), Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        guard hasRoom() else { throw XCTSkip("no icon on a screen with room for the Wide layout") }
         controller.open(byDrag: false)
-        guard controller.iconFrame != nil, let screen = controller.statusItem.button?.window?.screen ?? NSScreen.main,
-              screen.visibleFrame.width > 640, screen.visibleFrame.height > 520 else { throw XCTSkip("no screen with room for the Wide layout") }
         XCTAssertEqual(controller.panel.frame.width, 360, accuracy: 1)
         let top = controller.panel.frame.maxY
         chosen = .wide

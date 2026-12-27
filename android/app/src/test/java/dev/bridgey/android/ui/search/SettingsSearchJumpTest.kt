@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -49,9 +50,11 @@ class SettingsSearchJumpTest {
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
     }
 
-    private fun jump(motion: MotionSpec): Pair<SettingsSearchHost, LazyListState> {
+    /** The list and where the row ended, read while the page is still open. */
+    private fun jump(motion: MotionSpec): Pair<LazyListState, Rect?> {
         val host = SettingsSearchHost()
         val list = LazyListState()
+        var row: Rect? = null
         val route = settingsRoute(SettingsGroup.APP).key
         host.open(route, context.getString(R.string.logging_remote), scope = SettingsCard.DEVELOPER.key, expand = SettingsCard.DEVELOPER.key)
         val token = host.pending!!.token
@@ -73,15 +76,16 @@ class SettingsSearchJumpTest {
                 Thread.sleep(50)
             }
             assertEquals("the row was found and the highlight started", token, host.arrived)
+            scenario.onActivity { row = host.rowBounds }
         }
-        return host to list
+        return list to row
     }
 
     private fun scrollsToTheRow(motion: MotionSpec) {
-        val (host, list) = jump(motion)
+        val (list, bounds) = jump(motion)
         assertTrue("the list scrolled (first visible item ${list.firstVisibleItemIndex})", list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0)
         // The row ends on screen, below the page bar (status bar and the 56 dp bar), on this 915 px tall screen.
-        val row = host.rowBounds!!
+        val row = bounds!!
         assertTrue("the row is on screen, below the page bar: $row", row.top >= 80f && row.bottom <= 915f && row.height > 0f)
     }
 
