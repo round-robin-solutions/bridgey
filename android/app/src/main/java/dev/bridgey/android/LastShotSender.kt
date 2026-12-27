@@ -37,7 +37,7 @@ internal class PairingShotLink(private val pairing: PairingCoordinator) : ShotLi
     override fun name(deviceId: String) = pairing.connections.value.firstOrNull { it.deviceId == deviceId }?.peerName
     override fun takesImages(deviceId: String) = pairing.clipboardOffersAvailable(deviceId)
     override fun takesFiles(deviceId: String) = pairing.isFeatureAvailable(BridgeyFeature.FILES, deviceId)
-    override fun sendImage(clip: LocalClip, deviceId: String, onResult: (ClipboardSendResult) -> Unit) = pairing.sendClip(clip, deviceId, onResult)
+    override fun sendImage(clip: LocalClip, deviceId: String, onResult: (ClipboardSendResult) -> Unit) = pairing.sendClip(clip, deviceId, onResult = onResult)
     override fun sendFile(uri: Uri, deviceId: String): Boolean {
         val session = pairing.shareSessionId(deviceId) ?: return false
         return pairing.sendSharedFiles(listOf(uri), deviceId, session) {}

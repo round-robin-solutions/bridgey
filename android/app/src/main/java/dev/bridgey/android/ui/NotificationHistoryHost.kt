@@ -1,6 +1,5 @@
 package dev.bridgey.android.ui
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -24,6 +23,7 @@ import dev.bridgey.android.R
 import dev.bridgey.android.ShownNotifications
 import dev.bridgey.android.history.HistoryEntry
 import dev.bridgey.android.history.NotificationHistory
+import dev.bridgey.android.ownCopy
 import dev.bridgey.android.setup.OemBattery
 import dev.bridgey.android.setup.PermissionKind
 import dev.bridgey.android.setup.RestrictedSettings
@@ -108,7 +108,7 @@ internal fun NotificationHistoryRoute(
             },
             copy = { text ->
                 copied(text)
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ownCopy(text))
                 // Android 13 and later show what was copied themselves.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) say(R.string.notif_history_copied)
             },

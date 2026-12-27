@@ -1025,6 +1025,52 @@ class FileResumeSessionTest {
         }
     }
 
+    /** Only the computers connected at that moment were told apart, so one that connected a minute later got the text. */
+    @Test
+    fun textCopiedInsideBridgeyStaysHereWhenAComputerConnectsLater() {
+        BridgeySettings(context, "Test phone").setAutoClipboardGlobal(true)
+        ServerSocket(0, 8, loopback).use { server ->
+            val port = freePort()
+            val pairing = coordinator(port)
+            pairing.start()
+            pair(pairing, server).close()
+            assertTrue(waitFor(10_000) { !connected(pairing) })
+            pairing.linkCopied("Dinner at 8?")
+            context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ownCopy("Dinner at 8?"))
+
+            val link = reconnect(pairing, port)
+            assertEquals("the mark on the clip survives a restart", LocalClip.Own, pairing.readClipForAutomaticSend())
+            pairing.autoSendClipboard("Dinner at 8?", sensitive = false)
+            pairing.autoSendClipboard("copied elsewhere", sensitive = false)
+            val sent = link.next(setOf("clipboard.update", "clipboard.rich", "clipboard.offer"), 10_000)
+            assertEquals("copied elsewhere", String(link.open(sent!!), Charsets.UTF_8))
+            link.close()
+            pairing.stop()
+        }
+    }
+
+    /** Only an offer carries the mark, and without it the computer kept a password in its clipboard history. */
+    @Test
+    fun sensitiveTextSentByHandCarriesItsMark() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            val features = JSONObject().apply { BridgeyFeature.entries.forEach { put(it.key, true) } }.put(CLIPBOARD_FILES_FEATURE_KEY, true)
+            link.encrypted("features.update", JSONObject().put("version", 1).put("features", features).toString().toByteArray())
+            assertTrue(waitFor(5_000) { pairing.clipboardOffersAvailable(macId) })
+
+            pairing.sendText("hunter2 is it", sensitive = true, deviceId = macId)
+
+            val sent = link.next(setOf("clipboard.update", "clipboard.rich", "clipboard.offer"), 10_000)
+            assertEquals("clipboard.offer", sent?.kind)
+            val offer = ClipOffer.decode(link.open(sent!!))!!
+            assertTrue(offer.sensitive)
+            assertEquals("hunter2 is it", String(offer.items.single().inline!!, Charsets.UTF_8))
+            link.close()
+            pairing.stop()
+        }
+    }
+
     /** What the switch stored while resuming was a setting. */
     private fun storeAutoResume(on: Boolean) {
         context.getSharedPreferences("bridgey.settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("files.auto_resume", on).commit()

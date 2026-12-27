@@ -1667,15 +1667,19 @@ class PairingCoordinator(
             mutableClipboardStatus.value = appContext.getString(if (clip == null) R.string.clip_status_unavailable else R.string.clip_status_own)
             onResult(ClipboardSendResult.EMPTY)
         } else {
-            sendClip(clip, deviceId = deviceId, onResult = onResult)
+            sendClip(clip, deviceId = deviceId, fromClipboard = true, onResult = onResult)
         }
     }
 
     fun sendText(text: String, sensitive: Boolean = false, deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) =
-        sendClip(LocalClip.Text(text, null, sensitive), deviceId, onResult)
+        sendClip(LocalClip.Text(text, null, sensitive), deviceId, onResult = onResult)
 
-    /** A manual send of [clip] to one device: text as before, or an offer for images, files and long text. */
-    fun sendClip(clip: LocalClip, deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) {
+    /**
+     * A manual send of [clip] to one device: text as before, or an offer for images, files and long text, and for text
+     * marked sensitive, because only an offer carries the mark that keeps it out of the other device's history.
+     * [fromClipboard]: it is what this phone's clipboard holds now.
+     */
+    fun sendClip(clip: LocalClip, deviceId: String? = null, fromClipboard: Boolean = false, onResult: (ClipboardSendResult) -> Unit = {}) {
         val target = sessionFor(deviceId)
         if (target == null) {
             mutableClipboardStatus.value = appContext.getString(R.string.clip_status_not_sent)
@@ -1685,13 +1689,13 @@ class PairingCoordinator(
         val id = target.remoteDeviceId
         when (clip) {
             LocalClip.Own -> onResult(ClipboardSendResult.EMPTY)
-            is LocalClip.Text -> if (clipboardOffersAvailable(id) && clip.text.isNotEmpty() && !textFitsLegacy(clip.text, clip.html)) {
-                sendClipOffer(clip, automatic = false, targets = listOf(target), onResult = onResult)
+            is LocalClip.Text -> if (clipboardOffersAvailable(id) && clip.text.isNotEmpty() && (clip.sensitive || !textFitsLegacy(clip.text, clip.html))) {
+                sendClipOffer(clip, automatic = false, targets = listOf(target), fromClipboard = fromClipboard, onResult = onResult)
             } else {
-                sendClipboardContent(clip.text, clip.html, sensitive = clip.sensitive, target = target, onResult = onResult)
+                sendClipboardContent(clip.text, clip.html, sensitive = clip.sensitive, target = target, fromClipboard = fromClipboard, onResult = onResult)
             }
             is LocalClip.Items -> if (clipboardOffersAvailable(id)) {
-                sendClipOffer(clip, automatic = false, targets = listOf(target), onResult = onResult)
+                sendClipOffer(clip, automatic = false, targets = listOf(target), fromClipboard = fromClipboard, onResult = onResult)
             } else {
                 mutableClipboardStatus.value = appContext.getString(R.string.clip_status_needs_mac, target.peerName)
                 onResult(ClipboardSendResult.DISABLED)
@@ -1701,10 +1705,23 @@ class PairingCoordinator(
 
     /** Reads the clipboard for an automatic send; call only while Bridgey may read it. */
     fun readClipForAutomaticSend(): LocalClip? =
-        readLocalClip(appContext, registry.connectedIds().any(::clipboardOffersAvailable), includeHtml = false)
+        if (clipDescription().isOwnCopy()) LocalClip.Own
+        else readLocalClip(appContext, registry.connectedIds().any(::clipboardOffersAvailable), includeHtml = false)
 
-    /** Reads the clipboard for a manual send; call only while Bridgey may read it. */
-    fun readClipForManualSend(deviceId: String?): LocalClip? = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
+    /** Reads the clipboard for a manual send; call only while Bridgey may read it. Text does not go back to the device it came from. */
+    fun readClipForManualSend(deviceId: String?): LocalClip? {
+        val clip = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
+        val target = sessionFor(deviceId)?.remoteDeviceId
+        if (clip is LocalClip.Text && target != null && lastIncomingText == target to clipboardHash(clip.text) &&
+            clipDescription()?.label?.toString() == "Bridgey"
+        ) return LocalClip.Own
+        return clip
+    }
+
+    private fun clipDescription(): ClipDescription? = appContext.getSystemService(ClipboardManager::class.java).primaryClipDescription
+
+    /** The last text a device put on this phone's clipboard: the device and the text's fingerprint. */
+    @Volatile private var lastIncomingText: Pair<String, String>? = null
 
     /** Copy images and files is on here and Clipboard is on for the device. */
     private fun clipboardOffersEnabledLocally(current: Session? = sessionFor(null)): Boolean =
@@ -1761,10 +1778,10 @@ class PairingCoordinator(
             val text = clip as LocalClip.Text
             val groupId = UUID.randomUUID().toString()
             textTargets.forEach { current ->
-                sendClipboardContent(text.text, html = null, sensitive = text.sensitive, target = current, groupId = groupId)
+                sendClipboardContent(text.text, html = null, sensitive = text.sensitive, target = current, fromClipboard = true, groupId = groupId)
             }
         }
-        if (offerTargets.isNotEmpty()) sendClipOffer(clip!!, automatic = true, targets = offerTargets)
+        if (offerTargets.isNotEmpty()) sendClipOffer(clip!!, automatic = true, targets = offerTargets, fromClipboard = true)
     }
 
     /** Resume path: only offer a clip that is fresh (copied within the last 10 minutes). */
@@ -1784,7 +1801,9 @@ class PairingCoordinator(
     }
 
     /** Offers [clip] to [targets] (one offer, the same id for each), then pushes small items straight away. */
-    private fun sendClipOffer(clip: LocalClip, automatic: Boolean, targets: List<Session>, onResult: (ClipboardSendResult) -> Unit = {}) {
+    private fun sendClipOffer(
+        clip: LocalClip, automatic: Boolean, targets: List<Session>, fromClipboard: Boolean, onResult: (ClipboardSendResult) -> Unit = {},
+    ) {
         if (targets.none(registry::isActive)) {
             mutableClipboardStatus.value = appContext.getString(R.string.clip_status_not_sent)
             onResult(ClipboardSendResult.NOT_CONNECTED)
@@ -1801,8 +1820,9 @@ class PairingCoordinator(
                 onResult(ClipboardSendResult.EMPTY)
                 return@launch
             }
-            // This phone's clipboard now holds a local copy: what came from the Mac is superseded.
-            clipboardInbox.supersede()
+            // This phone's clipboard now holds a local copy: what came from the Mac is superseded. A screenshot or a history
+            // item is not on it, so what the Mac put there can still be pasted.
+            if (fromClipboard) clipboardInbox.supersede()
             val sent = mutableListOf<SessionClipLink>()
             val messageIds = mutableListOf<String>()
             val reported = AtomicBoolean(false)
@@ -1935,10 +1955,8 @@ class PairingCoordinator(
             clipboardOutbox.invalidate(currentClipLink())
             if (entry.kind == ClipKind.TEXT && data.size <= ClipLimits.TEXT_IN_MEMORY_BYTES) {
                 val text = data.toString(Charsets.UTF_8)
-                // Before the write: the clip-change event comes right after it. Every paired device, not only the
-                // connected ones, since one that connects in the next minutes is offered the current clip.
-                val hash = clipboardHash(text)
-                (registry.connectedIds() + trust.trustedDevices.value.map { it.id }).toSet().forEach { autoClipboardTracker.record(it, hash) }
+                // Before the write: the clip-change event comes right after it.
+                recordOwnCopy(text)
                 clipboardInbox.supersede()
                 AndroidClipWriter(appContext).write(IncomingClip.Text(entry.id, text, null, sensitive = false))
             } else {
@@ -1956,13 +1974,21 @@ class PairingCoordinator(
      */
     private fun recordIncomingClip(deviceId: String, text: String) {
         val hash = clipboardHash(text)
+        lastIncomingText = deviceId to hash
         (registry.connectedIds() + deviceId).toSet().forEach { autoClipboardTracker.record(it, hash) }
     }
 
-    /** A link that came from or went to a device was copied here, in its notification or the timeline: automatic clipboard does not send it back. */
-    fun linkCopied(url: String) {
-        val hash = clipboardHash(url)
-        registry.connectedIds().forEach { autoClipboardTracker.record(it, hash) }
+    /**
+     * Copied inside Bridgey: a link in its notification or the timeline, or text from the notification history. Automatic
+     * clipboard sends it to nobody. Call before the copy, which should be an [ownCopy] so that this survives a restart.
+     */
+    fun linkCopied(text: String) = recordOwnCopy(text)
+
+    /** Every paired device, not only the connected ones: one that connects in the next minutes is offered the current clip. */
+    private fun recordOwnCopy(text: String) {
+        val hash = clipboardHash(text)
+        lastIncomingText = null
+        (registry.connectedIds() + trust.trustedDevices.value.map { it.id }).toSet().forEach { autoClipboardTracker.record(it, hash) }
     }
 
     private fun sendClipboardContent(
@@ -1971,6 +1997,7 @@ class PairingCoordinator(
         sensitive: Boolean = false,
         target: Session,
         explicitShare: Boolean = false,
+        fromClipboard: Boolean = false,
         onResult: (ClipboardSendResult) -> Unit = {},
         groupId: String = UUID.randomUUID().toString(),
     ) {
@@ -2013,7 +2040,7 @@ class PairingCoordinator(
             clipSends.hold(groupId, sensitive, listOf({ ClipContent.Text(text) }))
             pendingClipboardSends[messageId] = PendingClipSend(current.remoteDeviceId, finish)
             clipboardOutbox.supersede(SessionClipLink(current))
-            clipboardInbox.supersede()
+            if (fromClipboard) clipboardInbox.supersede()
             val richContent = RichClipboardContent.create(text, html)
             val plaintext = richContent?.encode() ?: text.toByteArray(Charsets.UTF_8)
             val encrypted = Crypto.encrypt(current.pairingKey!!, plaintext)

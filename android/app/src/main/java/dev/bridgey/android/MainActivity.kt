@@ -1670,7 +1670,7 @@ private fun BridgeyApp(
                 Route.NotificationApps -> NotificationAppsRoute(settings, onBack = { stack.pop() })
                 Route.NotificationHistory -> dev.bridgey.android.ui.NotificationHistoryRoute(
                     notificationHistory, settings, historyApp, notificationAccessEnabled, onOpenNotificationAccessSettings,
-                    copied = pairing::timelineCopied, now = now, snackbar = snackbar, onBack = { stack.pop() },
+                    copied = pairing::linkCopied, now = now, snackbar = snackbar, onBack = { stack.pop() },
                 )
             }
         }

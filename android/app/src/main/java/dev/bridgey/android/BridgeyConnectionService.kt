@@ -649,7 +649,7 @@ class ClipboardCaptureActivity : Activity() {
         }
         val peerName = if (deviceId == null) (pairing.state.value as? PairingState.Connected)?.peerName
         else pairing.connections.value.firstOrNull { it.deviceId == deviceId }?.peerName
-        pairing.sendClip(clip, deviceId) { result ->
+        pairing.sendClip(clip, deviceId, fromClipboard = true) { result ->
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(appContext, sendResultMessage(appContext, result, peerName), Toast.LENGTH_SHORT).show()
             }

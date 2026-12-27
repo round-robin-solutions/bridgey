@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -310,7 +309,7 @@ class NoticeActionReceiver : BroadcastReceiver() {
 
     private fun copyLink(app: BridgeyApplication, url: String) {
         app.pairing.linkCopied(url)
-        val copied = runCatching { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", url)) }.isSuccess
+        val copied = runCatching { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ownCopy(url)) }.isSuccess
         // Android 13 and later show what was copied themselves.
         if (copied && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(app, R.string.notice_link_copied, Toast.LENGTH_SHORT).show()
     }

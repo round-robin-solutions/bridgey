@@ -403,7 +403,7 @@ clients keep the behaviour above exactly: text up to 32 KiB through `clipboard.u
 Between two peers that both advertise the key:
 
 - text whose text and HTML together fit in 32 KiB still uses `clipboard.update`/`clipboard.rich`;
-- longer text, images, and files use `clipboard.offer`.
+- longer text, images, files, and text of any length that is marked sensitive use `clipboard.offer`.
 
 #### `clipboard.offer`
 

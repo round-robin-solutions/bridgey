@@ -1,6 +1,5 @@
 package dev.bridgey.android.ui
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -29,6 +28,7 @@ import dev.bridgey.android.ShownNotifications
 import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.activity.ActivityLog
 import dev.bridgey.android.files.ReceivedFileActions
+import dev.bridgey.android.ownCopy
 import dev.bridgey.android.ui.motion.springIn
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.DarkBridgeyColors
@@ -166,7 +166,7 @@ internal fun rememberTimelineActions(
                 RowMenu.SEND_TO -> tried(saved != null && runCatching { context.startActivity(SendToMacActivity.sendUris(context, listOf(saved))) }.isSuccess)
                 RowMenu.COPY_LINK -> item.url?.let { url ->
                     copied(url)
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", url))
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ownCopy(url))
                     // Android 13 and later show what was copied themselves.
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) say(R.string.timeline_link_copied)
                 }
