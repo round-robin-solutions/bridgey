@@ -379,7 +379,7 @@ struct SettingsActions {
     /// "On, waiting for permission": open where it is allowed.
     var allowPermission: (SyncKey) -> Void = { _ in }
     var setConnectAway: (Bool) -> Void = { _ in }
-    /// Agents on <phone>: a permission switch (phone, agent, grant, on, window); the phone applies it.
+    /// Servers paired with <phone>: a permission switch (phone, agent, grant, on, window); the phone applies it.
     var setAgentGrant: (String, String, AgentGrantKey, Bool, AgentGrantWindow?) -> Void = { _, _, _, _, _ in }
     /// About > Version: counts toward the Developer and experimental pane, or opens it once on.
     var versionTapped: () -> DeveloperMenu.Tap = { .counting }

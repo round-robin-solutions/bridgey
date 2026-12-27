@@ -266,7 +266,7 @@ clear errors. A new CLI device starts with everything off, whatever the global s
 | Ask for your clipboard (`clipboard_request`) | Request it; every request needs Rahul's tap | Android blocks background clipboard reads, so there is no silent read |
 | Send notifications (`notify`) | Post notifications in the "Agent messages" channel | |
 | Ask questions (`ask`) | Post questions with buttons in the "Agent questions" channel and receive answers | |
-| Ring this phone (`find_device`) | Start and stop Find Device | The phone stops agent rings after 60 s by itself |
+| Ring your phone (`find_device`) | Start and stop Find Device | The phone stops agent rings after 60 s by itself |
 | See battery (`battery`) | Receive `battery.update` | Existing feature key |
 | See your notifications (`notifications`) | Receive forwarded phone notifications | Never in a preset; its own screen with a warning; can be limited by app with the existing filters |
 

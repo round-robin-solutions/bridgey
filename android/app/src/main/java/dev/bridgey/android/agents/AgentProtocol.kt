@@ -69,7 +69,7 @@ internal val MAC_TO_PHONE_MIRROR_KINDS = setOf(AgentKinds.CODES_FOUND, AgentKind
 
 /**
  * What an agent may send at all (anything else from an agent is dropped): the session itself, the agent kinds,
- * and the existing kinds its grants cover (Set your clipboard, Ring this phone, Send you files).
+ * and the existing kinds its grants cover (Set your clipboard, Ring your phone, Send you files).
  */
 internal fun agentMaySend(kind: String): Boolean = kind in AGENT_TO_PHONE_KINDS || kind in AGENT_SESSION_KINDS || kind in AGENT_GRANTED_KINDS
 

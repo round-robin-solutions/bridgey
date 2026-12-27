@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Agent devices (the bridgey command). The keys marked "wording" come verbatim from docs/agent-cli-wording.md,
-    shared with the Mac and bridgey grants (the phone's own page words are its phone.* rows): change them there first. No em dashes.
+    shared with the Mac and bridgey grants: change them there first. No em dashes.
 -->
 <resources>
     <!-- wording: page and tabs -->
@@ -18,14 +18,14 @@
     <string name="agent_grant_files">Send you files</string>
     <string name="agent_grant_files_detail">To Download/Bridgey/%1$s</string>
     <string name="agent_grant_clipboard">Set your clipboard</string>
-    <string name="agent_grant_clipboard_detail">Text it copies lands on this phone</string>
+    <string name="agent_grant_clipboard_detail">Text it copies lands on your phone</string>
     <string name="agent_grant_clipboard_request">Ask for your clipboard</string>
     <string name="agent_grant_clipboard_request_detail">You tap Send each time</string>
     <string name="agent_grant_notify">Send you notifications</string>
     <string name="agent_grant_notify_detail">In Agent messages</string>
     <string name="agent_grant_ask">Ask you questions</string>
     <string name="agent_grant_ask_detail">In Agent questions, with answer buttons</string>
-    <string name="agent_grant_ring">Ring this phone</string>
+    <string name="agent_grant_ring">Ring your phone</string>
     <string name="agent_grant_ring_detail">Stops by itself after 60 seconds</string>
     <string name="agent_grant_battery">See battery</string>
     <string name="agent_grant_battery_detail">Level and charging</string>
@@ -37,7 +37,7 @@
     <string name="agent_trust_body">It then gets what your other devices get here (notifications, clipboard, files), as set in its permissions. A device that says it is a server stays restricted.</string>
     <string name="agent_trust_confirm">Trust</string>
     <string name="agent_grant_codes_detect">Detect codes</string>
-    <string name="agent_grant_codes_detect_detail">Reads your code messages when no Mac is reading</string>
+    <string name="agent_grant_codes_detect_detail">Reads your code messages when no other device is reading</string>
     <string name="agent_grant_notifications">Read your notifications</string>
     <string name="agent_grant_notifications_detail">Current notifications allowed by the phone; read only</string>
 
@@ -95,7 +95,7 @@
     <string name="agent_audit_notify">Sent a notification</string>
     <string name="agent_audit_ask">Asked a question</string>
     <string name="agent_audit_answer">Got your answer</string>
-    <string name="agent_audit_ring">Rang this phone</string>
+    <string name="agent_audit_ring">Rang your phone</string>
     <string name="agent_audit_ping">Checked the connection</string>
     <string name="agent_audit_battery">Saw battery</string>
     <string name="agent_audit_clipboard_set">Set your clipboard</string>

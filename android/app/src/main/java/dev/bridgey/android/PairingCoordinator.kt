@@ -1607,7 +1607,7 @@ class PairingCoordinator(
 
     /**
      * This phone allows [feature] with [current]'s device. For an agent device the grants decide (Set your clipboard,
-     * Send you files, Ring this phone, See battery); nothing else is ever on for an agent.
+     * Send you files, Ring your phone, See battery); nothing else is ever on for an agent.
      */
     private fun featureEnabled(feature: BridgeyFeature, current: Session? = sessionFor(null)): Boolean {
         val id = current?.remoteDeviceId?.takeIf(String::isNotEmpty)
@@ -3109,7 +3109,7 @@ class PairingCoordinator(
     }
 
     private fun receiveFindCommand(current: Session, message: Message, start: Boolean) {
-        // An agent's ring was admitted by its Ring this phone grant (receive).
+        // An agent's ring was admitted by its Ring your phone grant (receive).
         if (start && !current.agent && !settings.isEnabled(BridgeyFeature.FIND_DEVICE, current.remoteDeviceId)) return
         if (!registry.isActive(current) || message.sessionId != current.id) return
         val messageId = message.messageId ?: return
@@ -6807,7 +6807,7 @@ class PairingCoordinator(
     }
 
     /**
-     * An existing kind from an agent (Set your clipboard, Ring this phone, Send you files): its grant and rate limit
+     * An existing kind from an agent (Set your clipboard, Ring your phone, Send you files): its grant and rate limit
      * first. A refusal answers agent.request_result and is recorded as [action].
      */
     private fun admitAgentRequest(

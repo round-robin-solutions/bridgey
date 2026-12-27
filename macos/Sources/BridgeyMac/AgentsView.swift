@@ -1,7 +1,7 @@
 import SwiftUI
 
 /*
- * Settings > Devices > "Agents on <phone>": the agents paired with that phone, mirrored from its agents.state.
+ * Settings > Devices > "Servers paired with <phone>": the servers paired with that phone, mirrored from its agents.state.
  * The same permission matrix as the phone (rows in the wording table's order), an Activity tab merging the phone's
  * audit with this Mac's codes.read log, and switches that send agents.grant_set. Words: docs/agent-cli-wording.md.
  */
@@ -32,7 +32,7 @@ enum AgentsText {
         case .clipboardRequest: L10n.agents("grant.clipboard_request", fallback: "Ask for your clipboard")
         case .notify: L10n.agents("grant.notify", fallback: "Send you notifications")
         case .ask: L10n.agents("grant.ask", fallback: "Ask you questions")
-        case .ring: L10n.agents("grant.ring", fallback: "Ring this phone")
+        case .ring: L10n.agents("grant.ring", fallback: "Ring your phone")
         case .battery: L10n.agents("grant.battery", fallback: "See battery")
         case .codes: L10n.agents("grant.codes", fallback: "Read codes")
         case .codesDetect: L10n.agents("grant.codes_detect", fallback: "Detect codes")
@@ -50,15 +50,15 @@ enum AgentsText {
                 return String(format: L10n.agents("grant.files.detail", fallback: "To Download/Bridgey/%1$@"), name)
             }
             return String(format: L10n.agents("grant.files.detail", fallback: "To Download/Bridgey/%1$@"), agent.name)
-        case .clipboard: return L10n.agents("grant.clipboard.detail", fallback: "Text it copies lands on this phone")
+        case .clipboard: return L10n.agents("grant.clipboard.detail", fallback: "Text it copies lands on your phone")
         case .clipboardRequest: return L10n.agents("grant.clipboard_request.detail", fallback: "You tap Send each time")
         case .notify: return L10n.agents("grant.notify.detail", fallback: "In Agent messages")
         case .ask: return L10n.agents("grant.ask.detail", fallback: "In Agent questions, with answer buttons")
         case .ring: return L10n.agents("grant.ring.detail", fallback: "Stops by itself after 60 seconds")
         case .battery: return L10n.agents("grant.battery.detail", fallback: "Level and charging")
         case .codes: return L10n.agents("grant.codes.detail", fallback: "One-time codes your Mac finds in messages and mail")
-        case .codesDetect: return L10n.agents("grant.codes_detect.detail", fallback: "Reads your code messages when no Mac is reading")
-        case .notifications: return L10n.agents("grant.notifications.detail", fallback: "Not available yet")
+        case .codesDetect: return L10n.agents("grant.codes_detect.detail", fallback: "Reads your code messages when no other device is reading")
+        case .notifications: return L10n.agents("grant.notifications.detail", fallback: "Current notifications allowed by the phone; read only")
         }
     }
 
@@ -103,7 +103,7 @@ enum AgentsText {
 
     static func subtitle(_ agent: AgentDevice) -> String {
         let os = agent.os.isEmpty ? agent.platform : agent.os
-        return String(format: L10n.agents("agent.subtitle", fallback: "Command-line agent on %1$@"), os)
+        return String(format: L10n.agents("agent.subtitle", fallback: "bridgey command on %1$@"), os)
     }
 
     /// "Online", or the route the phone reaches it by ("Relay", "Same Wi-Fi"); "Offline".
@@ -123,7 +123,7 @@ enum AgentsText {
             "notify": L10n.agents("activity.notify", fallback: "Sent a notification"),
             "ask": L10n.agents("activity.ask", fallback: "Asked a question"),
             "answer": L10n.agents("activity.answer", fallback: "Got your answer"),
-            "ring": L10n.agents("activity.ring", fallback: "Rang this phone"),
+            "ring": L10n.agents("activity.ring", fallback: "Rang your phone"),
             "ping": L10n.agents("activity.ping", fallback: "Checked the connection"),
             "battery": L10n.agents("activity.battery", fallback: "Saw battery"),
             "clipboard.set": L10n.agents("activity.clipboard.set", fallback: "Set your clipboard"),
@@ -198,7 +198,7 @@ enum AgentActivity {
 
 // MARK: - Views
 
-/// "Agents on <phone>" under that phone's card. Hidden while the phone has no agents.
+/// "Servers paired with <phone>" under that phone's card. Hidden while the phone has no agents.
 struct AgentsOnPhoneCard: View {
     let phoneID: String
     let phoneName: String
@@ -208,7 +208,7 @@ struct AgentsOnPhoneCard: View {
     var body: some View {
         if let state = model.agents.phones[phoneID], !state.agents.isEmpty {
             let live = model.agents.live.contains(phoneID)
-            SettingsCard(title: String(format: L10n.agents("mac.section", fallback: "Agents on %1$@"), phoneName),
+            SettingsCard(title: String(format: L10n.agents("mac.section", fallback: "Servers paired with %1$@"), phoneName),
                          footnote: live ? note : String(format: L10n.agents("mac.lastKnown", fallback: "%1$@ is not connected. This is the last state it sent."), phoneName) + " " + note) {
                 ForEach(Array(state.agents.enumerated()), id: \.element.id) { index, agent in
                     AgentBlock(agent: agent, phoneID: phoneID, phoneName: phoneName, live: live, divider: index > 0,
@@ -221,7 +221,7 @@ struct AgentsOnPhoneCard: View {
 
     private var note: String {
         L10n.agents("mac.note", fallback: "Permissions live on the phone. Changes here apply there.") + " "
-            + String(format: L10n.agents("mac.forget", fallback: "To forget an agent, open it in Bridgey on %1$@ and choose Forget in its menu."), phoneName)
+            + String(format: L10n.agents("mac.forget", fallback: "To forget a server, open it in Bridgey on %1$@ and choose Forget in its menu."), phoneName)
     }
 }
 
@@ -333,7 +333,7 @@ private struct AgentBlock: View {
 
     private var permissions: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.agents("section", fallback: "What this agent can do"))
+            Text(L10n.agents("section", fallback: "What this server can do"))
                 .font(BrandFont.body(12, .semibold))
                 .foregroundStyle(c.on2)
                 .padding(.bottom, 2)
@@ -379,7 +379,7 @@ private struct AgentBadge: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        Text(L10n.agents("agent.badge", fallback: "Agent"))
+        Text(L10n.agents("agent.badge", fallback: "Server"))
             .font(BrandFont.body(10, .semibold))
             .foregroundStyle(c.tpi)
             .padding(.horizontal, 6)

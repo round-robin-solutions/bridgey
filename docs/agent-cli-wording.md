@@ -1,43 +1,43 @@
 # Agent devices: shared wording
 
-The words for agent permissions on all three surfaces: the phone's device page, the Mac's agents view and
-`bridgey grants`. Change them here first, then in every place. No em dashes.
+The words for a server's permissions on all three surfaces: the server's page on the phone, the Mac's list of servers
+and `bridgey grants`. Change them here first, then in every place. No em dashes.
+
+A machine that runs the `bridgey` command is a **server**. **Agent** is only for what an AI agent sends or asks, as in
+the phone's two notification channels. The same line is read on a phone, on a Mac and in a terminal, so it says "your
+phone", never "this phone".
 
 ## Page and tabs
 
 | Key | English | Russian |
 | --- | --- | --- |
 | page | Devices and permissions | Устройства и разрешения |
-| section | What this agent can do | Что может этот агент |
+| section | What this server can do | Что может этот сервер |
 | tab.permissions | Permissions | Разрешения |
 | tab.activity | Activity | Действия |
-| agent.badge | Agent | Агент |
-| agent.subtitle | Command-line agent on %1$s | Агент командной строки на %1$s |
-| mac.section | Agents on %1$s | Агенты на %1$s |
+| agent.badge | Server | Сервер |
+| agent.subtitle | bridgey command on %1$s | Команда bridgey на %1$s |
+| mac.section | Servers paired with %1$s | Серверы, связанные с %1$s |
 | mac.note | Permissions live on the phone. Changes here apply there. | Разрешения хранятся на телефоне. Изменения здесь применяются там. |
 | export | Export activity | Экспортировать действия |
 | clear | Clear activity | Очистить действия |
 | empty | Nothing yet | Пока ничего |
-| phone.section | What this server can do | Что может этот сервер |
-| phone.badge | Server | Сервер |
-| phone.subtitle | bridgey command on %1$s | Команда bridgey на %1$s |
 
-The phone's page has no title of its own since 27 December 2026: the server's name is its heading. Since the same day it
-says server where the Mac's agents view still says agent (`section`, `agent.badge`, `agent.subtitle`).
+The phone's page has no title of its own since 27 December 2026: the server's name is its heading.
 
 ## Grants
 
 | Grant | English | Detail (English) | Russian | Detail (Russian) |
 | --- | --- | --- | --- | --- |
 | `files` | Send you files | To Download/Bridgey/%1$s | Отправлять вам файлы | В Download/Bridgey/%1$s |
-| `clipboard` | Set your clipboard | Text it copies lands on this phone | Менять ваш буфер обмена | Скопированный им текст попадает на этот телефон |
+| `clipboard` | Set your clipboard | Text it copies lands on your phone | Менять ваш буфер обмена | Скопированный им текст попадает на ваш телефон |
 | `clipboard_request` | Ask for your clipboard | You tap Send each time | Запрашивать ваш буфер обмена | Каждый раз вы нажимаете «Отправить» |
 | `notify` | Send you notifications | In Agent messages | Присылать вам уведомления | В канале «Сообщения агентов» |
 | `ask` | Ask you questions | In Agent questions, with answer buttons | Задавать вам вопросы | В канале «Вопросы агентов», с кнопками ответа |
-| `ring` | Ring this phone | Stops by itself after 60 seconds | Звонить на этот телефон | Сам замолкает через 60 секунд |
+| `ring` | Ring your phone | Stops by itself after 60 seconds | Звонить на ваш телефон | Сам замолкает через 60 секунд |
 | `battery` | See battery | Level and charging | Видеть заряд батареи | Уровень и зарядка |
 | `codes` | Read codes | One-time codes your Mac finds in messages and mail | Читать коды | Одноразовые коды, которые Mac находит в сообщениях и почте |
-| `codes_detect` | Detect codes | Reads your code messages when no Mac is reading | Находить коды | Читает сообщения с кодами, когда ни один Mac их не читает |
+| `codes_detect` | Detect codes | Reads your code messages when no other device is reading | Находить коды | Читает сообщения с кодами, когда их не читает ни одно другое устройство |
 | `notifications` | Read your notifications | Current notifications allowed by the phone; read only | Читать ваши уведомления | Текущие уведомления, разрешённые телефоном; только чтение |
 
 ## States and windows
@@ -57,7 +57,7 @@ says server where the Mac's agents view still says agent (`section`, `agent.badg
 
 `today` ends at midnight on the phone. `bridgey grants` prints the same titles and states, in English.
 
-## Activity and the Mac's agents view
+## Activity and the Mac's list of servers
 
 Action titles and outcomes in the Activity tab (phone and Mac), and the Mac's extra labels.
 
@@ -68,7 +68,7 @@ Action titles and outcomes in the Activity tab (phone and Mac), and the Mac's ex
 | mac.lastKnown | %1$s is not connected. This is the last state it sent. | %1$s не подключён. Это последнее состояние, которое он прислал. |
 | mac.waiting.one | %1$s is waiting for you | %1$s ждёт вашего ответа |
 | mac.waiting | %1$d agents are waiting for you | Ваш ответ нужен агентам: %1$d |
-| mac.forget | To forget an agent, open it in Bridgey on %1$s and choose Forget in its menu. | Чтобы забыть агента, откройте его в Bridgey на %1$s и выберите «Забыть» в меню. |
+| mac.forget | To forget a server, open it in Bridgey on %1$s and choose Forget in its menu. | Чтобы забыть сервер, откройте его в Bridgey на %1$s и выберите «Забыть» в меню. |
 | mac.pending | Changing on %1$s | Меняем на %1$s |
 | mac.show | Show permissions and activity | Показать разрешения и действия |
 | mac.hide | Hide permissions and activity | Скрыть разрешения и действия |
@@ -79,7 +79,7 @@ Action titles and outcomes in the Activity tab (phone and Mac), and the Mac's ex
 | activity.notify | Sent a notification | Отправил уведомление |
 | activity.ask | Asked a question | Задал вопрос |
 | activity.answer | Got your answer | Получил ваш ответ |
-| activity.ring | Rang this phone | Звонил на этот телефон |
+| activity.ring | Rang your phone | Звонил на ваш телефон |
 | activity.ping | Checked the connection | Проверил связь |
 | activity.battery | Saw battery | Увидел заряд батареи |
 | activity.clipboard.set | Set your clipboard | Изменил ваш буфер обмена |

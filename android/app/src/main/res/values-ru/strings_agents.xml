@@ -13,14 +13,14 @@
     <string name="agent_grant_files">Отправлять вам файлы</string>
     <string name="agent_grant_files_detail">В Download/Bridgey/%1$s</string>
     <string name="agent_grant_clipboard">Менять ваш буфер обмена</string>
-    <string name="agent_grant_clipboard_detail">Скопированный им текст попадает на этот телефон</string>
+    <string name="agent_grant_clipboard_detail">Скопированный им текст попадает на ваш телефон</string>
     <string name="agent_grant_clipboard_request">Запрашивать ваш буфер обмена</string>
     <string name="agent_grant_clipboard_request_detail">Каждый раз вы нажимаете «Отправить»</string>
     <string name="agent_grant_notify">Присылать вам уведомления</string>
     <string name="agent_grant_notify_detail">В канале «Сообщения агентов»</string>
     <string name="agent_grant_ask">Задавать вам вопросы</string>
     <string name="agent_grant_ask_detail">В канале «Вопросы агентов», с кнопками ответа</string>
-    <string name="agent_grant_ring">Звонить на этот телефон</string>
+    <string name="agent_grant_ring">Звонить на ваш телефон</string>
     <string name="agent_grant_ring_detail">Сам замолкает через 60 секунд</string>
     <string name="agent_grant_battery">Видеть заряд батареи</string>
     <string name="agent_grant_battery_detail">Уровень и зарядка</string>
@@ -32,7 +32,7 @@
     <string name="agent_trust_body">Тогда оно получит то же, что другие ваши устройства (уведомления, буфер обмена, файлы), по его разрешениям. Устройство, которое называет себя сервером, остаётся ограниченным.</string>
     <string name="agent_trust_confirm">Доверять</string>
     <string name="agent_grant_codes_detect">Находить коды</string>
-    <string name="agent_grant_codes_detect_detail">Читает сообщения с кодами, когда ни один Mac их не читает</string>
+    <string name="agent_grant_codes_detect_detail">Читает сообщения с кодами, когда их не читает ни одно другое устройство</string>
     <string name="agent_grant_notifications">Читать ваши уведомления</string>
     <string name="agent_grant_notifications_detail">Текущие уведомления, разрешённые телефоном; только чтение</string>
 
@@ -86,7 +86,7 @@
     <string name="agent_audit_notify">Отправил уведомление</string>
     <string name="agent_audit_ask">Задал вопрос</string>
     <string name="agent_audit_answer">Получил ваш ответ</string>
-    <string name="agent_audit_ring">Звонил на этот телефон</string>
+    <string name="agent_audit_ring">Звонил на ваш телефон</string>
     <string name="agent_audit_ping">Проверил связь</string>
     <string name="agent_audit_battery">Увидел заряд батареи</string>
     <string name="agent_audit_clipboard_set">Изменил ваш буфер обмена</string>

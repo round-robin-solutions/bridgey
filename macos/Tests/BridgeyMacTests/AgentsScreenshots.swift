@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import BridgeyMac
 
-/// Settings > Devices > Agents on <phone>: Permissions and Activity, a pending switch, and the phone away (read-only),
+/// Settings > Devices > Servers paired with <phone>: Permissions and Activity, a pending switch, and the phone away (read-only),
 /// light and dark. Runs only when BRIDGEY_SCREENSHOT_DIR is set:
 ///   BRIDGEY_SCREENSHOT_DIR=/tmp/shots swift test --filter AgentsScreenshots
 @MainActor

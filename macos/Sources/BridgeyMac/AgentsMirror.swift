@@ -6,7 +6,7 @@ import Foundation
  * - advertises agents_mirror_draft1 to each phone,
  * - sends codes.found to the phone a code came from, for every code it shows from that phone's text messages or
  *   mail, but only while that phone's latest agents.state (received in this session) lists an agent with Codes on,
- * - shows agents.state on Settings > Devices ("Agents on <phone>"), switches sending agents.grant_set,
+ * - shows agents.state on Settings > Devices ("Servers paired with <phone>"), switches sending agents.grant_set,
  * - keeps codes.read in a small owner-only log (agents-codes-activity.json), never the code.
  * Codes and message text are never logged here.
  */
