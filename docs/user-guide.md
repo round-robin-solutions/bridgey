@@ -92,8 +92,25 @@ After this the devices reconnect on their own. To stop trusting a device, open i
 **Forget** (it must be forgotten on both sides to be gone everywhere).
 
 To take a device off for a while, click its chip in the Mac's menu-bar panel and choose **Disconnect**. It stays off,
-also after Bridgey restarts, until you choose **Connect** there. With several devices connected, a click on a chip picks
-the one Bridgey sends to; its options are on a right-click. The menu starts with how the device is connected and its battery.
+also after Bridgey restarts, until you choose **Connect** there.
+
+### The panel on the Mac
+
+Click Bridgey's icon in the menu bar. From top to bottom:
+
+- **Your devices.** The ring shows whether a device is connected, connecting, nearby or away. A click picks the device
+  Bridgey sends to and opens its menu: how it is connected and its battery, then **Ping**, **Find**, **Show Screen**,
+  **Take a Photo**, **Phone Files**, **Device Settings** and **Disconnect**, each where the device supports it. A device
+  that is not connected offers **Connect** or **Pair**.
+- **What needs you:** calls, codes, links, updates and files on their way.
+- **The last things that moved.** Scroll for more.
+- **Media** from all your devices, while something plays.
+- **Messages, Calls, Clipboard, Transfers and Tray.** A button shows only when its feature is on. A dot means unread
+  texts or files on their way.
+- **The send bar.** The arrow sends what you copied; you can also drop files on it. The **+** sends files, the copied
+  link or the current browser tab.
+
+The round arrow at the top looks for devices again. The gear has Settings, Transfers and **Quit Bridgey**.
 
 ## Send the clipboard and files
 
@@ -121,7 +138,7 @@ the one Bridgey sends to; its options are on a right-click. The menu starts with
   sent or received in the last 7 days. Tap one to copy it again. The ⋯ menu, or a long press, has Send to,
   Share, Pin and Delete, and Open for a link. Pinned items stay until you unpin them. Passwords, codes and
   files are never kept. To stop keeping clips, turn off **Keep new clips** there, or **Keep clipboard history**
-  in Settings > Privacy. The Mac has the same list: **Clipboard History** in the panel's File menu.
+  in Settings > Privacy. The Mac has the same list: **Clipboard** in the menu bar panel.
 
 Anything marked sensitive (for example by a password manager) is not sent.
 
@@ -145,7 +162,7 @@ is not shown in the notification or stored for these actions.
 
 ### Files
 
-- **From the Mac:** drop files on the panel, or use the send bar.
+- **From the Mac:** drop files on the panel, or choose **Send Files** behind the **+** of its send bar.
 - **From the phone:** tap the attach button in the send bar, or use Android's **Share** menu and
   choose your computer's name or **Send to device**. **Continue in background** closes the sheet while
   the files go. If the computer is offline, choose **Send when it reconnects**: the files wait on the
