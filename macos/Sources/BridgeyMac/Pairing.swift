@@ -270,8 +270,6 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
     var onOpenConversation: ((String, Int?) -> Void)?
     /// A Bridgey notification that points at Settings (the email code model prompt): the pane's raw value.
     var onOpenSettingsPane: ((String) -> Void)?
-    /// A Bridgey notification that points at the Transfers window (a send that waited too long).
-    var onOpenTransfers: (() -> Void)?
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -298,10 +296,6 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
         }
         if let pane = userInfo[openSettingsPaneUserInfoKey] as? String {
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier { onOpenSettingsPane?(pane) }
-            return
-        }
-        if userInfo[openTransfersUserInfoKey] as? Bool == true {
-            if response.actionIdentifier == UNNotificationDefaultActionIdentifier { onOpenTransfers?() }
             return
         }
         if let codeReference = userInfo[codeReferenceUserInfoKey] as? String,
@@ -378,8 +372,9 @@ final class PairingCoordinator: ObservableObject {
     @Published private(set) var callStatus: String?
     /// Answer, Decline or Hang up pressed on this Mac, until the phone does it or does not (CallCardProgress.swift).
     @Published private(set) var callProgress: CallCardProgress?
-    /// A call whose phone went away while it was being answered or ended: its card stays a moment to say so.
-    private var lostCall: RemoteCallStatus?
+    /// A call whose phone went away while it was being answered or ended: its card stays a moment to say so. Changes with
+    /// `callProgress`.
+    private(set) var lostCall: RemoteCallStatus?
     @Published private(set) var pingStatus: String?
     /// The panel's status line for the per-app actions on alert rows (Stop forwarding, Show Alerts).
     @Published private(set) var notificationAppStatus: String?
@@ -404,6 +399,7 @@ final class PairingCoordinator: ObservableObject {
     let transferHistory = TransferHistoryStore()
     /// Sends to paired devices that are away: they go when the device is back (WaitingSends.swift).
     let waitingSends = WaitingSends()
+    private var waitingObserver: AnyCancellable?
     /// Notifications for files and folders that arrive from a phone (Files 2.0 quick win).
     private let receivedNotifier = ReceivedNotifier()
     /// Without notification permission: what arrives together is revealed in Finder once, together.
@@ -639,7 +635,6 @@ final class PairingCoordinator: ObservableObject {
     /// Hashing in progress, per queued file, so Cancel stops it.
     private var filePreparationCancellations: [String: FileCancellationToken] = [:]
     private var fileTransferWindow: FileTransferWindowController?
-    private var fileDropWindow: FileDropWindowController?
     private lazy var callOverlayWindow: CallOverlayWindowController = {
         let controller = CallOverlayWindowController()
         controller.onHide = { [weak self] in self?.hideCallOverlay() }
@@ -741,12 +736,9 @@ final class PairingCoordinator: ObservableObject {
                 if let pane = SettingsPane(rawValue: raw) { self?.openSettingsPane?(pane) }
             }
         }
-        notificationPresenter.onOpenTransfers = { [weak self] in
-            Task { @MainActor [weak self] in self?.showFileTransferWindow(history: true) }
-        }
-        waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, expired: true) }
+        waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, .expired) }
         DispatchQueue.main.async { [weak self] in
-            self?.waitingSends.expire()
+            self?.startWaitingSends()
             DroppedData.prune(now: Date())
         }
         notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text, source in
@@ -2865,6 +2857,7 @@ final class PairingCoordinator: ObservableObject {
                     guard !transfer.isCancelled,
                           self.outgoingFiles[transferID] === transfer,
                           !self.cancelledTransferIDs.contains(transferID) else { return }
+                    self.waitingSends.confirming(transferID: transferID)
                     current.send(completion)
                 case .failure:
                     self.outgoingFiles.removeValue(forKey: transferID)
@@ -2987,7 +2980,7 @@ final class PairingCoordinator: ObservableObject {
     private func retryWhenBack(_ transferID: String, to deviceID: String) {
         // An interrupted folder resumes by itself then, from where it stopped.
         guard !folders.canResume(transferID) else {
-            fileTransferStatus = WaitingText.whenBack(phoneName(deviceID))
+            fileTransferStatus = WaitingText.line(phoneName(deviceID), waitingReason(deviceID))
             return
         }
         guard let url = folders.owns(transferID) ? folders.root(of: transferID) : outgoingFileSources[transferID] else { return }
@@ -3008,7 +3001,7 @@ final class PairingCoordinator: ObservableObject {
             outgoingFileSources.removeValue(forKey: transferID)
             transferDevices.removeValue(forKey: transferID)
         }
-        fileTransferStatus = WaitingText.whenBack(phoneName(deviceID))
+        fileTransferStatus = WaitingText.line(phoneName(deviceID), waitingReason(deviceID))
     }
 
     /// A send that stopped before its end is in the history too, so Retry is still there after a restart.
@@ -3018,9 +3011,20 @@ final class PairingCoordinator: ObservableObject {
         recordFileHistory(transferID, direction: .sent, outcome: .incomplete, name: row.name, bytes: 0, localURL: source, phoneID: phoneID)
     }
 
-    /// Quitting: the files still being sent or queued.
+    /// The list of waiting sends takes up what the last run left, then follows the transfers its items become.
+    private func startWaitingSends() {
+        recoverWaiting { [folders] in folders.isJournalled($0) }
+        waitingSends.expire()
+        waitingObserver = $fileTransfers.sink { [weak self] rows in self?.settleWaiting(rows) }
+    }
+
+    func settleWaiting(_ rows: [String: FileTransferRow]) {
+        waitingSends.settle(rows) { [folders] in folders.isJournalled($0) }
+    }
+
+    /// Quitting: the files still being sent or queued. The ones that waited for their device go again by themselves.
     private func recordUnfinishedSends() {
-        for row in fileTransfers.values where row.active {
+        for row in fileTransfers.values where row.active && !waitingSends.follows(transferID: row.id) {
             if let phoneID = transferDevices[row.id] { recordUnfinishedSend(row.id, phoneID: phoneID) }
         }
     }
@@ -3059,13 +3063,6 @@ final class PairingCoordinator: ObservableObject {
     /// An interrupted file goes again when its device is back (Resume interrupted files automatically).
     func resendsByItself(_ transferID: String) -> Bool {
         settings.autoResumeFiles && autoResume.entries.contains { $0.id == transferID }
-    }
-
-    func showFileDropWindow() {
-        if fileDropWindow == nil {
-            fileDropWindow = FileDropWindowController(pairing: self)
-        }
-        fileDropWindow?.show()
     }
 
     /// A send started on this Mac: the Transfers window comes forward once for a run of transfers (until none is left),

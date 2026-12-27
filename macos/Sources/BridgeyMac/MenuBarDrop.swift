@@ -59,18 +59,23 @@ struct DropTileDevice: Identifiable, Equatable {
     var platform: String?
     /// Paired but not connected: a send waits until it is back.
     var away = false
+    /// Away because it was disconnected on this Mac, so it stays away until Connect.
+    var held = false
 
-    init(id: String, name: String, battery: RemoteBatteryStatus?, freeSpace: FreeSpaceGate = .send, platform: String? = nil, away: Bool = false) {
+    init(id: String, name: String, battery: RemoteBatteryStatus?, freeSpace: FreeSpaceGate = .send, platform: String? = nil, away: Bool = false,
+         held: Bool = false) {
         self.id = id
         self.name = name
         self.battery = battery
         self.freeSpace = freeSpace
         self.platform = platform
         self.away = away
+        self.held = held
     }
 
     init(_ target: SendTarget, freeSpace: FreeSpaceGate = .send) {
-        self.init(id: target.id, name: target.name, battery: target.battery, freeSpace: freeSpace, platform: target.platform, away: target.away)
+        self.init(id: target.id, name: target.name, battery: target.battery, freeSpace: freeSpace, platform: target.platform, away: target.away,
+                  held: target.held)
     }
 }
 
@@ -251,7 +256,7 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
         guard let pairing else { return }
         let targets = allSendTargets(pairing)
         let name = targets.first { $0.id == handle.deviceID }?.name ?? pairing.phoneName(handle.deviceID)
-        let text = warning ?? (handle.isWaiting ? WaitingText.whenBack(name) : handle.itemCount == 1
+        let text = warning ?? (handle.isWaiting ? WaitingText.line(name, pairing.waitingReason(handle.deviceID)) : handle.itemCount == 1
             ? String(format: L10n.text("drop.toast.sentOne", fallback: "Sending 1 item to %@"), name)
             : String(format: L10n.text("drop.toast.sent", fallback: "Sending %d items to %@"), handle.itemCount, name))
         var actions = [DropToastAction(title: L10n.text("drop.toast.undo", fallback: "Undo")) { [weak self] in
@@ -272,8 +277,7 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
 
     private func retarget(_ handle: SendHandle, to devices: [SendTarget]) {
         let items = devices.map { device in
-            PopUpMenuItem(title: device.away ? String(format: L10n.text("transfers.window.sendTo.away", fallback: "%@, when it\u{2019}s back"), device.name)
-                : device.name) { [weak self] in
+            PopUpMenuItem(title: device.away ? WaitingText.menuTitle(device.name, held: device.held) : device.name) { [weak self] in
                 guard let self, let pairing = self.pairing else { return }
                 handle.cancel(in: pairing)
                 if let next = SendDispatcher.send(handle.payloads, to: device.id, pairing: pairing) {
@@ -432,7 +436,7 @@ struct DropTilesView: View {
                                 .lineLimit(2)
                                 .padding(.horizontal, 6)
                         } else if device.away {
-                            Text(L10n.text("sendsheet.away", fallback: "Sends when it\u{2019}s back"))
+                            Text(WaitingText.short(held: device.held))
                                 .font(BrandFont.body(11))
                                 .foregroundStyle(c.on2)
                                 .lineLimit(1)

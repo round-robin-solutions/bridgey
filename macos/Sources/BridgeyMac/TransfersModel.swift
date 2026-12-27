@@ -97,13 +97,15 @@ enum TransferItems {
         var items: [TransferItem] = entries.map { entry in
             let row = rowsByID[entry.id].flatMap { $0.active ? nil : $0 }
             let outcome = entry.outcome
-            let waited = row == nil && entry.waited == true
+            let waiting: String? = row != nil ? nil
+                : entry.waited == true ? L10n.text("transfers.window.reason.waited", fallback: "Waited 24 hours")
+                : entry.unsure == true ? L10n.text("transfers.window.reason.unsure", fallback: "May have arrived") : nil
             return TransferItem(
                 id: entry.id, date: entry.date, name: entry.name, kind: TransferKind.of(name: entry.name, isFolder: entry.isFolder),
                 direction: entry.direction, deviceID: entry.deviceID, deviceName: entry.deviceName, bytes: entry.bytes,
                 fileCount: entry.fileCount, outcome: outcome, localURL: entry.localURL,
-                reason: outcome == .completed ? nil : waited ? L10n.text("transfers.window.reason.waited", fallback: "Waited 24 hours")
-                    : TransferFailure.reason(row: row, outcome: outcome, deviceName: entry.deviceName, isFolder: entry.isFolder),
+                reason: outcome == .completed ? nil : waiting
+                    ?? TransferFailure.reason(row: row, outcome: outcome, deviceName: entry.deviceName, isFolder: entry.isFolder),
                 chip: outcome == .completed ? nil : TransferFailure.chip(row: row, outcome: outcome),
                 canRetry: outcome != .completed && (rowsByID[entry.id].map { !$0.active && canRetry($0) } ?? canSendAgain(entry)),
                 canResume: outcome != .completed && row?.folder?.canResume == true,
@@ -403,14 +405,12 @@ struct TransferLive: Identifiable, Equatable {
         )
     }
 
-    /// `filesOff`: the device is back, but File transfer is off on it.
-    static func make(_ item: WaitingSend, deviceName: String, filesOff: Bool) -> TransferLive {
+    static func make(_ item: WaitingSend, deviceName: String, reason: WaitingReason) -> TransferLive {
         TransferLive(
             id: item.id, name: item.name, kind: TransferKind.of(name: item.name, isFolder: item.kind == .folder), incoming: false,
             deviceID: item.deviceID, deviceName: deviceName, localURL: item.path.map { URL(fileURLWithPath: $0, isDirectory: item.kind == .folder) },
             bytesDone: nil, bytesTotal: nil, fileProgress: nil,
-            status: filesOff ? String(format: L10n.text("transfers.window.reason.filesOff", fallback: "File transfer is off on %@"), deviceName)
-                : WaitingText.whenBack(deviceName),
+            status: WaitingText.line(deviceName, reason, texts: item.kind == .text),
             queued: true, away: true
         )
     }

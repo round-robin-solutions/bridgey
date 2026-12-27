@@ -85,17 +85,53 @@ func transferRunStart(_ active: [FileTransferRow]) -> Date? {
     active.map(\.startedAt).min()?.addingTimeInterval(-2)
 }
 
+/// What waits for one device: it is away, was disconnected here, or does not take it now (WaitingSends.swift).
+struct PanelWaiting: Identifiable, Equatable {
+    let deviceID: String
+    let device: String
+    let reason: WaitingReason
+    let itemIDs: [String]
+    /// The item's name when it is the only one. A text is never quoted.
+    let name: String?
+    let onlyFiles: Bool
+    let onlyTexts: Bool
+
+    var id: String { "waiting:\(deviceID)" }
+
+    /// One for each device, in the order the sends were made.
+    static func cards(_ items: [WaitingSend], deviceName: (String) -> String, reason: (String) -> WaitingReason) -> [PanelWaiting] {
+        var order: [String] = []
+        for item in items where !order.contains(item.deviceID) { order.append(item.deviceID) }
+        return order.map { deviceID in
+            let own = items.filter { $0.deviceID == deviceID }
+            return PanelWaiting(deviceID: deviceID, device: deviceName(deviceID), reason: reason(deviceID), itemIDs: own.map(\.id),
+                                name: own.count == 1 ? own.first.map(WaitingText.name) : nil,
+                                onlyFiles: own.allSatisfy { $0.kind == .file }, onlyTexts: own.allSatisfy { $0.kind == .text })
+        }
+    }
+
+    var title: String { name ?? PanelTransferText.count(itemIDs.count, files: onlyFiles, to: device) }
+    var line: String { WaitingText.line(device, reason, texts: onlyTexts) }
+}
+
 enum PanelTransferText {
     /// "12 files to OnePlus 11".
     static func title(_ batch: TransferBatch, device: String) -> String {
-        let format: String
-        switch (batch.hasFolders, batch.incoming) {
-        case (false, false): format = L10n.text("panel.batch.filesTo", fallback: "%1$d files to %2$@")
-        case (false, true): format = L10n.text("panel.batch.filesFrom", fallback: "%1$d files from %2$@")
-        case (true, false): format = L10n.text("panel.batch.itemsTo", fallback: "%1$d items to %2$@")
-        case (true, true): format = L10n.text("panel.batch.itemsFrom", fallback: "%1$d items from %2$@")
-        }
-        return String(format: format, batch.total, device)
+        guard batch.incoming else { return count(batch.total, files: !batch.hasFolders, to: device) }
+        return String(format: batch.hasFolders ? L10n.text("panel.batch.itemsFrom", fallback: "%1$d items from %2$@")
+            : L10n.text("panel.batch.filesFrom", fallback: "%1$d files from %2$@"), batch.total, device)
+    }
+
+    static func count(_ count: Int, files: Bool, to device: String) -> String {
+        String(format: files ? L10n.text("panel.batch.filesTo", fallback: "%1$d files to %2$@")
+            : L10n.text("panel.batch.itemsTo", fallback: "%1$d items to %2$@"), count, device)
+    }
+
+    /// Says what it covers: other cards may be moving or waiting too.
+    static func cancel(_ count: Int, files: Bool) -> String {
+        if count == 1 { return L10n.text("action.cancel", fallback: "Cancel") }
+        return String(format: files ? L10n.text("panel.batch.cancelFiles", fallback: "Cancel %d files")
+            : L10n.text("panel.batch.cancelItems", fallback: "Cancel %d items"), count)
     }
 
     /// "3 done · holiday.zip · Sending, 42% (18.4 MB of 43.7 MB)".

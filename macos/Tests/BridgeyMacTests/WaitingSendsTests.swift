@@ -43,7 +43,65 @@ final class WaitingSendsTests: XCTestCase {
         XCTAssertEqual(taken.first?.optimization, .recommended)
         XCTAssertEqual(WaitingSends.url(of: try XCTUnwrap(taken.first))?.standardizedFileURL.path, photo.standardizedFileURL.path)
         XCTAssertTrue(reopened.take(for: "phone") { $0.kind != .text }.items.isEmpty, "sent once")
-        XCTAssertEqual(store().items.map(\.deviceID), ["phone", "mac"], "and off the disk before it is sent")
+        XCTAssertEqual(store().items.map(\.deviceID), ["phone", "mac"], "the text and the other device's file wait on")
+    }
+
+    /// The bug: a crash or a quit while waiting files went out lost the ones on their way.
+    func testARestartInTheMiddleOfASendLosesNothingAndSendsNothingTwice() throws {
+        let names = ["queued.jpg", "sending.jpg", "saving.jpg", "arrived.jpg"]
+        let waiting = store()
+        waiting.add(files: try names.map(file), deviceID: "phone", deviceName: "OnePlus 11", optimization: .original)
+        let taken = waiting.take(for: "phone") { _ in true }.items
+        waiting.follow(Dictionary(uniqueKeysWithValues: taken.dropFirst().map { ($0.id, $0.name) }))
+        waiting.confirming(transferID: "saving.jpg")
+        waiting.settle(["sending.jpg": row("sending.jpg"), "saving.jpg": row("saving.jpg"), "arrived.jpg": row("arrived.jpg", active: false)]) { _ in false }
+        XCTAssertTrue(waiting.follows(transferID: "sending.jpg"))
+
+        let next = store()
+        XCTAssertTrue(next.items.isEmpty)
+        let left = next.recover { _ in false }
+        XCTAssertEqual(next.items.map(\.name), ["queued.jpg", "sending.jpg"])
+        XCTAssertEqual(left.unsure.map(\.name), ["saving.jpg"], "it may have arrived, so the person decides")
+        XCTAssertEqual(left.failed, [])
+        XCTAssertEqual(store().items, next.items)
+        XCTAssertTrue(store().going.isEmpty)
+    }
+
+    func testAFolderWithAJournalAndAFileThatNeverGetsThroughDoNotWaitAgain() throws {
+        let waiting = store()
+        waiting.add(files: [root], deviceID: "phone", deviceName: "OnePlus 11", optimization: .original)
+        let folder = try XCTUnwrap(waiting.take(for: "phone") { _ in true }.items.first)
+        waiting.follow([folder.id: "t1"])
+        let next = store()
+        XCTAssertTrue(next.recover { $0 == "t1" }.unsure.isEmpty)
+        XCTAssertTrue(next.items.isEmpty, "it resumes from its journal")
+
+        next.add(files: [try file("crash.bin")], deviceID: "phone", deviceName: "OnePlus 11", optimization: .original)
+        for start in 1...WaitingSends.maximumStarts {
+            let run = store()
+            XCTAssertEqual(run.recover { _ in false }.failed, [])
+            XCTAssertEqual(run.take(for: "phone") { _ in true }.items.count, 1, "start \(start)")
+        }
+        let last = store()
+        XCTAssertEqual(last.recover { _ in false }.failed.map(\.name), ["crash.bin"])
+        XCTAssertTrue(last.items.isEmpty)
+    }
+
+    private func row(_ id: String, active: Bool = true) -> FileTransferRow {
+        FileTransferRow(id: id, name: id, status: "", active: active)
+    }
+
+    func testThePanelHasOneCardForEachDevice() throws {
+        let waiting = store()
+        waiting.add(files: [try file("a.txt"), try file("b.txt")], deviceID: "phone", deviceName: "", optimization: .original)
+        waiting.add(files: [], texts: ["Gate 14"], deviceID: "mac", deviceName: "", optimization: .original)
+        waiting.add(files: [try file("c.txt")], deviceID: "phone", deviceName: "", optimization: .original)
+        let cards = PanelWaiting.cards(waiting.items, deviceName: { $0 == "mac" ? "Work Mac" : "OnePlus 11" }, reason: { $0 == "mac" ? .held : .away })
+        XCTAssertEqual(cards.map(\.title), ["3 files to OnePlus 11", "Text"], "a text is never quoted")
+        XCTAssertEqual(cards.map(\.line), ["Sends when OnePlus 11 is back", "Sends once you connect Work Mac"])
+        XCTAssertEqual(cards.first?.itemIDs, waiting.items.filter { $0.deviceID == "phone" }.map(\.id))
+        XCTAssertEqual([PanelTransferText.cancel(3, files: true), PanelTransferText.cancel(1, files: true)], ["Cancel 3 files", "Cancel"])
+        XCTAssertEqual(WaitingText.line("Work Mac", .off, texts: true), "Clipboard is off on Work Mac")
     }
 
     func testCancelAndForgetTakeItOff() throws {

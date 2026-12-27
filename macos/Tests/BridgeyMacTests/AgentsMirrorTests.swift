@@ -297,6 +297,10 @@ final class AgentsMirrorTests: XCTestCase {
             "Send you files", "Set your clipboard", "Ask for your clipboard", "Send you notifications", "Ask you questions",
             "Ring this phone", "See battery", "Read codes", "Detect codes", "Read your notifications",
         ], "rows in the wording table's order")
+        let files = AgentWaiting(phoneID: "p", agentID: "a", agentName: "build-server", key: .files)
+        let codes = AgentWaiting(phoneID: "p", agentID: "a", agentName: "build-server", key: .codes)
+        XCTAssertEqual(AgentsText.waitingLine([files, codes]), "build-server is waiting for you")
+        XCTAssertEqual(AgentsText.waitingLine([files, AgentWaiting(phoneID: "p", agentID: "b", agentName: "nas", key: .ask)]), "2 agents are waiting for you")
     }
 
     /// Detect codes is shown, never changed from the Mac; a current Mac keeps the grant and its activity rows.

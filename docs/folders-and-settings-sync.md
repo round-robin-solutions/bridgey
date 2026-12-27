@@ -74,7 +74,7 @@ is open to change (section 13).
 
 ### 3.1 Sending a folder from the Mac
 
-- **Drop** one or more files and folders on the File Drop window, or use **Send Files or
+- **Drop** one or more files and folders on the menu bar icon, the panel, the Tray or the send sheet, or use **Send Files or
   Folders…** (an `NSOpenPanel` with `canChooseDirectories` and multiple selection). Each
   folder becomes one queue item; loose files stay file items, as in the multi-file queue.
 - The Mac scans the folder at once (counts, sizes, limits) and starts hashing in the

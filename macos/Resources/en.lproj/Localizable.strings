@@ -144,11 +144,6 @@
 "devices.restricted.detail" = "Paired over your tailnet or a server: nothing is shared with it until you trust it.";
 "devices.pair.searching" = "Looking for Bridgey devices on Wi-Fi and Tailscale…";
 "devices.permissions.intro" = "What this Mac shares with %@.";
-"drop.detail" = "This window stays open while you switch to Finder.";
-"drop.hint" = "Drop files or folders to send them to the chosen device one after another";
-"drop.ready" = "Drop files or folders anywhere in this area. They are sent one after another; a folder keeps its subfolders.";
-"drop.title" = "Drop files or folders here to send";
-"drop.unavailable" = "Pair a device and turn on File transfer first.";
 "feature.battery.detail" = "Share battery level both ways";
 "feature.calls.detail" = "Start calls on the phone from this Mac";
 "feature.clipboard.detail" = "Copy here, paste there";
@@ -278,6 +273,8 @@
 "panel.battery" = "Battery %d%%";
 "panel.battery.charging" = "Battery %d%%, charging";
 "panel.call.usePhone" = "Use the phone to control this call.";
+"panel.batch.cancelFiles" = "Cancel %d files";
+"panel.batch.cancelItems" = "Cancel %d items";
 "panel.batch.done" = "%d done";
 "panel.batch.failedFiles" = "%d files not delivered";
 "panel.batch.failedItems" = "%d items not delivered";
@@ -1022,6 +1019,7 @@
 "transfers.window.waiting.hidden" = "Hidden";
 "transfers.window.cancel.item" = "Cancel %@";
 "transfers.window.resumes" = "Resumes when it’s back";
+"transfers.window.resumes.held" = "Resumes once you connect it";
 "transfers.window.today" = "Today: %@ moved";
 "transfers.window.todayFastest" = "Today: %1$@ moved, fastest %2$@";
 "transfers.window.folder" = "Bridgey Folder";
@@ -1030,6 +1028,7 @@
 "transfers.window.gone" = "Moved or deleted";
 "transfers.window.sendTo" = "Send to";
 "transfers.window.sendTo.away" = "%@, when it’s back";
+"transfers.window.sendTo.held" = "%@, once you connect it";
 "transfers.window.clear" = "Clear History…";
 "transfers.window.empty" = "Drop files here to send";
 "transfers.window.drop" = "Drop to send";
@@ -1039,6 +1038,7 @@
 "transfers.window.reason.cancelled" = "Cancelled";
 "transfers.window.reason.stalled" = "No data for 2 minutes";
 "transfers.window.reason.waited" = "Waited 24 hours";
+"transfers.window.reason.unsure" = "May have arrived";
 "transfers.window.reason.damaged" = "The file arrived damaged";
 "transfers.window.reason.filesOff" = "File transfer is off on %@";
 "transfers.window.reason.space" = "Not enough free space";
@@ -1163,13 +1163,17 @@
 "sendsheet.title" = "Send to";
 "sendsheet.noDevice" = "Connect a device to send. You can still pick files now.";
 "sendsheet.away" = "Sends when it’s back";
+"sendsheet.held" = "Sends once you connect it";
 "waiting.whenBack" = "Sends when %@ is back";
-"waiting.notSent.title" = "Not sent to %@";
+"waiting.held" = "Sends once you connect %@";
 "waiting.text" = "Text";
 "waiting.expired.one" = "%@ waited 24 hours";
 "waiting.expired" = "%d items waited 24 hours";
 "waiting.failed.one" = "%@ could not be sent";
 "waiting.failed" = "%d items could not be sent";
+"waiting.unsure.one" = "%@ may not have been sent";
+"waiting.unsure" = "%d items may not have been sent";
+"waiting.unsure.body" = "Bridgey stopped while %@ was saving. Check there before you send again.";
 "sendsheet.added" = "Added";
 "sendsheet.recent" = "Recent";
 "sendsheet.screenshots" = "Screenshots";
@@ -2194,8 +2198,6 @@
 "callcard.phone" = "On %@";
 "callcard.usePhone" = "Use the phone to control this call.";
 "panel.fileTransfers" = "File transfers";
-"drop.window.title" = "Bridgey File Drop";
-"drop.area" = "File drop area";
 "diagnostics.export.title" = "Export Bridgey diagnostics";
 "settings.receiveFolder.choose" = "Choose where Bridgey saves received files";
 "settings.receiveFolder.prompt" = "Choose";

@@ -14,6 +14,8 @@ struct TransferDevice: Identifiable, Equatable {
     var platform: String?
     /// Paired but not connected: what is sent to it waits until it is back.
     var away = false
+    /// Away because it was disconnected on this Mac, so it stays away until Connect.
+    var held = false
 }
 
 /// What the window shows apart from the live card's rows and speeds (TransfersLiveFeed), worked out by
@@ -390,8 +392,7 @@ private struct TransfersHistoryList: View, Equatable {
             PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), enabled: available) { actions.copy(urls) },
             PopUpMenuItem(title: L10n.text("transfers.window.sendTo", fallback: "Send to"), enabled: available,
                           submenu: devices.map { device in
-                              PopUpMenuItem(title: device.away ? String(format: L10n.text("transfers.window.sendTo.away", fallback: "%@, when it\u{2019}s back"), device.name)
-                                  : device.name) { actions.send(urls, device.id) }
+                              PopUpMenuItem(title: device.away ? WaitingText.menuTitle(device.name, held: device.held) : device.name) { actions.send(urls, device.id) }
                           }) {},
         ]
         let retryable = targets.filter { $0.canRetry && !$0.canResume && !actions.urls([$0]).isEmpty }
@@ -1007,7 +1008,9 @@ private struct TransferHistoryRow: View, Equatable {
                 .transition(.opacity)
             }
             if item.canResume, !devices.contains(where: { $0.id == item.deviceID && !$0.away }) {
-                Text(L10n.text("transfers.window.resumes", fallback: "Resumes when it\u{2019}s back"))
+                Text(devices.contains { $0.id == item.deviceID && $0.held }
+                     ? L10n.text("transfers.window.resumes.held", fallback: "Resumes once you connect it")
+                     : L10n.text("transfers.window.resumes", fallback: "Resumes when it\u{2019}s back"))
                     .font(BrandFont.body(12))
                     .foregroundStyle(c.on2)
                     .lineLimit(1)
@@ -1407,7 +1410,7 @@ private struct TransfersDevicePicker: View {
                 Text(device.name).font(BrandFont.body(13, .medium)).foregroundStyle(c.on).lineLimit(1)
                 Spacer(minLength: 8)
                 if device.away {
-                    Text(L10n.text("sendsheet.away", fallback: "Sends when it\u{2019}s back")).font(BrandFont.body(11.5)).foregroundStyle(c.on2).lineLimit(1)
+                    Text(WaitingText.short(held: device.held)).font(BrandFont.body(11.5)).foregroundStyle(c.on2).lineLimit(1)
                 } else if let route = routes[device.id] { TransferRouteChipView(chip: route).fixedSize() }
                 if index < 9 {
                     Text("\(index + 1)").font(BrandFont.body(11, .medium).monospacedDigit()).foregroundStyle(c.on2)

@@ -215,10 +215,9 @@ final class TransfersWindowModel: ObservableObject {
         guard visible, let pairing, let history else { return }
         let platforms = devicePlatforms(pairing)
         let connected = pairing.connectedPhones.map { TransferDevice(id: $0.id, name: $0.name, platform: platforms[$0.id]) }
-        let away = awaySendTargets(pairing).map { TransferDevice(id: $0.id, name: $0.name, platform: $0.platform, away: true) }
-        let online = Set(connected.map(\.id))
+        let away = awaySendTargets(pairing).map { TransferDevice(id: $0.id, name: $0.name, platform: $0.platform, away: true, held: $0.held) }
         let waiting = pairing.waitingSends.items.map {
-            TransferLive.make($0, deviceName: pairing.phoneName($0.deviceID), filesOff: online.contains($0.deviceID))
+            TransferLive.make($0, deviceName: pairing.phoneName($0.deviceID), reason: pairing.waitingReason($0.deviceID))
         }
         let trusted = pairing.trustedDevices.map { TransferDevice(id: $0.id, name: $0.name) }
         refresh(TransfersSource(rows: Array(pairing.fileTransfers.values), entries: history.entries, waiting: waiting, connected: connected, away: away, trusted: trusted,

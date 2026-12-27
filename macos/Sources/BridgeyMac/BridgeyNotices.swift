@@ -265,6 +265,8 @@ final class PairingAttention {
 // MARK: - A send that failed out of sight
 
 enum SendFailures {
+    static func title(_ device: String) -> String { String(format: L10n.text("send.failed.title", fallback: "Not sent to %@"), device) }
+
     /// A file or folder this Mac was sending that ended without arriving, and not because someone here cancelled it.
     static func isFailedSend(_ row: FileTransferRow) -> Bool {
         guard !row.active, row.retryable, !row.incoming else { return false }
@@ -318,7 +320,7 @@ final class SendFailureWatcher {
         for (deviceID, rows) in Dictionary(grouping: failed, by: { $0.deviceID ?? "" }) {
             BridgeyNotice.post(
                 id: "bridgey.send.failed.\(deviceID)", kind: BridgeyNotice.transfers,
-                title: String(format: L10n.text("send.failed.title", fallback: "Not sent to %@"), pairing.phoneName(deviceID)),
+                title: SendFailures.title(pairing.phoneName(deviceID)),
                 body: SendFailures.body(rows.map { $0.folder?.displayName ?? $0.name })
             )
         }

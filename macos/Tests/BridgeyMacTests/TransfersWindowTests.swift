@@ -112,10 +112,13 @@ final class TransfersWindowTests: XCTestCase {
         upload.upload = true
         var waited = entry("waited", now, "brief.pdf", direction: .sent, outcome: .failed)
         waited.waited = true
+        var unsure = entry("unsure", now, "plan.pdf", direction: .sent, outcome: .incomplete)
+        unsure.unsure = true
         let list = items([entry("sent", now, "a.pdf", direction: .sent, outcome: .incomplete), entry("done", now, "b.pdf", direction: .sent),
-                          entry("received", now, "c.pdf", outcome: .failed), upload, waited])
-        XCTAssertEqual(Set(list.filter(\.canRetry).map(\.id)), ["sent", "waited"])
+                          entry("received", now, "c.pdf", outcome: .failed), upload, waited, unsure])
+        XCTAssertEqual(Set(list.filter(\.canRetry).map(\.id)), ["sent", "waited", "unsure"])
         XCTAssertEqual(list.first { $0.id == "waited" }?.reason, "Waited 24 hours")
+        XCTAssertEqual(list.first { $0.id == "unsure" }?.reason, "May have arrived")
     }
 
     // MARK: Selection

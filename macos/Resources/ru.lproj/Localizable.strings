@@ -144,11 +144,6 @@
 "devices.restricted.detail" = "Сопряжено через Tailscale или это сервер: с ним ничего не делится, пока вы не доверите ему.";
 "devices.pair.searching" = "Поиск устройств Bridgey в Wi-Fi и Tailscale…";
 "devices.permissions.intro" = "Что этот Mac передаёт на %@.";
-"drop.detail" = "Это окно останется открытым при переходе в Finder.";
-"drop.hint" = "Перетащите файлы или папки, чтобы по очереди отправить их на выбранное устройство";
-"drop.ready" = "Перетащите файлы или папки в эту область. Они отправляются по очереди, папка сохраняет вложенные папки.";
-"drop.title" = "Перетащите сюда файлы или папки для отправки";
-"drop.unavailable" = "Сначала создайте пару с устройством и включите передачу файлов.";
 "feature.battery.detail" = "Уровень заряда в обе стороны";
 "feature.calls.detail" = "Начинать звонки на телефоне с этого Mac";
 "feature.clipboard.detail" = "Скопируйте здесь, вставьте там";
@@ -278,6 +273,8 @@
 "panel.battery" = "Заряд %d%%";
 "panel.battery.charging" = "Заряд %d%%, заряжается";
 "panel.call.usePhone" = "Управляйте звонком на телефоне.";
+"panel.batch.cancelFiles" = "Отменить файлы (%d)";
+"panel.batch.cancelItems" = "Отменить объекты (%d)";
 "panel.batch.done" = "Готово: %d";
 "panel.batch.failedFiles" = "Не доставлено файлов: %d";
 "panel.batch.failedItems" = "Не доставлено объектов: %d";
@@ -1022,6 +1019,7 @@
 "transfers.window.waiting.hidden" = "Скрыто";
 "transfers.window.cancel.item" = "Отменить: %@";
 "transfers.window.resumes" = "Продолжится, когда устройство вернётся";
+"transfers.window.resumes.held" = "Продолжится после подключения";
 "transfers.window.today" = "Сегодня передано %@";
 "transfers.window.todayFastest" = "Сегодня передано %1$@, максимум %2$@";
 "transfers.window.folder" = "Папка Bridgey";
@@ -1030,6 +1028,7 @@
 "transfers.window.gone" = "Перемещён или удалён";
 "transfers.window.sendTo" = "Отправить на";
 "transfers.window.sendTo.away" = "%@, когда появится связь";
+"transfers.window.sendTo.held" = "%@, после подключения";
 "transfers.window.clear" = "Очистить историю…";
 "transfers.window.empty" = "Перетащите файлы сюда, чтобы отправить";
 "transfers.window.drop" = "Отпустите, чтобы отправить";
@@ -1039,6 +1038,7 @@
 "transfers.window.reason.cancelled" = "Отменено";
 "transfers.window.reason.stalled" = "Нет данных 2 минуты";
 "transfers.window.reason.waited" = "Ожидание длилось 24 часа";
+"transfers.window.reason.unsure" = "Возможно, доставлено";
 "transfers.window.reason.damaged" = "Файл пришёл повреждённым";
 "transfers.window.reason.filesOff" = "Передача файлов выключена на %@";
 "transfers.window.reason.space" = "Недостаточно свободного места";
@@ -1163,13 +1163,17 @@
 "sendsheet.title" = "Отправить на";
 "sendsheet.noDevice" = "Подключите устройство, чтобы отправить. Файлы можно выбрать уже сейчас.";
 "sendsheet.away" = "Отправится, когда появится связь";
+"sendsheet.held" = "Отправится после подключения";
 "waiting.whenBack" = "Отправится, когда %@ снова будет на связи";
-"waiting.notSent.title" = "Не отправлено на %@";
+"waiting.held" = "Отправится, когда вы подключите %@";
 "waiting.text" = "Текст";
 "waiting.expired.one" = "%@: ожидание длилось 24 часа";
 "waiting.expired" = "Объектов: %d, ожидание длилось 24 часа";
 "waiting.failed.one" = "Не удалось отправить: %@";
 "waiting.failed" = "Не удалось отправить объектов: %d";
+"waiting.unsure.one" = "Возможно, не отправлено: %@";
+"waiting.unsure" = "Возможно, не отправлено объектов: %d";
+"waiting.unsure.body" = "Bridgey остановился, пока %@ сохранял данные. Проверьте там, прежде чем отправлять снова.";
 "sendsheet.added" = "Добавлено";
 "sendsheet.recent" = "Недавние";
 "sendsheet.screenshots" = "Снимки экрана";
@@ -2194,8 +2198,6 @@
 "callcard.phone" = "Телефон: %@";
 "callcard.usePhone" = "Управляйте этим звонком с телефона.";
 "panel.fileTransfers" = "Передача файлов";
-"drop.window.title" = "Bridgey: отправка файлов";
-"drop.area" = "Область для перетаскивания файлов";
 "diagnostics.export.title" = "Экспорт диагностики Bridgey";
 "settings.receiveFolder.choose" = "Выберите, куда Bridgey сохраняет полученные файлы";
 "settings.receiveFolder.prompt" = "Выбрать";

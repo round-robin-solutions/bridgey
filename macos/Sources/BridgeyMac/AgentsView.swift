@@ -92,6 +92,15 @@ enum AgentsText {
         return formatter.string(from: date)
     }
 
+    /// The panel's line; `waiting` is never empty.
+    static func waitingLine(_ waiting: [AgentWaiting]) -> String {
+        let agents = Set(waiting.map { "\($0.phoneID)|\($0.agentID)" }).count
+        guard agents == 1, let first = waiting.first else {
+            return String(format: L10n.agents("mac.waiting", fallback: "%1$d agents are waiting for you"), agents)
+        }
+        return String(format: L10n.agents("mac.waiting.one", fallback: "%1$@ is waiting for you"), first.agentName)
+    }
+
     static func subtitle(_ agent: AgentDevice) -> String {
         let os = agent.os.isEmpty ? agent.platform : agent.os
         return String(format: L10n.agents("agent.subtitle", fallback: "Command-line agent on %1$@"), os)

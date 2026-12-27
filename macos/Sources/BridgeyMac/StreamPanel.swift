@@ -39,6 +39,8 @@ struct PanelModel {
     var transfers: [FileTransferRow] = []
     /// Finished transfers since the oldest one still moving began, newest first: how many of a batch are done.
     var recentTransfers: [TransferHistoryEntry] = []
+    /// What waits for a device, one card each.
+    var waiting: [PanelWaiting] = []
     /// Folder cards drawn expanded (screenshots; in the app the card's disclosure decides).
     var expandedTransfers: Set<String> = []
     var hasTransferHistory = false
@@ -51,6 +53,10 @@ struct PanelModel {
     var receivedLinkFrom: String?
     var ringing: RingingState?
     var call: RemoteCallStatus?
+    /// How Answer, Decline or Hang up pressed on this Mac is going.
+    var callProgress: CallCardProgress?
+    /// Permissions agents asked for, answered in Settings > Devices.
+    var agentsWaiting: [AgentWaiting] = []
     /// Codes from messages and email: every live code (ten minutes each, at most five), newest first.
     var codes: [LiveCodeCard] = []
     /// Latest, use this one or Older, replaced, by card.
@@ -170,6 +176,7 @@ struct PanelActions {
     var dismissLink: () -> Void = {}
     var cancelTransfer: (String) -> Void = { _ in }
     var cancelTransfers: ([String]) -> Void = { _ in }
+    var cancelWaiting: ([String]) -> Void = { _ in }
     var dismissTransfers: ([String]) -> Void = { _ in }
     var retryTransfer: (String) -> Void = { _ in }
     var resumeTransfer: (String) -> Void = { _ in }
@@ -197,15 +204,14 @@ struct PanelActions {
     var update = UpdateFlowActions()
     var updateAll = UpdateAllActions()
     var retryPairingStore: () -> Void = {}
-    /// Files 2.0: the Phone files window (nil: the selected phone), the History window, the Tray,
-    /// a drop on one device's tile, and Show in Finder for a transfer row.
+    /// Files 2.0: the Phone files window (nil: the selected phone), the History window, the Tray, and Show in Finder for a
+    /// transfer row.
     var openPhoneFiles: (String?) -> Void = { _ in }
     var openTransferHistory: () -> Void = {}
     /// Text messages: the Messages window.
     var openMessages: () -> Void = {}
     var openCalls: () -> Void = {}
     var openTray: () -> Void = {}
-    var dropFilesOnDevice: ([URL], String) -> Bool = { _, _ in false }
     var showInFinder: (URL) -> Void = { _ in }
 }
 
@@ -281,6 +287,16 @@ struct StreamPanelView: View {
             .padding(.horizontal, 12)
             .padding(.top, 12)
         }
+        if !model.agentsWaiting.isEmpty {
+            NoticeBanner(
+                symbol: "terminal",
+                text: AgentsText.waitingLine(model.agentsWaiting),
+                button: L10n.text("action.open", fallback: "Open"),
+                action: actions.openDeviceSettings
+            )
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+        }
         LiveCards(model: model, actions: actions)
         StreamList(rows: model.rows, showPreviews: model.showPreviews, now: model.now, hasLiveCards: hasLiveCards,
                    appOffDevices: model.appOffDevices, callsDevices: model.callsDevices, actions: actions)
@@ -301,7 +317,7 @@ struct StreamPanelView: View {
     }
 
     private var hasLiveCards: Bool {
-        !model.transfers.isEmpty || model.receivedLink != nil || model.ringing != nil || model.call != nil || !model.codes.isEmpty || model.codeModel != nil || model.showsUpdateCard || model.updateAll.showsPanelCard
+        !model.transfers.isEmpty || !model.waiting.isEmpty || model.receivedLink != nil || model.ringing != nil || model.call != nil || !model.codes.isEmpty || model.codeModel != nil || model.showsUpdateCard || model.updateAll.showsPanelCard
     }
 
     @ViewBuilder private var stateCard: some View {
@@ -828,16 +844,23 @@ private struct LiveCards: View {
     var body: some View {
         VStack(spacing: 8) {
             if let call = model.call {
+                let waitingFor = model.callProgress?.state == .waiting ? model.callProgress?.actionID : nil
                 LiveCard(symbol: "phone.fill", tint: .green, title: remoteCallStatusTitle(call.type),
-                         detail: call.caller.isEmpty ? call.applicationName : call.caller) {
-                    if call.actions.isEmpty {
+                         detail: [call.caller.isEmpty ? call.applicationName : call.caller, callCardLine(call, model.callProgress)]
+                             .compactMap { $0 }.joined(separator: "\n"), detailLines: 3) {
+                    if !call.actions.isEmpty {
+                        ForEach(visibleCallActions(call.actions, limit: 3)) { action in
+                            Button { actions.callAction(action) } label: {
+                                if waitingFor == action.id { ProgressView().controlSize(.small) } else { Text(action.title) }
+                            }
+                            .buttonStyle(PillButtonStyle(kind: callKind(action.title), height: 28))
+                            .disabled(waitingFor != nil)
+                            .accessibilityLabel(action.title)
+                        }
+                    } else if model.callProgress?.state != .failed {
+                        // The line above already says it when the phone went away.
                         Text(L10n.text("panel.call.usePhone", fallback: "Use the phone to control this call."))
                             .font(BrandFont.body(12))
-                    } else {
-                        ForEach(visibleCallActions(call.actions, limit: 3)) { action in
-                            Button(action.title) { actions.callAction(action) }
-                                .buttonStyle(PillButtonStyle(kind: callKind(action.title), height: 28))
-                        }
                     }
                 }
                 .id("call")
@@ -909,6 +932,10 @@ private struct LiveCards: View {
                 transferCard(card)
                     .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
             }
+            ForEach(model.waiting) { card in
+                waitingCard(card)
+                    .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, hasCards ? 12 : 0)
@@ -927,7 +954,20 @@ private struct LiveCards: View {
         if model.updateAll.showsPanelCard { keys.append("updateAll") }
         if model.showsUpdateCard { keys.append("update") }
         keys += model.transferCards.map { "transfer:\($0.id)" }
+        keys += model.waiting.map(\.id)
         return keys
+    }
+
+    private func waitingCard(_ card: PanelWaiting) -> some View {
+        LiveCard(symbol: "clock", tint: .neutral, title: card.title, detail: card.line) {
+            if card.reason != .held { details }
+            Button(PanelTransferText.cancel(card.itemIDs.count, files: card.onlyFiles)) { actions.cancelWaiting(card.itemIDs) }
+                .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+            if card.reason == .held {
+                Button(L10n.text("panel.connect", fallback: "Connect")) { actions.retryDevice(card.deviceID) }
+                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+            }
+        }
     }
 
     @ViewBuilder private func transferCard(_ card: PanelTransferCard) -> some View {
@@ -1024,7 +1064,7 @@ private struct BatchLiveCard: View {
             Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
                 .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
             // Waiting files first, so stopping one never starts the next.
-            Button(L10n.text("transfers.cancelAll", fallback: "Cancel All")) { actions.cancelTransfers(batch.rows.reversed().map(\.id)) }
+            Button(PanelTransferText.cancel(batch.rows.count, files: !batch.hasFolders)) { actions.cancelTransfers(batch.rows.reversed().map(\.id)) }
                 .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
         }
     }
@@ -1902,6 +1942,7 @@ private struct FileDrop: ViewModifier {
 struct BridgeyPanel: View {
     @ObservedObject var discovery: BonjourDiscovery
     @ObservedObject var pairing: PairingCoordinator
+    @ObservedObject var waitingSends: WaitingSends
     @ObservedObject var settings: BridgeySettings
     @ObservedObject var activity: ActivityLog
     @ObservedObject var quickActions: QuickActions
@@ -1924,6 +1965,7 @@ struct BridgeyPanel: View {
         self.updater = updater
         self.discovery = discovery
         self.pairing = pairing
+        waitingSends = pairing.waitingSends
         self.settings = settings
         activity = pairing.activity
         quickActions = pairing.quickActions
@@ -1981,6 +2023,7 @@ struct BridgeyPanel: View {
         if moving.count > 1, let start = transferRunStart(moving) {
             model.recentTransfers = Array(pairing.transferHistory.entries.prefix(while: { $0.date >= start }))
         }
+        model.waiting = PanelWaiting.cards(waitingSends.items, deviceName: { pairing.phoneName($0) }, reason: { pairing.waitingReason($0) })
         // The history outlives the connection and a restart, so its button does too.
         model.hasTransferHistory = !pairing.fileTransfers.isEmpty || !pairing.transferHistory.entries.isEmpty
         if let target = model.targetDeviceID, pairing.textMessagesAvailable(for: target) {
@@ -2001,7 +2044,9 @@ struct BridgeyPanel: View {
             // Whichever phone rings, selected or not: Stop stops them all.
             model.ringing = .phone(phone.name)
         }
-        model.call = pairing.remoteCall
+        model.call = pairing.remoteCall ?? pairing.lostCall
+        model.callProgress = pairing.callProgress.flatMap { progress in model.call.map(progress.isAbout) == true ? progress : nil }
+        model.agentsWaiting = pairing.agentsWaiting
         model.codes = Array(pairing.liveCodeCards.prefix(CodeCards.maximumLive))
         model.codeMarks = pairing.liveCodeMarks
         model.codeModel = CodeModelPanelState.shown(download: codeModel.download, finished: codeModel.justFinished)
@@ -2082,14 +2127,8 @@ struct BridgeyPanel: View {
         actions.openLink = { quickActions.openLink() }
         actions.dismissLink = { quickActions.dismissLink() }
         actions.cancelTransfer = { pairing.cancelFileTransfer(id: $0) }
-        actions.cancelTransfers = { ids in
-            // Everything that moves is stopped in one step, so nothing waiting starts in between.
-            if Set(pairing.fileTransfers.values.filter(\.active).map(\.id)).isSubset(of: ids) {
-                pairing.cancelFileTransfer()
-            } else {
-                ids.forEach { pairing.cancelFileTransfer(id: $0) }
-            }
-        }
+        actions.cancelTransfers = { pairing.cancelTransfers($0) }
+        actions.cancelWaiting = { waitingSends.remove(Set($0)) }
         actions.dismissTransfers = { live.dismissTransfers($0) }
         actions.retryTransfer = { pairing.retryFileTransfer(id: $0) }
         actions.resumeTransfer = { pairing.resumeFolderTransfer(id: $0) }
@@ -2142,7 +2181,6 @@ struct BridgeyPanel: View {
         actions.openMessages = { MessagesWindowController.show(pairing: pairing, phoneID: model.targetDeviceID) }
         actions.openCalls = { CallsWindowController.show(pairing: pairing, phoneID: model.targetDeviceID) }
         actions.openTray = { TrayController.show(pairing: pairing) }
-        actions.dropFilesOnDevice = { pairing.sendDroppedFiles($0, to: $1) }
         actions.showInFinder = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
         return actions
     }
