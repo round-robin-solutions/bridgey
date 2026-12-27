@@ -64,7 +64,7 @@ enum SetupPermission: String, CaseIterable, Identifiable, Codable {
         case .notifications: L10n.setup("permission.notifications.without", fallback: "Phone alerts, call cards and codes stay silent.")
         case .bluetooth: L10n.setup("permission.bluetooth.without", fallback: "Codes from messages may show \u{201C}hidden\u{201D} on Android 15 and later.")
         case .accessibility: L10n.setup("permission.accessibility.without", fallback: "Remote control cannot move the pointer or type, and Lock from the phone is refused.")
-        case .automation: L10n.setup("permission.automation.without", fallback: "Media controls from the phone do nothing.")
+        case .automation: L10n.setup("permission.automation.without", fallback: "Music and Spotify cannot be controlled from Bridgey.")
         case .browserAutomation: L10n.setup("permission.browserAutomation.without", fallback: "Send the Current Browser Tab cannot read the tab\u{2019}s address.")
         }
     }
