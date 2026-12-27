@@ -59,6 +59,8 @@ struct RemoteCallStatus: Equatable {
     let actions: [RemoteCallAction]
     /// Quiet calls still maintain lifecycle/media barriers and manual controls.
     var presentation: NotificationPresentation = .alert
+    /// The phone that is ringing, for the call card.
+    var deviceName = ""
 }
 
 struct FileTransferRow: Identifiable, Equatable {
@@ -351,6 +353,10 @@ final class PairingCoordinator: ObservableObject {
     @Published private(set) var notificationHistory: [NotificationHistoryItem] = []
     @Published private(set) var remoteCall: RemoteCallStatus?
     @Published private(set) var callStatus: String?
+    /// Answer, Decline or Hang up pressed on this Mac, until the phone does it or does not (CallCardProgress.swift).
+    @Published private(set) var callProgress: CallCardProgress?
+    /// A call whose phone went away while it was being answered or ended: its card stays a moment to say so.
+    private var lostCall: RemoteCallStatus?
     @Published private(set) var pingStatus: String?
     /// The panel's status line for the per-app actions on alert rows (Stop forwarding, Show Alerts).
     @Published private(set) var notificationAppStatus: String?
@@ -623,6 +629,9 @@ final class PairingCoordinator: ObservableObject {
     private var hiddenCallOverlayIdentities = Set<String>()
     private var audibleCallIdentities = Set<String>()
     private var recordedCallIdentities = Set<String>()
+    /// The activity items of calls still ringing, to say how each ended, and the ones declined here.
+    private var ringingCallItems: [String: Int64] = [:]
+    private var declinedCallIdentities = Set<String>()
     /// Calls the user hid or acted on from the Mac: they no longer ring.
     private var silencedCallIdentities = Set<String>()
     private let callRinger = CallRinger()
@@ -5934,15 +5943,54 @@ final class PairingCoordinator: ObservableObject {
         guard activeRemoteCalls.contains(notificationID: call.notificationID, deviceID: call.deviceID),
               call.actions.contains(where: { $0.id == action.id }) else { return }
         // Answering or declining from the Mac stops the ring right away; the phone confirms the rest.
-        silencedCallIdentities.insert(callOverlayIdentity(call.notificationID, deviceID: call.deviceID))
-        logCall("action", call, reason: String(describing: callActionRole(action.title)))
+        let identity = callOverlayIdentity(call.notificationID, deviceID: call.deviceID)
+        let role = callActionRole(action.title)
+        silencedCallIdentities.insert(identity)
+        if role == .end, call.type == "incoming" { declinedCallIdentities.insert(identity) }
+        logCall("action", call, reason: String(describing: role))
         refreshCallRinging()
+        let reachable = registry.session(for: call.deviceID).map { registry.isActive($0) && featureEnabled(.notifications, current: $0) } ?? false
         performAndroidNotificationAction(
             call.notificationID,
             deviceID: call.deviceID,
             actionToken: action.id,
             replyText: nil
         )
+        // Other actions (speaker, mute) change nothing the phone reports, so there is nothing to wait for.
+        if role != .other { followCallAction(CallCardProgress(call: call, actionID: action.id, role: role, state: reachable ? .waiting : .failed)) }
+    }
+
+    private func followCallAction(_ progress: CallCardProgress) {
+        lostCall = nil
+        callProgress = progress
+        publishRemoteCall()
+        guard progress.state == .waiting else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + CallCardProgress.patience) { [weak self] in
+            guard let self, self.callProgress == progress else { return }
+            self.declinedCallIdentities.remove(self.callOverlayIdentity(progress.notificationID, deviceID: progress.deviceID))
+            self.callProgress = progress.failing
+            self.publishRemoteCall()
+        }
+    }
+
+    /// The phone went away before it did what was asked: the card says so for a moment instead of vanishing.
+    private func keepLostCall(_ call: RemoteCallStatus, _ progress: CallCardProgress) {
+        let lost = RemoteCallStatus(notificationID: call.notificationID, deviceID: call.deviceID, applicationName: call.applicationName,
+                                    caller: call.caller, detail: call.detail, type: call.type, actions: [],
+                                    presentation: call.presentation, deviceName: call.deviceName)
+        lostCall = lost
+        callProgress = progress.failing
+        DispatchQueue.main.asyncAfter(deadline: .now() + CallCardProgress.lostCardTime) { [weak self] in
+            guard let self, self.lostCall == lost else { return }
+            self.dropLostCall()
+            self.publishRemoteCall()
+        }
+    }
+
+    private func dropLostCall() {
+        guard lostCall != nil else { return }
+        lostCall = nil
+        callProgress = nil
     }
 
     /// Hide is the only way the call card leaves the screen before the call ends; the menu bar
@@ -5954,6 +6002,7 @@ final class PairingCoordinator: ObservableObject {
             silencedCallIdentities.insert(identity)
             logCall("overlay_hidden", call, reason: "user")
         }
+        dropLostCall()
         callOverlayWindow.hide()
         refreshCallRinging()
     }
@@ -5988,7 +6037,7 @@ final class PairingCoordinator: ObservableObject {
             // them: a different caller while the last call's card was going is a new call, and the
             // last call's hide, silence and history must not carry over.
             activeRemoteCalls.remove(notificationID: ending.notificationID, deviceID: deviceID)
-            forgetCallIdentity(ending)
+            forgetCallIdentity(ending, ended: true)
             logCall("ended", ending, reason: "replaced")
             previous = nil
         }
@@ -6001,7 +6050,8 @@ final class PairingCoordinator: ObservableObject {
             detail: remoteCallDetail(payload.text, type: callType),
             type: callType,
             actions: actions,
-            presentation: payload.presentation ?? .alert
+            presentation: payload.presentation ?? .alert,
+            deviceName: registry.session(for: deviceID)?.peerName ?? trustedName(deviceID)
         ))
         if resumed {
             logCall("removal_cancelled", notificationID: payload.notificationId, deviceID: deviceID, reason: "reposted")
@@ -6018,7 +6068,10 @@ final class PairingCoordinator: ObservableObject {
             let name = trustedDevices.first { $0.id == deviceID }?.name ?? session?.peerName ?? ""
             let caller = payload.title.trimmingCharacters(in: .whitespacesAndNewlines)
             recordActivity(.callShown, deviceID: deviceID, deviceName: name, preview: caller.isEmpty ? nil : caller)
+            if callType == "incoming" { ringingCallItems[identity] = activity.items.first?.id }
         }
+        // Answered, here or on the phone.
+        if callType == "ongoing" { ringingCallItems.removeValue(forKey: identity) }
         // With ringing off, an incoming call still beeps once (the ring itself is in refreshCallRinging).
         if payload.presentation != .quiet, callType == "incoming", !settings.ringForIncomingCalls, !audibleCallIdentities.contains(identity) {
             NSSound.beep()
@@ -6036,9 +6089,13 @@ final class PairingCoordinator: ObservableObject {
         }.map(\.deviceID))
         mediaController.callChanged(active: !legacySources.isEmpty)
         callMedia.setLegacySources(mediaController.pauseForCalls ? legacySources : [])
+        if lostCall == nil, let progress = callProgress, !activeRemoteCalls.all.contains(where: progress.isAbout) { callProgress = nil }
         if let call = activeRemoteCalls.mostRelevantPresented,
            !hiddenCallOverlayIdentities.contains(callOverlayIdentity(call.notificationID, deviceID: call.deviceID)) {
-            callOverlayWindow.show(call)
+            dropLostCall()
+            callOverlayWindow.show(call, progress: callProgress.flatMap { $0.isAbout(call) ? $0 : nil })
+        } else if let lostCall {
+            callOverlayWindow.show(lostCall, progress: callProgress)
         } else {
             callOverlayWindow.hide()
         }
@@ -6416,7 +6473,7 @@ final class PairingCoordinator: ObservableObject {
                 return
             }
             if let call = activeRemoteCalls.remove(notificationID: notificationID, deviceID: deviceID) {
-                forgetCallIdentity(call)
+                forgetCallIdentity(call, ended: true)
                 logCall("ended", call, reason: "phone_confirmed")
                 publishRemoteCall()
             }
@@ -6435,7 +6492,7 @@ final class PairingCoordinator: ObservableObject {
         guard !calls.isEmpty else { return }
         for call in calls {
             callMedia.legacySourceLost(call.deviceID)
-            forgetCallIdentity(call)
+            forgetCallIdentity(call, ended: true)
             logCall("ended", call, reason: "removal_grace")
         }
         let identifiers = calls.map {
@@ -6447,8 +6504,15 @@ final class PairingCoordinator: ObservableObject {
         publishRemoteCall()
     }
 
-    private func forgetCallIdentity(_ call: RemoteCallStatus) {
+    /// `ended`: the phone said the call is over. A phone that only went away leaves how it ended unknown.
+    private func forgetCallIdentity(_ call: RemoteCallStatus, ended: Bool = false) {
         let identity = callOverlayIdentity(call.notificationID, deviceID: call.deviceID)
+        // A dialler may post the answered call under another notification: the same caller still talking was answered.
+        let answered = activeRemoteCalls.all.contains { $0.deviceID == call.deviceID && $0.type == "ongoing" && $0.caller == call.caller }
+        if let item = ringingCallItems.removeValue(forKey: identity), ended, !answered {
+            activity.setCallOutcome(id: item, declinedCallIdentities.contains(identity) ? .declined : .missed)
+        }
+        declinedCallIdentities.remove(identity)
         hiddenCallOverlayIdentities.remove(identity)
         audibleCallIdentities.remove(identity)
         recordedCallIdentities.remove(identity)
@@ -6461,6 +6525,9 @@ final class PairingCoordinator: ObservableObject {
         let calls = activeRemoteCalls.removeAll(deviceID: id)
         guard !calls.isEmpty else { return }
         callMedia.legacySourceLost(id)
+        if reason == "disconnected", let progress = callProgress, progress.state == .waiting, let call = calls.first(where: progress.isAbout) {
+            keepLostCall(call, progress)
+        }
         for call in calls {
             forgetCallIdentity(call)
             logCall("cleared", call, reason: reason)
@@ -6484,6 +6551,10 @@ final class PairingCoordinator: ObservableObject {
         audibleCallIdentities.removeAll()
         recordedCallIdentities.removeAll()
         silencedCallIdentities.removeAll()
+        ringingCallItems.removeAll()
+        declinedCallIdentities.removeAll()
+        lostCall = nil
+        callProgress = nil
         callRinger.update(ringing: false)
         callOverlayWindow.hide()
         guard !calls.isEmpty else { return }

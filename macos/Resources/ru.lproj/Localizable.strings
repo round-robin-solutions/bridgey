@@ -25,6 +25,7 @@
 "calls.audio" = "Звук звонка остаётся на %@ или в его наушниках.";
 "calls.call" = "Позвонить";
 "calls.call.help" = "Позвонить (Return)";
+"calls.declined" = "Отклонён";
 "calls.clear" = "Очистить (Esc)";
 "calls.delete" = "Удалить";
 "calls.empty.contactsOff" = "Разрешите Bridgey доступ к контактам на %@, чтобы искать по имени. Номера работают уже сейчас.";
@@ -37,9 +38,12 @@
 "calls.field" = "Имя или номер";
 "calls.menu.call" = "Позвонить: %@";
 "calls.menu.copy" = "Скопировать номер";
+"calls.menu.message" = "Написать: %@";
 "calls.menu.whatsApp" = "Звонок в WhatsApp";
 "calls.menu.whatsAppMac" = "Открыть в WhatsApp на этом Mac";
 "calls.menu.whatsAppVideo" = "Видеозвонок в WhatsApp";
+"calls.message" = "Написать";
+"calls.missed" = "Пропущен";
 "calls.notice.confirm" = "Нажмите на уведомление на %@, чтобы начать звонок.";
 "calls.notice.disabled" = "%@ не разрешает этому Mac звонить. Включите это в Bridgey на телефоне: Настройки > Звонки.";
 "calls.notice.emergency" = "Экстренные номера набирайте с телефона.";
@@ -502,7 +506,11 @@
 "alerts.window" = "Уведомления";
 "stream.automatic" = "Автоматически";
 "stream.call" = "Входящий звонок";
+"stream.call.declined" = "Отклонённый звонок";
+"stream.call.declinedFrom" = "Отклонённый звонок: %@";
 "stream.call.from" = "Звонок: %@";
+"stream.call.missed" = "Пропущенный звонок";
+"stream.call.missedFrom" = "Пропущенный звонок: %@";
 "stream.call.started" = "Звонок начат на %@";
 "stream.calls" = "%d звонк.";
 "stream.clip.failed" = "Не удалось вставить с %@";
@@ -1511,6 +1519,9 @@
 "sms.archived" = "Архив";
 "sms.archived.empty" = "В архиве пусто. Переписка в архиве скрыта до нового сообщения.";
 "sms.archived.help" = "Переписки в архиве";
+"sms.away" = "%@ не на связи";
+"sms.away.messages" = "Эти сообщения загрузятся, когда %@ снова будет на связи.";
+"sms.away.send" = "Отправить можно будет, когда %@ снова будет на связи.";
 "sms.back" = "Назад ко всем перепискам";
 "sms.cannotSend" = "Разрешите Bridgey доступ к SMS на телефоне, чтобы отправлять отсюда.";
 "sms.code.copied" = "Скопировано";
@@ -1541,10 +1552,13 @@
 "sms.group" = "Групповые переписки на этом Mac только для чтения. Отвечайте с телефона.";
 "sms.limits" = "Групповые переписки и картинки";
 "sms.limits.detail" = "Их можно читать здесь. Отвечать в группах и отправлять картинки можно с телефона.";
+"sms.link.copy" = "Скопировать ссылку";
+"sms.link.open" = "Открыть ссылку";
 "sms.message.copy" = "Скопировать текст";
 "sms.message.delete" = "Удалить с этого Mac…";
 "sms.message.details" = "Подробности";
 "sms.message.forward" = "Переслать…";
+"sms.message.select" = "Выделить текст…";
 "sms.muted" = "Без звука";
 "sms.notice.blockNoAnswer" = "%@ не ответил. Обновите на нём Bridgey и попробуйте снова.";
 "sms.notice.blockNotified" = "Нажмите уведомление Bridgey на %1$@, чтобы открыть заблокированные номера, и добавьте %2$@.";
@@ -1559,19 +1573,26 @@
 "sms.notice.noAction" = "Прочитано на этом Mac. На %@ переписка осталась непрочитанной: в приложении сообщений нет отметки о прочтении.";
 "sms.notice.noAnswer" = "Прочитано на этом Mac. %@ не ответил, поэтому там переписка может остаться непрочитанной.";
 "sms.notice.noAnswer.many" = "Прочитано на этом Mac. %@ не ответил, поэтому там переписки могут остаться непрочитанными.";
+"sms.notice.notSent" = "Не удалось отправить. Ваш текст сохранён.";
 "sms.notice.notShown" = "Прочитано на этом Mac. На %@ переписка осталась непрочитанной: уведомления уже не было.";
 "sms.notice.stay.many" = "Прочитано на этом Mac. На %@ они остались непрочитанными: отметить там можно только переписку с уведомлением.";
 "sms.onThisMac" = "На этом Mac";
 "sms.image" = "Изображение";
+"sms.image.away" = "Загрузится, когда телефон снова будет на связи";
+"sms.image.copy" = "Скопировать картинку";
 "sms.image.failed" = "Изображение недоступно";
+"sms.image.file" = "Картинка %@";
+"sms.image.help" = "Нажмите, чтобы открыть, или перетащите";
+"sms.image.save" = "Сохранить картинку…";
 "sms.keep" = "Хранить переписку на этом Mac";
 "sms.keep.detail" = "До 200 переписок, доступных только вашей учётной записи, чтобы они открывались сразу. Если выключено, они каждый раз загружаются с телефона. Изображения не сохраняются.";
 "sms.loading" = "Загрузка…";
 "sms.loadingFrom" = "Загружаем переписку с %@…";
 "sms.new" = "Новое сообщение";
+"sms.new.help" = "Новое сообщение (⌘N)";
 "sms.newConversation" = "Новая переписка";
 "sms.noMessages" = "Сообщений пока нет.";
-"sms.noPhone.detail" = "Переписка видна здесь, пока телефон подключён.";
+"sms.noPhone.detail" = "Переписка появится здесь, когда телефон подключится.";
 "sms.noPhone.title" = "Подключите телефон";
 "sms.noThreads" = "Переписок пока нет.";
 "sms.off.button" = "Включить";
@@ -1595,6 +1616,7 @@
 "sms.reason.permission" = "Разрешите Bridgey доступ к SMS на телефоне.";
 "sms.reason.radioOff" = "Мобильная сеть на телефоне выключена.";
 "sms.reason.rateLimited" = "Слишком много сообщений подряд. Подождите немного и попробуйте снова.";
+"sms.reason.unconfirmed" = "%@ не подтвердил отправку.";
 "sms.reply" = "Ответить";
 "sms.reply.placeholder" = "Сообщение";
 "sms.replyFailed" = "Не удалось отправить ответ";
@@ -1617,7 +1639,7 @@
 "sms.snippet.image" = "Изображение";
 "sms.state.noContacts" = "Имена скрыты, пока на телефоне не разрешён доступ к контактам";
 "sms.state.noPhone" = "Телефон не подключён";
-"sms.state.noPhone.detail" = "Переписка видна, пока телефон подключён.";
+"sms.state.noPhone.detail" = "Новые сообщения придут, когда телефон подключится.";
 "sms.state.permission" = "На телефоне доступ к SMS ещё не разрешён. Разрешите его на странице «Разрешения» в Bridgey.";
 "sms.state.phoneOff" = "Выключено на телефоне. Включите SMS в Bridgey на нём.";
 "sms.state.readOnly" = "Чтение разрешено, отправка на телефоне не разрешена";
@@ -1630,7 +1652,9 @@
 "sms.status.sent" = "Отправлено";
 "sms.title" = "SMS";
 "sms.to" = "Кому:";
+"sms.to.away" = "Искать по имени можно будет, когда %@ снова будет на связи. Номера работают уже сейчас.";
 "sms.to.hint" = "Введите имя из контактов телефона или номер.";
+"sms.to.none" = "Контакты по запросу «%@» не найдены.";
 "sms.to.number" = "Написать на %@";
 "sms.to.placeholder" = "Имя или номер";
 "sms.today" = "Сегодня";
@@ -2084,8 +2108,12 @@
 "status.filesOffOn" = "Передача файлов выключена на %@";
 
 /* Window titles and labels that were English only (accessibility and localisation review, 1.0). */
+"callcard.answering" = "Отвечаем на %@…";
+"callcard.ending" = "Завершаем звонок на %@…";
+"callcard.failed" = "%@ не ответил. Воспользуйтесь телефоном.";
 "callcard.hide" = "Скрыть управление звонком";
 "callcard.hide.help" = "Скрыть управление звонком. Оно останется в Bridgey";
+"callcard.phone" = "Телефон: %@";
 "callcard.usePhone" = "Управляйте этим звонком с телефона.";
 "panel.fileTransfers" = "Передача файлов";
 "drop.window.title" = "Bridgey: отправка файлов";

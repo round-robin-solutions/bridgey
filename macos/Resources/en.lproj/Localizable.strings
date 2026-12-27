@@ -25,6 +25,7 @@
 "calls.audio" = "Call audio stays on %@ or its earbuds.";
 "calls.call" = "Call";
 "calls.call.help" = "Call (Return)";
+"calls.declined" = "Declined";
 "calls.clear" = "Clear (Esc)";
 "calls.delete" = "Delete";
 "calls.empty.contactsOff" = "Allow Contacts in Bridgey on %@ to search names. Numbers work now.";
@@ -37,9 +38,12 @@
 "calls.field" = "Name or number";
 "calls.menu.call" = "Call %@";
 "calls.menu.copy" = "Copy Number";
+"calls.menu.message" = "Message %@";
 "calls.menu.whatsApp" = "WhatsApp Call";
 "calls.menu.whatsAppMac" = "Open in WhatsApp on This Mac";
 "calls.menu.whatsAppVideo" = "WhatsApp Video Call";
+"calls.message" = "Message";
+"calls.missed" = "Missed";
 "calls.notice.confirm" = "Tap the notification on %@ to start the call.";
 "calls.notice.disabled" = "%@ doesn’t allow this Mac to call. Turn it on in Bridgey there: Settings > Calls.";
 "calls.notice.emergency" = "Call emergency numbers from your phone.";
@@ -502,7 +506,11 @@
 "alerts.window" = "Alerts";
 "stream.automatic" = "Automatic";
 "stream.call" = "Incoming call";
+"stream.call.declined" = "Declined call";
+"stream.call.declinedFrom" = "Declined call from %@";
 "stream.call.from" = "Call from %@";
+"stream.call.missed" = "Missed call";
+"stream.call.missedFrom" = "Missed call from %@";
 "stream.call.started" = "Call placed on %@";
 "stream.calls" = "%d calls";
 "stream.clip.failed" = "Couldn’t paste from %@";
@@ -1511,6 +1519,9 @@
 "sms.archived" = "Archived";
 "sms.archived.empty" = "No archived conversations. Archive one to hide it until a new message arrives.";
 "sms.archived.help" = "Archived conversations";
+"sms.away" = "%@ is away";
+"sms.away.messages" = "These messages load when %@ is back.";
+"sms.away.send" = "You can send when %@ is back.";
 "sms.back" = "Back to all conversations";
 "sms.cannotSend" = "Allow SMS for Bridgey on your phone to send from here.";
 "sms.code.copied" = "Copied";
@@ -1541,10 +1552,13 @@
 "sms.group" = "Group conversations are read only on this Mac. Reply from your phone.";
 "sms.limits" = "Group conversations and pictures";
 "sms.limits.detail" = "You can read them here. Reply to groups and send pictures from your phone.";
+"sms.link.copy" = "Copy Link";
+"sms.link.open" = "Open Link";
 "sms.message.copy" = "Copy text";
 "sms.message.delete" = "Delete from this Mac…";
 "sms.message.details" = "Details";
 "sms.message.forward" = "Forward…";
+"sms.message.select" = "Select text…";
 "sms.muted" = "Muted";
 "sms.notice.blockNoAnswer" = "%@ didn’t answer. Update Bridgey there and try again.";
 "sms.notice.blockNotified" = "Tap Bridgey’s notification on %1$@ to open Blocked numbers, then add %2$@.";
@@ -1559,19 +1573,26 @@
 "sms.notice.noAction" = "Read on this Mac. It stays unread on %@: the messaging app offers no Mark as read.";
 "sms.notice.noAnswer" = "Read on this Mac. %@ didn’t answer, so it may still show as unread there.";
 "sms.notice.noAnswer.many" = "Read on this Mac. %@ didn’t answer, so they may still show as unread there.";
+"sms.notice.notSent" = "Couldn’t send it. Your text is still here.";
 "sms.notice.notShown" = "Read on this Mac. It stays unread on %@: its notification was already gone.";
 "sms.notice.stay.many" = "Read on this Mac. They stay unread on %@: only a conversation with a notification there can be marked.";
 "sms.onThisMac" = "On this Mac";
 "sms.image" = "Image";
+"sms.image.away" = "Loads when your phone is back";
+"sms.image.copy" = "Copy Picture";
 "sms.image.failed" = "Image not available";
+"sms.image.file" = "Picture %@";
+"sms.image.help" = "Click to open, or drag it out";
+"sms.image.save" = "Save Picture…";
 "sms.keep" = "Keep conversations on this Mac";
 "sms.keep.detail" = "Up to 200 conversations, readable only by your account, so they open instantly. Off: they load from the phone each time. Images are never kept.";
 "sms.loading" = "Loading…";
 "sms.loadingFrom" = "Loading conversations from %@…";
 "sms.new" = "New message";
+"sms.new.help" = "New message (⌘N)";
 "sms.newConversation" = "New conversation";
 "sms.noMessages" = "No messages yet.";
-"sms.noPhone.detail" = "Your conversations show here while your phone is connected.";
+"sms.noPhone.detail" = "Your conversations show here once your phone connects.";
 "sms.noPhone.title" = "Connect your phone";
 "sms.noThreads" = "No conversations yet.";
 "sms.off.button" = "Turn on";
@@ -1595,6 +1616,7 @@
 "sms.reason.permission" = "Allow SMS for Bridgey on the phone.";
 "sms.reason.radioOff" = "The phone’s mobile network is off.";
 "sms.reason.rateLimited" = "Too many texts at once. Wait a moment and try again.";
+"sms.reason.unconfirmed" = "%@ didn’t confirm it.";
 "sms.reply" = "Reply";
 "sms.reply.placeholder" = "Text message";
 "sms.replyFailed" = "Couldn’t send your reply";
@@ -1617,7 +1639,7 @@
 "sms.snippet.image" = "Image";
 "sms.state.noContacts" = "Names hidden until Contacts is allowed on the phone";
 "sms.state.noPhone" = "No phone connected";
-"sms.state.noPhone.detail" = "Conversations show while your phone is connected.";
+"sms.state.noPhone.detail" = "New messages arrive when your phone connects.";
 "sms.state.permission" = "SMS is not allowed on the phone yet. Allow it on Bridgey’s Permissions page there.";
 "sms.state.phoneOff" = "Off on the phone. Turn on Text messages in Bridgey there.";
 "sms.state.readOnly" = "Reading allowed; sending is not allowed on the phone";
@@ -1630,7 +1652,9 @@
 "sms.status.sent" = "Sent";
 "sms.title" = "Text messages";
 "sms.to" = "To:";
+"sms.to.away" = "You can search names when %@ is back. Numbers work now.";
 "sms.to.hint" = "Type a name from your phone’s contacts, or a number.";
+"sms.to.none" = "No contacts match “%@”.";
 "sms.to.number" = "Text %@";
 "sms.to.placeholder" = "Name or number";
 "sms.today" = "Today";
@@ -2084,8 +2108,12 @@
 "status.filesOffOn" = "File transfer is turned off on %@";
 
 /* Window titles and labels that were English only (accessibility and localisation review, 1.0). */
+"callcard.answering" = "Answering on %@…";
+"callcard.ending" = "Ending the call on %@…";
+"callcard.failed" = "%@ didn’t respond. Use the phone.";
 "callcard.hide" = "Hide call controls";
 "callcard.hide.help" = "Hide call controls; they remain available in Bridgey";
+"callcard.phone" = "On %@";
 "callcard.usePhone" = "Use the phone to control this call.";
 "panel.fileTransfers" = "File transfers";
 "drop.window.title" = "Bridgey File Drop";

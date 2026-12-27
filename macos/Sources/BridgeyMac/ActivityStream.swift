@@ -95,6 +95,14 @@ enum ActivityKind: String, CaseIterable, Codable {
     var isSettingsSync: Bool { self == .settingsSynced }
 }
 
+/// How a call that rang ended, kept in its item's `content`. An answered call has none, as calls from before this.
+enum ActivityCallOutcome: String {
+    /// Nobody answered, or it was declined on the phone: the phone does not say which.
+    case missed
+    /// Declined on this Mac.
+    case declined
+}
+
 enum ActivityRules {
     /// A `paired` item is written for a pairing: a code both people confirmed, or a device trusted for the first time.
     /// A reconnect authenticates and saves trust too, but it is no activity (before 0.10.0-rr.1-beta.19 every reconnect
@@ -122,7 +130,8 @@ struct ActivityItem: Codable, Equatable, Identifiable {
     let at: Date
     /// Clipboard offers and folders: total size in bytes.
     var bytes: Int64? = nil
-    /// Clipboard offers: "text", "image" or "file". Folders: the detail facts (`FolderActivityDetail`).
+    /// Clipboard offers: "text", "image" or "file". Folders: the detail facts (`FolderActivityDetail`). Calls that rang:
+    /// how they ended (`ActivityCallOutcome`).
     var content: String? = nil
     /// Folders: how many files the folder has.
     var fileCount: Int? = nil
@@ -367,6 +376,7 @@ enum ActivityHistory {
         // A version name, or a short key (busy activity, skip reason, failure).
         if kind.isAutoUpdate { return clean(value, limit: 64) }
         if kind.isSettingsSync { return SettingsSyncDetail.clean(value) }
+        if kind == .callShown { return value.flatMap(ActivityCallOutcome.init(rawValue:))?.rawValue }
         return nil
     }
 
@@ -622,6 +632,13 @@ final class ActivityLog: ObservableObject {
         items = updated
         store?.save(updated)
         return true
+    }
+
+    /// The call that rang is over without being answered here or on the phone.
+    func setCallOutcome(id: Int64, _ outcome: ActivityCallOutcome) {
+        guard let index = items.firstIndex(where: { $0.id == id && $0.kind == .callShown }) else { return }
+        items[index].content = outcome.rawValue
+        store?.save(items)
     }
 
     /// Dismiss on a stream row: the item leaves the stream and the stored log.

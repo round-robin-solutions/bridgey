@@ -79,6 +79,10 @@ final class StreamModelTests: XCTestCase {
         XCTAssertNil(ActivityText.detail(item(.clipboardSent, preview: "Hi"), showPreviews: false))
         XCTAssertEqual(ActivityText.title(item(.callShown, preview: "Mum"), showPreviews: true), "Call from Mum")
         XCTAssertEqual(ActivityText.title(item(.callShown, count: 3), showPreviews: true), "3 calls")
+        var missed = item(.callShown, preview: "Mum")
+        missed.content = ActivityCallOutcome.missed.rawValue
+        XCTAssertEqual(ActivityText.title(missed, showPreviews: true), "Missed call from Mum")
+        XCTAssertEqual(ActivityText.title(missed, showPreviews: false), "Missed call")
         XCTAssertEqual(ActivityText.title(item(.fileSent, file: "invoice-oct.pdf"), showPreviews: true), "invoice-oct.pdf sent")
         XCTAssertEqual(ActivityText.title(item(.notificationsShown, app: "WhatsApp", count: 4), showPreviews: true), "4 WhatsApp alerts")
         XCTAssertEqual(ActivityText.title(item(.notificationsShown, app: "WhatsApp", count: 4), showPreviews: false), "4 alerts")

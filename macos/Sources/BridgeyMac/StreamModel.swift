@@ -225,8 +225,13 @@ enum ActivityText {
                 ? format("stream.alert.app", "1 %@ alert", app)
                 : L10n.plural("stream.alerts.app", fallback: "%1$d %2$@ alerts", item.count, app)
         }
+        let outcome = item.kind == .callShown ? item.content.flatMap(ActivityCallOutcome.init(rawValue:)) : nil
         if showPreviews, item.kind == .callShown, let caller = item.preview {
-            return format("stream.call.from", "Call from %@", caller)
+            switch outcome {
+            case .missed?: return format("stream.call.missedFrom", "Missed call from %@", caller)
+            case .declined?: return format("stream.call.declinedFrom", "Declined call from %@", caller)
+            case nil: return format("stream.call.from", "Call from %@", caller)
+            }
         }
         switch item.kind {
         case .clipboardSent:
@@ -248,6 +253,8 @@ enum ActivityText {
                 ? L10n.text("stream.alert", fallback: "1 alert")
                 : L10n.plural("stream.alerts", fallback: "%d alerts", item.count)
         case .callShown:
+            if item.count == 1, outcome == .missed { return L10n.text("stream.call.missed", fallback: "Missed call") }
+            if item.count == 1, outcome == .declined { return L10n.text("stream.call.declined", fallback: "Declined call") }
             return item.count == 1
                 ? L10n.text("stream.call", fallback: "Incoming call")
                 : L10n.plural("stream.calls", fallback: "%d calls", item.count)
