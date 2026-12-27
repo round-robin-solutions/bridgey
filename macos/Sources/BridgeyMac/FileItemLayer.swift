@@ -79,7 +79,8 @@ struct FileItemLayer: NSViewRepresentable {
             if takesKeyboard { window?.makeFirstResponder(nil) }
             downEvent = event
             let flags = event.modifierFlags.intersection([.command, .shift])
-            if event.clickCount >= 2, flags.isEmpty {
+            // A third click is not another opening.
+            if event.clickCount == 2, flags.isEmpty {
                 downEvent = nil
                 deferredClick = false
                 actions.activate()
@@ -143,7 +144,7 @@ final class FilePastePanel: NSPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
-           event.charactersIgnoringModifiers?.lowercased() == "v", !(firstResponder is NSTextView), let onPaste {
+           event.types("v"), !(firstResponder is NSTextView), let onPaste {
             if !onPaste() { NSSound.beep() }
             return true
         }

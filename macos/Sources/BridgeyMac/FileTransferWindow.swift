@@ -457,11 +457,8 @@ final class TransfersNSWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if !textEditing, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
-            switch event.charactersIgnoringModifiers?.lowercased() {
-            case "c": if onCopy?() == true { return true }
-            case "a": if onSelectAll?() == true { return true }
-            default: break
-            }
+            if event.types("c"), onCopy?() == true { return true }
+            if event.types("a"), onSelectAll?() == true { return true }
         }
         return super.performKeyEquivalent(with: event)
     }

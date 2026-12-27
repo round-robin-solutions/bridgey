@@ -253,7 +253,7 @@ final class RemoteInputHost: ObservableObject {
         case let .key(key, shift):
             injector.press([key.stroke(shift: shift)])
         case let .edit(action):
-            injector.press([action.stroke])
+            injector.press([action.stroke(layout: KeyboardLayout.current())])
         case let .present(action, x, y):
             switch action {
             case .laserOn:

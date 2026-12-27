@@ -412,7 +412,7 @@ struct SendSheetState {
     mutating func handleSelectionKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a" {
+        if flags == .command, event.types("a") {
             selectAll()
             return true
         }

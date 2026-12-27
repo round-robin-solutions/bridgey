@@ -910,13 +910,12 @@ private struct MessagesLiveView: View {
     private func handleKey(_ event: NSEvent) -> Bool {
         guard !BridgeyMenu.shared.isOpen, MessagesWindowController.owns(event.window), model.availability == .ready else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let editing = event.window?.firstResponder is NSText
-        if flags == .command && key == "f" {
+        if flags == .command && event.types("f") {
             selection.searchFocus += 1
             return true
         }
-        if flags == .command && key == "n" {
+        if flags == .command && event.types("n") {
             actions.select(.compose)
             selection.recipientFocus += 1
             return true
@@ -934,7 +933,7 @@ private struct MessagesLiveView: View {
             actions.openPicture(picture)
             return true
         }
-        if flags == [.command, .shift] && key == "u" {
+        if flags == [.command, .shift] && event.types("u") {
             let ids = targets
             guard let phoneID, !ids.isEmpty else { return false }
             if ids.contains(where: { messages.isUnread(phoneID, thread: $0) }) { actions.markRead(ids) } else { actions.markUnread(ids) }

@@ -24,14 +24,21 @@ struct ShortcutCombo: Equatable {
         ("F1", 122), ("F2", 120), ("F3", 99), ("F4", 118), ("F5", 96), ("F6", 97), ("F7", 98), ("F8", 100), ("F9", 101),
         ("F10", 109), ("F11", 103), ("F12", 111),
     ]
-    private static let names = Dictionary(uniqueKeysWithValues: (letters + others).map { ($0.1, $0.0) })
+    /// Letters in some layouts: M in French, W, V and Z in Dvorak.
+    private static let signs: [(String, UInt32)] = [(";", 41), (",", 43), (".", 47), ("/", 44)]
+    private static let names = Dictionary(uniqueKeysWithValues: (letters + signs + others).map { ($0.1, $0.0) })
+    private static let placed = Set((letters + signs).map(\.1))
     private static let marks: [(String, UInt32)] = [
         ("\u{2303}", UInt32(controlKey)), ("\u{2325}", UInt32(optionKey)), ("\u{21E7}", UInt32(shiftKey)), ("\u{2318}", UInt32(cmdKey)),
     ]
 
-    /// "⌃⌥C".
-    var label: String {
-        Self.marks.filter { modifiers & $0.1 != 0 }.map(\.0).joined() + (Self.names[keyCode] ?? "")
+    /// "⌃⌥C", with the letter this key has in the layout in use.
+    var label: String { label(layout: KeyboardLayout.current()) }
+
+    func label(layout: Data?) -> String {
+        let typed = Self.placed.contains(keyCode)
+            ? layout.flatMap { KeyboardLayout.characters(UInt16(keyCode), modifiers: UInt32(cmdKey), in: $0) }?.uppercased() : nil
+        return Self.marks.filter { modifiers & $0.1 != 0 }.map(\.0).joined() + (typed ?? Self.names[keyCode] ?? "")
     }
 
     var stored: String { "\(keyCode):\(modifiers)" }

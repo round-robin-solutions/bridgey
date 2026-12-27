@@ -427,9 +427,9 @@ final class ClipboardHistoryNSWindow: NSWindow {
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let editor = firstResponder as? NSTextView
             let textSelected = editor.map { $0.selectedRange().length > 0 } ?? (firstResponder?.responds(to: #selector(NSText.copy(_:))) == true)
-            if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "c", !textSelected, onCopy?() == true { return }
+            if flags == .command, event.types("c"), !textSelected, onCopy?() == true { return }
             if editor?.string.isEmpty ?? true {
-                if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "z", onUndo?() == true { return }
+                if flags == .command, event.types("z"), onUndo?() == true { return }
                 // Held down from clearing the search, Delete does not go on to the items.
                 if [51, 117].contains(event.keyCode), flags.isEmpty || flags == .command, event.isARepeat || onDelete?() == true { return }
             }

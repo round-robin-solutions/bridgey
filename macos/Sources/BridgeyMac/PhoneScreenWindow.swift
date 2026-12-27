@@ -269,7 +269,7 @@ final class ScreenVideoView: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if let input, input.active(), window?.firstResponder === self, event.modifierFlags.contains(.command),
-           event.charactersIgnoringModifiers?.lowercased() == "v", let text = NSPasteboard.general.string(forType: .string) {
+           event.types("v"), let text = NSPasteboard.general.string(forType: .string) {
             return input.paste(text)
         }
         return super.performKeyEquivalent(with: event)
