@@ -24,7 +24,6 @@
     <string name="action_share">Поделиться</string>
     <string name="action_stop">Стоп</string>
     <string name="action_file">Файл</string>
-    <string name="action_link">Ссылка</string>
     <string name="action_ping">Пинг</string>
     <string name="action_find">Найти</string>
     <string name="action_forget">Забыть</string>
@@ -522,7 +521,6 @@
     <string name="feature_remote_input">Удалённое управление</string>
     <string name="feature_remote_input_detail">Телефон как тачпад и пульт слайдов для %1$s</string>
     <string name="remote_entry_title">Удалённое управление</string>
-    <string name="remote_entry_detail">Тачпад, клавиатура и слайды</string>
     <string name="remote_default_name">Mac</string>
     <string name="remote_shortcut_short">Пульт</string>
     <string name="remote_shortcut_long">Управлять %1$s</string>
@@ -925,7 +923,6 @@
     <string name="health_latency_value">%1$d мс сейчас, обычно %2$d мс</string>
     <string name="health_latency_measuring">Измеряется каждые 10 секунд при подключении</string>
     <string name="health_last_drop">Последний разрыв</string>
-    <string name="health_last_drop_value">%1$s в %2$s</string>
     <string name="health_last_drop_none">Не было с запуска Bridgey</string>
     <string name="health_reconnects">Попытки переподключения сегодня</string>
     <string name="health_discovery">Обнаружение</string>

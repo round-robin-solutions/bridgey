@@ -1622,7 +1622,8 @@ class PairingCoordinator(
 
     /**
      * Local setting and the device's own setting both allow [feature]; [deviceId] null means the selected device.
-     * Never for an agent: this phone starts nothing towards an agent (it only answers it, and sends battery).
+     * Never for an agent: this phone starts nothing towards an agent (it only answers it, and sends battery). Files the
+     * person sends to a server are the one exception, and ask [canSendFilesTo].
      */
     fun isFeatureAvailable(feature: BridgeyFeature, deviceId: String? = null): Boolean {
         val current = sessionFor(deviceId)
@@ -1631,6 +1632,27 @@ class PairingCoordinator(
             ?: defaultFeatureState()[feature]
         return effectiveFeatureAvailable(featureEnabled(feature, current), remote != false)
     }
+
+    /**
+     * A file the person picked may go to [deviceId]: a computer as [isFeatureAvailable] says, or a server that saves
+     * files. Files only, and only from an explicit send: never a default, suggested or automatic target.
+     */
+    fun canSendFilesTo(deviceId: String): Boolean =
+        if (isAgent(deviceId)) serverFilesBlock(deviceId) == null else isFeatureAvailable(BridgeyFeature.FILES, deviceId)
+
+    /** Why the server [deviceId] cannot take a file now, or null when it can. */
+    fun serverFilesBlock(deviceId: String): dev.bridgey.android.agents.ServerFilesBlock? = dev.bridgey.android.agents.serverFilesBlock(
+        connected = registry.session(deviceId) != null,
+        filesOnHere = settings.isEnabled(BridgeyFeature.FILES, deviceId),
+        inbox = registry.state(deviceId)?.remoteInbox == true,
+    )
+
+    /** [deviceId] is ringing this phone. */
+    fun isRingingThisPhone(deviceId: String): Boolean = phoneRingingFrom == deviceId
+
+    private val mutableDeviceMedia = MutableStateFlow<Map<String, MacMediaState>>(emptyMap())
+    /** Each connected computer's own player, for its device page; [QuickActions.media] is the send target's. */
+    val deviceMedia: StateFlow<Map<String, MacMediaState>> = mutableDeviceMedia.asStateFlow()
 
     /**
      * Send clipboard (Home, a device page): the whole clip, images and files included when the Mac
@@ -2966,6 +2988,7 @@ class PairingCoordinator(
         if (message.kind == "media.state") {
             // Each Mac has its own player: keep its state, show the selected device's.
             current.media = payload
+            MacMediaState.parse(payload)?.let { state -> mutableDeviceMedia.update { it + (current.remoteDeviceId to state) } }
             if (registry.target(selectedDeviceId) != current.remoteDeviceId) return
         }
         quickActions.receive(message.kind, payload, current.remoteDeviceId) { kind, reply -> sendQuickPayloadTo(current, kind, reply) }
@@ -3363,7 +3386,8 @@ class PairingCoordinator(
             return null
         }
         val target = connectedSession.remoteDeviceId
-        if (!isFeatureAvailable(BridgeyFeature.FILES, target)) {
+        // A server only when the person chose it: without a device named, the selected one is never an agent.
+        if (if (deviceId == null) !isFeatureAvailable(BridgeyFeature.FILES, target) else !canSendFilesTo(target)) {
             mutableFileTransferStatus.value = appContext.getString(R.string.file_status_off_somewhere)
             return null
         }
@@ -3424,7 +3448,7 @@ class PairingCoordinator(
     private fun startNextQueuedFile(deviceId: String) {
         val queue = fileSendQueues[deviceId] ?: return
         if (registry.session(deviceId) == null) return
-        if (!isFeatureAvailable(BridgeyFeature.FILES, deviceId)) {
+        if (!canSendFilesTo(deviceId)) {
             stopFileQueue(deviceId, appContext.getString(R.string.file_status_off_somewhere))
             return
         }
@@ -3516,6 +3540,7 @@ class PairingCoordinator(
             // The row says "waiting" before the offer leaves: an answer can arrive (and end the file) at once, and a
             // later "waiting" would leave the row active after the file had already ended.
             offeredFiles += transferId
+            connectedSession.personsFiles += transferId
             updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_waiting, peer))
             if (!registry.isActive(connectedSession) || !connectedSession.send(Message(
                     kind = "files.offer",
@@ -3670,6 +3695,7 @@ class PairingCoordinator(
         job.invokeOnCompletion {
             outgoingFileJobs.remove(transferId, job)
             offeredFiles.remove(transferId)
+            connectedSession.personsFiles -= transferId
             outgoingResumes.remove(transferId)
             cameraTransferEnded(transferId)
             finishQueuedFile(transferId)
@@ -3826,7 +3852,7 @@ class PairingCoordinator(
                     if (row?.outcome == TransferEnd.INTERRUPTED) TransferEnd.INTERRUPTED else TransferEnd.FAILED)
                 return@launch
             }
-            if (!isFeatureAvailable(BridgeyFeature.FILES, deviceId)) {
+            if (!canSendFilesTo(deviceId)) {
                 removeFileTransfer(transferId, appContext.getString(R.string.file_status_off_somewhere), TransferEnd.FAILED)
                 return@launch
             }
@@ -3925,6 +3951,7 @@ class PairingCoordinator(
         presenceExpiry.clear()
         presenceChanged()
         quickActions.reset()
+        mutableDeviceMedia.value = emptyMap()
         macActions.reset()
         clipboardSessionEnded(null)
         server?.close()
@@ -3981,6 +4008,7 @@ class PairingCoordinator(
         if (pendingPing?.first == deviceId) clearPingStatus()
         if (isAgent(deviceId)) agents.sessionEnded(deviceId, agentSessionToken)
         macActions.sessionEnded(deviceId)
+        mutableDeviceMedia.update { it - deviceId }
         devicePresence.remove(deviceId)
         presenceExpiry.remove(deviceId)?.cancel()
         presenceChanged()
@@ -4345,8 +4373,11 @@ class PairingCoordinator(
     }
 
     private fun receive(current: Session, message: Message) {
-        // An agent device speaks the agent kinds and what its grants cover; anything else from it is dropped.
-        if (current.agent && !dev.bridgey.android.agents.agentMaySend(message.kind)) {
+        // An agent device speaks the agent kinds, what its grants cover and answers to a file the person sent it;
+        // anything else from it is dropped.
+        if (current.agent && message.kind in dev.bridgey.android.agents.AGENT_FILE_ANSWER_KINDS) {
+            if (message.transferId?.let(current.personsFiles::contains) != true) return
+        } else if (current.agent && !dev.bridgey.android.agents.agentMaySend(message.kind)) {
             if (current.agentDropped++ == 0) BridgeyLogging.w(LogCategory.CONNECTION, "AGENT frame dropped kind=${message.kind.take(32)}")
             val ref = message.messageId
             if (ref != null && registry.isActive(current) && message.sessionId == current.id && current.acceptMessageId(ref)) {
@@ -6104,6 +6135,7 @@ class PairingCoordinator(
                 remotePhoneControl = phoneControl,
                 remoteEdit = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.remote.REMOTE_EDIT_FEATURE_KEY),
                 remoteAgentsMirror = !current.agent && drafts[dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY] == true,
+                remoteInbox = current.agent && current.envelopeKey != null && current.peerLarge && received[BridgeyFeature.FILES] != false,
                 remoteCodesDetect = current.agent && drafts[dev.bridgey.android.agents.CODES_DETECT_FEATURE_KEY] == true,
                 battery = state.battery.takeIf { received[BridgeyFeature.BATTERY] != false },
                 ringing = state.ringing && received[BridgeyFeature.FIND_DEVICE] != false,
@@ -7085,8 +7117,14 @@ class PairingCoordinator(
         /** The peer's latest features.update shows files_large_draft1. */
         @Volatile var peerLarge = false
 
-        /** Single files up to 256 GiB with this peer (FileLimits.kt): both show the key, on protocol 2. */
-        val largeFiles: Boolean get() = peerLarge && envelopeKey != null
+        /**
+         * Single files up to 256 GiB with this peer (FileLimits.kt): both show the key, on protocol 2. This phone does
+         * not show it to an agent, whose limit for a file from here is 10 GiB.
+         */
+        val largeFiles: Boolean get() = peerLarge && envelopeKey != null && !agent
+
+        /** Files the person is sending on this session: the only ones an agent's session carries (AgentFiles.kt). */
+        val personsFiles: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
         /** The peer's latest features.update shows files_parallel_draft1. */
         @Volatile var peerParallel = false
@@ -7177,7 +7215,8 @@ class PairingCoordinator(
 
         /**
          * An agent device (platform `cli`): set once the session authenticated. From then on only the kinds
-         * [dev.bridgey.android.agents.phoneMaySendToAgent] allows leave this phone on it.
+         * [dev.bridgey.android.agents.phoneMaySendToAgent] allows leave this phone on it, and the files the person
+         * sends ([personsFiles]).
          */
         @Volatile var agent = false
 
@@ -7248,8 +7287,8 @@ class PairingCoordinator(
          * Counts as a file chunk for the media lane, like a files.chunk message.
          */
         fun sendFast(kind: Int, id: String, sequence: Long, plaintext: ByteArray, length: Int = plaintext.size): Boolean {
-            // Binary frames carry this phone's files and speed tests: never to an agent.
-            if (agent) return false
+            // Binary frames carry this phone's files and speed tests: to an agent only a file the person sent it.
+            if (agent && (kind != FastFrame.CHUNK_KIND || id !in personsFiles)) return false
             val context = binaryContext ?: return false
             // One frame buffer per sending thread, reused for every chunk (no 256 KiB garbage per chunk).
             val needed = runCatching { fastFrameSize(id, length) }.getOrElse { return false }
@@ -7273,8 +7312,11 @@ class PairingCoordinator(
 
         private fun write(message: Message): Boolean = synchronized(writeLock) {
             if (closed) return@synchronized false
-            // The phone never pushes its own clipboard, notifications, files, texts or settings to an agent.
-            if (agent && !dev.bridgey.android.agents.phoneMaySendToAgent(message.kind)) {
+            // The phone never pushes its own clipboard, notifications, texts or settings to an agent, and files only
+            // when the person sent them.
+            if (agent && !dev.bridgey.android.agents.phoneMaySendToAgent(message.kind) &&
+                !dev.bridgey.android.agents.personsFileToAgent(message.kind, message.transferId, personsFiles)
+            ) {
                 BridgeyLogging.w(LogCategory.CONNECTION, "AGENT send refused kind=${message.kind.take(32)}")
                 return false
             }

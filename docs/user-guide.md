@@ -133,6 +133,9 @@ is not shown in the notification or stored for these actions.
 - **From the Mac:** drop files on the panel, or use the send bar.
 - **From the phone:** tap the attach button in the send bar, or use Android's **Share** menu and
   choose Bridgey.
+- **From the phone to a server:** open the server's page and tap **Send file**, or pick the server in the list when
+  you attach files. It saves them in `~/bridgey-inbox`. Files only: a server never gets your clipboard, links or
+  notifications this way.
 - **Pick several files:** Shift-click the first and last file to select everything between them.
   Use ⌘-click on Mac or Ctrl-click with an Android keyboard to toggle separate files; add Shift
   to include another range. ⌘A/Ctrl+A selects loaded files, and Escape clears the selection.

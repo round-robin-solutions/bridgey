@@ -174,8 +174,9 @@ class QuickActions(
     /** The link of the pending `links` request, and the device it went to: the selected one may change before the answer. */
     private var pendingLink: SentLink? = null
 
-    @Synchronized fun request(feature: BridgeyFeature, action: String, value: String = "") {
-        if (!available(feature)) { mutableStatus.value = context.getString(R.string.quick_unavailable); return }
+    /** [deviceId] null: the selected device. */
+    @Synchronized fun request(feature: BridgeyFeature, action: String, value: String = "", deviceId: String? = null) {
+        if (!(if (deviceId == null) available(feature) else availableFor(feature, deviceId))) { mutableStatus.value = context.getString(R.string.quick_unavailable); return }
         if (feature.key in pending) return
         val id = UUID.randomUUID().toString()
         val expiry = scope.launch {
@@ -189,11 +190,12 @@ class QuickActions(
             }
         }
         pending[feature.key] = id to expiry
-        if (feature == BridgeyFeature.LINKS) pendingLink = selectedDevice()?.let { SentLink(value, it, nameFor(it).orEmpty()) }
+        if (feature == BridgeyFeature.LINKS) pendingLink = (deviceId ?: selectedDevice())?.let { SentLink(value, it, nameFor(it).orEmpty()) }
         sequence += 1
         mutableStatus.value = context.getString(R.string.status_sending)
-        if (!send("quick.request", JSONObject().put("version", 1).put("requestId", id)
-                .put("feature", feature.key).put("action", action).put("value", value).put("sequence", sequence))) {
+        val payload = JSONObject().put("version", 1).put("requestId", id)
+            .put("feature", feature.key).put("action", action).put("value", value).put("sequence", sequence)
+        if (!(if (deviceId == null) send("quick.request", payload) else sendTo(deviceId, "quick.request", payload))) {
             pending.remove(feature.key)?.second?.cancel()
             mutableStatus.value = context.getString(R.string.quick_not_sent)
             if (feature == BridgeyFeature.LINKS) linkResult(LinkSendResult.Outcome.NOT_SENT)

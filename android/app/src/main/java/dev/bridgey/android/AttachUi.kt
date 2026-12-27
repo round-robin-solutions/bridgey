@@ -294,7 +294,7 @@ fun rememberAttachUi(pairing: PairingCoordinator, snackbar: SnackbarHostState): 
         send = send@{
             val deviceId = targetId
             if (deviceId == null || pairing.connections.value.none { it.deviceId == deviceId } ||
-                !pairing.isFeatureAvailable(BridgeyFeature.FILES, deviceId)) {
+                !pairing.canSendFilesTo(deviceId)) {
                 say(context.getString(R.string.destination_unavailable))
                 return@send
             }

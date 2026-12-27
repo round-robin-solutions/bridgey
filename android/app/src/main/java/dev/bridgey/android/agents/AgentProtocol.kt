@@ -86,7 +86,8 @@ private val AGENT_GRANTED_KINDS = setOf(
 /**
  * What this phone may send to an agent (Session.write drops anything else): answers to its requests, the agent
  * messages, battery while See battery is on (checked where it is sent), and the session itself. The phone never
- * pushes its own clipboard, notifications, files, texts, settings, focus or updates to an agent.
+ * pushes its own clipboard, notifications, files, texts, settings, focus or updates to an agent. A file the person
+ * sends to a server is the one exception, admitted per transfer ([personsFileToAgent]).
  */
 internal fun phoneMaySendToAgent(kind: String): Boolean = kind in PHONE_TO_AGENT_KINDS
 

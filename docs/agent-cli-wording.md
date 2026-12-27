@@ -19,6 +19,8 @@ The words for agent permissions on all three surfaces: the phone's device page, 
 | clear | Clear activity | Очистить действия |
 | empty | Nothing yet | Пока ничего |
 
+The phone's page has no title of its own since 27 December 2026: the server's name is its heading.
+
 ## Grants
 
 | Grant | English | Detail (English) | Russian | Detail (Russian) |

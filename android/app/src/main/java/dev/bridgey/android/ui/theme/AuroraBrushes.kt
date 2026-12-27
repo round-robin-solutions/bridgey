@@ -132,7 +132,12 @@ fun DrawScope.drawGlow(spots: List<GlowSpot>) {
  * sliding over another never shows the one behind.
  */
 @Composable
-fun ScreenBackdrop(bandHeight: Dp, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun ScreenBackdrop(bandHeight: Dp, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
+    ScreenBackdrop({ bandHeight }, modifier, content)
+
+/** The same with a band that follows a scroll: [bandHeight] is read while drawing, so a change redraws and no more. */
+@Composable
+fun ScreenBackdrop(bandHeight: () -> Dp, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val colors = BridgeyTheme.colors
     Box(
         modifier.fillMaxSize().drawBehind {
@@ -140,7 +145,7 @@ fun ScreenBackdrop(bandHeight: Dp, modifier: Modifier = Modifier, content: @Comp
             if (colors.isDark) {
                 drawGlow(Aurora.DarkGlow)
             } else {
-                val h = bandHeight.toPx()
+                val h = bandHeight().toPx()
                 val r = Aurora.BandCorner.toPx()
                 val band = Path().apply {
                     addRoundRect(

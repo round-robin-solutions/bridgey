@@ -24,7 +24,6 @@
     <string name="action_share">Share</string>
     <string name="action_stop">Stop</string>
     <string name="action_file">File</string>
-    <string name="action_link">Link</string>
     <string name="action_ping">Ping</string>
     <string name="action_find">Find</string>
     <string name="action_forget">Forget</string>
@@ -497,7 +496,6 @@
     <string name="feature_remote_input">Remote control</string>
     <string name="feature_remote_input_detail">Use this phone as a touchpad and slides remote for %1$s</string>
     <string name="remote_entry_title">Remote control</string>
-    <string name="remote_entry_detail">Touchpad, keyboard and slides</string>
     <string name="remote_default_name">Mac</string>
     <string name="remote_shortcut_short">Remote</string>
     <string name="remote_shortcut_long">Control %1$s</string>
@@ -868,7 +866,6 @@
     <string name="health_latency_value">%1$d ms now, %2$d ms typical</string>
     <string name="health_latency_measuring">Measured every 10 seconds while connected</string>
     <string name="health_last_drop">Last disconnect</string>
-    <string name="health_last_drop_value">%1$s at %2$s</string>
     <string name="health_last_drop_none">None since Bridgey started</string>
     <string name="health_reconnects">Reconnect attempts today</string>
     <string name="health_discovery">Discovery</string>

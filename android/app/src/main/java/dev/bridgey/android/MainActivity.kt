@@ -690,7 +690,7 @@ private fun BridgeyApp(
     val phoneRinging by pairing.phoneRinging.collectAsStateWithLifecycle()
     val trustedDevices by pairing.trustedDevices.collectAsStateWithLifecycle()
     val receivedLink by pairing.quickActions.receivedLink.collectAsStateWithLifecycle()
-    val media by pairing.quickActions.media.collectAsStateWithLifecycle()
+    val deviceMedia by pairing.deviceMedia.collectAsStateWithLifecycle()
     val macCatalogs by pairing.macActions.catalogs.collectAsStateWithLifecycle()
     val macLive by pairing.macActions.live.collectAsStateWithLifecycle()
     // Share screen with Macs: the hub lives in the application (absent in previews and tests).
@@ -727,8 +727,22 @@ private fun BridgeyApp(
     val agentChanges by pairing.agents.changes.collectAsStateWithLifecycle()
     val agentPaired by pairing.agentPaired.collectAsStateWithLifecycle()
     var forgetting by remember { mutableStateOf<DeviceRing?>(null) }
-    var pickedTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val targetPick = rememberSaveable(saver = dev.bridgey.android.ui.TargetPick.Saver) { dev.bridgey.android.ui.TargetPick() }
+    var pickedTarget by targetPick::deviceId
+    val pageActivity = LocalContext.current as? android.app.Activity
+    androidx.lifecycle.compose.LifecycleStartEffect(targetPick) {
+        targetPick.started()
+        onStopOrDispose { targetPick.stopped(rotating = pageActivity?.isChangingConfigurations == true) }
+    }
     val snackbar = remember { SnackbarHostState() }
+    val snackbarScope = androidx.compose.runtime.rememberCoroutineScope()
+    // A greyed action on a device page answers a tap with the reason.
+    val explain: (String) -> Unit = { reason ->
+        snackbarScope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(reason)
+        }
+    }
     val stack = rememberBackStack(if (showOnboarding) listOf(Route.Home, Route.Setup) else listOf(Route.Home))
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
@@ -877,7 +891,7 @@ private fun BridgeyApp(
         )
     }
     val folderUi = rememberFolderUi(pairing, settings, snackbar, { stack.push(Route.Places) }, folderQuestion, onFolderQuestionHandled)
-    val liveActions = LiveActions(
+    fun liveActionsFor(deviceId: String?) = LiveActions(
         cancelTransfer = pairing::cancelFileTransfer,
         cancelAllTransfers = { pairing.cancelFileTransfer() },
         retryTransfer = pairing::retryFileTransfer,
@@ -886,13 +900,17 @@ private fun BridgeyApp(
         openLink = pairing.quickActions::openLink,
         dismissLink = pairing.quickActions::dismissLink,
         stopRinging = pairing::stopFinding,
-        media = { action, value -> pairing.quickActions.request(BridgeyFeature.MEDIA, action, value) },
+        media = { action, value -> pairing.quickActions.request(BridgeyFeature.MEDIA, action, value, deviceId) },
         retryDevice = pairing::retryNow,
         answerFolder = folderUi.showQuestion,
         allowPairing = pairing::armPairing,
         dismissPairingRequest = pairing::dismissPairingRequest,
         stopPairing = pairing::disarmPairing,
         updateAll = updateAllActions,
+    )
+    val liveActions = liveActionsFor(null)
+    fun cardsOf(deviceId: String): List<LiveCard> = dev.bridgey.android.ui.deviceLiveCards(
+        homeLive, deviceId, ringing = pairing.isRingingThisPhone(deviceId), linkFrom = receivedLink?.deviceId,
     )
     // Files 2.0: the in-app attach sheet is the main way to send; the system pickers are its Browse… fallback.
     val attach = rememberAttachUi(pairing, snackbar)
@@ -1108,22 +1126,22 @@ private fun BridgeyApp(
                     if (ring?.isAgent == true) {
                         AgentRoute(ring, pairing, connectionOf(ring.deviceId) != null, presetsFor == ring.deviceId, now, agentChanges,
                             back = { if (presetsFor == ring.deviceId) presetsFor = null; stack.pop() },
-                            forget = { forgetting = ring })
+                            forget = { forgetting = ring },
+                            live = cardsOf(route.deviceId), liveActions = liveActionsFor(route.deviceId),
+                            sendFile = { attach.open(route.deviceId) }, explain = explain, snackbar = snackbar)
                         return@MotionNavHost
                     }
-                    // A device page aims links and media at its own device.
-                    LaunchedEffect(route.deviceId) {
-                        pickedTarget = route.deviceId
-                        pairing.selectDevice(route.deviceId)
-                    }
+                    // A device page aims its own actions at its device; Home's target stays as it is.
                     if (ring != null) {
                         val connection = connectionOf(ring.deviceId)
                         val isConnected = connection != null
                         val available = availableWith(ring.deviceId)
+                        val media = deviceMedia[route.deviceId] ?: MacMediaState()
                         val artwork = remember(media.artwork) { decodeArtwork(media.artwork) }
-                        val deviceLive = if (!isConnected) listOfNotNull<LiveCard>(reconnectCard(ring)) else buildList {
+                        val deviceLive = buildList<LiveCard> {
+                            if (!isConnected) reconnectCard(ring)?.let(::add)
                             if (BridgeyFeature.MEDIA in available) add(LiveCard.Media(media, artwork))
-                            addAll(homeLive)
+                            addAll(cardsOf(route.deviceId))
                         }
                         val (enabledApps, _) = notificationAppCounts(settingsState.notificationApplications, settingsState.disabledNotificationPackages)
                         DeviceScreen(
@@ -1132,7 +1150,7 @@ private fun BridgeyApp(
                                 battery = connection?.state?.battery,
                                 connected = isConnected,
                                 available = available,
-                                ringing = isConnected && (connection?.state?.ringing == true || phoneRinging),
+                                ringing = isConnected && (connection?.state?.ringing == true || phoneRinging && pairing.isRingingThisPhone(route.deviceId)),
                                 permissions = PermissionOrder.filter { features -> features.all(BuildGates::featureBuilt) }.map { features ->
                                     val deviceId = ring.deviceId!!
                                     PermissionRow(
@@ -1160,6 +1178,14 @@ private fun BridgeyApp(
                                         offRemote = isConnected && id in syncUi.offOn,
                                     )
                                 },
+                                blocked = BridgeyFeature.entries.mapNotNull { feature ->
+                                    dev.bridgey.android.ui.actionBlock(
+                                        connected = isConnected,
+                                        onEverywhere = settingsState.globalFeatures[feature] != false,
+                                        onForDevice = settings.isEnabled(feature, route.deviceId),
+                                        onThere = connection?.state?.remoteFeatures?.get(feature) != false,
+                                    )?.let { feature to it }
+                                }.toMap(),
                             ),
                             actions = DeviceActions(
                                 back = { stack.pop() },
@@ -1167,10 +1193,6 @@ private fun BridgeyApp(
                                 disconnect = { ring.deviceId?.let(pairing::disconnectByUser) },
                                 connect = { ring.deviceId?.let(pairing::retryNow) },
                                 sendFile = { attach.open(ring.deviceId) },
-                                sendLink = {
-                                    pairing.selectDevice(ring.deviceId)
-                                    pairing.quickActions.sendLink(readClipboard())
-                                },
                                 ping = { pairing.sendPing(ring.deviceId) },
                                 find = { pairing.findMac(ring.deviceId) },
                                 stopFind = { ring.deviceId?.let(pairing::stopFinding) ?: pairing.stopFinding() },
@@ -1187,7 +1209,10 @@ private fun BridgeyApp(
                                 sendClipboard = {
                                     screenshotAccess.beforeSend(pairing.clipboardOffersAvailable(ring.deviceId)) { pairing.sendClipboard(ring.deviceId) }
                                 },
-                                sendText = { pairing.sendText(it, deviceId = ring.deviceId) },
+                                sendText = { text, done ->
+                                    pairing.sendText(text, deviceId = ring.deviceId) { done(it == ClipboardSendResult.DELIVERED) }
+                                },
+                                explain = explain,
                                 remoteControl = { ring.deviceId?.let { stack.push(Route.Remote(it)) } },
                                 seeScreen = { ring.deviceId?.let { id -> dev.bridgey.android.display.MacScreenActivity.open(context, id, ring.name) } },
                                 shareScreen = { ring.deviceId?.let { id -> screenHub?.ask(context, id, ring.name, null) } },
@@ -1195,7 +1220,7 @@ private fun BridgeyApp(
                                 runMacAction = { id, value -> ring.deviceId?.let { pairing.macActions.run(it, id, value) } },
                                 setSync = { on -> ring.deviceId?.let { pairing.settingsSync.setDeviceEnabled(it, on) } },
                                 openChoice = { choice -> ring.deviceId?.let { showDeviceChoice(choice, it) } },
-                                live = liveActions,
+                                live = liveActionsFor(route.deviceId),
                                 timeline = timeline.copy(devicePages = emptySet()),
                             ),
                             snackbar = snackbar,
@@ -1834,6 +1859,11 @@ private fun AgentRoute(
     changes: Long,
     back: () -> Unit,
     forget: () -> Unit,
+    live: List<LiveCard>,
+    liveActions: LiveActions,
+    sendFile: () -> Unit,
+    explain: (String) -> Unit,
+    snackbar: SnackbarHostState,
 ) {
     val deviceId = ring.deviceId ?: return
     val context = LocalContext.current
@@ -1859,6 +1889,8 @@ private fun AgentRoute(
             folderName = dev.bridgey.android.agents.agentFolderName(ring.name),
             now = now,
             overTailnet = remember(deviceId, changes) { pairing.pairedOverTailnet(deviceId) },
+            filesBlocked = pairing.serverFilesBlock(deviceId),
+            live = live,
         ),
         actions = dev.bridgey.android.ui.AgentPageActions(
             back = back,
@@ -1870,7 +1902,11 @@ private fun AgentRoute(
             export = { export.launch("bridgey-activity-${dev.bridgey.android.agents.agentFolderName(ring.name)}.json") },
             clear = { Thread { hub.clearActivity(deviceId) }.start() },
             trustAsDevice = { pairing.trustAsMyDevice(deviceId); back() },
+            sendFile = sendFile,
+            explain = explain,
+            live = liveActions,
         ),
+        snackbar = snackbar,
     )
 }
 

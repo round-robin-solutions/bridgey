@@ -64,9 +64,19 @@ above for servers with the grant.
   link drops, `send` exits with code 11 (`interrupted_resumable`); sending the same file again continues after what
   the receiver kept. The phone does not offer resume to agent devices, so this applies to Windows, iOS and other
   installs.
-- **Inbox.** Files a paired device sends land in `~/bridgey-inbox` (`inbox.dir`), mode 0600, never overwriting.
+- **Inbox.** Files a paired device sends land in `~/bridgey-inbox` (`inbox.dir`), mode 0600, never overwriting. That
+  includes the phone the command was paired with by invite: the inbox takes files from any paired device.
   `bridgey transfers` lists them with their path. The audit log gets one `files.receive` line per file, with the size,
   never the name. `inbox.receive off` refuses every file (`files.rejected`).
+- **Files from the phone** (27 December 2026). The person can send files to a server from its page (**Send file**), or
+  pick it in the attach sheet, where servers come after computers and are never suggested. Files only, always on a
+  tap: folders, the clipboard, links, notifications and everything else still never go to an agent, a send with no
+  device named never picks one, and an interrupted file goes again only with Retry. The phone lets a session with an
+  agent carry `files.offer`, `files.chunk` and `files.complete` only for a transfer the person started on it. No grant
+  is needed, because Send you files is the other direction. The limit is 10 GiB, as the phone does not show
+  `files_large_draft1` to agents.
+  CLI 0.3.0 and older have no inbox: they advertise `files` and never answer an offer. Every command with the inbox
+  shows `files_large_draft1`, so the phone offers a file only to one that does, and asks for an update otherwise.
 - **Free space.** A file is refused (`files.cancel`, as the apps refuse a file they cannot take) when taking it, with
   what other files arriving still need, would leave less than the floor free on the inbox's volume. The floor is
   `inbox.min_free`: a size (`2G`, `500M`) or a share of the volume (`10%`); unset, 2 GiB or 5% of the volume,

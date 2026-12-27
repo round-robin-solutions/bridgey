@@ -515,7 +515,7 @@ private fun Modifier.rail(first: Boolean, last: Boolean, color: androidx.compose
 }
 
 @Composable
-private fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, last: Boolean) {
+internal fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, last: Boolean) {
     val colors = BridgeyTheme.colors
     val (icon, tint) = when (card) {
         is LiveCard.Transfer -> (if (card.transfer.kind == dev.bridgey.android.TransferKind.FOLDER) BridgeyIcons.Folder else BridgeyIcons.Description) to Tint.GREEN
