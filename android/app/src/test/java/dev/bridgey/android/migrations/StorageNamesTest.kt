@@ -56,8 +56,9 @@ class StorageNamesTest {
         assertEquals("document-index.json", TreeDocumentIndex.FILE_NAME)
         assertSource("browse/TreeDocumentIndex.kt", "File(context.applicationContext.noBackupFilesDir, FILE_NAME)")
         assertSource("BridgeySettings.kt", "KEY_FILES_ALLOW_BROWSE = \"files.allow_browse\"", "KEY_FOLDER_ALLOW_REPLACE = \"files.folder_allow_replace\"")
-        // 0.10: the Mac's settings.folders.includeHidden and .includeSystem, same meaning and defaults (off).
-        assertSource("BridgeySettings.kt", "KEY_FOLDER_INCLUDE_HIDDEN = \"files.folder_include_hidden\"", "KEY_FOLDER_INCLUDE_SYSTEM = \"files.folder_include_system\"")
+        // No longer settings, but a choice to share less is still read.
+        assertSource("BridgeySettings.kt", "KEY_CLIPBOARD_EAGER_LIMIT = \"clipboard.files.eager_limit\"", "KEY_FILES_AUTO_RESUME = \"files.auto_resume\"")
+        assertSource("BridgeySettings.kt", "KEY_CLIPBOARD_FILES = \"clipboard.files.enabled\"", "KEY_AUTO_CLIPBOARD_DEVICE_PREFIX = \"clipboard.auto.device.\"")
         assertSource(
             "AttachUi.kt",
             "getSharedPreferences(\"bridgey.attach\", Context.MODE_PRIVATE)",
@@ -76,7 +77,7 @@ class StorageNamesTest {
         assertSource("widget/MacWidget.kt", "PREFERENCES = \"bridgey.widgets\"", "\"widget.\$appWidgetId\"")
         assertSource("BridgeySettings.kt", "KEY_FOCUS_SHARE = \"focus.share\"", "KEY_FOCUS_FOLLOW = \"focus.follow\"")
         assertSource("BridgeySettings.kt", "MAC_ACTIONS(\"mac_actions_draft1\"", "CAMERA(\"camera_draft1\"")
-        // Camera photos wait in the cache folder (Reset > Models and caches removes them with the other caches).
+        // Camera photos wait in the cache folder (Reset > Erase everything removes them with the other caches).
         assertSource("camera/CameraActivity.kt", "CACHE_FOLDER = \"camera\"")
     }
 }

@@ -96,7 +96,5 @@ class NavStateTest {
 
     @Test fun keepsStateWithFullMotion() = keepsTheQuery(MotionTokens.ExpressiveSnap)
 
-    @Test fun keepsStateWithReducedMotion() = keepsTheQuery(MotionTokens.reduced(MotionTokens.ExpressiveSnap))
-
     @Test fun keepsStateWithoutAnimations() = keepsTheQuery(MotionTokens.instant(MotionTokens.ExpressiveSnap))
 }

@@ -145,9 +145,9 @@ class SharedPrefsMigrationTest(private val release: Int) {
         assertEquals(if (release >= 4) mapOf(MAC_A to true) else emptyMap<String, Boolean>(), state.autoClipboardDevices)
         assertEquals(release >= 4, state.backgroundClipboardEnabled)
 
-        // Beta 5: Copy images and files.
+        // Beta 5: Copy images and files. Its limit is fixed at 25 MB now; only a smaller one is still honoured.
         assertEquals(release < 5, state.clipboardFilesEnabled)
-        assertEquals(if (release >= 5) 100_000_000L else 25_000_000L, state.clipboardEagerLimit)
+        assertEquals(25_000_000L, state.clipboardEagerLimit)
 
         // Beta 8: Keep Wi-Fi awake.
         assertEquals(release >= 8, state.keepWifiAwake)
@@ -155,7 +155,6 @@ class SharedPrefsMigrationTest(private val release: Int) {
         // Beta 10: folders.
         if (release >= 10) {
             assertEquals(DestinationMode.FIXED, state.folderMode)
-            assertEquals(ConflictPolicy.MERGE, state.folderConflict)
             assertEquals("q3Jx0bVv1eG7tq8Wm2l5wA", state.folderDefaultPlace)
             assertTrue(state.allowReplaceFromOtherDevices)
             assertEquals(
@@ -164,11 +163,12 @@ class SharedPrefsMigrationTest(private val release: Int) {
             )
         } else {
             assertEquals(DestinationMode.SENDER_PICKS, state.folderMode)
-            assertEquals(ConflictPolicy.ASK, state.folderConflict)
             assertEquals(DEFAULT_PLACE_ID, state.folderDefaultPlace)
             assertFalse(state.allowReplaceFromOtherDevices)
             assertTrue(state.recentFolderDestinations.isEmpty())
         }
+        // The fixtures chose Merge from Beta 10 on: the phone always asks now.
+        assertEquals(ConflictPolicy.ASK, state.folderReceiveSettings.policy)
 
         // Beta 11: fresh screenshots and Privacy > Logging.
         assertEquals(release < 11, state.screenshotSendEnabled)
@@ -198,7 +198,6 @@ class SharedPrefsMigrationTest(private val release: Int) {
     fun appearanceAndPrivacyPreferencesSurvive() {
         val ui = UiPreferences(context)
         assertEquals("Show previews in activity", release < 2, ui.showPreviews.value)
-        assertEquals(release >= 2, ui.reduceMotion.value)
         assertEquals(release >= 4, ui.tileAdded.value)
         assertEquals(release >= 8, ui.batteryPromptShown.value)
     }

@@ -57,9 +57,7 @@ class SettingsSyncMigrationTest {
         MigrationFixtures.installSharedPrefs(context, MigrationFixtures.FILES_2_SNAPSHOT)
         val (sync, settings) = start()
         assertEquals(chosen("fixed"), sync.record(SyncKey.FOLDER_DESTINATION))
-        assertEquals(chosen("merge"), sync.record(SyncKey.FOLDER_CONFLICT))
         assertEquals(chosen(false), sync.record(SyncKey.ACTIVITY_PREVIEWS))
-        assertEquals(chosen(true), sync.record(SyncKey.REDUCE_MOTION))
         assertEquals(chosen(false), sync.record(SyncKey.CLIPBOARD))
         assertEquals(chosen(false), sync.record(SyncKey.MEDIA))
         assertEquals(chosen(true), sync.record(SyncKey.REMOTE_INPUT))
@@ -69,8 +67,10 @@ class SettingsSyncMigrationTest {
         assertEquals(unchosen(true), sync.record(SyncKey.CALLS))
         assertEquals(unchosen(true), sync.record(SyncKey.FILES))
         assertEquals(unchosen(false), sync.record(SyncKey.FOCUS_SHARE))
-        // Stored and relayed only on the phone.
+        // Stored and relayed only on the phone, whatever it once chose for the ones it had.
         assertEquals(unchosen(false), sync.record(SyncKey.CODES))
+        assertEquals(unchosen("ask"), sync.record(SyncKey.FOLDER_CONFLICT))
+        assertEquals(unchosen(false), sync.record(SyncKey.REDUCE_MOTION))
         // Per-device overrides and the file access guards are untouched and never become records.
         assertFalse(settings.isEnabled(dev.bridgey.android.BridgeyFeature.FILES, MigrationFixtures.MAC_B))
         assertEquals(true, settings.state.value.allowReplaceFromOtherDevices)
@@ -100,19 +100,19 @@ class SettingsSyncMigrationTest {
         assertEquals(unchosen("ask"), sync.record(SyncKey.FOLDER_CONFLICT))
     }
 
+    /** A phone that synced before its folder options were fixed: the record its Macs know stays, and is not edited. */
     @Test
-    fun hiddenAndSystemFileChoicesAreStampedOnlyWhenThePersonMadeThem() {
+    fun aRecordForASettingThePhoneNoLongerHasIsKeptAsItWas() {
         MigrationFixtures.installSharedPrefs(context, 13)
-        val (fresh, _) = start()
-        assertEquals(unchosen(false), fresh.record(SyncKey.FOLDER_INCLUDE_HIDDEN))
-        assertEquals(unchosen(false), fresh.record(SyncKey.FOLDER_INCLUDE_SYSTEM))
-        // The phone's own switches are the ones behind the keys, so a change there is a stamped edit.
+        start()
+        val merge = SyncRecord("merge", 1_792_900_000_000L, 3, phone)
+        context.getSharedPreferences(SettingsSyncController.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString(SettingsSyncController.KEY_RECORD_PREFIX + SyncKey.FOLDER_CONFLICT.key, merge.toJson().toString()).commit()
         val (sync, settings) = start()
-        settings.setFolderIncludeHidden(true)
+        assertEquals(merge, sync.record(SyncKey.FOLDER_CONFLICT))
         sync.localChanged()
-        assertEquals(true, sync.record(SyncKey.FOLDER_INCLUDE_HIDDEN)!!.value)
-        assertEquals(1L, sync.record(SyncKey.FOLDER_INCLUDE_HIDDEN)!!.version)
-        assertEquals(unchosen(false), sync.record(SyncKey.FOLDER_INCLUDE_SYSTEM))
+        assertEquals(merge, sync.record(SyncKey.FOLDER_CONFLICT))
+        assertEquals(dev.bridgey.android.folders.ConflictPolicy.ASK, settings.state.value.folderReceiveSettings.policy)
     }
 
     @Test

@@ -363,7 +363,7 @@ class SettingsSyncEngine(
     private val clock: () -> Long,
     private val store: SyncRecordStore,
     private val settings: Map<SyncKey, SyncedSetting>,
-    /** Keys this device keeps to itself ("Choose what syncs"). */
+    /** Keys this device keeps to itself (SyncSwitches.excluded). */
     private val excluded: () -> Set<SyncKey> = { emptySet() },
     private val answers: SyncAnswerStore = object : SyncAnswerStore {
         private var saved: Map<String, String> = emptyMap()

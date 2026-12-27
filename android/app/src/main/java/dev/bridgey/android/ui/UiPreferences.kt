@@ -5,12 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Settings that only change how the app looks and moves on this phone. */
+/** Settings that only change how the app looks on this phone. */
 class UiPreferences(context: Context) {
     private val preferences = context.getSharedPreferences("bridgey.ui", Context.MODE_PRIVATE)
-    private val mutableReduceMotion = MutableStateFlow(preferences.getBoolean(KEY_REDUCE_MOTION, false))
-    val reduceMotion: StateFlow<Boolean> = mutableReduceMotion.asStateFlow()
-
     private val mutableShowPreviews = MutableStateFlow(preferences.getBoolean(KEY_SHOW_PREVIEWS, true))
 
     /** Settings > Privacy > Show previews in activity. */
@@ -19,11 +16,6 @@ class UiPreferences(context: Context) {
     fun setShowPreviews(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_SHOW_PREVIEWS, enabled).apply()
         mutableShowPreviews.value = enabled
-    }
-
-    fun setReduceMotion(enabled: Boolean) {
-        preferences.edit().putBoolean(KEY_REDUCE_MOTION, enabled).apply()
-        mutableReduceMotion.value = enabled
     }
 
     private val mutableTileAdded = MutableStateFlow(preferences.getBoolean(KEY_TILE_ADDED, false))
@@ -51,7 +43,6 @@ class UiPreferences(context: Context) {
 
     internal companion object {
         const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"
-        const val KEY_REDUCE_MOTION = "reduce_motion"
         const val KEY_SHOW_PREVIEWS = "show_activity_previews"
         const val KEY_TILE_ADDED = "qs_tile_added"
     }
