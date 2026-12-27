@@ -77,6 +77,30 @@ final class FindMacAlarmTests: XCTestCase {
         XCTAssertEqual(volume, quiet)
     }
 
+    /// macOS takes the shortcut from an app once, so with two pills up only the first one used to stop.
+    func testOnePressStopsEverythingWithAPill() {
+        final class Pill {}
+        final class Registration {}
+        var press: (() -> Void)?
+        var registered = 0
+        let shortcut = StopShortcut { action in
+            press = action
+            registered += 1
+            return Registration()
+        }
+        let remote = Pill(), find = Pill()
+        var stopped: Set<String> = []
+        shortcut.add(remote) { stopped.insert("remote"); shortcut.remove(remote) }
+        shortcut.add(find) { stopped.insert("find"); shortcut.remove(find) }
+        XCTAssertEqual(registered, 1)
+        press?()
+        XCTAssertEqual(stopped, ["remote", "find"])
+        shortcut.add(find) { stopped = ["again"] }
+        XCTAssertEqual(registered, 2, "let go with the last pill, taken again with the next")
+        press?()
+        XCTAssertEqual(stopped, ["again"])
+    }
+
     /// The pill that carries Stop, here and while a screen is shared, can be dragged but never off the screen.
     func testTheStopPillStaysOnTheScreen() {
         let visible = NSRect(x: 0, y: 80, width: 1440, height: 795)

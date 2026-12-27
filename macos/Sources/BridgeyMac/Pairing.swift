@@ -674,7 +674,7 @@ final class PairingCoordinator: ObservableObject {
     private let sendFailures = SendFailureWatcher()
     private var cancelledTransferIDs = Set<String>()
     private let findMacAlarm = FindMacAlarm()
-    private let findMacPill = RemoteControlIndicator(hotKeyIdentifier: 92)
+    private let findMacPill = RemoteControlIndicator()
     private var lastSentBattery: LocalBatteryStatus?
     /// Kept on disk, so the night's drops and retries are still in a report exported next morning.
     private let diagnostics = BridgeyDiagnostics(limit: 1_000, fileURL: BridgeyDiagnostics.defaultFileURL())

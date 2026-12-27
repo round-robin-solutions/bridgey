@@ -5,9 +5,43 @@ import SwiftUI
 /*
  * While a phone controls this Mac: a small pill at the top of the screen ("OnePlus 11 is
  * controlling this Mac", Stop), always on top, non-activating, above full-screen slideshows; the
- * Control-Option-Escape stop shortcut; and the laser dot. The remote cannot send Control or
- * Option, so it can never press the shortcut itself.
+ * Control-Option-Escape stop shortcut, which stops everything that has a pill; and the laser dot.
+ * The remote cannot send Control or Option, so it can never press the shortcut itself.
  */
+
+/// Control-Option-Escape. macOS registers a shortcut once in an app and refuses it a second time, so the pills on screen
+/// (remote control, screen sharing, Find my Mac) share one, and a press stops all of them.
+@MainActor
+final class StopShortcut {
+    /// Takes the shortcut until what it returns is let go.
+    typealias Register = @MainActor (@escaping () -> Void) -> AnyObject
+
+    static let shared = StopShortcut { action in
+        GlobalHotKey(keyCode: UInt32(kVK_Escape), modifiers: UInt32(controlKey | optionKey), identifier: 90, action: action)
+    }
+
+    private let register: Register
+    private var registration: AnyObject?
+    private var stops: [ObjectIdentifier: () -> Void] = [:]
+
+    /// Tests register nothing and press it themselves.
+    init(register: @escaping Register) { self.register = register }
+
+    func add(_ owner: AnyObject, stop: @escaping () -> Void) {
+        stops[ObjectIdentifier(owner)] = stop
+        guard registration == nil else { return }
+        registration = register { [weak self] in
+            guard let self else { return }
+            // Each one takes its own pill off this list.
+            for stop in Array(self.stops.values) { stop() }
+        }
+    }
+
+    func remove(_ owner: AnyObject) {
+        stops.removeValue(forKey: ObjectIdentifier(owner))
+        if stops.isEmpty { registration = nil }
+    }
+}
 
 @MainActor
 final class RemoteControlIndicator: RemoteControlIndicating {
@@ -21,14 +55,6 @@ final class RemoteControlIndicator: RemoteControlIndicating {
     private var settling = false
     private var laser: NSPanel?
     private var laserDisplay: CGRect?
-    private var stopHotKey: GlobalHotKey?
-
-    /// The Carbon hot key ID: remote control and screen sharing each have their own indicator.
-    private let hotKeyIdentifier: UInt32
-
-    init(hotKeyIdentifier: UInt32 = 90) {
-        self.hotKeyIdentifier = hotKeyIdentifier
-    }
 
     func show(deviceName: String, mode: RemoteInputMode, onStop: @escaping () -> Void) {
         show(title: String(format: L10n.text("remote.pill.title", fallback: "%@ is controlling this Mac"), deviceName),
@@ -57,7 +83,7 @@ final class RemoteControlIndicator: RemoteControlIndicating {
         pill = panel
         keepOnScreen()
         observe(panel)
-        stopHotKey = GlobalHotKey(keyCode: UInt32(kVK_Escape), modifiers: UInt32(controlKey | optionKey), identifier: hotKeyIdentifier, action: onStop)
+        StopShortcut.shared.add(self, stop: onStop)
     }
 
     func hide() {
@@ -71,7 +97,7 @@ final class RemoteControlIndicator: RemoteControlIndicating {
         settling = false
         BridgeyWindows.orderOut(pill)
         pill = nil
-        stopHotKey = nil
+        StopShortcut.shared.remove(self)
         hideLaser()
     }
 
