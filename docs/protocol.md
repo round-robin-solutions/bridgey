@@ -2328,9 +2328,10 @@ refuse them.
 An agent's own map lists what it can do. The phone's map to an agent lists what Rahul granted: the
 original keys `clipboard` (Set your clipboard), `files`, `battery`, `find_device` (which also covers
 `ping`) and `notifications` (always `false` for ordinary broadcasts), plus the draft keys above. The phone never
-pushes its own clipboard, notifications, files, text messages or settings to an agent device, whatever
+pushes its own clipboard, notifications, text messages or settings to an agent device, whatever
 the maps say. Agents receive only answers to their requests, `battery.update` while Battery is granted,
-and `agent.*` messages. Other paired devices (a Mac or another server over the tailnet, Windows) may send an agent
+`agent.*` messages, and single files the person sends them with `files.v1` (never on its own, never a folder, and
+only to an agent that shows `files_large_draft1`, which every agent that saves files does). Other paired devices (a Mac or another server over the tailnet, Windows) may send an agent
 files with `files.v1`; the `bridgey` command saves them in its inbox ([agent-cli.md](agent-cli.md#files-2026-11-27)).
 
 ### Notification snapshots (`agent_notifications_draft1`)

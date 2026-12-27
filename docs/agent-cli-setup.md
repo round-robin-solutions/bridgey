@@ -36,7 +36,7 @@ The name the phone shows is this server's pretty hostname (`hostnamectl --pretty
 3. Both show a six-digit code. If they match, type `y` in the terminal and tap **Confirm** on the
    phone. There is no way to skip this.
 
-The phone then opens the new device's **Devices and permissions** page with everything off.
+The phone then opens the new device's page, at **Permissions**, with everything off.
 
 ## 3. Keep it running
 
@@ -124,6 +124,9 @@ free, whichever is more; change that with `bridgey config set inbox.min_free 10G
 any of these (`systemctl --user restart bridgey`).
 A big file that was cut off continues where it stopped when it is sent again.
 
+**Files from the phone** land in the same folder. On the phone, open this server's page and tap **Send file**. This
+needs a `bridgey` newer than 0.3.0; with an older one the phone says to update it.
+
 ## 6. Detect codes (optional)
 
 A server can read one-time codes for the phone when no Mac is reading, with the same model, prompt and
@@ -174,7 +177,7 @@ On the phone: Devices, this server, **Forget**. That deletes its trust, its pair
 ## Independent agents and fresh codes
 
 Pair each server separately; never copy another server's identity or pairing files. The phone owner
-chooses Read codes and its duration on each server's Devices and permissions page. `bridgey codes --latest --json` reads the phone broker, and `bridgey codes --wait 2m --json` waits for a new code.
+chooses Read codes and its duration on each server's page. `bridgey codes --latest --json` reads the phone broker, and `bridgey codes --wait 2m --json` waits for a new code.
 Reads do not consume a code, so independently granted servers can retrieve the same fresh code.
 The phone must have an available Mac or explicitly granted Detect codes server (or the separately
 opted-in cloud reader). Reading codes does not grant raw message detection.
