@@ -185,9 +185,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%d connected phone</string>
+			<string>%d connected device</string>
 			<key>other</key>
-			<string>%d connected phones</string>
+			<string>%d connected devices</string>
 		</dict>
 	</dict>
 	<key>updateAll.summary.phonesAndMac</key>
@@ -201,9 +201,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%d connected phone</string>
+			<string>%d connected device</string>
 			<key>other</key>
-			<string>%d connected phones</string>
+			<string>%d connected devices</string>
 		</dict>
 	</dict>
 </dict>

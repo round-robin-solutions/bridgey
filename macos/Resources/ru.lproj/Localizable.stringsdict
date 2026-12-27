@@ -94,13 +94,13 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%d подключённый телефон</string>
+			<string>%d подключённое устройство</string>
 			<key>few</key>
-			<string>%d подключённых телефона</string>
+			<string>%d подключённых устройства</string>
 			<key>many</key>
-			<string>%d подключённых телефонов</string>
+			<string>%d подключённых устройств</string>
 			<key>other</key>
-			<string>%d подключённых телефона</string>
+			<string>%d подключённых устройства</string>
 		</dict>
 	</dict>
 	<key>updateAll.summary.phones</key>
@@ -114,13 +114,13 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>one</key>
-			<string>%d подключённый телефон</string>
+			<string>%d подключённое устройство</string>
 			<key>few</key>
-			<string>%d подключённых телефона</string>
+			<string>%d подключённых устройства</string>
 			<key>many</key>
-			<string>%d подключённых телефонов</string>
+			<string>%d подключённых устройств</string>
 			<key>other</key>
-			<string>%d подключённых телефона</string>
+			<string>%d подключённых устройства</string>
 		</dict>
 	</dict>
 	<key>updateAll.failedMany</key>

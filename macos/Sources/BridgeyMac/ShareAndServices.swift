@@ -50,6 +50,8 @@ final class BridgeyAppDelegate: NSObject, NSApplicationDelegate {
         if let onShare { onShare() } else { pendingShares += 1 }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { QuitConfirmation.reply() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // New or changed Services entries show without logging out.
         NSUpdateDynamicServices()

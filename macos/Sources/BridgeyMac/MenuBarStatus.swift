@@ -30,10 +30,13 @@ final class StatusPanel: NSPanel {
 final class MenuBarPanelPresentation: ObservableObject {
     @Published private(set) var isPresented = false
     @Published private(set) var clipboard = PasteboardPreview()
+    /// The room under the icon on its screen: the panel scrolls inside it. Nil until the icon is on a screen.
+    @Published private(set) var maximumHeight: CGFloat?
     var readClipboard: (PasteboardPreview) -> PasteboardPreview = { PasteboardPreview.current(previous: $0) }
 
     func prepareToOpen() { clipboard = PasteboardPreview() }
     func setPresented(_ presented: Bool) { isPresented = presented }
+    func setMaximumHeight(_ height: CGFloat?) { if let height, height != maximumHeight { maximumHeight = height } }
     func refreshClipboard() {
         guard isPresented else { return }
         let latest = readClipboard(clipboard)
@@ -207,6 +210,15 @@ final class MenuBarStatusController: NSObject, NSWindowDelegate {
         didSet { dropView.handler = dropHandler }
     }
 
+    /// The icon's own menu, for a right-click or a Control-click; empty: every click opens the panel.
+    var iconMenu: () -> [PopUpMenuItem] = { [] }
+    /// Shows it under the icon; tests replace it.
+    var presentIconMenu: (NSMenu, NSStatusBarButton) -> Void = { menu, button in
+        button.highlight(true)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 5), in: button)
+        button.highlight(false)
+    }
+
     var isOpen: Bool { wantsOpen && panel.isVisible }
 
     init(content: NSHostingController<AnyView>) {
@@ -255,6 +267,7 @@ final class MenuBarStatusController: NSObject, NSWindowDelegate {
     }
 
     @objc func togglePanel() {
+        if let event = currentEvent(), Self.asksForMenu(event), showIconMenu() { return }
         if isOpen { close(); return }
         // The icon press that closed the panel (the outside-click monitor or the panel losing key
         // runs first) must not open it again: it toggles closed. Each press is paired at most once.
@@ -267,6 +280,19 @@ final class MenuBarStatusController: NSObject, NSWindowDelegate {
             if sameClick { return }
         }
         open(byDrag: false)
+    }
+
+    private static func asksForMenu(_ event: NSEvent) -> Bool {
+        event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+    }
+
+    private func showIconMenu() -> Bool {
+        let items = iconMenu()
+        guard !items.isEmpty, let button = statusItem.button else { return false }
+        dismissingPress = nil
+        close(animated: false)
+        presentIconMenu(PopUpMenuPresenter.menu(items), button)
+        return true
     }
 
     /// Closes on outside interaction, remembering the press so the icon's own mouse-down for it is ignored.
@@ -283,6 +309,7 @@ final class MenuBarStatusController: NSObject, NSWindowDelegate {
     /// Prepare the retained hierarchy once while hidden, without provider reads or showing anything.
     func prepareContent() {
         guard !panel.isVisible else { return }
+        presentation.setMaximumHeight(room)
         hosting.view.layoutSubtreeIfNeeded()
         fitToContent()
         guard panel.windowNumber <= 0 else { return }
@@ -304,6 +331,7 @@ final class MenuBarStatusController: NSObject, NSWindowDelegate {
         let alreadyVisible = panel.isVisible
         BridgeyWindows.cancelFade(panel)
         presentation.prepareToOpen()
+        presentation.setMaximumHeight(room)
         onWillOpen()
         hosting.view.layoutSubtreeIfNeeded()
         fitToContent()
@@ -390,15 +418,26 @@ final class MenuBarStatusController: NSObject, NSWindowDelegate {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
+    /// The screen the icon is on and the panel's top edge under it.
+    private var place: (icon: NSRect, visible: NSRect, top: CGFloat)? {
+        guard let icon = iconFrame, let screen = statusItem.button?.window?.screen ?? NSScreen.main else { return nil }
+        return (icon, screen.visibleFrame, min(icon.minY - 4, screen.visibleFrame.maxY))
+    }
+
+    /// From that edge to just above the bottom of the screen (or the Dock).
+    private var room: CGFloat? {
+        place.map { max(Self.minimumRoom, $0.top - $0.visible.minY - 8) }
+    }
+
+    private static let minimumRoom: CGFloat = 320
+
     private func fitToContent() {
         var size = hosting.preferredContentSize
         if size.width < 10 || size.height < 10 { size = hosting.view.fittingSize }
-        guard size.width > 10, size.height > 10, let icon = iconFrame,
-              let screen = statusItem.button?.window?.screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
+        guard size.width > 10, size.height > 10, let (icon, visible, top) = place else { return }
+        if let room { size.height = min(size.height, room) }
         var x = icon.midX - size.width / 2
         x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        let top = min(icon.minY - 4, visible.maxY)
         panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
     }
 

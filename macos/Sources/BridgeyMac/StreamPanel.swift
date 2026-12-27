@@ -5,7 +5,8 @@ import SwiftUI
 /*
  * Direction B "Stream" menu-bar panel, 360 pt wide. Reading order: device chips (ring style
  * shows the route), then live cards that need an action now, then what moved, newest first,
- * then quick actions and the send bar (the one main action: send the clipboard, or drop a file).
+ * then quick actions and the send bar (the one main action: send the clipboard, or drop a file). With more than the
+ * screen has room for, everything between the brand row and the send bar scrolls.
  *
  * The view draws from a plain `PanelModel`, so screenshots render it from sample state.
  */
@@ -36,6 +37,8 @@ struct PanelModel {
     /// The phone single-target actions go to.
     var targetDeviceID: String?
     var transfers: [FileTransferRow] = []
+    /// Finished transfers since the oldest one still moving began, newest first: how many of a batch are done.
+    var recentTransfers: [TransferHistoryEntry] = []
     /// Folder cards drawn expanded (screenshots; in the app the card's disclosure decides).
     var expandedTransfers: Set<String> = []
     var hasTransferHistory = false
@@ -44,6 +47,8 @@ struct PanelModel {
     /// The Calls window is on and allowed for the selected phone at both ends.
     var callsAvailable = false
     var receivedLink: String?
+    /// Who sent the link; nil when that device is not known any more.
+    var receivedLinkFrom: String?
     var ringing: RingingState?
     var call: RemoteCallStatus?
     /// Codes from messages and email: every live code (ten minutes each, at most five), newest first.
@@ -55,12 +60,18 @@ struct PanelModel {
     var rows: [StreamRow] = []
     /// Phones that take Stop forwarding from this Mac (notification_app_off_draft1), by device ID.
     var appOffDevices: Set<String> = []
+    /// Phones the Calls window can use now, by device ID: their call rows open it and call back.
+    var callsDevices: Set<String> = []
+    /// Phones whose files this Mac can browse now, by device ID.
+    var browsablePhones: Set<String> = []
     var showPreviews = true
     var now = Date()
     var available: Set<BridgeyFeature> = []
     var clipboardLine: String?
     var clipboardHidden = false
     var status: String?
+    /// The status line can be undone (Mute, Dismiss, Clear).
+    var statusHasUndo = false
     var notificationPrompt: NotificationPrompt?
     var mediaPlayer: MediaPlayer = .off
     var mediaChoices: [MediaPlayer] = MediaPlayer.fixed
@@ -69,13 +80,14 @@ struct PanelModel {
     var callMediaManual = false
     /// The browser "Send the current tab" asks (Safari or Chrome), nil when none is running.
     var browserName: String?
-    /// The selected phone takes photos for this Mac (camera_draft1): its name, for File > Take Photo.
+    /// The selected phone takes photos for this Mac (camera_draft1): its name, for Phone > Take Photo.
     var cameraPhone: String?
     /// Phones whose screen this Mac can show (screen_draft1), by device ID, for Show Phone Screen.
     var screenPhones: Set<String> = []
-    /// The selected phone's name when its screen can be shown, for File > Show Screen.
+    /// The selected phone's name when its screen can be shown, for Phone > Show Screen.
     var screenPhone: String?
-    var fileTransferActive = false
+    /// Devices with files on the way, by ID: they cannot be disconnected just now.
+    var movingDevices: Set<String> = []
     /// Automatic clipboard is running for the connected device.
     var autoClipboard = false
     /// "Look for devices again" is running.
@@ -95,6 +107,13 @@ struct PanelModel {
 
     var isConnected: Bool { connectedName != nil }
 
+    /// More than one device is connected, so the panel says which one it sends to.
+    var hasChoiceOfTarget: Bool { rings.filter { $0.state == .connected }.count > 1 }
+
+    var transferCards: [PanelTransferCard] { panelTransferCards(transfers, history: recentTransfers) }
+
+    func deviceName(_ id: String?) -> String? { id.flatMap { id in rings.first { $0.deviceID == id }?.name } }
+
     /// Sparkle's own card, unless Update all already covers this Mac's update.
     var showsUpdateCard: Bool {
         guard update.showsInPanel else { return false }
@@ -111,12 +130,13 @@ struct PanelModel {
 
 struct PanelActions {
     var openSettings: () -> Void = {}
+    /// Settings > Devices.
+    var openDeviceSettings: () -> Void = {}
     var quit: () -> Void = {}
     var completeOnboarding: () -> Void = {}
     var openSetupReview: () -> Void = {}
     var dismissSetupReview: () -> Void = {}
     var connect: (DeviceRing) -> Void = { _ in }
-    var disconnect: () -> Void = {}
     var disconnectDevice: (String) -> Void = { _ in }
     var selectDevice: (String) -> Void = { _ in }
     /// The code prompt's buttons name the prompt they belong to (its token).
@@ -131,7 +151,6 @@ struct PanelActions {
     var sendClipboard: () -> Void = {}
     var dropFiles: ([URL]) -> Bool = { _ in false }
     var chooseFile: () -> Void = {}
-    var openDropWindow: () -> Void = {}
     var showTransfers: () -> Void = {}
     /// The Clipboard History window (ClipboardHistoryWindow.swift).
     var openClipboardHistory: () -> Void = {}
@@ -150,14 +169,23 @@ struct PanelActions {
     var openLink: () -> Void = {}
     var dismissLink: () -> Void = {}
     var cancelTransfer: (String) -> Void = { _ in }
-    var cancelAllTransfers: () -> Void = {}
+    var cancelTransfers: ([String]) -> Void = { _ in }
+    var dismissTransfers: ([String]) -> Void = { _ in }
     var retryTransfer: (String) -> Void = { _ in }
     var resumeTransfer: (String) -> Void = { _ in }
     var callAction: (RemoteCallAction) -> Void = { _ in }
     var copyCode: (String) -> Void = { _ in }
     var dismissCode: (String) -> Void = { _ in }
-    /// Stream rows: Dismiss on every row; Show Alerts, Mute, Stop forwarding and Notification Settings on alert rows.
+    /// Stream rows: Dismiss on every row, Clear on a day; Show Alerts, Mute, Stop forwarding and Notification Settings on
+    /// alert rows; open, Show in Finder, Copy and dragging out on file rows; open and Call Back on call rows.
     var dismissActivity: (Int64) -> Void = { _ in }
+    var clearActivity: ([Int64]) -> Void = { _ in }
+    var openActivity: (ActivityItem) -> Void = { _ in }
+    var revealActivity: (ActivityItem) -> Void = { _ in }
+    var copyActivity: (ActivityItem) -> Void = { _ in }
+    var activityFile: (ActivityItem) -> URL? = { _ in nil }
+    var callBack: (ActivityItem) -> Void = { _ in }
+    var undoStatus: () -> Void = {}
     var showAlerts: (ActivityItem) -> Void = { _ in }
     var muteAlertApp: (ActivityItem) -> Void = { _ in }
     var stopForwardingAlertApp: (ActivityItem) -> Void = { _ in }
@@ -184,12 +212,16 @@ struct PanelActions {
 struct StreamPanelView: View {
     let model: PanelModel
     let actions: PanelActions
+    /// The room on the screen; nil: as tall as it needs (screenshots).
+    var maximumHeight: CGFloat? = nil
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
 
     static let width: CGFloat = 360
-    /// The stream scrolls inside this height so the panel never grows past the screen.
+    /// The stream shows about five rows and scrolls the rest.
     static let maximumStreamHeight: CGFloat = 36 + 44 * 5 + 8
+    /// The brand row, the send bar and the footer, which never scroll away.
+    static let fixedHeight: CGFloat = 52 + 76 + 40
 
     var body: some View {
         VStack(spacing: 0) {
@@ -198,7 +230,9 @@ struct StreamPanelView: View {
                 WelcomeCard(onContinue: actions.completeOnboarding)
                     .padding(12)
             } else {
-                main
+                PanelScroll(limit: maximumHeight.map { max(120, $0 - Self.fixedHeight) }) { main }
+                SendBar(model: model, actions: actions)
+                    .padding(12)
             }
             footer
         }
@@ -215,8 +249,8 @@ struct StreamPanelView: View {
                 .padding(.top, 12)
         } else {
             DeviceChips(rings: model.rings, batteries: model.batteries, targetDeviceID: model.targetDeviceID,
-                        fileTransferActive: model.fileTransferActive, rediscovering: model.rediscovering,
-                        now: model.now, screenPhones: model.screenPhones, actions: actions)
+                        movingDevices: model.movingDevices, rediscovering: model.rediscovering,
+                        now: model.now, screenPhones: model.screenPhones, browsablePhones: model.browsablePhones, actions: actions)
                 .padding(.top, 12)
         }
         stateCard
@@ -249,7 +283,7 @@ struct StreamPanelView: View {
         }
         LiveCards(model: model, actions: actions)
         StreamList(rows: model.rows, showPreviews: model.showPreviews, now: model.now, hasLiveCards: hasLiveCards,
-                   appOffDevices: model.appOffDevices, actions: actions)
+                   appOffDevices: model.appOffDevices, callsDevices: model.callsDevices, actions: actions)
         if model.callMediaEnabled {
             CallMediaManualPanelRow(active: model.callMediaManual) { actions.setManualCall(!model.callMediaManual) }
                 .padding(.horizontal, 12)
@@ -264,8 +298,6 @@ struct StreamPanelView: View {
         PhoneFilesPanelEntry(model: model, actions: actions)
         MessagesPanelEntry(model: model, actions: actions)
         SendPanelEntry(model: model, actions: actions)
-        SendBar(model: model, actions: actions)
-            .padding(12)
     }
 
     private var hasLiveCards: Bool {
@@ -313,8 +345,6 @@ struct StreamPanelView: View {
 
     private var footer: some View {
         HStack {
-            Button(L10n.text("panel.settings", fallback: "Settings\u{2026}"), action: actions.openSettings)
-            Spacer()
             // Always here, connected or not: the history is kept on this Mac.
             Button(L10n.text("cliphistory.menu", fallback: "Clipboard History\u{2026}"), action: actions.openClipboardHistory)
             Spacer()
@@ -326,6 +356,35 @@ struct StreamPanelView: View {
         .padding(.horizontal, 16)
         .frame(height: 40)
         .overlay(alignment: .top) { Rectangle().fill(c.olv).frame(height: 1) }
+    }
+}
+
+/// The panel between the brand row and the send bar: as tall as it needs, and scrolling once the screen has no more room,
+/// so the send bar, Clipboard History and Quit are always in reach.
+private struct PanelScroll<Content: View>: View {
+    /// Nil: never scrolls.
+    let limit: CGFloat?
+    @ViewBuilder let content: Content
+    @Environment(\.snapshotRendering) private var snapshot
+
+    var body: some View {
+        if let limit, !snapshot {
+            ScrollView(.vertical) {
+                VStack(spacing: 0) { content }
+            }
+            .modifier(StillWhenItFits())
+            .frame(maxHeight: limit)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(spacing: 0) { content }
+        }
+    }
+}
+
+/// No rubber band while everything is visible.
+private struct StillWhenItFits: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 13.3, *) { content.scrollBounceBehavior(.basedOnSize) } else { content }
     }
 }
 
@@ -393,10 +452,11 @@ private struct DeviceChips: View {
     /// Each connected phone's own battery.
     let batteries: [String: RemoteBatteryStatus]
     let targetDeviceID: String?
-    let fileTransferActive: Bool
+    let movingDevices: Set<String>
     let rediscovering: Bool
     let now: Date
     var screenPhones: Set<String> = []
+    var browsablePhones: Set<String> = []
     let actions: PanelActions
     @Environment(\.snapshotRendering) private var snapshot
 
@@ -426,52 +486,29 @@ private struct DeviceChips: View {
         }
     }
 
-    @ViewBuilder private func chip(_ ring: DeviceRing) -> some View {
-        let content = DeviceChip(ring: ring, battery: ring.state == .connected ? ring.deviceID.flatMap { batteries[$0] } : nil, now: now)
+    private var hasChoice: Bool { rings.filter { $0.state == .connected }.count > 1 }
+
+    @MainActor @ViewBuilder private func chip(_ ring: DeviceRing) -> some View {
+        let isTarget = hasChoice && ring.deviceID != nil && ring.deviceID == targetDeviceID
+        let content = DeviceChip(ring: ring, battery: ring.state == .connected ? ring.deviceID.flatMap { batteries[$0] } : nil, now: now,
+                                 isTarget: isTarget)
         switch ring.state {
         case _ where ring.canRetry:
-            // A trusted device Bridgey is still trying to reach: say so, and offer to try now.
-            PopUpMenuButton(items: {
-                [
-                    PopUpMenuItem(
-                        title: L10n.text("panel.retryNow", fallback: "Retry now"),
-                        enabled: true,
-                        action: { if let id = ring.deviceID { actions.retryDevice(id) } }
-                    ),
-                    PopUpMenuItem(
-                        title: L10n.text("panel.lookAgain", fallback: "Look for devices again"),
-                        enabled: !rediscovering,
-                        action: actions.lookForDevices
-                    ),
-                ]
-            }) { content }
-            .help(ringRetryHelp(ring))
+            // A trusted device Bridgey is still trying to reach, or one disconnected here: say so, and offer to connect now.
+            PopUpMenuButton(items: { retryMenu(ring) }) { content }
+                .help(ringRetryHelp(ring))
+        case .connected where hasChoice && !isTarget:
+            // Several devices: a click picks the one that sends, calls, pings and finds go to; its menu is a right-click.
+            Button { if let id = ring.deviceID { actions.selectDevice(id) } } label: { content }
+                .buttonStyle(PressScaleStyle())
+                .help(String(format: L10n.text("panel.chip.select.help", fallback: "Send to %@. Right-click for options."), ring.name))
+                .contextMenu { PopUpMenuContent(items: connectedMenu(ring)) }
+                .accessibilityAction(named: Text(L10n.text("action.more", fallback: "More"))) { PopUpMenuPresenter.show(connectedMenu(ring)) }
         case .connected:
-            PopUpMenuButton(items: {
-                var items: [PopUpMenuItem] = []
-                // Several phones: pick which one sends, pings and finds go to.
-                if let id = ring.deviceID, id != targetDeviceID {
-                    items.append(PopUpMenuItem(
-                        title: String(format: L10n.text("panel.sendTo", fallback: "Send to %@"), ring.name),
-                        enabled: true,
-                        action: { actions.selectDevice(id) }
-                    ))
-                }
-                if let id = ring.deviceID, screenPhones.contains(id) {
-                    items.append(PopUpMenuItem(
-                        title: L10n.text("panel.phoneScreen", fallback: "Show Phone Screen"),
-                        enabled: true,
-                        action: { actions.showPhoneScreen(id) }
-                    ))
-                }
-                items.append(PopUpMenuItem(
-                    title: String(format: L10n.text("panel.disconnect", fallback: "Disconnect %@"), ring.name),
-                    enabled: !fileTransferActive,
-                    action: { if let id = ring.deviceID { actions.disconnectDevice(id) } else { actions.disconnect() } }
-                ))
-                return items
-            }) { content }
-            .help(L10n.text("panel.chip.connected.help", fallback: "Connected. Click for options."))
+            PopUpMenuButton(items: { connectedMenu(ring) }) { content }
+                .help(L10n.text("panel.chip.connected.help", fallback: "Connected. Click for options."))
+                .contextMenu { PopUpMenuContent(items: connectedMenu(ring)) }
+                .accessibilityAddTraits(isTarget ? .isSelected : [])
         case .nearby where ring.canConnect:
             Button { actions.connect(ring) } label: { content }
                 .buttonStyle(PressScaleStyle())
@@ -480,6 +517,68 @@ private struct DeviceChips: View {
                       : L10n.text("panel.chip.pair.help", fallback: "Pair with this device"))
         default:
             content
+        }
+    }
+
+    private func retryMenu(_ ring: DeviceRing) -> [PopUpMenuItem] {
+        [
+            PopUpMenuItem(title: ring.held ? L10n.text("panel.connect", fallback: "Connect") : L10n.text("panel.retryNow", fallback: "Retry now")) {
+                if let id = ring.deviceID { actions.retryDevice(id) }
+            },
+            PopUpMenuItem(title: L10n.text("panel.lookAgain", fallback: "Look for devices again"), enabled: !rediscovering,
+                          action: actions.lookForDevices),
+            .separator,
+            settingsItem,
+        ]
+    }
+
+    private func connectedMenu(_ ring: DeviceRing) -> [PopUpMenuItem] {
+        guard let id = ring.deviceID else { return [] }
+        var items: [PopUpMenuItem] = []
+        if hasChoice {
+            items.append(PopUpMenuItem(title: L10n.text("panel.useDevice", fallback: "Use This Device"), checked: id == targetDeviceID) {
+                actions.selectDevice(id)
+            })
+            items.append(.separator)
+        }
+        if browsablePhones.contains(id) {
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.entry", fallback: "Phone files")) { actions.openPhoneFiles(id) })
+        }
+        if screenPhones.contains(id) {
+            items.append(PopUpMenuItem(title: L10n.text("panel.phoneScreen", fallback: "Show Phone Screen")) { actions.showPhoneScreen(id) })
+        }
+        items.append(settingsItem)
+        items.append(.separator)
+        let moving = movingDevices.contains(id)
+        items.append(PopUpMenuItem(
+            title: String(format: moving
+                ? L10n.text("panel.disconnect.moving", fallback: "Disconnect %@ (files are moving)")
+                : L10n.text("panel.disconnect", fallback: "Disconnect %@"), ring.name),
+            enabled: !moving,
+            action: { actions.disconnectDevice(id) }
+        ))
+        return items
+    }
+
+    private var settingsItem: PopUpMenuItem {
+        PopUpMenuItem(title: L10n.text("panel.deviceSettings", fallback: "Device Settings\u{2026}"), action: actions.openDeviceSettings)
+    }
+}
+
+/// The same entries as a right-click menu.
+private struct PopUpMenuContent: View {
+    let items: [PopUpMenuItem]
+
+    var body: some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            if item.isSeparator {
+                Divider()
+            } else {
+                Button(action: item.action) {
+                    if item.checked { Label(item.title, systemImage: "checkmark") } else { Text(item.title) }
+                }
+                .disabled(!item.enabled)
+            }
         }
     }
 }
@@ -512,12 +611,14 @@ private struct DeviceChip: View {
     let ring: DeviceRing
     let battery: RemoteBatteryStatus?
     let now: Date
+    /// The one sends go to, while there is a choice.
+    var isTarget = false
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
 
     var body: some View {
         HStack(spacing: 0) {
-            DeviceRingView(state: ring.state, platform: ring.platform, size: 36)
+            DeviceRingView(state: ring.shownState, platform: ring.platform, size: 36)
                 .padding(.trailing, 8)
             VStack(alignment: .leading, spacing: 1) {
                 Text(ring.name)
@@ -537,19 +638,24 @@ private struct DeviceChip: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let battery {
-                // The ring and "Same Wi-Fi" already show the route, so the trailing mark shows the battery.
-                Image(systemName: batterySymbol(battery))
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.leading, 4)
-                    .foregroundStyle(battery.level <= 20 && !battery.isCharging ? c.warn : c.on2)
-                    .help(batteryText(battery))
-                    .accessibilityLabel(batteryText(battery))
+                // The ring and the status line already show the route, so the trailing mark shows the battery.
+                HStack(spacing: 1) {
+                    if battery.isCharging { Image(systemName: "bolt.fill").font(.system(size: 8, weight: .semibold)) }
+                    Text(String(format: L10n.text("progress.percent", fallback: "%d%%"), battery.level))
+                        .font(BrandFont.body(11, .medium).monospacedDigit())
+                        .fixedSize()
+                }
+                .padding(.leading, 4)
+                .foregroundStyle(battery.level <= 20 && !battery.isCharging ? c.warn : c.on2)
+                .help(batteryText(battery))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(batteryText(battery))
             } else if let symbol = routeSymbol {
                 Image(systemName: symbol)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(statusColor)
                     .padding(.leading, 4)
-                    // The status line already says "Same Wi-Fi".
+                    // The status line already says it in words.
                     .accessibilityHidden(true)
             }
         }
@@ -557,8 +663,10 @@ private struct DeviceChip: View {
         .padding(.trailing, 10)
         .frame(height: 48)
         .background(Capsule().fill(ring.state == .connected ? c.tb : c.s2))
+        .overlay(Capsule().strokeBorder(isTarget ? c.pri : Color.clear, lineWidth: 2))
         .contentShape(Capsule())
-        .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: ring.state)
+        .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: ring.shownState)
+        .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: isTarget)
         .accessibilityElement(children: .combine)
     }
 
@@ -570,19 +678,8 @@ private struct DeviceChip: View {
             : L10n.text("panel.battery", fallback: "Battery %d%%"), battery.level)
     }
 
-    private func batterySymbol(_ battery: RemoteBatteryStatus) -> String {
-        if battery.isCharging { return "battery.100percent.bolt" }
-        switch battery.level {
-        case 76...100: return "battery.100percent"
-        case 51...75: return "battery.75percent"
-        case 26...50: return "battery.50percent"
-        case 1...25: return "battery.25percent"
-        default: return "battery.0percent"
-        }
-    }
-
     private var statusColor: Color {
-        switch ring.state {
+        switch ring.shownState {
         case .connected, .nearby: c.tgi
         case .connecting, .privateNetwork: c.tbi
         case .relay: c.tpi
@@ -591,8 +688,9 @@ private struct DeviceChip: View {
     }
 
     private var routeSymbol: String? {
-        switch ring.state {
-        case .connected: "wifi"
+        switch ring.shownState {
+        // Connected on a route not known yet: no symbol rather than a wrong one.
+        case .connected: ring.route == nil ? nil : "wifi"
         case .relay: "cloud"
         case .privateNetwork: "network"
         default: nil
@@ -673,7 +771,7 @@ private struct SearchingCard: View {
             HStack(spacing: 10) {
                 IconTile(symbol: "dot.radiowaves.left.and.right", tint: .blue, size: 32, corner: 10)
                 CardText(
-                    title: L10n.text("panel.searching", fallback: "Looking for Android devices"),
+                    title: L10n.text("panel.searching", fallback: "Looking for devices"),
                     detail: L10n.text("panel.searching.detail", fallback: "Keep both devices on the same Wi-Fi network.")
                 )
             }
@@ -780,7 +878,7 @@ private struct LiveCards: View {
             }
             if let link = model.receivedLink {
                 LiveCard(symbol: "link", tint: .blue,
-                         title: String(format: L10n.text("panel.link.title", fallback: "Link from %@"), model.connectedName ?? ""),
+                         title: String(format: L10n.text("panel.link.title", fallback: "Link from %@"), model.receivedLinkFrom ?? L10n.text("stream.device.unknown", fallback: "your device")),
                          detail: link) {
                     Button(L10n.text("action.dismiss", fallback: "Dismiss"), action: actions.dismissLink)
                         .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
@@ -807,38 +905,9 @@ private struct LiveCards: View {
                 .id("update")
                 .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
             }
-            ForEach(model.transfers) { transfer in
-                if let folder = transfer.folder {
-                    FolderLiveCard(transfer: transfer, folder: folder, now: model.now, expandedAtFirst: model.expandedTransfers.contains(transfer.id),
-                                   showsCancelAll: transfer.id == model.transfers.first?.id && showsCancelAll(model.transfers), actions: actions)
-                        .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
-                } else {
-                LiveCard(symbol: transfer.queued ? "clock" : transfer.active ? "arrow.up.arrow.down" : "exclamationmark.arrow.triangle.2.circlepath",
-                         tint: transfer.active ? .green : .neutral,
-                         title: transfer.name, detail: transferDetail(transfer)) {
-                    if transfer.id == model.transfers.first?.id, showsCancelAll(model.transfers) {
-                        Button(L10n.text("transfers.cancelAll", fallback: "Cancel All"), action: actions.cancelAllTransfers)
-                            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
-                    } else {
-                        Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
-                            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
-                    }
-                    if transfer.active {
-                        Button(L10n.text("action.cancel", fallback: "Cancel")) { actions.cancelTransfer(transfer.id) }
-                            .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
-                    } else {
-                        if let url = transfer.localURL {
-                            Button(L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { actions.showInFinder(url) }
-                                .buttonStyle(PillButtonStyle(kind: transfer.retryable ? .neutral : .tonal, height: 28))
-                        }
-                        if transfer.retryable {
-                            Button(L10n.text("action.retry", fallback: "Retry")) { actions.retryTransfer(transfer.id) }
-                                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-                        }
-                    }
-                }
-                .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
-                }
+            ForEach(model.transferCards) { card in
+                transferCard(card)
+                    .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
             }
         }
         .padding(.horizontal, 12)
@@ -857,8 +926,63 @@ private struct LiveCards: View {
         if model.receivedLink != nil { keys.append("link") }
         if model.updateAll.showsPanelCard { keys.append("updateAll") }
         if model.showsUpdateCard { keys.append("update") }
-        keys += model.transfers.map { "transfer:\($0.id)" }
+        keys += model.transferCards.map { "transfer:\($0.id)" }
         return keys
+    }
+
+    @ViewBuilder private func transferCard(_ card: PanelTransferCard) -> some View {
+        switch card {
+        case let .single(transfer):
+            if let folder = transfer.folder {
+                FolderLiveCard(transfer: transfer, folder: folder, now: model.now, expandedAtFirst: model.expandedTransfers.contains(transfer.id),
+                               actions: actions)
+            } else {
+                single(transfer)
+            }
+        case let .moving(batch):
+            BatchLiveCard(batch: batch, device: model.deviceName(batch.deviceID) ?? batch.current?.folder?.phoneName
+                            ?? L10n.text("stream.device.unknown", fallback: "your device"),
+                          now: model.now, actions: actions)
+        case let .failed(rows):
+            LiveCard(symbol: "exclamationmark.arrow.triangle.2.circlepath", tint: .neutral, title: PanelTransferText.failedTitle(rows),
+                     detail: PanelTransferText.names(rows), onDismiss: { actions.dismissTransfers(rows.map(\.id)) }) {
+                details
+                Button(L10n.text("updateAll.retryAll", fallback: "Retry all")) { rows.forEach { again($0) } }
+                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+            }
+        }
+    }
+
+    private func single(_ transfer: FileTransferRow) -> some View {
+        LiveCard(symbol: transfer.queued ? "clock" : transfer.active ? "arrow.up.arrow.down" : "exclamationmark.arrow.triangle.2.circlepath",
+                 tint: transfer.active ? .green : .neutral,
+                 title: transfer.name, detail: StatusText.localized(transferDetail(transfer)),
+                 onDismiss: transfer.active ? nil : { actions.dismissTransfers([transfer.id]) }) {
+            details
+            if transfer.active {
+                Button(L10n.text("action.cancel", fallback: "Cancel")) { actions.cancelTransfer(transfer.id) }
+                    .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+            } else {
+                if let url = transfer.localURL {
+                    Button(L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { actions.showInFinder(url) }
+                        .buttonStyle(PillButtonStyle(kind: transfer.retryable ? .neutral : .tonal, height: 28))
+                }
+                if transfer.retryable {
+                    Button(L10n.text("action.retry", fallback: "Retry")) { actions.retryTransfer(transfer.id) }
+                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                }
+            }
+        }
+    }
+
+    private var details: some View {
+        Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
+            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+    }
+
+    /// A folder that can go on does; anything else starts again.
+    private func again(_ row: FileTransferRow) {
+        if row.folder?.canResume == true { actions.resumeTransfer(row.id) } else { actions.retryTransfer(row.id) }
     }
 
     private func ringingTitle(_ ringing: RingingState) -> String {
@@ -877,6 +1001,35 @@ private struct LiveCards: View {
     }
 }
 
+/// Several files on their way to or from one device: "12 files to OnePlus 11", how many are done and what moves now.
+private struct BatchLiveCard: View {
+    let batch: TransferBatch
+    let device: String
+    let now: Date
+    let actions: PanelActions
+    @Environment(\.snapshotRendering) private var snapshot
+
+    var body: some View {
+        // A folder that waits for an answer shows the time left for it.
+        if !snapshot, batch.current?.folder?.progress.phase.hasCountdown == true {
+            TimelineView(.periodic(from: .now, by: 1)) { context in card(now: context.date) }
+        } else {
+            card(now: now)
+        }
+    }
+
+    private func card(now: Date) -> some View {
+        LiveCard(symbol: "arrow.up.arrow.down", tint: .green, title: PanelTransferText.title(batch, device: device),
+                 detail: PanelTransferText.detail(batch, now: now), progress: .some(batch.fraction)) {
+            Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
+                .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+            // Waiting files first, so stopping one never starts the next.
+            Button(L10n.text("transfers.cancelAll", fallback: "Cancel All")) { actions.cancelTransfers(batch.rows.reversed().map(\.id)) }
+                .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+        }
+    }
+}
+
 /// A folder's live card: "Photos → OnePlus 11 › Pictures/Trip", a bar by bytes, "37 of 124 files · 812 MB of
 /// 2.3 GB · 12 MB/s · 2 min left", and a disclosure for the current file, failures and the last names.
 private struct FolderLiveCard: View {
@@ -884,7 +1037,6 @@ private struct FolderLiveCard: View {
     let folder: FolderRowSummary
     let now: Date
     let expandedAtFirst: Bool
-    let showsCancelAll: Bool
     let actions: PanelActions
     @State private var expanded: Bool?
     @Environment(\.brand) private var c
@@ -916,6 +1068,7 @@ private struct FolderLiveCard: View {
                 .help(L10n.text("folders.details.toggle", fallback: "Show files"))
                 .accessibilityLabel(L10n.text("folders.details.toggle", fallback: "Show files"))
                 .accessibilityValue(isExpanded ? L10n.text("settings.more.open", fallback: "Expanded") : L10n.text("settings.more.closed", fallback: "Collapsed"))
+                if !transfer.active { DismissIconButton { actions.dismissTransfers([transfer.id]) } }
             }
             if showsBar {
                 UpdateProgressBar(progress: folder.progress.bytesTotal > 0 ? Double(folder.progress.bytesDone) / Double(folder.progress.bytesTotal) : (folder.hashing ?? 0))
@@ -927,13 +1080,8 @@ private struct FolderLiveCard: View {
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                if showsCancelAll {
-                    Button(L10n.text("transfers.cancelAll", fallback: "Cancel All"), action: actions.cancelAllTransfers)
-                        .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
-                } else {
-                    Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
-                        .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
-                }
+                Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
+                    .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
                 if transfer.active {
                     Button(L10n.text("action.cancel", fallback: "Cancel")) { actions.cancelTransfer(transfer.id) }
                         .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
@@ -1020,6 +1168,8 @@ private struct LiveCard<Buttons: View>: View {
     /// The code model's bar (transform-only fill); same meaning as `progress`.
     var modelProgress: Double?? = nil
     var detailLines = 2
+    /// Set: the card can be put away with its ×.
+    var onDismiss: (() -> Void)? = nil
     @ViewBuilder let buttons: Buttons
     @Environment(\.brand) private var c
 
@@ -1028,6 +1178,7 @@ private struct LiveCard<Buttons: View>: View {
             HStack(alignment: .top, spacing: 10) {
                 IconTile(symbol: symbol, tint: tint, size: 28, corner: 8)
                 CardText(title: title, detail: detail, detailLines: detailLines)
+                if let onDismiss { DismissIconButton(action: onDismiss) }
             }
             if let progress {
                 UpdateProgressBar(progress: progress)
@@ -1057,6 +1208,7 @@ private struct StreamList: View {
     let now: Date
     let hasLiveCards: Bool
     var appOffDevices: Set<String> = []
+    var callsDevices: Set<String> = []
     var actions = PanelActions()
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
@@ -1073,19 +1225,25 @@ private struct StreamList: View {
                     switch row {
                     case let .header(section):
                         // Sentence case and untracked, as the Settings card headings: no small tracked capitals.
-                        Text(ActivityText.section(section))
-                            .font(BrandFont.body(12, .semibold))
-                            .foregroundStyle(c.on2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, 16)
-                            .padding(.top, 14)
-                            .padding(.bottom, 6)
-                            .frame(height: Self.headerHeight)
-                            .accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 8) {
+                            Text(ActivityText.section(section))
+                                .font(BrandFont.body(12, .semibold))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityAddTraits(.isHeader)
+                            Button(L10n.text("action.clear", fallback: "Clear")) { actions.clearActivity(ids(in: section)) }
+                                .buttonStyle(.plain)
+                                .font(BrandFont.body(12))
+                                .help(String(format: L10n.text("stream.clear.help", fallback: "Clear this list: %@"), ActivityText.section(section)))
+                        }
+                        .foregroundStyle(c.on2)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 14)
+                        .padding(.bottom, 6)
+                        .frame(height: Self.headerHeight)
                     case let .item(item, section):
                         StreamRowView(item: item, section: section, highlighted: item.id == newestID, showPreviews: showPreviews, now: now,
-                                      menu: menu(for: item), onDismiss: { actions.dismissActivity(item.id) },
-                                      onOpen: item.kind == .notificationsShown ? { actions.showAlerts(item) } : nil)
+                                      menu: menu(for: item), onDismiss: { actions.dismissActivity(item.id) }, onOpen: open(item),
+                                      file: item.kind.hasFile ? { actions.activityFile(item) } : nil)
                             .padding(.horizontal, 8)
                             .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
                     }
@@ -1102,9 +1260,37 @@ private struct StreamList: View {
         return nil
     }
 
-    /// The ⋯ menu of an alert row; nil for other rows. Mute and Stop forwarding need the app's package (kept with
+    private func ids(in section: DaySection) -> [Int64] {
+        rows.compactMap { row in
+            if case let .item(item, day) = row, day == section { return item.id }
+            return nil
+        }
+    }
+
+    private func canCall(_ item: ActivityItem) -> Bool {
+        item.kind.category == .calls && item.deviceID.map { callsDevices.contains($0) } == true
+    }
+
+    /// What a click does: alerts, files, folders, and calls while the Calls window can use that phone. Other rows only
+    /// tell; a link's address is never kept, so its row has nothing to open.
+    private func open(_ item: ActivityItem) -> (() -> Void)? {
+        if item.kind == .notificationsShown { return { actions.showAlerts(item) } }
+        if item.kind.category == .files || canCall(item) { return { actions.openActivity(item) } }
+        return nil
+    }
+
+    /// The ⋯ menu; nil for rows that have nothing more. Mute and Stop forwarding need the app's package (kept with
     /// previews on); Stop forwarding only while the phone takes it.
     private func menu(for item: ActivityItem) -> [PopUpMenuItem]? {
+        if item.kind.hasFile {
+            return [
+                PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { actions.revealActivity(item) },
+                PopUpMenuItem(title: L10n.text("stream.menu.copy", fallback: "Copy")) { actions.copyActivity(item) },
+            ]
+        }
+        if item.kind == .callShown, canCall(item) {
+            return [PopUpMenuItem(title: L10n.text("stream.menu.callBack", fallback: "Call Back")) { actions.callBack(item) }]
+        }
         guard item.kind == .notificationsShown else { return nil }
         var entries: [PopUpMenuItem] = []
         if let app = item.appName, item.packageName != nil {
@@ -1188,11 +1374,13 @@ private struct StreamRowView: View {
     let highlighted: Bool
     let showPreviews: Bool
     let now: Date
-    /// Alert rows: the More menu (the ⋯ button), also offered as the context menu.
+    /// Alert, file and call rows: the More menu (the ⋯ button), also offered as the context menu.
     var menu: [PopUpMenuItem]? = nil
     var onDismiss: () -> Void = {}
-    /// Alert rows: a click shows the app's recent alerts.
+    /// A click: the app's recent alerts, the file, or the Calls window.
     var onOpen: (() -> Void)? = nil
+    /// File rows: what a drag takes out.
+    var file: (() -> URL?)? = nil
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
     @Environment(\.snapshotRendering) private var snapshot
@@ -1203,11 +1391,12 @@ private struct StreamRowView: View {
     /// A swipe this far to the left dismisses the row.
     static let swipeThreshold: CGFloat = 72
 
-    /// The icon and the words. On alert rows it is a button (Show Alerts): a click, or Space with keyboard navigation.
+    /// The icon and the words. On rows that open something it is a button: a click, or Space with keyboard navigation.
     @ViewBuilder private var main: some View {
         if let onOpen {
             Button(action: onOpen) { mainContent }
                 .buttonStyle(.plain)
+                .overlay { if let file, !snapshot { FileRowDrag(file: file, click: onOpen) } }
         } else {
             mainContent
         }
@@ -1274,22 +1463,13 @@ private struct StreamRowView: View {
                     .help(L10n.text("action.more", fallback: "More"))
                     .accessibilityLabel(L10n.text("action.more", fallback: "More"))
             }
-            Button(action: onDismiss) { StreamRowIcon(symbol: "xmark") }
-                .buttonStyle(PressScaleStyle())
-                .help(L10n.text("action.dismiss", fallback: "Dismiss"))
-                .accessibilityLabel(L10n.text("action.dismiss", fallback: "Dismiss"))
+            DismissIconButton(action: onDismiss)
         }
     }
 
     @ViewBuilder private var contextItems: some View {
         if let menu {
-            ForEach(Array(menu.enumerated()), id: \.offset) { _, entry in
-                if entry.isSeparator {
-                    Divider()
-                } else {
-                    Button(entry.title, action: entry.action)
-                }
-            }
+            PopUpMenuContent(items: menu)
             Divider()
         }
         Button(L10n.text("action.dismiss", fallback: "Dismiss"), action: onDismiss)
@@ -1334,6 +1514,18 @@ private struct StreamRowView: View {
     }
 }
 
+/// × on a stream row, and on the card of a failed transfer.
+private struct DismissIconButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { StreamRowIcon(symbol: "xmark") }
+            .buttonStyle(PressScaleStyle())
+            .help(L10n.text("action.dismiss", fallback: "Dismiss"))
+            .accessibilityLabel(L10n.text("action.dismiss", fallback: "Dismiss"))
+    }
+}
+
 /// The small round buttons a stream row shows under the pointer.
 private struct StreamRowIcon: View {
     let symbol: String
@@ -1349,7 +1541,7 @@ private struct StreamRowIcon: View {
     }
 }
 
-/// VoiceOver's More action on an alert row opens its menu.
+/// VoiceOver's More action on a row opens its menu.
 private struct StreamRowMoreAction: ViewModifier {
     let menu: [PopUpMenuItem]?
 
@@ -1455,7 +1647,7 @@ final class TrackpadSwipeView: NSView {
 
 // MARK: - Quick actions
 
-/// File, Link, Call, Ping, Find, Media as one connected button group.
+/// Phone (camera and screen), Link, Call, Ping, Find, Media as one connected button group.
 private struct QuickActionBar: View {
     let model: PanelModel
     let actions: PanelActions
@@ -1464,25 +1656,19 @@ private struct QuickActionBar: View {
         let ringing = model.ringing != nil
         HStack(spacing: 2) {
             PopUpMenuButton(items: {
-                let files = model.available.contains(.files)
-                return [
-                    PopUpMenuItem(title: L10n.text("quick.file.choose", fallback: "Send Files or Folders\u{2026}"), enabled: files, action: actions.chooseFile),
-                    PopUpMenuItem(title: L10n.text("drop.open", fallback: "Open file drop window"), enabled: files, action: actions.openDropWindow),
+                [
                     PopUpMenuItem(title: model.cameraPhone.map { String(format: L10n.text("quick.file.photo", fallback: "Take Photo with %@"), $0) }
                                     ?? L10n.text("quick.file.photo.none", fallback: "Take Photo with Phone"),
-                                  enabled: files && model.cameraPhone != nil, action: actions.takePhoto),
+                                  enabled: model.available.contains(.files) && model.cameraPhone != nil, action: actions.takePhoto),
                     PopUpMenuItem(title: model.screenPhone.map { String(format: L10n.text("quick.file.screen", fallback: "Show Screen of %@"), $0) }
                                     ?? L10n.text("panel.phoneScreen", fallback: "Show Phone Screen"),
                                   enabled: model.screenPhone != nil, action: { actions.showPhoneScreen(nil) }),
-                    .separator,
-                    PopUpMenuItem(title: L10n.text("quick.file.transfers", fallback: "Show File Transfers"), enabled: files && (model.hasTransferHistory || !model.transfers.isEmpty), action: actions.showTransfers),
                 ]
             }) {
-                QuickActionLabel(symbol: "paperclip", title: L10n.text("quick.file", fallback: "File"), position: .first)
+                QuickActionLabel(symbol: "iphone", title: L10n.text("quick.phone", fallback: "Phone"), position: .first)
             }
-            // Show Phone Screen lives here too, so the menu opens when only the screen is available.
-            .disabled(!model.available.contains(.files) && model.screenPhone == nil)
-            .help(L10n.text("quick.file.help", fallback: "Send a file"))
+            .disabled(!(model.available.contains(.files) && model.cameraPhone != nil) && model.screenPhone == nil)
+            .help(L10n.text("quick.phone.help", fallback: "Take a photo with the phone or see its screen"))
 
             PopUpMenuButton(items: {
                 [
@@ -1496,7 +1682,11 @@ private struct QuickActionBar: View {
             }
             .disabled(!model.available.contains(.links))
             .help(L10n.text("quick.link.help", fallback: "Open the copied link or the current browser tab on another device"))
-            quick("phone.arrow.up.right", L10n.text("quick.call", fallback: "Call"), .calls, help: L10n.text("quick.call.help", fallback: "Call the phone number currently in the clipboard"), action: actions.call)
+            // The Calls window dials any number; without it, the copied number is the one Bridgey can call.
+            quick("phone.arrow.up.right", L10n.text("quick.call", fallback: "Call"), .calls,
+                  help: model.callsAvailable ? L10n.text("calls.entry.help", fallback: "Call through your phone from this Mac")
+                      : L10n.text("quick.call.help", fallback: "Call the phone number currently in the clipboard"),
+                  enabled: model.callsAvailable || model.available.contains(.calls), action: model.callsAvailable ? actions.openCalls : actions.call)
             quick("wave.3.right", L10n.text("quick.ping", fallback: "Ping"), .ping, help: L10n.text("quick.ping.help", fallback: "Play a short alert on another device"), action: actions.ping)
             quick(ringing ? "stop.circle" : "location", ringing ? L10n.text("action.stop", fallback: "Stop") : L10n.text("quick.find", fallback: "Find"),
                   .findDevice, help: L10n.text("quick.find.help", fallback: "Ring the phone until you stop it"), enabled: ringing || model.available.contains(.findDevice),
@@ -1613,12 +1803,21 @@ private struct SendBar: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(label)
-                    .font(BrandFont.body(11))
-                    .foregroundStyle(c.on2)
-                    // Status lines and Russian run long: a second line rather than a cut-off sentence.
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Text(label)
+                        .font(BrandFont.body(11))
+                        .foregroundStyle(c.on2)
+                        // Status lines and Russian run long: a second line rather than a cut-off sentence.
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if model.status != nil, model.statusHasUndo {
+                        Button(L10n.text("drop.toast.undo", fallback: "Undo"), action: actions.undoStatus)
+                            .buttonStyle(.plain)
+                            .font(BrandFont.body(11, .semibold))
+                            .foregroundStyle(c.tbi)
+                            .fixedSize()
+                    }
+                }
                 Text(line)
                     .font(BrandFont.body(13, .medium))
                     .foregroundStyle(model.clipboardLine == nil || model.clipboardHidden ? c.on2 : c.on)
@@ -1665,6 +1864,7 @@ private struct SendBar: View {
         if !model.available.contains(.clipboard) && !model.available.contains(.files) {
             return String(format: L10n.text("send.off", fallback: "Sending is off for %@"), name)
         }
+        if model.hasChoiceOfTarget { return String(format: L10n.text("panel.sendTo", fallback: "Send to %@"), name) }
         if model.autoClipboard {
             return model.available.contains(.files)
                 ? L10n.text("send.hint.auto", fallback: "Copies send automatically, or drop a file")
@@ -1714,6 +1914,7 @@ struct BridgeyPanel: View {
     @ObservedObject var camera: PhoneCamera
     @ObservedObject var phoneScreen: PhoneScreen
     @ObservedObject var presentation: MenuBarPanelPresentation
+    @StateObject private var live: PanelLiveState
     let onOpenSettings: () -> Void
     @State private var now = Date()
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -1732,13 +1933,14 @@ struct BridgeyPanel: View {
         camera = pairing.camera
         phoneScreen = pairing.phoneScreen
         self.presentation = presentation
+        _live = StateObject(wrappedValue: PanelLiveState(pairing: pairing))
         self.onOpenSettings = onOpenSettings
     }
 
     var body: some View {
         MenuBarPanelSurface {
             BrandRoot(reduceMotion: settings.reduceMotion) {
-                StreamPanelView(model: model, actions: actions)
+                StreamPanelView(model: model, actions: actions, maximumHeight: presentation.maximumHeight)
             }
         }
         .onChange(of: presentation.isPresented) { presented in if presented { now = Date() } }
@@ -1763,26 +1965,41 @@ struct BridgeyPanel: View {
         model.pairingArmedSeconds = pairing.armedRemainingSeconds
         model.pairingRequest = pairing.pairingRequest
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,
-                                  pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates)
+                                  pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates,
+                                  routes: Dictionary(pairing.connectedPhones.compactMap { phone in
+                                      pairing.deviceRoute(for: phone.id).map { (phone.id, $0) }
+                                  }, uniquingKeysWith: { $1 }),
+                                  held: pairing.disconnectHold)
         model.rediscovering = pairing.isRediscovering
         model.battery = pairing.isFeatureAvailable(.battery) ? pairing.remoteBattery : nil
         model.batteries = Dictionary(pairing.connectedPhones.compactMap { phone in
             pairing.isFeatureAvailable(.battery, for: phone.id) ? phone.state.battery.map { (phone.id, $0) } : nil
         }, uniquingKeysWith: { $1 })
         if case let .connected(deviceID, _) = pairing.state { model.targetDeviceID = deviceID }
-        model.transfers = liveTransfers(pairing.fileTransfers)
-        model.hasTransferHistory = !pairing.fileTransfers.isEmpty
+        model.transfers = liveTransfers(pairing.fileTransfers).filter { $0.active || !live.dismissedTransfers.contains($0.id) }
+        let moving = model.transfers.filter(\.active)
+        if moving.count > 1, let start = transferRunStart(moving) {
+            model.recentTransfers = Array(pairing.transferHistory.entries.prefix(while: { $0.date >= start }))
+        }
+        // The history outlives the connection and a restart, so its button does too.
+        model.hasTransferHistory = !pairing.fileTransfers.isEmpty || !pairing.transferHistory.entries.isEmpty
         if let target = model.targetDeviceID, pairing.textMessagesAvailable(for: target) {
             model.messagesUnread = pairing.textMessages.unreadCount(target)
         }
         model.callsAvailable = model.targetDeviceID.map(pairing.callsAvailable(for:)) ?? false
-        model.fileTransferActive = pairing.fileTransferActive
+        model.movingDevices = Set(moving.compactMap(\.deviceID))
+        model.callsDevices = Set(pairing.connectedPhones.map(\.id).filter { pairing.callsAvailable(for: $0) })
+        model.browsablePhones = Set(pairing.browsePhones().filter(\.browsable).map(\.id))
         if case let .connected(deviceID, _) = pairing.state {
             model.autoClipboard = pairing.isFeatureAvailable(.clipboard) && settings.isAutoClipboardEnabled(for: deviceID)
         }
         model.receivedLink = quickActions.receivedLink
-        if case let .connected(_, name) = pairing.state {
-            if pairing.macRinging { model.ringing = .mac(name) } else if pairing.androidRinging { model.ringing = .phone(name) }
+        model.receivedLinkFrom = quickActions.receivedLinkDeviceID.map { pairing.phoneName($0) }
+        if pairing.macRinging {
+            model.ringing = .mac(pairing.macRingingFrom.map { pairing.phoneName($0) } ?? L10n.text("stream.device.unknown", fallback: "your device"))
+        } else if let phone = pairing.connectedPhones.first(where: \.state.ringing) {
+            // Whichever phone rings, selected or not: Stop stops them all.
+            model.ringing = .phone(phone.name)
         }
         model.call = pairing.remoteCall
         model.codes = Array(pairing.liveCodeCards.prefix(CodeCards.maximumLive))
@@ -1795,12 +2012,8 @@ struct BridgeyPanel: View {
         model.available = Set(BridgeyFeature.allCases.filter { pairing.isFeatureAvailable($0) })
         model.clipboardLine = presentation.clipboard.line
         model.clipboardHidden = presentation.clipboard.hidden
-        // The first status that is set, in priority order. Kept as a typed list: one long `??` chain is too
-        // slow for older Swift compilers to type-check.
-        let fileStatus: String? = pairing.fileTransferActive ? nil : pairing.fileTransferStatus
-        let statuses: [String?] = [pairing.rediscoverStatus, pairing.notificationAppStatus, pairing.clipboardStatus, pairing.callStatus, pairing.pingStatus,
-                                   quickActions.status, camera.status, phoneScreen.status, fileStatus]
-        model.status = statuses.lazy.compactMap { $0 }.first.map(StatusText.localized)
+        model.status = live.status.map { StatusText.localized($0.text) }
+        model.statusHasUndo = live.undo != nil
         if pairing.isFeatureAvailable(.notifications) && !pairing.notificationsAuthorized {
             model.notificationPrompt = pairing.notificationPermissionDetermined ? .openSettings : .request
         }
@@ -1822,7 +2035,9 @@ struct BridgeyPanel: View {
 
     private var actions: PanelActions {
         var actions = PanelActions()
+        let rows = PanelActivityActions(pairing: pairing, live: live)
         actions.openSettings = onOpenSettings
+        actions.openDeviceSettings = { pairing.openSettingsPane?(.devices) }
         actions.quit = { NSApplication.shared.terminate(nil) }
         // Get started on the first-run card opens setup (SetupWindow.swift), which completes it.
         actions.completeOnboarding = { setupCenter.startSetup() }
@@ -1833,8 +2048,7 @@ struct BridgeyPanel: View {
             pairing.pair(host: host, port: port, peerName: ring.name, deviceIDHint: ring.peer?.deviceIDHint,
                          addresses: ring.peer?.addresses ?? [])
         }
-        actions.disconnect = { pairing.dismiss() }
-        actions.disconnectDevice = { pairing.disconnect(deviceID: $0) }
+        actions.disconnectDevice = { pairing.disconnect(deviceID: $0, hold: true) }
         actions.selectDevice = { pairing.selectDevice($0) }
         actions.confirm = { pairing.confirm(token: $0) }
         actions.reject = { pairing.reject(token: $0) }
@@ -1851,7 +2065,6 @@ struct BridgeyPanel: View {
         actions.sendClipboard = { pairing.sendClipboard() }
         actions.dropFiles = { pairing.sendDroppedFiles($0) }
         actions.chooseFile = { SendSheetController.show(pairing: pairing) }
-        actions.openDropWindow = { pairing.showFileDropWindow() }
         actions.showTransfers = { pairing.showFileTransferWindow() }
         actions.openClipboardHistory = { ClipboardHistoryWindowController.show(pairing: pairing) }
         actions.sendLink = { quickActions.sendClipboardLink() }
@@ -1869,29 +2082,51 @@ struct BridgeyPanel: View {
         actions.openLink = { quickActions.openLink() }
         actions.dismissLink = { quickActions.dismissLink() }
         actions.cancelTransfer = { pairing.cancelFileTransfer(id: $0) }
-        actions.cancelAllTransfers = { pairing.cancelFileTransfer() }
+        actions.cancelTransfers = { ids in
+            // Everything that moves is stopped in one step, so nothing waiting starts in between.
+            if Set(pairing.fileTransfers.values.filter(\.active).map(\.id)).isSubset(of: ids) {
+                pairing.cancelFileTransfer()
+            } else {
+                ids.forEach { pairing.cancelFileTransfer(id: $0) }
+            }
+        }
+        actions.dismissTransfers = { live.dismissTransfers($0) }
         actions.retryTransfer = { pairing.retryFileTransfer(id: $0) }
         actions.resumeTransfer = { pairing.resumeFolderTransfer(id: $0) }
         actions.callAction = { pairing.performRemoteCallAction($0) }
         actions.copyCode = { pairing.copyCode(reference: $0) }
         actions.dismissCode = { pairing.dismissLiveCode($0) }
-        actions.dismissActivity = { pairing.dismissActivity($0) }
-        actions.muteAlertApp = { pairing.muteAlertApp($0) }
-        actions.stopForwardingAlertApp = { pairing.stopForwardingAlertApp($0) }
-        actions.openNotificationSettings = { pairing.openNotificationSettings() }
-        actions.showAlerts = { item in
-            let filter = AppAlertsFilter(item)
-            guard settings.notificationHistoryEnabled else {
-                pairing.showNotificationAppStatus(L10n.text("stream.alerts.historyOff", fallback: "Turn on Notification history in Settings to see past alerts"))
-                return
-            }
-            guard pairing.notificationHistory.contains(where: filter.matches) else {
-                pairing.showNotificationAppStatus(item.appName.map { String(format: L10n.text("stream.alerts.noneApp", fallback: "No saved alerts from %@"), $0) }
-                    ?? L10n.text("stream.alerts.none", fallback: "No saved alerts"))
-                return
-            }
-            AppAlertsWindowController.show(pairing: pairing, filter: filter)
+        actions.dismissActivity = { id in
+            let removed = activity.items.filter { $0.id == id }
+            guard !removed.isEmpty else { return }
+            pairing.dismissActivity(id)
+            live.show(L10n.text("stream.dismissed", fallback: "Dismissed")) { activity.restore(removed) }
         }
+        actions.clearActivity = { ids in
+            let cleared = Set(ids), removed = activity.items.filter { cleared.contains($0.id) }
+            guard !removed.isEmpty else { return }
+            activity.remove(ids: cleared)
+            live.show(L10n.text("stream.cleared", fallback: "Cleared")) { activity.restore(removed) }
+        }
+        actions.openActivity = { rows.open($0) }
+        actions.revealActivity = { rows.reveal($0) }
+        actions.copyActivity = { rows.copy($0) }
+        actions.activityFile = { rows.file($0) }
+        actions.callBack = { rows.callBack($0) }
+        actions.undoStatus = { live.performUndo() }
+        actions.muteAlertApp = { item in
+            guard let package = item.packageName else { return }
+            let removed = activity.items.filter { $0.kind == .notificationsShown && $0.packageName == package }
+            pairing.muteAlertApp(item)
+            live.show(String(format: L10n.text("stream.muted", fallback: "%@ muted"), item.appName ?? package)) {
+                settings.unmuteAlertApp(package)
+                activity.restore(removed)
+            }
+        }
+        actions.stopForwardingAlertApp = { pairing.stopForwardingAlertApp($0) }
+        // Bridgey's own page: muted apps and Unmute are there, not in System Settings.
+        actions.openNotificationSettings = { pairing.openSettingsPane?(.notifications) }
+        actions.showAlerts = { pairing.openAlerts(for: AppAlertsFilter($0)) }
         actions.codeModel = CodeModelPanelActions(
             pause: { codeModel.pause() }, resume: { codeModel.resume() }, cancel: { codeModel.cancel() },
             retry: { codeModel.retry() }, dismiss: { codeModel.dismissFinished() }

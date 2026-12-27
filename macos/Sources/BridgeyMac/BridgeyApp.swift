@@ -90,6 +90,17 @@ enum MenuBarHost {
         Task { @MainActor [weak controller] in controller?.prepareContent() }
         controller.reduceMotion = { settings.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         controller.panelMotion = { settings.panelMotion }
+        // Right-click: the short menu Mac users expect from a menu bar icon.
+        controller.iconMenu = {
+            [
+                PopUpMenuItem(title: L10n.text("transfers.window.title", fallback: "Transfers")) { pairing.showFileTransferWindow() },
+                PopUpMenuItem(title: L10n.text("panel.settings", fallback: "Settings\u{2026}"), action: openSettings),
+                .separator,
+                PopUpMenuItem(title: L10n.text("panel.quit", fallback: "Quit Bridgey")) { NSApp.terminate(nil) },
+            ]
+        }
+        QuitConfirmation.filesAreMoving = { pairing.fileTransfers.values.contains { $0.isBusy(now: Date()) } }
+        QuitConfirmation.isUpdating = { if case .installing = updater.flow { return true } else { return false } }
         controller.onWillOpen = { pairing.activity.prune() }
         controller.onDidOpen = { [weak controller] in
             pairing.refreshNotificationAuthorization()

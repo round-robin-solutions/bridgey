@@ -91,6 +91,10 @@ Keep both on the same Wi-Fi. Open Bridgey on both.
 After this the devices reconnect on their own. To stop trusting a device, open it and choose
 **Forget** (it must be forgotten on both sides to be gone everywhere).
 
+To take a device off for a while, click its chip in the Mac's menu-bar panel and choose **Disconnect**. It stays off,
+also after Bridgey restarts, until you choose **Connect** there. With several devices connected, a click on a chip picks
+the one Bridgey sends to; its options are on a right-click.
+
 ## Send the clipboard and files
 
 ### Clipboard

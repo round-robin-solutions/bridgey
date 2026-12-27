@@ -301,7 +301,7 @@ struct FilesCard: View {
                                subtitle: L10n.text("settings.files.tag.detail", fallback: "Adds the Bridgey tag, so Finder can list everything received from other devices."),
                                isOn: model.tagReceivedFiles, set: actions.setTagReceivedFiles)
             }
-            SettingsCard(footnote: L10n.text("camera.settings.note", fallback: "In the menu bar panel, File > Take Photo with your phone. The phone opens its camera once it is unlocked; the photo lands in Received files.")) {
+            SettingsCard(footnote: L10n.text("camera.settings.note", fallback: "In the menu bar panel, choose Phone > Take Photo with your phone. The phone opens its camera once it is unlocked; the photo lands in Received files.")) {
                 SettingsToggle(title: L10n.text("camera.settings.clipboard", fallback: "Copy photos from the phone camera to the clipboard"),
                                subtitle: L10n.text("camera.settings.clipboard.detail", fallback: "Ready to paste as soon as the photo arrives"),
                                divider: false, isOn: model.cameraCopyToClipboard, set: actions.setCameraCopyToClipboard)

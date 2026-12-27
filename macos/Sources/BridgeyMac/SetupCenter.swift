@@ -664,6 +664,7 @@ final class SetupCenter: ObservableObject {
                                  bundle.path, String(ProcessInfo.processInfo.processIdentifier)]
             try? process.run()
         }
+        QuitConfirmation.isRestarting = true
         NSApp.terminate(nil)
     }
 
