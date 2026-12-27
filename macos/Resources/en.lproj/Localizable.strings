@@ -150,7 +150,7 @@
 "feature.files.detail" = "Send and receive files";
 "feature.find.detail" = "Ring the other device from here, and back";
 "feature.links.detail" = "Open links in either direction";
-"feature.media.detail" = "Control this Mac’s music from the phone";
+"feature.media.detail" = "See and control what plays on your other devices, and let them control this Mac";
 "feature.notifications.detail" = "Show the phone’s notifications on this Mac";
 "feature.ping.detail" = "A short alert, both ways";
 "feature.remoteInput.detail" = "Let a device you allow move the pointer, type and change slides";
@@ -326,7 +326,7 @@
 "quick.link" = "Link";
 "quick.link.help" = "Open the copied link or the current browser tab on another device";
 "quick.media" = "Media";
-"quick.media.help" = "Choose the Mac player the phone controls";
+"quick.media.help" = "Choose the player your other devices control";
 "quick.media.refresh" = "Refresh Player";
 "quick.phone" = "Phone";
 "quick.phone.help" = "Take a photo with the phone or see its screen";
@@ -464,6 +464,15 @@
 "settings.media.pauseForCalls.detail" = "Playback stays paused after the call; resume it when ready.";
 "settings.media.player" = "Player";
 "settings.media.player.detail" = "Automatic follows whatever is playing on this Mac. Or pick one app.";
+"media.card.failed" = "%@ did not do that";
+"media.card.next" = "Next track";
+"media.card.pause" = "Pause";
+"media.card.play" = "Play";
+"media.card.player" = "Player on this Mac";
+"media.card.position" = "Position";
+"media.card.position.value" = "%1$@ of %2$@";
+"media.card.previous" = "Previous track";
+"media.card.volume" = "Volume";
 "media.player.automatic" = "Automatic (whatever is playing)";
 "media.player.automatic.short" = "Automatic";
 "media.player.off" = "Off";

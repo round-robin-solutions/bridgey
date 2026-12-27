@@ -15,7 +15,7 @@ fn setup() -> (Peer, Peer) {
     }
     pair(&pc, &phone);
     pc.wait("the phone's map", |e| matches!(e, Event::Features { remote, .. } if remote.get("links") && remote.get("media")).then_some(()));
-    phone.wait("the PC's map", |e| matches!(e, Event::Features { remote, .. } if remote.get("links")).then_some(()));
+    phone.wait("the PC's map", |e| matches!(e, Event::Features { remote, .. } if remote.get("links") && remote.get("media_peers_draft1")).then_some(()));
     (pc, phone)
 }
 
@@ -68,7 +68,7 @@ fn the_phone_controls_this_devices_player() {
     pc.client.set_media_state(Some(&json!({"player": "Spotify", "title": "Song", "artist": "Band", "playing": true, "position": 95, "duration": 200, "controls": ["toggle", "next"]}).to_string())).unwrap();
     // Media off here: the next command is refused without reaching the host.
     pc.client.set_feature(Some(&phone.id()), "media", false).unwrap();
-    phone.wait("media off", |e| matches!(e, Event::Features { remote, .. } if !remote.get("media")).then_some(()));
+    phone.wait("media off", |e| matches!(e, Event::Features { remote, .. } if !remote.get("media") && !remote.get("media_peers_draft1")).then_some(()));
     pc.clear();
     let _ = phone.client.send_as_phone_for_tests(&pc.id(), "quick.request", &request(&bridgey_core::crypto::uuid4(), "media", "toggle", "", 2));
     std::thread::sleep(std::time::Duration::from_millis(400));

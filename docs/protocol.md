@@ -132,7 +132,8 @@ advertises them explicitly. Draft keys (`clipboard_files_draft1`, `remote_input_
 `ask_draft1`, `clipboard_request_draft1`, `agent_codes_draft1`, `agents_mirror_draft1` and `codes_detect_draft1`, and from phones
 `notification_app_off_draft1`) are optional booleans described in their own sections; a missing draft key means `false`. Macs also send
 `handoff_takeover_draft1` (always `true`): settings sync sends the Mac-only `handoff.takeover` setting only to peers that
-show it. They send `remote_edit_draft1` while remote control is on and granted to that device.
+show it. They send `remote_edit_draft1` while remote control is on and granted to that device. Phones, Macs and computers
+send `media_peers_draft1` while Media is on for that device ([Media of every device](#media-of-every-device-media_peers_draft1)).
 
 **How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 50, and a sender
 sends only listed keys). A receiver reads every key it knows from any map that fits in a frame, however many other keys
@@ -271,7 +272,7 @@ that an operation definitely never reached the other peer.
   no user credentials, whitespace/control characters or backslashes, valid
   optional port. One pending received link per device; a second is declined.
   Acceptance means queued for explicit local Open/Dismiss, **not** opened.
-- `media`: Android → Mac, only `toggle`, `pause`, `next`, `previous`, `seek`
+- `media`: Android → Mac (and [any device](#media-of-every-device-media_peers_draft1)), only `toggle`, `pause`, `next`, `previous`, `seek`
   (integer seconds 0…604800), `volume` (integer 0…100). The Mac must locally
   opt in and choose a player: Automatic (whatever is playing), Music, Spotify
   or another app. Music and Spotify commands map to fixed player AppleScript
@@ -297,6 +298,49 @@ Music artwork comes from player automation, and Now Playing artwork from
 MediaRemote, not filesystem browsing; it is optional and may be unavailable.
 Spotify artwork is not downloaded. Metadata
 refreshes after commands/settings changes and on the ten-second heartbeat.
+
+#### Media of every device (`media_peers_draft1`)
+
+Draft, edition only. `media` alone keeps its v1 meaning: a phone shows and controls a computer's player. With this
+key any of the person's own devices can be the one that plays, and a Mac can show and control it. It adds no kinds and
+no fields: `media.state`, `quick.request` with `feature: "media"` and `quick.result` keep their payloads, limits,
+validation, `messageId` window and per-feature sequence in the new directions.
+
+**When it counts.** A device sets the key while its own Media switch is on for that peer. The new directions work
+only while both ends show both `media` and `media_peers_draft1`, on a protocol 2 session. A server never sets it, and
+a restricted device (paired over the tailnet and not trusted yet) is treated as one: it is sent no state and no
+command, and what it sends is ignored. A peer without the key never receives any of this.
+
+| Direction | What is new |
+| --- | --- |
+| phone to Mac (or another phone) | `media.state` about what plays on the phone |
+| computer to Mac | nothing on the wire: computers already send `media.state` under `media`; a Mac now reads it |
+| Mac to phone or computer | `quick.request` media, only to a device whose `media.state` arrived in this session |
+
+A device that does not show other devices' players (Windows, Linux) ignores a `media.state` it gets. A device never
+passes on another device's state, so there are no loops: each `media.state` is about the sender's own player.
+
+**A phone as the source.** Android reads the active media sessions with the notification access Bridgey already has.
+The session that plays is the one sent; with none playing, the one that played last. `player` is the app's name,
+`controls` are the commands its playback state offers, and `volume` is the phone's media volume (absent from
+`controls` when the volume is fixed or the sound goes to another device). Artwork is the picture the app put in its
+session, never one fetched from an address. Nothing to show is `player: "Off"` with an empty `detail`; without
+notification access `player` is `"Off"` and `detail` says so. State goes out when it changes (the track, playing,
+a jump in position, the volume, the controls), when a device that shows it connects, and with a heartbeat that is
+answered anyway if the position has drifted two seconds or more. There is no timer. Accepted means the command was
+handed to the player; what it did follows in the next `media.state`.
+
+**A Mac as the viewer.** It keeps one state per device, moves the position on its own while `playing` is true, and shows
+a command's effect at once. One command per device is on its way at a time; up to four more wait, where a newer seek
+or volume replaces an older one. A refusal, or no `quick.result` within eight seconds, puts back what the device last
+reported.
+
+**Privacy.** Titles, artists, app names and artwork stay in memory. They are never logged, and never in diagnostics,
+the activity history or anything an agent can ask for. A device that disconnects, turns Media off or is forgotten takes
+its state with it.
+
+Vectors: [`media-peers-v1.json`](../protocol/test-vectors/media-peers-v1.json) (written by
+`protocol/tools/media_vectors.py`), read by Android (`PhoneMediaTest`) and the Mac (`MediaDevicesTests`).
 
 ### Battery (`battery.send.v1`)
 

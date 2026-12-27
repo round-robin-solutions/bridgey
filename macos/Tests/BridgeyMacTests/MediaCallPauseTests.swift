@@ -225,4 +225,17 @@ final class MediaCallPauseTests: XCTestCase {
         XCTAssertEqual(operations.requests.count, 1)
         XCTAssertEqual(operations.pendingCount, 0)
     }
+
+    func testThisMacsOwnCommandWaitsForAReadInsteadOfBeingRefused() {
+        makeController(pause: false)
+        controller.refresh()
+        var answers: [Bool] = []
+        controller.commandWhenReady(action: "toggle", value: "") { answers.append($0) }
+        XCTAssertEqual(operations.requests.map(\.action), [nil])
+
+        operations.finish()
+        XCTAssertEqual(operations.requests.map(\.action), [nil, "toggle"])
+        operations.finish()
+        XCTAssertEqual(answers, [true])
+    }
 }

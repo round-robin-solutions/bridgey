@@ -1082,7 +1082,7 @@ extension BridgeyFeature {
         case .findDevice: L10n.text("feature.find.detail", fallback: "Ring the other device from here, and back")
         case .ping: L10n.text("feature.ping.detail", fallback: "A short alert, both ways")
         case .links: L10n.text("feature.links.detail", fallback: "Open links in either direction")
-        case .media: L10n.text("feature.media.detail", fallback: "Control this Mac\u{2019}s music from the phone")
+        case .media: L10n.text("feature.media.detail", fallback: "See and control what plays on your other devices, and let them control this Mac")
         case .calls: L10n.text("feature.calls.detail", fallback: "Start calls on the phone from this Mac")
         case .callQuiet: L10n.text("callMedia.detail", fallback: "Quiet supported media on allowed devices when a call starts. Later manual playback stays allowed.")
         case .remoteInput: L10n.text("feature.remoteInput.detail", fallback: "Let a device you allow move the pointer, type and change slides")

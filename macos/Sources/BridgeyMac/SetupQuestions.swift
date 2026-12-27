@@ -341,8 +341,8 @@ enum SetupQuestions {
         SetupQuestion(
             id: "media", section: .macControl, feature: "media",
             title: L10n.setup("setup.q.media.title", fallback: "Which player do you use on this Mac?"),
-            context: L10n.setup("setup.q.media.context", fallback: "Play, pause and skip from your phone. Automatic follows whatever is playing. For Music or Spotify, macOS asks once to let Bridgey control it. You can pick another app in Settings."),
-            summary: L10n.setup("setup.q.media.summary", fallback: "Media controls from your phone"),
+            context: L10n.setup("setup.q.media.context", fallback: "Play, pause and skip on any of your devices from another one. Automatic follows whatever is playing. For Music or Spotify, macOS asks once to let Bridgey control it. You can pick another app in Settings."),
+            summary: L10n.setup("setup.q.media.summary", fallback: "Media controls between your devices"),
             answers: [
                 SetupAnswer(key: SetupAnswerKey.auto, label: L10n.setup("setup.a.media.automatic", fallback: "Automatic (whatever is playing)"),
                             changes: [.on(.featureMedia), .set(.mediaPlayer, "auto")]),

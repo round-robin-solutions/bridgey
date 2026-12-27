@@ -329,6 +329,21 @@ The other way round, **Share screen with other devices** (phone, Settings > Cont
 see the phone, and control it. It has one row per device: Default (follows **Unattended access**), Not shared, View only, Ask each time or Allow without
 asking.
 
+## Media on all your devices
+
+With **Media controls** on (Settings > Sharing, on the phone and on the Mac), your own devices show and control each
+other's music and videos:
+
+- **On the Mac:** the menu bar panel shows what plays on your phones, your other computers and this Mac. With more than
+  one, pick the device at the top. Play, pause, skip, drag the position and change the volume; a control the app does
+  not offer is not shown.
+- **On the phone:** a computer's page has the controls for what plays there.
+- **The phone needs notification access** to see what its apps play. Without it the Mac says so. Bridgey does not read
+  your notifications for this.
+- **This Mac's player:** Settings > Sharing > Media > **Player**. Automatic follows whatever plays.
+
+Titles and artwork go only between your own paired devices, never to servers, and are not kept.
+
 ## Connect away from home
 
 Your paired devices stay connected when they are not on the same Wi-Fi, with no VPN on the phone.
