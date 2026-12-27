@@ -75,7 +75,7 @@ import kotlinx.coroutines.withContext
 internal fun TimelineRow(row: StreamRow.Item, device: String, now: Long, first: Boolean, visit: Int, timeline: TimelineActions) {
     val colors = BridgeyTheme.colors
     val item = row.item
-    val facts = rememberRowFacts(item, timeline, visit, now)
+    val facts = rememberRowFacts(item, timeline, visit)
     val offers = rowActions(item, facts)
     val title = itemTitle(item, device)
     val detail = if (facts.saved.state == SavedState.GONE) stringResource(R.string.timeline_gone) else itemDetail(item, device)
@@ -306,7 +306,7 @@ private fun Modifier.itemRail(first: Boolean, last: Boolean, color: Color): Modi
 }
 
 @Composable
-private fun rememberRowFacts(item: ActivityItem, timeline: TimelineActions, visit: Int, now: Long): RowFacts {
+private fun rememberRowFacts(item: ActivityItem, timeline: TimelineActions, visit: Int): RowFacts {
     val context = LocalContext.current
     val previews = LocalShowPreviews.current
     val shown by timeline.shown.collectAsState()
@@ -318,7 +318,7 @@ private fun rememberRowFacts(item: ActivityItem, timeline: TimelineActions, visi
         }
     }
     val start = SavedPlace(item.target, if (item.target == null && !item.kind.carriesTarget) SavedState.UNKNOWN else SavedState.CHECKING)
-    val saved by produceState(start, item, visit, now) {
+    val saved by produceState(start, item, visit) {
         if (item.kind.carriesTarget) value = withContext(Dispatchers.IO) { SavedPlaces.check(context, item) }
     }
     val showing = item.notificationIds.orEmpty().filter { it in shown }

@@ -8,7 +8,6 @@ import dev.bridgey.android.history.KeystoreHistoryKeys
 import dev.bridgey.android.updates.AutoUpdateController
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -46,6 +45,8 @@ class LocalDataResetTest {
         "bridgey.updates.run",
         // Notification history: its switch, the apps left out and the view.
         "bridgey.notification_history",
+        // Servers: what each may do, and what is known about it. Connect away from home: each device's secret.
+        "bridgey.agents", "bridgey.agents.grants", "bridgey.connect",
     )
 
     /** Every file and directory, relative to its root. */
@@ -66,6 +67,7 @@ class LocalDataResetTest {
         ResetRoot.NO_BACKUP to "connect-core-state.json",
         // Phone control grants: only Everything (with the pairings) clears them.
         ResetRoot.NO_BACKUP to "phone-control-grants.json",
+        ResetRoot.NO_BACKUP to "agents/asks.json",
         ResetRoot.CACHE to "diagnostics/Bridgey-Diagnostics.json",
         ResetRoot.CACHE to "updates/bridgey-610.apk",
         ResetRoot.CACHE to "perf-test/bench.bin",
@@ -81,6 +83,8 @@ class LocalDataResetTest {
         files.forEach { (root, path) -> File(roots.getValue(root), path).apply { parentFile!!.mkdirs(); writeText(path) } }
         aliases += LocalDataReset.IDENTITY_ALIAS
         aliases += KeystoreHistoryKeys.ALIAS
+        aliases += LocalDataReset.CONNECT_WRAP_ALIAS
+        aliases += LocalDataReset.CONNECT_NODE_ALIAS
         aliases += "someone.else"
     }
 
@@ -117,8 +121,7 @@ class LocalDataResetTest {
     fun everythingIncludingPairings() {
         reset(ResetChoice.EVERYTHING)
         assertState(preferences.toSet(), files.map { it.second }.toSet() - "kept.txt")
-        assertFalse(LocalDataReset.IDENTITY_ALIAS in aliases)
-        assertTrue("someone.else" in aliases)
+        assertEquals(setOf("someone.else"), aliases)
         // Sessions close before anything is deleted.
         assertEquals(ResetHook.DISCONNECT, hooks.first())
         assertEquals(ResetHook.entries.toSet(), hooks.toSet())

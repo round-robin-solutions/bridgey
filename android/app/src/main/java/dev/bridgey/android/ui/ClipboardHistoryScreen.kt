@@ -86,6 +86,8 @@ import dev.bridgey.android.ui.theme.BridgeyType
 import dev.bridgey.android.ui.theme.OnBand
 import dev.bridgey.android.ui.theme.ScreenBackdrop
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /*
  * Clipboard history: the text and images Bridgey sent or received in the last 7 days (clipboard/ClipHistoryStore.kt),
@@ -178,7 +180,13 @@ fun ClipboardHistoryScreen(state: ClipboardHistoryState, actions: ClipboardHisto
     val entries = state.entries.orEmpty()
     val searchable = entries.isNotEmpty()
     val searching = searchable && query.isNotBlank()
-    val rows = remember(entries, query, state.now) { clipRows(search.filter(entries, query), state.now, TimeZone.getDefault()) }
+    val all = remember(entries, state.now) { clipRows(entries, state.now, TimeZone.getDefault()) }
+    // The first letter prepares every clip for searching, so it is done off the main thread; null until then.
+    val found by produceState<List<ClipRow>?>(null, entries, query, state.now) {
+        value = if (query.isBlank()) null
+        else withContext(Dispatchers.Default) { clipRows(search.filter(entries, query), state.now, TimeZone.getDefault()) }
+    }
+    val rows = if (searching) found.orEmpty() else all
     val motion = LocalMotion.current
     ScreenBackdrop(bandHeight = statusTop + BarHeight + if (searchable) SearchHeight else 0.dp) {
         Column(Modifier.fillMaxSize()) {
@@ -209,6 +217,7 @@ fun ClipboardHistoryScreen(state: ClipboardHistoryState, actions: ClipboardHisto
                     !searchable -> item(key = "empty") {
                         ClipsEmpty(stringResource(if (state.paused) R.string.clips_empty_paused else R.string.clips_empty))
                     }
+                    searching && found == null -> Unit
                     rows.isEmpty() -> item(key = "none") {
                         Note(stringResource(R.string.clips_no_match), Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp), center = true)
                     }

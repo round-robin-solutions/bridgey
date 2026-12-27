@@ -11,9 +11,6 @@ data class TransferBatch(val id: String, val total: Int, val photos: Boolean = f
 /** An arriving file joins the last batch from its device while this little time has passed since its last file. */
 internal const val INCOMING_BATCH_GAP_MILLIS = 10_000L
 
-/** A guard only: this many files can wait for Retry at once. */
-private const val MAX_RETRYABLE_TRANSFERS = 500
-
 private val PhotoExtensions = setOf("jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "avif", "dng", "bmp")
 
 internal fun isPhotoName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in PhotoExtensions
@@ -56,11 +53,11 @@ internal fun markPhotos(transfers: Map<String, FileTransferState>, batchId: Stri
     transfers.mapValues { (_, row) -> if (row.batch != null && row.batch.id == batchId) row.copy(batch = row.batch.copy(photos = true)) else row }
 
 /**
- * The rows to keep: those still running, every one that can be retried (a dropped connection can interrupt a hundred
- * at once, and each must go again) and the newest [MAX_TRANSFER_HISTORY] of the rest.
+ * The rows to keep: those still running, every one that can be retried, however many (a dropped connection can interrupt
+ * a thousand at once, and each must go again) and the newest [MAX_TRANSFER_HISTORY] of the rest.
  */
 internal fun retainedTransfers(transfers: Map<String, FileTransferState>): Map<String, FileTransferState> {
     val (active, ended) = transfers.values.partition(FileTransferState::active)
     val (retryable, history) = ended.sortedByDescending(FileTransferState::startedAtMillis).partition(FileTransferState::retryable)
-    return (active + retryable.take(MAX_RETRYABLE_TRANSFERS) + history.take(MAX_TRANSFER_HISTORY)).associateBy(FileTransferState::id)
+    return (active + retryable + history.take(MAX_TRANSFER_HISTORY)).associateBy(FileTransferState::id)
 }

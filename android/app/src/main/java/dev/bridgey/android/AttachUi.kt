@@ -60,6 +60,7 @@ import dev.bridgey.android.ui.attach.attachTargets
 import dev.bridgey.android.ui.attach.requestedTarget
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -317,28 +318,32 @@ fun rememberAttachUi(pairing: PairingCoordinator, snackbar: SnackbarHostState): 
             preparing = true
             scope.launch {
                 val waiting = pairing.waitingFiles
+                // The queue owns what it took. A pick that no longer exists is still there to be seen.
+                var left = emptyList<String>()
                 val kept = try {
                     when (val held = waiting.sources.hold(allFiles.map(Uri::parse), lasting = true, own = true)) {
-                        is HoldResult.Held -> withContext(Dispatchers.IO) { waiting.add(deviceId, name, held.files) }
+                        // Queued and out of the draft together, or turning the phone here would leave them to be sent twice.
+                        is HoldResult.Held -> withContext(NonCancellable) {
+                            withContext(Dispatchers.IO) { waiting.add(deviceId, name, held.files) }.also { added ->
+                                if (added) {
+                                    val done = selectedFiles.map { it.first }.toSet()
+                                    left = draftStore.value.selection.filterNot { it in done }
+                                    preferences.lastTarget = deviceId
+                                    draftStore.cancel()
+                                    if (left.isNotEmpty()) {
+                                        draftStore.open(deviceId)
+                                        draftStore.select(left)
+                                    }
+                                }
+                            }
+                        }
                         else -> null
                     }
                 } finally {
                     preparing = false
                 }
                 when (kept) {
-                    true -> {
-                        // The queue owns what it took. A pick that no longer exists is still there to be seen.
-                        val done = selectedFiles.map { it.first }.toSet()
-                        val left = draftStore.value.selection.filterNot { it in done }
-                        preferences.lastTarget = deviceId
-                        draftStore.cancel()
-                        if (left.isEmpty()) say(context.getString(R.string.ux_share_will_send, name))
-                        else {
-                            draftStore.open(deviceId)
-                            draftStore.select(left)
-                            say(context.getString(R.string.attach_draft_not_queued))
-                        }
-                    }
+                    true -> say(if (left.isEmpty()) context.getString(R.string.ux_share_will_send, name) else context.getString(R.string.attach_draft_not_queued))
                     false -> say(context.getString(R.string.ux_share_too_many))
                     null -> say(context.getString(R.string.file_status_unreadable))
                 }

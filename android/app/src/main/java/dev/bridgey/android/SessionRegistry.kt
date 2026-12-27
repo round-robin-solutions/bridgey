@@ -48,6 +48,8 @@ data class DeviceLinkState(
     val remoteEdit: Boolean = false,
     /** The device advertised media_peers_draft1: media controls go in every direction between it and this phone. */
     val remoteMediaPeers: Boolean = false,
+    /** The device shows other devices' players; today that is a Mac. */
+    val remoteShowsPlayers: Boolean = false,
     /** The session's tunnel route (Connect anywhere); null for a plain LAN session. */
     val connectRoute: dev.bridgey.android.connect.ConnectRoute? = null,
     val battery: RemoteBatteryStatus? = null,

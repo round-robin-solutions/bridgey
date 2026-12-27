@@ -120,6 +120,8 @@ data class DeviceState(
     val sync: DeviceSyncState? = null,
     /** Why the features that are not [available] are not. */
     val blocked: Map<BridgeyFeature, ActionBlock> = emptyMap(),
+    /** It is away, and files for it can wait on this phone. */
+    val filesWait: Boolean = false,
 )
 
 /** "Sync settings with this device": this side's switch, the global switch, and the other side's. */
@@ -629,12 +631,14 @@ private fun DeviceComposer(state: DeviceState, actions: DeviceActions) {
         else -> clipboardBlocked.orEmpty()
     }
     val fieldLabel = stringResource(R.string.composer_message_label)
+    val unavailable = stringResource(R.string.device_action_unavailable)
     ComposerSurface(field = true) {
         WithContentColor(if (filesBlocked == null) LocalContentColor.current else colors.onSurfaceVariant) {
             BarIconButton(
                 BridgeyIcons.AttachFile,
                 stringResource(R.string.composer_attach),
                 { filesBlocked?.let(actions.explain) ?: actions.sendFile() },
+                modifier = if (filesBlocked == null) Modifier else Modifier.semantics { stateDescription = unavailable },
                 size = 48.dp,
             )
         }

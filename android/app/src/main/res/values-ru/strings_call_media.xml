@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="call_quiet_title">Медиа во время звонков</string>
+    <string name="call_quiet_title">Приглушать медиа во время звонков</string>
     <string name="call_quiet_detail">Приостанавливать медиа здесь и на разрешённых устройствах во время звонка, затем продолжать</string>
     <string name="call_quiet_phone_state">Состояние сотового звонка</string>
     <string name="call_quiet_phone_state_off">Разрешите доступ к состоянию телефона для передачи сотовых звонков. Это не разрешает удалённо отвечать на звонки или завершать их.</string>

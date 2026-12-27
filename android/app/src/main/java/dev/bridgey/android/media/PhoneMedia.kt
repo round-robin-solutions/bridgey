@@ -20,9 +20,16 @@ private const val MAX_SECONDS = 604_800
 private const val PLAYER_CHARS = 64
 private const val TEXT_CHARS = 256
 
-/** The new directions run only between two ends that show `media` and `media_peers_draft1`, never with a restricted device. */
-internal fun phoneMediaAllowed(mediaHere: Boolean, mediaThere: Boolean, peersThere: Boolean, protocol2: Boolean, restricted: Boolean): Boolean =
-    mediaHere && mediaThere && peersThere && protocol2 && !restricted
+/** Only Macs show this key (always). Only they show other devices' players, so only they are told what plays here. */
+const val MAC_ONLY_FEATURE_KEY = "handoff_takeover_draft1"
+
+/**
+ * This phone says what it plays only where both ends show `media` and `media_peers_draft1` and the other end shows it to
+ * the person: never to another phone, a PC that would ignore it, or a restricted device.
+ */
+internal fun phoneMediaAllowed(
+    mediaHere: Boolean, mediaThere: Boolean, peersThere: Boolean, showsPlayers: Boolean, protocol2: Boolean, restricted: Boolean,
+): Boolean = mediaHere && mediaThere && peersThere && showsPlayers && protocol2 && !restricted
 
 /** A media session as the choice sees it. [hasTrack]: paused or playing, with a title. */
 internal data class PhoneMediaCandidate(val id: String, val playing: Boolean, val hasTrack: Boolean)

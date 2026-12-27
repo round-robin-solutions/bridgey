@@ -43,6 +43,20 @@ class WaitingLedgerTest {
         assertEquals(listOf("c", "d"), after.dropped.map { it.id })
     }
 
+    /** What was left of a send after a dropped connection used to be in memory only, and a restart lost it. */
+    @Test fun aSendADroppedConnectionStoppedGoesAgainAfterARestartUnlessItMayHaveArrived() {
+        val sending = WaitingFile.Stage.SENDING
+        val full = WaitingLedger((0 until WaitingLedger.MAX_FILES).map { file("waiting$it") })
+        val held = WaitingLedger(listOf(file("a", stage = WaitingFile.Stage.CONFIRMING)))
+            .interrupted(listOf(file("a", stage = sending), file("b", stage = sending), file("c", stage = WaitingFile.Stage.CONFIRMING)))
+        assertEquals("one that waited is here already", listOf("a", "b", "c"), held.files.map { it.id })
+        val restart = WaitingLedger.decode(held.encode()).restarted(now = 1) { "again" }
+        assertEquals(listOf("again"), restart.ledger.files.map { it.id })
+        assertEquals(listOf("a", "c"), restart.unsure.map { it.id })
+        val over = full.interrupted(listOf(file("more", stage = sending)))
+        assertEquals("never refused, also when read back", WaitingLedger.MAX_FILES + 1, WaitingLedger.decode(over.encode()).files.size)
+    }
+
     @Test fun rowsDecideWhenAFileIsDone() {
         val ids = listOf("waiting", "sent", "cancelled", "interrupted", "failed", "refused", "gone")
         val ledger = WaitingLedger(ids.map { file(it) })

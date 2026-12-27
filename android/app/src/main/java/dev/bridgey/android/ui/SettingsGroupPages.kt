@@ -454,13 +454,14 @@ private fun CallsCard(state: SettingsState, actions: SettingsActions) {
         SettingsCard.CALLS, featureHeader(BridgeyFeature.CALLS, state, actions, detail = true), CardGap,
         rows = {
             featureSync(BridgeyFeature.CALLS, state, actions)
-            // Calls asks for this when it is turned on. Without it the Mac can only ask this phone to call.
+            // Calls asks for this when it is turned on. Without it the Mac can only ask this phone to call, which is also
+            // what "Just show who's calling" in setup chooses: an offer, not a warning.
             if (state.featureOn(BridgeyFeature.CALLS) && !state.directCallsEnabled) {
                 row { shape ->
                     val title = stringResource(R.string.perm_phone_calls_name)
                     ListRow(
                         shape, title, stringResource(R.string.calls_access_missing), BridgeyIcons.Call, Tint.NEUTRAL,
-                        detailWarning = true, onClick = actions.allowCallControl,
+                        onClick = actions.allowCallControl,
                     ) { TonalPillButton(stringResource(R.string.messages_allow), actions.allowCallControl, label = stringResource(R.string.action_allow_named, title)) }
                 }
             }

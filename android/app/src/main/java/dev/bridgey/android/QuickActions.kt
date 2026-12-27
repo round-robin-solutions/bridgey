@@ -165,7 +165,9 @@ class QuickActions(
     val status = mutableStatus.asStateFlow()
     private val mutableMedia = MutableStateFlow(MacMediaState())
     val media = mutableMedia.asStateFlow()
+    /** Requests without an answer, one per feature and device ([pendingKey]). */
     private val pending = mutableMapOf<String, Pair<String, Job>>()
+    private fun pendingKey(feature: BridgeyFeature, deviceId: String?) = "${feature.key} ${(deviceId ?: selectedDevice()).orEmpty()}"
     private var sequence = 0L
 
     /** The link of the pending `links` request, and the device it went to: the selected one may change before the answer. */
@@ -174,26 +176,27 @@ class QuickActions(
     /** [deviceId] null: the selected device. */
     @Synchronized fun request(feature: BridgeyFeature, action: String, value: String = "", deviceId: String? = null) {
         if (!(if (deviceId == null) available(feature) else availableFor(feature, deviceId))) { mutableStatus.value = context.getString(R.string.quick_unavailable); return }
-        if (feature.key in pending) return
+        val key = pendingKey(feature, deviceId)
+        if (key in pending) return
         val id = UUID.randomUUID().toString()
         val expiry = scope.launch {
             delay(8000)
             synchronized(this@QuickActions) {
-                if (pending[feature.key]?.first == id) {
-                    pending.remove(feature.key)
+                if (pending[key]?.first == id) {
+                    pending.remove(key)
                     mutableStatus.value = context.getString(R.string.quick_not_confirmed)
                     if (feature == BridgeyFeature.LINKS) linkResult(LinkSendResult.Outcome.NOT_CONFIRMED)
                 }
             }
         }
-        pending[feature.key] = id to expiry
+        pending[key] = id to expiry
         if (feature == BridgeyFeature.LINKS) pendingLink = (deviceId ?: selectedDevice())?.let { SentLink(value, it, nameFor(it).orEmpty()) }
         sequence += 1
         mutableStatus.value = context.getString(R.string.status_sending)
         val payload = JSONObject().put("version", 1).put("requestId", id)
             .put("feature", feature.key).put("action", action).put("value", value).put("sequence", sequence)
         if (!(if (deviceId == null) send("quick.request", payload) else sendTo(deviceId, "quick.request", payload))) {
-            pending.remove(feature.key)?.second?.cancel()
+            pending.remove(key)?.second?.cancel()
             mutableStatus.value = context.getString(R.string.quick_not_sent)
             if (feature == BridgeyFeature.LINKS) linkResult(LinkSendResult.Outcome.NOT_SENT)
         }
@@ -211,7 +214,7 @@ class QuickActions(
             if (open) linkResult(LinkSendResult.Outcome.NOT_SENT)
             return
         }
-        if (open && (!available(BridgeyFeature.LINKS) || BridgeyFeature.LINKS.key in pending)) linkResult(LinkSendResult.Outcome.NOT_SENT)
+        if (open && (!available(BridgeyFeature.LINKS) || pendingKey(BridgeyFeature.LINKS, null) in pending)) linkResult(LinkSendResult.Outcome.NOT_SENT)
         request(BridgeyFeature.LINKS, if (open && linksOpenSupported()) "open" else "offer", url)
     }
 
@@ -252,8 +255,10 @@ class QuickActions(
                     return
                 }
                 val feature = payload.optString("feature")
-                if (pending[feature]?.first != payload.optString("requestId")) return
-                pending.remove(feature)?.second?.cancel()
+                val key = pending.entries.firstOrNull { (key, operation) ->
+                    key.substringBefore(' ') == feature && operation.first == payload.optString("requestId")
+                }?.key ?: return
+                pending.remove(key)?.second?.cancel()
                 val accepted = payload.opt("accepted") == true
                 val opened = feature == "links" && accepted && payload.opt("opened") == true
                 if (feature == "links") {
@@ -299,10 +304,10 @@ class QuickActions(
         LinkNotifier.cancel(context, link)
     }
     @Synchronized fun policyChanged() {
-        if (!linkAllowed()) mutableLink.value = null
+        if (!linkAllowed()) mutableLink.value?.let(::linkDone)
         if (!available(BridgeyFeature.MEDIA)) mutableMedia.value = MacMediaState()
-        pending.entries.removeAll { (feature, operation) ->
-            val disabled = BridgeyFeature.entries.find { it.key == feature }?.let { !available(it) } ?: true
+        pending.entries.removeAll { (key, operation) ->
+            val disabled = BridgeyFeature.entries.find { it.key == key.substringBefore(' ') }?.let { !available(it) } ?: true
             if (disabled) { operation.second.cancel(); mutableStatus.value = null }
             disabled
         }

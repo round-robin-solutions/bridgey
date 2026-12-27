@@ -1,5 +1,6 @@
 package dev.bridgey.android.ui
 
+import dev.bridgey.android.BridgeyFeature
 import dev.bridgey.android.FileTransferState
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -30,6 +31,14 @@ class DevicePageTest {
         assertEquals(ActionBlock.OFF_HERE, actionBlock(connected = true, onEverywhere = true, onForDevice = false, onThere = false))
         assertEquals(ActionBlock.OFF_THERE, actionBlock(connected = true, onEverywhere = true, onForDevice = true, onThere = false))
         assertNull(actionBlock(connected = true, onEverywhere = true, onForDevice = true, onThere = true))
+    }
+
+    /** Home and the device page used to answer "Connect X to send", though the files could wait for X. */
+    @Test fun filesForAComputerThatIsAwayCanBePicked() {
+        assertTrue(canStart(BridgeyFeature.FILES, emptySet(), filesWait = true))
+        assertFalse("nothing else waits", canStart(BridgeyFeature.CLIPBOARD, emptySet(), filesWait = true))
+        assertFalse(canStart(BridgeyFeature.FILES, emptySet(), filesWait = false))
+        assertTrue(canStart(BridgeyFeature.FILES, setOf(BridgeyFeature.FILES), filesWait = false))
     }
 
     @Test fun aDevicePageShowsOnlyItsOwnCards() {

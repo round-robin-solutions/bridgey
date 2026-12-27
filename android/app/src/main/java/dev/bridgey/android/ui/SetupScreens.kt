@@ -190,6 +190,10 @@ private fun WelcomePage(state: SetupUiState, actions: SetupActions) {
                     modifier = Modifier.padding(top = 24.dp),
                 )
             }
+            // Quick setup turns Files on, and browsing comes with it.
+            if (state.settings.folders.supported && state.settings.folders.allowBrowse) {
+                item(key = "browse") { Note(stringResource(R.string.ux_setup_quick_browse), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp)) }
+            }
             item(key = "advanced") {
                 ChoiceCard(
                     title = stringResource(R.string.setup_advanced_title),

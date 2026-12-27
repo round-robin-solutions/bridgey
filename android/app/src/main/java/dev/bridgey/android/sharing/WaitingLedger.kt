@@ -5,7 +5,7 @@ import dev.bridgey.android.TransferEnd
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One file for a computer that was away when it was sent. Its [id] is the ID of its transfer row. */
+/** One file for a computer that was away when it was sent, or left in the middle. Its [id] is the ID of its transfer row. */
 internal data class WaitingFile(
     val id: String,
     val deviceId: String,
@@ -41,6 +41,12 @@ internal data class WaitingLedger(val files: List<WaitingFile> = emptyList()) {
     /** Null when it would hold more than [MAX_FILES]. */
     fun add(more: List<WaitingFile>): WaitingLedger? =
         if (files.size + more.size > MAX_FILES) null else WaitingLedger(files + more)
+
+    /** Sends a dropped connection stopped. Never refused for want of room; one that waited for its computer is here already. */
+    fun interrupted(more: List<WaitingFile>): WaitingLedger {
+        val known = files.mapTo(HashSet()) { it.id }
+        return WaitingLedger(files + more.filter { it.id !in known })
+    }
 
     fun due(deviceId: String, now: Long): List<WaitingFile> =
         files.filter { it.deviceId == deviceId && it.stage == WaitingFile.Stage.WAITING && !isExpired(it, now) }
@@ -112,7 +118,7 @@ internal data class WaitingLedger(val files: List<WaitingFile> = emptyList()) {
         fun decode(bytes: ByteArray?): WaitingLedger = runCatching {
             val array = JSONObject(String(bytes ?: return WaitingLedger(), Charsets.UTF_8)).getJSONArray("files")
             WaitingLedger(
-                (0 until minOf(array.length(), MAX_FILES)).mapNotNull { index ->
+                (0 until array.length()).mapNotNull { index ->
                     runCatching {
                         val json = array.getJSONObject(index)
                         WaitingFile(

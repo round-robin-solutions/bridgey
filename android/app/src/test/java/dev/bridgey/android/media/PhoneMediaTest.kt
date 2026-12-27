@@ -92,12 +92,14 @@ class PhoneMediaTest {
     }
 
     @Test fun olderServersAndRestrictedDevicesGetNothing() {
-        fun allowed(here: Boolean = true, there: Boolean = true, peers: Boolean = true, protocol2: Boolean = true, restricted: Boolean = false) =
-            phoneMediaAllowed(here, there, peers, protocol2, restricted)
+        fun allowed(
+            here: Boolean = true, there: Boolean = true, peers: Boolean = true, shows: Boolean = true, protocol2: Boolean = true, restricted: Boolean = false,
+        ) = phoneMediaAllowed(here, there, peers, shows, protocol2, restricted)
         assertTrue(allowed())
         assertFalse("Media off here", allowed(here = false))
         assertFalse("Media off there", allowed(there = false))
         assertFalse("an older device", allowed(peers = false))
+        assertFalse("another phone, or a PC: it does not show what plays here", allowed(shows = false))
         assertFalse("a protocol 1 session", allowed(protocol2 = false))
         assertFalse("a server or a device not trusted yet", allowed(restricted = true))
     }

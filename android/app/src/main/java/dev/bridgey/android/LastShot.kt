@@ -178,6 +178,15 @@ private fun collection(kind: ShotKind): Uri = when (kind) {
     ShotKind.RECORDING -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
 }
 
+/**
+ * What MediaStore is asked for, as columns and LIKE patterns, so years of camera photos are never read. Wider than
+ * [ShotRow.isShot], which decides: every folder and name that counts has "screen" in it, except OnePlus's Record_20....
+ */
+internal fun shotTerms(kind: ShotKind, pathColumn: String): List<Pair<String, String>> = buildList {
+    listOf(pathColumn, MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.DISPLAY_NAME).forEach { add(it to "%screen%") }
+    if (kind == ShotKind.RECORDING) add(MediaStore.Images.Media.DISPLAY_NAME to "record_20%")
+}
+
 /** MediaStore images and videos, newest first; pending rows included on Android 10+ where the provider shows them. */
 internal class MediaStoreShotSource(private val resolver: ContentResolver) : ShotSource {
     // The image and video tables name these columns the same.
@@ -199,16 +208,13 @@ internal class MediaStoreShotSource(private val resolver: ContentResolver) : Sho
         }
     }.toTypedArray()
 
-    /** Every folder and name that counts has "screen" in it, so years of camera photos are never read. */
-    private val selection: String = run {
-        @Suppress("DEPRECATION")
-        val path = if (Build.VERSION.SDK_INT >= 29) MediaStore.Images.Media.RELATIVE_PATH else MediaStore.Images.Media.DATA
-        listOf(path, MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.DISPLAY_NAME).joinToString(" OR ") { "$it LIKE ?" }
-    }
-
     override fun newest(kind: ShotKind): List<ShotRow> {
         val collection = collection(kind)
-        val args = Array(3) { "%screen%" }
+        @Suppress("DEPRECATION")
+        val path = if (Build.VERSION.SDK_INT >= 29) MediaStore.Images.Media.RELATIVE_PATH else MediaStore.Images.Media.DATA
+        val terms = shotTerms(kind, path)
+        val selection = terms.joinToString(" OR ") { (column, _) -> "$column LIKE ?" }
+        val args = terms.map { (_, pattern) -> pattern }.toTypedArray()
         val order = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
         val cursor = if (Build.VERSION.SDK_INT >= 30) {
             resolver.query(

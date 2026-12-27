@@ -4,10 +4,10 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import java.io.File
 import java.nio.ByteBuffer
-import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.UnrecoverableKeyException
@@ -38,9 +38,11 @@ internal class KeystoreHistoryKeys(private val file: File) : HistoryKeys {
         // Anything else that goes wrong is the Keystore not answering now, and is thrown: the history stays.
         return try {
             (keyStore().getKey(ALIAS, null) as? SecretKey)?.let { HistoryCipher.open(it, sealed, 0) }
-        } catch (_: UnrecoverableKeyException) {
+        } catch (gone: UnrecoverableKeyException) {
+            // The Keystore names a cause when it only failed to answer, and none when the key can never be used again.
+            if (gone.cause != null) throw gone
             null
-        } catch (_: InvalidKeyException) {
+        } catch (_: KeyPermanentlyInvalidatedException) {
             null
         } catch (_: AEADBadTagException) {
             null

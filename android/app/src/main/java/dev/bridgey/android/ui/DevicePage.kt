@@ -52,10 +52,14 @@ internal fun actionBlock(connected: Boolean, onEverywhere: Boolean, onForDevice:
     else -> null
 }
 
-/** What a greyed action answers when it is tapped; null while [feature] is available. */
+/** Nothing stops [feature]: it works now, or it is files and those can wait here for a computer that is away. */
+internal fun canStart(feature: BridgeyFeature, available: Set<BridgeyFeature>, filesWait: Boolean): Boolean =
+    feature in available || filesWait && feature == BridgeyFeature.FILES
+
+/** What a greyed action answers when it is tapped; null while [feature] can start. */
 @Composable
 internal fun blockText(state: DeviceState, feature: BridgeyFeature): String? {
-    if (feature in state.available) return null
+    if (canStart(feature, state.available, state.filesWait)) return null
     val name = state.ring.name
     return when (state.blocked[feature] ?: if (state.connected) ActionBlock.OFF_THERE else ActionBlock.OFFLINE) {
         ActionBlock.OFFLINE -> stringResource(R.string.device_action_offline, name)

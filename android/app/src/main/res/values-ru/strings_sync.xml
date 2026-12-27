@@ -57,5 +57,5 @@
     <string name="sync_first_use">Использовать эти</string>
     <string name="sync_first_keep">Оставить мои</string>
     <string name="setup_summary_sync">Настройки одинаковы на ваших устройствах</string>
-    <string name="setup_summary_sync_detail">Функции и параметры, со связанными устройствами. Изменить можно в настройках, раздел «Основные».</string>
+    <string name="setup_summary_sync_detail">Функции и параметры, со связанными устройствами. Изменить можно в разделе «Настройки › Приложение».</string>
 </resources>

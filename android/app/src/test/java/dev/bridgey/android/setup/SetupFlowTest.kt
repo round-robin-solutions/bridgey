@@ -162,6 +162,18 @@ class SetupFlowTest {
         assertEquals("true", walk.facts.value(SetupSetting.FEATURE_MAC_ACTIONS))
     }
 
+    /** Coming back from another access page turned the answer off before Phone was asked for, and it stayed off. */
+    @Test
+    fun theAnswerAboutCallsCountsOncePhoneIsAllowed() {
+        fun answered(key: String) = start(fresh(), SetupBundles.answers(setOf("calls"), emptyMap())).send(SetupEvent.Answer("calls", key)).state
+        val yes = answered(Answers.YES)
+        assertEquals(listOf(SettingChange.on(SetupSetting.DIRECT_CALLS)), SetupFlow.changesOnceAllowed(yes, PermissionKind.PHONE_CALLS))
+        assertTrue(SetupFlow.changesOnceAllowed(yes, PermissionKind.CAMERA).isEmpty())
+        assertTrue(SetupFlow.changesOnceAllowed(answered(Answers.SEE), PermissionKind.PHONE_CALLS).isEmpty())
+        val off = run(SetupEvent.SummarySwitch("calls", on = false), from = yes)
+        assertTrue("turned off on the summary", SetupFlow.changesOnceAllowed(off, PermissionKind.PHONE_CALLS).isEmpty())
+    }
+
     @Test
     fun pickingNothingIsJustTheSwitches() {
         val walk = start(fresh(), emptyMap()).toTheEnd()

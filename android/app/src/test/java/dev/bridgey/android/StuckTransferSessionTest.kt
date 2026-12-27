@@ -259,13 +259,13 @@ class StuckTransferSessionTest {
             assertTrue("the send job let go of the file", held.ended.await(10, java.util.concurrent.TimeUnit.SECONDS))
             val row = pairing.fileTransfers.value[transferId]!!
             assertFalse("a late progress line brought the cancelled row back: ${row.status}", row.active)
-            assertEquals(TransferEnd.CANCELLED, row.outcome)
+            assertEquals(TransferEnd.FAILED, row.outcome)
             assertFalse("nothing stays busy", pairing.fileTransferActive.value)
 
-            // A disconnect now leaves it cancelled, and the reconnect does not send it again.
+            // A disconnect now leaves it ended, and the reconnect does not send it again.
             peer.socket.close()
             assertTrue(waitFor(5_000) { pairing.connections.value.none { it.deviceId == macId } })
-            assertEquals(TransferEnd.CANCELLED, pairing.fileTransfers.value[transferId]!!.outcome)
+            assertEquals(TransferEnd.FAILED, pairing.fileTransfers.value[transferId]!!.outcome)
         }
     }
 
@@ -274,7 +274,7 @@ class StuckTransferSessionTest {
      * stop at once); a disconnect in that moment must not turn it into an interrupted file to retry.
      */
     @Test
-    fun aDisconnectWhileACancelledSendWindsDownLeavesItCancelled() {
+    fun aDisconnectWhileACancelledSendWindsDownLeavesItEnded() {
         ServerSocket(0, 8, loopback).use { server ->
             val pairing = coordinator()
             val (peer, key, session) = connect(pairing, server)
@@ -286,7 +286,7 @@ class StuckTransferSessionTest {
             assertTrue(held.ended.await(10, java.util.concurrent.TimeUnit.SECONDS))
             Thread.sleep(200)
             val row = pairing.fileTransfers.value[transferId]!!
-            assertEquals("${row.status}", TransferEnd.CANCELLED, row.outcome)
+            assertEquals("${row.status}", TransferEnd.FAILED, row.outcome)
             assertFalse(row.active)
         }
     }

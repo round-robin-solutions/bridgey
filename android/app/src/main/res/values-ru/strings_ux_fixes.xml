@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_setup_quick_browse">Когда «Файлы» включены, связанные устройства могут просматривать этот телефон. Отключить это можно в разделе «Настройки › Обмен › Файлы».</string>
+    <string name="ux_file_no_space_there">На %1$s не хватает места для этого файла</string>
+    <string name="ux_file_busy_there">%1$s: идёт приём других файлов. Повторите чуть позже.</string>
+    <string name="ux_agent_clipboard_unread">Bridgey не удалось прочитать скопированное. Нажмите «Отправить» ещё раз.</string>
+</resources>

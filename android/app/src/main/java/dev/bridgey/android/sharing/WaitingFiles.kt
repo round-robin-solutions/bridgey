@@ -138,6 +138,27 @@ internal class WaitingFiles(
         save()
     }
 
+    /**
+     * A dropped connection stopped these sends, which go again by themselves: remembered here too, so a restart does not
+     * lose them. [confirming]: every byte had gone. Their rows and their resend stay the coordinator's.
+     */
+    fun interrupted(files: List<Pair<FileTransferState, Uri>>, confirming: (String) -> Boolean) {
+        if (files.isEmpty()) return
+        open()
+        val now = clock()
+        synchronized(lock) {
+            ledger = ledger.interrupted(files.map { (row, uri) ->
+                WaitingFile(
+                    row.id, row.deviceId.orEmpty(), row.deviceName, uri.toString(), row.name, now,
+                    if (confirming(row.id)) WaitingFile.Stage.CONFIRMING else WaitingFile.Stage.SENDING,
+                )
+            })
+        }
+        save()
+        // One may have arrived or been cancelled just now.
+        scope.launch { settle() }
+    }
+
     /** Every byte of [id] went; the computer is about to be asked to save it. */
     fun confirming(id: String) {
         synchronized(lock) {
@@ -175,6 +196,18 @@ internal class WaitingFiles(
             save()
             free(own)
         }
+    }
+
+    /** Erase everything: nothing in memory may write the list back after its file is deleted. */
+    fun erase() {
+        open()
+        val ids = synchronized(lock) {
+            val gone = ledger.files.mapTo(HashSet()) { it.id }
+            ledger = WaitingLedger()
+            armExpiry()
+            gone
+        }
+        rows.update { all -> all.filterNot { (id, row) -> id in ids && row.waiting } }
     }
 
     /** Reads what an earlier process left. Every entry point calls it, so nothing is lost or let go before it is known. */

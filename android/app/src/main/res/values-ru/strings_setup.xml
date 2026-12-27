@@ -99,7 +99,7 @@
     <string name="reset_detail">Сбросить настройки или стереть всё</string>
     <string name="reset_intro">Для каждого варианта точно указано, что удаляется и что остаётся. Данные на других ваших устройствах не затрагиваются.</string>
     <string name="reset_choice_settings">Сбросить настройки</string>
-    <string name="reset_choice_settings_summary">Все настройки по умолчанию, и настройка запустится заново. Связи, история и кэш сохраняются.</string>
+    <string name="reset_choice_settings_summary">Все настройки по умолчанию, и настройка запустится заново. Связи, события и кэш сохраняются, история уведомлений удаляется.</string>
     <string name="reset_choice_everything">Стереть всё</string>
     <string name="reset_choice_everything_summary">Настройки, события, журналы, кэш, связанные устройства и ключи этого телефона. Потом устройства придётся связать заново.</string>
     <string name="reset_confirm_settings">Сбросить все настройки?</string>
@@ -112,7 +112,7 @@
     <string name="reset_bridgey">Стереть</string>
     <string name="reset_done_settings">Настройки сброшены</string>
     <string name="reset_done_everything">Всё стёрто</string>
-    <string name="reset_item_activity">Лента событий, включая историю уведомлений</string>
+    <string name="reset_item_activity">Лента событий</string>
     <string name="reset_item_diagnostics">События диагностики, включая журнал удалённого управления и состояние соединения</string>
     <string name="reset_item_transfers">История передач</string>
     <string name="reset_item_logs">Экспортированная диагностика и файлы журналов</string>
@@ -133,7 +133,7 @@
     <string name="reset_item_codes">Связь для кодов из сообщений</string>
     <string name="reset_item_whats_new">История «Что нового»</string>
     <string name="reset_keep_pairings">Связи с устройствами</string>
-    <string name="reset_keep_history">События и история</string>
+    <string name="reset_keep_history">События и история буфера обмена</string>
     <string name="reset_keep_caches">Кэш</string>
     <string name="reset_keep_app">Само приложение Bridgey</string>
 

@@ -108,6 +108,9 @@ class BridgeyApplication : Application() {
     // the clipboard (Android 10+ forbids it in the background), so a foreground clip change is sent
     // automatically. The coordinator applies the skip rules, de-duplication and loop prevention.
     private var startedActivityCount = 0
+
+    /** The share sheet, a computer's screen and the camera show no cards, so they do not count here. */
+    private var startedMainActivities = 0
     private var clipListenerRegistered = false
     internal val clipboardContext = ClipboardContextActions()
     /** Send last screenshot or recording, on the connection notification. */
@@ -163,6 +166,7 @@ class BridgeyApplication : Application() {
         uiPreferences = UiPreferences(this)
         activityLog = ActivityLog(File(noBackupFilesDir, ActivityLog.FILE_NAME), Executors.newSingleThreadExecutor())
         activity = ActivityRecorder(activityLog, pairing, applicationScope) { uiPreferences.showPreviews.value }.also { it.start() }
+        applicationScope.launch { uiPreferences.showPreviews.collect { on -> if (!on) activityLog.forgetDetails() } }
         startSettingsSync()
         backgroundClipboardSource = LogcatClipboardSource(
             this,
@@ -224,6 +228,7 @@ class BridgeyApplication : Application() {
         startRemoteInput()
         startCodeAccess()
         notificationHistory = dev.bridgey.android.history.NotificationHistory.create(this) { codeAccess.redactedPlaceholder }.also { it.start() }
+        pairing.keptOutOfHistory = { it in notificationHistory.choices.value.excluded }
         startUpdateAll()
         startCamera()
         startBlockedNumbers()
@@ -234,7 +239,7 @@ class BridgeyApplication : Application() {
         startSharing()
         busyMonitor.start()
         registerForegroundClipboardWatcher()
-        BridgeyNotices(this, pairing, applicationScope) { startedActivityCount > 0 }.start()
+        BridgeyNotices(this, pairing, applicationScope) { startedMainActivities > 0 }.start()
         if (preferences.getBoolean(PREFERENCE_ENABLED, true)) enableBridgey()
     }
 
@@ -504,6 +509,7 @@ class BridgeyApplication : Application() {
                     activity is ClipboardCaptureActivity && activity.intent?.action == ClipboardCaptureActivity.ACTION_OPEN_CONTEXT) {
                     localClipboardActionActivities.add(activity)
                 }
+                if (activity is MainActivity) startedMainActivities++
                 if (startedActivityCount++ == 0 && !clipListenerRegistered) {
                     getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipboardChangeListener)
                     clipListenerRegistered = true
@@ -513,6 +519,7 @@ class BridgeyApplication : Application() {
             override fun onActivityStopped(activity: Activity) {
                 localClipboardActionActivities.remove(activity)
                 startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                if (activity is MainActivity) startedMainActivities = (startedMainActivities - 1).coerceAtLeast(0)
                 if (startedActivityCount == 0 && clipListenerRegistered) {
                     getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipboardChangeListener)
                     clipListenerRegistered = false

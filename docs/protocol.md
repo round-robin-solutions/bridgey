@@ -313,11 +313,14 @@ command, and what it sends is ignored. A peer without the key never receives any
 
 | Direction | What is new |
 | --- | --- |
-| phone to Mac (or another phone) | `media.state` about what plays on the phone |
+| phone to Mac | `media.state` about what plays on the phone |
 | computer to Mac | nothing on the wire: computers already send `media.state` under `media`; a Mac now reads it |
 | Mac to phone or computer | `quick.request` media, only to a device whose `media.state` arrived in this session |
 
-A device that does not show other devices' players (Windows, Linux) ignores a `media.state` it gets. A device never
+A phone sends its state only to a device that shows other devices' players: today a Mac, known by
+`handoff_takeover_draft1`. It never sends the player of an app the person turned off in Notification apps or left out of
+the notification history. A device that does not show other devices' players (Windows, Linux) ignores a `media.state` it
+gets. A device never
 passes on another device's state, so there are no loops: each `media.state` is about the sender's own player.
 
 **A phone as the source.** Android reads the active media sessions with the notification access Bridgey already has.
@@ -403,7 +406,7 @@ clients keep the behaviour above exactly: text up to 32 KiB through `clipboard.u
 Between two peers that both advertise the key:
 
 - text whose text and HTML together fit in 32 KiB still uses `clipboard.update`/`clipboard.rich`;
-- longer text, images, and files use `clipboard.offer`.
+- longer text, images, files, and text of any length that is marked sensitive use `clipboard.offer`.
 
 #### `clipboard.offer`
 

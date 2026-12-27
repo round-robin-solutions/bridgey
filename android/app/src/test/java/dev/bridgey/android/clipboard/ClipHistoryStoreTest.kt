@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.bridgey.android.ui.ClipRow
 import dev.bridgey.android.ui.DaySection
+import dev.bridgey.android.ui.UiPreferences
 import dev.bridgey.android.ui.clipRows
 import dev.bridgey.android.ui.link
 import java.io.ByteArrayOutputStream
@@ -74,6 +75,22 @@ class ClipHistoryStoreTest {
         assertTrue(store.list.isEmpty())
         assertTrue("paused is remembered", store().paused.value)
         store.setPaused(false)
+    }
+
+    /** Turning previews off meant no clip text was stored; the history must not start keeping it after an update. */
+    @Test
+    fun withPreviewsOffItStartsPausedUntilThePersonTurnsItOn() {
+        preferences.edit().clear().putBoolean(UiPreferences.KEY_SHOW_PREVIEWS, false).commit()
+        val store = store()
+        store.received("Room 2 at 4")
+        assertTrue(store.paused.value && store.list.isEmpty())
+        store.setPaused(false)
+        assertFalse(store().paused.value)
+
+        preferences.edit().clear().commit()
+        assertFalse("everyone else", store().paused.value)
+        preferences.edit().putBoolean(UiPreferences.KEY_SHOW_PREVIEWS, false).commit()
+        assertFalse("previews off later is about previews", store().paused.value)
     }
 
     @Test

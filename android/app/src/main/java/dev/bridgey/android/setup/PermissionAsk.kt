@@ -70,11 +70,17 @@ internal class PermissionAsk private constructor(private val context: Context) {
         asked = emptyMap()
         if (answers.isEmpty()) return false
         val took = SystemClock.elapsedRealtime() - askedAt
+        // A closed dialog, or a phone so slow that no dialog looks like one: twice in a row counts as blocked.
+        val silent = answers.filter { (permission, before) -> result[permission] != true && !before && !rationale(permission) }.keys
         val blocked = answers.filter { (permission, before) ->
-            PermissionAskRules.blocked(result[permission] == true, before, rationale(permission), took)
+            PermissionAskRules.blocked(result[permission] == true, before, rationale(permission), took) ||
+                permission in silent && preferences.getBoolean(KEY_SILENT + permission, false)
         }.keys
         preferences.edit().apply {
-            answers.keys.forEach { if (it in blocked) putBoolean(KEY_BLOCKED + it, true) else remove(KEY_BLOCKED + it) }
+            answers.keys.forEach {
+                if (it in blocked) putBoolean(KEY_BLOCKED + it, true) else remove(KEY_BLOCKED + it)
+                if (it in silent) putBoolean(KEY_SILENT + it, true) else remove(KEY_SILENT + it)
+            }
         }.apply()
         // A refusal just given in the dialog is an answer, not a dead button.
         if (took >= PermissionAskRules.NO_DIALOG_MILLIS || blocked.size < answers.size) return false
@@ -86,6 +92,7 @@ internal class PermissionAsk private constructor(private val context: Context) {
         /** Named for Text messages, which had it first; Reset clears it by this name. */
         private const val PREFERENCES = "bridgey.sms.asked"
         private const val KEY_BLOCKED = "blocked."
+        private const val KEY_SILENT = "silent."
 
         /** For an activity, as a property (before it starts). [onAnswer] runs after every answer. */
         fun register(activity: ComponentActivity, onAnswer: () -> Unit): PermissionAsk {

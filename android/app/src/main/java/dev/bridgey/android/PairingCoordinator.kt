@@ -430,7 +430,7 @@ class PairingCoordinator(
     private val callQuietSources = dev.bridgey.android.media.CallQuietSources(appContext, callQuietHub::localCallsChanged)
 
     /** What plays on this phone, for the devices that show it (draft media_peers_draft1). Main thread only. */
-    private val phoneMedia = dev.bridgey.android.media.PhoneMediaSource(appContext, scope, peers = ::phoneMediaPeers, send = ::sendPhoneMedia)
+    private val phoneMedia = dev.bridgey.android.media.PhoneMediaSource(appContext, scope, peers = ::phoneMediaPeers, send = ::sendPhoneMedia, allowed = ::mediaMayLeave)
 
     /** Set by the application: a Mac's photo request was accepted; show the camera or its notification. */
     @Volatile var cameraRequested: (dev.bridgey.android.camera.CameraRequest) -> Unit = {}
@@ -667,6 +667,8 @@ class PairingCoordinator(
     private val outgoingResumes = ConcurrentHashMap<String, OutgoingResume>()
     /** Single files to a device that a disconnect interrupted: sent again when it reconnects, if the setting is on. */
     private val interruptedFiles = ConcurrentHashMap<String, InterruptedFile>()
+    /** Files whose every byte went, until the other end answers: from here they may have arrived. */
+    private val confirmingFiles = ConcurrentHashMap.newKeySet<String>()
     /** Devices whose latest map showed files_resume_draft1 on a protocol 2 session. */
     private val resumePeers = ConcurrentHashMap.newKeySet<String>()
 
@@ -928,6 +930,8 @@ class PairingCoordinator(
                 phoneControlPolicy()
                 smsAvailabilityChanged()
                 dialerAvailabilityChanged()
+                // Files turned on while the computer is connected: what waits for it can go.
+                registry.connectedIds().forEach { id -> scope.launch { waitingFiles.deviceReady(id) } }
                 scope.launch(Dispatchers.Main.immediate) { callQuietPolicyChanged(); phoneMedia.peersChanged() }
             }
         }
@@ -1667,15 +1671,19 @@ class PairingCoordinator(
             mutableClipboardStatus.value = appContext.getString(if (clip == null) R.string.clip_status_unavailable else R.string.clip_status_own)
             onResult(ClipboardSendResult.EMPTY)
         } else {
-            sendClip(clip, deviceId = deviceId, onResult = onResult)
+            sendClip(clip, deviceId = deviceId, fromClipboard = true, onResult = onResult)
         }
     }
 
     fun sendText(text: String, sensitive: Boolean = false, deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) =
-        sendClip(LocalClip.Text(text, null, sensitive), deviceId, onResult)
+        sendClip(LocalClip.Text(text, null, sensitive), deviceId, onResult = onResult)
 
-    /** A manual send of [clip] to one device: text as before, or an offer for images, files and long text. */
-    fun sendClip(clip: LocalClip, deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) {
+    /**
+     * A manual send of [clip] to one device: text as before, or an offer for images, files and long text, and for text
+     * marked sensitive, because only an offer carries the mark that keeps it out of the other device's history.
+     * [fromClipboard]: it is what this phone's clipboard holds now.
+     */
+    fun sendClip(clip: LocalClip, deviceId: String? = null, fromClipboard: Boolean = false, onResult: (ClipboardSendResult) -> Unit = {}) {
         val target = sessionFor(deviceId)
         if (target == null) {
             mutableClipboardStatus.value = appContext.getString(R.string.clip_status_not_sent)
@@ -1685,13 +1693,13 @@ class PairingCoordinator(
         val id = target.remoteDeviceId
         when (clip) {
             LocalClip.Own -> onResult(ClipboardSendResult.EMPTY)
-            is LocalClip.Text -> if (clipboardOffersAvailable(id) && clip.text.isNotEmpty() && !textFitsLegacy(clip.text, clip.html)) {
-                sendClipOffer(clip, automatic = false, targets = listOf(target), onResult = onResult)
+            is LocalClip.Text -> if (clipboardOffersAvailable(id) && clip.text.isNotEmpty() && (clip.sensitive || !textFitsLegacy(clip.text, clip.html))) {
+                sendClipOffer(clip, automatic = false, targets = listOf(target), fromClipboard = fromClipboard, onResult = onResult)
             } else {
-                sendClipboardContent(clip.text, clip.html, sensitive = clip.sensitive, target = target, onResult = onResult)
+                sendClipboardContent(clip.text, clip.html, sensitive = clip.sensitive, target = target, fromClipboard = fromClipboard, onResult = onResult)
             }
             is LocalClip.Items -> if (clipboardOffersAvailable(id)) {
-                sendClipOffer(clip, automatic = false, targets = listOf(target), onResult = onResult)
+                sendClipOffer(clip, automatic = false, targets = listOf(target), fromClipboard = fromClipboard, onResult = onResult)
             } else {
                 mutableClipboardStatus.value = appContext.getString(R.string.clip_status_needs_mac, target.peerName)
                 onResult(ClipboardSendResult.DISABLED)
@@ -1701,10 +1709,23 @@ class PairingCoordinator(
 
     /** Reads the clipboard for an automatic send; call only while Bridgey may read it. */
     fun readClipForAutomaticSend(): LocalClip? =
-        readLocalClip(appContext, registry.connectedIds().any(::clipboardOffersAvailable), includeHtml = false)
+        if (clipDescription().isOwnCopy()) LocalClip.Own
+        else readLocalClip(appContext, registry.connectedIds().any(::clipboardOffersAvailable), includeHtml = false)
 
-    /** Reads the clipboard for a manual send; call only while Bridgey may read it. */
-    fun readClipForManualSend(deviceId: String?): LocalClip? = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
+    /** Reads the clipboard for a manual send; call only while Bridgey may read it. Text does not go back to the device it came from. */
+    fun readClipForManualSend(deviceId: String?): LocalClip? {
+        val clip = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
+        val target = sessionFor(deviceId)?.remoteDeviceId
+        if (clip is LocalClip.Text && target != null && lastIncomingText == target to clipboardHash(clip.text) &&
+            clipDescription()?.label?.toString() == "Bridgey"
+        ) return LocalClip.Own
+        return clip
+    }
+
+    private fun clipDescription(): ClipDescription? = appContext.getSystemService(ClipboardManager::class.java).primaryClipDescription
+
+    /** The last text a device put on this phone's clipboard: the device and the text's fingerprint. */
+    @Volatile private var lastIncomingText: Pair<String, String>? = null
 
     /** Copy images and files is on here and Clipboard is on for the device. */
     private fun clipboardOffersEnabledLocally(current: Session? = sessionFor(null)): Boolean =
@@ -1761,10 +1782,10 @@ class PairingCoordinator(
             val text = clip as LocalClip.Text
             val groupId = UUID.randomUUID().toString()
             textTargets.forEach { current ->
-                sendClipboardContent(text.text, html = null, sensitive = text.sensitive, target = current, groupId = groupId)
+                sendClipboardContent(text.text, html = null, sensitive = text.sensitive, target = current, fromClipboard = true, groupId = groupId)
             }
         }
-        if (offerTargets.isNotEmpty()) sendClipOffer(clip!!, automatic = true, targets = offerTargets)
+        if (offerTargets.isNotEmpty()) sendClipOffer(clip!!, automatic = true, targets = offerTargets, fromClipboard = true)
     }
 
     /** Resume path: only offer a clip that is fresh (copied within the last 10 minutes). */
@@ -1784,7 +1805,9 @@ class PairingCoordinator(
     }
 
     /** Offers [clip] to [targets] (one offer, the same id for each), then pushes small items straight away. */
-    private fun sendClipOffer(clip: LocalClip, automatic: Boolean, targets: List<Session>, onResult: (ClipboardSendResult) -> Unit = {}) {
+    private fun sendClipOffer(
+        clip: LocalClip, automatic: Boolean, targets: List<Session>, fromClipboard: Boolean, onResult: (ClipboardSendResult) -> Unit = {},
+    ) {
         if (targets.none(registry::isActive)) {
             mutableClipboardStatus.value = appContext.getString(R.string.clip_status_not_sent)
             onResult(ClipboardSendResult.NOT_CONNECTED)
@@ -1801,8 +1824,9 @@ class PairingCoordinator(
                 onResult(ClipboardSendResult.EMPTY)
                 return@launch
             }
-            // This phone's clipboard now holds a local copy: what came from the Mac is superseded.
-            clipboardInbox.supersede()
+            // This phone's clipboard now holds a local copy: what came from the Mac is superseded. A screenshot or a history
+            // item is not on it, so what the Mac put there can still be pasted.
+            if (fromClipboard) clipboardInbox.supersede()
             val sent = mutableListOf<SessionClipLink>()
             val messageIds = mutableListOf<String>()
             val reported = AtomicBoolean(false)
@@ -1935,10 +1959,8 @@ class PairingCoordinator(
             clipboardOutbox.invalidate(currentClipLink())
             if (entry.kind == ClipKind.TEXT && data.size <= ClipLimits.TEXT_IN_MEMORY_BYTES) {
                 val text = data.toString(Charsets.UTF_8)
-                // Before the write: the clip-change event comes right after it. Every paired device, not only the
-                // connected ones, since one that connects in the next minutes is offered the current clip.
-                val hash = clipboardHash(text)
-                (registry.connectedIds() + trust.trustedDevices.value.map { it.id }).toSet().forEach { autoClipboardTracker.record(it, hash) }
+                // Before the write: the clip-change event comes right after it.
+                recordOwnCopy(text)
                 clipboardInbox.supersede()
                 AndroidClipWriter(appContext).write(IncomingClip.Text(entry.id, text, null, sensitive = false))
             } else {
@@ -1956,13 +1978,21 @@ class PairingCoordinator(
      */
     private fun recordIncomingClip(deviceId: String, text: String) {
         val hash = clipboardHash(text)
+        lastIncomingText = deviceId to hash
         (registry.connectedIds() + deviceId).toSet().forEach { autoClipboardTracker.record(it, hash) }
     }
 
-    /** A link that came from or went to a device was copied here, in its notification or the timeline: automatic clipboard does not send it back. */
-    fun linkCopied(url: String) {
-        val hash = clipboardHash(url)
-        registry.connectedIds().forEach { autoClipboardTracker.record(it, hash) }
+    /**
+     * Copied inside Bridgey: a link in its notification or the timeline, or text from the notification history. Automatic
+     * clipboard sends it to nobody. Call before the copy, which should be an [ownCopy] so that this survives a restart.
+     */
+    fun linkCopied(text: String) = recordOwnCopy(text)
+
+    /** Every paired device, not only the connected ones: one that connects in the next minutes is offered the current clip. */
+    private fun recordOwnCopy(text: String) {
+        val hash = clipboardHash(text)
+        lastIncomingText = null
+        (registry.connectedIds() + trust.trustedDevices.value.map { it.id }).toSet().forEach { autoClipboardTracker.record(it, hash) }
     }
 
     private fun sendClipboardContent(
@@ -1971,6 +2001,7 @@ class PairingCoordinator(
         sensitive: Boolean = false,
         target: Session,
         explicitShare: Boolean = false,
+        fromClipboard: Boolean = false,
         onResult: (ClipboardSendResult) -> Unit = {},
         groupId: String = UUID.randomUUID().toString(),
     ) {
@@ -2013,7 +2044,7 @@ class PairingCoordinator(
             clipSends.hold(groupId, sensitive, listOf({ ClipContent.Text(text) }))
             pendingClipboardSends[messageId] = PendingClipSend(current.remoteDeviceId, finish)
             clipboardOutbox.supersede(SessionClipLink(current))
-            clipboardInbox.supersede()
+            if (fromClipboard) clipboardInbox.supersede()
             val richContent = RichClipboardContent.create(text, html)
             val plaintext = richContent?.encode() ?: text.toByteArray(Charsets.UTF_8)
             val encrypted = Crypto.encrypt(current.pairingKey!!, plaintext)
@@ -3606,6 +3637,7 @@ class PairingCoordinator(
                     }
                     updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_verifying, metadata.first, peer))
                 }
+                confirmingFiles += transferId
                 waitingFiles.confirming(transferId)
                 val completionPayload = Crypto.encrypt(
                     connectedSession.pairingKey!!,
@@ -3630,7 +3662,7 @@ class PairingCoordinator(
                     // interrupted, not refused: the receiver keeps what it has until its own timeout or the end of the
                     // session, so no files.cancel, which would delete it. It goes again on reconnect, or with Retry.
                     markTransferCancelled(transferId)
-                    if (deviceId in resumePeers) interruptedFiles[transferId] = InterruptedFile(deviceId, System.currentTimeMillis())
+                    if (deviceId in resumePeers) keepInterrupted(listOfNotNull(mutableFileTransfers.value[transferId]))
                     removeFileTransfer(transferId, appContext.getString(R.string.file_status_interrupted_retry), TransferEnd.INTERRUPTED)
                     return@launch
                 }
@@ -3655,6 +3687,7 @@ class PairingCoordinator(
         job.invokeOnCompletion {
             outgoingFileJobs.remove(transferId, job)
             offeredFiles.remove(transferId)
+            confirmingFiles.remove(transferId)
             connectedSession.personsFiles -= transferId
             outgoingResumes.remove(transferId)
             cameraTransferEnded(transferId)
@@ -3807,7 +3840,11 @@ class PairingCoordinator(
             val uri = outgoingFileSources[transferId] ?: return@launch
             val deviceId = transferDevices[transferId] ?: row?.deviceId
             if (deviceId == null || registry.session(deviceId) == null) {
-                // An interrupted file stays interrupted, so it still goes by itself on reconnect.
+                // An interrupted file stays interrupted, so it still goes by itself on reconnect, also when the device came
+                // back and left again before this ran.
+                if (row?.outcome == TransferEnd.INTERRUPTED && row.deviceId in resumePeers) {
+                    interruptedFiles.putIfAbsent(transferId, InterruptedFile(row.deviceId!!, System.currentTimeMillis()))
+                }
                 removeFileTransfer(transferId, appContext.getString(R.string.file_status_reconnect),
                     if (row?.outcome == TransferEnd.INTERRUPTED) TransferEnd.INTERRUPTED else TransferEnd.FAILED)
                 return@launch
@@ -4716,7 +4753,7 @@ class PairingCoordinator(
                     clipboardOutbox.onCancelled(transferId)
                     current.send(Message(kind = "files.cancel.ack", sessionId = current.id, transferId = transferId))
                 }
-                else -> receiveFileCancel(current, message.transferId)
+                else -> receiveFileCancel(current, message)
             }
             "files.cancel.ack" -> message.transferId?.let {
                 if (folderSender.ownsFile(it)) return@let
@@ -5515,17 +5552,38 @@ class PairingCoordinator(
         BridgeyLogging.i(LogCategory.FILES, LogLines.file(BridgeyLogging.policy, "received", transferId, transfer.displayName))
     }
 
-    private fun receiveFileCancel(current: Session, transferId: String?) {
+    private fun receiveFileCancel(current: Session, message: Message) {
+        val transferId = message.transferId
         if (transferId == null || !ownsTransfer(current, transferId)) return
+        // A file this phone was sending did not arrive, whether the other end refused it or someone cancelled it there: it
+        // ends as failed, with Retry. A cancel that comes after the end changes nothing.
+        val row = mutableFileTransfers.value[transferId]
+        val sending = row?.outgoing ?: outgoingFileSources.containsKey(transferId)
         markTransferCancelled(transferId)
         // A cancel is someone saying they do not want the file: a kept partial goes too.
         incomingFiles.remove(transferId)?.let { endIncoming(it, keep = false) }
         outgoingFileJobs.remove(transferId)?.cancel()
         pendingFileAccepts.remove(transferId)?.complete(false)
         pendingFileCompletions.remove(transferId)?.complete(false)
-        removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled_by, current.peerName))
+        if (!sending) removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled_by, current.peerName))
+        else if (row?.active == true) {
+            val reason = when (cancelCode(current, message)) {
+                dev.bridgey.android.folders.FolderCodes.INSUFFICIENT_SPACE -> R.string.ux_file_no_space_there
+                dev.bridgey.android.folders.FolderCodes.BUSY -> R.string.ux_file_busy_there
+                else -> R.string.file_status_refused
+            }
+            removeFileTransfer(transferId, appContext.getString(reason, current.peerName), TransferEnd.FAILED)
+        }
         current.send(Message(kind = "files.cancel.ack", sessionId = current.id, transferId = transferId))
         BridgeyLogging.i(LogCategory.FILES, LogLines.file(BridgeyLogging.policy, "cancellation received", transferId))
+    }
+
+    /** Why the other end refused a file, from the encrypted detail of its files.cancel; null when it does not say. */
+    private fun cancelCode(current: Session, message: Message): String? {
+        val key = current.pairingKey ?: return null
+        val plaintext = Crypto.decrypt(key, message.nonce ?: return null, message.ciphertext ?: return null) ?: return null
+        return runCatching { JSONObject(plaintext.toString(Charsets.UTF_8)) }.getOrNull()
+            ?.takeIf { it.optString("transferId") == message.transferId }?.optString("code")
     }
 
     /**
@@ -5533,12 +5591,23 @@ class PairingCoordinator(
      * device) that can resume there, to send again when it reconnects (Settings > Files > Resume interrupted files
      * automatically).
      */
-    private fun rememberInterrupted(deviceId: String?) {
-        val now = System.currentTimeMillis()
+    private fun rememberInterrupted(deviceId: String?) = keepInterrupted(
         mutableFileTransfers.value.values.filter {
             it.active && it.kind == TransferKind.FILE && outgoingFileSources.containsKey(it.id) && !incomingFiles.containsKey(it.id) &&
                 (deviceId == null || it.deviceId == deviceId) && it.deviceId in resumePeers
-        }.forEach { interruptedFiles[it.id] = InterruptedFile(it.deviceId!!, now) }
+        },
+    )
+
+    /** These go again on reconnect; where that needs no tap, a restart of Bridgey does not lose them either. */
+    private fun keepInterrupted(rows: List<FileTransferState>) {
+        val now = System.currentTimeMillis()
+        rows.forEach { row -> row.deviceId?.let { interruptedFiles[row.id] = InterruptedFile(it, now) } }
+        if (!settings.state.value.autoResumeFiles) return
+        waitingFiles.interrupted(
+            rows.filter { row -> row.deviceId?.let(::isAgent) == false }.sortedBy { it.startedAtMillis }
+                .mapNotNull { row -> outgoingFileSources[row.id]?.let { row to it } },
+            confirmingFiles::contains,
+        )
     }
 
     /**
@@ -6100,6 +6169,7 @@ class PairingCoordinator(
                 remotePhoneControl = phoneControl,
                 remoteEdit = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.remote.REMOTE_EDIT_FEATURE_KEY),
                 remoteMediaPeers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MEDIA_PEERS_FEATURE_KEY),
+                remoteShowsPlayers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MAC_ONLY_FEATURE_KEY),
                 remoteAgentsMirror = !current.agent && drafts[dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY] == true,
                 remoteInbox = current.agent && current.envelopeKey != null && current.peerLarge && received[BridgeyFeature.FILES] != false,
                 remoteCodesDetect = current.agent && drafts[dev.bridgey.android.agents.CODES_DETECT_FEATURE_KEY] == true,
@@ -6253,10 +6323,18 @@ class PairingCoordinator(
             mediaHere = settings.isEnabled(BridgeyFeature.MEDIA, current.remoteDeviceId),
             mediaThere = remote.remoteFeatures[BridgeyFeature.MEDIA] == true,
             peersThere = remote.remoteMediaPeers,
+            showsPlayers = remote.remoteShowsPlayers,
             protocol2 = current.envelopeKey != null,
             restricted = current.agent || isAgent(current.remoteDeviceId),
         )
     }
+
+    /** Set by the application: this app is left out of the notification history. */
+    @Volatile var keptOutOfHistory: (packageName: String) -> Boolean = { false }
+
+    /** An app the person turned off in Notification apps, or left out of the history, does not show what it plays either. */
+    private fun mediaMayLeave(packageName: String): Boolean =
+        packageName !in settings.state.value.disabledNotificationPackages && !keptOutOfHistory(packageName)
 
     private fun phoneMediaPeers(): Map<String, String> = registry.connectedIds().mapNotNull { id ->
         registry.session(id)?.takeIf(::phoneMediaAvailable)?.let { id to it.id }

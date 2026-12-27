@@ -1090,7 +1090,9 @@ private fun BridgeyApp(
                         activity = activity,
                         live = if (homeMedia) homeLive + LiveCard.Media(media, homeArtwork) else homeLive,
                         canSendClipboard = target != null && BridgeyFeature.CLIPBOARD in availableWith(target.deviceId),
-                        canAttach = target != null && BridgeyFeature.FILES in availableWith(target.deviceId),
+                        canAttach = target != null && dev.bridgey.android.ui.canStart(
+                            BridgeyFeature.FILES, availableWith(target.deviceId), filesWait = target.deviceId?.let(pairing::filesCanWaitFor) == true,
+                        ),
                         now = now,
                         rediscovering = rediscover == RediscoverState.Running,
                     ),
@@ -1186,6 +1188,7 @@ private fun BridgeyApp(
                                         onThere = connection?.state?.remoteFeatures?.get(feature) != false,
                                     )?.let { feature to it }
                                 }.toMap(),
+                                filesWait = pairing.filesCanWaitFor(route.deviceId),
                             ),
                             actions = DeviceActions(
                                 back = { stack.pop() },
@@ -1275,7 +1278,8 @@ private fun BridgeyApp(
                         sharingWith = { id -> settings.isEnabled(BridgeyFeature.SCREEN, id) },
                     )
                     val (historySettings, historySettingsActions) = dev.bridgey.android.ui.rememberHistorySettings(
-                        notificationHistory, notificationAccessEnabled, onOpenNotificationAccessSettings,
+                        notificationHistory, notificationAccessEnabled,
+                        forwarding = settingsState.globalFeatures[BridgeyFeature.NOTIFICATIONS] != false, onOpenNotificationAccessSettings,
                     ) { openNotificationHistory(null) }
                     val settingsUi =
                         SettingsState(
@@ -1670,7 +1674,7 @@ private fun BridgeyApp(
                 Route.NotificationApps -> NotificationAppsRoute(settings, onBack = { stack.pop() })
                 Route.NotificationHistory -> dev.bridgey.android.ui.NotificationHistoryRoute(
                     notificationHistory, settings, historyApp, notificationAccessEnabled, onOpenNotificationAccessSettings,
-                    copied = pairing::timelineCopied, now = now, snackbar = snackbar, onBack = { stack.pop() },
+                    copied = pairing::linkCopied, now = now, snackbar = snackbar, onBack = { stack.pop() },
                 )
             }
         }

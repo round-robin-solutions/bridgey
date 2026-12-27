@@ -73,14 +73,14 @@ internal class HistoryCapture(private val nextId: () -> Long) {
     ): Draft {
         val shownTitle = cut(title, HistoryLimits.MAX_TITLE)
         val shownText = cut(text, HistoryLimits.MAX_TEXT)
-        // A code has 8 digits at most: a longer number in the title is the sender's.
-        val fromNumber = shownTitle.count(Char::isDigit) > 8
+        // A code has 8 digits at most: a longer number in the title is the sender's, and says nothing about the rest.
+        val titleWords = TitleNumber.replace(shownTitle) { if (it.value.count(Char::isDigit) > 8) " " else it.value }
         val code = isRedactedNotificationText(posted.text, hiddenText) || isRedactedNotificationText(shownText, hiddenText) ||
-            holdsCode(if (fromNumber) shownText else "$shownTitle $shownText")
+            holdsCode("$titleWords $shownText")
         val entry = HistoryEntry(
             id = 0, at = at, packageName = posted.packageName, appName = cut(appName, HistoryLimits.MAX_TITLE),
             // Some apps put the code in the title ("482913 is your code").
-            title = if (code && !fromNumber && shownTitle.any(Char::isDigit)) "" else shownTitle,
+            title = if (code && titleWords.any(Char::isDigit)) "" else shownTitle,
             text = if (code) "" else shownText,
             code = code, notificationId = token, stamp = stamp, message = message,
         )
@@ -149,6 +149,9 @@ internal class HistoryCapture(private val nextId: () -> Long) {
         /** Some apps take a notification away and post it again at every refresh. */
         const val SAME_AGAIN_MILLIS = 10 * 60_000L
         val Digits = Regex("[0-9]+")
+
+        /** A number as people write it: +91 98765 43210, (022) 2345-6789. */
+        val TitleNumber = Regex("[+(]*[0-9][0-9 ().-]*[0-9]")
     }
 }
 
