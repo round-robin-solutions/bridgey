@@ -193,7 +193,7 @@ struct DeviceSettingsView: View {
             if let device = model.devices.first(where: { $0.id == deviceID }) {
                 form(device)
             } else {
-                ContentUnavailableView("Device forgotten", systemImage: "iphone.slash")
+                ContentUnavailableView("Device forgotten", systemImage: "minus.circle")
             }
         }
         .background(c.bg.ignoresSafeArea())
@@ -290,8 +290,8 @@ struct AboutView: View {
                 limit("doc.on.clipboard", "iOS lets apps read the clipboard only when you paste, so sending it takes a tap on Paste.")
                 limit("folder", "Files you receive are in the Files app, under On My \(UIDevice.current.localizedModel) › Bridgey.")
                 limit("hand.raised", "Other devices can’t see or control this \(UIDevice.current.localizedModel). iOS doesn’t allow it.")
-                limit("bell.badge", "Your phone’s notifications, messages and calls show while Bridgey is open.")
-                limit("play.slash", "iOS doesn’t let apps control what other apps play, so your phone can’t control media here.")
+                limit("bell.badge", "Your Android phone’s notifications, messages and calls show while Bridgey is open.")
+                limit("play.slash", "iOS doesn’t let apps control what other apps play, so your other devices can’t control media here.")
             }
             .listRowBackground(c.s1)
 

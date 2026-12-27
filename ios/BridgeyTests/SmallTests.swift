@@ -20,6 +20,17 @@ final class VersionsTests: XCTestCase {
     }
 }
 
+@MainActor
+final class DeviceSymbolTests: XCTestCase {
+    /// A device paired by its address may have no platform: it isn't drawn as a phone.
+    func testOnlyAPhoneIsDrawnAsOne() {
+        XCTAssertEqual(DeviceRingView.symbol("android"), "smartphone")
+        for platform in ["macos", "windows", "linux", "ios", "cli", nil] {
+            XCTAssertNotEqual(DeviceRingView.symbol(platform), "smartphone")
+        }
+    }
+}
+
 final class KeychainStoreTests: XCTestCase {
     private let store = KeychainStore(service: "in.roundrobin.bridgey.tests.\(UUID().uuidString)")
 

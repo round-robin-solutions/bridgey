@@ -251,7 +251,7 @@ struct ConversationView: View {
     @ViewBuilder private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if conversation?.group == true {
-                Text("Group conversations are answered on the phone.")
+                Text("Group conversations are answered on \(messages.phoneName).")
                     .font(.footnote)
                     .foregroundStyle(c.on2)
             } else {

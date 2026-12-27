@@ -32,7 +32,7 @@ struct SetupView: View {
         page {
             AuroraMark(size: 88)
             Text("Bridgey").font(BrandFont.heading(40, relativeTo: .largeTitle)).foregroundStyle(c.on)
-            Text("Text, links and files between this \(UIDevice.current.localizedModel) and your Mac, PC and Android phone.")
+            Text("Text, links and files between this \(UIDevice.current.localizedModel) and your other devices.")
                 .font(.title3).foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {

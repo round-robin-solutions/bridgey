@@ -50,13 +50,13 @@
         "en-GB" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Bridgey finds your Mac, PC and Android phone on this Wi-Fi and connects to them directly, to send text, links and files."
+            "value" : "Bridgey finds your other devices on this Wi-Fi and connects to them directly, to send text, links and files."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bridgey находит ваши Mac, ПК и телефон Android в этой сети Wi-Fi и подключается к ним напрямую, чтобы передавать текст, ссылки и файлы."
+            "value" : "Bridgey находит другие ваши устройства в этой сети Wi-Fi и подключается к ним напрямую, чтобы передавать текст, ссылки и файлы."
           }
         }
       }

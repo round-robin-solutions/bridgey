@@ -38,7 +38,7 @@ struct DeviceActions: View {
         guard device.connected else { return [] }
         var list: [Action] = []
         if settings.screens, device.screenReady {
-            list.append(Action(id: "screen", title: "Screen", symbol: device.isMac ? "macbook" : "iphone.gen3") { screen.open(device) })
+            list.append(Action(id: "screen", title: "Screen", symbol: device.isMac ? "macbook" : "smartphone") { screen.open(device) })
         }
         if device.messagesOffered {
             list.append(Action(id: "messages", title: "Messages", symbol: "message") { model.path = [.messages(deviceID: device.id)] })
