@@ -37,7 +37,7 @@
     </plurals>
     <string name="ux_share_expired">%1$s did not reconnect within 24 hours. Share again to send.</string>
     <string name="ux_share_source_gone">Bridgey can no longer read what you shared. Share again to send.</string>
-    <string name="ux_share_unsure_body">Bridgey stopped while %1$s was saving. Check there before you send again.</string>
+    <string name="ux_share_unsure_body">The connection ended while %1$s was saving. Check there before you send again.</string>
 
     <string name="ux_share_shortcut_copied">Send copied item</string>
     <string name="ux_share_shortcut_files">Send files</string>

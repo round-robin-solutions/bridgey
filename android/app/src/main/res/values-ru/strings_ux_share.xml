@@ -41,7 +41,7 @@
     </plurals>
     <string name="ux_share_expired">%1$s не подключился в течение 24 часов. Поделитесь ещё раз, чтобы отправить.</string>
     <string name="ux_share_source_gone">Bridgey больше не может прочитать то, чем вы поделились. Поделитесь ещё раз, чтобы отправить.</string>
-    <string name="ux_share_unsure_body">Bridgey остановился, пока %1$s сохранял данные. Проверьте там, прежде чем отправлять снова.</string>
+    <string name="ux_share_unsure_body">Связь прервалась, пока %1$s сохранял данные. Проверьте там, прежде чем отправлять снова.</string>
 
     <string name="ux_share_shortcut_copied">Отправить скопированное</string>
     <string name="ux_share_shortcut_files">Отправить файлы</string>

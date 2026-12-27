@@ -146,7 +146,7 @@ struct SendFilesIntent: AppIntent {
         let (pairing, id) = try await IntentHost.connected(phone)
         guard pairing.isFeatureAvailable(.files, for: id) else { throw IntentFailure.featureOff(BridgeyFeature.files.title) }
         let urls = try IntentFileStaging.stage(files)
-        guard pairing.withIntentTarget(id, { pairing.sendDroppedFiles(urls) }) else { throw IntentFailure.failed }
+        guard SendDispatcher.send(urls: urls, to: id, pairing: pairing) != nil else { throw IntentFailure.failed }
         return .result(dialog: IntentDialog(LocalizedStringResource("intent.files.sent", defaultValue: "Sending to \(pairing.intentName(id)).")))
     }
 }
