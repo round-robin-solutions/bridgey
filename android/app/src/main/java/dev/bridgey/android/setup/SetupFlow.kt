@@ -361,6 +361,16 @@ object SetupFlow {
         return SetupQuestions.permissions.filter { it.needed(effective) }
     }
 
+    /**
+     * [kind] was just allowed: the answer that needed it takes effect now. While Phone was not allowed, Bridgey turned
+     * direct calls off again every time it came to the front.
+     */
+    fun changesOnceAllowed(state: SetupState, kind: PermissionKind): List<SettingChange> {
+        val chosen = overlay(state.copy(refused = state.refused - kind))
+        val calls = kind == PermissionKind.PHONE_CALLS && chosen[SetupSetting.FEATURE_CALLS] == "true" && chosen[SetupSetting.DIRECT_CALLS] == "true"
+        return if (calls) listOf(SettingChange.on(SetupSetting.DIRECT_CALLS)) else emptyList()
+    }
+
     /** The permissions page shows when something needed is not allowed yet. */
     fun permissionsPage(state: SetupState, facts: SetupFacts): Boolean =
         neededPermissions(state, facts).any { it.kind !in facts.granted }

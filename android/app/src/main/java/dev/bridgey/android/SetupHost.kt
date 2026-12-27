@@ -133,12 +133,16 @@ internal fun BridgeyApplication.runResetHook(hook: ResetHook) {
         ResetHook.CLEAR_CLIPBOARD_HISTORY -> pairing.clipHistory.erase()
         ResetHook.CLEAR_NOTIFICATION_HISTORY -> notificationHistory.clear()
         ResetHook.CLEAR_DIAGNOSTICS -> pairing.clearDiagnostics()
-        ResetHook.CLEAR_TRANSFER_HISTORY -> pairing.clearTransferHistory()
+        ResetHook.CLEAR_TRANSFER_HISTORY -> {
+            pairing.waitingFiles.erase()
+            pairing.clearTransferHistory()
+        }
         ResetHook.CLEAR_CLIPBOARD_CACHE -> pairing.clearClipboardCache()
         ResetHook.CLEAR_CONNECTION_HEALTH -> pairing.clearConnectionHealth()
         ResetHook.CLEAR_MAC_ACTION_CATALOGS -> pairing.macActions.clearCatalogs()
         ResetHook.RELEASE_FOCUS -> pairing.releaseFocus()
-        ResetHook.RELEASE_FOLDER_GRANTS -> contentResolver.persistedUriPermissions.forEach { permission ->
+        // Files that wait for a computer outlive Reset settings, so they keep their access.
+        ResetHook.RELEASE_FOLDER_GRANTS -> contentResolver.persistedUriPermissions.filterNot { pairing.waitingFiles.owns(it.uri) }.forEach { permission ->
             val flags = (if (permission.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
                 (if (permission.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
             runCatching { contentResolver.releasePersistableUriPermission(permission.uri, flags) }
@@ -166,10 +170,12 @@ internal fun setupFacts(context: Context, settings: SettingsState, paired: Boole
             SetupSetting.FEATURE_REMOTE_INPUT to BridgeyFeature.REMOTE_INPUT, SetupSetting.FEATURE_MAC_ACTIONS to BridgeyFeature.MAC_ACTIONS,
             SetupSetting.FEATURE_MEDIA to BridgeyFeature.MEDIA, SetupSetting.FEATURE_CAMERA to BridgeyFeature.CAMERA,
             SetupSetting.FEATURE_SCREEN to BridgeyFeature.SCREEN,
-            SetupSetting.FEATURE_LINKS to BridgeyFeature.LINKS, SetupSetting.FEATURE_FIND_DEVICE to BridgeyFeature.FIND_DEVICE,
+            SetupSetting.FEATURE_LINKS to BridgeyFeature.LINKS,
             SetupSetting.FEATURE_BATTERY to BridgeyFeature.BATTERY,
             SetupSetting.FEATURE_SMS to BridgeyFeature.SMS,
         ).forEach { (setting, feature) -> put(setting, settings.switchOn(feature).toString()) }
+        // The switch is on while Ping is; quick setup promises Find itself.
+        put(SetupSetting.FEATURE_FIND_DEVICE, settings.featureOn(BridgeyFeature.FIND_DEVICE).toString())
         put(SetupSetting.PAIRING, paired.toString())
         put(SetupSetting.AUTO_CLIPBOARD, settings.autoClipboardEnabled.toString())
         put(SetupSetting.BACKGROUND_CLIPBOARD, settings.backgroundClipboardEnabled.toString())
@@ -394,7 +400,12 @@ internal fun SetupRoute(
         }
     }
 
+    fun phoneAllowed() {
+        if (granted(PermissionKind.PHONE_CALLS)) SetupFlow.changesOnceAllowed(flow, PermissionKind.PHONE_CALLS).forEach(apply)
+    }
+
     val runtimeRequest = PermissionAsk.remembered { result, openedSettings ->
+        phoneAllowed()
         if (result.keys.any { it == Manifest.permission.CALL_PHONE } && granted(PermissionKind.PHONE_CALLS)) {
             BridgeyNotificationListenerService.callPermissionsChanged()
         }
@@ -405,6 +416,8 @@ internal fun SetupRoute(
 
     // Back from a system screen: the page shows the new status; Allow all goes on to the next screen.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        // Phone may have been allowed in App info.
+        phoneAllowed()
         if (queue.isEmpty()) return@LifecycleEventEffect
         // Some answers (the companion link) arrive a moment after the app resumes.
         scope.launch {
@@ -495,7 +508,10 @@ internal fun rememberPermissionEntries(settings: SettingsState): List<Permission
     val context = LocalContext.current
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
-    return remember(settings, resumes) { PermissionCatalog.entries(permissionFacts(context, settings)) }
+    return remember(settings, resumes) {
+        // Logs serves background clipboard only, which is in the developer menu.
+        PermissionCatalog.entries(permissionFacts(context, settings)).filter { it.kind != PermissionKind.LOGS || settings.developerMenu }
+    }
 }
 
 internal fun permissionFacts(context: Context, settings: SettingsState): PermissionFacts {
@@ -579,8 +595,7 @@ internal fun PermissionsRoute(
                 else -> onOpenSection(SettingsSection.CALLS)
             }
             PermissionKind.CALL_LOG -> if (allowed) context.openAppInfo() else onOpenSection(SettingsSection.CALLS)
-            // Background clipboard is in the developer menu; while that is hidden, the version row brings it back.
-            PermissionKind.LOGS -> onOpenSection(if (settings.developerMenu) SettingsSection.DEVELOPER else SettingsSection.ABOUT)
+            PermissionKind.LOGS -> onOpenSection(SettingsSection.DEVELOPER)
         }
     }
     PermissionsScreen(entries, onBack = actions.back, textMessages = settings.featureOn(BridgeyFeature.SMS) && settings.featureOn(BridgeyFeature.NOTIFICATIONS)) { entry ->

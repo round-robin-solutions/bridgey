@@ -8,7 +8,7 @@
     <string name="clip_status_not_sent">Not connected, so the clip was not sent</string>
     <string name="clip_status_clipboard_not_sent">Not connected, so the clipboard was not sent</string>
     <string name="clip_status_connection_lost">Connection lost, so the clipboard was not sent</string>
-    <string name="clip_status_needs_mac">Copied images and files need Bridgey by Round Robin on %1$s, with Copy images and files on</string>
+    <string name="clip_status_needs_mac">Copied images and files need Bridgey by Round Robin on %1$s, with images and files on in its Clipboard settings</string>
     <string name="clip_status_too_large">The clipboard is over 32 KiB. Send long text or diagnostics as a file.</string>
     <string name="clip_status_too_large_short">The clipboard is over 32 KiB. Send it as a file.</string>
     <string name="clip_status_empty">Clipboard is empty</string>
@@ -87,8 +87,8 @@
         <item quantity="one">%1$d file received</item>
         <item quantity="other">%1$d files received</item>
     </plurals>
-    <string name="call_request_open">Open dialer</string>
-    <string name="call_request_no_dialer">No dialer available</string>
+    <string name="call_request_open">Open dialler</string>
+    <string name="call_request_no_dialer">No dialler available</string>
     <string name="update_prompt_title">Update available</string>
     <string name="update_prompt_body">Bridgey by Round Robin %1$s is ready to install.</string>
     <string name="update_permission_body">Android asks before an app installs its own updates. Open Install unknown apps, turn on Allow from this source for Bridgey by Round Robin, then come back and tap Install again.</string>

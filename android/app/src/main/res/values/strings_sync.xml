@@ -58,5 +58,5 @@
     <string name="sync_first_use">Use these</string>
     <string name="sync_first_keep">Keep mine</string>
     <string name="setup_summary_sync">Settings stay the same on your devices</string>
-    <string name="setup_summary_sync_detail">Features and preferences, with paired devices. Change it in Settings, General.</string>
+    <string name="setup_summary_sync_detail">Features and preferences, with paired devices. Change it in Settings › App.</string>
 </resources>

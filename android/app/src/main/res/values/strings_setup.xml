@@ -59,7 +59,7 @@
     <string name="perm_post_notifications_without">You will not see progress, requests from your other devices, or the Stop button for Find Device and screen sharing.</string>
     <string name="perm_phone_calls_name">Phone and calls</string>
     <string name="perm_phone_calls_why">Lets your computer answer, decline and place calls through this phone, and lists the SIMs for Text messages and the Calls window.</string>
-    <string name="perm_phone_calls_without">Calls from your computer open the dialer for you to confirm; Answer and Decline do not work.</string>
+    <string name="perm_phone_calls_without">Calls from your computer open the dialler for you to confirm; Answer and Decline do not work.</string>
     <string name="perm_photos_name">Photos and videos</string>
     <string name="perm_photos_why">Shows your recent photos and videos when you send files, lets your other devices browse them, and sends your last screenshot or screen recording from the notification.</string>
     <string name="perm_photos_without">The Photos and videos tab and your other devices see no photos, and the last screenshot or recording cannot be sent from the notification.</string>
@@ -100,7 +100,7 @@
     <string name="reset_detail">Reset settings or erase everything</string>
     <string name="reset_intro">Each choice lists exactly what goes and what stays. Your other devices keep their own data.</string>
     <string name="reset_choice_settings">Reset settings</string>
-    <string name="reset_choice_settings_summary">Every setting back to its default, and setup runs again. Keeps pairings, history and caches.</string>
+    <string name="reset_choice_settings_summary">Every setting back to its default, and setup runs again. Keeps pairings, activity and caches. Deletes the notification history.</string>
     <string name="reset_choice_everything">Erase everything</string>
     <string name="reset_choice_everything_summary">Settings, activity, logs, caches, paired devices and this phone\'s identity. Pair your devices again afterwards.</string>
     <string name="reset_confirm_settings">Reset every setting?</string>
@@ -113,7 +113,7 @@
     <string name="reset_bridgey">Erase</string>
     <string name="reset_done_settings">Settings reset</string>
     <string name="reset_done_everything">Everything erased</string>
-    <string name="reset_item_activity">Activity stream, including notification history</string>
+    <string name="reset_item_activity">Activity stream</string>
     <string name="reset_item_diagnostics">Diagnostics events, including the remote control audit log and connection health</string>
     <string name="reset_item_transfers">Transfer history</string>
     <string name="reset_item_logs">Exported diagnostics and log files</string>
@@ -134,7 +134,7 @@
     <string name="reset_item_codes">The Codes from messages link</string>
     <string name="reset_item_whats_new">What\'s new history</string>
     <string name="reset_keep_pairings">Pairings</string>
-    <string name="reset_keep_history">Activity and history</string>
+    <string name="reset_keep_history">Activity and clipboard history</string>
     <string name="reset_keep_caches">Caches</string>
     <string name="reset_keep_app">The Bridgey app itself</string>
 
