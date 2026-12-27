@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bridgey's own notifications, Quick Settings tiles and the way back after Turn off. -->
+<resources>
+    <string name="notice_from">%1$s from %2$s</string>
+    <string name="notice_show_in_folder">Show in folder</string>
+    <string name="notice_links_channel">Links</string>
+    <string name="notice_links_channel_detail">Links sent from paired devices</string>
+    <string name="notice_link_copied">Link copied</string>
+    <string name="notice_pairing_channel">Pairing</string>
+    <string name="notice_pairing_channel_detail">When a device asks to pair with this phone</string>
+    <string name="notice_pairing_code_title">Compare the code with %1$s</string>
+    <string name="notice_pairing_code_text">Both devices must show the same code.</string>
+    <string name="notice_failed_channel">Failed transfers</string>
+    <string name="notice_failed_channel_detail">Files that could not be sent or received</string>
+    <string name="notice_send_failed">Couldn\'t send %1$s to %2$s</string>
+    <string name="notice_receive_failed">Couldn\'t receive %1$s from %2$s</string>
+    <string name="notice_retry_gone">Bridgey restarted, so send the file again.</string>
+    <string name="notice_off_title">Bridgey is off</string>
+    <string name="notice_off_text">Your devices can\'t reach this phone.</string>
+    <string name="notice_turn_on">Turn on</string>
+    <string name="notice_find_title">%1$s is looking for this phone</string>
+    <string name="notice_find_text">Tap to stop the sound</string>
+    <string name="notice_lost_access_text">Tap to choose the folder again.</string>
+    <string name="notice_clip_sent">Sent to %1$s</string>
+    <plurals name="notice_files_from">
+        <item quantity="one">%1$d file from %2$s</item>
+        <item quantity="other">%1$d files from %2$s</item>
+    </plurals>
+    <plurals name="notice_send_failed_many">
+        <item quantity="one">Couldn\'t send %1$d file to %2$s</item>
+        <item quantity="other">Couldn\'t send %1$d files to %2$s</item>
+    </plurals>
+    <plurals name="notice_receive_failed_many">
+        <item quantity="one">Couldn\'t receive %1$d file from %2$s</item>
+        <item quantity="other">Couldn\'t receive %1$d files from %2$s</item>
+    </plurals>
+</resources>

@@ -227,6 +227,7 @@ class BridgeyApplication : Application() {
         startDisplay()
         busyMonitor.start()
         registerForegroundClipboardWatcher()
+        BridgeyNotices(this, pairing, applicationScope) { startedActivityCount > 0 }.start()
         if (preferences.getBoolean(PREFERENCE_ENABLED, true)) enableBridgey()
     }
 
@@ -565,6 +566,7 @@ class BridgeyApplication : Application() {
         getSharedPreferences("bridgey", MODE_PRIVATE).edit().putBoolean(PREFERENCE_ENABLED, true).apply()
         if (isBridgeyEnabled) return
         isBridgeyEnabled = true
+        OffNotice.cancel(this)
         networkWatcher.start()
         pairing.start()
         discovery.start()

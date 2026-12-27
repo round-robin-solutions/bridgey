@@ -145,6 +145,12 @@ object SettingsDeepLink {
 
     /** Settings sync's notification: the Permissions page. */
     const val PERMISSIONS = "PERMISSIONS"
+
+    /** Lost access to a folder: Settings > Files > Places. */
+    const val PLACES = "PLACES"
+
+    /** A pairing request or a failed transfer: Home, where its card is. */
+    const val HOME = "HOME"
 }
 
 class BackStack(initial: List<Route>) {

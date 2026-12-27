@@ -16,7 +16,6 @@
     <string name="clip_status_off_on">Буфер обмена выключен на %1$s</string>
     <string name="clip_status_own">Это скопировано на вашем Mac</string>
     <string name="clip_status_unavailable">Буфер обмена недоступен. Скопируйте текст, вернитесь в Bridgey и попробуйте снова.</string>
-    <string name="clip_status_sent_to_mac">Буфер обмена отправлен на Mac</string>
     <string name="clip_status_mac_no_ack">Mac не подтвердил доставку</string>
     <string name="ping_status_not_connected">Mac не подключён</string>
     <string name="ping_status_old">Для пинга нужен Bridgey 0.6 на обоих устройствах</string>
@@ -84,8 +83,6 @@
     <string name="channel_updates">Обновления приложения</string>
     <string name="channel_updates_detail">Когда готова новая версия Bridgey by Round Robin</string>
     <string name="find_notification_title">Bridgey ищет этот телефон</string>
-    <string name="find_notification_text">Mac попросил подать звук</string>
-    <string name="received_notification_title">Файл получен</string>
     <string name="received_notification_saved">Файл сохранён в Download/Bridgey</string>
     <plurals name="received_notification_burst_title">
         <item quantity="one">%1$d файл получен</item>
@@ -93,7 +90,6 @@
         <item quantity="many">%1$d файлов получено</item>
         <item quantity="other">%1$d файла получено</item>
     </plurals>
-    <string name="call_request_title">Mac просит позвонить</string>
     <string name="call_request_open">Открыть телефон</string>
     <string name="call_request_no_dialer">Нет приложения для звонков</string>
     <string name="update_prompt_title">Доступно обновление</string>
@@ -102,7 +98,6 @@
     <string name="update_permission_open">Открыть настройки</string>
     <string name="control_window_viewing">Bridgey: трансляция экрана</string>
     <string name="control_window_request">Bridgey: запрос на управление</string>
-    <string name="tile_subtitle_ready">Отправить на устройство</string>
     <string name="tile_subtitle_open">Открыть Bridgey</string>
     <string name="screen_bitrate_mbps">%1$s Мбит/с</string>
     <string name="screen_bitrate_kbps">%1$d кбит/с</string>

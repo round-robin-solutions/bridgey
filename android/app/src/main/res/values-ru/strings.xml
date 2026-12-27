@@ -721,7 +721,6 @@
     </plurals>
     <string name="notification_folder_from">С %1$s</string>
     <string name="notification_lost_access">Bridgey потерял доступ к %1$s</string>
-    <string name="notification_lost_access_detail">Выдайте доступ снова: Настройки, Обмен, Файлы, Места.</string>
     <string name="notification_channel_folder_questions">Вопросы о папках</string>
     <string name="notification_channel_folder_questions_detail">Куда сохранять папки, присланные на этот телефон, и что делать, если папка уже есть</string>
     <string name="notification_channel_received_folders">Полученные папки</string>

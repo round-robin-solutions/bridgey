@@ -15,6 +15,7 @@ import dev.bridgey.android.folders.FolderEnd
 import dev.bridgey.android.folders.FolderQuestion
 import dev.bridgey.android.folders.FolderSnapshot
 import dev.bridgey.android.ui.FolderText
+import dev.bridgey.android.ui.SettingsDeepLink
 
 /**
  * Folder notifications (3.4, 6.4): the result ("Folder Photos saved to Pictures/Trip (124 files)" with Open),
@@ -86,20 +87,30 @@ object FolderNotifier {
         val notification = Notification.Builder(context, RESULTS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_bridgey_notification)
             .setContentTitle(context.getString(R.string.notification_lost_access, placeLabel))
-            .setContentText(context.getString(R.string.notification_lost_access_detail))
-            .setContentIntent(openApp(context, null))
+            .setContentText(context.getString(R.string.notice_lost_access_text))
+            .setContentIntent(openPlaces(context))
             .setAutoCancel(true)
             .build()
         AppNotifications.post(context, LOST_ACCESS_ID, notification)
     }
 
-    private fun openApp(context: Context, folderTransferId: String?): PendingIntent {
+    /** Settings > Files > Places, on its own request code: the connection notification opens the app with code 0. */
+    private fun openPlaces(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        LOST_ACCESS_ID,
+        Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(SettingsDeepLink.EXTRA_SECTION, SettingsDeepLink.PLACES),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun openQuestion(context: Context, folderTransferId: String): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            folderTransferId?.let { putExtra(EXTRA_FOLDER_QUESTION, it) }
+            putExtra(EXTRA_FOLDER_QUESTION, folderTransferId)
         }
         return PendingIntent.getActivity(
-            context, folderTransferId?.let(::questionNotificationId) ?: 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            context, questionNotificationId(folderTransferId), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
@@ -110,7 +121,7 @@ object FolderNotifier {
     fun question(context: Context, question: FolderQuestion, answerIntent: (ConflictChoice) -> PendingIntent): Notification {
         val builder = Notification.Builder(context, QUESTIONS_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_bridgey_notification)
-            .setContentIntent(openApp(context, question.folderTransferId))
+            .setContentIntent(openQuestion(context, question.folderTransferId))
             .setCategory(Notification.CATEGORY_REMINDER)
             .setOnlyAlertOnce(true)
             .setTimeoutAfter((question.deadlineMillis - System.currentTimeMillis()).coerceAtLeast(1_000))

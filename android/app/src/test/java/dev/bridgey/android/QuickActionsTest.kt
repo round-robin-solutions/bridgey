@@ -7,6 +7,7 @@ import java.util.UUID
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -89,12 +90,65 @@ class QuickActionsSenderTest {
     @Test fun aLinkFromAMacWithWebLinksOnIsAcceptedWhenTheSelectedMacHasThemOff() {
         val actions = quickActions(selectedLinksOn = false, "other-mac")
         actions.receive("quick.request", offer(), "other-mac") { _, payload -> replies += payload; true }
-        assertEquals("https://example.com/page", actions.receivedLink.value)
+        assertEquals("https://example.com/page", actions.receivedLink.value?.url)
         assertEquals(true, replies.single().get("accepted"))
         assertTrue(toSelected.isEmpty())
         // The selected Mac's own setting does not drop a link the sender may send.
         actions.policyChanged()
-        assertEquals("https://example.com/page", actions.receivedLink.value)
+        assertEquals("https://example.com/page", actions.receivedLink.value?.url)
+    }
+
+    @Test fun aSecondLinkIsAcceptedWhileTheFirstWaitsAndBothNameTheirSender() {
+        val names = mapOf("work" to "Work Mac", "home" to "Home PC")
+        val actions = QuickActions(
+            ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined),
+            available = { true }, send = { _, _ -> true }, nameFor = { names[it] },
+        )
+        val received = mutableListOf<ReceivedLink>()
+        CoroutineScope(Dispatchers.Unconfined).launch { actions.receivedLinks.collect { received += it } }
+        actions.receive("quick.request", offer(), "work") { _, payload -> replies += payload; true }
+        actions.receive("quick.request", offer().put("value", "https://example.org/next"), "home") { _, payload -> replies += payload; true }
+        assertEquals(listOf(true, true), replies.map { it.get("accepted") })
+        assertEquals(listOf("https://example.com/page" to "Work Mac", "https://example.org/next" to "Home PC"), received.map { it.url to it.deviceName })
+        assertEquals("the card shows the newest", "home", actions.receivedLink.value?.deviceId)
+        // The first link opened from its notification leaves the newer card alone.
+        actions.linkOpened("https://example.com/page")
+        assertEquals("https://example.org/next", actions.receivedLink.value?.url)
+        actions.linkOpened("https://example.org/next")
+        assertNull(actions.receivedLink.value)
+    }
+
+    @Test fun aLinkStaysWhenItsSenderDisconnectsAndGoesWhenWebLinksGoOff() {
+        var connected = true
+        var allowed = true
+        val actions = QuickActions(
+            ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined),
+            available = { connected }, send = { _, _ -> true },
+            availableFor = { _, _ -> connected && allowed }, allowedHere = { _, _ -> allowed },
+        )
+        actions.receive("quick.request", offer(), "work") { _, _ -> true }
+        connected = false
+        actions.policyChanged()
+        assertEquals("https://example.com/page", actions.receivedLink.value?.url)
+        allowed = false
+        actions.policyChanged()
+        assertNull(actions.receivedLink.value)
+    }
+
+    @Test fun aSentLinkIsReportedForTheDeviceItWentToEvenIfTheSelectionMoves() {
+        var selected = "work"
+        val actions = QuickActions(
+            ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined),
+            available = { true }, send = { _, payload -> toSelected += payload; true },
+            nameFor = { "Name of $it" }, selectedDevice = { selected },
+        )
+        val sent = mutableListOf<SentLink>()
+        CoroutineScope(Dispatchers.Unconfined).launch { actions.sentLinks.collect { sent += it } }
+        actions.sendLink("https://example.com/page")
+        selected = "home"
+        actions.receive("quick.result", JSONObject().put("version", 1).put("requestId", toSelected.single().getString("requestId"))
+            .put("feature", "links").put("accepted", true).put("opened", true), "work")
+        assertEquals(listOf(SentLink("https://example.com/page", "work", "Name of work")), sent)
     }
 }
 

@@ -258,7 +258,7 @@ class MainActivity : ComponentActivity() {
         linkRequest = intent.toLinkRequest()
         inviteLink = intent.toInviteLink()
         agentOpen = intent.toAgentOpen()
-        startForegroundService(Intent(this, BridgeyConnectionService::class.java))
+        BridgeyConnectionService.start(this)
         if (savedInstanceState == null) bridgey.updater.checkOnAppOpen()
         setContent {
             BridgeyTheme {
@@ -825,7 +825,6 @@ private fun BridgeyApp(
         rings.firstOrNull { it.deviceId != null && it.deviceId == item.deviceId }?.name
             ?: item.deviceName.ifBlank { context.getString(R.string.stream_file_unnamed) }
     }
-    val linksAvailable = BridgeyFeature.LINKS in availableWith(connected?.deviceId)
     val updateAllState = dev.bridgey.android.ui.UpdateAllUiState(
         plan = updateOverview.plan,
         run = updateRun.run,
@@ -850,7 +849,7 @@ private fun BridgeyApp(
         if (updateAllState.offered) add(LiveCard.UpdateAll(updateAllState))
         reconnectCard(target)?.let(::add)
         if (phoneRinging && connected != null) add(LiveCard.Ringing(connected.peerName))
-        receivedLink?.takeIf { linksAvailable && connected != null }?.let { add(LiveCard.Link(it, connected!!.peerName)) }
+        receivedLink?.let { add(LiveCard.Link(it.url, it.deviceName)) }
         val cancelAll = showsCancelAll(fileTransfers.values)
         liveTransfers(fileTransfers).forEachIndexed { index, transfer -> add(LiveCard.Transfer(transfer, cancelAll = cancelAll && index == 0)) }
     }
@@ -971,6 +970,8 @@ private fun BridgeyApp(
         val target = settingsTarget ?: return@LaunchedEffect
         val section = SettingsDeepLink.section(target)
         if (target == SettingsDeepLink.PERMISSIONS) stack.openSettings(Route.Permissions)
+        else if (target == SettingsDeepLink.PLACES) stack.openSettings(Route.Places)
+        else if (target == SettingsDeepLink.HOME) { if (Route.Setup !in stack.entries) while (stack.pop()) Unit }
         else if (section != null) showSection(section, push = false)
         onSettingsTargetHandled()
     }
