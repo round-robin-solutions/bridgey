@@ -271,6 +271,8 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("privacy.activity", SettingsCard.ACTIVITY.place, null, R.string.settings_activity, R.string.settings_activity_detail, ACTIVITY_WORDS),
         SettingsSearchEntry("privacy.clipHistory", SettingsCard.CLIPBOARD_HISTORY.place, null, R.string.clips_title, null, CLIPBOARD_WORDS + ACTIVITY_WORDS),
         SettingsSearchEntry("privacy.clipHistoryKeep", SettingsCard.CLIPBOARD_HISTORY.place, null, R.string.clips_settings, R.string.clips_settings_detail, CLIPBOARD_WORDS + ACTIVITY_WORDS),
+        SettingsSearchEntry("privacy.notifHistory", SettingsCard.NOTIFICATION_HISTORY.place, null, R.string.notif_history_title, null, NOTIFICATION_WORDS + ACTIVITY_WORDS),
+        SettingsSearchEntry("privacy.notifHistoryKeep", SettingsCard.NOTIFICATION_HISTORY.place, null, R.string.notif_history_setting, R.string.notif_history_setting_detail, NOTIFICATION_WORDS + ACTIVITY_WORDS),
         SettingsSearchEntry("privacy.permissions", SettingsCard.PERMISSIONS.place, null, R.string.perm_page_title, R.string.perm_page_detail, listOf("permissions", "access", "разрешения")),
         SettingsSearchEntry("privacy.reset", SettingsCard.PERMISSIONS.place, null, R.string.reset_title, R.string.reset_detail, RESET_WORDS),
         SettingsSearchEntry("privacy.diagnostics", SettingsCard.LOGGING.place, null, R.string.settings_diagnostics, R.string.settings_diagnostics_detail, LOG_WORDS + listOf("export", "report", "bug")),

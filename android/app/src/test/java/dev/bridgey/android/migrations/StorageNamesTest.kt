@@ -3,6 +3,9 @@ package dev.bridgey.android.migrations
 import dev.bridgey.android.activity.ActivityLog
 import dev.bridgey.android.browse.TreeDocumentIndex
 import dev.bridgey.android.clipboard.ClipHistoryStore
+import dev.bridgey.android.history.HistoryStore
+import dev.bridgey.android.history.KeystoreHistoryKeys
+import dev.bridgey.android.history.NotificationHistory
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -56,6 +59,9 @@ class StorageNamesTest {
         )
         assertEquals("clipboard-history", ClipHistoryStore.DIRECTORY)
         assertEquals("clipboard_history_paused", ClipHistoryStore.KEY_PAUSED)
+        assertEquals("notification-history", HistoryStore.DIRECTORY)
+        assertEquals("bridgey.notification_history", NotificationHistory.PREFERENCES)
+        assertEquals("bridgey.notification_history.wrap.v1", KeystoreHistoryKeys.ALIAS)
         assertEquals("document-index.json", TreeDocumentIndex.FILE_NAME)
         assertEquals("waiting-files.json", dev.bridgey.android.sharing.WaitingFiles.FILE_NAME)
         assertSource("browse/TreeDocumentIndex.kt", "File(context.applicationContext.noBackupFilesDir, FILE_NAME)")

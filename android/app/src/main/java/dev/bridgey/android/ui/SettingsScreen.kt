@@ -105,6 +105,8 @@ data class SettingsState(
     val activityCount: Int,
     /** Privacy > Clipboard history. */
     val clipHistory: ClipHistorySettingsState = ClipHistorySettingsState(),
+    /** Privacy > Notification history. */
+    val notificationHistory: HistorySettingsState = HistorySettingsState(),
     /** Privacy > Logging. */
     val logging: LoggingPolicy = LoggingPolicy(),
     val update: UpdateUiState,
@@ -193,6 +195,7 @@ class SettingsActions(
     val setShowPreviews: (Boolean) -> Unit = {},
     val clearActivity: () -> Unit = {},
     val clipHistory: ClipHistorySettingsActions = ClipHistorySettingsActions(),
+    val notificationHistory: HistorySettingsActions = HistorySettingsActions(),
     val exportDiagnostics: () -> Unit = {},
     val setLogging: (LoggingPolicy) -> Unit = {},
     val clearLogs: () -> Unit = {},

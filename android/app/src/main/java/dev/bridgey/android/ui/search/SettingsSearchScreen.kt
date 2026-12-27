@@ -158,7 +158,6 @@ fun SettingsSearchScreen(entries: List<SearchResultEntry>, onBack: () -> Unit, o
 
 @Composable
 private fun SearchBar(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, autofocus: Boolean, onSearch: () -> Unit) {
-    val colors = BridgeyTheme.colors
     val focus = remember { FocusRequester() }
     val placeholder = stringResource(R.string.settings_search_placeholder)
     LaunchedEffect(Unit) { if (autofocus) focus.requestFocus() }
@@ -167,29 +166,44 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onBack: () -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BarIconButton(BridgeyIcons.ArrowBack, stringResource(R.string.action_back), onBack)
-        Row(
-            Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(colors.surface2)
-                .border(1.dp, fieldBorderColor, RoundedCornerShape(24.dp)).padding(start = 14.dp, end = 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(BridgeyIcons.Search, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Box(Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Text(placeholder, style = BridgeyType.bodyText, color = colors.onSurfaceVariant, maxLines = 1)
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQuery,
-                    singleLine = true,
-                    textStyle = BridgeyType.bodyText.copy(color = colors.onSurface),
-                    cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("settings-search-field")
-                        .semantics { contentDescription = placeholder },
-                )
-            }
-            if (query.isNotEmpty()) {
-                BarIconButton(BridgeyIcons.Close, stringResource(R.string.settings_search_clear), { onQuery(""); focus.requestFocus() })
-            }
+        SearchPill(query, onQuery, placeholder, focus, onSearch, Modifier.weight(1f), fieldTag = "settings-search-field")
+    }
+}
+
+/** The rounded search field on a page bar: Settings search and Notification history. */
+@Composable
+internal fun SearchPill(
+    query: String,
+    onQuery: (String) -> Unit,
+    placeholder: String,
+    focus: FocusRequester,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    fieldTag: String = "search-field",
+) {
+    val colors = BridgeyTheme.colors
+    Row(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(colors.surface2)
+            .border(1.dp, fieldBorderColor, RoundedCornerShape(24.dp)).padding(start = 14.dp, end = 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(BridgeyIcons.Search, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Box(Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text(placeholder, style = BridgeyType.bodyText, color = colors.onSurfaceVariant, maxLines = 1)
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = BridgeyType.bodyText.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag(fieldTag)
+                    .semantics { contentDescription = placeholder },
+            )
+        }
+        if (query.isNotEmpty()) {
+            BarIconButton(BridgeyIcons.Close, stringResource(R.string.settings_search_clear), { onQuery(""); focus.requestFocus() })
         }
     }
 }

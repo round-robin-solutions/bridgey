@@ -74,7 +74,8 @@ What an item stores: the kind of event, the device, the time, a count, and depen
   address it was saved at, so a tap can open it;
 - forwarded notifications: the app's name and package, grouped per app within 15 minutes
   ("4 WhatsApp alerts"), the devices that received them and which of them alerted, and Bridgey's
-  own hashed notification IDs. Never notification titles or text, or Android's notification key;
+  own hashed notification IDs. Never notification titles or text, or Android's notification key (the
+  optional notification history below is a store of its own);
 - incoming calls: the caller as shown in the call notification, when there is one, whether it was a
   phone call or an app's call, and the app's package for an app's call;
 - links: the address, for the same seven days.
@@ -83,6 +84,28 @@ Phone numbers are never stored in a field of their own. Settings > Privacy > "Sh
 activity" (on by default) turns previews, app names and packages, callers and link addresses off:
 new items then store none, and existing ones are hidden. Removing a row removes only the row, never
 the file, link or notification it is about.
+
+### Android notification history and privacy
+
+Off until turned on (the bell on Home, or Settings > Privacy). It then keeps every app's
+notifications, forwarded or not, for 7 days: the app, title, text and time. It stays on the phone. No
+session, settings sync, diagnostics report, log, agent command or the file browser can read it;
+`NotificationHistoryPrivacyTest` pins the few files that may.
+
+- **Not kept:** group summaries, ongoing, media, progress and foreground-service notifications,
+  ringing calls, notifications an app marks secret, apps the person left out, and everything while
+  Bridgey is turned off.
+- **One-time codes:** a notification that holds a code, or whose text Android hid, keeps its app and
+  time and says "Sent a one-time code". The phone finds codes by pattern, not with the Mac's model,
+  and hides when in doubt, so an offer code can be hidden too.
+- **Once each:** a repost with the same text adds nothing, each message of a conversation is kept
+  once, and the person's own replies are not kept.
+- **Limits:** 7 days, 5,000 notifications (about a week at 700 a day) and 8 MB, oldest out first; at
+  most 4,000 characters of one text.
+- **At rest:** `noBackupFilesDir/notification-history/`. Each row is sealed with AES-256-GCM under a
+  random key, which an Android Keystore key wraps. Only a row's number and time are in the clear.
+  Damaged data or a lost key starts an empty history.
+- **Deleting:** Clear, Reset > Activity and logs, Settings or Everything delete the rows and the key.
 
 ### macOS activity stream and privacy
 

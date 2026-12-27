@@ -54,6 +54,7 @@ build, pair again.
 | Settings on both apps | Always; a setting added later starts at its default | None |
 | Activity stream | Every item | 200 items, 7 days |
 | Notification history (Mac, optional) | Every item | 200 items, 7 days |
+| Notification history (phone, optional) | Every item | 5,000 items, 8 MB, 7 days |
 | Remote control audit (Mac) | Every entry | 500 entries, 30 days |
 | Mac actions log (Mac) | Every entry | 500 entries, 30 days |
 | Each Mac's saved list of Mac actions (phone) | Every list | Replaced by the Mac's next list |
@@ -196,6 +197,7 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
 | | | Adds `bytes`, `content` and the `clip_*` kinds | Beta 5 (0982ca4) | `activity-stream.beta.5.json` |
 | | | Adds `fileCount`, `destination`, `detail` and the `folder_*` kinds | Beta 10 (af501f7) | `activity-stream.beta.10.json` |
 | Folder journals (receiver) | `noBackupFilesDir/folder-transfers/<id>.journal` (owner only) | Text: header `v1 <peer> <sha> <createdAt> <place> <choice> <rootName> <rootUri> <label> <oneOffTree>`, then `d`, `p`, `r`, `f`, `x` lines; URL-encoded fields; last progress is the file's modification time | Beta 10 (b381592, af501f7) | `folder-transfers/` |
+| Notification history (optional, off) | `noBackupFilesDir/notification-history/history.db` and `key`; Keystore alias `bridgey.notification_history.wrap.v1`; SharedPreferences `bridgey.notification_history` (`on`, `since`, `view`, `excluded`) | SQLite, version 1: `entries (id, at, data)`, `at` in ms, `data` = 12-byte nonce and AES-256-GCM of the entry (HistoryCodec, its first byte is the format); a row that does not open is skipped, a damaged file, another version or a lost key starts empty | After 1.1.0-beta.2 | built in the test |
 | Clipboard cache | `noBackupFilesDir/clipboard-cache/<offerId>/offer.json`, `<index>/data`, `complete`, `handed-out` | `offer.json`: `{offer: {version: 1, offerId, createdAt, sensitive?, items: [...]}, deviceId, peerName, receivedAt}` | Beta 5 (f5229f8, 0982ca4) | `clipboard-cache/` |
 | Clipboard history | `noBackupFilesDir/clipboard-history/index.json` and one `<id>.<extension>` per item (owner only); `clipboard_history_paused` in `bridgey.ui` | Array of `{id, kind, direction, deviceId, deviceName, at, snippet, file, mime, bytes, width, height, hash, pinned}`, dates in ms; bad items dropped one by one | After 1.1.0-beta.2 | built in the test |
 | Folder journals (sender) | `noBackupFilesDir/folder-sends/<id>.plan` and `<id>.done` (owner only) | `.plan`: JSON `{v: 1, id, peer, peerName, root, into, download, skipped, created, release, entries: [[type, path, size, sha256, modified, sourceUri]]}` (`""` and `-1` for none); `.done`: one confirmed entry index per line; last progress is the later modification time. A plan this build cannot read is removed | 0.8.0-rr.1 (02b09ed) | `folder-sends/` |

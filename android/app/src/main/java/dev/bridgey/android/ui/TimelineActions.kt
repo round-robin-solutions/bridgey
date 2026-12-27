@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 /** The one obvious thing a tap does. */
 enum class RowTap { NOTIFICATION, APP, FILE, DOWNLOADS, FOLDER, LINK, CALL_HISTORY, DEVICE, UPDATES, CODES }
 
-enum class RowMenu { CLEAR_NOTIFICATION, STOP_FORWARDING, NOTIFICATION_APPS, SHOW_IN_FOLDER, SHARE, SEND_TO, COPY_LINK }
+enum class RowMenu { CLEAR_NOTIFICATION, SHOW_IN_HISTORY, STOP_FORWARDING, NOTIFICATION_APPS, SHOW_IN_FOLDER, SHARE, SEND_TO, COPY_LINK }
 
 /** Where a received file or folder is now. */
 enum class SavedState {
@@ -44,6 +44,8 @@ data class RowFacts(
     val clearable: Set<String> = emptySet(),
     /** The app is in Notification apps and on. */
     val forwarding: Boolean = false,
+    /** Notification history is on: a notification that is gone can be read there. */
+    val history: Boolean = false,
     val saved: SavedPlace = SavedPlace(null, SavedState.UNKNOWN),
     /** The row's device has a page to open from here. */
     val devicePage: Boolean = false,
@@ -57,6 +59,7 @@ fun rowActions(item: ActivityItem, facts: RowFacts): RowActions = when (item.kin
         tap = if (facts.showing.isNotEmpty()) RowTap.NOTIFICATION else RowTap.APP.takeIf { facts.opens != null },
         menu = listOfNotNull(
             RowMenu.CLEAR_NOTIFICATION.takeIf { facts.clearable.isNotEmpty() },
+            RowMenu.SHOW_IN_HISTORY.takeIf { facts.history && facts.packageName != null && facts.showing.isEmpty() },
             RowMenu.STOP_FORWARDING.takeIf { facts.packageName != null && facts.forwarding },
             RowMenu.NOTIFICATION_APPS,
         ),
@@ -119,6 +122,8 @@ data class TimelineActions(
     val devicePages: Set<String> = emptySet(),
     val notificationAccess: Boolean = true,
     val turnOnNotificationAccess: () -> Unit = {},
+    /** Notification history on this phone is on. */
+    val historyOn: Boolean = false,
     val tap: (ActivityItem, RowTap, RowFacts) -> Unit = { _, _, _ -> },
     val menu: (ActivityItem, RowMenu, RowFacts) -> Unit = { _, _, _ -> },
     val remove: (ActivityItem) -> Unit = {},

@@ -66,6 +66,10 @@ class BridgeyApplication : Application() {
         private set
     lateinit var uiPreferences: UiPreferences
         private set
+
+    /** Every app's notifications for 7 days, on this phone only. Off until turned on. */
+    lateinit var notificationHistory: dev.bridgey.android.history.NotificationHistory
+        private set
     lateinit var backgroundClipboardSource: ClipboardChangeSource
         private set
 
@@ -217,6 +221,7 @@ class BridgeyApplication : Application() {
         }
         startRemoteInput()
         startCodeAccess()
+        notificationHistory = dev.bridgey.android.history.NotificationHistory.create(this) { codeAccess.redactedPlaceholder }.also { it.start() }
         startUpdateAll()
         startCamera()
         startBlockedNumbers()

@@ -55,6 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -104,6 +106,8 @@ class HomeActions(
     val openSettings: () -> Unit = {},
     /** The Clipboard history screen. */
     val openClipboard: () -> Unit = {},
+    /** Every app's notifications kept on this phone. */
+    val openNotificationHistory: () -> Unit = {},
     val openDevice: (DeviceRing) -> Unit = {},
     val pairRing: (DeviceRing) -> Unit = {},
     val addDevice: () -> Unit = {},
@@ -137,7 +141,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostSta
         Column(Modifier.fillMaxSize()) {
             OnBand {
                 Column(Modifier.statusBarsPadding()) {
-                    HomeAppBar(actions.openSettings, actions.openClipboard, actions.lookForDevices, state.rediscovering)
+                    HomeAppBar(actions.openSettings, actions.openClipboard, actions.openNotificationHistory, actions.lookForDevices, state.rediscovering)
                     RingStrip(state, actions)
                 }
             }
@@ -194,26 +198,35 @@ fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostSta
 }
 
 @Composable
-private fun HomeAppBar(openSettings: () -> Unit, openClipboard: () -> Unit, lookForDevices: () -> Unit, rediscovering: Boolean) {
+private fun HomeAppBar(
+    openSettings: () -> Unit, openClipboard: () -> Unit, openNotificationHistory: () -> Unit, lookForDevices: () -> Unit, rediscovering: Boolean,
+) {
     val colors = BridgeyTheme.colors
+    val brand = stringResource(R.string.brand_name)
+    val fit = rememberHomeBarFit()
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            Modifier.weight(1f).semantics(mergeDescendants = true) {},
+            // Alone, the mark says the name.
+            Modifier.weight(1f).semantics(mergeDescendants = true) {
+                if (!fit.name) {
+                    contentDescription = brand
+                }
+            },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(painterResource(R.drawable.ic_app_mark), contentDescription = null, modifier = Modifier.size(30.dp))
-            Column {
-                Text(stringResource(R.string.brand_name), style = BridgeyType.brand, color = colors.onSurface)
+            if (fit.name) Column {
+                Text(brand, style = BridgeyType.brand, color = colors.onSurface)
                 Text(stringResource(R.string.brand_by), style = BridgeyType.brandSub, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
             }
         }
-        BarIconButton(BridgeyIcons.Refresh, stringResource(R.string.look_again), lookForDevices, enabled = !rediscovering)
+        if (fit.refresh) BarIconButton(BridgeyIcons.Refresh, stringResource(R.string.look_again), lookForDevices, enabled = !rediscovering)
         BarIconButton(BridgeyIcons.ContentPaste, stringResource(R.string.clips_title), openClipboard)
+        BarIconButton(BridgeyIcons.Notifications, stringResource(R.string.notif_history_title), openNotificationHistory)
         BarIconButton(BridgeyIcons.Settings, stringResource(R.string.settings_title), openSettings)
     }
 }
@@ -336,7 +349,7 @@ private fun FilterChips(filter: StreamFilter, onFilter: (StreamFilter) -> Unit, 
 }
 
 @Composable
-private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, icon: ImageVector = BridgeyIcons.Check) {
     val colors = BridgeyTheme.colors
     // 32 dp drawn, 48 dp to touch.
     Box(
@@ -355,7 +368,7 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            if (selected) Icon(BridgeyIcons.Check, null, tint = colors.onTintBlue, modifier = Modifier.size(16.dp))
+            if (selected) Icon(icon, null, tint = colors.onTintBlue, modifier = Modifier.size(16.dp))
             Text(label, style = BridgeyType.chip, color = if (selected) colors.onSurface else colors.onSurfaceVariant, maxLines = 1)
         }
     }

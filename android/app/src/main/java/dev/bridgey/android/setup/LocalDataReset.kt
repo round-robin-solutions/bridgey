@@ -31,6 +31,7 @@ enum class ResetHook {
     CLEAR_ACTIVITY,
     /** The clipboard history, pinned items too. */
     CLEAR_CLIPBOARD_HISTORY,
+    CLEAR_NOTIFICATION_HISTORY,
     CLEAR_DIAGNOSTICS,
     CLEAR_TRANSFER_HISTORY,
     CLEAR_CLIPBOARD_CACHE,
@@ -62,6 +63,15 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Live(ResetHook.CLEAR_CLIPBOARD_HISTORY),
             ResetTarget.Path(ResetRoot.NO_BACKUP, ClipHistoryStore.DIRECTORY),
             ResetTarget.Path(ResetRoot.CACHE, ClipHistoryStore.EXPORTS),
+        ),
+    ),
+    /** Every app's notifications kept on this phone, with the key they were sealed with. */
+    NOTIFICATION_HISTORY(
+        "notification_history",
+        listOf(
+            ResetTarget.Live(ResetHook.CLEAR_NOTIFICATION_HISTORY),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.history.HistoryStore.DIRECTORY),
+            ResetTarget.KeystoreAlias(dev.bridgey.android.history.KeystoreHistoryKeys.ALIAS),
         ),
     ),
     DIAGNOSTICS(
@@ -120,6 +130,8 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
         "features",
         listOf(
             ResetTarget.Live(ResetHook.RELEASE_FOCUS), ResetTarget.Preferences("bridgey.settings"),
+            // Notification history: its switch, the apps it leaves out and the chosen view.
+            ResetTarget.Preferences(dev.bridgey.android.history.NotificationHistory.PREFERENCES),
             ResetTarget.Preferences(dev.bridgey.android.sync.SettingsSyncController.PREFERENCES),
         ),
     ),
@@ -225,14 +237,15 @@ class LocalDataReset(private val environment: ResetEnvironment) {
         )
 
         fun items(choice: ResetChoice): List<ResetItem> = when (choice) {
-            ResetChoice.SETTINGS -> listOf(ResetItem.FEATURE_SETTINGS, ResetItem.APP_PREFERENCES, ResetItem.UPDATE_CHANNEL, ResetItem.FOLDER_PLACES, ResetItem.SETUP)
+            // The notification history goes back to off, so what it kept goes too.
+            ResetChoice.SETTINGS -> listOf(ResetItem.NOTIFICATION_HISTORY, ResetItem.FEATURE_SETTINGS, ResetItem.APP_PREFERENCES, ResetItem.UPDATE_CHANNEL, ResetItem.FOLDER_PLACES, ResetItem.SETUP)
             ResetChoice.EVERYTHING -> (
                 history + caches + items(ResetChoice.SETTINGS) +
                     listOf(
                         ResetItem.TRUSTED_DEVICES, ResetItem.IDENTITY, ResetItem.RECONNECT_ADDRESSES, ResetItem.CODES_LINK, ResetItem.WHATS_NEW,
                         ResetItem.UPDATE_RECORDS,
                     )
-                )
+                ).distinct()
         }
 
         fun kept(choice: ResetChoice): List<ResetKept> = when (choice) {

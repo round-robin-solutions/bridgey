@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.bridgey.android.history.KeystoreHistoryKeys
 import dev.bridgey.android.updates.AutoUpdateController
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -43,6 +44,8 @@ class LocalDataResetTest {
         "bridgey.sync", "bridgey.sync.answers",
         // Update all's saved run and Update all devices automatically's records: only Everything clears them.
         "bridgey.updates.run",
+        // Notification history: its switch, the apps left out and the view.
+        "bridgey.notification_history",
     )
 
     /** Every file and directory, relative to its root. */
@@ -50,6 +53,8 @@ class LocalDataResetTest {
         ResetRoot.NO_BACKUP to "activity-stream.json",
         ResetRoot.NO_BACKUP to "clipboard-history/index.json",
         ResetRoot.CACHE to "clips/clip-1/image.png",
+        ResetRoot.NO_BACKUP to "notification-history/history.db",
+        ResetRoot.NO_BACKUP to "notification-history/key",
         ResetRoot.NO_BACKUP to "diagnostics.json",
         ResetRoot.NO_BACKUP to "clipboard-cache/offer-1/0/data",
         ResetRoot.NO_BACKUP to "folder-transfers/abc.journal",
@@ -75,6 +80,7 @@ class LocalDataResetTest {
         preferences.forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().putString("seed", it).commit() }
         files.forEach { (root, path) -> File(roots.getValue(root), path).apply { parentFile!!.mkdirs(); writeText(path) } }
         aliases += LocalDataReset.IDENTITY_ALIAS
+        aliases += KeystoreHistoryKeys.ALIAS
         aliases += "someone.else"
     }
 
@@ -98,11 +104,13 @@ class LocalDataResetTest {
             setOf(
                 "bridgey.settings", "bridgey.ui", "bridgey.remote", "bridgey.screenshot", "bridgey.attach", "bridgey.widgets", "bridgey.updates",
                 "bridgey.places", "bridgey.setup", "bridgey_onboarding", "bridgey.sms.asked", "bridgey.sync",
+                "bridgey.notification_history",
             ),
-            emptySet(),
+            // The history is off again, so what it kept goes too.
+            setOf("notification-history/history.db", "notification-history/key"),
         )
         // The Do Not Disturb that Follow turned on is handed back before the Focus switches go.
-        assertEquals(listOf(ResetHook.RELEASE_FOCUS, ResetHook.RELEASE_FOLDER_GRANTS), hooks)
+        assertEquals(listOf(ResetHook.CLEAR_NOTIFICATION_HISTORY, ResetHook.RELEASE_FOCUS, ResetHook.RELEASE_FOLDER_GRANTS), hooks)
     }
 
     @Test

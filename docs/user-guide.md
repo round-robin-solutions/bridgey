@@ -204,6 +204,27 @@ Dismissals sync both ways. Click an alert on the Mac to read it in full in the A
 keeps nothing by default; **Keep alerts for 7 days** there (or in Settings > Phone > Notifications) turns it on.
 A reply that could not be sent comes back as a notification with its text and **Copy**.
 
+### Notification history on the phone
+
+The phone can keep every app's notifications for 7 days, including apps you do not forward. It is off
+until you turn it on, and it works with no computer connected.
+
+1. Tap the bell at the top of Home, then **Turn on**. Allow **notification access** if Android asks.
+   The switch is also in **Settings > Privacy**, with **Clear**.
+2. Choose **Latest** (by day), **By app** or **A to Z**. In the last two, tap an app to open its
+   notifications. Search works in all three. Tap an app's icon to see only that app.
+3. Tap a notification to open it, or its app once it is gone. Tap a long text to read all of it.
+   Swipe to delete, with Undo. The ⋯ menu, or a long press, has Copy text, Share, Stop forwarding,
+   Don't keep and Delete.
+
+Apps you chose not to keep are in the page's own ⋯ menu, under **Apps not kept**. When an alert in
+Home's activity has gone from the phone, its ⋯ menu has **Show in history**.
+
+The history never leaves the phone: not to your computers, not in settings sync, diagnostics or
+backups. It is encrypted on the phone. One-time codes are not kept; the row says "Sent a one-time code".
+Notifications an app marks as secret, and ones that only show a state (music, downloads, a call in
+progress), are not kept either.
+
 ## Calls
 
 - **Call from the Mac:** copy a phone number and press **Call** in Bridgey or Control-Option-P. In
@@ -402,7 +423,7 @@ What the optional permissions are for:
 | Permission | Used for |
 | --- | --- |
 | Notifications (Android 13+) | The connection notification, transfer progress and Send copied item |
-| Notification access | Forwarding phone notifications; reading code messages |
+| Notification access | Forwarding phone notifications; reading code messages; the notification history on the phone |
 | SMS | Text messages: your conversations on the Mac and sending replies (only if you turn it on) |
 | Contacts | Text messages: names instead of numbers, and finding a contact for a new message |
 | Phone | Call status and Answer, Decline, Hang Up (only if you turn on Calls); choosing the SIM for Text messages on a dual-SIM phone |
@@ -422,7 +443,8 @@ build.
 On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are two choices.
 Each asks you to confirm and lists what it will delete. In short:
 
-- **Reset settings:** your preferences, back to defaults. Pairings and activity stay.
+- **Reset settings:** your preferences, back to defaults. The notification history is off again, and what it
+  kept is deleted. Pairings and activity stay.
 - **Erase everything:** settings, activity, histories, logs, caches and the trust records. You must pair again.
 
 To delete only activity or logs, use the **Clear** buttons in Settings > Privacy. Android's own App info page clears caches.
