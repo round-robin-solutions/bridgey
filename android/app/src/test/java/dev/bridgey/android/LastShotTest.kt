@@ -66,6 +66,24 @@ class LastShotTest {
             .forEach { assertTrue(it, inFolder("Movies/", it)) }
     }
 
+    /** The query used to leave out OnePlus's Record_... files in Movies, so an older screenshot went instead. */
+    @Test
+    fun theQueryReturnsEveryNameThatCountsAsARecording() {
+        val names = listOf(
+            "Record_2026-12-27-10-15-00.mp4", "Screen_Recording_20261227_101500_One UI Home.mp4", "screen-20261227-101500.mp4",
+            "Screenrecorder-2026-12-27-10-15-00-123.mp4",
+        )
+        fun asked(name: String) = shotTerms(ShotKind.RECORDING, "relative_path").any { (column, pattern) ->
+            val like = pattern.split('%').joinToString(".*") { part -> part.split('_').joinToString(".") { Regex.escape(it) } }
+            column == "_display_name" && Regex(like, RegexOption.IGNORE_CASE).matches(name)
+        }
+        names.forEach { name ->
+            assertTrue(name, isScreenRecording("Movies/", "Movies", null, name))
+            assertTrue(name, asked(name))
+        }
+        assertFalse(asked("VID_20261227_101500.mp4"))
+    }
+
     @Test
     fun otherVideosAreNotRecordings() {
         assertFalse(isScreenRecording("DCIM/Camera/", "Camera", null, "VID_20261227_101500.mp4"))
