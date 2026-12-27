@@ -528,7 +528,7 @@ private fun StreamItemRow(row: StreamRow.Item, device: String, now: Long, first:
 }
 
 @Composable
-private fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, last: Boolean) {
+internal fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, last: Boolean) {
     val colors = BridgeyTheme.colors
     val (icon, tint) = when (card) {
         is LiveCard.Transfer -> (if (card.transfer.kind == dev.bridgey.android.TransferKind.FOLDER) BridgeyIcons.Folder else BridgeyIcons.Description) to Tint.GREEN

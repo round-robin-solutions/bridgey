@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Device page -->
+    <string name="device_action_offline">Сначала подключите %1$s</string>
+    <string name="device_action_off_here">Выключено для %1$s на этом телефоне</string>
+    <string name="device_action_unavailable">Недоступно</string>
+    <!-- Connection tab: why the link dropped, then when -->
+    <string name="device_last_drop">%1$s, %2$s</string>
+    <!-- Server page and file pickers -->
+    <string name="agent_send_file">Отправить файл</string>
+    <string name="agent_files_off">Файлы выключены в настройках этого телефона</string>
+    <string name="agent_files_update">Обновите bridgey на %1$s, чтобы отправлять туда файлы</string>
+</resources>

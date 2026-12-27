@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Device page -->
+    <string name="device_action_offline">Connect %1$s first</string>
+    <string name="device_action_off_here">Turned off for %1$s on this phone</string>
+    <string name="device_action_unavailable">Unavailable</string>
+    <!-- Connection tab: why the link dropped, then when -->
+    <string name="device_last_drop">%1$s, %2$s</string>
+    <!-- Server page and file pickers -->
+    <string name="agent_send_file">Send file</string>
+    <string name="agent_files_off">Files is turned off in Settings on this phone</string>
+    <string name="agent_files_update">Update bridgey on %1$s to send files to it</string>
+</resources>

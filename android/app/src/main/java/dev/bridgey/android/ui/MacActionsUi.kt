@@ -2,7 +2,6 @@ package dev.bridgey.android.ui
 
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.heightIn
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -44,7 +45,6 @@ import dev.bridgey.android.health.DeviceHealth
 import dev.bridgey.android.health.RouteClass
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
-import java.util.Date
 
 /** The translated name of a fixed action, or the Mac's title for an app or a Shortcut. */
 @Composable
@@ -237,10 +237,16 @@ fun routeText(route: RouteClass): String = stringResource(
 
 /** Device page > Connection: the link's health in rows, then what is kept and where. */
 @Composable
-fun ConnectionHealthList(health: DeviceHealth, macName: String, contentPadding: PaddingValues) {
+fun ConnectionHealthList(
+    health: DeviceHealth,
+    macName: String,
+    contentPadding: PaddingValues,
+    now: Long = System.currentTimeMillis(),
+    listState: LazyListState = rememberLazyListState(),
+) {
     val context = LocalContext.current
-    val time = { millis: Long -> DateFormat.getTimeFormat(context).format(Date(millis)) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+    val time = { millis: Long -> momentText(context, millis, now) }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         item(key = "health") {
             RowGroup(Modifier.padding(top = 16.dp)) {
                 row { shape ->
@@ -270,7 +276,7 @@ fun ConnectionHealthList(health: DeviceHealth, macName: String, contentPadding: 
                     val reason = health.lastDisconnectReason
                     val at = health.lastDisconnectAtMillis
                     val detail = if (reason != null && at != null) {
-                        stringResource(R.string.health_last_drop_value, dropReasonText(reason), time(at))
+                        stringResource(R.string.device_last_drop, dropReasonText(reason), time(at))
                     } else {
                         stringResource(R.string.health_last_drop_none)
                     }

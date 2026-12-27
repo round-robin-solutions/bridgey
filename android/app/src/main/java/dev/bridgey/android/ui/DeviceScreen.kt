@@ -21,12 +21,14 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,11 +38,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,6 +118,8 @@ data class DeviceState(
     val screen: dev.bridgey.android.screen.ScreenShareState? = null,
     /** Settings sync with this device; null hides the row. */
     val sync: DeviceSyncState? = null,
+    /** Why the features that are not [available] are not. */
+    val blocked: Map<BridgeyFeature, ActionBlock> = emptyMap(),
 )
 
 /** "Sync settings with this device": this side's switch, the global switch, and the other side's. */
@@ -125,7 +133,6 @@ class DeviceActions(
     /** Connects again to a Mac the user disconnected. */
     val connect: () -> Unit = {},
     val sendFile: () -> Unit = {},
-    val sendLink: () -> Unit = {},
     val ping: () -> Unit = {},
     val find: () -> Unit = {},
     val stopFind: () -> Unit = {},
@@ -133,7 +140,10 @@ class DeviceActions(
     val setAutoClipboard: (Boolean) -> Unit = {},
     val notificationAccess: () -> Unit = {},
     val sendClipboard: () -> Unit = {},
-    val sendText: (String) -> Unit = {},
+    /** Sends a typed message; the callback says whether it was delivered. */
+    val sendText: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
+    /** Says why a greyed action cannot run. */
+    val explain: (String) -> Unit = {},
     /** Opens the touchpad and presentation remote for this Mac. */
     val remoteControl: () -> Unit = {},
     /** Opens this Mac's screen on the phone (Mac screen to phone). */
@@ -149,15 +159,16 @@ class DeviceActions(
     val live: LiveActions = LiveActions(),
 )
 
-/** Light mode band: status bar + 56 dp bar + 88 dp header + 16 dp. */
+/** Light mode band: status bar + 56 dp bar + 88 dp header + 16 dp. It shrinks to the bar as the page scrolls. */
 private val DeviceBand = 160.dp
+private val DeviceBarHeight = 56.dp
 
 enum class DeviceTab { ACTIVITY, PERMISSIONS, CONNECTION }
 
 /**
- * Device: who it is and how it is connected, four quick actions as one button group, the Mac's
- * actions when it allows them, then its Activity (this device's part of the stream), Permissions
- * and Connection (health). The send bar stays, aimed here.
+ * Device: who it is and how it is connected, the quick actions as one button group, the controls both devices allow,
+ * the Mac's actions when it allows them, then its Activity (this device's part of the stream), Permissions and
+ * Connection (health). One scrolling page: the bar stays, the tabs stop under it, and the send bar stays, aimed here.
  */
 @Composable
 fun DeviceScreen(
@@ -171,62 +182,76 @@ fun DeviceScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     val motion = LocalMotion.current
-    ScreenBackdrop(bandHeight = statusTop + DeviceBand) {
+    val density = LocalDensity.current
+    val header = rememberCollapsingHeaderState()
+    val lists = DeviceTab.entries.map { rememberLazyListState() }
+    // The name moves to the bar once its own line has scrolled away.
+    val nameGone by remember(header, density) { derivedStateOf { header.scrolled > with(density) { 48.dp.toPx() } } }
+    ScreenBackdrop(bandHeight = { statusTop + maxOf(DeviceBarHeight, DeviceBand - with(density) { header.scrolled.toDp() }) }) {
         Column(Modifier.fillMaxSize()) {
-            OnBand {
-                Column {
-                    DeviceBar(state, actions)
-                    DeviceHeader(state)
-                }
-            }
-            QuickActionGroup(state, actions, Modifier.padding(top = 24.dp))
-            // Only while both devices allow it: this Mac granted this phone, and it is on here.
-            if (BridgeyFeature.REMOTE_INPUT in state.available) {
-                RemoteControlEntry(actions.remoteControl, Modifier.padding(top = 8.dp))
-            }
-            // Only while both allow it: See Mac screens here, and this Mac lets the phone see its screen.
-            if (BridgeyFeature.SCREEN_CONTROL in state.available) {
-                MacScreenEntry(state.ring.name, actions.seeScreen, Modifier.padding(top = 8.dp))
-            }
-            // Only while both devices allow it: Share screen with Macs here, Show phone screens on the Mac.
-            if (BridgeyFeature.SCREEN in state.available || state.screen?.active == true) {
-                ScreenShareEntry(state, actions, Modifier.padding(top = 8.dp))
-            }
-            // Only while this Mac allows the phone and sent its list in this session.
-            state.macActions?.takeIf { BridgeyFeature.MAC_ACTIONS in state.available }?.let { catalog ->
-                MacActionsCard(catalog, state.ring.name, state.runningActions, actions.runMacAction, Modifier.padding(top = 8.dp))
-            }
-            DeviceTabs(tab, onTab = { tab = it }, modifier = Modifier.padding(top = 16.dp))
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = { motion.tabContentTransform(forward = targetState.ordinal > initialState.ordinal) },
-                label = "deviceTab",
-                modifier = Modifier.weight(1f),
-            ) { shown ->
-                val bottom = 64.dp + 12.dp + navBottom + 24.dp
-                when (shown) {
-                    DeviceTab.ACTIVITY -> {
-                        val rows = remember(state.activity, state.ring.deviceId, state.now) {
-                            streamRows(state.activity, StreamFilter.ALL, state.ring.deviceId ?: "", state.now, TimeZone.getDefault())
-                        }
-                        StreamList(
-                            rows = rows,
-                            live = state.live,
-                            liveActions = actions.live,
-                            deviceName = deviceName,
-                            now = state.now,
-                            state = rememberLazyListState(),
-                            contentPadding = PaddingValues(bottom = bottom),
-                            empty = { StreamEmpty(stringResource(R.string.device_activity_empty_title), stringResource(R.string.device_activity_empty_body, state.ring.name)) },
-                            modifier = Modifier.fillMaxSize(),
+            OnBand { DeviceBar(state, actions, title = if (nameGone) state.ring.name else null) }
+            CollapsingPage(
+                state = header,
+                list = lists[tab.ordinal],
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                header = {
+                    OnBand { DeviceHeader(state) }
+                    // While Bridgey is not already trying by itself (the Reconnecting card then has Retry now).
+                    val connect = !state.connected && state.ring.trusted && state.ring.reconnect.let { it == null || it.disconnectedByUser }
+                    if (connect) {
+                        GradientButton(
+                            text = stringResource(R.string.device_connect, state.ring.name),
+                            icon = BridgeyIcons.Link,
+                            onClick = actions.connect,
+                            height = 48.dp,
+                            textStyle = BridgeyType.label,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp).fillMaxWidth(),
                         )
                     }
-                    DeviceTab.PERMISSIONS -> PermissionsList(state, actions, PaddingValues(bottom = bottom))
-                    DeviceTab.CONNECTION -> state.health?.let { ConnectionHealthList(it, state.ring.name, PaddingValues(bottom = bottom)) }
+                    QuickActionGroup(state, actions, Modifier.padding(top = if (connect) 12.dp else 24.dp))
+                    DeviceControls(state, actions, Modifier.padding(top = 8.dp))
+                    state.screen?.takeIf { it.active }?.let { ScreenShareCard(it, state.ring.name, actions.stopScreen, Modifier.padding(top = 8.dp)) }
+                    // Only while this Mac allows the phone and sent its list in this session.
+                    state.macActions?.takeIf { BridgeyFeature.MAC_ACTIONS in state.available }?.let { catalog ->
+                        MacActionsCard(catalog, state.ring.name, state.runningActions, actions.runMacAction, Modifier.padding(top = 8.dp))
+                    }
+                    Spacer(Modifier.height(16.dp))
+                },
+                tabs = { DeviceTabs(tab, onTab = { tab = it }) },
+            ) {
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = { motion.tabContentTransform(forward = targetState.ordinal > initialState.ordinal) },
+                    label = "deviceTab",
+                    modifier = Modifier.fillMaxSize(),
+                ) { shown ->
+                    val bottom = 64.dp + 12.dp + navBottom + 24.dp
+                    val list = lists[shown.ordinal]
+                    when (shown) {
+                        DeviceTab.ACTIVITY -> {
+                            val rows = remember(state.activity, state.ring.deviceId, state.now) {
+                                streamRows(state.activity, StreamFilter.ALL, state.ring.deviceId ?: "", state.now, TimeZone.getDefault())
+                            }
+                            StreamList(
+                                rows = rows,
+                                live = state.live,
+                                liveActions = actions.live,
+                                deviceName = deviceName,
+                                now = state.now,
+                                state = list,
+                                contentPadding = PaddingValues(bottom = bottom),
+                                empty = { StreamEmpty(stringResource(R.string.device_activity_empty_title), stringResource(R.string.device_activity_empty_body, state.ring.name)) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        DeviceTab.PERMISSIONS -> PermissionsList(state, actions, PaddingValues(bottom = bottom), list)
+                        DeviceTab.CONNECTION -> state.health?.let { ConnectionHealthList(it, state.ring.name, PaddingValues(bottom = bottom), state.now, list) }
+                    }
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+        // Above the keyboard while a message is typed.
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = 12.dp)) {
             SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp)) { data ->
                 Snackbar(data, Modifier.springIn(), containerColor = BridgeyTheme.colors.onSurface, contentColor = BridgeyTheme.colors.background, shape = RoundedCornerShape(16.dp))
             }
@@ -236,9 +261,9 @@ fun DeviceScreen(
 }
 
 @Composable
-private fun DeviceBar(state: DeviceState, actions: DeviceActions) {
+private fun DeviceBar(state: DeviceState, actions: DeviceActions, title: String?) {
     var menu by remember { mutableStateOf(false) }
-    PageBar(title = null, onBack = actions.back) {
+    PageBar(title = title, onBack = actions.back) {
         Box {
             BarIconButton(BridgeyIcons.MoreVert, stringResource(R.string.device_more), { menu = true })
             DropdownMenu(
@@ -257,7 +282,7 @@ private fun DeviceBar(state: DeviceState, actions: DeviceActions) {
                             actions.disconnect()
                         },
                     )
-                } else if (state.ring.reconnect?.disconnectedByUser == true) {
+                } else if (state.ring.trusted) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.device_connect, state.ring.name)) },
                         leadingIcon = { Icon(BridgeyIcons.Link, null) },
@@ -328,23 +353,25 @@ private fun DeviceHeader(state: DeviceState) {
     }
 }
 
-/** File, Link, Ping, Find as one connected button group. 48 dp tall so each is easy to hit. */
+/**
+ * File, Ping, Find as one connected button group. 48 dp tall so each is easy to hit. One that cannot run now is muted
+ * and answers a tap with the reason.
+ */
 @Composable
 private fun QuickActionGroup(state: DeviceState, actions: DeviceActions, modifier: Modifier = Modifier) {
     val colors = BridgeyTheme.colors
-    val findOn = BridgeyFeature.FIND_DEVICE in state.available
-    data class Action(val label: String, val icon: ImageVector, val enabled: Boolean, val onClick: () -> Unit)
+    val unavailable = stringResource(R.string.device_action_unavailable)
+    class Action(val label: String, val icon: ImageVector, val blocked: String?, val run: () -> Unit)
     val items = listOf(
-        Action(stringResource(R.string.action_file), BridgeyIcons.AttachFile, BridgeyFeature.FILES in state.available, actions.sendFile),
-        Action(stringResource(R.string.action_link), BridgeyIcons.Link, BridgeyFeature.LINKS in state.available, actions.sendLink),
-        Action(stringResource(R.string.action_ping), BridgeyIcons.Sensors, BridgeyFeature.PING in state.available, actions.ping),
+        Action(stringResource(R.string.action_file), BridgeyIcons.AttachFile, blockText(state, BridgeyFeature.FILES), actions.sendFile),
+        Action(stringResource(R.string.action_ping), BridgeyIcons.Sensors, blockText(state, BridgeyFeature.PING), actions.ping),
         if (state.ringing) {
-            Action(stringResource(R.string.action_stop), BridgeyIcons.Close, true, actions.stopFind)
+            Action(stringResource(R.string.action_stop), BridgeyIcons.Close, null, actions.stopFind)
         } else {
-            Action(stringResource(R.string.action_find), BridgeyIcons.MyLocation, findOn, actions.find)
+            Action(stringResource(R.string.action_find), BridgeyIcons.MyLocation, blockText(state, BridgeyFeature.FIND_DEVICE), actions.find)
         },
     )
-    // One row of four; with large text two rows of two, so every label stays whole.
+    // One row; with large text at most two in a row, so every label stays whole.
     val large = largeText()
     val lines = if (large) items.chunked(2) else listOf(items)
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -367,14 +394,15 @@ private fun QuickActionGroup(state: DeviceState, actions: DeviceActions, modifie
                     .fillMaxSize()
                     .clip(shape)
                     .background(colors.surface2)
-                    .clickable(enabled = item.enabled, role = Role.Button, onClick = item.onClick),
+                    .clickable(role = Role.Button) { item.blocked?.let(actions.explain) ?: item.run() }
+                    .then(if (item.blocked == null) Modifier else Modifier.semantics { stateDescription = unavailable }),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val alpha = if (item.enabled) 1f else 0.38f
-                Icon(item.icon, null, tint = colors.onTintBlue.copy(alpha = alpha), modifier = Modifier.size(18.dp))
+                val on = item.blocked == null
+                Icon(item.icon, null, tint = if (on) colors.onTintBlue else colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 Text(
-                    item.label, style = BridgeyType.label, color = colors.onSurface.copy(alpha = alpha), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    item.label, style = BridgeyType.label, color = if (on) colors.onSurface else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(vertical = if (large) 8.dp else 0.dp),
                 )
             }
@@ -384,79 +412,28 @@ private fun QuickActionGroup(state: DeviceState, actions: DeviceActions, modifie
     }
 }
 
+/** The running share, with its Stop. Starting one is in [DeviceControls]; Android asks for consent each time. */
 @Composable
-private fun RemoteControlEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ScreenShareCard(screen: dev.bridgey.android.screen.ScreenShareState, macName: String, stop: () -> Unit, modifier: Modifier = Modifier) {
+    val stats = screen.stats
+    val detail = when {
+        screen.phase != dev.bridgey.android.screen.ScreenShareState.Phase.SHARING -> stringResource(R.string.screen_entry_starting, macName)
+        stats != null -> stringResource(R.string.screen_entry_sharing, macName) + "\n" +
+            stringResource(R.string.screen_entry_stats, stats.latencyMs.toInt(), screenBitrateText(LocalContext.current, stats.sentBitrate), stats.fps)
+        else -> stringResource(R.string.screen_entry_sharing, macName)
+    }
     Box(modifier.padding(horizontal = 16.dp)) {
         ListRow(
             shape = RoundedCornerShape(24.dp),
-            title = stringResource(R.string.remote_entry_title),
-            detail = stringResource(R.string.remote_entry_detail),
-            icon = BridgeyIcons.Mouse,
-            tint = Tint.BLUE,
+            title = stringResource(R.string.screen_entry_stop),
+            detail = detail,
+            icon = BridgeyIcons.StopCircle,
+            tint = Tint.PURPLE,
             compact = true,
-            onClick = onClick,
+            onClick = stop,
             role = Role.Button,
             searchable = false,
-        ) { Icon(BridgeyIcons.ChevronRight, null, tint = BridgeyTheme.colors.onSurfaceVariant) }
-    }
-}
-
-/** See screen: this Mac's screen on the phone, in its own viewer. */
-@Composable
-private fun MacScreenEntry(macName: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.padding(horizontal = 16.dp)) {
-        ListRow(
-            shape = RoundedCornerShape(24.dp),
-            title = stringResource(R.string.display_entry_title),
-            detail = stringResource(R.string.display_entry_detail, macName),
-            icon = BridgeyIcons.DesktopMac,
-            tint = Tint.BLUE,
-            compact = true,
-            onClick = onClick,
-            role = Role.Button,
-            searchable = false,
-        ) { Icon(BridgeyIcons.ChevronRight, null, tint = BridgeyTheme.colors.onSurfaceVariant) }
-    }
-}
-
-/** Share screen, or the running share with its Stop: Android asks for consent each time. */
-@Composable
-private fun ScreenShareEntry(state: DeviceState, actions: DeviceActions, modifier: Modifier = Modifier) {
-    val screen = state.screen?.takeIf { it.active }
-    val colors = BridgeyTheme.colors
-    Box(modifier.padding(horizontal = 16.dp)) {
-        if (screen == null) {
-            ListRow(
-                shape = RoundedCornerShape(24.dp),
-                title = stringResource(R.string.screen_entry_title),
-                detail = stringResource(R.string.screen_entry_detail, state.ring.name),
-                icon = BridgeyIcons.ScreenShare,
-                tint = Tint.PURPLE,
-                compact = true,
-                onClick = actions.shareScreen,
-                role = Role.Button,
-                searchable = false,
-            ) { Icon(BridgeyIcons.ChevronRight, null, tint = colors.onSurfaceVariant) }
-        } else {
-            val stats = screen.stats
-            val detail = when {
-                screen.phase != dev.bridgey.android.screen.ScreenShareState.Phase.SHARING -> stringResource(R.string.screen_entry_starting, state.ring.name)
-                stats != null -> stringResource(R.string.screen_entry_sharing, state.ring.name) + "\n" +
-                    stringResource(R.string.screen_entry_stats, stats.latencyMs.toInt(), screenBitrateText(LocalContext.current, stats.sentBitrate), stats.fps)
-                else -> stringResource(R.string.screen_entry_sharing, state.ring.name)
-            }
-            ListRow(
-                shape = RoundedCornerShape(24.dp),
-                title = stringResource(R.string.screen_entry_stop),
-                detail = detail,
-                icon = BridgeyIcons.StopCircle,
-                tint = Tint.PURPLE,
-                compact = true,
-                onClick = actions.stopScreen,
-                role = Role.Button,
-                searchable = false,
-            ) { Icon(BridgeyIcons.Close, null, tint = colors.onSurfaceVariant) }
-        }
+        ) { Icon(BridgeyIcons.Close, null, tint = BridgeyTheme.colors.onSurfaceVariant) }
     }
 }
 
@@ -513,8 +490,7 @@ private fun DeviceTabs(tab: DeviceTab, onTab: (DeviceTab) -> Unit, modifier: Mod
  * (the Devices chips, since 26 Nov 2026), so a row opens that card at this device's chip.
  */
 @Composable
-private fun PermissionsList(state: DeviceState, actions: DeviceActions, contentPadding: PaddingValues) {
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+private fun PermissionsList(state: DeviceState, actions: DeviceActions, contentPadding: PaddingValues, listState: LazyListState) {
     LazyColumn(
         Modifier.fillMaxSize().settingsSearchScroll(listState),
         state = listState,
@@ -627,21 +603,39 @@ fun permissionTitle(feature: BridgeyFeature): String = stringResource(
 private fun DeviceComposer(state: DeviceState, actions: DeviceActions) {
     val colors = BridgeyTheme.colors
     var text by rememberSaveable { mutableStateOf("") }
-    val canSend = BridgeyFeature.CLIPBOARD in state.available
+    // On its way: a second tap does not send the same message twice.
+    var sending by remember { mutableStateOf<String?>(null) }
+    val clipboardBlocked = blockText(state, BridgeyFeature.CLIPBOARD)
+    val filesBlocked = blockText(state, BridgeyFeature.FILES)
+    val canSend = clipboardBlocked == null
     val send = {
-        if (text.isBlank()) actions.sendClipboard() else actions.sendText(text)
-        text = ""
+        val message = text
+        if (message.isBlank()) {
+            actions.sendClipboard()
+        } else if (message != sending) {
+            sending = message
+            // The message stays when it was not delivered, and so does anything typed meanwhile.
+            actions.sendText(message) { delivered ->
+                sending = null
+                if (delivered && text == message) text = ""
+            }
+        }
     }
-    val hint = stringResource(if (canSend) R.string.composer_clipboard_hint else R.string.composer_unavailable, state.ring.name)
+    val hint = when {
+        canSend -> stringResource(R.string.composer_clipboard_hint)
+        !state.connected -> stringResource(R.string.composer_unavailable, state.ring.name)
+        else -> clipboardBlocked.orEmpty()
+    }
     val fieldLabel = stringResource(R.string.composer_message_label)
     ComposerSurface(field = true) {
-        BarIconButton(
-            BridgeyIcons.AttachFile,
-            stringResource(R.string.composer_attach),
-            actions.sendFile,
-            size = 48.dp,
-            enabled = BridgeyFeature.FILES in state.available,
-        )
+        WithContentColor(if (filesBlocked == null) LocalContentColor.current else colors.onSurfaceVariant) {
+            BarIconButton(
+                BridgeyIcons.AttachFile,
+                stringResource(R.string.composer_attach),
+                { filesBlocked?.let(actions.explain) ?: actions.sendFile() },
+                size = 48.dp,
+            )
+        }
         Box(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Column {
                 Text(

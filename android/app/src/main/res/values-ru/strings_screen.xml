@@ -11,7 +11,6 @@
     <string name="setup_a_screen_yes">Да</string>
     <string name="setup_a_screen_yes_detail">Пока включён неконтролируемый доступ, Mac видят экран без вопроса. Это меняется в настройках, раздел «Управление».</string>
     <string name="screen_entry_title">Показать экран</string>
-    <string name="screen_entry_detail">%1$s увидит этот экран после подтверждения</string>
     <string name="screen_entry_stop">Остановить показ</string>
     <string name="screen_entry_sharing">Экран показывается на %1$s</string>
     <string name="screen_entry_starting">Запуск показа на %1$s</string>

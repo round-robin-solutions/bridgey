@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Агентские устройства (команда bridgey). Ключи из docs/agent-cli-wording.md дословно. Без длинных тире. -->
 <resources>
-    <string name="agent_page">Устройства и разрешения</string>
     <string name="agent_section">Что может этот агент</string>
     <string name="agent_tab_permissions">Разрешения</string>
     <string name="agent_tab_activity">Действия</string>

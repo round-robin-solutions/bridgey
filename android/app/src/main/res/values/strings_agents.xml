@@ -5,7 +5,6 @@
 -->
 <resources>
     <!-- wording: page and tabs -->
-    <string name="agent_page">Devices and permissions</string>
     <string name="agent_section">What this agent can do</string>
     <string name="agent_tab_permissions">Permissions</string>
     <string name="agent_tab_activity">Activity</string>
