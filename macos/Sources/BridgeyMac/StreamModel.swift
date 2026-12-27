@@ -88,7 +88,7 @@ func deviceRings(
         var reconnect: ReconnectDisplay?
         if connectedNames[device.id] != nil {
             ringState = .connected
-        } else if let connectingName, connectingName == device.name || connectingName == peer?.deviceNameHint {
+        } else if let connectingName, connectingName == device.name || connectingName == peer?.deviceNameHint || connectingName == device.announcedName {
             ringState = .connecting
         } else if let retry = reconnecting[device.id] {
             // Retrying: the connecting ring while it is fresh; after several misses the ring shows
@@ -104,7 +104,7 @@ func deviceRings(
         let name = !connectedName.isEmpty ? connectedName : device.name
         let namesake = ringState != .connected && peer == nil && peers.contains { other in
             guard let otherID = other.deviceIDHint else { return false }
-            return otherID != device.id && !trustedIDs.contains(otherID) && connectedNames[otherID] == nil && other.deviceNameHint == device.name
+            return otherID != device.id && !trustedIDs.contains(otherID) && connectedNames[otherID] == nil && other.deviceNameHint == (device.announcedName ?? device.name)
         }
         return DeviceRing(id: device.id, deviceID: device.id, name: name, state: ringState, trusted: true, platform: peer?.platformHint, peer: peer,
                           reconnect: reconnect, namesakeNearby: namesake)

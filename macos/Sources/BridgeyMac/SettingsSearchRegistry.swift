@@ -242,9 +242,11 @@ enum SettingsSearchRegistry {
             row("notifications.mutedApps", .notifications, L10n.text("settings.mutedApps", fallback: "Muted apps"),
                 L10n.text("settings.mutedApps.detail", fallback: "Their alerts don\u{2019}t show on this Mac. Your other devices still get them."),
                 notifications + ["mute", "unmute", "silence", "apps", "заглушить", "без звука", "приложения"]),
-            row("notifications.history", .notifications, section: historyCard, L10n.text("settings.history.toggle", fallback: "Keep a private local history"),
-                L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 notifications, with their text, for 7 days on this Mac. Turning it off deletes the history."),
+            row("notifications.history", .notifications, section: historyCard, L10n.text("settings.history.toggle", fallback: "Keep alerts for 7 days"),
+                L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 alerts, with their text, on this Mac. Turning it off deletes them."),
                 activity + notifications),
+            row("notifications.alerts", .notifications, section: historyCard, L10n.text("alerts.window", fallback: "Alerts"), nil,
+                activity + notifications + ["past alerts", "clear history", "очистить"]),
 
             // Text messages
             row("messages.switch", .messages, smsSwitch,
@@ -418,7 +420,6 @@ enum SettingsSearchRegistry {
                 L10n.text("settings.reduceMotion.detail", fallback: "Fade between screens; nothing moves or bounces"), motion, sync: .reduceMotion),
             row("general.panelMotion", .general, more: true, L10n.text("settings.panelMotion", fallback: "Animate the menu bar panel"), nil,
                 motion + ["menu bar", "panel", "animation", "панель", "анимация"]),
-            row("general.shift", .general, more: true, L10n.text("settings.shortcuts.shift", fallback: "Also require Shift for shortcuts"), nil, shortcut),
             row("general.sync", .sync, L10n.text("settings.sync", fallback: "Sync settings with paired devices"),
                 L10n.text("settings.sync.detail", fallback: "Keeps settings and features the same on your devices. Permissions, pairing and folders stay on each device."), sync),
             row("general.syncChoose", .sync, L10n.text("sync.choose.title", fallback: "What syncs"), nil, sync + ["choose what syncs"]),
@@ -564,7 +565,7 @@ enum SettingsSearchRegistry {
         let macActionsGrant = L10n.text("actions.grant", fallback: "Allow Mac actions")
         for device in model.trustedDevices {
             out.append(SettingsSearchEntry(id: "device.\(device.id)", card: .pairedDevices, title: device.name, subtitle: permissions,
-                                           keywords: ["device", "permissions", "устройство", "разрешения"] + forget, scope: device.id))
+                                           keywords: ["device", "permissions", "устройство", "разрешения"] + forget + name, scope: device.id))
             for (index, row) in deviceRows(device, restricted: model.restrictedDevices.contains(device.id)).enumerated() {
                 out.append(SettingsSearchEntry(id: "device.\(device.id).\(index)", card: row.card, title: row.title,
                                                keywords: row.keywords + [device.name, permissions], scope: row.scope ?? device.id, place: device.name,

@@ -137,7 +137,7 @@ off on either side, only text up to 32 KiB moves, as before.
 
 The optional notification history (Settings > Notifications, off by default) is a different
 thing and stays separate: it keeps forwarded notifications with their titles and text so you
-can read them later, while the stream only says that "4 WhatsApp alerts" arrived.
+can read them later in the Alerts window, while the stream only says that "4 WhatsApp alerts" arrived.
 
 The About section in Settings on both apps says "Built on Bridgey by Semyon Mikhailov" and
 links to the original project. Keep it, and keep `LICENSE`.

@@ -180,7 +180,9 @@ Phone notifications can appear on the Mac.
    the top, and you can search for the others.
 
 You can dismiss, act on or reply to a notification from the Mac when the phone app offers that.
-Dismissals sync both ways. A notification history on the Mac is off by default.
+Dismissals sync both ways. Click an alert on the Mac to read it in full in the Alerts window. That window
+keeps nothing by default; **Keep alerts for 7 days** there (or in Settings > Phone > Notifications) turns it on.
+A reply that could not be sent comes back as a notification with its text and **Copy**.
 
 ## Calls
 

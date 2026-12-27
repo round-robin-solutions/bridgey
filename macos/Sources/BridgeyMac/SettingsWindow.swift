@@ -95,7 +95,6 @@ struct SettingsModel {
     var notificationPermissionDetermined = true
     var shareActivityStatus = true
     var historyEnabled = false
-    var history: [NotificationHistoryItem] = []
     /// Apps muted on this Mac from an alert row in the panel.
     var mutedAlertApps: [MutedAlertApp] = []
     /// Notifications > Codes from messages.
@@ -113,8 +112,8 @@ struct SettingsModel {
     var codeModel = CodeModelDisplay()
     var codeAccess: CodeAccessDisplay = .noPhone
     var codeLinkStatus: String?
+    /// Each shortcut as it reads ("\u{2303}\u{2325}C"); a missing one is off.
     var shortcutKeys: [ShortcutAction: String] = [:]
-    var shortcutShift = false
     var shortcutError: String?
     var mediaPlayer: MediaPlayer = .off
     var mediaChoices: [MediaPlayer] = MediaPlayer.fixed
@@ -271,6 +270,8 @@ struct SettingsActions {
     /// Opens the Phone files window on a phone (Devices page).
     var openPhoneFiles: (String) -> Void = { _ in }
     var forget: (String) -> Void = { _ in }
+    /// This Mac's own name for a device; empty for the device's.
+    var renameDevice: (String, String) -> Void = { _, _ in }
     var pair: (DeviceRing) -> Void = { _ in }
     /// Pair by a tailnet name or address typed in Pair a new device.
     var pairAddress: (String) -> Void = { _ in }
@@ -301,9 +302,12 @@ struct SettingsActions {
     /// Free space and the manifest (for updates), when the card appears.
     var refreshCodeModel: () -> Void = {}
     var linkPhone: () -> Void = {}
-    var clearHistory: () -> Void = {}
-    var setShortcut: (ShortcutAction, String) -> Void = { _, _ in }
-    var setShortcutShift: (Bool) -> Void = { _ in }
+    /// The alerts window, for every app.
+    var openAlerts: () -> Void = {}
+    /// nil turns the shortcut off.
+    var setShortcut: (ShortcutAction, ShortcutCombo?) -> Void = { _, _ in }
+    /// Keys are being recorded: no shortcut runs meanwhile.
+    var setShortcutRecording: (Bool) -> Void = { _ in }
     var setPlayer: (MediaPlayer) -> Void = { _ in }
     var setPauseForCalls: (Bool) -> Void = { _ in }
     var setCallMediaMode: (CallMediaMode) -> Void = { _ in }
@@ -389,6 +393,8 @@ struct SettingsActions {
 
 enum SettingsLinks {
     static let releases = URL(string: "https://github.com/round-robin-solutions/bridgey/releases")!
+    /// The newest Stable release, with the Android APK (docs/user-guide.md, Install).
+    static let androidDownload = URL(string: "https://github.com/round-robin-solutions/bridgey/releases/latest")!
 }
 
 struct SettingsWindowView: View {
@@ -409,6 +415,8 @@ struct SettingsWindowView: View {
     private let showsSearchFocus: Bool
 
     static let size = CGSize(width: 880, height: 600)
+    /// The window can be made taller or shorter, never wider: the cards have one width.
+    static let minimumHeight: CGFloat = 440
 
     /// `searchQuery`, `searchSelection` and `searchTarget` start the window mid-search, for screenshots.
     init(model: SettingsModel, actions: SettingsActions, group: Binding<SettingsGroup>, request: SettingsCardRequest? = nil,
@@ -469,7 +477,9 @@ struct SettingsWindowView: View {
             .background(c.isDark ? Color(hex: 0x0A101D) : c.bg)
             .environment(\.settingsSearchHighlight, target?.group == group ? target : nil)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width)
+        .frame(minHeight: snapshot ? Self.size.height : Self.minimumHeight, idealHeight: Self.size.height,
+               maxHeight: snapshot ? Self.size.height : .infinity)
         .onChange(of: query) { _ in
             selected = 0
             keys.hasQuery = searching
@@ -1043,23 +1053,11 @@ struct ShortcutsCard: View {
                      footnote: model.shortcutError) {
             ForEach(Array(only.enumerated()), id: \.element) { index, action in
                 SettingsRow(title: action.displayTitle, divider: index > 0) {
-                    ChoiceButton(value: shortcutLabel(action)) {
-                        [PopUpMenuItem(title: L10n.text("shortcut.off", fallback: "Off"), checked: key(action) == "Off") { actions.setShortcut(action, "Off") }]
-                            + ShortcutSettings.keys.map { entry in
-                                PopUpMenuItem(title: entry.0, checked: key(action) == entry.0) { actions.setShortcut(action, entry.0) }
-                            }
-                    }
+                    ShortcutRecorderButton(value: model.shortcutKeys[action], name: action.displayTitle,
+                                           onChange: { actions.setShortcut(action, $0) }, onRecording: actions.setShortcutRecording)
                 }
             }
         }
-    }
-
-    private func key(_ action: ShortcutAction) -> String { model.shortcutKeys[action] ?? "Off" }
-
-    private func shortcutLabel(_ action: ShortcutAction) -> String {
-        let value = key(action)
-        guard value != "Off" else { return L10n.text("shortcut.off", fallback: "Off") }
-        return (model.shortcutShift ? "\u{2303}\u{2325}\u{21E7}" : "\u{2303}\u{2325}") + value
     }
 }
 
@@ -1099,6 +1097,9 @@ struct DeviceCard: View {
     let model: SettingsModel
     let actions: SettingsActions
     @State private var confirmForget = false
+    @State private var renaming = false
+    @State private var draft = ""
+    @FocusState private var nameFocused: Bool
     @Environment(\.brand) private var c
 
     var body: some View {
@@ -1106,22 +1107,7 @@ struct DeviceCard: View {
         SettingsCard {
             HStack(spacing: 12) {
                 DeviceRingView(state: ring?.state ?? .offline, platform: ring?.platform, size: 36)
-                RowText(title: device.name, subtitle: ring.map { ringStatusDetail($0, now: model.now) } ?? L10n.text("ring.offline", fallback: "Offline"))
-                if let chip = routeChipText(model.health[device.id]) { RouteChip(text: chip) }
-                if ring?.canRetry == true {
-                    Button(L10n.text("panel.retryNow", fallback: "Retry now")) { actions.retryDevice(device.id) }
-                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-                        .help(ring.map(ringRetryHelp) ?? "")
-                }
-                // Phone files window (Files 2.0): PhoneFilesDeviceEntry.swift.
-                PhoneFilesDeviceEntry(deviceID: device.id, model: model, actions: actions)
-                if model.restrictedDevices.contains(device.id) {
-                    Button(L10n.text("devices.trustAsMine", fallback: "Trust as my device")) { actions.trustAsMyDevice(device.id) }
-                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-                        .help(L10n.text("devices.restricted.detail", fallback: "Paired over your tailnet or a server: nothing is shared with it until you trust it."))
-                }
-                Button(L10n.text("action.forget", fallback: "Forget")) { confirmForget = true }
-                    .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+                if renaming { nameEditor } else { details(ring) }
             }
             .padding(.vertical, 8)
             .settingsSearchAnchor(device.name)
@@ -1138,6 +1124,62 @@ struct DeviceCard: View {
         } message: {
             Text(L10n.text("devices.forget.body", fallback: "This Mac stops trusting it. To use it again, pair and compare the code once more."))
         }
+    }
+
+    @ViewBuilder private func details(_ ring: DeviceRing?) -> some View {
+        RowText(title: device.name, subtitle: ring.map { ringStatusDetail($0, now: model.now) } ?? L10n.text("ring.offline", fallback: "Offline"))
+        Button {
+            draft = device.name
+            renaming = true
+        } label: {
+            Image(systemName: "pencil")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(c.on2)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel(L10n.text("action.rename", fallback: "Rename"))
+        .help(L10n.text("devices.rename.help", fallback: "Rename on this Mac only"))
+        if let chip = routeChipText(model.health[device.id]) { RouteChip(text: chip) }
+        if ring?.canRetry == true {
+            Button(L10n.text("panel.retryNow", fallback: "Retry now")) { actions.retryDevice(device.id) }
+                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                .help(ring.map(ringRetryHelp) ?? "")
+        }
+        // Phone files window (Files 2.0): PhoneFilesDeviceEntry.swift.
+        PhoneFilesDeviceEntry(deviceID: device.id, model: model, actions: actions)
+        if model.restrictedDevices.contains(device.id) {
+            Button(L10n.text("devices.trustAsMine", fallback: "Trust as my device")) { actions.trustAsMyDevice(device.id) }
+                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                .help(L10n.text("devices.restricted.detail", fallback: "Paired over your tailnet or a server: nothing is shared with it until you trust it."))
+        }
+        Button(L10n.text("action.forget", fallback: "Forget")) { confirmForget = true }
+            .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+    }
+
+    /// Empty goes back to the device's own name, which the field shows as its placeholder.
+    @ViewBuilder private var nameEditor: some View {
+        TextField(device.announcedName ?? device.name, text: $draft)
+            .textFieldStyle(.roundedBorder)
+            .frame(maxWidth: 260)
+            .focused($nameFocused)
+            .onAppear { nameFocused = true }
+            .accessibilityLabel(L10n.text("settings.deviceName", fallback: "Device name"))
+            .onSubmit(saveName)
+            .onExitCommand { renaming = false }
+        Spacer(minLength: 0)
+        Button(L10n.text("action.cancel", fallback: "Cancel")) { renaming = false }
+            .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
+        Button(L10n.text("action.save", fallback: "Save"), action: saveName)
+            .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+    }
+
+    private func saveName() {
+        // Its own name typed again is no name of this Mac's, so it still follows the device.
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        actions.renameDevice(device.id, name == device.announcedName ? "" : name)
+        renaming = false
     }
 }
 
@@ -1308,51 +1350,19 @@ struct NotificationPermissionRow: View {
     }
 }
 
+/// Keep alerts, and the window that shows them (AppAlertsWindow.swift).
 struct NotificationHistoryCard: View {
     let model: SettingsModel
     let actions: SettingsActions
-    @Environment(\.brand) private var c
 
     var body: some View {
         SettingsCard(title: L10n.text("settings.history", fallback: "Notification history")) {
-            SettingsToggle(title: L10n.text("settings.history.toggle", fallback: "Keep a private local history"),
-                           subtitle: L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 notifications, with their text, for 7 days on this Mac. Turning it off deletes the history."),
+            SettingsToggle(title: L10n.text("settings.history.toggle", fallback: "Keep alerts for 7 days"),
+                           subtitle: L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 alerts, with their text, on this Mac. Turning it off deletes them."),
                            divider: false, isOn: model.historyEnabled, set: actions.setHistoryEnabled)
-            if model.historyEnabled {
-                if model.history.isEmpty {
-                    SettingsRow(title: L10n.text("settings.history.empty", fallback: "No forwarded notifications yet."), divider: true) { EmptyView() }
-                        .settingsSearchSkip()
-                } else {
-                    ForEach(Array(model.history.prefix(20))) { item in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(item.applicationName).font(BrandFont.body(13, .semibold)).foregroundStyle(c.on)
-                                Spacer()
-                                if let age = item.codeAge(now: Date()) {
-                                    Text(age).font(BrandFont.body(12)).foregroundStyle(c.on2)
-                                } else {
-                                    Text(item.receivedAt, format: .dateTime.day().month().hour().minute())
-                                        .font(BrandFont.body(12)).foregroundStyle(c.on2)
-                                }
-                            }
-                            if !item.title.isEmpty { Text(item.title).font(BrandFont.body(13, .medium)).foregroundStyle(c.on) }
-                            if !item.text.isEmpty { Text(item.text).font(BrandFont.body(12)).foregroundStyle(c.on2).lineLimit(3) }
-                            // Text messages: Reply opens the conversation in the Messages window.
-                            if model.smsEnabled, item.opensConversation {
-                                Button(L10n.text("sms.reply", fallback: "Reply")) { actions.openMessages(item.deviceID, item.smsThreadID) }
-                                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 24))
-                                    .padding(.top, 4)
-                            }
-                        }
-                        .textSelection(.enabled)
-                        .padding(.vertical, 8)
-                        .overlay(alignment: .top) { Rectangle().fill(c.olv).frame(height: 1) }
-                    }
-                    SettingsRow(title: "", divider: true) {
-                        Button(L10n.text("settings.history.clear", fallback: "Clear history"), action: actions.clearHistory)
-                            .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
-                    }
-                }
+            SettingsRow(title: L10n.text("alerts.window", fallback: "Alerts")) {
+                Button(L10n.text("action.open", fallback: "Open"), action: actions.openAlerts)
+                    .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
             }
         }
     }
@@ -1815,7 +1825,6 @@ struct LiveSettingsView: View {
         model.notificationPermissionDetermined = pairing.notificationPermissionDetermined
         model.historyEnabled = settings.notificationHistoryEnabled
         model.shareActivityStatus = settings.shareActivityStatus
-        model.history = pairing.notificationHistory
         model.mutedAlertApps = settings.mutedAlertApps.sorted
         model.codesEnabled = settings.codesEnabled
         model.codesAutoCopy = settings.codesAutoCopy
@@ -1829,8 +1838,7 @@ struct LiveSettingsView: View {
         model.codeModel = codeModelDisplay
         model.codeAccess = pairing.codeAccessForSelectedPhone
         model.codeLinkStatus = pairing.codeLinkStatus
-        model.shortcutKeys = shortcuts.keys
-        model.shortcutShift = shortcuts.useShift
+        model.shortcutKeys = shortcuts.combos.mapValues(\.label)
         model.shortcutError = shortcuts.error
         model.mediaPlayer = media.player
         model.mediaChoices = media.choices
@@ -2023,6 +2031,7 @@ struct LiveSettingsView: View {
         actions.setAutoResumeFiles = { settings.setAutoResumeFiles($0) }
         actions.setClipboardEagerLimit = { settings.setClipboardEagerLimit($0) }
         actions.forget = { pairing.forget(deviceID: $0) }
+        actions.renameDevice = { pairing.renameDevice($0, to: $1) }
         actions.openPhoneFiles = { PhoneFilesWindowController.show(pairing: pairing, phoneID: $0) }
         actions.pair = { ring in
             guard let host = ring.peer?.host, let port = ring.peer?.port else { return }
@@ -2075,9 +2084,9 @@ struct LiveSettingsView: View {
             Task { await codeModel.refreshManifest() }
         }
         actions.linkPhone = { pairing.requestCompanionLink() }
-        actions.clearHistory = { pairing.clearNotificationHistory() }
-        actions.setShortcut = { action, key in shortcuts.setKey(key, for: action) }
-        actions.setShortcutShift = { shortcuts.setShift($0) }
+        actions.openAlerts = { pairing.openAlerts(for: nil) }
+        actions.setShortcut = { action, combo in shortcuts.set(combo, for: action) }
+        actions.setShortcutRecording = { shortcuts.setRecording($0) }
         actions.setPlayer = { media.player = $0 }
         actions.setPauseForCalls = { media.pauseForCalls = $0 }
         actions.setCallMediaMode = { settings.setCallMediaMode($0) }

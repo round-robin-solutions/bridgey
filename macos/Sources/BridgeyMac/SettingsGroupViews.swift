@@ -460,7 +460,7 @@ struct GeneralCard: View {
     let actions: SettingsActions
 
     var body: some View {
-        FeatureCard(card: .general, footnote: L10n.text("settings.shortcuts.detail", fallback: "Shortcuts use Control + Option and the key you choose.")) {
+        FeatureCard(card: .general) {
             SettingsToggle(title: L10n.text("settings.launchAtLogin", fallback: "Launch at login"),
                            subtitle: model.loginItemMessage, subtitleIsWarning: model.loginItemMessage != nil,
                            isOn: model.launchAtLogin, set: actions.setLaunchAtLogin)
@@ -471,8 +471,6 @@ struct GeneralCard: View {
         } more: {
             SettingsToggle(title: L10n.text("settings.panelMotion", fallback: "Animate the menu bar panel"),
                            isOn: model.panelMoves, set: actions.setPanelMoves)
-            SettingsToggle(title: L10n.text("settings.shortcuts.shift", fallback: "Also require Shift for shortcuts"),
-                           isOn: model.shortcutShift, set: actions.setShortcutShift)
             RunSetupAgainCard(actions: actions)
         }
     }

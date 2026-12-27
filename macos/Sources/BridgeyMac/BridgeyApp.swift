@@ -77,6 +77,13 @@ enum MenuBarHost {
     private static var status: MenuBarStatusController?
     private static var subscriptions: [AnyCancellable] = []
 
+    static var isPanelOpen: Bool { status?.isOpen ?? false }
+
+    /// Opens the panel from a notification: once the click that opened it is over, so that click does not close it.
+    static func openPanel() {
+        DispatchQueue.main.async { status?.open(byDrag: false) }
+    }
+
     static func start(discovery: BonjourDiscovery, pairing: PairingCoordinator, settings: BridgeySettings, updater: AppUpdater,
                       openSettings: @escaping () -> Void) {
         guard status == nil else { return }

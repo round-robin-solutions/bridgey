@@ -273,6 +273,9 @@ final class SessionRegistry<S: AnyObject> {
         active.map { PhoneConnection(id: $0.deviceID ?? "", name: $0.peerName, state: $0.state) }
     }
 
+    /// This Mac's own name for a connected device.
+    func rename(_ deviceID: String, to name: String) { active.first { $0.deviceID == deviceID }?.peerName = name }
+
     func state(for deviceID: String) -> PhoneLinkState? { active.first { $0.deviceID == deviceID }?.state }
 
     @discardableResult
