@@ -16,6 +16,17 @@ class BridgeyNoticesTest {
         folder = FolderSnapshot("id", "work", "Work Mac", "Trip", 3, 30, end = end, outgoing = outgoing, download = download),
     )
 
+    @Test fun requestsToPairAlertOncePerDeviceAndOnlyAFewTimesInAll() {
+        val alerts = PairingAlerts()
+        assertTrue(alerts.admit("a", 0))
+        assertFalse("it asks again every few seconds", alerts.admit("a", 5_000))
+        assertTrue(alerts.admit("b", 6_000))
+        assertFalse("two taking turns", alerts.admit("a", 7_000))
+        // A device that changes its ID each time.
+        assertEquals(1, (0 until 50).count { alerts.admit("new$it", 8_000L + it) })
+        assertTrue("two minutes later", alerts.admit("a", 2 * 60_000L))
+    }
+
     @Test fun onlyAFailureNobodyChoseIsTold() {
         assertTrue(failureToTell(file(TransferEnd.FAILED), resumesByItself = false))
         assertFalse(failureToTell(file(TransferEnd.CANCELLED), resumesByItself = false))

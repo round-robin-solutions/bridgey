@@ -26,6 +26,21 @@ private const val RECENT_POST_MS = 10_000L
 /** The other end of a pairing asks again every few seconds: one alert per device in this time. */
 private const val PAIRING_ALERT_EVERY_MS = 2 * 60_000L
 
+/** A device that is not paired picks its own ID, so all of them together get this many alerts in that time. */
+private const val PAIRING_ALERTS_AT_MOST = 3
+
+/** Which requests to pair raise an alert. The card on Home shows every one of them. */
+internal class PairingAlerts {
+    private val last = HashMap<String, Long>()
+
+    fun admit(deviceId: String, nowMillis: Long): Boolean {
+        last.values.removeAll { nowMillis - it >= PAIRING_ALERT_EVERY_MS }
+        if (deviceId in last || last.size >= PAIRING_ALERTS_AT_MOST) return false
+        last[deviceId] = nowMillis
+        return true
+    }
+}
+
 /** The transfers one notification speaks for: a device, and which way they went. */
 internal data class FailureGroup(val deviceId: String, val outgoing: Boolean)
 
@@ -55,7 +70,7 @@ internal class BridgeyNotices(
     private val context: Context,
     private val pairing: PairingCoordinator,
     private val scope: CoroutineScope,
-    /** Bridgey is on screen, where its own cards say the same. */
+    /** Bridgey's main screen is showing, where its own cards say the same. */
     private val inFront: () -> Boolean,
 ) {
     fun start() {
@@ -87,7 +102,7 @@ internal class BridgeyNotices(
 
     // region Pairing
 
-    private var lastRequest: Pair<String, Long>? = null
+    private val pairingAlerts = PairingAlerts()
     private var shownCode: String? = null
 
     private fun pairingRequestChanged(request: PairingRequest?) {
@@ -95,10 +110,7 @@ internal class BridgeyNotices(
             AppNotifications.cancel(context, PAIRING_REQUEST_ID)
             return
         }
-        val now = SystemClock.elapsedRealtime()
-        val device = request.deviceId.lowercase()
-        if (lastRequest?.let { it.first == device && now - it.second < PAIRING_ALERT_EVERY_MS } == true) return
-        lastRequest = device to now
+        if (inFront() || !pairingAlerts.admit(request.deviceId.lowercase(), SystemClock.elapsedRealtime())) return
         val text = if (request.oldVersion) context.getString(R.string.pairing_failed_old_version, request.peerName) else context.getString(R.string.pairing_request_body)
         postPairing(PAIRING_REQUEST_ID, context.getString(R.string.pairing_request_title, request.peerName), text)
     }
@@ -128,6 +140,7 @@ internal class BridgeyNotices(
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(openHome(id))
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             // Both ends give up long before this; it only covers Bridgey being closed meanwhile.
             .setTimeoutAfter(PAIRING_TIMEOUT_MS)
             .build()

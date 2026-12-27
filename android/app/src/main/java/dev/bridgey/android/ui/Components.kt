@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.platform.LocalDensity
@@ -383,6 +384,7 @@ fun GradientButton(
                 role = Role.Button,
                 onClick = if (enabled) onClick else onDisabledClick ?: onClick,
             )
+            .unavailable(unavailableLabel(enabled, onDisabledClick))
             .spokenLabel(label)
             .padding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -394,6 +396,13 @@ fun GradientButton(
             modifier = Modifier.hiddenWhenLabelled(label))
     }
 }
+
+/** What TalkBack adds to a greyed button that still answers a tap with the reason; null for any other. */
+@Composable
+private fun unavailableLabel(enabled: Boolean, onDisabledClick: (() -> Unit)?): String? =
+    if (!enabled && onDisabledClick != null) stringResource(R.string.device_action_unavailable) else null
+
+private fun Modifier.unavailable(label: String?): Modifier = if (label == null) this else semantics { stateDescription = label }
 
 /** Round gradient send button. [onDisabledClick] as for [GradientButton]. */
 @Composable
@@ -420,6 +429,7 @@ fun GradientCircleButton(
                 role = Role.Button,
                 onClick = if (enabled) onClick else onDisabledClick ?: onClick,
             )
+            .unavailable(unavailableLabel(enabled, onDisabledClick))
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
@@ -447,6 +457,7 @@ fun BarIconButton(
                 role = Role.Button,
                 onClick = if (enabled) onClick else onDisabledClick ?: onClick,
             )
+            .unavailable(unavailableLabel(enabled, onDisabledClick))
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
