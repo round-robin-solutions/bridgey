@@ -157,7 +157,13 @@ internal class AttachDraftStore(
         receipts.clear(); failedAcknowledgements.clear(); invalidAcknowledgement = false; submission = null
     }
 
-    fun open(targetId: String?): Boolean = save(value.copy(visible = true, targetId = if (value.hasContent || value.submitting) value.targetId else targetId))
+    /** Aims at the device it was opened for and keeps earlier picks. Without a device, picks keep the one they were for. */
+    fun open(targetId: String?): Boolean = save(value.copy(visible = true, targetId = when {
+        value.submitting -> value.targetId
+        targetId != null -> targetId
+        value.hasContent -> value.targetId
+        else -> null
+    }))
     fun dismiss(): Boolean = save(value.copy(visible = false))
     fun target(id: String): Boolean = !value.submitting && save(value.copy(targetId = id))
     fun select(keys: List<String>): Boolean = !value.submitting && save(value.copy(selection = keys.distinct()))

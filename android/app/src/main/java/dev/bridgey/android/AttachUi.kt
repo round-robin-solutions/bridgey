@@ -36,10 +36,12 @@ import dev.bridgey.android.browse.FolderSource
 import dev.bridgey.android.browse.MediaAccess
 import dev.bridgey.android.browse.MediaAccessRules
 import dev.bridgey.android.browse.MediaItem
+import dev.bridgey.android.browse.MediaQuery
 import dev.bridgey.android.browse.MediaStoreLibrary
 import dev.bridgey.android.browse.TreeDocumentIndex
 import dev.bridgey.android.folders.DEFAULT_PLACE_ID
 import dev.bridgey.android.folders.PlacesStore
+import dev.bridgey.android.sharing.HoldResult
 import dev.bridgey.android.ui.attach.AndroidMediaThumbnails
 import dev.bridgey.android.ui.attach.AttachActions
 import dev.bridgey.android.ui.attach.AttachDraftOwner
@@ -47,12 +49,15 @@ import dev.bridgey.android.ui.attach.AttachFolder
 import dev.bridgey.android.ui.attach.AttachKeys
 import dev.bridgey.android.ui.attach.AttachSelection
 import dev.bridgey.android.ui.attach.AttachSheetContent
+import dev.bridgey.android.ui.attach.AttachRequests
 import dev.bridgey.android.ui.attach.AttachState
 import dev.bridgey.android.ui.attach.AttachTab
-import dev.bridgey.android.ui.attach.AttachTarget
 import dev.bridgey.android.ui.attach.LocalMediaThumbnails
+import dev.bridgey.android.ui.attach.MediaPicks
 import dev.bridgey.android.ui.attach.MediaPrompt
 import dev.bridgey.android.ui.attach.MediaThumbnails
+import dev.bridgey.android.ui.attach.attachTargets
+import dev.bridgey.android.ui.attach.requestedTarget
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -139,6 +144,9 @@ fun rememberAttachUi(pairing: PairingCoordinator, snackbar: SnackbarHostState): 
     var folders by remember { mutableStateOf(emptyList<AttachFolder>()) }
     var cardDismissed by remember { mutableStateOf(preferences.documentsCardDismissed) }
     var reload by remember { mutableIntStateOf(0) }
+    var pickedMedia by remember { mutableStateOf(emptyMap<String, MediaItem>()) }
+    // Send is reading the picks from storage; nothing may change until it has them.
+    var preparing by remember { mutableStateOf(false) }
 
     fun refreshAccess() {
         access = pairing.mediaLibrary.access()
@@ -152,9 +160,7 @@ fun rememberAttachUi(pairing: PairingCoordinator, snackbar: SnackbarHostState): 
     }
 
     val targets = remember(connections, trustedTargets, routingRevision) {
-        dev.bridgey.android.ui.destinationChoices(context, pairing, BridgeyFeature.FILES).map {
-            AttachTarget(it.deviceId, it.name, it.available, it.detail, it.suggested)
-        }
+        attachTargets(context, pairing)
     }
 
     val mediaPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -200,17 +206,38 @@ fun rememberAttachUi(pairing: PairingCoordinator, snackbar: SnackbarHostState): 
         }
     }
 
-    // Photos and videos: the first page as soon as the sheet opens, again when MediaStore changes.
+    // Photos and videos: the first page as soon as the sheet opens, again when MediaStore changes. A reload keeps as much
+    // of the grid as was loaded, so a new photo does not throw the person back to the top.
     val generation = (pairing.mediaLibrary as? MediaStoreLibrary)?.generations?.collectAsStateWithLifecycle()?.value ?: 0L
     LaunchedEffect(visible, access, generation, reload) {
         if (!visible || access == MediaAccess.NONE) {
             if (access == MediaAccess.NONE) media = emptyList()
             return@LaunchedEffect
         }
-        val first = withContext(Dispatchers.IO) { pairing.mediaLibrary.page(0, MEDIA_PAGE) }
+        val wanted = media.size.coerceIn(MEDIA_PAGE, MediaQuery.MAX_PAGE)
+        val first = withContext(Dispatchers.IO) { pairing.mediaLibrary.page(0, wanted) }
         media = first
-        mediaMore = first.size >= MEDIA_PAGE
+        mediaMore = first.size >= wanted
         thumbnails.prefetch(first.take(24))
+    }
+
+    // Picks outlive the loaded pages: keep each one's item, for its size and for Send.
+    LaunchedEffect(selection, media, access) {
+        val known = media + pickedMedia.values
+        pickedMedia = withContext(Dispatchers.IO) { MediaPicks.resolve(selection, known, pairing.mediaLibrary::item) }
+    }
+
+    // Send files from the launcher. During setup there is nothing to send to.
+    val request by AttachRequests.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(request, trustedTargets) {
+        val asked = request ?: return@LaunchedEffect
+        AttachRequests.handled()
+        if (trustedTargets.isEmpty()) return@LaunchedEffect
+        draftStore.open(requestedTarget(
+            asked.deviceId, targets, pairing.suggestedDevice(BridgeyFeature.FILES).deviceId, preferences.lastTarget,
+            trustedTargets.filterNot { it.isAgent }.mapTo(HashSet()) { it.id },
+        ))
+        refreshAccess()
     }
 
     // Documents from the cached index at once; the refresh replaces them when it finishes.
@@ -248,11 +275,107 @@ fun rememberAttachUi(pairing: PairingCoordinator, snackbar: SnackbarHostState): 
         targets = targets,
         targetId = targetId,
         extraSelectionCount = browsedFiles.size + if (browsedFolder != null) 1 else 0,
-        submitting = draft.submitting,
+        submitting = draft.submitting || preparing,
+        pickedMedia = pickedMedia.values.toList(),
     )
 
     fun openSettings() {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+    }
+
+    /** Every pick is resolved by now; one without an item was deleted, and stays in the draft with a word. */
+    fun submit(deviceId: String, picks: Map<String, MediaItem>) {
+        if (!draftStore.pendingAccessAvailable()) {
+            say(context.getString(R.string.attach_draft_access_lost))
+            return
+        }
+        val sending = draftStore.value
+        val selectedFiles = sending.selection.mapNotNull { key ->
+            when {
+                key.startsWith(AttachKeys.MEDIA) -> picks[key]?.let { key to it.uri }
+                key.startsWith(AttachKeys.DOCUMENT) -> key to key.removePrefix(AttachKeys.DOCUMENT)
+                else -> null
+            }
+        }
+        val allFiles = (sending.files + selectedFiles.map { it.second }).distinct()
+        val folderRequests = buildList<Pair<FolderSource, String?>> {
+            sending.folder?.let { add(FolderSource.Tree(it) to null) }
+            sending.selection.filter { it.startsWith(AttachKeys.FOLDER) }.forEach { key ->
+                add(FolderSource.Place(key.removePrefix(AttachKeys.FOLDER)) to key)
+            }
+        }
+        if (pairing.filesCanWaitFor(deviceId)) {
+            val name = targets.firstOrNull { it.deviceId == deviceId }?.name.orEmpty()
+            if (folderRequests.isNotEmpty()) {
+                say(context.getString(R.string.ux_share_folders_need_connection, name))
+                return
+            }
+            if (allFiles.isEmpty()) {
+                say(context.getString(R.string.attach_draft_not_queued))
+                return
+            }
+            preparing = true
+            scope.launch {
+                val waiting = pairing.waitingFiles
+                val kept = try {
+                    when (val held = waiting.sources.hold(allFiles.map(Uri::parse), lasting = true, own = true)) {
+                        is HoldResult.Held -> withContext(Dispatchers.IO) { waiting.add(deviceId, name, held.files) }
+                        else -> null
+                    }
+                } finally {
+                    preparing = false
+                }
+                when (kept) {
+                    true -> {
+                        // The queue owns what it took. A pick that no longer exists is still there to be seen.
+                        val done = selectedFiles.map { it.first }.toSet()
+                        val left = draftStore.value.selection.filterNot { it in done }
+                        preferences.lastTarget = deviceId
+                        draftStore.cancel()
+                        if (left.isEmpty()) say(context.getString(R.string.ux_share_will_send, name))
+                        else {
+                            draftStore.open(deviceId)
+                            draftStore.select(left)
+                            say(context.getString(R.string.attach_draft_not_queued))
+                        }
+                    }
+                    false -> say(context.getString(R.string.ux_share_too_many))
+                    null -> say(context.getString(R.string.file_status_unreadable))
+                }
+            }
+            return
+        }
+        val treeUris = folderRequests.mapNotNull { (source, _) -> (source as? FolderSource.Tree)?.treeUri }
+        if (!draftStore.beginSubmission(allFiles, treeUris)) {
+            say(context.getString(R.string.attach_draft_not_queued))
+            return
+        }
+        var acknowledgementFailed = false
+        val accepted = pairing.sendFilesForShare(allFiles.map(Uri::parse), deviceId)
+        allFiles.zip(accepted).forEach { (uri, transferId) ->
+            if (!draftStore.fileQueued(uri, transferId, selectedFiles.filter { it.second == uri }.map { it.first }.toSet()))
+                acknowledgementFailed = true
+        }
+        if (acknowledgementFailed) {
+            // An accepted item was not recorded: keep the gate closed and do not queue more work.
+            say(context.getString(R.string.attach_draft_not_queued))
+            return
+        }
+        var remaining = folderRequests.size
+        fun finishSubmission() {
+            val recorded = draftStore.submissionFinished()
+            if (!recorded || acknowledgementFailed || draftStore.value.hasContent) say(context.getString(R.string.attach_draft_not_queued))
+            else preferences.lastTarget = deviceId
+        }
+        if (remaining == 0) finishSubmission()
+        folderRequests.forEach { (source, key) ->
+            pairing.sendFolderForShare(source, deviceId) { transferId ->
+                if (transferId != null && !draftStore.folderQueued((source as? FolderSource.Tree)?.treeUri, transferId, key))
+                    acknowledgementFailed = true
+                remaining--
+                if (remaining == 0) finishSubmission()
+            }
+        }
     }
 
     val actions = AttachActions(
@@ -261,10 +384,10 @@ fun rememberAttachUi(pairing: PairingCoordinator, snackbar: SnackbarHostState): 
             preferences.tab = it
         },
         toggle = { key ->
-            if (!draftStore.select(AttachSelection.toggle(draftStore.value.selection, key))) say(context.getString(R.string.attach_draft_not_kept))
+            if (!preparing && !draftStore.select(AttachSelection.toggle(draftStore.value.selection, key))) say(context.getString(R.string.attach_draft_not_kept))
         },
         updateSelection = { change ->
-            if (!draftStore.select(change(draftStore.value.selection).distinct().take(AttachSelection.MAX))) say(context.getString(R.string.attach_draft_not_kept))
+            if (!preparing && !draftStore.select(change(draftStore.value.selection).distinct().take(AttachSelection.MAX))) say(context.getString(R.string.attach_draft_not_kept))
         },
         requestMedia = { mediaPermission.launch(MediaAccessRules.request(Build.VERSION.SDK_INT)) },
         // Android 14 shows its photo picker again for the selected-photos permission.
@@ -293,68 +416,35 @@ fun rememberAttachUi(pairing: PairingCoordinator, snackbar: SnackbarHostState): 
         pickTarget = { if (draftStore.target(it)) preferences.lastTarget = it },
         send = send@{
             val deviceId = targetId
-            if (deviceId == null || pairing.connections.value.none { it.deviceId == deviceId } ||
-                !pairing.isFeatureAvailable(BridgeyFeature.FILES, deviceId)) {
+            if (preparing || draftStore.value.submitting) return@send
+            if (deviceId == null || !pairing.filesCanWaitFor(deviceId) &&
+                (pairing.connections.value.none { it.deviceId == deviceId } || !pairing.canSendFilesTo(deviceId))) {
                 say(context.getString(R.string.destination_unavailable))
                 return@send
             }
-            if ((browsedFolder != null || selection.any { it.startsWith(AttachKeys.FOLDER) }) && !pairing.canSendFolders(deviceId)) {
+            if ((browsedFolder != null || selection.any { it.startsWith(AttachKeys.FOLDER) }) &&
+                !pairing.filesCanWaitFor(deviceId) && !pairing.canSendFolders(deviceId)) {
                 say(context.getString(R.string.destination_feature_off))
                 return@send
             }
-            if (!draftStore.pendingAccessAvailable()) {
-                say(context.getString(R.string.attach_draft_access_lost))
+            val picks = draftStore.value.selection.filter { MediaPicks.mediaId(it) != null }
+            val known = media + pickedMedia.values
+            val loaded = MediaPicks.resolve(picks, known) { null }
+            if (loaded.size == picks.size) {
+                submit(deviceId, loaded)
                 return@send
             }
-            val sending = draftStore.value
-            val byKey = media.associate { AttachKeys.media(it) to it.uri }
-            val selectedFiles = sending.selection.mapNotNull { key ->
-                when {
-                    key.startsWith(AttachKeys.MEDIA) -> byKey[key]?.let { key to it }
-                    key.startsWith(AttachKeys.DOCUMENT) -> key to key.removePrefix(AttachKeys.DOCUMENT)
-                    else -> null
+            preparing = true
+            scope.launch {
+                val found = try {
+                    withContext(Dispatchers.IO) { MediaPicks.resolve(picks, known, pairing.mediaLibrary::item) }
+                } finally {
+                    preparing = false
                 }
-            }
-            val allFiles = (sending.files + selectedFiles.map { it.second }).distinct()
-            val folderRequests = buildList<Pair<FolderSource, String?>> {
-                sending.folder?.let { add(FolderSource.Tree(it) to null) }
-                sending.selection.filter { it.startsWith(AttachKeys.FOLDER) }.forEach { key ->
-                    add(FolderSource.Place(key.removePrefix(AttachKeys.FOLDER)) to key)
-                }
-            }
-            val treeUris = folderRequests.mapNotNull { (source, _) -> (source as? FolderSource.Tree)?.treeUri }
-            if (!draftStore.beginSubmission(allFiles, treeUris)) {
-                say(context.getString(R.string.attach_draft_not_queued))
-                return@send
-            }
-            var acknowledgementFailed = false
-            val accepted = pairing.sendFilesForShare(allFiles.map(Uri::parse), deviceId)
-            allFiles.zip(accepted).forEach { (uri, transferId) ->
-                if (!draftStore.fileQueued(uri, transferId, selectedFiles.filter { it.second == uri }.map { it.first }.toSet()))
-                    acknowledgementFailed = true
-            }
-            if (acknowledgementFailed) {
-                // An accepted item was not recorded: keep the gate closed and do not queue more work.
-                say(context.getString(R.string.attach_draft_not_queued))
-                return@send
-            }
-            var remaining = folderRequests.size
-            fun finishSubmission() {
-                val recorded = draftStore.submissionFinished()
-                if (!recorded || acknowledgementFailed || draftStore.value.hasContent) say(context.getString(R.string.attach_draft_not_queued))
-                else preferences.lastTarget = deviceId
-            }
-            if (remaining == 0) finishSubmission()
-            folderRequests.forEach { (source, key) ->
-                pairing.sendFolderForShare(source, deviceId) { transferId ->
-                    if (transferId != null && !draftStore.folderQueued((source as? FolderSource.Tree)?.treeUri, transferId, key))
-                        acknowledgementFailed = true
-                    remaining--
-                    if (remaining == 0) finishSubmission()
-                }
+                submit(deviceId, found)
             }
         },
-        close = { draftStore.cancel() },
+        close = { if (!preparing) draftStore.cancel() },
     )
 
     return AttachUi(

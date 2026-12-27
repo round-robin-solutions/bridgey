@@ -21,7 +21,17 @@ data class AttachFolder(
     val isDefault: Boolean = false,
 )
 
-data class AttachTarget(val deviceId: String, val name: String, val available: Boolean = true, val detail: String = "", val suggested: Boolean = false)
+data class AttachTarget(
+    val deviceId: String,
+    val name: String,
+    val available: Boolean = true,
+    val detail: String = "",
+    val suggested: Boolean = false,
+    /** A computer that is away: files wait on this phone until it reconnects. */
+    val waits: Boolean = false,
+    /** It takes files, never folders. */
+    val server: Boolean = false,
+)
 
 /** What the photo permission card shows. */
 enum class MediaPrompt {
@@ -54,6 +64,8 @@ data class AttachState(
     val targetId: String? = null,
     val extraSelectionCount: Int = 0,
     val submitting: Boolean = false,
+    /** Picked photos and videos the loaded pages may not hold, for the size on Send. */
+    val pickedMedia: List<MediaItem> = emptyList(),
 ) {
     val target: AttachTarget? get() = targets.firstOrNull { it.deviceId == targetId }
 
@@ -61,7 +73,13 @@ data class AttachState(
     val order: Map<String, Int> get() = AttachSelection.order(selection)
 
     /** Bytes of the selected files (folders count 0: their size is known only once they are read). */
-    val selectedBytes: Long get() = AttachSelection.bytes(selection, media, documents)
+    val selectedBytes: Long get() = AttachSelection.bytes(
+        selection, if (pickedMedia.isEmpty()) media else (media + pickedMedia).distinctBy { it.mediaId }, documents,
+    )
+
+    /** Folders go only to a connected device; files may also wait for a computer that is away. */
+    val canSend: Boolean get() = !submitting && selection.size + extraSelectionCount > 0 &&
+        target?.let { it.available || it.waits } == true
 
     val selectedFolders: Int get() = selection.count { it.startsWith(AttachKeys.FOLDER) }
 }
