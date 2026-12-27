@@ -632,7 +632,8 @@ final class PairingCoordinator: ObservableObject {
     private var accessibilityCancellable: AnyCancellable?
     private var alertedNotificationIdentifiers = AlertedNotificationIdentifiers()
     private var cancelledTransferIDs = Set<String>()
-    private var findDeviceSound: NSSound?
+    private let findMacAlarm = FindMacAlarm()
+    private let findMacPill = RemoteControlIndicator(hotKeyIdentifier: 92)
     private var lastSentBattery: LocalBatteryStatus?
     /// Kept on disk, so the night's drops and retries are still in a report exported next morning.
     private let diagnostics = BridgeyDiagnostics(limit: 1_000, fileURL: BridgeyDiagnostics.defaultFileURL())
@@ -654,6 +655,7 @@ final class PairingCoordinator: ObservableObject {
                 forName: NSApplication.willTerminateNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.stopMacSound()
                     self?.keepResumableIncoming()
                     self?.transferHistory.flush()
                 }
@@ -2322,7 +2324,7 @@ final class PairingCoordinator: ObservableObject {
               payload.alertId == "active" else { throw PairingError.invalidMessage }
         if start {
             if !macRinging && featureEnabled(.findDevice, current: current) { recordActivity(.findMac, in: current) }
-            startMacSound()
+            startMacSound(for: current.peerName)
             if macRinging { macRingingFrom = current.remoteDeviceID }
             _ = sendFindCommand(kind: macRinging ? "find.started" : "find.stopped", to: current)
         } else {
@@ -2354,19 +2356,26 @@ final class PairingCoordinator: ObservableObject {
         publish()
     }
 
-    private func startMacSound() {
-        guard !macRinging else { return }
-        guard let sound = NSSound(contentsOfFile: "/System/Library/Sounds/Funk.aiff", byReference: true) else { return }
-        sound.loops = true
-        findDeviceSound = sound
+    /// Rings aloud, with Stop on screen, for a minute at most (FindMacAlarm.swift).
+    private func startMacSound(for name: String) {
+        guard !macRinging, findMacAlarm.start(onTimeout: { [weak self] in self?.macRingTimedOut() }) else { return }
         macRinging = true
-        sound.play()
+        findMacPill.show(title: String(format: L10n.text("panel.find.mac", fallback: "%@ is ringing this Mac"), name),
+                         symbol: "location.fill", screen: nil, topInset: FindMacAlarm.pillInset) { [weak self] in self?.stopFinding() }
+    }
+
+    private func macRingTimedOut() {
+        let caller = macRingingFrom.flatMap { registry.session(for: $0) }
+        stopMacSound()
+        // The device that asked stops showing that this Mac rings.
+        if let caller { _ = sendFindCommand(kind: "find.stopped", to: caller) }
     }
 
     private func stopMacSound() {
+        guard macRinging else { return }
         macRingingFrom = nil
-        findDeviceSound?.stop()
-        findDeviceSound = nil
+        findMacAlarm.stop()
+        findMacPill.hide()
         macRinging = false
     }
 
