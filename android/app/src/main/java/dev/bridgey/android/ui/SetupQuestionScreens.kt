@@ -333,7 +333,8 @@ private fun LazyListScope.pairQuestion(state: SetupUiState, actions: SetupAction
         val colors = BridgeyTheme.colors
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (state.nearby.isEmpty()) {
-                Note(stringResource(R.string.setup_pair_searching), Modifier.padding(horizontal = 8.dp))
+                // Look for devices again is the row below.
+                NothingNearby(stringResource(R.string.setup_pair_searching), Modifier.padding(horizontal = 8.dp))
             }
             state.nearby.forEach { mac ->
                 Row(

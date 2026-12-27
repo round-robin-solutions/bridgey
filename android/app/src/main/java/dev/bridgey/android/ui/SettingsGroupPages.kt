@@ -462,11 +462,12 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions) {
                     ) { Chevron() }
                 }
             }
+            if (!state.appNotificationsEnabled) appNotificationsOffRow(actions)
             choiceChips(R.string.feature_notifications, state, actions)
         },
         more = {
             smartRoutingRows(state.smartRouting, actions.smartRouting)
-            row { shape ->
+            if (state.appNotificationsEnabled) row { shape ->
                 ListRow(
                     shape, stringResource(R.string.settings_app_notifications),
                     stringResource(if (state.appNotificationsEnabled) R.string.settings_app_notifications_on else R.string.settings_app_notifications_off),

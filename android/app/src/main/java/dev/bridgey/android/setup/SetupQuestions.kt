@@ -458,12 +458,16 @@ object SetupBundles {
     )
 
     /**
-     * "Get started quickly": pair, then clipboard when you tap Send, and phone notifications. Only
-     * features that are off are changed, so running it again keeps a clipboard set to automatic.
+     * "Get started quickly": pair, then clipboard when you tap Send, phone notifications, files, links and Find
+     * (Rahul, 27 Dec 2026: sharing works straight after setup). Only features that are off are changed, so running
+     * it again keeps a clipboard set to automatic.
      */
     val essentials: List<Pair<SetupFeature, List<SettingChange>>> = listOf(
         SetupFeatures.feature("clipboard")!! to listOf(SettingChange.on(SetupSetting.FEATURE_CLIPBOARD), SettingChange.off(SetupSetting.AUTO_CLIPBOARD)),
         SetupFeatures.feature("notifications")!! to listOf(SettingChange.on(SetupSetting.FEATURE_NOTIFICATIONS)),
+        SetupFeatures.feature("files")!! to listOf(SettingChange.on(SetupSetting.FEATURE_FILES)),
+        SetupFeatures.feature("links")!! to listOf(SettingChange.on(SetupSetting.FEATURE_LINKS)),
+        SetupFeatures.feature("find")!! to listOf(SettingChange.on(SetupSetting.FEATURE_FIND_DEVICE)),
     )
 
     fun essentialChanges(effective: Effective): List<SettingChange> =

@@ -131,7 +131,7 @@ class SetupScreenshotTest {
     @Test @Config(qualifiers = "+night") fun quickPairDark() = quickPair()
 
     private fun quickNotifications() = setup(
-        "setup-quick-notifications", flow(SetupEvent.ChooseQuick, SetupEvent.Next),
+        "setup-quick-notifications", flow(SetupEvent.ChooseQuick, SetupEvent.Next, SetupEvent.Next),
         settings = settings.copy(notificationAccessEnabled = false), paired = listOf("Personal Mac"),
     )
 
@@ -141,7 +141,7 @@ class SetupScreenshotTest {
 
     /** The battery step with OnePlus's checklist (the OEM checklist in setup). */
     private fun quickBattery() = setup(
-        "setup-quick-battery", flow(SetupEvent.ChooseQuick, SetupEvent.Next, SetupEvent.Next),
+        "setup-quick-battery", flow(SetupEvent.ChooseQuick, SetupEvent.Next, SetupEvent.Next, SetupEvent.Next),
         settings = settings.copy(batteryExempt = false), paired = listOf("Personal Mac"),
     )
 
@@ -234,7 +234,7 @@ class SetupScreenshotTest {
 
     private fun done() = setup(
         "setup-done",
-        flow(SetupEvent.ChooseQuick, SetupEvent.StepDone(QuickStep.PAIR), SetupEvent.Next, SetupEvent.Skip, SetupEvent.Skip),
+        flow(SetupEvent.ChooseQuick, SetupEvent.StepDone(QuickStep.PAIR), SetupEvent.Next, SetupEvent.StepDone(QuickStep.NOTIFICATIONS), SetupEvent.Next, SetupEvent.Skip, SetupEvent.Skip),
         settings = settings.copy(notificationAccessEnabled = false, batteryExempt = false),
         paired = listOf("Personal Mac"),
     )

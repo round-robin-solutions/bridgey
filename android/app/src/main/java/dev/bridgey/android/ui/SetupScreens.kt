@@ -55,6 +55,7 @@ import dev.bridgey.android.setup.QuickStep
 import dev.bridgey.android.setup.RestrictedSettings
 import dev.bridgey.android.setup.SetupFacts
 import dev.bridgey.android.setup.SetupEvent
+import dev.bridgey.android.setup.SetupFlow
 import dev.bridgey.android.setup.SetupPath
 import dev.bridgey.android.setup.SetupScreen
 import dev.bridgey.android.setup.SetupState
@@ -88,6 +89,7 @@ data class SetupUiState(
     /** Whether a quick step's permission is granted (or a Mac is paired) right now. */
     fun stepDone(step: QuickStep): Boolean = when (step) {
         QuickStep.PAIR -> pairedNames.isNotEmpty()
+        QuickStep.NOTIFICATIONS -> settings.appNotificationsEnabled
         QuickStep.NOTIFICATION_ACCESS -> settings.notificationAccessEnabled
         QuickStep.BATTERY -> settings.batteryExempt
     }
@@ -105,6 +107,7 @@ class SetupActions(
     val stopPairing: () -> Unit = {},
     val addDevice: () -> Unit = {},
     val lookForDevices: () -> Unit = {},
+    val allowNotifications: () -> Unit = {},
     val allowNotificationAccess: () -> Unit = {},
     val allowBattery: () -> Unit = {},
     val openOemStep: (OemStep) -> Unit = {},
@@ -128,7 +131,7 @@ class SetupActions(
 @Composable
 fun SetupScreen(state: SetupUiState, actions: SetupActions) {
     // A granted permission or a new pairing ticks its quick step (also when setup was left and resumed).
-    QuickStep.entries.forEach { step ->
+    SetupFlow.quickSteps(state.facts).forEach { step ->
         val done = state.stepDone(step)
         LaunchedEffect(step, done) { if (done && state.flow.outcomes[step] != StepOutcome.DONE) actions.event(SetupEvent.StepDone(step)) }
     }
@@ -308,22 +311,27 @@ private fun QuickStepPage(step: QuickStep, state: SetupUiState, actions: SetupAc
     val done = state.stepDone(step)
     val title = when (step) {
         QuickStep.PAIR -> stringResource(R.string.setup_pair_title)
+        // Told apart from the next step, Notification access.
+        QuickStep.NOTIFICATIONS -> stringResource(R.string.settings_app_notifications)
         QuickStep.NOTIFICATION_ACCESS -> stringResource(R.string.perm_notification_access_name)
         QuickStep.BATTERY -> stringResource(R.string.perm_battery_name)
     }
     val (why, without) = when (step) {
         QuickStep.PAIR -> stringResource(R.string.setup_pair_why) to stringResource(R.string.setup_pair_without)
+        QuickStep.NOTIFICATIONS -> permissionWhy(PermissionKind.POST_NOTIFICATIONS) to permissionWithout(PermissionKind.POST_NOTIFICATIONS)
         QuickStep.NOTIFICATION_ACCESS ->
             permissionWhy(PermissionKind.NOTIFICATION_ACCESS, sdkInt = state.facts.sdkInt) to permissionWithout(PermissionKind.NOTIFICATION_ACCESS)
         QuickStep.BATTERY -> permissionWhy(PermissionKind.BATTERY) to permissionWithout(PermissionKind.BATTERY)
     }
     val (icon, tint) = when (step) {
         QuickStep.PAIR -> BridgeyIcons.LaptopMac to Tint.BLUE
+        QuickStep.NOTIFICATIONS -> BridgeyIcons.Notifications to Tint.BLUE
         QuickStep.NOTIFICATION_ACCESS -> BridgeyIcons.Notifications to Tint.PURPLE
         QuickStep.BATTERY -> BridgeyIcons.Bolt to Tint.GREEN
     }
     val allow: (() -> Unit)? = when (step) {
         QuickStep.PAIR -> null
+        QuickStep.NOTIFICATIONS -> actions.allowNotifications
         // Allow was tapped: if Bridgey is back with nothing granted, Android may be blocking it (restricted settings).
         QuickStep.NOTIFICATION_ACCESS -> ({
             actions.event(SetupEvent.Asked(setOf(PermissionKind.NOTIFICATION_ACCESS)))
@@ -334,7 +342,7 @@ private fun QuickStepPage(step: QuickStep, state: SetupUiState, actions: SetupAc
     if (step == QuickStep.PAIR) HoldPairing(actions)
     SetupFrame(
         title = stringResource(R.string.setup_title),
-        position = state.flow.position,
+        position = SetupFlow.position(state.flow, state.facts),
         onBack = { actions.event(SetupEvent.Back) },
         footer = {
             SetupFooter(
@@ -352,6 +360,7 @@ private fun QuickStepPage(step: QuickStep, state: SetupUiState, actions: SetupAc
         item(key = "step") { StepCard(title, why, without, icon, tint, done, Modifier.padding(top = 20.dp)) }
         when (step) {
             QuickStep.PAIR -> pairRows(state, actions)
+            QuickStep.NOTIFICATIONS -> Unit
             QuickStep.BATTERY -> state.oem?.let { checklist ->
                 item(key = "oem") { OemChecklistCard(checklist, actions.openOemStep, actions.settings.openUrl, Modifier.padding(top = 16.dp)) }
             }
@@ -417,7 +426,7 @@ private fun LazyListScope.pairRows(state: SetupUiState, actions: SetupActions) {
     item(key = "pair.list") {
         val colors = BridgeyTheme.colors
         if (state.nearby.isEmpty()) {
-            Note(stringResource(R.string.setup_pair_searching), Modifier.padding(horizontal = 32.dp))
+            NothingNearby(stringResource(R.string.setup_pair_searching), Modifier.padding(horizontal = 32.dp), onLookAgain = actions.lookForDevices)
         } else {
             RowGroup {
                 state.nearby.forEach { mac ->
@@ -493,6 +502,7 @@ private fun DonePage(path: SetupPath, state: SetupUiState, actions: SetupActions
 @Composable
 private fun quickStepName(step: QuickStep): String = when (step) {
     QuickStep.PAIR -> stringResource(R.string.setup_pair_title)
+    QuickStep.NOTIFICATIONS -> stringResource(R.string.perm_post_notifications_name)
     QuickStep.NOTIFICATION_ACCESS -> stringResource(R.string.perm_notification_access_name)
     QuickStep.BATTERY -> stringResource(R.string.perm_battery_name)
 }

@@ -7,7 +7,7 @@
     <string name="setup_welcome_body">Телефон и Mac работают вместе в вашей собственной сети: буфер обмена, файлы, уведомления, звонки и многое другое.</string>
     <string name="setup_quick_title">Быстрый старт</string>
     <string name="setup_quick_badge">Рекомендуем</string>
-    <string name="setup_quick_body">Включает самое нужное: связь с Mac, буфер обмена по кнопке «Отправить» и уведомления телефона на Mac. Остальное можно включить в настройках в любой момент.</string>
+    <string name="setup_quick_body">Свяжите телефон с компьютером и включите файлы, ссылки, поиск устройства, буфер обмена по кнопке «Отправить» и уведомления телефона на компьютере. Остальное можно включить в настройках в любой момент.</string>
     <string name="setup_advanced_title">Подробная настройка</string>
     <string name="setup_advanced_body">Выберите, что вам нужно, ответьте на несколько коротких вопросов и включите остальное в одном списке.</string>
     <string name="setup_step_of">%1$d из %2$d</string>
@@ -54,7 +54,7 @@
     <string name="restricted_hint_open">О приложении</string>
     <string name="perm_notification_access_without">На Mac не будет уведомлений, звонков и кодов с телефона.</string>
     <string name="perm_post_notifications_name">Уведомления</string>
-    <string name="perm_post_notifications_why">Bridgey показывает передачи, поиск телефона, запросы на звонок и показ экрана.</string>
+    <string name="perm_post_notifications_why">Bridgey показывает кнопку «Отправить скопированное», полученные файлы и запросы на звонок, камеру и показ экрана.</string>
     <string name="perm_post_notifications_without">Вы не увидите ход передачи, запросы с Mac и кнопку «Стоп» для поиска устройства и показа экрана.</string>
     <string name="perm_phone_calls_name">Телефон и звонки</string>
     <string name="perm_phone_calls_why">Mac может отвечать, отклонять и совершать звонки через этот телефон и видит список SIM-карт для SMS и окна звонков.</string>

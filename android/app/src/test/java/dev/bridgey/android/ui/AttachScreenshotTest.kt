@@ -397,7 +397,7 @@ class AttachScreenshotTest {
         Box(Modifier.fillMaxSize().background(BridgeyTheme.colors.background)) {
             PairDialog(
                 peers = emptyList(), trustedIds = emptySet(), connectedIds = emptySet(),
-                onPair = {}, onDismiss = {}, onAddress = {},
+                onPair = {}, onDismiss = {}, onAddress = { true },
                 tailscale = TailscaleSetupState(installed = installed), tailscaleActions = TailscaleSetupActions(),
                 scrollState = androidx.compose.foundation.rememberScrollState(Int.MAX_VALUE),
             )

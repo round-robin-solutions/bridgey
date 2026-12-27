@@ -84,10 +84,36 @@ class SetupFlowTest {
     }
 
     @Test
-    fun essentialsTurnOnClipboardOnSendAndNotificationsOnly() {
+    fun quickAsksForNotificationsRightAfterPairingFromAndroid13() {
+        val new = SetupFacts(sdkInt = 33)
+        val asked = run(SetupEvent.ChooseQuick, SetupEvent.Next, facts = new)
+        assertEquals(SetupScreen.Quick(QuickStep.NOTIFICATIONS), asked.screen)
+        assertEquals(2 to 4, SetupFlow.position(asked, new))
+        // Before Android 13 there is nothing to ask, forwards or back.
+        val old = SetupFacts(sdkInt = 32)
+        val access = run(SetupEvent.ChooseQuick, SetupEvent.Next, facts = old)
+        assertEquals(SetupScreen.Quick(QuickStep.NOTIFICATION_ACCESS), access.screen)
+        assertEquals(2 to 3, SetupFlow.position(access, old))
+        assertEquals(SetupScreen.Quick(QuickStep.PAIR), run(SetupEvent.Back, from = access, facts = old).screen)
+    }
+
+    @Test
+    fun skippingBatteryAnswersTheQuestionAskedAfterSetup() {
+        val battery = SetupState(screen = SetupScreen.Quick(QuickStep.BATTERY), path = SetupPath.QUICK)
+        assertTrue(SetupFlow.answersBattery(battery, SetupEvent.Skip))
+        assertTrue(SetupFlow.answersBattery(SetupState(screen = SetupScreen.Permissions), SetupEvent.Continue))
+        assertFalse(SetupFlow.answersBattery(battery, SetupEvent.Back))
+        assertFalse(SetupFlow.answersBattery(SetupState(screen = SetupScreen.Quick(QuickStep.PAIR)), SetupEvent.Skip))
+    }
+
+    @Test
+    fun essentialsTurnOnClipboardOnSendNotificationsFilesLinksAndFindOnly() {
         val changes = SetupBundles.essentialChanges(Effective(fresh()))
         assertEquals(
-            mapOf(SetupSetting.FEATURE_CLIPBOARD to "true", SetupSetting.AUTO_CLIPBOARD to "false", SetupSetting.FEATURE_NOTIFICATIONS to "true"),
+            mapOf(
+                SetupSetting.FEATURE_CLIPBOARD to "true", SetupSetting.AUTO_CLIPBOARD to "false", SetupSetting.FEATURE_NOTIFICATIONS to "true",
+                SetupSetting.FEATURE_FILES to "true", SetupSetting.FEATURE_LINKS to "true", SetupSetting.FEATURE_FIND_DEVICE to "true",
+            ),
             changes.associate { it.setting to it.value },
         )
         // Run again on a phone with an automatic clipboard: it is left as it is.
