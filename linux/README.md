@@ -31,7 +31,8 @@ X11 support at all, Bridgey falls back to the window in front: it reads copies m
 forward, **Send copied item** in the tray or the menu brings it forward for a moment, and text from another device
 waits on a banner with **Copy**. Settings > Sharing > Clipboard says which of these applies.
 
-Copied images and files go to the other device as files (Send copied item, or by themselves with Automatic clipboard on).
+Automatic clipboard sends copied text only. Copied images and files go to the other device as files when you choose
+**Send copied item**.
 Its own images and files reach this computer the same way, as files; the clipboard offer protocol
 (`clipboard_files_draft1`) is not in rust/client yet.
 

@@ -983,7 +983,7 @@ at most 500 entries, shown and cleared in Settings, like the remote control sess
 ### Open links right away (`links_open_draft1`)
 
 Status: **Draft, edition only.** "Open on Mac" from the phone's share sheet. The Mac sets
-`links_open_draft1` in `features.update` when Web links is on for that phone; it means the Mac
+`links_open_draft1` in `features.update` when Links is on for that phone; it means the Mac
 understands the `open` action. The phone then sends `quick.request` with `feature: "links"`,
 `action: "open"` and the link as `value` (same validation as `offer`); without the key it sends
 `offer`. If the Mac's own "Open links from other devices right away" setting is on (off by default), it
@@ -1024,7 +1024,7 @@ change back for 10 seconds, so two devices following each other cannot loop.
 Status: **Draft, edition only.** "Take photo with OnePlus 11" on the Mac opens a full-screen camera on
 the phone; the photo comes back as an ordinary file.
 
-**Negotiation.** The phone sets `camera_draft1` when its "Take photos for the Mac" switch is on for
+**Negotiation.** The phone sets `camera_draft1` when its "Take photos for another device" switch is on for
 that Mac (on by default; Android asks for the camera permission the first time it is used). The
 Mac sets it when it can ask (always, in builds that have the feature).
 
@@ -1161,7 +1161,7 @@ stream shares the session instead of using a second connection, how it adapts to
 measured: [screen-sharing.md](screen-sharing.md).
 
 **Negotiation.** `features.update` gains the boolean key `screen_draft1`. The phone sets it when
-"Share screen with Macs" is on for that Mac (off by default; a global switch with per-Mac choices, like
+"Share screen with other devices" is on for that Mac (off by default; a global switch with per-Mac choices, like
 the phone's other features). The Mac sets it when its "Show phone screens" switch is on (off by
 default; one switch for every phone). The grant per device lives on the phone because the phone's
 content is what is shared, as remote control's grant lives on the Mac it controls; the Mac's switch
@@ -1206,8 +1206,8 @@ allowed then, so the Mac waits rather than asking again: Android's "user present
 while the keyguard still reads locked for a moment, and while the screen is on at the lock screen the
 phone looks again every half second until the request expires. A Mac on Ask each time or Off is asked as above.
 Lowering access ends a screenshot share at once with `screen.stop` `disabled`: the Mac set to Ask each
-time or Off, Unattended access turned off for a Mac on Default, Share screen with Macs turned off, or the
-device found to be an agent. A video share the person approved stays. Share screen with Macs turned on
+time or Off, Unattended access turned off for a Mac on Default, Share screen with other devices turned off, or the
+device found to be an agent. A video share the person approved stays. Share screen with other devices turned on
 by settings sync from a Mac (Show phone screens) never allows unattended viewing: shares are asked on
 the phone until it is turned on there, and it cannot be turned on while a Mac controls the phone.
 
@@ -1516,7 +1516,7 @@ without the key keeps the view-only stream exactly as above.
 
 **Negotiation and grants.** `features.update` gains the boolean key `phone_control_draft1`. The Mac sets it
 while Show phone screens is on: it is the controller and grants nothing. The phone sets it for a Mac only
-while Share screen with Macs is on for that Mac and the Mac has a phone control grant on the phone:
+while Share screen with other devices is on for that Mac and the Mac has a phone control grant on the phone:
 
 | Grant on the phone | Meaning |
 | --- | --- |
@@ -2412,7 +2412,7 @@ and starts off for every server.
 | `clipboard_request` | `clipboard_request_draft1` | Ask for your clipboard | `clipboard.request`; every request needs a tap |
 | `notify` | `notify_draft1` | Send you notifications | `notify.post` in the "Agent messages" channel |
 | `ask` | `ask_draft1` | Ask you questions | `ask.*` in the "Agent questions" channel |
-| `ring` | `find_device` | Ring this phone | `find.start`, `find.stop`, `ping.request` |
+| `ring` | `find_device` | Ring your phone | `find.start`, `find.stop`, `ping.request` |
 | `battery` | `battery` | See battery | receive `battery.update` |
 | `codes` | `agent_codes_draft1` | Read codes | `codes.query`: one-time codes your Macs (or an agent with Detect codes) found in your messages and mail |
 | `codes_detect` | `codes_detect_draft1` | Detect codes | receive `codes.candidate`: your code text messages when no Mac reads codes |

@@ -13,7 +13,7 @@ The sharing device chooses among connected, trusted devices with the required fe
 3. The only eligible connected device.
 4. Otherwise, show the list.
 
-**Settings > Media and quick actions > When I share** chooses **Send to the device I'm using** (default) or **Always ask**. This choice and the last successful destination stay on this phone. Always ask preselects the suggested device without sending. Offline devices stay visible; an offline computer can be chosen for files only (see Files below).
+**Settings > Sharing > Files > More options > When I share** chooses **Send to the device I'm using** (default) or **Always ask**. This choice and the last successful destination stay on this phone. Always ask preselects the suggested device without sending. Offline devices stay visible; an offline computer can be chosen for files only (see Files below).
 
 Automatic sending has a visible 1.5-second grace period with **Change** and **Cancel**. Backgrounding pauses it; returning starts a full grace period. Change cancels automatic sending and opens the list. The destination and authenticated session are fixed before dispatch. A disconnect, replacement session or permission change fails that attempt instead of choosing another device. Retry is an explicit action and may use the named device's new session. Rotation preserves the operation; process death requires a fresh choice.
 
@@ -21,7 +21,7 @@ Links request browser opening. Unset **Open links from other devices right away*
 
 Plain text uses the named device's Clipboard grant and normal delivery acknowledgement. `share_receive_draft1` adds `clipboard.share`, which shows a small notification with only the sender name. Older Macs receive `clipboard.update`. Text over 32 KiB asks to be sent as a file. Files use the normal transfer queue; the sheet follows its own batch and retries only failed files.
 
-A device whose switch is off on this phone can be chosen too: the button then reads **Turn on Files** (or Web links, or Clipboard). With Bridgey off, the sheet offers **Turn on Bridgey** and shows the list as devices come back; nothing is sent without a tap.
+A device whose switch is off on this phone can be chosen too: the button then reads **Turn on Files** (or Links, or Clipboard). With Bridgey off, the sheet offers **Turn on Bridgey** and shows the list as devices come back; nothing is sent without a tap.
 
 Servers are listed for files only, after the computers and only while connected. They are never suggested, never sent to by the countdown and never offered in Android's share sheet by name.
 
@@ -49,7 +49,7 @@ If the connection drops and the files resume by themselves, the sheet says so in
 
 Only the presence portion of PR #7 is ported: `device_presence_draft1`, strict shared vectors, the Mac sampler/publisher and Android's in-memory store. PR #7 should rebase onto this change. Notification routing, call/media work from #5, Attach drafts and Mac send/menu-bar choosers are outside this change.
 
-**Mac Settings > Notifications > Share when I'm using this device** starts on and can be turned off. Sampling runs only while a trusted, compatible protocol-2 phone subscribes. Agent devices and Mac peers cannot subscribe. The Mac reads aggregate idle time, without keys, foreground app names, screenshots or browsing history. Lock and sleep report unavailable immediately.
+**Mac Settings > Phone > Notifications > Share when I'm using this Mac** starts on and can be turned off. Sampling runs only while a trusted, compatible protocol-2 phone subscribes. Agent devices and Mac peers cannot subscribe. The Mac reads aggregate idle time, without keys, foreground app names, screenshots or browsing history. Lock and sleep report unavailable immediately.
 
 Samples carry active/idle/locked/unknown and whole seconds since input. Android uses its own monotonic arrival time, expires samples at 20 seconds, and adds sample age to the input age. Sequence fences reject reordered packets and survive same-session opt-out. Reconnect, disconnect and forgetting invalidate old samples. See [the contract](protocol-contract.md) and [shared vectors](../protocol/test-vectors/device-presence-v1.json).
 

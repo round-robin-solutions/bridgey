@@ -11,12 +11,12 @@ devices can show. Note anything surprising with the time, so it can be matched t
    connected.
 2. On the phone, open the Mac's device page: there is no Remote control row yet (off on both
    sides by default).
-3. On the Mac, Settings > Remote control: turn on Remote control. Nothing is asked yet if no
-   phone is allowed. Turn on the OnePlus 11 in "Phones allowed to control this Mac": macOS shows
+3. On the Mac, Settings > Control > Remote control: turn it on. Nothing is asked yet if no
+   device is allowed. Turn on the OnePlus 11 in "Devices allowed to control this Mac": macOS shows
    its Accessibility prompt once. Allow Bridgey in Privacy & Security > Accessibility. Back in
    Bridgey the row turns to Allowed within a second.
 4. Settings > Devices > OnePlus 11 shows "Allow remote control" on, matching the pane.
-5. On the phone, Settings > Remote control: turn it on. The Mac's device page now has a Remote
+5. On the phone, Settings > Control > Remote control: turn it on. The Mac's device page now has a Remote
    control row, and a long press on the Bridgey icon shows "Control <Mac name>".
 
 ## Touchpad
@@ -52,10 +52,10 @@ devices can show. Note anything surprising with the time, so it can be matched t
 
 | Check | Expected |
 | --- | --- |
-| Stop on the phone | The pill goes at once; the phone offers Start again; log: "Stopped on the phone" |
+| Stop on the phone | The pill goes at once; the phone offers Start again; log: "Stopped on the other device" |
 | Stop in the Mac pill (one click, Bridgey not in front) | Ends at once, even over a full-screen slideshow; the phone says "Stopped on <Mac>"; log: "Stopped on this Mac" |
 | Control-Option-Escape on the Mac | Same as the pill |
-| Press the phone's power button | Ends within a second; log: "Phone screen turned off" |
+| Press the phone's power button | Ends within a second; log: "The other device’s screen turned off" |
 | Home gesture or switch apps on the phone | Ends; back in Bridgey it starts again by itself while the Mac still allows this phone. After Stop on either end, or once the Mac no longer allows it, it waits for Start again |
 | Turn the phone on its side and back during a session | The session goes on: the pill stays on the Mac and nothing is asked again. In Slides the laser pad stands beside the buttons |
 | Turn off Wi-Fi on the phone during a session | The Mac ends the session within about 6 seconds (or at once when the connection drops); the pill goes; no button stays pressed |
@@ -68,7 +68,7 @@ devices can show. Note anything surprising with the time, so it can be matched t
 
 | Check | Expected |
 | --- | --- |
-| Settings > Remote control > Session log after the tests above | One row per session and per refused start: device, time, duration, counts (moves, clicks, scrolls, keys, texts, slide actions) and how it ended |
+| Settings > Control > Remote control > Session log after the tests above | One row per session and per refused start: device, time, duration, counts (moves, clicks, scrolls, keys, texts, slide actions) and how it ended |
 | Open `~/Library/Application Support/in.roundrobin.bridgey/remote-control-audit.json` | Mode `-rw-------`; contains no typed text, key names or positions |
 | Clear log | The list empties and the file is gone |
 

@@ -13,7 +13,7 @@ default), and for codes, the Mac app with **Codes from messages** on, or a serve
 Linux (x86_64 or aarch64) and macOS:
 
 ```sh
-curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.2.0/install.sh | sh
+curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.3.0/install.sh | sh
 ```
 
 It downloads the build for this machine, checks it against `SHA256SUMS`, and puts `bridgey` in
@@ -81,7 +81,7 @@ Bridgey, **Devices**, this server, **Permissions**. Each switch asks **How long?
 | Ask for your clipboard | ask for it; you tap Send each time |
 | Send you notifications | post in "Agent messages" |
 | Ask you questions | post questions with answer buttons in "Agent questions" |
-| Ring this phone | ring it (stops by itself after 60 seconds) |
+| Ring your phone | ring it (stops by itself after 60 seconds) |
 | See battery | read the level and charging state |
 | Read codes | read one-time codes your Mac found in messages and mail |
 
@@ -129,7 +129,7 @@ needs a `bridgey` newer than 0.3.0; with an older one the phone says to update i
 
 ## 6. Detect codes (optional)
 
-A server can read one-time codes for the phone when no Mac is reading, with the same model, prompt and
+A server can read one-time codes for the phone when no other device is reading, with the same model, prompt and
 guard as the Mac ([mesh-and-codes.md](mesh-and-codes.md)). It needs about 300 MB of memory while a code
 is being read (the model unloads after 15 idle minutes) and 253 MB on disk.
 

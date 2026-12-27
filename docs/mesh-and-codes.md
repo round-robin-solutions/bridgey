@@ -216,7 +216,7 @@ third device, except the two relays below, which carry only data that is safe to
 
 One list, three groups: **Phones**, **Macs**, **Servers**. A server paired with this Mac opens a page with "What this
 server can do here" (the grants this Mac gives, the same rows and wording as the phone) and its Activity. Servers
-paired only with a phone stay under "Agents on <phone>" (today's mirror), marked "Paired with <phone>". A server
+paired only with a phone stay under "Servers paired with <phone>" (today's mirror), marked "Paired with <phone>". A server
 paired with both shows once, with two sections.
 
 ### 4.4 Settings sync without a hub
@@ -290,7 +290,7 @@ Phase 1 (built; contract tables and vectors updated):
 | `codes_detect_draft1` | New draft key, appended last on both apps (`knownDraftFeatureKeys`, `KNOWN_DRAFT_FEATURE_KEYS`) and in the CLI. An agent sets it while it has the model runner and a model; the phone sets it for an agent while Detect codes is on |
 | `codes.candidate` | Phone to agent, 4 KiB: `version` 1, `candidateId`, `source` (`sms`), `app` (`messages`), `sender` (at most 64), `text` (1 to 600 UTF-16 units, joined and gated), `postedAt` |
 | `codes.detected` | Agent to phone, 512 B: `version` 1, `candidateId`, `outcome` (`found`, `none`, `failed`), `code` (4 to 12 letters or digits, with `found` only), `reason` (with `failed`) |
-| Grant `codes_detect` | "Detect codes" / "Находить коды", detail "Reads your code messages when no Mac is reading". Never in a preset |
+| Grant `codes_detect` | "Detect codes" / "Находить коды", detail "Reads your code messages when no other device is reading". Never in a preset |
 | Audit action `codes.detect` | Phone: "Read a code message", detail the app's name. Server: outcome and app |
 | `codes.result` `readers` | Now counts agents that can detect, as well as Macs |
 
@@ -375,7 +375,7 @@ Round Robin's relay `https://bridgey-otp-proxy.cs-share.workers.dev` (services/o
   the text anyway. A server with Detect codes is one of Rahul's own machines, chosen by him for this job. The cloud is a
   third party (Cloudflare), so it comes last: the phone uses it only when no server is connected at all, and only
   while some server has Read codes on (the codes are for servers; the phone shows the text message itself).
-- **Its own opt-in.** Settings > Codes > "Use cloud when no Mac is reading", off until chosen, never synced. Turning it
+- **Its own opt-in.** Settings > Notifications and calls > Codes from messages > "Use cloud when no device is reading", off until chosen, never synced. Turning it
   on shows the same consent as the Mac's Cloud engine: the message text, code included, goes through Round Robin's relay
   to Cloudflare Workers AI; nothing is stored there; email previews never go to the cloud.
 - **Text messages only.** Only the text-message path (`AgentHub.smsCandidate`) calls the cloud; mail previews never do
