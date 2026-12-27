@@ -487,10 +487,12 @@ final class ProtocolGoldenVectorsTests: XCTestCase {
 
     /// The Mac is the remote control host: it accepts exactly what the phone may send.
     func testRemoteInputAsTheHostReadsIt() throws {
-        try each("remoteInput") { vector in
-            let data = try JSONSerialization.data(withJSONObject: vector["plaintext"] as Any)
-            let result: Any = RemoteInputMessage.parse(kind: vector["kind"] as! String, data: data).map { Self.describe($0.command) } ?? "reject"
-            return Self.same(result, vector["expect"])
+        for group in ["remoteInput", "remoteEdit"] {
+            try each(group) { vector in
+                let data = try JSONSerialization.data(withJSONObject: vector["plaintext"] as Any)
+                let result: Any = RemoteInputMessage.parse(kind: vector["kind"] as! String, data: data).map { Self.describe($0.command) } ?? "reject"
+                return Self.same(result, vector["expect"])
+            }
         }
     }
 
@@ -633,6 +635,7 @@ final class ProtocolGoldenVectorsTests: XCTestCase {
         case .dragEnd: return ["command": "dragEnd"]
         case let .text(text): return ["command": "text", "text": text]
         case let .key(key, shift): return ["command": "key", "key": key.rawValue, "shift": shift]
+        case let .edit(action): return ["command": "edit", "action": action.rawValue]
         case let .present(action, x, y):
             var value: [String: Any] = ["command": "present", "action": action.rawValue]
             if let x { value["x"] = x }

@@ -6919,6 +6919,115 @@
    "expect": "reject"
   }
  ],
+ "remoteEdit": [
+  {
+   "name": "copy",
+   "kind": "input.edit",
+   "plaintext": {
+    "version": 1,
+    "inputSessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "sequence": 7,
+    "action": "copy"
+   },
+   "expect": {
+    "command": "edit",
+    "action": "copy"
+   },
+   "android": {
+    "type": "Edit",
+    "action": "copy"
+   }
+  },
+  {
+   "name": "paste",
+   "kind": "input.edit",
+   "plaintext": {
+    "version": 1,
+    "inputSessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "sequence": 7,
+    "action": "paste"
+   },
+   "expect": {
+    "command": "edit",
+    "action": "paste"
+   },
+   "android": {
+    "type": "Edit",
+    "action": "paste"
+   }
+  },
+  {
+   "name": "unknown fields are ignored",
+   "kind": "input.edit",
+   "plaintext": {
+    "version": 1,
+    "inputSessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "sequence": 7,
+    "action": "paste",
+    "modifiers": [
+     "shift"
+    ]
+   },
+   "expect": {
+    "command": "edit",
+    "action": "paste"
+   }
+  },
+  {
+   "name": "cut is not allowed",
+   "kind": "input.edit",
+   "plaintext": {
+    "version": 1,
+    "inputSessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "sequence": 7,
+    "action": "cut"
+   },
+   "expect": "reject"
+  },
+  {
+   "name": "a key name is not an action",
+   "kind": "input.edit",
+   "plaintext": {
+    "version": 1,
+    "inputSessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "sequence": 7,
+    "action": "v"
+   },
+   "expect": "reject"
+  },
+  {
+   "name": "action missing",
+   "kind": "input.edit",
+   "plaintext": {
+    "version": 1,
+    "inputSessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "sequence": 7
+   },
+   "expect": "reject"
+  },
+  {
+   "name": "action as a number",
+   "kind": "input.edit",
+   "plaintext": {
+    "version": 1,
+    "inputSessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "sequence": 7,
+    "action": 1
+   },
+   "expect": "reject"
+  },
+  {
+   "name": "sequence 0",
+   "kind": "input.edit",
+   "plaintext": {
+    "version": 1,
+    "inputSessionId": "c0ffee00-1234-4abc-8def-0123456789ab",
+    "sequence": 0,
+    "action": "copy"
+   },
+   "expect": "reject"
+  }
+ ],
  "browseRef": [
   {
    "name": "media ID",

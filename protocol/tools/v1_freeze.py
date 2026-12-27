@@ -47,6 +47,7 @@ VECTORS = [
     ("protocol/test-vectors/protocol-v1.json", "callsRequest", ["calls"]),
     ("protocol/test-vectors/protocol-v1.json", "clipboardOffer", ["clipboard_files_draft1"]),
     ("protocol/test-vectors/protocol-v1.json", "remoteInput", ["remote_input_draft1"]),
+    ("protocol/test-vectors/protocol-v1.json", "remoteEdit", ["remote_edit_draft1"]),
     ("protocol/test-vectors/protocol-v1.json", "browseRef", ["files_browse_draft1"]),
     ("protocol/test-vectors/protocol-v1.json", "focusState", ["focus_sync_draft1"]),
     ("protocol/test-vectors/protocol-v1.json", "actionsCatalog", ["mac_actions_draft1"]),

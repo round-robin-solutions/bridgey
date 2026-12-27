@@ -188,6 +188,7 @@ final class RemoteInputHostTests: XCTestCase {
         message("input.text", ["text": "correct horse battery staple"])
         message("input.key", ["key": "return"])
         message("input.key", ["key": "previous_app"])
+        message("input.edit", ["action": "paste"])
         message("input.present", ["action": "next"])
         message("input.present", ["action": "start"])
         XCTAssertEqual(injector.calls, [
@@ -198,12 +199,13 @@ final class RemoteInputHostTests: XCTestCase {
             .type("correct horse battery staple"),
             .press([KeyStroke(keyCode: KeyStroke.Code.returnKey)]),
             .press([KeyStroke(keyCode: KeyStroke.Code.tab, modifiers: .command)]),
+            .press([KeyStroke(keyCode: KeyStroke.Code.v, modifiers: .command)]),
             .press([KeyStroke(keyCode: KeyStroke.Code.pageDown)]),
             .press([KeyStroke(keyCode: KeyStroke.Code.p, modifiers: [.option, .command])]),
         ])
         message("input.session.stop", ["reason": "user"])
         let entry = host.audit.entries.first!
-        XCTAssertEqual(entry.counts, ["pointer": 1, "button": 2, "scroll": 1, "text": 1, "key": 2, "present": 2])
+        XCTAssertEqual(entry.counts, ["pointer": 1, "button": 2, "scroll": 1, "text": 1, "key": 3, "present": 2])
         XCTAssertEqual(entry.endReason, "user")
         XCTAssertTrue(entry.accepted)
     }

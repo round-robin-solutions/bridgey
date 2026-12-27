@@ -355,6 +355,22 @@ i("sequence 0", "input.pointer", {"dx":1,"dy":1,"sequence":0}, "reject")
 i("session ID not a UUID", "input.pointer", {"dx":1,"dy":1,"inputSessionId":"x"}, "reject")
 i("version 2", "input.pointer", {"dx":1,"dy":1,"version":2}, "reject")
 
+# Copy and Paste (input.edit, remote_edit_draft1): a group of its own, because remoteInput pins the frozen kinds.
+edits = []
+def ed(name, fields, expect, android=None):
+    p = {"version":1,"inputSessionId":IS,"sequence":7}; p.update(fields)
+    v = {"name":name,"kind":"input.edit","plaintext":p,"expect":expect}
+    if android: v["android"] = android
+    edits.append(v)
+ed("copy", {"action":"copy"}, {"command":"edit","action":"copy"}, {"type":"Edit","action":"copy"})
+ed("paste", {"action":"paste"}, {"command":"edit","action":"paste"}, {"type":"Edit","action":"paste"})
+ed("unknown fields are ignored", {"action":"paste","modifiers":["shift"]}, {"command":"edit","action":"paste"})
+ed("cut is not allowed", {"action":"cut"}, "reject")
+ed("a key name is not an action", {"action":"v"}, "reject")
+ed("action missing", {}, "reject")
+ed("action as a number", {"action":1}, "reject")
+ed("sequence 0", {"action":"copy","sequence":0}, "reject")
+
 # Files 2.0 browse refs (docs/protocol.md "References"): the Mac reads them from media.page and the phone from
 # every browse request, so both must accept exactly the same refs. Hidden names parse; resolution refuses them.
 PL = "AbCdEfGhIjKlMnOpQrStUv"
@@ -1221,6 +1237,7 @@ out = {
   "callsRequest": calls,
   "clipboardOffer": offers,
   "remoteInput": inp,
+  "remoteEdit": edits,
   "browseRef": refs,
   "focusState": focus,
   "actionsCatalog": catalog,

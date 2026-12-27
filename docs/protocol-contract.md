@@ -160,7 +160,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 15 draft; message kinds 30 core, 130 extension, 44 draft.
+Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 16 draft; message kinds 30 core, 130 extension, 45 draft.
 
 ### Feature keys
 
@@ -215,6 +215,7 @@ Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature
 | `notification_routing_draft1` | edition-draft | draft | no | false |
 | `handoff_takeover_draft1` | edition-draft | draft | no | false |
 | `notification_app_off_draft1` | edition-draft | draft | no | false |
+| `remote_edit_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
 
@@ -241,7 +242,7 @@ Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature
 
 ### Messages
 
-204 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
+205 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
 
 #### `pairing.*`
 
@@ -938,6 +939,7 @@ Exactly these keys. Reports observed local results and capability limits, not su
 | `input.drag` | edition-draft | extension | controller-to-host | remote_input_draft1 | yes | sequence | 2,048 B | sessionId, messageId, nonce, ciphertext | android, macos |
 | `input.text` | edition-draft | extension | controller-to-host | remote_input_draft1 | yes | sequence | 2,048 B | sessionId, messageId, nonce, ciphertext | android, macos |
 | `input.key` | edition-draft | extension | controller-to-host | remote_input_draft1 | yes | sequence | 2,048 B | sessionId, messageId, nonce, ciphertext | android, macos |
+| `input.edit` | edition-draft | draft | controller-to-host | remote_edit_draft1 | yes | sequence | 2,048 B | sessionId, messageId, nonce, ciphertext | android, macos |
 | `input.present` | edition-draft | extension | controller-to-host | remote_input_draft1 | yes | sequence | 2,048 B | sessionId, messageId, nonce, ciphertext | android, macos |
 
 `input.session.start`
@@ -1021,6 +1023,15 @@ A phone that receives it answers input.session.stop, reason unsupported.
 - `sequence`: integer
 - `key`: left | right | up | down | return | escape | tab | space | backspace | page_up | page_down | home | end | f5 | previous_app
 - `modifiers`: optional: [] or ["shift"] (not with previous_app)
+
+`input.edit`
+
+- `version`: integer, 1
+- `inputSessionId`: string
+- `sequence`: integer
+- `action`: copy | paste
+
+Copy or Paste in the host's frontmost app; the host picks the keys (macOS Command-C and Command-V). A message of its own because input.key is frozen. Only to a host whose latest map shows remote_edit_draft1; anything else than the two actions is dropped.
 
 `input.present`
 
