@@ -42,9 +42,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -113,8 +115,7 @@ import dev.bridgey.android.ui.settingsRoute
 import dev.bridgey.android.ui.UiPreferences
 import dev.bridgey.android.ui.deviceIcon
 import dev.bridgey.android.ui.deviceRings
-import dev.bridgey.android.ui.liveTransfers
-import dev.bridgey.android.ui.showsCancelAll
+import dev.bridgey.android.ui.transferCards
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.rememberAnimatorScale
 import dev.bridgey.android.ui.motion.resolveMotion
@@ -132,6 +133,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 
 private enum class PermissionPrompt {
     BridgeyNotifications,
@@ -844,22 +846,49 @@ private fun BridgeyApp(
         setRemoteStart = settings::setUpdatesRemoteStart,
         setAuto = settings::setUpdatesAutoAll,
     )
-    val homeLive = buildList {
+    val homeLive = buildList<LiveCard> {
         // A Mac asked to pair while this phone was not taking pairings, or Allow pairing is counting down.
         pairingRequest?.let { add(LiveCard.PairingRequest(it)) } ?: armedSeconds.takeIf { it > 0 }?.let { add(LiveCard.PairingReady(it)) }
         if (updateAllState.offered) add(LiveCard.UpdateAll(updateAllState))
         reconnectCard(target)?.let(::add)
-        if (phoneRinging && connected != null) add(LiveCard.Ringing(connected.peerName))
-        receivedLink?.takeIf { linksAvailable && connected != null }?.let { add(LiveCard.Link(it, connected!!.peerName)) }
-        val cancelAll = showsCancelAll(fileTransfers.values)
-        liveTransfers(fileTransfers).forEachIndexed { index, transfer -> add(LiveCard.Transfer(transfer, cancelAll = cancelAll && index == 0)) }
+        // Both name the device they came from, whichever one the send bar aims at.
+        if (phoneRinging) {
+            val from = pairing.phoneRingingDeviceId
+            add(LiveCard.Ringing(rings.firstOrNull { it.deviceId != null && it.deviceId == from }?.name ?: connected?.peerName ?: context.getString(R.string.brand_name)))
+        }
+        receivedLink?.takeIf { link -> link.deviceId?.let { pairing.isFeatureAvailable(BridgeyFeature.LINKS, it) } ?: linksAvailable }
+            ?.let { add(LiveCard.Link(it.url, it.deviceName)) }
+        addAll(transferCards(fileTransfers))
+    }
+    // The target's media on Home while it plays. The media state belongs to the selected device, so both must agree.
+    val homeMediaOn = target != null && connected?.deviceId == target.deviceId && BridgeyFeature.MEDIA in availableWith(target.deviceId)
+    var mediaPlayedAt by remember(target?.deviceId) { mutableLongStateOf(0L) }
+    LaunchedEffect(target?.deviceId, homeMediaOn && media.playing) {
+        while (homeMediaOn && media.playing) {
+            mediaPlayedAt = System.currentTimeMillis()
+            delay(30_000)
+        }
+    }
+    val homeMedia = homeMediaOn && media.ready && dev.bridgey.android.ui.showsHomeMedia(media.playing, mediaPlayedAt, now)
+    val homeArtwork = remember(homeMedia, media.artwork) { if (homeMedia) decodeArtwork(media.artwork) else null }
+    val homeScope = rememberCoroutineScope()
+    var clipboardDeliveries by remember { mutableIntStateOf(0) }
+    fun sendBlockFor(feature: BridgeyFeature): dev.bridgey.android.ui.SendBlock? {
+        val connection = connectionOf(target?.deviceId)
+        return dev.bridgey.android.ui.sendBlock(
+            target,
+            connected = connection != null,
+            here = settings.isEnabled(feature, target?.deviceId),
+            there = connection?.state?.remoteFeatures?.get(feature) != false,
+        )
     }
     val folderUi = rememberFolderUi(pairing, settings, snackbar, { stack.push(Route.Places) }, folderQuestion, onFolderQuestionHandled)
     val liveActions = LiveActions(
         cancelTransfer = pairing::cancelFileTransfer,
         cancelAllTransfers = { pairing.cancelFileTransfer() },
         retryTransfer = pairing::retryFileTransfer,
-        dismissTransfers = pairing::clearTransferHistory,
+        cancelTransfers = pairing::cancelFileTransfers,
+        dismissTransfer = pairing::dismissTransfer,
         openLink = pairing.quickActions::openLink,
         dismissLink = pairing.quickActions::dismissLink,
         stopRinging = pairing::stopFinding,
@@ -1019,9 +1048,12 @@ private fun BridgeyApp(
                     state = HomeState(
                         rings = rings,
                         target = target,
-                        targetDetail = target?.deviceId?.let(pairing::deviceActivityLabel),
+                        targetDetail = target?.deviceId?.let(pairing::deviceActivityShort),
+                        clipboardBlock = sendBlockFor(BridgeyFeature.CLIPBOARD),
+                        filesBlock = sendBlockFor(BridgeyFeature.FILES),
+                        clipboardDeliveries = clipboardDeliveries,
                         activity = activity,
-                        live = homeLive,
+                        live = if (homeMedia) homeLive + LiveCard.Media(media, homeArtwork) else homeLive,
                         canSendClipboard = target != null && BridgeyFeature.CLIPBOARD in availableWith(target.deviceId),
                         canAttach = target != null && BridgeyFeature.FILES in availableWith(target.deviceId),
                         now = now,
@@ -1029,16 +1061,25 @@ private fun BridgeyApp(
                     ),
                     actions = HomeActions(
                         openSettings = { stack.push(Route.Settings) },
-                        selectRing = { ring -> pickedTarget = ring.deviceId; pairing.selectDevice(ring.deviceId) },
                         openDevice = { ring -> ring.deviceId?.let { stack.push(Route.Device(it)) } },
                         pairRing = { ring -> ring.peer?.host?.let { pairing.pair(it, ring.peer.port ?: 42_458, ring.peer.deviceNameHint, ring.peer.deviceIdHint, ring.peer.addresses) } ?: run { pairDialog = true } },
                         addDevice = { pairDialog = true },
                         pickTarget = { pickedTarget = it; pairing.selectDevice(it) },
                         sendClipboard = {
                             val deviceId = target?.deviceId
-                            screenshotAccess.beforeSend(pairing.clipboardOffersAvailable(deviceId)) { pairing.sendClipboard(deviceId) }
+                            screenshotAccess.beforeSend(pairing.clipboardOffersAvailable(deviceId)) {
+                                pairing.sendClipboard(deviceId) { result ->
+                                    if (result == ClipboardSendResult.DELIVERED) homeScope.launch { clipboardDeliveries++ }
+                                }
+                            }
                         },
                         attach = { attach.open(target?.deviceId) },
+                        explainBlock = { feature, block ->
+                            homeScope.launch {
+                                snackbar.currentSnackbarData?.dismiss()
+                                snackbar.showSnackbar(dev.bridgey.android.ui.sendBlockMessage(context, feature, block, target?.name.orEmpty()))
+                            }
+                        },
                         lookForDevices = pairing::lookForDevices,
                         live = liveActions,
                     ),
