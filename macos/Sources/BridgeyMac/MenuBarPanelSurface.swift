@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A menu-bar window must report its content height, not accept the previous
-/// (often much taller) connection state's window-height proposal.
+/// A menu-bar window must report its content's size, not accept the window's: the previous connection state was often much
+/// taller, and the other panel layout has another width. Each layout sets its own width (PanelLayout.swift).
 struct MenuBarPanelSurface<Content: View>: View {
     private let content: Content
 
@@ -11,8 +11,7 @@ struct MenuBarPanelSurface<Content: View>: View {
 
     var body: some View {
         content
-            .frame(width: StreamPanelView.width, alignment: .topLeading)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
     }
 }
 
