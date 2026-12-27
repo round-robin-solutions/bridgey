@@ -333,6 +333,16 @@ final class ClipboardHistory: ObservableObject {
         update(entries.filter { $0.id != id })
     }
 
+    /// Undo of a delete: the item goes back where it was, unless the same clip came again meanwhile.
+    func restore(_ entry: ClipboardHistoryEntry, data: Data) {
+        guard !entries.contains(where: { $0.id == entry.id || ($0.hash == entry.hash && $0.kind == entry.kind) }) else { return }
+        let updated = ClipboardHistoryRules.prune(entries + [entry], now: clock())
+        let kept = updated.contains { $0.id == entry.id }
+        let removed = Self.files(leaving: entries, for: updated)
+        entries = updated
+        disk?.save(updated, adding: kept ? (entry.file, data) : nil, removing: removed)
+    }
+
     /// Clear History: pinned items stay unless `keepPinned` is false.
     func clear(keepPinned: Bool) {
         update(keepPinned ? entries.filter(\.pinned) : [])
@@ -347,6 +357,12 @@ final class ClipboardHistory: ObservableObject {
     func text(of entry: ClipboardHistoryEntry) -> String? {
         guard entry.kind == .text else { return nil }
         return disk?.read(entry.file).map { String(decoding: $0, as: UTF8.self) } ?? entry.snippet
+    }
+
+    /// The web address, when the whole text is one.
+    func link(of entry: ClipboardHistoryEntry) -> URL? {
+        guard entry.kind == .text, let text = entry.snippet, Int64(text.utf8.count) == entry.bytes else { return nil }
+        return validatedWebLink(text).flatMap { URL(string: $0) }
     }
 
     /// The item's content as stored.

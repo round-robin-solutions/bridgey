@@ -33,12 +33,15 @@ final class FileTransferWindowController: NSWindowController {
         window.setFrameAutosaveName(Self.autosaveName)
         window.onSpace = { [weak model, weak window] in
             if window?.toggleQuickLook() == true { return }
-            guard let url = model?.selectedURL else { return }
-            window?.showQuickLook([url])
+            guard let urls = model?.selectedURLs else { return }
+            window?.showQuickLook(urls)
         }
         window.onEscape = { [weak model] in model?.escape() ?? false }
-        window.onArrow = { [weak model] step in model?.moveSelection(by: step) ?? false }
+        window.onArrow = { [weak model] step, extending in model?.moveSelection(by: step, extending: extending) ?? false }
         window.onReturn = { [weak model] in model?.openSelection() ?? false }
+        window.onCopy = { [weak model] in model?.copySelection() ?? false }
+        window.onSelectAll = { [weak model] in model?.selectAll() ?? false }
+        window.onDelete = { [weak model] in model?.removeSelection() ?? false }
         model.window = window
         super.init(window: window)
         model.connect(pairing)
@@ -65,8 +68,8 @@ final class FileTransferWindowController: NSWindowController {
         if history { model.scrollToken += 1 }
     }
 
-    /// A transfer starts. The first of a run of transfers brings the window (and Bridgey) forward, as before; the rest
-    /// of the run leave it where it is, closed included. True when it came forward.
+    /// A send started here. The first of a run of transfers brings the window (and Bridgey) forward; the rest of the
+    /// run leave it where it is, closed included. True when it came forward.
     @discardableResult
     func transferStarted() -> Bool {
         guard autoShow.transferStarted(at: ProcessInfo.processInfo.systemUptime) else { return false }
@@ -82,7 +85,7 @@ final class FileTransferWindowController: NSWindowController {
 @MainActor
 final class TransfersWindowModel: ObservableObject {
     @Published var filter = TransfersFilter()
-    @Published var selection: String?
+    @Published private(set) var selection = TransferSelection()
     @Published var pendingSend: [URL]?
     @Published var scrollToken = 0
     @Published private(set) var state = TransfersWindowState()
@@ -107,33 +110,87 @@ final class TransfersWindowModel: ObservableObject {
     private var built: (entries: [TransferHistoryEntry], finished: [FileTransferRow], names: [TransferDevice])?
     private var missingCheck = 0
 
-    var selectedURL: URL? {
-        guard let selection, !state.missing.contains(selection), let item = state.items.first(where: { $0.id == selection }) else { return nil }
-        return item.localURL
+    /// What the window lists, top to bottom, the filter applied. Keys and menus never act on an item it hides.
+    private var shown: [TransferItem] { TransferDays.order(state.items.filter { filter.matches($0) }, now: state.now) }
+
+    private var selectedItems: [TransferItem] { selection.isEmpty ? [] : shown.filter { selection.ids.contains($0.id) } }
+
+    var selectedURLs: [URL] { urls(selectedItems) }
+
+    /// The files of `items` that are still where they were.
+    func urls(_ items: [TransferItem]) -> [URL] {
+        items.compactMap { state.missing.contains($0.id) ? nil : $0.localURL }
     }
 
-    /// The arrow keys move the selection through the items shown (the filter applied), as in Finder; nothing selected
-    /// starts at the first. False when nothing is shown.
-    func moveSelection(by step: Int) -> Bool {
-        let shown = state.items.filter { filter.matches($0) }.map(\.id)
-        guard !shown.isEmpty else { return false }
-        let current = selection.flatMap { shown.firstIndex(of: $0) }
-        let next = current.map { min(shown.count - 1, max(0, $0 + step)) } ?? 0
-        selection = shown[next]
+    /// What a drag or a menu on `item` acts on: the selection when the item is in it, else the item.
+    func targets(for item: TransferItem) -> [TransferItem] {
+        let selected = selectedItems
+        return selected.contains { $0.id == item.id } ? selected : [item]
+    }
+
+    func click(_ id: String, command: Bool, shift: Bool) {
+        selection.click(id, command: command, shift: shift, order: shown.map(\.id))
+    }
+
+    /// The arrow keys move the selection through the items shown, as in Finder, and extend it with Shift. False when
+    /// nothing is shown.
+    func moveSelection(by step: Int, extending: Bool) -> Bool {
+        selection.move(by: step, extending: extending, order: shown.map(\.id))
+    }
+
+    func selectAll() -> Bool {
+        let ids = shown.map(\.id)
+        guard !ids.isEmpty else { return false }
+        selection.selectAll(ids)
         return true
     }
 
-    /// Return opens the selected item, as a double-click does.
+    /// Return opens the selected items, as a double-click does.
     func openSelection() -> Bool {
-        guard let url = selectedURL else { return false }
-        NSWorkspace.shared.open(url)
+        let urls = selectedURLs
+        urls.forEach { NSWorkspace.shared.open($0) }
+        return !urls.isEmpty
+    }
+
+    func copySelection() -> Bool {
+        let urls = selectedURLs
+        guard !urls.isEmpty else { return false }
+        Self.copy(urls)
         return true
     }
+
+    static func copy(_ urls: [URL]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(urls.map { $0 as NSURL })
+    }
+
+    /// The Delete key: off the list; the files stay. The item after the last one is selected, so Delete can go on.
+    func removeSelection() -> Bool {
+        let items = selectedItems
+        guard !items.isEmpty else { return false }
+        let ids = Set(items.map(\.id)), list = shown.map(\.id)
+        let last = list.lastIndex { ids.contains($0) } ?? 0
+        let next = list[(last + 1)...].first ?? list[..<last].last { !ids.contains($0) }
+        remove(items)
+        selection = TransferSelection()
+        if let next { selection.click(next, command: false, shift: false, order: list) }
+        return true
+    }
+
+    func remove(_ items: [TransferItem]) {
+        for item in items {
+            if !item.sessionOnly { history?.remove(item.id) }
+            pairing?.removeFinishedTransfer(id: item.id)
+        }
+        selection.keep(Set(state.items.map(\.id)).subtracting(items.map(\.id)))
+    }
+
+    func clearSelection() { selection = TransferSelection() }
 
     /// Escape closes the picker, then clears the selection.
     func escape() -> Bool {
         if pendingSend != nil { pendingSend = nil; return true }
-        if selection != nil { selection = nil; return true }
+        if !selection.isEmpty { clearSelection(); return true }
         return false
     }
 
@@ -143,6 +200,7 @@ final class TransfersWindowModel: ObservableObject {
         history = pairing.transferHistory
         pairing.objectWillChange.sink { [weak self] _ in self?.changed() }.store(in: &subscriptions)
         pairing.transferHistory.objectWillChange.sink { [weak self] _ in self?.changed() }.store(in: &subscriptions)
+        pairing.waitingSends.objectWillChange.sink { [weak self] _ in self?.changed() }.store(in: &subscriptions)
     }
 
     func pruneHistory() { history?.prune() }
@@ -155,9 +213,15 @@ final class TransfersWindowModel: ObservableObject {
     /// Works the window out from the coordinator now.
     func refreshNow() {
         guard visible, let pairing, let history else { return }
-        let connected = pairing.connectedPhones.map { TransferDevice(id: $0.id, name: $0.name) }
+        let platforms = devicePlatforms(pairing)
+        let connected = pairing.connectedPhones.map { TransferDevice(id: $0.id, name: $0.name, platform: platforms[$0.id]) }
+        let away = awaySendTargets(pairing).map { TransferDevice(id: $0.id, name: $0.name, platform: $0.platform, away: true) }
+        let online = Set(connected.map(\.id))
+        let waiting = pairing.waitingSends.items.map {
+            TransferLive.make($0, deviceName: pairing.phoneName($0.deviceID), filesOff: online.contains($0.deviceID))
+        }
         let trusted = pairing.trustedDevices.map { TransferDevice(id: $0.id, name: $0.name) }
-        refresh(TransfersSource(rows: Array(pairing.fileTransfers.values), entries: history.entries, connected: connected, trusted: trusted,
+        refresh(TransfersSource(rows: Array(pairing.fileTransfers.values), entries: history.entries, waiting: waiting, connected: connected, away: away, trusted: trusted,
                                 route: { pairing.transferRouteChip(for: $0) }, fallbackName: { pairing.phoneName($0) }),
                 now: Date())
         updateTicker()
@@ -167,7 +231,7 @@ final class TransfersWindowModel: ObservableObject {
     func refresh(_ source: TransfersSource, now: Date) {
         let ordered = TransferLiveList.ordered(source.rows)
         record(ordered, now: now)
-        let live = ordered.map { TransferLive.make($0, deviceName: source.deviceName) }
+        let live = ordered.map { TransferLive.make($0, deviceName: source.deviceName) } + source.waiting
         var speeds: [String: Double] = [:]
         for row in ordered { speeds[row.id] = meter.speed(row.id, now: now) }
         feed.update(live: live, speeds: speeds)
@@ -193,11 +257,17 @@ final class TransfersWindowModel: ObservableObject {
         }
         next.hasLive = !live.isEmpty
         next.connected = source.connected
+        next.away = source.away
         var routes: [String: TransferRouteChip] = [:]
         for id in Set(live.compactMap(\.deviceID)).union(source.connected.map(\.id)) { routes[id] = source.route(id) }
         next.routes = routes
         if next != state { state = next }
-        if rebuilt { refreshMissing() }
+        if rebuilt {
+            var kept = selection
+            kept.keep(Set(next.items.map(\.id)))
+            if kept != selection { selection = kept }
+            refreshMissing()
+        }
     }
 
     /// Records each transfer's bytes for the rolling speed.
@@ -214,7 +284,8 @@ final class TransfersWindowModel: ObservableObject {
     /// Speeds and time left move on while nothing reports progress (every second), and Today becomes Yesterday at
     /// midnight (checked every minute while idle).
     private func updateTicker() {
-        let interval: TimeInterval = state.hasLive ? 1 : 60
+        // What waits for a device that is away shows no speed.
+        let interval: TimeInterval = feed.live.contains { !$0.away } ? 1 : 60
         guard ticker == nil || tickerInterval != interval else { return }
         ticker?.invalidate()
         tickerInterval = interval
@@ -248,7 +319,10 @@ final class TransfersWindowModel: ObservableObject {
 struct TransfersSource {
     var rows: [FileTransferRow]
     var entries: [TransferHistoryEntry]
+    /// What waits for devices that are away.
+    var waiting: [TransferLive] = []
     var connected: [TransferDevice] = []
+    var away: [TransferDevice] = []
     var trusted: [TransferDevice] = []
     var route: (String) -> TransferRouteChip? = { _ in nil }
     var fallbackName: (String) -> String = { _ in "" }
@@ -284,7 +358,7 @@ private struct TransfersLiveView: View {
 
     var body: some View {
         BrandRoot(reduceMotion: reduceMotion) {
-            TransfersWindowView(state: model.state, live: model.feed, filter: $model.filter, selection: $model.selection,
+            TransfersWindowView(state: model.state, live: model.feed, filter: $model.filter, selection: model.selection.ids,
                                 pendingSend: $model.pendingSend, scrollToken: model.scrollToken, actions: actions)
         }
         .ignoresSafeArea()
@@ -304,25 +378,22 @@ private struct TransfersLiveView: View {
             guard let pairing else { return }
             _ = SendDispatcher.send(urls: urls, to: id, pairing: pairing)
         }
-        actions.cancel = { [weak pairing] in pairing?.cancelFileTransfer(id: $0) }
-        actions.retry = { [weak pairing] in pairing?.retryFileTransfer(id: $0.id) }
+        actions.cancel = { [weak pairing] in pairing?.cancelTransferOrWaiting(id: $0) }
+        actions.cancelAll = { [weak pairing] in pairing?.cancelEverything() }
+        actions.retry = { [weak pairing] items in items.forEach { pairing?.retryTransfer($0) } }
         actions.resume = { [weak pairing] in pairing?.resumeFolderTransfer(id: $0) }
-        actions.open = { NSWorkspace.shared.open($0) }
-        actions.quickLook = { [weak model] url in model?.window?.showQuickLook([url]) }
-        actions.showInFinder = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
-        actions.copy = { url in
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([url as NSURL])
-        }
-        actions.remove = { [weak pairing, weak history, weak model] item in
-            if !item.sessionOnly { history?.remove(item.id) }
-            pairing?.removeFinishedTransfer(id: item.id)
-            if model?.selection == item.id { model?.selection = nil }
-        }
+        actions.click = { [weak model] in model?.click($0, command: $1, shift: $2) }
+        actions.targets = { [weak model] in model?.targets(for: $0) ?? [$0] }
+        actions.urls = { [weak model] in model?.urls($0) ?? [] }
+        actions.open = { urls in urls.forEach { NSWorkspace.shared.open($0) } }
+        actions.quickLook = { [weak model] urls in model?.window?.showQuickLook(urls) }
+        actions.showInFinder = { NSWorkspace.shared.activateFileViewerSelecting($0) }
+        actions.copy = { TransfersWindowModel.copy($0) }
+        actions.remove = { [weak model] in model?.remove($0) }
         actions.clear = { [weak pairing, weak history, weak model] in
             history?.clear()
             pairing?.clearTransferHistory()
-            model?.selection = nil
+            model?.clearSelection()
         }
         actions.openFolder = {
             let folder = PhoneFilesPaths.receivedFolder()
@@ -333,7 +404,8 @@ private struct TransfersLiveView: View {
     }
 }
 
-/// Send Files…: the open panel as a sheet, then straight to the one connected device, or the picker.
+/// Send Files…: the open panel as a sheet, then straight to the one connected device, or the picker, which also lists
+/// the devices that are away.
 @MainActor
 enum TransfersSend {
     static func choose(pairing: PairingCoordinator, model: TransfersWindowModel) {
@@ -360,7 +432,7 @@ enum TransfersSend {
         let phones = pairing.connectedPhones
         if phones.count == 1 {
             SendDispatcher.send(urls: urls, to: phones[0].id, pairing: pairing)
-        } else if phones.count > 1 {
+        } else if phones.count > 1 || !awaySendTargets(pairing).isEmpty {
             model.pendingSend = urls
         }
     }
@@ -373,24 +445,43 @@ final class TransfersNSWindow: NSWindow {
     let quickLookSource = PhoneQuickLookSource()
     var onSpace: (() -> Void)?
     var onEscape: (() -> Bool)?
-    /// Left and Up are -1, Right and Down +1.
-    var onArrow: ((Int) -> Bool)?
+    /// Left and Up are -1, Right and Down +1; true with Shift, which extends the selection.
+    var onArrow: ((Int, Bool) -> Bool)?
     var onReturn: (() -> Bool)?
+    /// Command-C, Command-A and Delete, on the selected items.
+    var onCopy: (() -> Bool)?
+    var onSelectAll: (() -> Bool)?
+    var onDelete: (() -> Bool)?
     private var placingButtons = false
 
     private var textEditing: Bool { firstResponder is NSTextView || firstResponder is NSTextField }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if !textEditing, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c": if onCopy?() == true { return true }
+            case "a": if onSelectAll?() == true { return true }
+            default: break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         if !textEditing {
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             switch event.keyCode {
             case 49:
                 if let onSpace { onSpace(); return }
             case 53:
                 if onEscape?() == true { return }
             case 123, 126:
-                if event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, onArrow?(-1) == true { return }
+                if flags.isEmpty || flags == .shift, onArrow?(-1, flags == .shift) == true { return }
             case 124, 125:
-                if event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, onArrow?(1) == true { return }
+                if flags.isEmpty || flags == .shift, onArrow?(1, flags == .shift) == true { return }
+            case 51, 117:
+                // Held down it stops after the first, so a long press does not empty the list.
+                if flags.isEmpty || flags == .command, event.isARepeat || onDelete?() == true { return }
             case 36, 76:
                 if onReturn?() == true { return }
             default:

@@ -10,18 +10,15 @@ import UniformTypeIdentifiers
 
 // MARK: - Targets
 
-/// A connected phone a send can go to.
+/// A device a send can go to (SendTargets.swift).
 struct SendTarget: Identifiable, Equatable {
     let id: String
     let name: String
     var battery: RemoteBatteryStatus?
-}
-
-@MainActor
-func sendTargets(_ pairing: PairingCoordinator) -> [SendTarget] {
-    pairing.connectedPhones
-        .filter { pairing.isFeatureAvailable(.files, for: $0.id) }
-        .map { SendTarget(id: $0.id, name: $0.name, battery: $0.state.battery) }
+    /// "android", "macos", "windows" and so on, for its picture; nil when unknown.
+    var platform: String?
+    /// Paired but not connected: a send waits until it is back.
+    var away = false
 }
 
 // MARK: - Candidates
@@ -523,12 +520,7 @@ struct SendSheetView: View {
                     .font(BrandFont.body(12))
                     .foregroundStyle(c.on2)
             } else {
-                HStack(spacing: 8) {
-                    ForEach(state.targets) { target in
-                        SendTargetChip(target: target, selected: target.id == state.targetID) { actions.selectTarget(target.id) }
-                    }
-                    Spacer(minLength: 0)
-                }
+                SendTargetChips(targets: state.targets, selected: state.targetID, select: actions.selectTarget)
             }
         }
         .padding(.horizontal, 20)
@@ -630,12 +622,17 @@ struct SendTargetChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                DeviceRingView(state: .connected, platform: "android", size: 24)
+                DeviceRingView(state: target.away ? .offline : .connected, platform: target.platform, size: 24)
                 Text(target.name)
                     .font(BrandFont.body(12, .semibold))
                     .foregroundStyle(c.on)
                     .lineLimit(1)
-                if let battery = target.battery {
+                if target.away {
+                    Text(L10n.text("sendsheet.away", fallback: "Sends when it\u{2019}s back"))
+                        .font(BrandFont.body(11, .medium))
+                        .foregroundStyle(c.on2)
+                        .lineLimit(1)
+                } else if let battery = target.battery {
                     Text("\(battery.level)%")
                         .font(BrandFont.body(11, .medium))
                         .foregroundStyle(c.on2)
@@ -868,13 +865,33 @@ final class SendSheetModel: ObservableObject {
 
     func open() {
         state.status = nil
+        refreshTargets(opening: true)
         if let target = state.targetID { pairing.refreshPhoneFreeSpace(target) }
         query.start()
         refresh()
     }
 
+    /// Closed, with Send or without: the next one starts empty.
     func closed() {
         query.stop()
+        state.clearSelection()
+        state.added = []
+        state.status = nil
+        override = nil
+        refreshOptimization()
+    }
+
+    /// Command-V: copied files, or a copied picture. False when there is neither.
+    func paste() -> Bool {
+        var urls: [URL] = []
+        for payload in DropPayload.copied() {
+            switch payload {
+            case let .files(list): urls += list
+            case let .image(data, ext): if let url = DroppedData.write(data, ext: ext) { urls.append(url) }
+            case .text, .link: break
+            }
+        }
+        return !urls.isEmpty && add(urls)
     }
 
     func refresh() {
@@ -886,11 +903,14 @@ final class SendSheetModel: ObservableObject {
         refreshOptimization()
     }
 
-    private func refreshTargets() {
-        let targets = sendTargets(pairing)
-        state.targets = targets
-        if state.targetID == nil || !targets.contains(where: { $0.id == state.targetID }) {
-            state.targetID = preferences.defaultDevice(connected: targets.map(\.id), selected: pairing.selectedDeviceID)
+    private func refreshTargets(opening: Bool = false) {
+        let targets = allSendTargets(pairing)
+        if targets != state.targets { state.targets = targets }
+        let picked = SendTargetChoice.pick(targets, current: state.targetID, opening: opening) {
+            preferences.defaultDevice(connected: $0, selected: pairing.selectedDeviceID)
+        }
+        if picked != state.targetID {
+            state.targetID = picked
             if let target = state.targetID { pairing.refreshPhoneFreeSpace(target) }
         }
         refreshFreeSpace()
@@ -981,15 +1001,13 @@ final class SendSheetModel: ObservableObject {
         guard let target = state.targetID else { return }
         let urls = state.selection
         guard !urls.isEmpty else { return }
-        if SendDispatcher.send(urls: urls, to: target, pairing: pairing, optimization: state.optimization) != nil {
+        if let handle = SendDispatcher.send(urls: urls, to: target, pairing: pairing, optimization: state.optimization) {
             preferences.rememberDevice(target)
-            state.clearSelection()
-            state.added = []
-            override = nil
-            refreshOptimization()
             onClose()
+            // The Transfers window comes forward for a send that starts; one that waits is confirmed here, with Undo.
+            if handle.isWaiting { MenuBarDropController.shared.showSentToast(handle) }
         } else {
-            state.status = pairing.fileTransferStatus.map(StatusText.localized) ?? L10n.text("sendsheet.failed", fallback: "Could not send. Check the connection.")
+            state.status = SendDispatcher.failure([.files(urls)], to: target, pairing: pairing)
         }
     }
 }
@@ -1011,8 +1029,8 @@ final class SendSheetWindowController: NSWindowController, NSWindowDelegate {
 
     init(pairing: PairingCoordinator) {
         model = SendSheetModel(pairing: pairing)
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: SendSheetView.width, height: 560),
-                            styleMask: [.titled, .closable, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        let panel = FilePastePanel(contentRect: NSRect(x: 0, y: 0, width: SendSheetView.width, height: 560),
+                                   styleMask: [.titled, .closable, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
         panel.titlebarAppearsTransparent = true
         panel.titleVisibility = .hidden
         panel.title = L10n.text("sendsheet.window", fallback: "Send to device")
@@ -1027,6 +1045,7 @@ final class SendSheetWindowController: NSWindowController, NSWindowDelegate {
         panel.contentViewController = NSHostingController(rootView: SendSheetRoot(model: model))
         panel.delegate = self
         model.onClose = { [weak self] in self?.close() }
+        panel.onPaste = { [weak model] in model?.paste() ?? false }
         if panel.frame.origin == .zero { panel.center() }
     }
 

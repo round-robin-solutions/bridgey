@@ -399,6 +399,7 @@ struct DeviceRingView: View {
     private var symbol: String {
         switch platform {
         case "macos": "laptopcomputer"
+        case "windows", "linux": "desktopcomputer"
         default: "smartphone"
         }
     }

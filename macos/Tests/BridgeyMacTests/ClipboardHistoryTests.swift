@@ -96,6 +96,28 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(shown, [.fileReceived])
     }
 
+    /// Undo of a delete brings the clip and its content back; links are known by the whole text.
+    @MainActor func testUndoRestoresADeletedClip() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("clipboard-undo-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "test.clipboardUndo.\(UUID().uuidString)"))
+        let history = ClipboardHistory(disk: ClipboardHistoryDisk(folder: folder), defaults: defaults)
+        for text in ["https://example.com/a?b=1", "see https://example.com"] {
+            XCTAssertNil(history.record(.text(text), direction: .received, deviceID: "phone", deviceName: "OnePlus 11"))
+        }
+        let link = try XCTUnwrap(history.entries.last)
+        XCTAssertEqual(history.link(of: link)?.absoluteString, "https://example.com/a?b=1")
+        XCTAssertNil(history.link(of: history.entries[0]), "a text with a link in it is not a link")
+        let data = try XCTUnwrap(history.data(of: link))
+        history.delete(link.id)
+        XCTAssertEqual(history.entries.count, 1)
+        history.restore(link, data: data)
+        XCTAssertEqual(history.entries.last, link, "back where it was")
+        XCTAssertEqual(history.text(of: link), "https://example.com/a?b=1")
+        history.restore(link, data: data)
+        XCTAssertEqual(history.entries.count, 2, "once")
+    }
+
     /// Nothing from the history reaches the log, diagnostics or settings sync.
     func testHistoryNeverLogsSyncsOrFeedsDiagnostics() throws {
         let sources = URL(fileURLWithPath: #filePath)

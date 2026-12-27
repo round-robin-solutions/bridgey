@@ -28,6 +28,8 @@ final class MenuBarDropTests: XCTestCase {
             XCTAssertEqual(DropRouter.decide(.icon, mode: mode, connected: [], defaultDevice: a), .collect(notConnected: true), mode.rawValue)
         }
         XCTAssertEqual(DropRouter.decide(.device(a), mode: .springOpen, connected: [b], defaultDevice: b), .collect(notConnected: true))
+        XCTAssertEqual(DropRouter.decide(.device(a), mode: .springOpen, connected: [b], away: [a], defaultDevice: b), .send(deviceID: a, undoToast: true),
+                       "a paired device that is away takes the drop when it is back")
     }
 
     func testPasteboardPayloads() throws {
