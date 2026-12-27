@@ -62,6 +62,7 @@ Action titles and outcomes in the Activity tab (phone and Mac), and the Mac's ex
 | mac.online | Online | В сети |
 | mac.offline | Offline | Не в сети |
 | mac.lastKnown | %1$s is not connected. This is the last state it sent. | %1$s не подключён. Это последнее состояние, которое он прислал. |
+| mac.forget | To forget an agent, open it in Bridgey on %1$s and choose Forget in its menu. | Чтобы забыть агента, откройте его в Bridgey на %1$s и выберите «Забыть» в меню. |
 | mac.pending | Changing on %1$s | Меняем на %1$s |
 | mac.show | Show permissions and activity | Показать разрешения и действия |
 | mac.hide | Hide permissions and activity | Скрыть разрешения и действия |

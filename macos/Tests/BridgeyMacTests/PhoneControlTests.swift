@@ -225,6 +225,22 @@ final class PhoneScreenInputTests: XCTestCase {
         return input
     }
 
+    func testTheClickThatStartsControlIsNotSent() {
+        let input = make()
+        var begun = 0
+        on = false
+        input.begin = { [unowned self] in begun += 1; on = true }
+        input.mouseDown(at: CGPoint(x: 5, y: 400))
+        XCTAssertEqual(begun, 0, "the letterbox starts nothing")
+        input.mouseDown(at: CGPoint(x: 200, y: 400))
+        input.mouseDragged(at: CGPoint(x: 220, y: 400))
+        input.mouseUp(at: CGPoint(x: 220, y: 400))
+        XCTAssertEqual(begun, 1)
+        XCTAssertTrue(sent.isEmpty, "not even when the phone answers before the button is let go")
+        input.mouseDown(at: CGPoint(x: 200, y: 400))
+        XCTAssertEqual(sent.count, 1)
+    }
+
     func testAClickIsATapAtThePictureFraction() {
         let input = make()
         input.mouseDown(at: CGPoint(x: 200, y: 400))
@@ -367,6 +383,31 @@ final class PhoneScreenControlTests: XCTestCase {
         XCTAssertEqual((ack["input"] as? [String: Any])?["op"] as? String, "geometry_ack")
         XCTAssertTrue(screen.controlInput("a", .navigate(.home)))
         XCTAssertEqual(inputs.last?["action"] as? String, "home")
+    }
+
+    /// The first click starts control, unless this phone asks someone each time; after Stop only the button does.
+    func testAClickStartsControlOnlyWhereNobodyIsAskedAndNotAfterStop() throws {
+        let screen = make()
+        screen.receiveStart(start(), from: "a", phoneName: "Pixel", key: key)
+        XCTAssertEqual(presenter.controls.last?.startsOnClick, true)
+        screen.beginControl("a")
+        XCTAssertEqual(presenter.controls.last?.startsOnClick, false, "already asked")
+        try phone(screen, PhoneControlKinds.control, ["version": 1, "streamId": streamID, "sequence": 2, "state": "active", "session": 1,
+                                                     "input": ["touch": true, "pointer": true, "navigation": true]])
+        try phone(screen, PhoneControlKinds.control, ["version": 1, "streamId": streamID, "sequence": 3, "state": "ended", "reason": "local_stop"])
+        XCTAssertEqual(presenter.controls.last?.phase, .off)
+        XCTAssertEqual(presenter.controls.last?.startsOnClick, false, "someone stopped it on the phone")
+
+        let asking = make()
+        asking.receiveStart(start(), from: "a", phoneName: "Pixel", key: key)
+        asking.beginControl("a")
+        try phone(asking, PhoneControlKinds.control, ["version": 1, "streamId": streamID, "sequence": 2, "state": "waiting"])
+        asking.stopShowing("a")
+        var again = try XCTUnwrap(JSONSerialization.jsonObject(with: start()) as? [String: Any])
+        again["streamId"] = "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d"
+        asking.receiveStart(try JSONSerialization.data(withJSONObject: again), from: "a", phoneName: "Pixel", key: key)
+        XCTAssertEqual(presenter.controls.last?.allowed, true)
+        XCTAssertEqual(presenter.controls.last?.startsOnClick, false, "it asked someone last time")
     }
 
     func testAPhoneWithoutTheKeyOrAMalformedObjectIsViewOnly() {

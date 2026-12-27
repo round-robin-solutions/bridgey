@@ -663,7 +663,8 @@ final class PairingCoordinator: ObservableObject {
     fileprivate var smsReplySources: [String: NotificationHistoryItem] = [:]
     private let sendFailures = SendFailureWatcher()
     private var cancelledTransferIDs = Set<String>()
-    private var findDeviceSound: NSSound?
+    private let findMacAlarm = FindMacAlarm()
+    private let findMacPill = RemoteControlIndicator(hotKeyIdentifier: 92)
     private var lastSentBattery: LocalBatteryStatus?
     /// Kept on disk, so the night's drops and retries are still in a report exported next morning.
     private let diagnostics = BridgeyDiagnostics(limit: 1_000, fileURL: BridgeyDiagnostics.defaultFileURL())
@@ -685,6 +686,7 @@ final class PairingCoordinator: ObservableObject {
                 forName: NSApplication.willTerminateNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.stopMacSound()
                     self?.keepResumableIncoming()
                     self?.transferHistory.flush()
                     SmsPictureFiles.clear()
@@ -815,6 +817,13 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.presenter = phoneScreenWindows
         phoneScreenWindows.controlling = phoneScreen
         phoneScreenWindows.reduceMotion = { [weak self] in self?.settings.reduceMotion == true }
+        phoneScreenWindows.sendFiles = { [weak self] urls, id in self?.sendDroppedFiles(urls, to: id) == true }
+        phoneScreen.unavailable = { [weak self] id, name in
+            guard let self, !self.screenAvailable(for: id) else { return nil }
+            let known = self.registry.state(for: id)?.featureStateReceived == true
+            return String(format: known ? L10n.text("screen.status.disabled", fallback: "Share screen with Macs is off on %@")
+                              : L10n.text("screen.status.notConnected", fallback: "%@ is not connected"), name)
+        }
         phoneScreen.phoneControlAvailable = { [weak self] id in self?.registry.state(for: id)?.remotePhoneControl == true }
         phoneScreen.send = { [weak self] id, kind, payload in
             guard let self, let current = self.registry.session(for: id) else { return false }
@@ -1302,6 +1311,7 @@ final class PairingCoordinator: ObservableObject {
         agentsMirror.forget(deviceID)
         callMedia.drop(deviceID, reason: .permissionLost)
         disconnect(deviceID: deviceID)
+        PhoneFilesWindowController.forget(deviceID)
         connectSync()
         BridgeyLog.pairing.notice("pairing revoked peer=\(shortDeviceID(deviceID), privacy: .public)")
     }
@@ -2370,7 +2380,7 @@ final class PairingCoordinator: ObservableObject {
               payload.alertId == "active" else { throw PairingError.invalidMessage }
         if start {
             if !macRinging && featureEnabled(.findDevice, current: current) { recordActivity(.findMac, in: current) }
-            startMacSound()
+            startMacSound(for: current.peerName)
             if macRinging { macRingingFrom = current.remoteDeviceID }
             _ = sendFindCommand(kind: macRinging ? "find.started" : "find.stopped", to: current)
         } else {
@@ -2402,19 +2412,26 @@ final class PairingCoordinator: ObservableObject {
         publish()
     }
 
-    private func startMacSound() {
-        guard !macRinging else { return }
-        guard let sound = NSSound(contentsOfFile: "/System/Library/Sounds/Funk.aiff", byReference: true) else { return }
-        sound.loops = true
-        findDeviceSound = sound
+    /// Rings aloud, with Stop on screen, for a minute at most (FindMacAlarm.swift).
+    private func startMacSound(for name: String) {
+        guard !macRinging, findMacAlarm.start(onTimeout: { [weak self] in self?.macRingTimedOut() }) else { return }
         macRinging = true
-        sound.play()
+        findMacPill.show(title: String(format: L10n.text("panel.find.mac", fallback: "%@ is ringing this Mac"), name),
+                         symbol: "location.fill", screen: nil, topInset: FindMacAlarm.pillInset) { [weak self] in self?.stopFinding() }
+    }
+
+    private func macRingTimedOut() {
+        let caller = macRingingFrom.flatMap { registry.session(for: $0) }
+        stopMacSound()
+        // The device that asked stops showing that this Mac rings.
+        if let caller { _ = sendFindCommand(kind: "find.stopped", to: caller) }
     }
 
     private func stopMacSound() {
+        guard macRinging else { return }
         macRingingFrom = nil
-        findDeviceSound?.stop()
-        findDeviceSound = nil
+        findMacAlarm.stop()
+        findMacPill.hide()
         macRinging = false
     }
 
@@ -5885,6 +5902,9 @@ final class PairingCoordinator: ObservableObject {
         Set(connectedPhones.filter(\.state.remoteAgentsMirror).map(\.id))
     }
 
+    /// Permissions agents on connected phones are waiting for, for the panel. Settings > Devices answers them.
+    var agentsWaiting: [AgentWaiting] { agentsMirror.waiting(on: agentsMirrorPhones) }
+
     /// agents.state and codes.read from a phone that advertised the mirror. A malformed payload is dropped; the
     /// session stays.
     private func receiveAgentsMirrorMessage(_ message: PairingMessage, in current: Session) {
@@ -5900,7 +5920,9 @@ final class PairingCoordinator: ObservableObject {
                 diagnostics.record(category: "agents", event: "state_rejected")
                 return
             }
+            let waiting = agentsWaiting
             agentsMirror.received(agents, from: phoneID)
+            if agentsWaiting != waiting { objectWillChange.send() }
             registry.update(phoneID) { $0.agentsStateReceived = true }
             publish()
             BridgeyLog.pairing.notice("agents state peer=\(shortDeviceID(phoneID), privacy: .public) agents=\(agents.count, privacy: .public) codes=\(AgentsMirrorRules.sendsCodesFound(peerSupports: true, stateThisSession: true, agents: agents, now: Date()), privacy: .public)")
@@ -6863,7 +6885,8 @@ extension PairingCoordinator: PhoneFilesHost {
             let browsable = link?.featureStateReceived == true && link?.remoteBrowse == true && isFeatureAvailable(.files, for: phone.id)
             return BrowsablePhone(id: phone.id, name: phone.name, browsable: browsable,
                                   route: registry.session(for: phone.id)?.tunnel.map { $0.route == ConnectRouteKind.lan.rawValue ? .lan : .relay }
-                                      ?? PhoneRouteClassifier.route(host: registry.session(for: phone.id)?.remoteHost))
+                                      ?? PhoneRouteClassifier.route(host: registry.session(for: phone.id)?.remoteHost),
+                                  featuresKnown: link?.featureStateReceived == true)
         }
     }
 
@@ -6882,6 +6905,10 @@ extension PairingCoordinator: PhoneFilesHost {
     func cancelUpload(_ id: String) {
         folders.cancel(id)
     }
+
+    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool { sendDroppedFiles(urls, to: phoneID) }
+
+    func createsFolders(_ phoneID: String) -> Bool { folderSupport(for: phoneID)?.places == true }
 
     func phoneFilesCopied(phoneID: String, changeCount: Int) {
         autoClipboard.noteOwnWrite(changeCount: changeCount)

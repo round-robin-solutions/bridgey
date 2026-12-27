@@ -1025,6 +1025,13 @@
 "phonefiles.activity.more" = "+%d more";
 "phonefiles.activity.open" = "Opening %@";
 "phonefiles.activity.upload" = "Adding %@";
+"phonefiles.add" = "Add files or folders";
+"phonefiles.add.choose" = "Files or Folders…";
+"phonefiles.add.prompt" = "Add";
+"phonefiles.away" = "%@ is away";
+"phonefiles.away.banner" = "%@ is away. This is what was loaded, and it updates when the phone reconnects.";
+"phonefiles.away.detail" = "Its files come back when it reconnects.";
+"phonefiles.away.short" = "Away";
 "phonefiles.browseOff" = "Browsing is off";
 "phonefiles.browseOff.title" = "Browsing is off on this phone";
 "phonefiles.connectHint" = "Connect a phone to browse it";
@@ -1036,6 +1043,7 @@
 "phonefiles.day.yesterday" = "Yesterday";
 "phonefiles.download" = "Download";
 "phonefiles.drop.add" = "Drop to add to %1$@ on %2$@";
+"phonefiles.drop.send" = "Drop to send to %@";
 "phonefiles.entry" = "Phone files";
 "phonefiles.entry.help" = "Browse photos, documents and folders on the phone";
 "phonefiles.error.busy" = "%@ is busy. Try again in a moment.";
@@ -1062,6 +1070,7 @@
 "phonefiles.media.none" = "Open Bridgey on %@ and allow Photos and videos to see them here.";
 "phonefiles.media.none.title" = "Photos are not shared yet";
 "phonefiles.media.partial" = "Showing the photos you chose on %@. Allow all photos there to see everything.";
+"phonefiles.newFolder.policy" = "%@ does not let other devices make folders here.";
 "phonefiles.noPhone" = "No phone connected";
 "phonefiles.noPhone.detail" = "Connect your phone to see its photos, documents and folders here.";
 "phonefiles.notBrowsable" = "Turn on Let other devices browse this phone in Bridgey on %@, or update it.";
@@ -1094,11 +1103,17 @@
 "phonefiles.route.lan" = "Same network";
 "phonefiles.route.relay" = "Through the relay";
 "phonefiles.saved" = "Saved %@ to Received files";
+"phonefiles.search.count" = "Showing %1$d of %2$d loaded";
+"phonefiles.search.more" = "Load more";
+"phonefiles.search.none" = "No matches";
+"phonefiles.search.none.detail" = "Only what is loaded so far was searched.";
 "phonefiles.section.files" = "Files";
 "phonefiles.section.folders" = "Folders";
 "phonefiles.section.media" = "Photos and Videos";
 "phonefiles.section.recent" = "Recent from phone";
 "phonefiles.selected" = "%1$d selected, %2$@";
+"phonefiles.send.failed" = "%@ can't receive files right now.";
+"phonefiles.sending" = "Sending %1$@ to %2$@";
 "phonefiles.showInFinder" = "Show in Finder";
 "phonefiles.shown" = "%d items";
 "phonefiles.sort.help" = "Sort";
@@ -1487,7 +1502,7 @@
 "screen.settings.card" = "Phone screen";
 "screen.settings.switch" = "Show phone screens";
 "screen.settings.switch.detail" = "See your phone’s screen in a window on this Mac.";
-"screen.settings.note" = "In the menu bar panel, choose File > Show Screen, or start sharing on the phone. If the phone allows this Mac, Control in the window taps, scrolls and types on it. The phone shows a notification with Stop while it shares; nothing is recorded or saved on this Mac.";
+"screen.settings.note" = "In the menu bar panel, choose File > Show Screen, or start sharing on the phone. If the phone allows this Mac, Control in the window taps, scrolls and types on it. The phone shows a notification with Stop while it shares; nothing is recorded, and this Mac keeps only the screenshots you save.";
 "screen.status.notConnected" = "%@ is not connected";
 "screen.status.asked" = "Asking %@ to share its screen";
 "screen.status.expired" = "No answer from %@";
@@ -1512,6 +1527,10 @@
 "screen.window.waiting" = "Waiting for the first frame…";
 "screen.window.stats" = "%1$@ ms · %2$@ Mb/s · %3$@ fps";
 "screen.window.stop.help" = "Stop showing the phone’s screen";
+"screen.window.again" = "Show again";
+"screen.window.screenshot" = "Save screenshot";
+"screen.window.screenshot.saved" = "Screenshot saved to Received files";
+"screen.window.screenshot.failed" = "The screenshot could not be saved";
 "screen.window.stillFrames" = "Slower mode";
 "screen.window.stillFrames.help" = "Nobody approved video on the phone, so it sends screenshots, about 3 a second.";
 /* Text messages (sms_draft1) */

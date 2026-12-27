@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import BridgeyMac
@@ -257,6 +258,53 @@ final class PhoneScreenTests: XCTestCase {
         XCTAssertEqual(sent.last?.kind, "screen.started", "a stop from the phone is not answered")
     }
 
+    /// The window stays when the phone locks or drops, and Show again asks from there.
+    func testShowAgainTellsTheWindowHowTheRequestGoes() throws {
+        let screen = make()
+        screen.receiveStart(start(), from: "a", phoneName: "OnePlus 11", key: key)
+        screen.disconnected("a")
+        screen.unavailable = { _, name in "\(name) is not connected" }
+        screen.showAgain("a", phoneName: "OnePlus 11")
+        XCTAssertEqual(presenter.asks.last?.waiting, false)
+        XCTAssertEqual(presenter.asks.last?.line, "OnePlus 11 is not connected")
+        XCTAssertNil(screen.pending["a"])
+        screen.unavailable = { _, _ in nil }
+        screen.showAgain("a", phoneName: "OnePlus 11")
+        let request = try XCTUnwrap(screen.pending["a"])
+        XCTAssertEqual(presenter.asks.last?.waiting, true)
+        screen.received(status: .declined, requestID: request.id, from: "a", phoneName: "OnePlus 11")
+        XCTAssertEqual(presenter.asks.last?.waiting, false)
+        XCTAssertEqual(presenter.asks.last?.line, "OnePlus 11 did not share its screen")
+    }
+
+    func testAnEndedWindowStaysUntilItIsClosed() {
+        let controller = PhoneScreenWindowController(phoneName: "OnePlus 11", width: 720, height: 1600, reduceMotion: true, controllable: true)
+        var gone = 0
+        controller.onClose = { XCTFail("the phone already knows") }
+        controller.onGone = { gone += 1 }
+        controller.updateControl(PhoneControlView(capable: true, allowed: true, phase: .waiting))
+        controller.asked(waiting: true, line: "early")
+        XCTAssertNil(controller.model.askedLine, "only an ended window shows it")
+        controller.end(message: "OnePlus 11 locked its screen")
+        XCTAssertEqual(controller.model.endedMessage, "OnePlus 11 locked its screen")
+        XCTAssertEqual(controller.model.control.phase, .off)
+        XCTAssertEqual(gone, 0)
+        controller.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        XCTAssertEqual(gone, 1)
+    }
+
+    func testScreenshotsAreNamedLikeTheMacsAndNeverReplaceOne() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shots-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let image = UIFakeImages.cgImage(width: 8, height: 8, seed: 1)
+        let date = Date(timeIntervalSince1970: 0)
+        XCTAssertEqual(PhoneScreenshot.fileName(phone: "A/B", at: date, timeZone: try XCTUnwrap(TimeZone(identifier: "UTC"))), "A_B 1970-01-01 at 00.00.00.png")
+        let first = try PhoneScreenshot.save(image, phone: "Pixel", to: folder, now: date)
+        let second = try PhoneScreenshot.save(image, phone: "Pixel", to: folder, now: date)
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 2)
+    }
+
     func testStatsReachTheWindowAndAStaleSequenceIsDropped() throws {
         let screen = make()
         screen.receiveStart(start(), from: "a", phoneName: "OnePlus 11", key: key)
@@ -317,6 +365,9 @@ final class PhoneScreenFakePresenter: PhoneScreenPresenter {
     var controllable: [Bool] = []
     var stillFrames: [Bool] = []
     var controls: [PhoneControlView] = []
+    var asks: [(waiting: Bool, line: String?)] = []
+
+    func asked(deviceID: String, waiting: Bool, line: String?) { asks.append((waiting, line)) }
 
     func open(deviceID: String, phoneName: String, width: Int, height: Int, controllable: Bool, stillFrames: Bool,
               onClose: @escaping () -> Void) -> ScreenDisplaySink? {

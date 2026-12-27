@@ -57,6 +57,10 @@ final class UIFakePhoneFiles: PhoneFilesService {
     private(set) var cancelledRanges = 0
     private(set) var downloads: [(refs: [PhoneRef], directory: URL, purpose: PhoneDownloadPurpose)] = []
     private(set) var uploads: [(urls: [URL], placeId: String, path: String)] = []
+    private(set) var defaultSends: [[URL]] = []
+    var acceptsSends = true
+    var createsFolders = true
+    private(set) var createdFolders: [String] = []
     private(set) var listRequests: [(kind: String, cursor: String?)] = []
     private var lanes: [String: UUID] = [:]
 
@@ -229,6 +233,25 @@ final class UIFakePhoneFiles: PhoneFilesService {
     func copiedToPasteboard(phoneID: String, changeCount: Int) { copiedChangeCounts.append(changeCount) }
 
     func savedCopies(_ urls: [URL], phoneID: String) { savedCopyBatches.append(urls) }
+
+    func sendToDefaultFolder(phoneID: String, urls: [URL]) -> Bool {
+        if acceptsSends { defaultSends.append(urls) }
+        return acceptsSends
+    }
+
+    func canCreateFolders(phoneID: String) -> Bool { createsFolders }
+
+    func createFolder(phoneID: String, placeId: String, path: String, name: String,
+                      completion: @escaping (Result<String, PhoneFilesError>) -> Void) {
+        let key = "\(placeId)/\(path)"
+        let taken = folders[key]?.contains { $0.name == name } == true
+        if !taken {
+            createdFolders.append(key + ":" + name)
+            folders[key, default: []].append(PhoneFileEntry(ref: .place(placeId: placeId, path: path, name: name), name: name, isDirectory: true,
+                                                            size: nil, modified: nil, mimeType: nil, hasThumbnail: false))
+        }
+        after(0) { completion(taken ? .failure(.code(FolderCode.exists)) : .success(name)) }
+    }
 
     func upload(phoneID: String, urls: [URL], placeId: String, path: String,
                 progress: @escaping (PhoneTransferProgress) -> Void,

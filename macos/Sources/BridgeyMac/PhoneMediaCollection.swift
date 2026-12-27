@@ -175,7 +175,7 @@ final class PhoneMediaGridController: NSObject, NSCollectionViewDataSource, NSCo
         self.reduceMotion = reduceMotion
         if firstModel || model.mediaRevision != revision {
             revision = model.mediaRevision
-            sections = PhoneMediaSections.make(model.listing(.media).entries, now: model.displayNow ?? Date())
+            sections = PhoneMediaSections.make(model.mediaEntries, now: model.displayNow ?? Date())
             applyingSelection = true
             collectionView.reloadData()
             applyingSelection = false

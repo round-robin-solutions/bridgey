@@ -178,6 +178,9 @@ struct BrowsablePhone: Identifiable, Equatable {
     /// Advertised files_browse_draft1 (else the window explains how to turn browsing on).
     let browsable: Bool
     let route: PhoneRoute
+    /// The phone's features have arrived in this session. Until they do, just after a reconnect, `browsable` is
+    /// false and says nothing about the phone's switch.
+    var featuresKnown = true
 }
 
 @MainActor
@@ -235,6 +238,16 @@ protocol PhoneFilesService: AnyObject {
                 progress: @escaping (PhoneTransferProgress) -> Void,
                 completion: @escaping (Result<Void, PhoneFilesError>) -> Void) -> PhoneFilesCancellable
 
+    /// Sends local files and folders to the phone's default folder, as Send does. False when nothing was sent.
+    func sendToDefaultFolder(phoneID: String, urls: [URL]) -> Bool
+
+    /// The phone can make folders in its places (places_draft1).
+    func canCreateFolders(phoneID: String) -> Bool
+
+    /// Makes a folder in a folder of a place; the answer is its name as the phone made it.
+    func createFolder(phoneID: String, placeId: String, path: String, name: String,
+                      completion: @escaping (Result<String, PhoneFilesError>) -> Void)
+
     /// Copy put files from the phone on the pasteboard at `changeCount`: Automatic clipboard must not send
     /// them back.
     func copiedToPasteboard(phoneID: String, changeCount: Int)
@@ -246,6 +259,12 @@ protocol PhoneFilesService: AnyObject {
 
 extension PhoneFilesService {
     func mediaRequestsInWindow(phoneID: String) -> Int { 0 }
+    func sendToDefaultFolder(phoneID: String, urls: [URL]) -> Bool { false }
+    func canCreateFolders(phoneID: String) -> Bool { false }
+    func createFolder(phoneID: String, placeId: String, path: String, name: String,
+                      completion: @escaping (Result<String, PhoneFilesError>) -> Void) {
+        completion(.failure(.notBrowsable))
+    }
     func copiedToPasteboard(phoneID: String, changeCount: Int) {}
     func savedCopies(_ urls: [URL], phoneID: String) {}
 

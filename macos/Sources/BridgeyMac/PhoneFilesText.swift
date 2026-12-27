@@ -66,6 +66,18 @@ enum PhoneFilesText {
         }
     }
 
+    /// Why a new folder was not made.
+    static func newFolderError(_ error: PhoneFilesError, phone: String) -> String {
+        switch error {
+        case .code(FolderCode.exists):
+            return L10n.text("folders.sheet.exists", fallback: "A folder with that name is already there.")
+        case .code(FolderCode.policy), .code(FolderCode.unsupported):
+            return String(format: L10n.text("phonefiles.newFolder.policy", fallback: "%@ does not let other devices make folders here."), phone)
+        default:
+            return Self.error(error, phone: phone)
+        }
+    }
+
     /// Errors worth a Try again (the phone was busy or slow, or the connection dropped).
     static func isTransient(_ error: PhoneFilesError) -> Bool {
         switch error {
