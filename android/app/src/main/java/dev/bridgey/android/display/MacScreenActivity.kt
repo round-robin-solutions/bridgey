@@ -2,6 +2,7 @@ package dev.bridgey.android.display
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.SurfaceHolder
@@ -10,8 +11,13 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bridgey.android.BridgeyApplication
 import dev.bridgey.android.ui.MacScreenActions
@@ -49,6 +55,8 @@ class MacScreenActivity : ComponentActivity() {
         setContent {
             BridgeyTheme {
                 val state by hub.state.collectAsStateWithLifecycle()
+                val wholeScreen = state.streaming && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                LaunchedEffect(wholeScreen) { showSystemBars(!wholeScreen) }
                 MacScreenScreen(
                     state = state,
                     actions = MacScreenActions(
@@ -65,6 +73,13 @@ class MacScreenActivity : ComponentActivity() {
         }
         // A new viewer asks again; a restored one (the process came back) does too, never resuming a stream.
         if (savedInstanceState == null || hub.state.value.deviceId != deviceId || !hub.state.value.streaming) hub.open(deviceId, macName)
+    }
+
+    /** On its side the phone gives the picture the whole screen; a swipe from the edge brings the system bars back for a moment. */
+    private fun showSystemBars(show: Boolean) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (show) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onStop() {

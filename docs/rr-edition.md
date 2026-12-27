@@ -188,9 +188,12 @@ sides until turned on, and only works between two edition devices.
   tap clicks, two-finger tap right-clicks, two fingers scroll, touch and hold then move drags), a
   keyboard with the allowed special keys and a text field, and a slides remote (Previous, Next,
   Start, Black screen, End, and a laser pad). The screen stays on while it is open; leaving it,
-  turning the screen off or losing the connection ends the session, and coming back shows Start
-  again.
-- **Keys:** named keys only, with Shift; the one shortcut is "Previous app" (Command-Tab). Start
+  turning the screen off or losing the connection ends the session. Coming back starts it again while
+  the Mac still allows this phone; after Stop on either end it shows Start again. Turning the phone
+  keeps the session.
+- **Keys:** named keys only, with Shift. The shortcuts are "Previous app" (Command-Tab), Copy and
+  Paste; the Mac picks their keys, and the phone shows Copy and Paste only for a Mac that takes them
+  (`remote_edit_draft1`). Start
   maps to the frontmost app: Keynote Option-Command-P, PowerPoint and Google Slides Command-Return,
   anything else Control-Command-F. Next and previous are Page Down and Page Up, like clickers.
 - **Accessibility after updates:** macOS records the app's code requirement with the grant. Whether
@@ -257,7 +260,9 @@ The phone can show a Mac's screen, and control it when the Mac allows that, thro
   starts on Default.
 - **Android:** Settings > Remote control > See Mac screens, then See screen on the Mac's device page.
   Control appears under the picture when the Mac allows remote control for this phone: a tap clicks
-  where it lands, two fingers scroll or right-click, touch and hold drags, and Keyboard types. Stop,
+  where it lands, two fingers scroll or right-click, touch and hold drags, and Keyboard types. A pinch
+  zooms the picture, and a drag moves it while only viewing. With the phone on its side the picture has
+  the whole screen; the corner button, or a tap while viewing, shows the controls. Stop,
   leaving the screen or a disconnect ends it; nothing starts again until you ask.
 
 ### Codes from text messages (draft protocol)

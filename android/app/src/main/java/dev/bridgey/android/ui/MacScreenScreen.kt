@@ -1,19 +1,25 @@
 package dev.bridgey.android.ui
 
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import android.content.res.Configuration
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -40,15 +46,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +68,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.bridgey.android.R
+import dev.bridgey.android.display.ContentRect
 import dev.bridgey.android.display.ControlKey
 import dev.bridgey.android.display.DisplayAction
 import dev.bridgey.android.display.DisplayControlReason
@@ -66,8 +77,12 @@ import dev.bridgey.android.display.DisplayOutcome
 import dev.bridgey.android.display.DisplayStatus
 import dev.bridgey.android.display.DisplayStopReason
 import dev.bridgey.android.display.DisplayViewState
+import dev.bridgey.android.display.DisplayZoom
 import dev.bridgey.android.display.ScreenControl
+import dev.bridgey.android.display.ZoomStep
 import dev.bridgey.android.display.letterboxRect
+import dev.bridgey.android.display.onPixels
+import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
 
@@ -84,8 +99,9 @@ class MacScreenActions(
 
 /**
  * A Mac's screen on this phone: a bar naming the Mac with what is happening and Stop, the picture letterboxed on
- * black, and, while controlling, the picture takes touches and a keyboard can open. [picture] draws the video surface
- * at the size and place it is given.
+ * black, and, while controlling, the picture takes touches and a keyboard can open. A pinch zooms the picture. With the
+ * phone on its side the picture has the whole screen, and the controls open over it from the corner button.
+ * [picture] draws the video surface at the size and place it is given.
  */
 @Composable
 fun MacScreenScreen(
@@ -93,22 +109,65 @@ fun MacScreenScreen(
     actions: MacScreenActions,
     picture: @Composable (Modifier) -> Unit,
     initialKeyboard: Boolean = false,
+    initialControls: Boolean = false,
 ) {
     var keyboard by rememberSaveable { mutableStateOf(initialKeyboard) }
     val showKeyboard = keyboard && state.controlling && state.input.let { it.keys || it.text }
-    Column(Modifier.fillMaxSize().background(BridgeyTheme.colors.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        MacScreenBar(state, actions)
-        PictureArea(state, actions, picture, Modifier.weight(1f).fillMaxWidth())
-        if (showKeyboard) {
-            MacKeysRow(actions, Modifier.padding(top = 8.dp))
-            MacTextComposer(actions, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val wholeScreen = landscape && state.streaming
+    var controls by rememberSaveable { mutableStateOf(initialControls) }
+    val colors = BridgeyTheme.colors
+    Box(Modifier.fillMaxSize().background(if (wholeScreen) Color.Black else colors.background)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            if (!wholeScreen) MacScreenBar(state, actions)
+            PictureArea(
+                state, actions, picture, landscape,
+                onTap = { if (wholeScreen) controls = !controls },
+                onControlTouch = { controls = false },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            if (showKeyboard) {
+                // On black in landscape, so the keys and the field keep their own surface.
+                Column(Modifier.background(colors.background).padding(bottom = if (wholeScreen) 8.dp else 0.dp)) {
+                    MacKeysRow(actions, Modifier.padding(top = 8.dp))
+                    MacTextComposer(actions, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                }
+            }
+            if (!wholeScreen && state.streaming && state.controlAllowed) ControlRow(state, actions, showKeyboard, onKeyboard = { keyboard = it })
         }
-        if (state.streaming && state.controlAllowed) ControlRow(state, actions, showKeyboard, onKeyboard = { keyboard = it })
+        if (wholeScreen) {
+            LandscapeControls(controls, onShow = { controls = it }) {
+                MacScreenBar(state, actions, onHide = { controls = false })
+                if (state.controlAllowed) ControlRow(state, actions, showKeyboard, onKeyboard = { keyboard = it })
+            }
+        }
+    }
+}
+
+/** Over the picture in landscape: a corner button, and the bar with the control buttons once it is tapped. */
+@Composable
+private fun LandscapeControls(shown: Boolean, onShow: (Boolean) -> Unit, content: @Composable () -> Unit) {
+    val colors = BridgeyTheme.colors
+    val motion = LocalMotion.current
+    Box(Modifier.fillMaxSize().displayCutoutPadding().statusBarsPadding()) {
+        AnimatedVisibility(!shown, Modifier.align(Alignment.TopEnd).padding(8.dp), enter = fadeIn(motion.fadeSpec()), exit = fadeOut(motion.fadeSpec())) {
+            Box(Modifier.clip(CircleShape).background(colors.surface2.copy(alpha = 0.8f))) {
+                WithContentColor(colors.onSurface) {
+                    BarIconButton(BridgeyIcons.KeyDown, stringResource(R.string.display_controls_show), { onShow(true) })
+                }
+            }
+        }
+        AnimatedVisibility(shown, Modifier.align(Alignment.TopCenter), enter = fadeIn(motion.fadeSpec()), exit = fadeOut(motion.fadeSpec())) {
+            Column(
+                // A touch between the buttons stays here instead of reaching the Mac under them.
+                Modifier.fillMaxWidth().background(colors.background).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } },
+            ) { WithContentColor(colors.onSurface) { content() } }
+        }
     }
 }
 
 @Composable
-private fun MacScreenBar(state: DisplayViewState, actions: MacScreenActions) {
+private fun MacScreenBar(state: DisplayViewState, actions: MacScreenActions, onHide: (() -> Unit)? = null) {
     val colors = BridgeyTheme.colors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 4.dp, end = 8.dp),
@@ -126,6 +185,7 @@ private fun MacScreenBar(state: DisplayViewState, actions: MacScreenActions) {
         if (state.phase in setOf(DisplayViewState.Phase.ASKING, DisplayViewState.Phase.WAITING, DisplayViewState.Phase.STREAMING)) {
             OutlinePillButton(stringResource(R.string.action_stop), BridgeyIcons.StopCircle, actions.stop, contentColor = colors.warn)
         }
+        if (onHide != null) BarIconButton(BridgeyIcons.KeyUp, stringResource(R.string.display_controls_hide), onHide)
     }
 }
 
@@ -175,19 +235,31 @@ private fun statusLine(state: DisplayViewState): Pair<String, Color> {
 }
 
 @Composable
-private fun PictureArea(state: DisplayViewState, actions: MacScreenActions, picture: @Composable (Modifier) -> Unit, modifier: Modifier) {
+private fun PictureArea(
+    state: DisplayViewState,
+    actions: MacScreenActions,
+    picture: @Composable (Modifier) -> Unit,
+    landscape: Boolean,
+    onTap: () -> Unit,
+    onControlTouch: () -> Unit,
+    modifier: Modifier,
+) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val geometry = state.geometry
-    val rect = if (geometry != null && size.width > 0) {
-        letterboxRect(size.width.toDouble(), size.height.toDouble(), geometry.width, geometry.height)
-    } else {
-        null
-    }
+    val viewWidth = size.width.toDouble()
+    val viewHeight = size.height.toDouble()
+    val rect = if (geometry != null && size.width > 0) letterboxRect(viewWidth, viewHeight, geometry.width, geometry.height).onPixels() else null
+    // Turning the phone, or another display on the Mac, starts from the whole picture again.
+    var zoom by remember(geometry?.width, geometry?.height, landscape) { mutableStateOf(DisplayZoom()) }
+    // Kept inside when the view shrinks, for example when the keyboard opens.
+    val shown = if (rect != null) zoom.within(rect, viewWidth, viewHeight) else DisplayZoom()
+    val onZoom: (ZoomStep) -> Unit = { step -> if (rect != null) zoom = zoom.within(rect, viewWidth, viewHeight).step(step, rect, viewWidth, viewHeight) }
     val description = stringResource(R.string.display_picture, state.macName)
     Box(
         modifier
             .background(Color.Black)
+            .clipToBounds()
             .onSizeChanged { size = it }
             .semantics { contentDescription = description },
     ) {
@@ -197,13 +269,25 @@ private fun PictureArea(state: DisplayViewState, actions: MacScreenActions, pict
                 Modifier
                     .offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
                     .size(rect.width.toInt().toDp(), rect.height.toInt().toDp())
+                    // A transform, not a new size: the video surface is scaled without being laid out on every step.
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = shown.scale.toFloat()
+                        scaleY = shown.scale.toFloat()
+                        translationX = shown.x.toFloat()
+                        translationY = shown.y.toFloat()
+                    }
             }
         } else {
             Modifier.fillMaxSize()
         }
         picture(placed)
-        if (state.controlling && rect != null && geometry != null) {
-            TouchLayer(state, actions, rect, geometry.width, geometry.height)
+        if (state.streaming && rect != null && geometry != null) {
+            if (state.controlling) {
+                TouchLayer(state, actions, shown.rect(rect), geometry.width, geometry.height, onZoom, onControlTouch)
+            } else {
+                ViewLayer(onZoom, onTap)
+            }
         }
         if (!state.streaming) {
             Message(state, actions, Modifier.fillMaxSize().background(BridgeyTheme.colors.background))
@@ -213,13 +297,40 @@ private fun PictureArea(state: DisplayViewState, actions: MacScreenActions, pict
     }
 }
 
-/** Touches on the picture, as absolute positions on the Mac's shared display. */
+/** Touches on the picture while only viewing: a pinch zooms, a drag moves the zoomed picture, a tap shows the controls. */
 @Composable
-private fun TouchLayer(state: DisplayViewState, actions: MacScreenActions, rect: dev.bridgey.android.display.ContentRect, width: Int, height: Int) {
+private fun ViewLayer(onZoom: (ZoomStep) -> Unit, onTap: () -> Unit) {
+    val zoomBy by rememberUpdatedState(onZoom)
+    val tapped by rememberUpdatedState(onTap)
+    Box(
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { tapped() } }
+            .pointerInput(Unit) {
+                // The detector gives the fingers' centre before the step; the zoom keeps the one after it.
+                detectTransformGestures { centre, pan, factor, _ ->
+                    zoomBy(ZoomStep(factor.toDouble(), (centre.x + pan.x).toDouble(), (centre.y + pan.y).toDouble(), pan.x.toDouble(), pan.y.toDouble()))
+                }
+            },
+    )
+}
+
+/** Touches on the picture, as absolute positions on the Mac's shared display. [rect] is where the picture is drawn, zoomed or not. */
+@Composable
+private fun TouchLayer(
+    state: DisplayViewState,
+    actions: MacScreenActions,
+    rect: ContentRect,
+    width: Int,
+    height: Int,
+    onZoom: (ZoomStep) -> Unit,
+    onTouch: () -> Unit,
+) {
     val view = LocalView.current
     val input by rememberUpdatedState(actions.input)
+    val zoomBy by rememberUpdatedState(onZoom)
+    val touched by rememberUpdatedState(onTouch)
     val slop = with(LocalDensity.current) { 8.dp.toPx() }
-    val gestures = remember(state.gestureEpoch) { DisplayGestures(slop) }
+    val gestures = remember(state.gestureEpoch) { DisplayGestures(slop).also { it.onZoom = { step -> zoomBy(step) } } }
     gestures.rect = rect
     gestures.streamWidth = width
     gestures.streamHeight = height
@@ -248,7 +359,10 @@ private fun TouchLayer(state: DisplayViewState, actions: MacScreenActions, rect:
                         event.changes.forEach { change ->
                             val id = change.id.value
                             when {
-                                change.pressed && !change.previousPressed -> send(gestures.onDown(id, change.position.x, change.position.y, change.uptimeMillis))
+                                change.pressed && !change.previousPressed -> {
+                                    touched()
+                                    send(gestures.onDown(id, change.position.x, change.position.y, change.uptimeMillis))
+                                }
                                 change.pressed -> moves[id] = change.position.x to change.position.y
                             }
                         }
@@ -339,18 +453,18 @@ private fun ControlNote(reason: DisplayControlReason, mac: String, modifier: Mod
     )
 }
 
-private data class MacKey(val key: ControlKey, val label: Int, val shift: Boolean = false)
+private data class MacKey(val key: ControlKey, val label: Int, val icon: ImageVector? = null, val shift: Boolean = false)
 
 private val MacKeys = listOf(
     MacKey(ControlKey.ESCAPE, R.string.remote_key_escape),
-    MacKey(ControlKey.TAB, R.string.remote_key_tab),
+    MacKey(ControlKey.TAB, R.string.remote_key_tab, BridgeyIcons.KeyboardTab),
     MacKey(ControlKey.TAB, R.string.remote_key_shift_tab, shift = true),
-    MacKey(ControlKey.LEFT, R.string.remote_key_left),
-    MacKey(ControlKey.UP, R.string.remote_key_up),
-    MacKey(ControlKey.DOWN, R.string.remote_key_down),
-    MacKey(ControlKey.RIGHT, R.string.remote_key_right),
-    MacKey(ControlKey.BACKSPACE, R.string.remote_key_backspace),
-    MacKey(ControlKey.ENTER, R.string.remote_key_return),
+    MacKey(ControlKey.LEFT, R.string.remote_key_left, BridgeyIcons.KeyLeft),
+    MacKey(ControlKey.UP, R.string.remote_key_up, BridgeyIcons.KeyUp),
+    MacKey(ControlKey.DOWN, R.string.remote_key_down, BridgeyIcons.KeyDown),
+    MacKey(ControlKey.RIGHT, R.string.remote_key_right, BridgeyIcons.KeyRight),
+    MacKey(ControlKey.BACKSPACE, R.string.remote_key_backspace, BridgeyIcons.Backspace),
+    MacKey(ControlKey.ENTER, R.string.remote_key_return, BridgeyIcons.KeyboardReturn),
     MacKey(ControlKey.PAGE_UP, R.string.remote_key_page_up),
     MacKey(ControlKey.PAGE_DOWN, R.string.remote_key_page_down),
     MacKey(ControlKey.HOME, R.string.remote_key_home),
@@ -360,26 +474,11 @@ private val MacKeys = listOf(
 /** The named keys: everything the phone can press besides typed text (Space goes as text). */
 @Composable
 private fun MacKeysRow(actions: MacScreenActions, modifier: Modifier = Modifier) {
-    val colors = BridgeyTheme.colors
     val view = LocalView.current
     LazyRow(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(MacKeys, key = { "${it.key.wire}:${it.shift}" }) { chip ->
-            val label = stringResource(chip.label)
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClickLabel = label) {
-                        if (actions.press(chip.key, chip.shift)) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    }
-                    .semantics(mergeDescendants = true) { contentDescription = label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2).padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                    // The key's description is its label: read once.
-                ) { Text(label, style = BridgeyType.label, color = colors.onSurface, maxLines = 1, modifier = Modifier.clearAndSetSemantics {}) }
+            KeyChipButton(stringResource(chip.label), chip.icon) {
+                if (actions.press(chip.key, chip.shift)) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             }
         }
     }

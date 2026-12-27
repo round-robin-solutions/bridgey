@@ -3,14 +3,25 @@ package dev.bridgey.android.display
 import dev.bridgey.android.remote.PointerButton
 import dev.bridgey.android.remote.TouchpadGesture
 import dev.bridgey.android.remote.TouchpadGestureRecognizer
+import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Touches on the picture as absolute positions on the shared display, with the touchpad's own recogniser: one finger
  * moves the pointer to it, a tap clicks there, a two-finger tap right-clicks, two fingers scroll at their centre,
- * touch and hold then move drags. A gesture that starts on the letterbox sends nothing; a drag or scroll that started
+ * touch and hold then move drags. Two fingers moving apart or together zoom the viewer instead ([onZoom]) and send
+ * nothing until every finger is up. A gesture that starts on the letterbox sends nothing; a drag or scroll that started
  * on the picture stays on its edge. Coordinates are view pixels. Pure, so every rule is tested.
  */
-class DisplayGestures(slopPx: Float, holdMillis: Long = 400) {
+class DisplayGestures(private val slopPx: Float, holdMillis: Long = 400) {
+    /** WATCHING: two fingers are down and have done neither yet. ZOOMING lasts until every finger is up. */
+    private enum class Pinch { NONE, WATCHING, ZOOMING }
+
+    /** The first two fingers: how far apart, and their centre. */
+    private data class TwoFingers(val span: Double, val x: Double, val y: Double)
+
+    private var pinch = Pinch.NONE
+    private var lastTwo = TwoFingers(0.0, 0.0, 0.0)
     private val recognizer = TouchpadGestureRecognizer(slopPx, holdMillis)
     private val positions = LinkedHashMap<Long, Pair<Float, Float>>()
     private var primaryId = -1L
@@ -20,7 +31,10 @@ class DisplayGestures(slopPx: Float, holdMillis: Long = 400) {
     private var scrollX = 0.0
     private var scrollY = 0.0
 
-    /** Where the picture is in the view, and the stream's size (for scroll distances). */
+    /** A pinch step, for the viewer only. */
+    var onZoom: (ZoomStep) -> Unit = {}
+
+    /** Where the picture is in the view (zoomed or not), and the stream's size (for scroll distances). */
     var rect: ContentRect = ContentRect(0.0, 0.0, 0.0, 0.0)
     var streamWidth: Int = 0
     var streamHeight: Int = 0
@@ -34,20 +48,60 @@ class DisplayGestures(slopPx: Float, holdMillis: Long = 400) {
             ignored = letterboxFraction(rect, x.toDouble(), y.toDouble()) == null
         }
         positions[id] = x to y
+        if (pinch == Pinch.ZOOMING || (positions.size == 2 && !dragging)) {
+            lastTwo = twoFingers() ?: lastTwo
+            if (pinch == Pinch.ZOOMING) return emptyList()
+            pinch = Pinch.WATCHING
+        }
         if (ignored) return emptyList()
         return map(recognizer.onDown(id, x, y, timeMillis))
     }
 
     fun onMove(moves: Map<Long, Pair<Float, Float>>): List<DisplayAction> {
         moves.forEach { (id, point) -> if (id in positions) positions[id] = point }
+        if (pinch != Pinch.NONE && pinching()) return emptyList()
         if (ignored) return emptyList()
-        return map(recognizer.onMove(moves))
+        return map(recognizer.onMove(positions))
+    }
+
+    /** True while the fingers' movement is a pinch, or not yet clearly a pinch or a scroll. */
+    private fun pinching(): Boolean {
+        val now = twoFingers() ?: return pinch == Pinch.ZOOMING
+        if (pinch == Pinch.ZOOMING) {
+            if (lastTwo.span > 0) onZoom(ZoomStep(now.span / lastTwo.span, now.x, now.y, now.x - lastTwo.x, now.y - lastTwo.y))
+            lastTwo = now
+            return true
+        }
+        val spread = abs(now.span - lastTwo.span)
+        val travel = hypot(now.x - lastTwo.x, now.y - lastTwo.y)
+        if (spread > slopPx && spread > travel) {
+            // The recogniser forgets these fingers, so lifting them neither clicks nor scrolls.
+            recognizer.onCancel()
+            pinch = Pinch.ZOOMING
+            lastTwo = now
+            return true
+        }
+        if (travel <= slopPx) return true
+        pinch = Pinch.NONE
+        return false
+    }
+
+    private fun twoFingers(): TwoFingers? {
+        if (positions.size < 2) return null
+        val (a, b) = positions.values.take(2)
+        return TwoFingers(
+            hypot((a.first - b.first).toDouble(), (a.second - b.second).toDouble()),
+            (a.first + b.first) / 2.0, (a.second + b.second) / 2.0,
+        )
     }
 
     fun onUp(id: Long, timeMillis: Long): List<DisplayAction> {
-        val result = if (ignored) emptyList() else map(recognizer.onUp(id, timeMillis))
+        val result = if (ignored || pinch == Pinch.ZOOMING) emptyList() else map(recognizer.onUp(id, timeMillis))
         positions.remove(id)
+        // Two fingers that lift without moving are a right click; a third finger lifting must not make the zoom jump.
+        if (pinch == Pinch.ZOOMING) lastTwo = twoFingers() ?: lastTwo else pinch = Pinch.NONE
         if (positions.isEmpty()) {
+            pinch = Pinch.NONE
             ignored = false
             primaryId = -1
         }
@@ -70,6 +124,7 @@ class DisplayGestures(slopPx: Float, holdMillis: Long = 400) {
     fun reset() {
         recognizer.onCancel()
         positions.clear()
+        pinch = Pinch.NONE
         primaryId = -1
         ignored = false
         dragging = false
