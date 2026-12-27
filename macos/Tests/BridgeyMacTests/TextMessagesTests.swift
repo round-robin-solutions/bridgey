@@ -282,6 +282,38 @@ final class TextMessagesTests: XCTestCase {
         XCTAssertTrue(messages.outgoing.isEmpty)
     }
 
+    func testASendTheDropLeftUnansweredGoesWhenThePhoneListsIt() throws {
+        messages.receive(kind: SmsKinds.status, data: status(), from: phone)
+        let threads = try XCTUnwrap(lastRequestID(SmsKinds.threads))
+        messages.receive(kind: SmsKinds.threadsPage, data: json(["version": 1, "requestId": threads, "threads": [thread(7, date: 1_761_500_000_000)], "more": false]), from: phone)
+        _ = try XCTUnwrap(messages.send("On my way", to: .thread(7), phoneID: phone))
+        messages.disconnected(phone)
+        XCTAssertEqual(messages.outgoing.map(\.unconfirmed), [true], "it may have gone out")
+        messages.open(phone, thread: 7)
+        let page = try XCTUnwrap(lastRequestID(SmsKinds.messages))
+        messages.receive(kind: SmsKinds.messagesPage, data: json(["version": 1, "requestId": page, "threadId": 7, "more": false,
+                                                                 "messages": [message("s121", out: true, body: "On my way")]]), from: phone)
+        XCTAssertTrue(messages.outgoing.isEmpty, "not shown as failed beside the text that was sent")
+    }
+
+    func testADropKeepsConversationsAndDraftsAndTurningOffDeletesThem() throws {
+        messages.receive(kind: SmsKinds.status, data: status(sims: [["subId": 1, "slot": 0, "label": "Jio"]]), from: phone)
+        let id = try XCTUnwrap(lastRequestID(SmsKinds.threads))
+        messages.receive(kind: SmsKinds.threadsPage, data: json(["version": 1, "requestId": id, "threads": [thread(7, date: 1_000)], "more": false]), from: phone)
+        messages.setDraft("Half a repl", phoneID: phone, .thread(7))
+        messages.setDraft("To a new number", phoneID: phone, .address("+91 98765 43210"))
+        messages.disconnected(phone)
+        XCTAssertTrue(messages.hasConversations(phone))
+        XCTAssertEqual(messages.data(phone).knownSims.map(\.label), ["Jio"])
+        XCTAssertEqual(messages.draft(phone, .thread(7)), "Half a repl")
+        XCTAssertEqual(messages.draft(phone, .address("+919876543210")), "To a new number", "whatever the number's format")
+        messages.moveDraft(phoneID: phone, from: .address("+919876543210"), to: .thread(7))
+        XCTAssertEqual(messages.draft(phone, .thread(7)), "Half a repl\nTo a new number", "nothing typed is overwritten")
+        messages.deleteAll()
+        XCTAssertFalse(messages.hasConversations(phone))
+        XCTAssertEqual(messages.draft(phone, .thread(7)), "")
+    }
+
     func testANotificationReplyThatFailsSaysSoAndOneThatWentLeaves() throws {
         let failing = try XCTUnwrap(messages.send("Thanks", to: .notification("n1"), phoneID: phone))
         XCTAssertEqual(sent.last?.payload["notificationId"] as? String, "n1")
@@ -313,6 +345,15 @@ final class TextMessagesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.directory.path), "images are never written")
     }
 
+    func testAPictureAskedForWhileThePhoneIsAwayLoadsWhenItIsBack() {
+        available = false
+        messages.requestImage(phone, partID: "p1")
+        XCTAssertFalse(messages.imageFailed(phone, partID: "p1"))
+        available = true
+        messages.requestImage(phone, partID: "p1")
+        XCTAssertEqual(sent.map(\.kind), [SmsKinds.attachment])
+    }
+
     func testContactSearchKeepsOnlyTheNewestAnswer() throws {
         messages.searchContacts("An", phoneID: phone)
         let old = try XCTUnwrap(lastRequestID(SmsKinds.contacts))
@@ -322,6 +363,7 @@ final class TextMessagesTests: XCTestCase {
         XCTAssertTrue(messages.contactResults.isEmpty)
         messages.receive(kind: SmsKinds.contactsResult, data: json(["version": 1, "requestId": new, "contacts": [["name": "Anna", "address": "+9198", "label": "Mobile"]]]), from: phone)
         XCTAssertEqual(messages.contactResults, [SmsContact(name: "Anna", address: "+9198", label: "Mobile")])
+        XCTAssertEqual(messages.contactsQuery, "Ann", "no match can be told from not asked yet")
     }
 
     // MARK: The file

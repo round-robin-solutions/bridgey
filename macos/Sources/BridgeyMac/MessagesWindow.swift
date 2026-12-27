@@ -13,6 +13,9 @@ import SwiftUI
  * Shift-Command-U, Command-F); several at once with Command-click, Shift-click or Select; search
  * across every cached message. All of it stays on this Mac except Mark as read, which the phone
  * runs through the messaging app's own notification action (TextMessages, SmsManagement).
+ * A phone that goes away keeps its conversations on screen, says it is away and stops only the sending;
+ * what is typed stays with its conversation (TextMessages' drafts). Addresses and numbers in a text can
+ * be clicked (SmsLinks), and pictures open in Quick Look, save, copy and drag out (SmsPictures).
  * MessagesView is pure (a model and actions), so the screenshots render it from sample state.
  */
 
@@ -35,6 +38,16 @@ final class MessagesSelection: ObservableObject {
     @Published var forwardText: String?
     /// Command-F: the search field takes the focus each time this changes.
     @Published var searchFocus = 0
+    /// Command-N: the To field takes the focus each time this changes.
+    @Published var recipientFocus = 0
+    /// The contact Return picks in New message; the arrows move it.
+    @Published var recipientIndex = 0
+    /// The To field has the keyboard, so the arrows are its.
+    var recipientFocused = false
+    /// The conversation whose box takes the keyboard once it shows (Message in the Calls window, a picked contact).
+    @Published var composeIn: MessagesTarget?
+    /// Text put in an open conversation's box from outside it.
+    @Published var draftPush: MessagesDraftPush?
     private var presentedContext: MessagesContext?
 
     var context: MessagesContext { MessagesContext(phoneID: phoneID, target: target) }
@@ -105,6 +118,13 @@ struct MessagesUnreadAnchor: Equatable {
     var resolved = false
 }
 
+/// Text a conversation's box takes although it is already on screen; a closed one starts with its draft anyway.
+struct MessagesDraftPush: Equatable {
+    let id: Int
+    let target: MessagesTarget
+    let text: String
+}
+
 /// What the right side shows.
 enum MessagesTarget: Equatable, Hashable {
     case thread(Int)
@@ -116,15 +136,37 @@ enum MessagesTarget: Equatable, Hashable {
 
 @MainActor
 enum MessagesWindowController {
-    private static var window: NSWindow?
+    private static var window: MessagesNSWindow?
     static let selection = MessagesSelection()
 
     /// Opens the window, on `phoneID`'s conversations and `threadID` when given.
     static func show(pairing: PairingCoordinator, phoneID: String? = nil, threadID: Int? = nil) {
         selection.prepareToShow(phoneID: phoneID, threadID: threadID)
+        selection.composeIn = nil
+        present(pairing: pairing)
+    }
+
+    /// Opens the window ready to write to `target`, with `draft` added to its box when given.
+    static func show(pairing: PairingCoordinator, phoneID: String, target: MessagesTarget, draft: String? = nil) {
+        selection.prepareToShow(phoneID: phoneID, threadID: nil)
+        if let draft { addDraft(draft, to: target, phoneID: phoneID, messages: pairing.textMessages) }
+        selection.selected = []
+        selection.target = target
+        selection.composeIn = target
+        present(pairing: pairing)
+    }
+
+    /// Adds `text` to a conversation's box, on screen or not.
+    static func addDraft(_ text: String, to target: MessagesTarget, phoneID: String, messages: TextMessages) {
+        messages.addToDraft(text, phoneID: phoneID, target)
+        selection.draftPush = MessagesDraftPush(id: (selection.draftPush?.id ?? 0) + 1, target: target, text: messages.draft(phoneID, target))
+    }
+
+    private static func present(pairing: PairingCoordinator) {
+        pairing.loadKeptMessages()
         if window == nil {
             let root = MessagesLiveView(pairing: pairing, messages: pairing.textMessages, settings: pairing.observedSettings, selection: selection)
-            let created = NSWindow(contentViewController: NSHostingController(rootView: root))
+            let created = MessagesNSWindow(contentViewController: NSHostingController(rootView: root))
             created.title = L10n.text("sms.window", fallback: "Messages")
             created.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             created.titlebarAppearsTransparent = true
@@ -139,15 +181,19 @@ enum MessagesWindowController {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         // SwiftUI hands the search field the keyboard when the window becomes key; the list keeps it
-        // instead, so Command-Delete and the other shortcuts work at once (Command-F goes to search).
+        // instead, so Command-Delete and the other shortcuts work at once (Command-F goes to search). A box
+        // opened to be typed in keeps it.
+        let writing = selection.composeIn != nil || selection.target == .compose
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            if let window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+            if !writing, let window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
         }
     }
 
     /// The Messages window's own key events (its shortcuts) and alerts.
     static func owns(_ candidate: NSWindow?) -> Bool { candidate != nil && candidate === window }
     static var current: NSWindow? { window }
+    static func showQuickLook(_ url: URL) { window?.showQuickLook(url) }
+    static func closeQuickLook() -> Bool { window?.closeQuickLook() == true }
 }
 
 // MARK: - Model
@@ -155,6 +201,14 @@ enum MessagesWindowController {
 struct MessagesPhone: Identifiable, Equatable {
     let id: String
     let name: String
+    /// Not connected: its conversations are the ones kept on this Mac.
+    var away = false
+}
+
+/// New message: the contacts the phone answered with, or that it is still looking.
+struct MessagesRecipients: Equatable {
+    var contacts: [SmsContact] = []
+    var searching = false
 }
 
 /// Why the window cannot show conversations, or that it can.
@@ -180,6 +234,10 @@ struct MessagesModel {
     var phoneID: String?
     var phoneName = ""
     var availability: MessagesAvailability = .noPhone
+    /// The phone is not connected: everything here still works except asking it for something.
+    var away = false
+    /// Calls through this phone are on, so numbers offer Call.
+    var canCall = false
     /// Every conversation the cache holds (for looking one up).
     var threads: [SmsThread] = []
     /// The list as shown: the filter applied, pinned then unread then the rest.
@@ -206,9 +264,17 @@ struct MessagesModel {
     var failedImages: Set<String> = []
     var contacts: [SmsContact] = []
     var searchingContacts = false
+    /// The search `contacts` answers, and whether the phone lets Bridgey read its contacts.
+    var contactsQuery: String?
+    var contactsAllowed = true
+    var recipientIndex = 0
+    var recipientFocus = 0
     var now = Date()
     /// The composer's text: a forward's, or (screenshots) text already typed. And the To field's.
     var draft = ""
+    var draftPush: MessagesDraftPush?
+    /// The open conversation's box takes the keyboard.
+    var composes = false
     var typedRecipient = ""
     var query = ""
     var search = SmsSearchResults()
@@ -231,6 +297,7 @@ struct MessagesModel {
     }
 
     var dualSim: Bool { sims.count > 1 }
+    var recipients: MessagesRecipients { MessagesRecipients(contacts: contacts, searching: searchingContacts) }
 
     /// Bulk mode: several chosen, or Select is on.
     var bulk: Bool { selected.count > 1 || (selecting && !selected.isEmpty) }
@@ -251,6 +318,21 @@ struct MessagesActions {
     var loadOlderMessages: () -> Void = {}
     /// Sends to the open conversation or number; false when it cannot go.
     var send: (_ body: String, _ subId: Int?) -> Bool = { _, _ in false }
+    var setDraft: (String, MessagesTarget) -> Void = { _, _ in }
+    /// The box asked to take the keyboard has it.
+    var composing: () -> Void = {}
+    var recipientFocused: (Bool) -> Void = { _ in }
+    /// A click on an address or number in a text.
+    var openLink: (URL) -> Void = { _ in }
+    var copyLink: (URL) -> Void = { _ in }
+    var call: (String) -> Void = { _ in }
+    var message: (String) -> Void = { _ in }
+    var copyNumber: (String) -> Void = { _ in }
+    // Pictures, by part ID.
+    var openPicture: (String) -> Void = { _ in }
+    var copyPicture: (String) -> Void = { _ in }
+    var savePicture: (String) -> Void = { _ in }
+    var dragPicture: (String) -> NSItemProvider = { _ in NSItemProvider() }
     var retry: (String) -> Void = { _ in }
     var discard: (String) -> Void = { _ in }
     var requestImage: (String) -> Void = { _ in }
@@ -287,6 +369,9 @@ private struct MessagesLiveView: View {
     @State private var copiedMessage: String?
     @State private var keyMonitor: Any?
     @State private var search = SmsSearchResults()
+    /// How a call started here goes, when the Calls window is not there to say so.
+    @State private var callLine: String?
+    @State private var followsCall = false
 
     var body: some View {
         BrandRoot(reduceMotion: reduceMotion) {
@@ -305,6 +390,13 @@ private struct MessagesLiveView: View {
         }
         .onChange(of: selection.context) { _ in appeared() }
         .onChange(of: phones) { _ in appeared() }
+        .onChange(of: online) { online in if online { cameBack() } }
+        .onChange(of: messages.contactResults) { _ in selection.recipientIndex = 0 }
+        .onChange(of: pairing.callStatus) { status in
+            guard followsCall else { return }
+            callLine = status.map(StatusText.localized)
+            if status == nil { followsCall = false }
+        }
         .onChange(of: pairing.textMessagesSettingOn) { enabled in
             if enabled { appeared(force: true) } else {
                 selection.endPresentation()
@@ -327,14 +419,17 @@ private struct MessagesLiveView: View {
             // A new number gets its conversation once the phone lists the sent message.
             if case let .address(address)? = selection.target,
                let match = threads.first(where: { $0.participants.count == 1 && smsSameNumber($0.participants[0].address, address) }) {
+                if let phoneID { messages.moveDraft(phoneID: phoneID, from: .address(address), to: .thread(match.threadId)) }
+                if MessagesWindowController.current?.firstResponder is NSText { selection.composeIn = .thread(match.threadId) }
                 selection.target = .thread(match.threadId)
             }
         }
     }
 
-    private var phones: [MessagesPhone] {
-        pairing.textMessagePhones.map { MessagesPhone(id: $0.id, name: $0.name) }
-    }
+    private var phones: [MessagesPhone] { pairing.messagesPhones }
+
+    /// The shown phone can be asked for things now.
+    private var online: Bool { phoneID.map(pairing.textMessagesAvailable(for:)) ?? false }
 
     private var phoneID: String? {
         // Reconciliation resets phone-scoped state before a replacement becomes actionable.
@@ -348,15 +443,24 @@ private struct MessagesLiveView: View {
             messages.clearContacts()
             search = SmsSearchResults()
         }
-        guard let phoneID, pairing.textMessagesAvailable(for: phoneID) else {
+        guard let phoneID, pairing.textMessagesSettingOn else {
             messages.close()
             return
         }
+        // An away phone is asked nothing; its conversations open from what this Mac kept.
         if change.sourceChanged {
             messages.refreshThreads(phoneID)
             messages.fillThreads(phoneID)
         }
         open(selection.target)
+    }
+
+    /// The phone is back: the list and the open conversation catch up where they are.
+    private func cameBack() {
+        guard let phoneID else { return }
+        messages.refreshThreads(phoneID)
+        messages.fillThreads(phoneID)
+        if case let .thread(id)? = selection.target { messages.open(phoneID, thread: id) }
     }
 
     private func open(_ target: MessagesTarget?) {
@@ -373,7 +477,7 @@ private struct MessagesLiveView: View {
             resolveUnreadAnchor()
             messages.open(phoneID, thread: id)
             // Opening a conversation reads it here, and on the phone through its notification.
-            if unread { messages.markRead([id], phoneID: phoneID) }
+            if unread { messages.markRead([id], phoneID: phoneID, report: online) }
         } else {
             selection.unread = nil
             messages.close()
@@ -429,6 +533,8 @@ private struct MessagesLiveView: View {
         let data = messages.data(phoneID)
         model.phoneID = phoneID
         model.phoneName = name
+        model.away = !online
+        model.canCall = pairing.canCall(through: phoneID) || (model.away && settings.isEnabled(.calls, for: phoneID))
         model.threads = data.cache.threads
         model.filter = selection.filter
         // The conversation opened while unread keeps its place until another one opens.
@@ -441,10 +547,13 @@ private struct MessagesLiveView: View {
         model.archivedCount = archived.count
         model.threadsMore = data.cache.threadsMore
         model.loadingThreads = data.loadingThreads
-        model.sims = data.status?.sims ?? []
-        model.canSend = data.status?.send ?? false
+        model.sims = data.status?.sims ?? data.knownSims
+        // Not known yet (just connected, or away): the box stays, and the phone answers for itself.
+        model.canSend = data.status?.send ?? true
         if let status = data.status {
             model.availability = status.read ? .ready : .needsPermission(name)
+        } else if model.away {
+            model.availability = .ready
         } else {
             model.availability = data.cache.threads.isEmpty ? .loading(name) : .ready
         }
@@ -466,7 +575,9 @@ private struct MessagesLiveView: View {
         default:
             break
         }
-        model.draft = selection.forwardText ?? ""
+        if let target = selection.target { model.draft = target == .compose ? selection.forwardText ?? "" : messages.draft(phoneID, target) }
+        model.draftPush = selection.draftPush
+        model.composes = selection.composeIn != nil && selection.composeIn == selection.target
         for message in model.messages {
             for part in message.parts {
                 if let image = messages.image(phoneID, partID: part.partId) { model.images[part.partId] = image }
@@ -475,13 +586,21 @@ private struct MessagesLiveView: View {
         }
         model.contacts = messages.contactResults
         model.searchingContacts = messages.contactsSearching
+        model.contactsQuery = messages.contactsQuery
+        model.contactsAllowed = data.status?.contacts ?? true
+        model.recipientIndex = selection.recipientIndex
+        model.recipientFocus = selection.recipientFocus
         model.query = selection.query
         model.search = search
         model.selected = selection.selected
         model.selecting = selection.selecting
         model.focusMessage = selection.focusMessage
         model.searchFocus = selection.searchFocus
-        if let notice = messages.notice, notice.phoneID == phoneID { model.notice = messagesNoticeText(notice, phone: name) }
+        if let notice = messages.notice, notice.phoneID == phoneID {
+            model.notice = messagesNoticeText(notice, phone: name)
+        } else if let callLine {
+            model.notice = MessagesNoticeText(id: "call", text: callLine, symbol: "phone", good: true)
+        }
         model.now = Date()
         return model
     }
@@ -500,7 +619,16 @@ private struct MessagesLiveView: View {
             selection.selectPhone(id)
         }
         actions.select = { target in
-            if target != selection.target { selection.forwardText = target == .compose || isFromCompose(target) ? selection.forwardText : nil }
+            var target = target
+            // A contact or number that already has a conversation opens it.
+            if case let .address(address)? = target, let phoneID, let known = messages.conversation(with: address, phoneID: phoneID) { target = .thread(known) }
+            if target != selection.target {
+                if isFromCompose(target), let target, let phoneID {
+                    messages.addToDraft(selection.forwardText ?? "", phoneID: phoneID, target)
+                    selection.composeIn = target
+                }
+                if target != .compose { selection.forwardText = nil }
+            }
             selection.selected = []
             selection.target = target
         }
@@ -533,10 +661,26 @@ private struct MessagesLiveView: View {
             case let .address(address)?: sent = messages.send(body, to: .address(address), subId: subId, phoneID: phoneID) != nil
             default: sent = false
             }
-            if sent { selection.forwardText = nil }
+            if !sent { messages.sayNotSent(phoneID) }
             return sent
         }
-        actions.retry = { messages.retry($0) }
+        actions.setDraft = { text, target in if let phoneID { messages.setDraft(text, phoneID: phoneID, target) } }
+        actions.composing = { selection.composeIn = nil }
+        actions.recipientFocused = { selection.recipientFocused = $0 }
+        actions.openLink = openLink
+        actions.copyLink = { copy(SmsLinks.written($0)) }
+        actions.call = call
+        actions.message = { number in if let phoneID { pairing.openConversation(number: number, deviceID: phoneID) } }
+        actions.copyNumber = copy
+        actions.openPicture = { part in if let file = pictureFile(part) { MessagesWindowController.showQuickLook(file) } }
+        actions.copyPicture = { part in
+            guard let phoneID, let image = messages.image(phoneID, partID: part) else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([image])
+        }
+        actions.savePicture = savePicture
+        actions.dragPicture = { part in pictureFile(part).flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider() }
+        actions.retry = { id in if messages.retry(id) == nil, let phoneID { messages.sayNotSent(phoneID) } }
         actions.discard = { messages.discard($0) }
         actions.requestImage = { part in if let phoneID { messages.requestImage(phoneID, partID: part) } }
         actions.copyCode = { message in
@@ -569,10 +713,7 @@ private struct MessagesLiveView: View {
             guard let phoneID, let thread = messages.data(phoneID).cache.thread(id), thread.participants.count == 1 else { return }
             messages.blockOnPhone(thread.participants[0].address, phoneID: phoneID)
         }
-        actions.copyText = { message in
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(message.body, forType: .string)
-        }
+        actions.copyText = { message in copy(message.body) }
         actions.forward = { message in
             selection.forwardText = message.body
             selection.selected = []
@@ -591,8 +732,66 @@ private struct MessagesLiveView: View {
                 selection.target = .thread(hit.threadId)
             }
         }
-        actions.dismissNotice = { if let id = messages.notice?.id { messages.clearNotice(id) } }
+        actions.dismissNotice = {
+            if let id = messages.notice?.id { messages.clearNotice(id) } else { callLine = nil }
+        }
         return actions
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// An address opens in its app. A number offers what can be done with it, so a click never starts a call.
+    private func openLink(_ url: URL) {
+        guard url.scheme == "tel" else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        let number = String(url.absoluteString.dropFirst("tel:".count))
+        var items: [PopUpMenuItem] = []
+        if let phoneID, pairing.canCall(through: phoneID) {
+            items.append(PopUpMenuItem(title: String(format: L10n.text("calls.menu.call", fallback: "Call %@"), number)) { call(number) })
+        }
+        items.append(PopUpMenuItem(title: String(format: L10n.text("sms.to.number", fallback: "Text %@"), number)) { actions.message(number) })
+        items.append(PopUpMenuItem(title: L10n.text("calls.menu.copy", fallback: "Copy Number")) { copy(number) })
+        DispatchQueue.main.async { DropMenu.show(items) }
+    }
+
+    private func call(_ number: String) {
+        guard let phoneID else { return }
+        followsCall = !pairing.callsAvailable(for: phoneID)
+        pairing.startCall(number: number, deviceID: phoneID)
+    }
+
+    // MARK: Pictures
+
+    private func pictureDate(_ part: String) -> Date {
+        model.messages.first { $0.parts.contains { $0.partId == part } }?.sentAt ?? Date()
+    }
+
+    private func pictureFile(_ part: String) -> URL? {
+        guard let phoneID, let data = messages.pictureData(phoneID, partID: part) else { return nil }
+        return SmsPictureFiles.file(data, phoneID: phoneID, partID: part, sentAt: pictureDate(part))
+    }
+
+    private func savePicture(_ part: String) {
+        guard let phoneID, let data = messages.pictureData(phoneID, partID: part) else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = SmsPictureFiles.name(data, sentAt: pictureDate(part))
+        panel.allowedContentTypes = [SmsPictureFiles.type(data)]
+        let finish: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = panel.url else { return }
+            do { try data.write(to: url, options: .atomic) } catch { NSAlert(error: error).runModal() }
+        }
+        if let window = MessagesWindowController.current { panel.beginSheetModal(for: window, completionHandler: finish) } else { finish(panel.runModal()) }
+    }
+
+    /// The newest picture of the open conversation that has loaded: what Command-Y opens.
+    private var newestPicture: String? {
+        let shown = model
+        return shown.messages.lazy.flatMap(\.parts).first { shown.images[$0.partId] != nil }?.partId
     }
 
     private func isFromCompose(_ target: MessagesTarget?) -> Bool {
@@ -672,8 +871,8 @@ private struct MessagesLiveView: View {
 
     // MARK: Keyboard
 
-    /// Command-Delete, Shift-Command-U, Command-F, Escape and the arrow keys, the usual Mac way. Command-Delete is left
-    /// to a text field that is being edited.
+    /// Command-N, Command-Delete, Shift-Command-U, Command-F, Command-Y, Escape and the arrow keys, the usual Mac way.
+    /// Command-Delete is left to a text field that is being edited.
     private func installKeys() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -689,6 +888,24 @@ private struct MessagesLiveView: View {
         let editing = event.window?.firstResponder is NSText
         if flags == .command && key == "f" {
             selection.searchFocus += 1
+            return true
+        }
+        if flags == .command && key == "n" {
+            actions.select(.compose)
+            selection.recipientFocus += 1
+            return true
+        }
+        // New message: the arrows move through the contacts while the To field is typed in; Return picks one.
+        if flags.isEmpty, selection.target == .compose, selection.recipientFocused, event.keyCode == 125 || event.keyCode == 126 {
+            let last = messages.contactResults.count - 1
+            guard last >= 0 else { return false }
+            selection.recipientIndex = min(last, max(0, selection.recipientIndex + (event.keyCode == 125 ? 1 : -1)))
+            return true
+        }
+        if flags == .command && event.keyCode == 16 {
+            if MessagesWindowController.closeQuickLook() { return true }
+            guard let picture = newestPicture else { return false }
+            actions.openPicture(picture)
             return true
         }
         if flags == [.command, .shift] && key == "u" {
@@ -723,6 +940,8 @@ private struct MessagesLiveView: View {
 /// The notice's words: what reached the phone, and what stays as it was there.
 func messagesNoticeText(_ notice: SmsNotice, phone: String) -> MessagesNoticeText {
     switch notice.kind {
+    case .notSent:
+        return MessagesNoticeText(id: notice.id, text: L10n.text("sms.notice.notSent", fallback: "Couldn\u{2019}t send it. Your text is still here."), symbol: "exclamationmark.circle", good: false)
     case let .markRead(summary):
         let many = summary.total > 1
         if summary.disabled {
@@ -818,7 +1037,8 @@ struct MessagesView: View {
                     ConversationPane(model: model, actions: actions, thread: thread, address: nil, copiedMessage: copiedMessage)
                         .id(id)
                 } else {
-                    PhoneFilesMessage(symbol: "bubble.left.and.bubble.right", title: L10n.text("sms.loading", fallback: "Loading\u{2026}"), detail: nil)
+                    PhoneFilesMessage(symbol: "bubble.left.and.bubble.right",
+                                      title: model.away ? messagesAwayText(model.phoneName) : L10n.text("sms.loading", fallback: "Loading\u{2026}"), detail: nil)
                 }
             case let .address(address)?:
                 ConversationPane(model: model, actions: actions, thread: nil, address: address, copiedMessage: copiedMessage)
@@ -869,7 +1089,7 @@ struct MessagesView: View {
         case .noPhone:
             PhoneFilesMessage(symbol: "iphone.slash",
                               title: L10n.text("sms.noPhone.title", fallback: "Connect your phone"),
-                              detail: L10n.text("sms.noPhone.detail", fallback: "Your conversations show here while your phone is connected."))
+                              detail: L10n.text("sms.noPhone.detail", fallback: "Your conversations show here once your phone connects."))
         case let .phoneOff(name):
             PhoneFilesMessage(symbol: "message.badge",
                               title: String(format: L10n.text("sms.phoneOff.title", fallback: "Turn on Text messages on %@"), name),
@@ -889,6 +1109,11 @@ struct MessagesView: View {
             EmptyView()
         }
     }
+}
+
+/// In place of messages this Mac does not have while the phone is away.
+func messagesAwayText(_ phone: String) -> String {
+    String(format: L10n.text("sms.away.messages", fallback: "These messages load when %@ is back."), phone)
 }
 
 // MARK: - Menus
@@ -955,6 +1180,7 @@ private struct MessagesSidebar: View {
                 .padding(.top, 36)
                 .padding(.horizontal, 16)
             if model.phones.count > 1 && model.filter != .archived { phonePicker }
+            if model.away { awayLine }
             searchField
             if !searching { filterBar }
             list
@@ -995,7 +1221,7 @@ private struct MessagesSidebar: View {
                         .background(Circle().fill(model.target == .compose ? c.tb : c.s2))
                 }
                 .buttonStyle(PressScaleStyle())
-                .help(L10n.text("sms.new", fallback: "New message"))
+                .help(L10n.text("sms.new.help", fallback: "New message (\u{2318}N)"))
                 .accessibilityLabel(L10n.text("sms.new", fallback: "New message"))
             }
         }
@@ -1004,7 +1230,7 @@ private struct MessagesSidebar: View {
     private var phonePicker: some View {
         Button {
             DropMenu.show(model.phones.map { phone in
-                PopUpMenuItem(title: phone.name, checked: phone.id == model.phoneID) { actions.selectPhone(phone.id) }
+                PopUpMenuItem(title: phone.away ? String(format: L10n.text("sms.away", fallback: "%@ is away"), phone.name) : phone.name, checked: phone.id == model.phoneID) { actions.selectPhone(phone.id) }
             })
         } label: {
             HStack(spacing: 6) {
@@ -1020,6 +1246,17 @@ private struct MessagesSidebar: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
         .padding(.top, 8)
+    }
+
+    private var awayLine: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "iphone.slash").font(.system(size: 11, weight: .medium))
+            Text(String(format: L10n.text("sms.away", fallback: "%@ is away"), model.phoneName)).font(BrandFont.body(12, .medium)).lineLimit(1)
+        }
+        .foregroundStyle(c.on2)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .accessibilityElement(children: .combine)
     }
 
     private var searchField: some View {
@@ -1157,7 +1394,7 @@ private struct MessagesSidebar: View {
                             .tint(.gray)
                         }
                 }
-                if model.threadsMore && model.filter == .all {
+                if model.threadsMore && model.filter == .all && !model.away {
                     HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
                         .frame(height: 36)
                         .listRowBackground(Color.clear)
@@ -1460,9 +1697,15 @@ private struct ConversationPane: View {
             Rectangle().fill(c.olv).frame(height: 1)
             messages
             Rectangle().fill(c.olv).frame(height: 1)
-            ComposerBar(model: model, actions: actions, defaultSubId: thread?.subId,
-                        group: thread?.isGroup == true, draft: model.draft)
+            ComposerBar(model: model, actions: actions, target: thread.map { MessagesTarget.thread($0.threadId) } ?? MessagesTarget.address(address ?? ""),
+                        defaultSubId: thread?.subId, group: thread?.isGroup == true)
         }
+    }
+
+    /// The one number behind the conversation, when it is one that can be called.
+    private var callable: String? {
+        guard model.canCall, thread?.isGroup != true else { return nil }
+        return (thread?.participants.first?.address ?? address).flatMap(normalizedPhoneNumber)
     }
 
     private var header: some View {
@@ -1480,6 +1723,11 @@ private struct ConversationPane: View {
                 }
             }
             Spacer(minLength: 8)
+            if let number = callable {
+                tool("phone", help: String(format: L10n.text("calls.menu.call", fallback: "Call %@"), thread?.title ?? number)) { actions.call(number) }
+                    .disabled(model.away)
+                    .opacity(model.away ? 0.45 : 1)
+            }
             if let row = model.openRow { tools(row) }
         }
         .padding(.horizontal, 20)
@@ -1565,7 +1813,7 @@ private struct ConversationPane: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 6) {
-                        if model.messagesMore && !model.messages.isEmpty && placed {
+                        if model.messagesMore && !model.messages.isEmpty && placed && !model.away {
                             HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
                                 .frame(height: 30)
                                 .onAppear(perform: actions.loadOlderMessages)
@@ -1612,7 +1860,8 @@ private struct ConversationPane: View {
 
     @ViewBuilder private var content: some View {
         if model.messages.isEmpty && model.outgoing.isEmpty {
-            Text(model.loadingMessages ? L10n.text("sms.loading", fallback: "Loading\u{2026}") : L10n.text("sms.noMessages", fallback: "No messages yet."))
+            Text(model.loadingMessages ? L10n.text("sms.loading", fallback: "Loading\u{2026}")
+                 : model.away && thread != nil ? messagesAwayText(model.phoneName) : L10n.text("sms.noMessages", fallback: "No messages yet."))
                 .font(BrandFont.body(13)).foregroundStyle(c.on2)
                 .frame(maxWidth: .infinity, minHeight: 120)
         }
@@ -1631,7 +1880,7 @@ private struct ConversationPane: View {
                               sender: thread?.isGroup == true ? thread?.participants.first { $0.address == message.address }?.display : nil)
                     .id(message.id)
             case let .outgoing(item):
-                OutgoingBubble(item: item, actions: actions)
+                OutgoingBubble(item: item, phone: model.phoneName, away: model.away, actions: actions)
             }
         }
     }
@@ -1732,6 +1981,7 @@ private struct MessageBubble: View {
     let sender: String?
     @Environment(\.brand) private var c
     @State private var details = false
+    @State private var selectingText = false
 
     private var mine: Bool { message.direction == .outgoing }
     private var hasCode: Bool { !mine && model.codesEnabled && looksLikeOtpTraffic(message.body) }
@@ -1743,19 +1993,34 @@ private struct MessageBubble: View {
             }
             ForEach(message.parts, id: \.partId) { part in
                 SmsImageView(partID: part.partId, image: model.images[part.partId], failed: model.failedImages.contains(part.partId),
-                             request: actions.requestImage)
+                             away: model.away, actions: actions)
+                    .contextMenu {
+                        if model.images[part.partId] != nil {
+                            Button(L10n.text("phonefiles.quickLook.short", fallback: "Quick Look")) { actions.openPicture(part.partId) }
+                            Button(L10n.text("sms.image.copy", fallback: "Copy Picture")) { actions.copyPicture(part.partId) }
+                            Button(L10n.text("sms.image.save", fallback: "Save Picture\u{2026}")) { actions.savePicture(part.partId) }
+                            Divider()
+                        }
+                        menu
+                    }
             }
             if !message.body.isEmpty {
                 // Not selectable, as in Messages: selectable text would take the right-click for the
-                // system text menu and hide this message's own (Copy text copies it all).
+                // system text menu and hide this message's own (Copy text copies it all, Select text part of it).
                 Text(bodyText)
                     .font(BrandFont.body(13))
                     .foregroundStyle(mine ? c.onpri : c.on)
+                    .tint(mine ? c.onpri : c.tbi)
+                    .environment(\.openURL, OpenURLAction { url in
+                        actions.openLink(url)
+                        return .handled
+                    })
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(mine ? c.pri : c.s2))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(marked ? c.tbi : Color.clear, lineWidth: 2))
                     .fixedSize(horizontal: false, vertical: true)
+                    .popover(isPresented: $selectingText, arrowEdge: mine ? .leading : .trailing) { SelectableMessage(text: message.body) }
             }
             HStack(spacing: 6) {
                 Text(message.sentAt, format: .dateTime.hour().minute()).font(BrandFont.body(10)).foregroundStyle(c.on2)
@@ -1785,15 +2050,50 @@ private struct MessageBubble: View {
         .contextMenu { menu }
     }
 
+    private var links: [SmsLink] { SmsLinks.find(in: message.body, truncated: message.truncated) }
+
     private var bodyText: AttributedString {
         let text = message.body + (message.truncated ? "\u{2026}" : "")
         let query = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return smsHighlighted(text, ranges: query.isEmpty ? [] : smsMatches(of: query, in: text), palette: c, onBubble: mine)
+        var styled = smsHighlighted(text, ranges: query.isEmpty ? [] : smsMatches(of: query, in: text), palette: c, onBubble: mine)
+        for link in links {
+            guard let url = link.url, let range = Range(link.range, in: text), let mark = Range(range, in: styled) else { continue }
+            styled[mark].link = url
+            styled[mark].foregroundColor = mine ? c.onpri : c.tbi
+            styled[mark].underlineStyle = Text.LineStyle.single
+        }
+        return styled
+    }
+
+    /// Open and copy the addresses, then what can be done with each number.
+    @ViewBuilder private var linkMenu: some View {
+        let addresses = SmsLinks.addresses(links), numbers = SmsLinks.numbers(links)
+        if addresses.count == 1 {
+            Button(L10n.text("sms.link.open", fallback: "Open Link")) { actions.openLink(addresses[0]) }
+            Button(L10n.text("sms.link.copy", fallback: "Copy Link")) { actions.copyLink(addresses[0]) }
+        } else if !addresses.isEmpty {
+            Menu(L10n.text("sms.link.open", fallback: "Open Link")) {
+                ForEach(addresses, id: \.self) { url in Button(SmsLinks.menuTitle(url)) { actions.openLink(url) } }
+            }
+            Menu(L10n.text("sms.link.copy", fallback: "Copy Link")) {
+                ForEach(addresses, id: \.self) { url in Button(SmsLinks.menuTitle(url)) { actions.copyLink(url) } }
+            }
+        }
+        ForEach(numbers, id: \.self) { number in
+            Menu(number) {
+                if model.canCall && !model.away { Button(L10n.text("calls.call", fallback: "Call")) { actions.call(number) } }
+                Button(L10n.text("calls.message", fallback: "Message")) { actions.message(number) }
+                Button(L10n.text("calls.menu.copy", fallback: "Copy Number")) { actions.copyNumber(number) }
+            }
+        }
+        if !addresses.isEmpty || !numbers.isEmpty { Divider() }
     }
 
     @ViewBuilder private var menu: some View {
+        linkMenu
         if !message.body.isEmpty {
             Button(L10n.text("sms.message.copy", fallback: "Copy text")) { actions.copyText(message) }
+            Button(L10n.text("sms.message.select", fallback: "Select text\u{2026}")) { selectingText = true }
         }
         if hasCode {
             Button(L10n.text("codes.copy", fallback: "Copy code")) { actions.copyCode(message) }
@@ -1814,6 +2114,31 @@ private struct MessageBubble: View {
         case .failed: Text(L10n.text("sms.status.failed", fallback: "Not sent")).font(BrandFont.body(10, .semibold)).foregroundStyle(c.warn)
         case .received: EmptyView()
         }
+    }
+}
+
+/// Select text: the message again, where part of it can be selected and copied.
+private struct SelectableMessage: View {
+    let text: String
+    @Environment(\.brand) private var c
+
+    var body: some View {
+        // A popover takes its content's own height, so only a long text scrolls.
+        Group {
+            if text.utf16.count > 700 || text.filter(\.isNewline).count > 12 {
+                ScrollView { content }.frame(height: 320)
+            } else {
+                content.fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(width: 360)
+        .background(c.s1)
+    }
+
+    private var content: some View {
+        Text(text).font(BrandFont.body(13)).foregroundStyle(c.on).textSelection(.enabled)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1865,6 +2190,8 @@ private struct MessageDetails: View {
 
 private struct OutgoingBubble: View {
     let item: SmsOutgoing
+    let phone: String
+    let away: Bool
     let actions: MessagesActions
     @Environment(\.brand) private var c
 
@@ -1887,9 +2214,11 @@ private struct OutgoingBubble: View {
                 case .delivered:
                     Text(L10n.text("sms.status.delivered", fallback: "Delivered")).foregroundStyle(c.good)
                 case .failed, .refused:
-                    Text(smsFailureText(item.reason)).foregroundStyle(c.warn).lineLimit(2)
+                    Text(item.unconfirmed ? String(format: L10n.text("sms.reason.unconfirmed", fallback: "%@ didn\u{2019}t confirm it."), phone) : smsFailureText(item.reason))
+                        .foregroundStyle(c.warn).lineLimit(2)
                     Button(L10n.text("sms.retry", fallback: "Retry")) { actions.retry(item.id) }
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 22))
+                        .disabled(away)
                     Button(L10n.text("sms.discard", fallback: "Delete")) { actions.discard(item.id) }
                         .buttonStyle(PillButtonStyle(kind: .outline, height: 22))
                 }
@@ -1906,7 +2235,8 @@ private struct SmsImageView: View {
     let partID: String
     let image: NSImage?
     let failed: Bool
-    let request: (String) -> Void
+    let away: Bool
+    let actions: MessagesActions
     @Environment(\.brand) private var c
 
     var body: some View {
@@ -1917,23 +2247,32 @@ private struct SmsImageView: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: 240, maxHeight: 260)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .onDrag { actions.dragPicture(partID) }
+                    .onTapGesture { actions.openPicture(partID) }
+                    .help(L10n.text("sms.image.help", fallback: "Click to open, or drag it out"))
+                    .accessibilityElement()
                     .accessibilityLabel(L10n.text("sms.image", fallback: "Image"))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { actions.openPicture(partID) }
             } else {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(c.s2)
                     .frame(width: 200, height: 150)
                     .overlay {
-                        if failed {
+                        if failed || away {
                             VStack(spacing: 4) {
                                 Image(systemName: "photo").font(.system(size: 18))
-                                Text(L10n.text("sms.image.failed", fallback: "Image not available")).font(BrandFont.body(11))
+                                Text(away ? L10n.text("sms.image.away", fallback: "Loads when your phone is back")
+                                     : L10n.text("sms.image.failed", fallback: "Image not available"))
+                                    .font(BrandFont.body(11))
                             }
                             .foregroundStyle(c.on2)
                         } else {
                             ProgressView().controlSize(.small)
                         }
                     }
-                    .onAppear { request(partID) }
+                    .onAppear { actions.requestImage(partID) }
+                    .onChange(of: away) { away in if !away { actions.requestImage(partID) } }
             }
         }
     }
@@ -1944,23 +2283,27 @@ private struct SmsImageView: View {
 private struct ComposerBar: View {
     let model: MessagesModel
     let actions: MessagesActions
+    let target: MessagesTarget
     let defaultSubId: Int?
     let group: Bool
     @State private var text: String
     @State private var chosenSim: Int?
+    @FocusState private var focused: Bool
     @Environment(\.brand) private var c
     @Environment(\.snapshotRendering) private var snapshot
 
-    init(model: MessagesModel, actions: MessagesActions, defaultSubId: Int?, group: Bool, draft: String = "") {
+    init(model: MessagesModel, actions: MessagesActions, target: MessagesTarget, defaultSubId: Int?, group: Bool) {
         self.model = model
         self.actions = actions
+        self.target = target
         self.defaultSubId = defaultSubId
         self.group = group
-        _text = State(initialValue: draft)
+        _text = State(initialValue: model.draft)
     }
 
     private var subId: Int? { chosenSim ?? defaultSubId ?? model.sims.first?.subId }
     private var count: Int { text.utf16.count }
+    private var sendable: Bool { !model.away && SmsRequests.isSendableBody(text) }
 
     var body: some View {
         Group {
@@ -1974,6 +2317,13 @@ private struct ComposerBar: View {
                 HStack(alignment: .bottom, spacing: 8) {
                     if model.dualSim { simPicker }
                     VStack(alignment: .trailing, spacing: 2) {
+                        if model.away {
+                            Text(String(format: L10n.text("sms.away.send", fallback: "You can send when %@ is back."), model.phoneName))
+                                .font(BrandFont.body(11)).foregroundStyle(c.on2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 14)
+                                .padding(.bottom, 2)
+                        }
                         field
                         if count > 1_500 {
                             Text("\(count) / \(SmsLimits.body)")
@@ -1988,8 +2338,8 @@ private struct ComposerBar: View {
                             .background(Circle().fill(c.pri))
                     }
                     .buttonStyle(PressScaleStyle())
-                    .disabled(!SmsRequests.isSendableBody(text))
-                    .opacity(SmsRequests.isSendableBody(text) || snapshot ? 1 : 0.45)
+                    .disabled(!sendable)
+                    .opacity(sendable || (snapshot && !model.away) ? 1 : 0.45)
                     .keyboardShortcut(.return, modifiers: [.command])
                     .help(L10n.text("sms.send", fallback: "Send"))
                     .accessibilityLabel(L10n.text("sms.send", fallback: "Send"))
@@ -2022,7 +2372,12 @@ private struct ComposerBar: View {
                 TextField(L10n.text("sms.reply.placeholder", fallback: "Text message"), text: $text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...6)
+                    .focused($focused)
                     .onSubmit(send)
+                    .onChange(of: text) { actions.setDraft($0, target) }
+                    .onChange(of: model.draftPush) { push in if let push, push.target == target { text = push.text } }
+                    .onAppear { if model.composes { takeKeyboard() } }
+                    .onChange(of: model.composes) { composes in if composes { takeKeyboard() } }
             }
         }
         .font(BrandFont.body(13))
@@ -2051,8 +2406,15 @@ private struct ComposerBar: View {
         .help(L10n.text("sms.sim.pick", fallback: "The SIM to send from"))
     }
 
+    private func takeKeyboard() {
+        DispatchQueue.main.async {
+            focused = true
+            actions.composing()
+        }
+    }
+
     private func send() {
-        guard SmsRequests.isSendableBody(text) else { return }
+        guard sendable else { return }
         if actions.send(text, model.dualSim ? subId : nil) { text = "" }
     }
 }
@@ -2068,6 +2430,9 @@ private struct NewMessagePane: View {
     let model: MessagesModel
     let actions: MessagesActions
     @State private var to: String
+    /// Return was pressed while the phone was still looking: the first contact it finds is opened.
+    @State private var picksFirst = false
+    @FocusState private var focused: Bool
     @Environment(\.brand) private var c
     @Environment(\.snapshotRendering) private var snapshot
 
@@ -2103,10 +2468,22 @@ private struct NewMessagePane: View {
                     } else {
                         TextField(L10n.text("sms.to.placeholder", fallback: "Name or number"), text: $to)
                             .textFieldStyle(.plain)
-                            .onSubmit(useTyped)
+                            .focused($focused)
+                            .onSubmit(submit)
                             .onChange(of: to) { value in
-                                if normalizedSmsAddress(value) == nil { actions.searchContacts(value) }
+                                picksFirst = false
+                                // A number needs no contact: the names found before it go.
+                                actions.searchContacts(normalizedSmsAddress(value) == nil ? value : "")
                             }
+                            .onChange(of: focused) { actions.recipientFocused($0) }
+                            .onAppear { takeKeyboard() }
+                            .onChange(of: model.recipientFocus) { _ in takeKeyboard() }
+                            .onChange(of: model.recipients) { found in
+                                guard picksFirst, !found.searching else { return }
+                                picksFirst = false
+                                if let first = found.contacts.first { actions.select(.address(first.address)) }
+                            }
+                            .onDisappear { actions.recipientFocused(false) }
                     }
                 }
                 .font(BrandFont.body(13))
@@ -2129,7 +2506,7 @@ private struct NewMessagePane: View {
             if model.searchingContacts && model.contacts.isEmpty {
                 ProgressView().controlSize(.small).padding(16)
             }
-            ForEach(model.contacts) { contact in
+            ForEach(Array(model.contacts.enumerated()), id: \.element.id) { index, contact in
                 Button { actions.select(.address(contact.address)) } label: {
                     HStack(spacing: 10) {
                         SmsAvatar(thread: SmsThread(threadId: contact.name.count, participants: [SmsParticipant(address: contact.address, name: contact.name)],
@@ -2143,20 +2520,47 @@ private struct NewMessagePane: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(index == model.recipientIndex ? c.tb : Color.clear))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(index == model.recipientIndex ? .isSelected : [])
             }
-            if !model.contacts.isEmpty || model.searchingContacts {
-                EmptyView()
-            } else {
-                Text(L10n.text("sms.to.hint", fallback: "Type a name from your phone\u{2019}s contacts, or a number."))
+            if model.contacts.isEmpty && !model.searchingContacts {
+                Text(hint)
                     .font(BrandFont.body(12)).foregroundStyle(c.on2)
                     .padding(.horizontal, 24).padding(.top, 12)
             }
         }
         .padding(.horizontal, 8)
         .padding(.top, 8)
+    }
+
+    private var hint: String {
+        let typed = to.trimmingCharacters(in: .whitespacesAndNewlines)
+        if model.away {
+            return String(format: L10n.text("sms.to.away", fallback: "You can search names when %@ is back. Numbers work now."), model.phoneName)
+        }
+        if !model.contactsAllowed {
+            return String(format: L10n.text("calls.empty.contactsOff", fallback: "Allow Contacts in Bridgey on %@ to search names. Numbers work now."), model.phoneName)
+        }
+        if !typed.isEmpty, model.contactsQuery == typed {
+            return String(format: L10n.text("sms.to.none", fallback: "No contacts match \u{201C}%@\u{201D}."), typed)
+        }
+        return L10n.text("sms.to.hint", fallback: "Type a name from your phone\u{2019}s contacts, or a number.")
+    }
+
+    private func takeKeyboard() { DispatchQueue.main.async { focused = true } }
+
+    /// Return: the typed number, else the marked contact.
+    private func submit() {
+        if normalizedSmsAddress(to) != nil {
+            useTyped()
+        } else if model.searchingContacts {
+            picksFirst = true
+        } else if model.contacts.indices.contains(model.recipientIndex) {
+            actions.select(.address(model.contacts[model.recipientIndex].address))
+        }
     }
 
     private func useTyped() {

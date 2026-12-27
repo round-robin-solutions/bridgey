@@ -1410,7 +1410,7 @@ struct TextMessagesCard: View {
 
     private var phoneDetail: String {
         switch model.smsPhone {
-        case .noPhone: return L10n.text("sms.state.noPhone.detail", fallback: "Conversations show while your phone is connected.")
+        case .noPhone: return L10n.text("sms.state.noPhone.detail", fallback: "New messages arrive when your phone connects.")
         case .phoneOff: return L10n.text("sms.state.phoneOff", fallback: "Off on the phone. Turn on Text messages in Bridgey there.")
         case .waiting: return L10n.text("sms.state.waiting", fallback: "Waiting for the phone\u{2026}")
         case let .ready(_, status):

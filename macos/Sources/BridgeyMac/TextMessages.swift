@@ -28,6 +28,8 @@ struct SmsOutgoing: Identifiable, Equatable {
     var state: SmsSendState = .sending
     var reason: SmsSendReason?
     var via: String?
+    /// No answer came: the phone went away or stayed silent, so it may have gone out after all.
+    var unconfirmed = false
 
     var isNotificationReply: Bool { if case .notification = target { true } else { false } }
     var isFinal: Bool { state == .failed || state == .refused || state == .delivered }
@@ -41,6 +43,8 @@ struct SmsNotice: Equatable, Identifiable {
         case markRead(SmsMarkReadSummary)
         /// Block on phone: nil when the phone did not answer.
         case blocked(SmsBlockedNumbersOutcome?, address: String?)
+        /// A text could not leave this Mac; what was typed is still in its box or bubble.
+        case notSent
     }
 
     let id: String
@@ -71,6 +75,8 @@ struct SmsPhoneData: Equatable {
     var syncing = false
     /// The last threads or messages request failed (the phone answered an error, or nothing came).
     var problem: String?
+    /// The SIMs from the phone's last status, so an away phone's conversations keep their SIM marks.
+    var knownSims: [SmsSim] = []
 }
 
 @MainActor
@@ -87,6 +93,8 @@ final class TextMessages: ObservableObject {
     @Published private(set) var images: [String: NSImage] = [:]
     @Published private(set) var contactResults: [SmsContact] = []
     @Published private(set) var contactsSearching = false
+    /// The search `contactResults` answers; nil until the phone has answered one.
+    @Published private(set) var contactsQuery: String?
     /// The conversation shown in the Messages window, refreshed after each change.
     @Published private(set) var openConversation: (phoneID: String, threadId: Int)?
     /// This Mac's own choices per phone (pin, mute, archive, read state, deleted).
@@ -120,6 +128,11 @@ final class TextMessages: ObservableObject {
     private var failedImages: Set<String> = []
     private var saveScheduled: Set<String> = []
     private var contactsRequest: String?
+    private var contactsAsked = ""
+    /// The bytes behind `images`, for Quick Look, Save and drags; in memory only, and gone with them.
+    private var imageData: [String: Data] = [:]
+    /// What is typed and not sent, one per conversation, until Bridgey quits. Never written to disk.
+    private var drafts: [String: [MessagesTarget: String]] = [:]
     /// Phones whose older conversations are loading page after page (unread and pinned ones may be there).
     private var filling: [String: Int] = [:]
     private var lastThreadsRefresh: [String: Date] = [:]
@@ -165,9 +178,18 @@ final class TextMessages: ObservableObject {
 
     /// The session ended: requests in flight are dropped; the cache stays.
     func disconnected(_ phoneID: String) {
-        for (id, request) in pending where request.phoneID == phoneID { pending.removeValue(forKey: id) }
+        for (id, request) in pending where request.phoneID == phoneID {
+            pending.removeValue(forKey: id)
+            if id == contactsRequest {
+                contactsRequest = nil
+                contactsSearching = false
+            }
+        }
         imageQueue.removeAll { $0.phoneID == phoneID }
+        // Pictures the drop interrupted load again when the phone is back.
+        failedImages = failedImages.filter { !$0.hasPrefix(phoneID + "|") }
         syncPages.removeValue(forKey: phoneID)
+        filling.removeValue(forKey: phoneID)
         guard var phone = phones[phoneID] else { return }
         phone.status = nil
         phone.loadingThreads = false
@@ -177,6 +199,8 @@ final class TextMessages: ObservableObject {
         for index in outgoing.indices where outgoing[index].phoneID == phoneID && outgoing[index].state == .sending {
             outgoing[index].state = .failed
             outgoing[index].reason = .failed
+            outgoing[index].unconfirmed = true
+            if outgoing[index].isNotificationReply { onReplyFailed(outgoing[index]) }
         }
     }
 
@@ -185,11 +209,16 @@ final class TextMessages: ObservableObject {
         disconnected(phoneID)
         phones.removeValue(forKey: phoneID)
         management.removeValue(forKey: phoneID)
-        filling.removeValue(forKey: phoneID)
+        drafts.removeValue(forKey: phoneID)
+        SmsPictureFiles.clear(phoneID: phoneID)
+        SmsLinks.forgetAll()
         if notice?.phoneID == phoneID { notice = nil }
         loaded.remove(phoneID)
         outgoing.removeAll { $0.phoneID == phoneID }
-        for key in images.keys where key.hasPrefix(phoneID + "|") { images.removeValue(forKey: key) }
+        for key in images.keys where key.hasPrefix(phoneID + "|") {
+            images.removeValue(forKey: key)
+            imageData.removeValue(forKey: key)
+        }
         imageOrder.removeAll { $0.hasPrefix(phoneID + "|") }
         if openConversation?.phoneID == phoneID { openConversation = nil }
         store.delete(phoneID)
@@ -201,10 +230,14 @@ final class TextMessages: ObservableObject {
         pending.removeAll()
         imageQueue.removeAll()
         images.removeAll()
+        imageData.removeAll()
         imageOrder.removeAll()
         failedImages.removeAll()
         outgoing.removeAll()
-        contactResults = []
+        drafts.removeAll()
+        SmsPictureFiles.clear()
+        SmsLinks.forgetAll()
+        clearContacts()
         openConversation = nil
         management.removeAll()
         notice = nil
@@ -219,6 +252,15 @@ final class TextMessages: ObservableObject {
             store.deleteCaches()
         }
     }
+
+    /// The Messages window opens while this phone is away: what was kept for it shows.
+    func loadKept(_ phoneID: String) {
+        guard !loaded.contains(phoneID), keepOnDisk(), FileManager.default.fileExists(atPath: store.fileURL(phoneID).path) else { return }
+        ensureLoaded(phoneID)
+    }
+
+    /// There is something to read for this phone without asking it.
+    func hasConversations(_ phoneID: String) -> Bool { !data(phoneID).cache.threads.isEmpty }
 
     private func ensureLoaded(_ phoneID: String) {
         guard !loaded.contains(phoneID) else { return }
@@ -278,7 +320,7 @@ final class TextMessages: ObservableObject {
             pending.removeValue(forKey: attachment.requestID)
             let key = imageKey(phoneID, part)
             if let bytes = attachment.data, let image = NSImage(data: bytes) {
-                remember(image, key: key)
+                remember(image, data: bytes, key: key)
             } else {
                 failedImages.insert(key)
             }
@@ -289,6 +331,7 @@ final class TextMessages: ObservableObject {
             contactsRequest = nil
             contactsSearching = false
             contactResults = result.contacts
+            contactsQuery = result.error == nil ? contactsAsked : nil
         case SmsKinds.markReadResult:
             guard let result = decodeSmsMarkReadResult(data), case let .markRead(owner, threads, report)? = pending[result.requestID],
                   owner == phoneID else { return }
@@ -305,7 +348,10 @@ final class TextMessages: ObservableObject {
     }
 
     private func statusArrived(_ status: SmsPhoneStatus, from phoneID: String) {
-        update(phoneID) { $0.status = status }
+        update(phoneID) { phone in
+            phone.status = status
+            phone.knownSims = status.sims
+        }
         guard status.read else { return }
         let phone = data(phoneID)
         if phone.cache.cursor == nil {
@@ -387,6 +433,7 @@ final class TextMessages: ObservableObject {
         if outgoing[index].state == .delivered, status.status == .sent { return }
         outgoing[index].state = status.status
         outgoing[index].reason = status.reason
+        outgoing[index].unconfirmed = false
         if let via = status.via { outgoing[index].via = via }
         let item = outgoing[index]
         if item.failed, item.isNotificationReply { onReplyFailed(item) }
@@ -400,7 +447,7 @@ final class TextMessages: ObservableObject {
         let sent = messages.filter { $0.direction == .outgoing }
         guard !sent.isEmpty, !outgoing.isEmpty else { return }
         outgoing.removeAll { item in
-            guard item.phoneID == phoneID, !item.failed else { return false }
+            guard item.phoneID == phoneID, !item.failed || item.unconfirmed else { return false }
             return sent.contains { message in
                 guard message.body == item.body, message.sentAt >= item.createdAt.addingTimeInterval(-120) else { return false }
                 switch item.target {
@@ -444,6 +491,7 @@ final class TextMessages: ObservableObject {
             if let index = outgoing.firstIndex(where: { $0.id == id }), outgoing[index].state == .sending {
                 outgoing[index].state = .failed
                 outgoing[index].reason = .failed
+                outgoing[index].unconfirmed = true
                 if outgoing[index].isNotificationReply { onReplyFailed(outgoing[index]) }
             }
         case let .markRead(_, threads, report):
@@ -566,7 +614,8 @@ final class TextMessages: ObservableObject {
     /// An MMS image scrolled into view.
     func requestImage(_ phoneID: String, partID: String) {
         let key = imageKey(phoneID, partID)
-        guard images[key] == nil, !failedImages.contains(key), isSmsPartID(partID),
+        // Away: not a failure, the window asks again when the phone is back.
+        guard isAvailable(phoneID), images[key] == nil, !failedImages.contains(key), isSmsPartID(partID),
               !imageQueue.contains(where: { $0.phoneID == phoneID && $0.partID == partID }),
               !pending.values.contains(.attachment(phoneID: phoneID, partID: partID)) else { return }
         imageQueue.append((phoneID, partID))
@@ -574,6 +623,8 @@ final class TextMessages: ObservableObject {
     }
 
     func image(_ phoneID: String, partID: String) -> NSImage? { images[imageKey(phoneID, partID)] }
+    /// The picture as the phone sent it, while it is in memory.
+    func pictureData(_ phoneID: String, partID: String) -> Data? { imageData[imageKey(phoneID, partID)] }
     func imageFailed(_ phoneID: String, partID: String) -> Bool { failedImages.contains(imageKey(phoneID, partID)) }
 
     private func pumpImages() {
@@ -589,11 +640,16 @@ final class TextMessages: ObservableObject {
         }
     }
 
-    private func remember(_ image: NSImage, key: String) {
+    private func remember(_ image: NSImage, data: Data, key: String) {
         images[key] = image
+        imageData[key] = data
         imageOrder.removeAll { $0 == key }
         imageOrder.append(key)
-        while imageOrder.count > Self.maximumImages { images.removeValue(forKey: imageOrder.removeFirst()) }
+        while imageOrder.count > Self.maximumImages {
+            let oldest = imageOrder.removeFirst()
+            images.removeValue(forKey: oldest)
+            imageData.removeValue(forKey: oldest)
+        }
     }
 
     private func imageKey(_ phoneID: String, _ partID: String) -> String { phoneID + "|" + partID }
@@ -602,16 +658,17 @@ final class TextMessages: ObservableObject {
     func searchContacts(_ query: String, phoneID: String) {
         if let previous = contactsRequest { pending.removeValue(forKey: previous) }
         contactsRequest = nil
+        contactsQuery = nil
         let id = newRequestID()
-        guard let payload = SmsRequests.contacts(id, query: query) else {
+        guard let payload = SmsRequests.contacts(id, query: query),
+              request(SmsKinds.contacts, payload, as: .contacts(phoneID: phoneID), id: id) else {
             contactResults = []
             contactsSearching = false
             return
         }
-        if request(SmsKinds.contacts, payload, as: .contacts(phoneID: phoneID), id: id) {
-            contactsRequest = id
-            contactsSearching = true
-        }
+        contactsRequest = id
+        contactsAsked = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        contactsSearching = true
     }
 
     func clearContacts() {
@@ -619,6 +676,43 @@ final class TextMessages: ObservableObject {
         contactsRequest = nil
         contactsSearching = false
         contactResults = []
+        contactsQuery = nil
+    }
+
+    // MARK: Drafts
+
+    /// The conversation with just this number, whatever its format.
+    func conversation(with number: String, phoneID: String) -> Int? {
+        data(phoneID).cache.threads.first { $0.participants.count == 1 && smsSameNumber($0.participants[0].address, number) }?.threadId
+    }
+
+    func draft(_ phoneID: String, _ target: MessagesTarget) -> String { drafts[phoneID]?[draftKey(target)] ?? "" }
+
+    func setDraft(_ text: String, phoneID: String, _ target: MessagesTarget) {
+        if text.isEmpty {
+            drafts[phoneID]?.removeValue(forKey: draftKey(target))
+        } else {
+            drafts[phoneID, default: [:]][draftKey(target)] = text
+        }
+    }
+
+    /// Puts `text` in a conversation's box, under anything already typed there.
+    func addToDraft(_ text: String, phoneID: String, _ target: MessagesTarget) {
+        let typed = draft(phoneID, target)
+        guard !text.isEmpty, typed != text else { return }
+        setDraft(typed.isEmpty ? text : typed + "\n" + text, phoneID: phoneID, target)
+    }
+
+    /// A new number got its conversation: what was being typed to it goes along.
+    func moveDraft(phoneID: String, from: MessagesTarget, to: MessagesTarget) {
+        let typed = draft(phoneID, from)
+        setDraft("", phoneID: phoneID, from)
+        addToDraft(typed, phoneID: phoneID, to)
+    }
+
+    private func draftKey(_ target: MessagesTarget) -> MessagesTarget {
+        if case let .address(address) = target { return .address(normalizedSmsAddress(address) ?? address) }
+        return target
     }
 
     // MARK: Managing conversations (this Mac's own, except Mark as read)
@@ -718,6 +812,7 @@ final class TextMessages: ObservableObject {
             guard item.phoneID == phoneID, case let .thread(id) = item.target else { return false }
             return threads.contains(id)
         }
+        for id in threads { setDraft("", phoneID: phoneID, .thread(id)) }
         if let open = openConversation, open.phoneID == phoneID, threads.contains(open.threadId) { openConversation = nil }
         setManagement(phoneID, manage)
         persist(phoneID)
@@ -745,7 +840,7 @@ final class TextMessages: ObservableObject {
     /// further down are found without scrolling.
     func fillThreads(_ phoneID: String) {
         let phone = data(phoneID)
-        guard filling[phoneID] == nil, phone.cache.threadsMore, phone.cache.threads.count < SmsCache.maximumThreads else { return }
+        guard isAvailable(phoneID), filling[phoneID] == nil, phone.cache.threadsMore, phone.cache.threads.count < SmsCache.maximumThreads else { return }
         filling[phoneID] = 0
         if !phone.loadingThreads { continueFilling(phoneID, failed: false) }
     }
@@ -760,6 +855,9 @@ final class TextMessages: ObservableObject {
         filling[phoneID] = pages + 1
         requestThreads(phoneID, first: false, limit: SmsLimits.threadsPerPage)
     }
+
+    /// A send or a Retry that could not leave this Mac.
+    func sayNotSent(_ phoneID: String) { say(.notSent, phoneID: phoneID) }
 
     func clearNotice(_ id: String) {
         if notice?.id == id { notice = nil }
