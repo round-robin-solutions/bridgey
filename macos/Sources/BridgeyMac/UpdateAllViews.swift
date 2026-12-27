@@ -39,7 +39,7 @@ struct UpdateAllPanelCard: View {
                     UpdateAllPreview(plan: display.plan, compact: true)
                         .padding(.leading, 38)
                 }
-                UpdateAllStartButtons(display: display, actions: actions, height: 28)
+                UpdateAllStartButtons(display: display, actions: actions, height: 28, offersLater: true)
             }
         }
         .padding(10)
@@ -62,7 +62,7 @@ struct UpdateAllDevicesCard: View {
                     Text(L10n.text("updateAll.devices", fallback: "Your devices"))
                         .font(BrandFont.body(15, .semibold))
                         .foregroundStyle(c.on)
-                    Text(L10n.text("updateAll.devices.detail", fallback: "This Mac and the phones connected to it. Macs are not connected to each other."))
+                    Text(L10n.text("updateAll.devices.detail", fallback: "This Mac and the devices connected to it"))
                         .font(BrandFont.body(12))
                         .foregroundStyle(c.on2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -84,7 +84,7 @@ struct UpdateAllDevicesCard: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(display.plan.entries) { entry in
-                        UpdateAllDeviceRow(name: entry.isLocal ? UpdateAllText.thisMac : entry.name, isLocal: entry.isLocal,
+                        UpdateAllDeviceRow(name: entry.isLocal ? UpdateAllText.thisMac : entry.name, isComputer: entry.isComputer,
                                            version: entry.app, channel: entry.channel, detail: overviewDetail(entry),
                                            detailTone: overviewTone(entry), compact: false)
                     }
@@ -126,7 +126,7 @@ struct UpdateAllDeviceRow: View {
     enum Tone { case normal, muted, accent, good, warning }
 
     let name: String
-    let isLocal: Bool
+    let isComputer: Bool
     let version: String?
     let channel: UpdateChannel?
     let detail: String
@@ -139,7 +139,7 @@ struct UpdateAllDeviceRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 8) {
-                Image(systemName: isLocal ? "laptopcomputer" : "candybarphone")
+                Image(systemName: isComputer ? "laptopcomputer" : "candybarphone")
                     .font(.system(size: compact ? 11 : 13, weight: .medium))
                     .foregroundStyle(c.on2)
                     .frame(width: compact ? 16 : 20)
@@ -227,7 +227,7 @@ struct UpdateAllPreview: View {
             }
             VStack(spacing: 0) {
                 ForEach(plan.targets) { entry in
-                    UpdateAllDeviceRow(name: entry.isLocal ? UpdateAllText.thisMac : entry.name, isLocal: entry.isLocal,
+                    UpdateAllDeviceRow(name: entry.isLocal ? UpdateAllText.thisMac : entry.name, isComputer: entry.isComputer,
                                        version: entry.app, channel: entry.channel, detail: UpdateAllText.change(entry),
                                        detailTone: entry.knownTarget == nil ? .muted : .accent, compact: compact,
                                        subtitle: subtitle(entry))
@@ -241,7 +241,7 @@ struct UpdateAllPreview: View {
                 VStack(spacing: 0) {
                     ForEach(plan.skipped) { entry in
                         if case let .skipped(reason) = entry.kind {
-                            UpdateAllDeviceRow(name: entry.isLocal ? UpdateAllText.thisMac : entry.name, isLocal: entry.isLocal,
+                            UpdateAllDeviceRow(name: entry.isLocal ? UpdateAllText.thisMac : entry.name, isComputer: entry.isComputer,
                                                version: entry.app, channel: nil, detail: UpdateAllText.skipReason(reason),
                                                detailTone: .muted, compact: compact)
                         }
@@ -269,6 +269,8 @@ struct UpdateAllStartButtons: View {
     let display: UpdateAllDisplay
     let actions: UpdateAllActions
     let height: CGFloat
+    /// The panel's card can be put off; in Settings nothing needs putting off.
+    var offersLater = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -281,6 +283,10 @@ struct UpdateAllStartButtons: View {
                     .help(UpdateAllText.help(display.plan))
                     .disabled(display.plan.targets.isEmpty)
             } else {
+                if offersLater {
+                    Button(L10n.text("update.later", fallback: "Later"), action: actions.putOff)
+                        .buttonStyle(PillButtonStyle(kind: .neutral, height: height))
+                }
                 Button(L10n.text("updateAll.action", fallback: "Update all"), action: actions.openPreview)
                     .buttonStyle(PillButtonStyle(kind: .gradient, height: height))
                     .help(UpdateAllText.help(display.plan))
@@ -354,7 +360,7 @@ struct UpdateAllRunRows: View {
         VStack(spacing: 0) {
             ForEach(run.items) { item in
                 HStack(alignment: .center, spacing: 8) {
-                    UpdateAllDeviceRow(name: item.isLocal ? UpdateAllText.thisMac : item.name, isLocal: item.isLocal,
+                    UpdateAllDeviceRow(name: item.isLocal ? UpdateAllText.thisMac : item.name, isComputer: item.isLocal || item.isComputer == true,
                                        version: version(item), channel: item.channel, detail: detail(item),
                                        detailTone: tone(item), progress: progress(item), compact: compact,
                                        subtitle: UpdateAllText.needsUserDetail(item))

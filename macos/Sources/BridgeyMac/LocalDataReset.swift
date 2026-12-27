@@ -237,7 +237,7 @@ struct LocalDataReset {
     /// Update all keeps its last run and the version that did not apply (UpdateAllProtocol.swift) as records,
     /// and automatic updates their waits and Laters, their last run and an accepted automatic start.
     static let recordKeys = ["settings.codes.model.acceptance", "legacyPreferencesMigrated", pendingKey,
-                             UpdateAllCoordinator.runKey, UpdateAttemptStore.pendingKey, UpdateAttemptStore.notAppliedKey,
+                             UpdateAllCoordinator.runKey, UpdateAllPostponement.defaultsKey, UpdateAttemptStore.pendingKey, UpdateAttemptStore.notAppliedKey,
                              AutoUpdateCoordinator.memoryKey, AutoUpdateCoordinator.lastRunKey, AutoUpdateCoordinator.markerKey]
     static let recordPrefixes = ["whatsNew.", "SU"]
 

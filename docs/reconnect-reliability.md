@@ -26,6 +26,11 @@ addresses while the device is away, whichever side dialled before.
 | Risks | A stale address may now belong to another device. The handshake fails safely because identities are pinned; a reconnect also names the device it wants (`targetDeviceId`), so another Bridgey declines quietly instead of showing a pairing code, and a dial answered by the wrong device closes at once. Both sides dial at once: the session registry keeps the socket dialled by the lower id on both ends, in any order, and closing the loser never reports a disconnect (unit tested). Exception (1 November, beta.19): a live session that has heard nothing for 15 s (40 s on a tunnel, one and a half heartbeat intervals) loses to a new session for the same device whoever dialled it; the Work Mac had refused 20 redials from the phone in 56 s while it kept a dead tunnel the lower-id rule preferred (`duplicate_replaced` detail `stale`). Off the home network the old address is not dialled at all: only addresses on a network the device is on now (no mobile data wake-ups). |
 | Default | On, as above. Knobs: `fastDelays`, `fastPhase` (1 h), `slowDelay` (10 min). |
 
+A device disconnected by hand on the Mac (**Disconnect** in the panel or Settings) is the exception: until **Connect**
+the Mac does not dial it, closes the reconnects it starts before answering, and leaves it out of Connect anywhere
+(`DisconnectHold.swift`). The device keeps its own schedule meanwhile, so it says "Reconnecting". Pairing it again with a
+code also ends the hold.
+
 ## 2. Periodic discovery restarts while a device is away
 
 Every 5 minutes, for the first hour of a disconnection, each side stops and restarts discovery

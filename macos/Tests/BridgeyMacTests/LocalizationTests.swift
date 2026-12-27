@@ -103,7 +103,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.plural("phonefiles.counts", fallback: "", 1, 1), "1 folder, 1 file")
         XCTAssertEqual(L10n.plural("phonefiles.counts", fallback: "", 0, 2), "0 folders, 2 files")
         XCTAssertEqual(L10n.plural("phonefiles.progress.files", fallback: "", 1, 1, "2 MB", "2 MB"), "1 of 1 file, 2 MB of 2 MB")
-        XCTAssertEqual(L10n.plural("updateAll.summary.phones", fallback: "", 2), "Updates 2 connected phones")
+        XCTAssertEqual(L10n.plural("updateAll.summary.phones", fallback: "", 2), "Updates 2 connected devices")
         XCTAssertEqual(L10n.plural("stream.alerts.app", fallback: "", 1, "WhatsApp"), "1 WhatsApp alert")
     }
 

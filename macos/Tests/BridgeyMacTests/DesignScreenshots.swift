@@ -57,6 +57,7 @@ final class DesignScreenshots: XCTestCase {
         var model = PanelModel()
         model.state = .connected(deviceID: phoneID, peerName: "OnePlus 11")
         model.rings = deviceRings(trusted: trusted, peers: [peer(phoneID, "OnePlus 11"), peer(tabletID, "Pixel Tablet")], state: model.state)
+        model.rings[0].route = TransferRouteChip(text: "Same Wi-Fi", style: .lan)
         model.battery = RemoteBatteryStatus(level: 76, isCharging: true)
         model.rows = streamRows(sampleItems, now: now)
         model.now = now

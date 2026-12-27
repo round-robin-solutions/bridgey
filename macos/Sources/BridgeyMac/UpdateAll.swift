@@ -1,8 +1,8 @@
 import Foundation
 
 /*
- * Update all, the side that runs it (T3 Code's "update everything", for Bridgey). Macs are not paired
- * to each other, so "all" means every phone connected to this Mac, plus this Mac. Phones update first,
+ * Update all, the side that runs it (T3 Code's "update everything", for Bridgey). "All" means every
+ * device connected to this Mac, phones and paired Macs alike, plus this Mac. The others update first,
  * all at once; this Mac downloads meanwhile and restarts last, after a short countdown with Later.
  * Everything here is pure (clock and IDs injected) so the rules are unit tested; UpdateAllCoordinator
  * wires it to the session and to Sparkle. Android has the same rules in UpdateAll.kt.
@@ -32,6 +32,8 @@ struct UpdateAllPhone: Equatable {
     /// The phone advertised `updates_draft1` (this Mac always does).
     let supportsUpdates: Bool
     let status: PeerUpdateStatus?
+    /// A Mac or PC, for its symbol; the status says it too, once it arrived.
+    var isComputer = false
 }
 
 struct UpdatePlanEntry: Equatable, Identifiable {
@@ -51,6 +53,8 @@ struct UpdatePlanEntry: Equatable, Identifiable {
     let kind: Kind
     /// What the device runs, from its own `updates.status` (this Mac: macOS). Nil when it sent none (offline).
     var platform: UpdatePlatform? = nil
+    /// Drawn as a computer rather than a phone.
+    var isComputer = false
 
     var isTarget: Bool {
         if case .update = kind { return true }
@@ -94,7 +98,8 @@ struct UpdatePlan: Equatable {
         let status = phone.status
         func entry(_ kind: UpdatePlanEntry.Kind) -> UpdatePlanEntry {
             UpdatePlanEntry(id: phone.id, name: phone.name, isLocal: false, app: status?.app, build: status?.build,
-                            channel: status?.channel, kind: kind, platform: status?.platform)
+                            channel: status?.channel, kind: kind, platform: status?.platform,
+                            isComputer: phone.isComputer || status?.platform == .macos)
         }
         guard phone.connected else { return entry(.skipped(.offline)) }
         guard phone.supportsUpdates else { return entry(.skipped(.byHand)) }
@@ -117,7 +122,7 @@ struct UpdatePlan: Equatable {
     private static func localEntry(_ status: PeerUpdateStatus, name: String) -> UpdatePlanEntry {
         func entry(_ kind: UpdatePlanEntry.Kind) -> UpdatePlanEntry {
             UpdatePlanEntry(id: localID, name: name, isLocal: true, app: status.app, build: status.build, channel: status.channel, kind: kind,
-                            platform: .macos)
+                            platform: .macos, isComputer: true)
         }
         switch status.state {
         case .manual:
@@ -201,6 +206,8 @@ struct UpdateRunItem: Codable, Equatable, Identifiable {
     var stepSince: Date
     var disconnectedAt: Date?
     var requestID: String?
+    /// Optional so runs saved by older builds still load.
+    var isComputer: Bool? = nil
 
     var canRetry: Bool {
         guard !isLocal else { return false }
@@ -274,7 +281,8 @@ struct UpdateRun: Codable, Equatable {
             if case let .update(_, build) = entry.kind { toBuild = build }
             return UpdateRunItem(id: entry.id, name: entry.name, isLocal: entry.isLocal, fromApp: entry.app ?? "", fromBuild: entry.build ?? 0,
                                  targetApp: entry.knownTarget, targetBuild: toBuild, channel: entry.channel ?? .stable,
-                                 step: entry.isLocal ? .downloading(nil) : .starting, startedAt: now, stepSince: now, requestID: requestID)
+                                 step: entry.isLocal ? .downloading(nil) : .starting, startedAt: now, stepSince: now, requestID: requestID,
+                                 isComputer: entry.isComputer)
         }
         return (UpdateRun(id: newID(), startedAt: now, items: items, updatedAt: now, auto: auto ? true : nil), starts)
     }
@@ -579,20 +587,20 @@ enum UpdateAllText {
         return L10n.plural("updateAll.title", fallback: "Updates for %d devices", targets.count)
     }
 
-    /// "Updates 2 connected phones and this Mac", "Updates this Mac", "Updates 1 connected phone".
+    /// "Updates 2 connected devices and this Mac", "Updates this Mac", "Updates 1 connected device".
     static func summary(_ plan: UpdatePlan) -> String {
         let phones = plan.phoneTargets.count
         switch (phones, plan.includesLocal) {
         case (0, _):
             return L10n.text("updateAll.summary.mac", fallback: "Updates this Mac")
         case (1, true):
-            return L10n.text("updateAll.summary.onePhoneAndMac", fallback: "Updates 1 connected phone and this Mac")
+            return L10n.text("updateAll.summary.onePhoneAndMac", fallback: "Updates 1 connected device and this Mac")
         case (1, false):
-            return L10n.text("updateAll.summary.onePhone", fallback: "Updates 1 connected phone")
+            return L10n.text("updateAll.summary.onePhone", fallback: "Updates 1 connected device")
         case (_, true):
-            return L10n.plural("updateAll.summary.phonesAndMac", fallback: "Updates %d connected phones and this Mac", phones)
+            return L10n.plural("updateAll.summary.phonesAndMac", fallback: "Updates %d connected devices and this Mac", phones)
         case (_, false):
-            return L10n.plural("updateAll.summary.phones", fallback: "Updates %d connected phones", phones)
+            return L10n.plural("updateAll.summary.phones", fallback: "Updates %d connected devices", phones)
         }
     }
 

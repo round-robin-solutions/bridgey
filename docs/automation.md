@@ -159,7 +159,7 @@ removes the Do Not Disturb Bridgey set).
 
 ## Phone camera to Mac
 
-"Take Photo with OnePlus 11" is in the menu bar panel's File menu and is a Shortcuts action (Take
+"Take Photo with OnePlus 11" is in the menu bar panel's Phone menu and is a Shortcuts action (Take
 Photo with Phone, which waits up to two minutes and returns the photo). The phone shows a
 full-screen camera with one shutter button and a flash button, then the photo with Retake and Send; it asks for the camera permission the first time. It
 opens only when the phone is unlocked and the person taps (Android does not let an app start an

@@ -180,7 +180,7 @@ final class UpdateAllTests: XCTestCase {
         XCTAssertEqual(result.targets.last?.isLocal, true)
         XCTAssertTrue(result.visible)
         XCTAssertTrue(result.channelsDiffer)
-        XCTAssertEqual(UpdateAllText.summary(result), "Updates 2 connected phones and this Mac")
+        XCTAssertEqual(UpdateAllText.summary(result), "Updates 2 connected devices and this Mac")
         XCTAssertEqual(UpdateAllText.channelNote(result), "Each device stays on its own channel: OnePlus 11 on Beta, Xperia on Beta, this Mac on Stable.")
         XCTAssertEqual(UpdateAllText.help(result).components(separatedBy: "\n"),
                        ["OnePlus 11: 0.9.0-rr.3 Beta 2 > Beta 3", "Xperia: 0.9.0-rr.3 Beta 2 > newest Beta, if newer", "This Mac: 0.9.0-rr.2 > 0.9.0-rr.3, restarts last"])
@@ -196,7 +196,7 @@ final class UpdateAllTests: XCTestCase {
         XCTAssertEqual(plan([], local: manual).entries.last?.kind, .skipped(.byHand))
         XCTAssertEqual(UpdateAllText.summary(plan([], local: macReady)), "Updates this Mac")
         let one = UpdateAllPhone(id: "a", name: "OnePlus 11", connected: true, supportsUpdates: true, status: status(.available, target: "y"))
-        XCTAssertEqual(UpdateAllText.summary(plan([one])), "Updates 1 connected phone")
+        XCTAssertEqual(UpdateAllText.summary(plan([one])), "Updates 1 connected device")
         XCTAssertEqual(UpdateAllText.title(plan([one])), "Update ready for OnePlus 11")
     }
 

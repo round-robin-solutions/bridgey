@@ -41,8 +41,9 @@ final class LocalDataResetTests: XCTestCase {
     private let identityKeys = ["deviceID", "settings.codes.installId"]
     private let trustKeys = ["trustedDeviceIDs", "trusted.11111111-1111-1111-1111-111111111111.name", "protocolPin.11111111-1111-1111-1111-111111111111",
                              "lanFirstPeer.11111111-1111-1111-1111-111111111111", "sync.answers"]
-    private let addressKeys = ["reconnect.addressBook.v1"]
-    private let recordKeys = ["settings.codes.model.acceptance", "whatsNew.lastBuild", "whatsNew.offeredNotes", "SULastCheckTime", "legacyPreferencesMigrated"]
+    private let addressKeys = ["reconnect.addressBook.v1", "reconnect.heldDevices"]
+    private let recordKeys = ["settings.codes.model.acceptance", "whatsNew.lastBuild", "whatsNew.offeredNotes", "SULastCheckTime", "legacyPreferencesMigrated",
+                              "updates.updateAllLater"]
     /// Not Bridgey's to delete in any choice.
     private let foreignKeys = ["NSWindow Frame BridgeySettingsWindowB", "com.example.other"]
 

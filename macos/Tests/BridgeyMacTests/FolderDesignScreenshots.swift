@@ -93,14 +93,6 @@ final class FolderDesignScreenshots: XCTestCase {
                                startedAt: now, folder: summary)
     }
 
-    private var queuedRow: FileTransferRow {
-        var summary = FolderRowSummary(phoneName: "OnePlus 11", displayName: "Receipts 2026")
-        summary.state = .queued
-        summary.fixedLabel = nil
-        return FileTransferRow(id: "queued", name: "Receipts 2026", status: "Queued", active: true, startedAt: now.addingTimeInterval(1),
-                               queued: true, folder: summary)
-    }
-
     private var panelModel: PanelModel {
         var model = PanelModel()
         model.state = .connected(deviceID: phoneID, peerName: "OnePlus 11")
@@ -109,8 +101,8 @@ final class FolderDesignScreenshots: XCTestCase {
                                                          platformHint: "android", protocolVersionHint: 1, host: "10.0.0.2", port: 4000)],
                                   state: model.state)
         model.battery = RemoteBatteryStatus(level: 76, isCharging: true)
-        model.transfers = [folderRow, queuedRow]
-        model.fileTransferActive = true
+        model.transfers = [folderRow]
+        model.movingDevices = [phoneID]
         model.rows = streamRows([
             ActivityItem(id: 2, kind: .folderSent, deviceID: phoneID, deviceName: "OnePlus 11", fileName: "Receipts", preview: nil, appName: nil,
                          sensitive: false, automatic: false, count: 1, at: now.addingTimeInterval(-600), bytes: 48_000_000,
