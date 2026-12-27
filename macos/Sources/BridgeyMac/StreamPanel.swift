@@ -94,6 +94,8 @@ struct PanelModel {
     var screenPhones: Set<String> = []
     /// The selected phone's name when its screen can be shown, for Phone > Show Screen.
     var screenPhone: String?
+    /// Ping, Find and Take a Photo by connected device, for its menu.
+    var chipOffers: [String: DeviceChipOffers] = [:]
     /// Devices with files on the way, by ID: they cannot be disconnected just now.
     var movingDevices: Set<String> = []
     /// Automatic clipboard is running for the connected device.
@@ -170,6 +172,10 @@ struct PanelActions {
     var call: () -> Void = {}
     var ping: () -> Void = {}
     var find: () -> Void = {}
+    /// From one device's own menu, whichever is selected.
+    var pingDevice: (String) -> Void = { _ in }
+    var findDevice: (String) -> Void = { _ in }
+    var takePhotoWith: (String) -> Void = { _ in }
     var stopFinding: () -> Void = {}
     var setPlayer: (MediaPlayer) -> Void = { _ in }
     var refreshMedia: () -> Void = {}
@@ -259,7 +265,8 @@ struct StreamPanelView: View {
         } else {
             DeviceChips(rings: model.rings, batteries: model.batteries, targetDeviceID: model.targetDeviceID,
                         movingDevices: model.movingDevices, rediscovering: model.rediscovering,
-                        now: model.now, screenPhones: model.screenPhones, browsablePhones: model.browsablePhones, actions: actions)
+                        now: model.now, screenPhones: model.screenPhones, browsablePhones: model.browsablePhones,
+                        chipOffers: model.chipOffers, actions: actions)
                 .padding(.top, 12)
         }
         stateCard
@@ -476,6 +483,7 @@ private struct DeviceChips: View {
     let now: Date
     var screenPhones: Set<String> = []
     var browsablePhones: Set<String> = []
+    var chipOffers: [String: DeviceChipOffers] = [:]
     let actions: PanelActions
     @Environment(\.snapshotRendering) private var snapshot
 
@@ -514,19 +522,18 @@ private struct DeviceChips: View {
         switch ring.state {
         case _ where ring.canRetry:
             // A trusted device Bridgey is still trying to reach, or one disconnected here: say so, and offer to connect now.
-            PopUpMenuButton(items: { retryMenu(ring) }) { content }
+            PopUpMenuButton(items: { menu(ring) }) { content }
                 .help(ringRetryHelp(ring))
         case .connected where hasChoice && !isTarget:
             // Several devices: a click picks the one that sends, calls, pings and finds go to; its menu is a right-click.
             Button { if let id = ring.deviceID { actions.selectDevice(id) } } label: { content }
                 .buttonStyle(PressScaleStyle())
                 .help(String(format: L10n.text("panel.chip.select.help", fallback: "Send to %@. Right-click for options."), ring.name))
-                .contextMenu { PopUpMenuContent(items: connectedMenu(ring)) }
-                .accessibilityAction(named: Text(L10n.text("action.more", fallback: "More"))) { PopUpMenuPresenter.show(connectedMenu(ring)) }
+                .popUpContextMenu(more: true) { menu(ring) }
         case .connected:
-            PopUpMenuButton(items: { connectedMenu(ring) }) { content }
+            PopUpMenuButton(items: { menu(ring) }) { content }
                 .help(L10n.text("panel.chip.connected.help", fallback: "Connected. Click for options."))
-                .contextMenu { PopUpMenuContent(items: connectedMenu(ring)) }
+                .popUpContextMenu { menu(ring) }
                 .accessibilityAddTraits(isTarget ? .isSelected : [])
         case .nearby where ring.canConnect:
             Button { actions.connect(ring) } label: { content }
@@ -534,71 +541,20 @@ private struct DeviceChips: View {
                 .help(String(format: ring.trusted
                       ? L10n.text("panel.chip.reconnect.help", fallback: "Connect to %@")
                       : L10n.text("panel.chip.pair.help", fallback: "Pair with %@"), ring.name))
+                .popUpContextMenu(more: true) { menu(ring) }
         default:
-            content
+            PopUpMenuButton(items: { menu(ring) }) { content }
         }
     }
 
-    private func retryMenu(_ ring: DeviceRing) -> [PopUpMenuItem] {
-        [
-            PopUpMenuItem(title: ring.held ? L10n.text("panel.connect", fallback: "Connect") : L10n.text("panel.retryNow", fallback: "Retry now")) {
-                if let id = ring.deviceID { actions.retryDevice(id) }
-            },
-            PopUpMenuItem(title: L10n.text("panel.lookAgain", fallback: "Look for devices again"), enabled: !rediscovering,
-                          action: actions.lookForDevices),
-            .separator,
-            settingsItem,
-        ]
-    }
-
-    private func connectedMenu(_ ring: DeviceRing) -> [PopUpMenuItem] {
-        guard let id = ring.deviceID else { return [] }
-        var items: [PopUpMenuItem] = []
-        if hasChoice {
-            items.append(PopUpMenuItem(title: String(format: L10n.text("panel.useDevice", fallback: "Use %@"), ring.name), checked: id == targetDeviceID) {
-                actions.selectDevice(id)
-            })
-            items.append(.separator)
-        }
-        if browsablePhones.contains(id) {
-            items.append(PopUpMenuItem(title: L10n.text("phonefiles.entry", fallback: "Phone files")) { actions.openPhoneFiles(id) })
-        }
-        if screenPhones.contains(id) {
-            items.append(PopUpMenuItem(title: L10n.text("panel.phoneScreen", fallback: "Show Phone Screen")) { actions.showPhoneScreen(id) })
-        }
-        items.append(settingsItem)
-        items.append(.separator)
-        let moving = movingDevices.contains(id)
-        items.append(PopUpMenuItem(
-            title: String(format: moving
-                ? L10n.text("panel.disconnect.moving", fallback: "Disconnect %@ (files are moving)")
-                : L10n.text("panel.disconnect", fallback: "Disconnect %@"), ring.name),
-            enabled: !moving,
-            action: { actions.disconnectDevice(id) }
-        ))
-        return items
-    }
-
-    private var settingsItem: PopUpMenuItem {
-        PopUpMenuItem(title: L10n.text("panel.deviceSettings", fallback: "Device Settings\u{2026}"), action: actions.openDeviceSettings)
-    }
-}
-
-/// The same entries as a right-click menu.
-private struct PopUpMenuContent: View {
-    let items: [PopUpMenuItem]
-
-    var body: some View {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-            if item.isSeparator {
-                Divider()
-            } else {
-                Button(action: item.action) {
-                    if item.checked { Label(item.title, systemImage: "checkmark") } else { Text(item.title) }
-                }
-                .disabled(!item.enabled)
-            }
-        }
+    private func menu(_ ring: DeviceRing) -> [PopUpMenuItem] {
+        let id = ring.deviceID ?? ""
+        var offers = chipOffers[id] ?? DeviceChipOffers()
+        offers.screen = screenPhones.contains(id)
+        offers.files = browsablePhones.contains(id)
+        offers.moving = movingDevices.contains(id)
+        return DeviceChipMenu.items(for: ring, offers: offers, battery: batteries[id], chosen: hasChoice ? id == targetDeviceID : nil,
+                                    rediscovering: rediscovering, now: now, actions: actions)
     }
 }
 
@@ -1327,28 +1283,28 @@ private struct StreamList: View {
     private func menu(for item: ActivityItem) -> [PopUpMenuItem]? {
         if item.kind.hasFile {
             return [
-                PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { actions.revealActivity(item) },
-                PopUpMenuItem(title: L10n.text("stream.menu.copy", fallback: "Copy")) { actions.copyActivity(item) },
+                PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), symbol: "magnifyingglass") { actions.revealActivity(item) },
+                PopUpMenuItem(title: L10n.text("stream.menu.copy", fallback: "Copy"), symbol: "doc.on.doc") { actions.copyActivity(item) },
             ]
         }
         if item.kind == .callShown, canCall(item) {
-            return [PopUpMenuItem(title: L10n.text("stream.menu.callBack", fallback: "Call Back")) { actions.callBack(item) }]
+            return [PopUpMenuItem(title: L10n.text("stream.menu.callBack", fallback: "Call Back"), symbol: "phone") { actions.callBack(item) }]
         }
         guard item.kind == .notificationsShown else { return nil }
         var entries: [PopUpMenuItem] = []
         if let app = item.appName, item.packageName != nil {
-            entries.append(PopUpMenuItem(title: String(format: L10n.text("stream.menu.mute", fallback: "Mute %@ on this Mac"), app)) {
+            entries.append(PopUpMenuItem(title: String(format: L10n.text("stream.menu.mute", fallback: "Mute %@ on this Mac"), app), symbol: "bell.slash") {
                 actions.muteAlertApp(item)
             })
             if let device = item.deviceID, appOffDevices.contains(device) {
-                entries.append(PopUpMenuItem(title: String(format: L10n.text("stream.menu.stopForwarding", fallback: "Stop forwarding %@"), app)) {
+                entries.append(PopUpMenuItem(title: String(format: L10n.text("stream.menu.stopForwarding", fallback: "Stop forwarding %@"), app), symbol: "nosign") {
                     actions.stopForwardingAlertApp(item)
                 })
             }
             entries.append(.separator)
         }
-        entries.append(PopUpMenuItem(title: L10n.text("stream.menu.showAlerts", fallback: "Show Alerts")) { actions.showAlerts(item) })
-        entries.append(PopUpMenuItem(title: L10n.text("stream.menu.notificationSettings", fallback: "Notification Settings\u{2026}"),
+        entries.append(PopUpMenuItem(title: L10n.text("stream.menu.showAlerts", fallback: "Show Alerts"), symbol: "bell") { actions.showAlerts(item) })
+        entries.append(PopUpMenuItem(title: L10n.text("stream.menu.notificationSettings", fallback: "Notification Settings\u{2026}"), symbol: "gearshape",
                                      action: actions.openNotificationSettings))
         return entries
     }
@@ -1492,7 +1448,7 @@ private struct StreamRowView: View {
         .opacity(swipeOpacity)
         .background(alignment: .trailing) { swipeLabel }
         .onHover { hovering = $0 }
-        .contextMenu { contextItems }
+        .popUpContextMenu { contextItems }
         .background { if !snapshot { TrackpadSwipeReader(onChange: swipeChanged, onEnd: swipeEnded) } }
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: Text(L10n.text("action.dismiss", fallback: "Dismiss")), onDismiss)
@@ -1510,12 +1466,8 @@ private struct StreamRowView: View {
         }
     }
 
-    @ViewBuilder private var contextItems: some View {
-        if let menu {
-            PopUpMenuContent(items: menu)
-            Divider()
-        }
-        Button(L10n.text("action.dismiss", fallback: "Dismiss"), action: onDismiss)
+    private var contextItems: [PopUpMenuItem] {
+        (menu.map { $0 + [.separator] } ?? []) + [PopUpMenuItem(title: L10n.text("action.dismiss", fallback: "Dismiss"), symbol: "xmark", action: onDismiss)]
     }
 
     /// 0 at rest, 1 once the swipe passes the threshold.
@@ -1587,10 +1539,13 @@ private struct StreamRowIcon: View {
 /// VoiceOver's More action on a row opens its menu.
 private struct StreamRowMoreAction: ViewModifier {
     let menu: [PopUpMenuItem]?
+    @State private var anchor = BridgeyMenuAnchor()
 
     func body(content: Content) -> some View {
         if let menu {
-            content.accessibilityAction(named: Text(L10n.text("action.more", fallback: "More"))) { PopUpMenuPresenter.show(menu) }
+            content
+                .menuAnchor(anchor)
+                .accessibilityAction(named: Text(L10n.text("action.more", fallback: "More"))) { PopUpMenuPresenter.show(menu, from: anchor, selectsFirst: true) }
         } else {
             content
         }
@@ -1701,10 +1656,10 @@ private struct QuickActionBar: View {
             PopUpMenuButton(items: {
                 [
                     PopUpMenuItem(title: model.cameraPhone.map { String(format: L10n.text("quick.file.photo", fallback: "Take Photo with %@"), $0) }
-                                    ?? L10n.text("quick.file.photo.none", fallback: "Take Photo with Phone"),
+                                    ?? L10n.text("quick.file.photo.none", fallback: "Take Photo with Phone"), symbol: "camera",
                                   enabled: model.available.contains(.files) && model.cameraPhone != nil, action: actions.takePhoto),
                     PopUpMenuItem(title: model.screenPhone.map { String(format: L10n.text("quick.file.screen", fallback: "Show Screen of %@"), $0) }
-                                    ?? L10n.text("panel.phoneScreen", fallback: "Show Phone Screen"),
+                                    ?? L10n.text("panel.phoneScreen", fallback: "Show Phone Screen"), symbol: "iphone",
                                   enabled: model.screenPhone != nil, action: { actions.showPhoneScreen(nil) }),
                 ]
             }) {
@@ -1715,9 +1670,9 @@ private struct QuickActionBar: View {
 
             PopUpMenuButton(items: {
                 [
-                    PopUpMenuItem(title: L10n.text("quick.link.copied", fallback: "Send the Copied Link"), action: actions.sendLink),
+                    PopUpMenuItem(title: L10n.text("quick.link.copied", fallback: "Send the Copied Link"), symbol: "link", action: actions.sendLink),
                     PopUpMenuItem(title: model.browserName.map { String(format: L10n.text("quick.link.tab", fallback: "Send the Current %@ Tab"), $0) }
-                                    ?? L10n.text("quick.link.tab.none", fallback: "Send the Current Browser Tab"),
+                                    ?? L10n.text("quick.link.tab.none", fallback: "Send the Current Browser Tab"), symbol: "safari",
                                   enabled: model.browserName != nil, action: actions.sendBrowserTab),
                 ]
             }) {
@@ -2083,6 +2038,7 @@ struct BridgeyPanel: View {
         if case let .connected(deviceID, name) = pairing.state, pairing.cameraAvailable(for: deviceID) { model.cameraPhone = name }
         model.screenPhones = Set(pairing.connectedPhones.map(\.id).filter { pairing.screenAvailable(for: $0) })
         if case let .connected(deviceID, name) = pairing.state, model.screenPhones.contains(deviceID) { model.screenPhone = name }
+        model.chipOffers = Dictionary(uniqueKeysWithValues: pairing.connectedPhones.map { ($0.id, pairing.chipOffers(for: $0.id)) })
         model.update = updater.flow
         model.updateAll = updateAll.display(now: now)
         model.appVersion = updater.shortVersion
@@ -2132,6 +2088,9 @@ struct BridgeyPanel: View {
         actions.call = { pairing.sendCallFromClipboard() }
         actions.ping = { pairing.sendPing() }
         actions.find = { pairing.findAndroid() }
+        actions.pingDevice = { id in pairing.withIntentTarget(id) { pairing.sendPing() } }
+        actions.findDevice = { id in pairing.withIntentTarget(id) { pairing.findAndroid() } }
+        actions.takePhotoWith = { pairing.takePhoto(with: $0) }
         actions.stopFinding = { pairing.stopFinding() }
         actions.setPlayer = { media.player = $0 }
         actions.refreshMedia = { media.refresh() }

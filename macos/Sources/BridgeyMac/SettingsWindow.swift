@@ -866,11 +866,12 @@ struct SyncedMark: View {
     }
 }
 
-/// A value with a chevron that opens a native menu of choices.
+/// A value with a chevron that opens a menu of choices.
 struct ChoiceButton: View {
     let value: String
     let items: () -> [PopUpMenuItem]
     @Environment(\.brand) private var c
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         PopUpMenuButton(items: items) {
@@ -888,6 +889,7 @@ struct ChoiceButton: View {
             .frame(height: 28)
             .background(Capsule().fill(c.s3))
             .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.45)
         }
     }
 }

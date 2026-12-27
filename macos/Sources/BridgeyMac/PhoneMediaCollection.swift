@@ -154,7 +154,7 @@ final class PhoneMediaGridController: NSObject, NSCollectionViewDataSource, NSCo
             self.model?.activate(entry)
         }
         collectionView.onMenu = { [weak self] indexPath in
-            guard let self, let model = self.model, let entry = self.sections.entry(at: indexPath) else { return nil }
+            guard let self, let model = self.model, let entry = self.sections.entry(at: indexPath) else { return [] }
             return PhoneItemMenus.menu(for: entry, model: model, quickLook: self.quickLook, showInFinder: self.showInFinder)
         }
         collectionView.onKey = { [weak self] event in self?.key(event) ?? false }
@@ -357,10 +357,11 @@ final class PhoneMediaGridController: NSObject, NSCollectionViewDataSource, NSCo
 /// previews; everything else (arrows, Command and Shift clicks, rubber band, drags) is NSCollectionView's own.
 final class PhoneGridCollectionView: NSCollectionView {
     var onActivate: ((IndexPath) -> Void)?
-    var onMenu: ((IndexPath) -> NSMenu?)?
+    var onMenu: ((IndexPath) -> [PopUpMenuItem])?
     var onKey: ((NSEvent) -> Bool)?
 
     override func mouseDown(with event: NSEvent) {
+        if RightClickView.asksForMenu(event) { return rightMouseDown(with: event) }
         if event.clickCount == 2, event.modifierFlags.intersection([.command, .shift]).isEmpty,
            let indexPath = indexPathForItem(at: convert(event.locationInWindow, from: nil)) {
             onActivate?(indexPath)
@@ -369,13 +370,13 @@ final class PhoneGridCollectionView: NSCollectionView {
         super.mouseDown(with: event)
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        guard let indexPath = indexPathForItem(at: convert(event.locationInWindow, from: nil)) else { return nil }
+    override func rightMouseDown(with event: NSEvent) {
+        guard let indexPath = indexPathForItem(at: convert(event.locationInWindow, from: nil)) else { return }
         if !selectionIndexPaths.contains(indexPath) {
             selectionIndexPaths = [indexPath]
             delegate?.collectionView?(self, didSelectItemsAt: [indexPath])
         }
-        return onMenu?(indexPath)
+        PopUpMenuPresenter.show(onMenu?(indexPath) ?? [], for: event)
     }
 
     override func keyDown(with event: NSEvent) {

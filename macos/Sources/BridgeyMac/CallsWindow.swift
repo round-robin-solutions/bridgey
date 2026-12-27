@@ -331,7 +331,7 @@ private struct CallsLiveView: View {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
-        guard CallsWindowController.owns(event.window) else { return false }
+        guard !BridgeyMenu.shared.isOpen, CallsWindowController.owns(event.window) else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let current = model
@@ -531,11 +531,9 @@ private struct PhoneChip: View {
         .frame(height: 26)
         .background(Capsule().fill(c.tb))
         if model.phones.count > 1 {
-            Menu {
-                ForEach(model.phones) { phone in Button(phone.name) { actions.selectPhone(phone.id) } }
-            } label: { label }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
+            PopUpMenuButton(items: {
+                model.phones.map { phone in PopUpMenuItem(title: phone.name) { actions.selectPhone(phone.id) } }
+            }) { label }
                 .fixedSize()
         } else {
             label
@@ -784,7 +782,7 @@ private struct CallsRowView: View {
         .onHover { hovering = $0 }
         .animation(BrandMotion.animation(BrandMotion.small, reduce: reduce), value: selected)
         .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: hovering)
-        .contextMenu { menu }
+        .popUpContextMenu { menu }
     }
 
     private var title: String {
@@ -866,39 +864,41 @@ private struct CallsRowView: View {
     /// A number that can be texted, on a phone whose texts are on here.
     private func messages(_ number: String) -> Bool { model.canMessage && normalizedSmsAddress(number) != nil }
 
-    @ViewBuilder private var menu: some View {
-        if let number = row.number {
-            Button(String(format: L10n.text("calls.menu.call", fallback: "Call %@"), number)) { actions.callNumber(number) }
+    private var menu: [PopUpMenuItem] {
+        var items: [PopUpMenuItem] = []
+        func add(_ name: String, _ number: String) {
+            items.append(PopUpMenuItem(title: String(format: L10n.text("calls.menu.call", fallback: "Call %@"), name), symbol: "phone") { actions.callNumber(number) })
             if messages(number) {
-                Button(String(format: L10n.text("calls.menu.message", fallback: "Message %@"), number)) { actions.message(number) }
+                items.append(PopUpMenuItem(title: String(format: L10n.text("calls.menu.message", fallback: "Message %@"), name), symbol: "message") { actions.message(number) })
             }
         }
+        if let number = row.number { add(number, number) }
         if case let .contact(contact) = row {
-            ForEach(contact.numbers.dropFirst(), id: \.self) { number in
-                Button(String(format: L10n.text("calls.menu.call", fallback: "Call %@"), [number.label, number.address].compactMap { $0 }.joined(separator: " "))) {
-                    actions.callNumber(number.address)
-                }
-                if messages(number.address) {
-                    Button(String(format: L10n.text("calls.menu.message", fallback: "Message %@"), [number.label, number.address].compactMap { $0 }.joined(separator: " "))) {
-                        actions.message(number.address)
-                    }
-                }
+            for number in contact.numbers.dropFirst() {
+                add([number.label, number.address].compactMap { $0 }.joined(separator: " "), number.address)
             }
             if model.whatsAppAvailable {
-                ForEach(contact.whatsApp, id: \.self) { entry in
-                    if let voice = entry.voice { Button(L10n.text("calls.menu.whatsApp", fallback: "WhatsApp Call")) { actions.whatsApp(voice, false) } }
-                    if let video = entry.video { Button(L10n.text("calls.menu.whatsAppVideo", fallback: "WhatsApp Video Call")) { actions.whatsApp(video, true) } }
+                for entry in contact.whatsApp {
+                    if let voice = entry.voice {
+                        items.append(PopUpMenuItem(title: L10n.text("calls.menu.whatsApp", fallback: "WhatsApp Call"), symbol: "phone.bubble.left") { actions.whatsApp(voice, false) })
+                    }
+                    if let video = entry.video {
+                        items.append(PopUpMenuItem(title: L10n.text("calls.menu.whatsAppVideo", fallback: "WhatsApp Video Call"), symbol: "video") { actions.whatsApp(video, true) })
+                    }
                 }
             }
         }
         if model.whatsAppOnMac, let number = row.whatsAppNumber {
-            Divider()
-            Button(L10n.text("calls.menu.whatsAppMac", fallback: "Open in WhatsApp on This Mac")) { actions.openWhatsAppOnMac(number) }
+            if !items.isEmpty { items.append(.separator) }
+            items.append(PopUpMenuItem(title: L10n.text("calls.menu.whatsAppMac", fallback: "Open in WhatsApp on This Mac"), symbol: "arrow.up.forward.app") {
+                actions.openWhatsAppOnMac(number)
+            })
         }
         if let number = row.number {
-            Divider()
-            Button(L10n.text("calls.menu.copy", fallback: "Copy Number")) { actions.copyNumber(number) }
+            items.append(.separator)
+            items.append(PopUpMenuItem(title: L10n.text("calls.menu.copy", fallback: "Copy Number"), symbol: "doc.on.doc") { actions.copyNumber(number) })
         }
+        return items
     }
 }
 

@@ -298,23 +298,24 @@ final class ClipboardHistoryWindowModel: ObservableObject {
     func menu(_ entry: ClipboardHistoryEntry, copyAndPaste: Bool = true) -> [PopUpMenuItem] {
         var items: [PopUpMenuItem] = []
         if copyAndPaste {
-            items.append(PopUpMenuItem(title: L10n.text("cliphistory.paste", fallback: "Paste")) { [weak self] in self?.paste(entry) })
-            items.append(PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy")) { [weak self] in self?.copy(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("cliphistory.paste", fallback: "Paste"), symbol: "doc.on.clipboard") { [weak self] in self?.paste(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), symbol: "doc.on.doc") { [weak self] in self?.copy(entry) })
         }
         if history.link(of: entry) != nil {
-            items.append(PopUpMenuItem(title: L10n.text("cliphistory.openLink", fallback: "Open Link")) { [weak self] in self?.openLink(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("cliphistory.openLink", fallback: "Open Link"), symbol: "safari") { [weak self] in self?.openLink(entry) })
         }
         if entry.kind == .image {
-            items.append(PopUpMenuItem(title: L10n.text("cliphistory.saveImage", fallback: "Save Image\u{2026}")) { [weak self] in self?.saveImage(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("cliphistory.saveImage", fallback: "Save Image\u{2026}"), symbol: "square.and.arrow.down") { [weak self] in self?.saveImage(entry) })
         }
         let devices = sendItems(entry)
-        items.append(PopUpMenuItem(title: L10n.text("transfers.window.sendTo", fallback: "Send to"), enabled: !devices.isEmpty, submenu: devices) {})
+        items.append(PopUpMenuItem(title: L10n.text("transfers.window.sendTo", fallback: "Send to"), symbol: "paperplane", enabled: !devices.isEmpty, submenu: devices) {})
         items.append(.separator)
-        items.append(PopUpMenuItem(title: entry.pinned ? L10n.text("cliphistory.unpin", fallback: "Unpin") : L10n.text("cliphistory.pin", fallback: "Pin")) { [weak self] in
+        items.append(PopUpMenuItem(title: entry.pinned ? L10n.text("cliphistory.unpin", fallback: "Unpin") : L10n.text("cliphistory.pin", fallback: "Pin"),
+                                   symbol: entry.pinned ? "pin.slash" : "pin") { [weak self] in
             self?.togglePin(entry)
         })
-        items.append(PopUpMenuItem(title: L10n.text("cliphistory.delete", fallback: "Delete")) { [weak self] in self?.delete(entry) })
-        items.append(PopUpMenuItem(title: L10n.text("transfers.window.clear", fallback: "Clear History\u{2026}")) { [weak self] in self?.confirmClear = true })
+        items.append(PopUpMenuItem(title: L10n.text("cliphistory.delete", fallback: "Delete"), symbol: "trash", destructive: true) { [weak self] in self?.delete(entry) })
+        items.append(PopUpMenuItem(title: L10n.text("transfers.window.clear", fallback: "Clear History\u{2026}"), symbol: "trash", destructive: true) { [weak self] in self?.confirmClear = true })
         return items
     }
 

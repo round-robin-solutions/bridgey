@@ -75,6 +75,7 @@ struct FileItemLayer: NSViewRepresentable {
         override func mouseExited(with event: NSEvent) { actions.hover(false) }
 
         override func mouseDown(with event: NSEvent) {
+            if RightClickView.asksForMenu(event) { return rightMouseDown(with: event) }
             if takesKeyboard { window?.makeFirstResponder(nil) }
             downEvent = event
             let flags = event.modifierFlags.intersection([.command, .shift])
@@ -113,11 +114,10 @@ struct FileItemLayer: NSViewRepresentable {
             downEvent = nil
         }
 
-        override func menu(for event: NSEvent) -> NSMenu? {
+        override func rightMouseDown(with event: NSEvent) {
             if takesKeyboard { window?.makeFirstResponder(nil) }
             if !actions.isSelected() { actions.click(false, false) }
-            let items = actions.menu()
-            return items.isEmpty ? nil : PopUpMenuPresenter.menu(items)
+            PopUpMenuPresenter.show(actions.menu(), for: event)
         }
 
         /// Always a copy: the file stays where it is. Nothing inside Bridgey takes the drag, so a slip does not send it.
