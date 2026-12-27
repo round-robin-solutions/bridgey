@@ -24,7 +24,7 @@ enum MenuBarOpeningProbe {
                 DeviceRing(id: "mac-a", deviceID: "mac-a", name: "Personal Mac", state: .connected, trusted: true, platform: "macos", peer: nil),
                 DeviceRing(id: "mac-b", deviceID: "mac-b", name: "Work MacBook Pro with a long display name", state: .connected, trusted: true, platform: "macos", peer: nil),
             ]
-            model.battery = RemoteBatteryStatus(level: 76, isCharging: true)
+            model.batteries = [phone: RemoteBatteryStatus(level: 76, isCharging: true)]
             model.available = Set(BridgeyFeature.allCases)
             model.clipboardLine = "Synthetic clipboard preview for the fixture"
             model.messagesUnread = 3

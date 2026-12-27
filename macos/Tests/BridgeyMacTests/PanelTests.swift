@@ -76,7 +76,7 @@ final class PanelTests: XCTestCase {
         XCTAssertEqual(apart.map(\.id), ["a", "b", "c"])
     }
 
-    /// Cards used to push the send bar and Quit off a laptop's screen.
+    /// Cards used to push the send bar off a laptop's screen.
     func testThePanelNeverGrowsPastTheScreen() {
         var model = DesignScreenshots().connectedModel
         model.codes = (1...5).map { LiveCodeCard(id: "\($0)", code: "48291\($0)", sender: "Bank", deviceName: "OnePlus 11", receivedAt: t0) }
@@ -89,6 +89,40 @@ final class PanelTests: XCTestCase {
         XCTAssertGreaterThan(natural, 700)
         XCTAssertLessThanOrEqual(height(600), 600.5)
         XCTAssertEqual(height(3_000), natural, accuracy: 1, "with room for everything it is as tall as before")
+    }
+
+    // MARK: Layout
+
+    func testTheDockHasOnlyWhatCanBeUsed() {
+        var model = PanelModel()
+        XCTAssertEqual(model.dockItems, [.clipboard, .transfers, .tray])
+        model.messagesUnread = 0
+        model.callsAvailable = true
+        XCTAssertEqual(model.dockItems, [.messages, .calls, .clipboard, .transfers, .tray])
+        model.clipboardInDock = false
+        model.trayInDock = false
+        XCTAssertEqual(model.dockItems, [.messages, .calls, .transfers])
+    }
+
+    func testTheTimelineIsAsTallAsTheRowsItShows() {
+        func rows(_ hoursAgo: [Double]) -> [StreamRow] {
+            streamRows(hoursAgo.enumerated().map { index, hours in
+                ActivityItem(id: Int64(index + 1), kind: .pingSent, deviceID: phone, deviceName: "OnePlus 11", fileName: nil, preview: nil, appName: nil,
+                             sensitive: false, automatic: false, count: 1, at: t0.addingTimeInterval(-hours * 3_600))
+            }, now: t0, calendar: utc)
+        }
+        // t0 is 08:00 UTC: three rows today, the rest yesterday.
+        let list = rows([1, 2, 3, 20, 21, 22])
+        let row = PanelActivity.rowHeight
+        XCTAssertEqual(PanelActivity.height(of: list, showing: 3), PanelActivity.firstHeaderHeight + 3 * row)
+        XCTAssertEqual(PanelActivity.height(of: list, showing: 4), PanelActivity.firstHeaderHeight + PanelActivity.headerHeight + 4 * row)
+        XCTAssertEqual(PanelActivity.height(of: rows([1]), showing: 4), PanelActivity.firstHeaderHeight + row)
+    }
+
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
     }
 
     // MARK: Rows
@@ -139,7 +173,7 @@ final class PanelTests: XCTestCase {
 
     // MARK: Devices
 
-    func testAChipSaysTheRouteItReallyHas() {
+    func testAChipsSpokenStatusHasTheRouteItReallyHas() {
         let trusted = [TrustedDeviceInfo(id: phone, name: "OnePlus 11")]
         let connected = [PhoneConnection(id: phone, name: "OnePlus 11", state: PhoneLinkState())]
         func ring(_ route: TransferRouteChip?) -> DeviceRing {
@@ -147,8 +181,9 @@ final class PanelTests: XCTestCase {
         }
         let relay = ring(TransferRouteChip(text: "Relay (Mumbai)", style: .relay))
         XCTAssertEqual(ringStatusText(relay), "Relay (Mumbai)")
-        XCTAssertEqual(relay.shownState, .relay)
         XCTAssertEqual(relay.state, .connected)
+        XCTAssertEqual(ringSpokenStatus(relay, battery: RemoteBatteryStatus(level: 76, isCharging: false), now: t0), "Connected, Relay (Mumbai), Battery 76%")
+        XCTAssertEqual(ringSpokenStatus(ring(nil), battery: nil, now: t0), "Connected")
         XCTAssertEqual(ringStatusText(ring(nil)), "Connected", "never Same Wi-Fi without knowing it")
     }
 

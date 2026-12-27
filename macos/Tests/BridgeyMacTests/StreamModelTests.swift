@@ -28,7 +28,6 @@ final class StreamModelTests: XCTestCase {
         XCTAssertEqual(ringStatusText(rings[3]), "New device")
         XCTAssertEqual(ringStatusText(rings[1]), "Nearby")
         XCTAssertEqual(ringStatusText(rings[2]), "Offline")
-        XCTAssertFalse(rings.contains { $0.state == .relay || $0.state == .privateNetwork }, "no relay or private network states without those routes")
     }
 
     func testRingsShowConnectingAndAnUntrustedConnectedPeer() {
@@ -56,6 +55,12 @@ final class StreamModelTests: XCTestCase {
         let rings = deviceRings(trusted: [TrustedDeviceInfo(id: phoneID, name: "OnePlus 11"), TrustedDeviceInfo(id: tabletID, name: "Server")],
                                 peers: [], connected: [], pairing: .idle, known: [phoneID: "android"])
         XCTAssertEqual(rings.map(\.platform), ["android", nil])
+        // A Mac that discovery does not see (over a relay) says it is one itself.
+        var link = PhoneLinkState()
+        link.remoteHandoffTakeover = true
+        let mac = deviceRings(trusted: [TrustedDeviceInfo(id: newID, name: "Personal Mac")], peers: [],
+                              connected: [PhoneConnection(id: newID, name: "Personal Mac", state: link)], pairing: .idle)
+        XCTAssertEqual(mac.map { symbol($0.platform) }, ["laptopcomputer"])
     }
 
     func testLiveTransfersAreRunningOrRetryableNewestFirst() {

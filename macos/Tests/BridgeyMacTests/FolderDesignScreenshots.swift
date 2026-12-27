@@ -100,7 +100,7 @@ final class FolderDesignScreenshots: XCTestCase {
                                   peers: [DiscoveredPeer(serviceName: "OnePlus 11", deviceIDHint: phoneID, deviceNameHint: "OnePlus 11",
                                                          platformHint: "android", protocolVersionHint: 1, host: "10.0.0.2", port: 4000)],
                                   state: model.state)
-        model.battery = RemoteBatteryStatus(level: 76, isCharging: true)
+        model.batteries = [phoneID: RemoteBatteryStatus(level: 76, isCharging: true)]
         model.transfers = [folderRow]
         model.movingDevices = [phoneID]
         model.rows = streamRows([
