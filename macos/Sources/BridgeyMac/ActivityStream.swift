@@ -6,7 +6,7 @@ import Foundation
  * at most 200 items for 7 days, newest first, in an owner-only file under the edition's
  * Application Support folder. Clipboard items keep a one-line preview of at most 80
  * characters, alerts keep the app's name and Android package, incoming calls keep the caller. Link addresses,
- * notification titles and text, and phone numbers are never kept.
+ * notification titles and text, and phone numbers are never kept. File items keep their transfer's ID, never a path.
  *
  * Nothing in this file writes to the log or to diagnostics, and nothing else reads the
  * stream's file. A unit test guards both.
@@ -88,6 +88,8 @@ enum ActivityKind: String, CaseIterable, Codable {
     /// Clipboard items carry a text preview; incoming calls the caller.
     var carriesPreview: Bool { self == .clipboardSent || self == .clipboardReceived || self == .callShown }
     var carriesAppName: Bool { self == .notificationsShown }
+    /// The row stands for a file or folder that arrived, here or there: it opens, drags out and shows in Finder.
+    var hasFile: Bool { [.fileSent, .fileReceived, .folderSent, .folderReceived].contains(self) }
     var isFolder: Bool { self == .folderSent || self == .folderReceived || self == .folderIncomplete }
     var isAutoUpdate: Bool {
         [.updateAutoDone, .updateAutoWaiting, .updateAutoSkipped, .updateAutoStartedBy, .updateAutoFailed].contains(self)
@@ -134,6 +136,8 @@ struct ActivityItem: Codable, Equatable, Identifiable {
     /// Forwarded notifications: the Android package, for the row's per-app actions (Mute, Stop forwarding). Nil on
     /// older items, and with previews off.
     var packageName: String? = nil
+    /// Single files: the transfer's ID in the transfer history, where the row finds its file. Nil on older items.
+    var transferID: String? = nil
 }
 
 /// Where one copy went (or came from), stored with the clipboard item. Shared keys with Android.
@@ -285,6 +289,7 @@ enum ActivityHistory {
         destination: String? = nil,
         peers: [ActivityPeer]? = nil,
         packageName: String? = nil,
+        transferID: String? = nil,
         now: Date,
         nextID: Int64
     ) -> [ActivityItem] {
@@ -335,7 +340,8 @@ enum ActivityHistory {
             fileCount: kind.isFolder ? fileCount.map { min(max($0, 0), 1_000_000) } : nil,
             destination: kind.isFolder ? clean(destination, limit: maximumNameLength) : nil,
             peers: cleanPeers(peers, kind: kind),
-            packageName: cleanPackage
+            packageName: cleanPackage,
+            transferID: kind.category == .files ? clean(transferID, limit: 64) : nil
         )
         return prune([item] + items, now: now)
     }
@@ -405,7 +411,8 @@ enum ActivityHistory {
                 fileCount: kind.isFolder ? value.fileCount.map { min(max($0, 0), 1_000_000) } : nil,
                 destination: kind.isFolder ? clean(value.destination, limit: maximumNameLength) : nil,
                 peers: cleanPeers(value.peers?.compactMap(\.value), kind: kind),
-                packageName: kind.carriesAppName ? clean(value.packageName, limit: 256) : nil
+                packageName: kind.carriesAppName ? clean(value.packageName, limit: 256) : nil,
+                transferID: kind.category == .files ? clean(value.transferID, limit: 64) : nil
             )
         }
         return prune(foldingPairings ? foldingRepeatedPairings(items) : items, now: now)
@@ -433,7 +440,7 @@ enum ActivityHistory {
             id: item.id, kind: item.kind, deviceID: item.deviceID, deviceName: item.deviceName,
             fileName: item.kind.isClipOffer ? nil : item.fileName, preview: nil, appName: nil, sensitive: item.sensitive,
             automatic: item.automatic, count: item.count, at: item.at, bytes: item.bytes, content: item.content,
-            fileCount: item.fileCount, destination: item.destination, peers: item.peers
+            fileCount: item.fileCount, destination: item.destination, peers: item.peers, transferID: item.transferID
         )
     }
 
@@ -471,6 +478,7 @@ enum ActivityHistory {
         let destination: String?
         let peers: [LenientPeer]?
         let packageName: String?
+        let transferID: String?
     }
 
     /// A peer with an unknown state or a bad field is dropped on its own.
@@ -583,6 +591,7 @@ final class ActivityLog: ObservableObject {
         destination: String? = nil,
         peers: [ActivityPeer]? = nil,
         packageName: String? = nil,
+        transferID: String? = nil,
         previews: Bool
     ) -> Int64? {
         let updated = ActivityHistory.add(
@@ -603,6 +612,7 @@ final class ActivityLog: ObservableObject {
             destination: destination,
             peers: peers,
             packageName: previews ? packageName : nil,
+            transferID: transferID,
             now: clock(),
             nextID: nextID
         )
@@ -630,6 +640,23 @@ final class ActivityLog: ObservableObject {
         guard kept.count != items.count else { return }
         items = kept
         store?.save(kept)
+    }
+
+    /// Clear on a day: its rows leave the stream and the stored log, in one write.
+    func remove(ids: Set<Int64>) {
+        let kept = items.filter { !ids.contains($0.id) }
+        guard kept.count != items.count else { return }
+        items = kept
+        store?.save(kept)
+    }
+
+    /// Undo after Dismiss, Mute or Clear: the items come back where they were.
+    func restore(_ removed: [ActivityItem]) {
+        let present = Set(items.map(\.id))
+        let restored = ActivityHistory.prune(items + removed.filter { !present.contains($0.id) }, now: clock())
+        guard restored != items else { return }
+        items = restored
+        store?.save(restored)
     }
 
     /// Mute <App> on this Mac: that app's alert items leave the stream and the stored log.

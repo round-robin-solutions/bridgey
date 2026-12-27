@@ -1109,7 +1109,9 @@ struct DeviceCard: View {
                 RowText(title: device.name, subtitle: ring.map { ringStatusDetail($0, now: model.now) } ?? L10n.text("ring.offline", fallback: "Offline"))
                 if let chip = routeChipText(model.health[device.id]) { RouteChip(text: chip) }
                 if ring?.canRetry == true {
-                    Button(L10n.text("panel.retryNow", fallback: "Retry now")) { actions.retryDevice(device.id) }
+                    Button(ring?.held == true ? L10n.text("panel.connect", fallback: "Connect") : L10n.text("panel.retryNow", fallback: "Retry now")) {
+                        actions.retryDevice(device.id)
+                    }
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
                         .help(ring.map(ringRetryHelp) ?? "")
                 }
@@ -1786,7 +1788,7 @@ struct LiveSettingsView: View {
         model.trustedDevices = pairing.trustedDevices
         model.restrictedDevices = settings.agentDevices
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,
-                                  pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates)
+                                  pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates, held: pairing.disconnectHold)
         model.speedPhones = pairing.speedPhones.map { SpeedPhone(id: $0.id, name: $0.name) }
         model.developerMenu = DeveloperMenu.shared.enabled
         model.transferPaths = model.developerMenu ? pairing.transferPaths : []

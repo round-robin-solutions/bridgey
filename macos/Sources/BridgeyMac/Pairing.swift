@@ -504,13 +504,15 @@ final class PairingCoordinator: ObservableObject {
     private var restartDiscovery: ((String) -> Void)?
     /// Each disconnected trusted phone's reconnect state, for the rings and chips.
     @Published private(set) var reconnectStates: [String: ReconnectDisplay] = [:]
+    /// Devices disconnected here until Connect (DisconnectHold.swift).
+    @Published private(set) var disconnectHold = DisconnectHold.load()
     /// "Look for devices again": its feedback line, and the run in progress.
     @Published private(set) var rediscoverStatus: String?
     private var rediscoverRun: (missing: [String: String], nearbyBefore: Set<String>, finish: ScheduledTask)?
     private var rediscoverStatusClear: ScheduledTask?
     /// Which phone each file transfer belongs to.
     private var transferDevices: [String: String] = [:]
-    private var macRingingFrom: String?
+    private(set) var macRingingFrom: String?
     private var quickReplyTarget: Session?
     private var callRequestID: String?
     private var callTimeoutWorkItem: DispatchWorkItem?
@@ -981,6 +983,7 @@ final class PairingCoordinator: ObservableObject {
     func pair(host: String, port: Int, peerName: String, deviceIDHint: String? = nil, addresses: [String] = []) {
         // Without the stored identity a pairing would bind the phone to a key we cannot keep.
         guard identity != nil else { return }
+        if let deviceIDHint { setDisconnectHold(deviceIDHint, false) }
         diagnostics.record(category: "pairing", event: "connection_started")
         guard let endpointPort = NWEndpoint.Port(rawValue: UInt16(port)) else {
             failPairing(.couldNotConnect, peerName: peerName, detail: "Invalid peer port")
@@ -1204,12 +1207,13 @@ final class PairingCoordinator: ObservableObject {
             cancel()
             return
         }
-        disconnect(deviceID: id)
+        disconnect(deviceID: id, hold: true)
     }
 
-    /// Disconnects one phone; the others stay connected. As before, the link comes back through
-    /// the normal reconnect (the phone redials too); Forget is what stops it for good.
-    func disconnect(deviceID id: String) {
+    /// Disconnects one phone; the others stay connected. `hold`: the person chose Disconnect, so it stays off until
+    /// Connect; without it the link comes back through the normal reconnect.
+    func disconnect(deviceID id: String, hold: Bool = false) {
+        if hold { setDisconnectHold(id, true) }
         guard let current = registry.session(for: id) else { return }
         current.ended = true
         current.connectionTimeout?.cancel()
@@ -1217,6 +1221,13 @@ final class PairingCoordinator: ObservableObject {
         registry.remove(current)
         current.close()
         deviceDisconnected(id, reason: "user_disconnect")
+    }
+
+    private func setDisconnectHold(_ id: String, _ held: Bool) {
+        guard held ? disconnectHold.hold(id) : disconnectHold.release(id) else { return }
+        disconnectHold.save()
+        publishReconnectStates()
+        connectSync()
     }
 
     /// The send target for single-phone actions (panel chip menu).
@@ -1251,6 +1262,7 @@ final class PairingCoordinator: ObservableObject {
         phoneCalls.forget(deviceID)
         settingsSync.forget(deviceID)
         reconnect.forget(deviceID)
+        setDisconnectHold(deviceID, false)
         connect.store.forget(deviceID)
         agentsMirror.forget(deviceID)
         callMedia.drop(deviceID, reason: .permissionLost)
@@ -1277,7 +1289,7 @@ final class PairingCoordinator: ObservableObject {
         remoteClipboardFiles = link.remoteClipboardFiles
         if targetID != publishedTarget {
             publishedTarget = targetID
-            quickActions.reset()
+            quickActions.targetChanged(connected: Set(registry.connectedIDs))
             refreshAutoClipboard()
         }
     }
@@ -3067,6 +3079,11 @@ final class PairingCoordinator: ObservableObject {
                 }
                 current.remoteDeviceID = remoteDeviceID
                 current.remoteProtocol = remoteProtocol
+                if disconnectHold.refusesOffer(from: remoteDeviceID, committed: revealed == nil) {
+                    current.dropReason = "held"
+                    current.close()
+                    return
+                }
                 // Both ends started pairing with each other: one deterministic dial goes on (docs/protocol.md).
                 let ownPending = current.tunnel == nil && ownPairingPending
                 let crossed = PairingRules.crossedPairing(localDeviceID: deviceID, remoteDeviceID: remoteDeviceID,
@@ -3718,7 +3735,7 @@ final class PairingCoordinator: ObservableObject {
                         sessionId: current.id,
                         transferId: completion.transferId
                     ))
-                    recordActivity(.fileReceived, in: current, fileName: transfer.displayName)
+                    recordActivity(.fileReceived, in: current, fileName: transfer.displayName, transferID: completion.transferId)
                     if let requestID = cameraTransfers.removeValue(forKey: completion.transferId) {
                         camera.photoArrived(destination, requestID: requestID, from: current.remoteDeviceID, phoneName: current.peerName)
                     }
@@ -3728,7 +3745,7 @@ final class PairingCoordinator: ObservableObject {
                     transfer.cancel()
                     fileTransferStatus = "File verification failed"
                     markFileTransferFinished(id: completion.transferId, status: "File verification failed")
-                    recordActivity(.fileFailed, in: current, fileName: transfer.displayName)
+                    recordActivity(.fileFailed, in: current, fileName: transfer.displayName, transferID: completion.transferId)
                     recordFileHistory(completion.transferId, direction: .received, outcome: .failed, name: transfer.displayName,
                                       bytes: transfer.receivedSize, localURL: nil, phoneID: current.remoteDeviceID)
                     throw error
@@ -3826,7 +3843,7 @@ final class PairingCoordinator: ObservableObject {
                                   localURL: source, phoneID: current.remoteDeviceID)
                 refreshPhoneFreeSpace(current.remoteDeviceID)
                 fileTransferStatus = "\(transfer.displayName) saved on Android"
-                recordActivity(.fileSent, in: current, fileName: transfer.displayName)
+                recordActivity(.fileSent, in: current, fileName: transfer.displayName, transferID: transferID)
                 updateFileTransfer(id: transferID, name: transfer.displayName, status: fileTransferStatus!, active: false)
                 fileTransferActive = fileTransfers.values.contains(where: { $0.active })
                 BridgeyLog.files.notice("file sent transfer=\(String(transferID.prefix(8)), privacy: .public)")
@@ -4004,6 +4021,15 @@ final class PairingCoordinator: ObservableObject {
     private func completeIfConfirmed(_ current: Session) {
         guard current.localConfirmed, current.remoteConfirmed, !current.authenticated, !current.ended else { return }
         let id = current.remoteDeviceID
+        if disconnectHold.holds(id) {
+            // A dial or a tunnel already under way when the person chose Disconnect. A code confirmed here lets it back.
+            guard current.token != nil || pairingSession === current else {
+                current.dropReason = "held"
+                current.close()
+                return
+            }
+            setDisconnectHold(id, false)
+        }
         let stale: (Session) -> Bool = { sessionLooksStale(supported: $0.heartbeatSupported, lastReceivedAt: $0.lastReceivedAt, tunnel: $0.tunnel != nil) }
         switch registry.authenticate(current, deviceID: id, peerName: current.peerName, isStale: stale,
                                      tier: { self.tier(of: $0) }, hasActiveTransfer: { self.hasActiveTransfer($0) },
@@ -4324,6 +4350,9 @@ final class PairingCoordinator: ObservableObject {
                                      tunnelRoute: current.tunnel?.route, relay: current.tunnel?.relay ?? current.tunnel?.vpn)
     }
 
+    /// The device chips' route: how a connected device is reached now, relay and private network included.
+    func deviceRoute(for deviceID: String) -> TransferRouteChip? { transferRouteChip(for: deviceID) }
+
     /// Remove from History on a row this session still holds (a failed file, a finished folder).
     func removeFinishedTransfer(id transferID: String) {
         guard let row = fileTransfers[transferID], !row.active else { return }
@@ -4607,7 +4636,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func startReconnecting() {
-        reconnect.isTrusted = { [weak self] in self?.trustedDeviceIDs.contains($0) == true }
+        reconnect.isTrusted = { [weak self] in self?.trustedDeviceIDs.contains($0) == true && self?.disconnectHold.holds($0) == false }
         reconnect.isConnected = { [weak self] in self?.registry.session(for: $0) != nil }
         reconnect.dial = { [weak self] id, address in
             // TestInstance "drop-lan": the LAN is gone, so LAN dials end at once (Connect anywhere still runs).
@@ -4632,7 +4661,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private var disconnectedTrustedIDs: [String] {
-        trustedDeviceIDs.filter { registry.session(for: $0) == nil }.sorted()
+        trustedDeviceIDs.filter { registry.session(for: $0) == nil && !disconnectHold.holds($0) }.sorted()
     }
 
     /// Disconnected trusted devices that are not away: the ones periodic discovery restarts are
@@ -4670,8 +4699,9 @@ final class PairingCoordinator: ObservableObject {
     /// "Look for devices again" is running.
     var isRediscovering: Bool { rediscoverRun != nil }
 
-    /// "Retry now" on a disconnected phone: every known address at once.
+    /// "Retry now" on a disconnected phone, and Connect on one disconnected here: every known address at once.
     func retryNow(deviceID id: String) {
+        setDisconnectHold(id, false)
         BridgeyLog.reconnect.notice("retry now peer=\(shortDeviceID(id), privacy: .public)")
         reconnect.dialEverywhere(id, reason: "retry_now")
     }
@@ -4849,7 +4879,7 @@ final class PairingCoordinator: ObservableObject {
     private func connectSync() {
         guard connect.available else { return }
         let peers = trustRegistry.devices.compactMap { device -> ConnectPeer? in
-            guard let secret = connect.store.pairSecret(device.id) else { return nil }
+            guard !disconnectHold.holds(device.id), let secret = connect.store.pairSecret(device.id) else { return nil }
             return ConnectPeer(id: device.id, side: ConnectCrypto.side(local: deviceID, remote: device.id), pairSecret: secret,
                                addresses: connect.store.addresses(device.id), connected: registry.session(for: device.id) != nil)
         }
@@ -4868,7 +4898,8 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func acceptTunnel(_ tunnel: ConnectTunnel) {
-        guard identity != nil, settings.connectAway, let port = NWEndpoint.Port(rawValue: tunnel.port) else {
+        guard identity != nil, settings.connectAway, tunnel.peer.map({ disconnectHold.holds($0) }) != true,
+              let port = NWEndpoint.Port(rawValue: tunnel.port) else {
             connect.command(["c": "close", "tunnel": tunnel.id])
             return
         }
@@ -6115,11 +6146,13 @@ final class PairingCoordinator: ObservableObject {
         appName: String? = nil,
         packageName: String? = nil,
         sensitive: Bool = false,
-        automatic: Bool = false
+        automatic: Bool = false,
+        transferID: String? = nil
     ) {
         recordActivity(
             kind, deviceID: current.remoteDeviceID, deviceName: current.peerName,
-            fileName: fileName, preview: preview, appName: appName, packageName: packageName, sensitive: sensitive, automatic: automatic
+            fileName: fileName, preview: preview, appName: appName, packageName: packageName, sensitive: sensitive, automatic: automatic,
+            transferID: transferID
         )
     }
 
@@ -6135,7 +6168,8 @@ final class PairingCoordinator: ObservableObject {
         automatic: Bool = false,
         count: Int = 1,
         bytes: Int64? = nil,
-        content: String? = nil
+        content: String? = nil,
+        transferID: String? = nil
     ) {
         activity.record(
             kind,
@@ -6150,6 +6184,7 @@ final class PairingCoordinator: ObservableObject {
             bytes: bytes,
             content: content,
             packageName: packageName,
+            transferID: transferID,
             previews: settings.showActivityPreviews
         )
     }
@@ -8036,7 +8071,7 @@ extension PairingCoordinator: BrowserSupportHost {
 
     /// Discovery's platform hint, else what the session showed: a Mac sends handoff_takeover_draft1, a phone its SMS
     /// platform. Empty when unknown.
-    private func browserPlatform(_ id: String, link: PhoneLinkState?) -> String {
+    func browserPlatform(_ id: String, link: PhoneLinkState?) -> String {
         let hint = (lastPeers + tailnetPeers).first { $0.deviceIDHint?.lowercased() == id.lowercased() }?.platformHint ?? ""
         if ["android", "macos", "windows", "ios", "linux"].contains(hint) { return hint }
         if link?.remoteHandoffTakeover == true { return "macos" }
