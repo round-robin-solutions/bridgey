@@ -80,6 +80,7 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
         }
     }
 
+    private string PhoneName => _phone is null ? "Your phone" : _nameOf(_phone);
     public bool HasManyPhones => Phones.Count > 1;
     public bool HasPhone => _phone is not null;
     public bool HasNoPhone => _phone is null;
@@ -377,7 +378,7 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
         _listRequest = null;
         if (Str(d["error"]) is { } error)
         {
-            Notice = Problem(error);
+            Notice = Problem(error, PhoneName);
             return;
         }
         Items.Clear();
@@ -404,7 +405,7 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
         _listRequest = null;
         if (Str(d["error"]) is { } error)
         {
-            Notice = Problem(error);
+            Notice = Problem(error, PhoneName);
             return;
         }
         Writable = Bool(d["writable"]);
@@ -436,12 +437,12 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
         _listRequest = null;
         if (Str(d["error"]) is { } error)
         {
-            Notice = Problem(error);
+            Notice = Problem(error, PhoneName);
             return;
         }
         _cursor = Str(d["nextCursor"]);
         Raise(nameof(HasMore));
-        if (_section == Photos && Str(d["access"]) == "none") Status = "Bridgey on the phone can't see its photos. Allow photo access there.";
+        if (_section == Photos && Str(d["access"]) == "none") Status = $"Bridgey on {PhoneName} can't see its photos. Allow photo access there.";
         var added = new List<PhoneFileItem>();
         foreach (var m in d["items"]?.AsArray() ?? [])
         {
@@ -495,7 +496,7 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
             return;
         }
         var title = items.Count == 1 ? items[0].Name : $"{items.Count} items";
-        Activities.Insert(0, new FileActivity(this, id, true, _phone!) { Title = title, Text = "Preparing on the phone" });
+        Activities.Insert(0, new FileActivity(this, id, true, _phone!) { Title = title, Text = $"Preparing on {PhoneName}" });
     }
 
     /// <summary>Adds files from this PC to the folder being browsed.</summary>
@@ -567,9 +568,8 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
     }
 
     /// <summary>What a protocol error code means, in plain words (the Mac's).</summary>
-    internal string Problem(string code)
+    internal static string Problem(string code, string phone)
     {
-        var phone = _phone is null ? "Your phone" : _nameOf(_phone);
         return code switch
         {
             "not_connected" => $"{phone} isn't connected.",
@@ -577,8 +577,8 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
             "cancelled" => "Cancelled.",
             "interrupted" => $"It stopped: {phone} disconnected.",
             "read_only" => $"Turn on Allow other devices to change files here on {phone} to add files.",
-            "not_found" => "This item is no longer on the phone.",
-            "place_unavailable" => $"Bridgey on {phone} lost access to this folder. Grant it again on the phone.",
+            "not_found" => $"This item is no longer on {phone}.",
+            "place_unavailable" => $"Bridgey on {phone} lost access to this folder. Grant it again there.",
             "busy" => $"{phone} is busy. Try again in a moment.",
             "insufficient_space" => "There isn't enough free space.",
             "policy" => $"Turn on Let other devices browse this phone in Bridgey on {phone}.",
@@ -769,7 +769,7 @@ public sealed partial class FileActivity(PhoneFilesViewModel owner, string id, b
                 break;
             case "started":
             case "offered":
-                Text = "Preparing on the phone";
+                Text = $"Preparing on {phone}";
                 break;
             case "waiting":
                 Text = $"Waiting for {phone}";
@@ -798,7 +798,7 @@ public sealed partial class FileActivity(PhoneFilesViewModel owner, string id, b
             default:
                 Running = false;
                 Failed = true;
-                Text = owner.Problem(PhoneFilesViewModel.Str(d["error"]) ?? "");
+                Text = PhoneFilesViewModel.Problem(PhoneFilesViewModel.Str(d["error"]) ?? "", phone);
                 break;
         }
     }

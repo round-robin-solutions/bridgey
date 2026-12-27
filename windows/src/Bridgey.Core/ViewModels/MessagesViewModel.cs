@@ -74,6 +74,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         }
     }
 
+    private string PhoneName => _phone is null ? "your phone" : _nameOf(_phone);
     public bool HasManyPhones => Phones.Count > 1;
     public bool HasPhone => _phone is not null;
     public bool HasNoPhone => _phone is null;
@@ -289,7 +290,7 @@ public sealed partial class MessagesViewModel : ObservableObject
                 break;
             case "send":
                 if (_selected is { } c) ShowMessages(Command(new JsonObject { ["op"] = "messages", ["threadId"] = c.ThreadId }));
-                if (Str(detail?["state"]) is "failed" or "refused") Notice = SendProblem(Str(detail?["reason"]));
+                if (Str(detail?["state"]) is "failed" or "refused") Notice = SendProblem(Str(detail?["reason"]), PhoneName);
                 break;
             case "image" when Str(detail?["partId"]) is { } part:
                 if (Str(detail?["data"]) is { } data)
@@ -306,40 +307,40 @@ public sealed partial class MessagesViewModel : ObservableObject
                     if (Str(found?["name"]) is { } name && Str(found?["address"]) is { } address) Contacts.Add(new ContactItem(this, name, address, Str(found?["label"])));
                 break;
             case "notice":
-                Notice = NoticeText(detail);
+                Notice = NoticeText(detail, PhoneName);
                 break;
         }
     }
 
-    internal static string SendProblem(string? reason) => reason switch
+    internal static string SendProblem(string? reason, string phone) => reason switch
     {
-        "disabled" => "Text messages is off for this PC on your phone.",
-        "permission" => "Your phone needs permission to send texts. Open Bridgey on the phone.",
-        "group" => "Group conversations are answered on the phone.",
-        "no_sim" => "That SIM isn't active on your phone.",
+        "disabled" => $"Text messages is off for this PC on {phone}.",
+        "permission" => $"{phone} needs permission to send texts. Open Bridgey there.",
+        "group" => $"Group conversations are answered on {phone}.",
+        "no_sim" => $"That SIM isn't active on {phone}.",
         "rate_limited" => "Too many texts at once. Try again in a moment.",
-        "radio_off" or "no_service" => "Your phone has no mobile signal right now.",
-        "invalid" => "Your phone can't send to that number.",
+        "radio_off" or "no_service" => $"{phone} has no mobile signal right now.",
+        "invalid" => $"{phone} can't send to that number.",
         _ => "The text wasn't sent.",
     };
 
-    internal static string? NoticeText(JsonNode? d)
+    internal static string? NoticeText(JsonNode? d, string phone)
     {
         switch (Str(d?["kind"]))
         {
             case "mark_read":
-                if (Bool(d?["noAnswer"])) return "Your phone didn't answer, so it still counts them unread.";
-                if (Bool(d?["disabled"])) return "Text messages is off for this PC on your phone.";
+                if (Bool(d?["noAnswer"])) return $"{phone} didn't answer, so it still counts them unread.";
+                if (Bool(d?["disabled"])) return $"Text messages is off for this PC on {phone}.";
                 var left = Long(d?["total"]) - Long(d?["marked"]);
                 if (left <= 0) return null;
-                return left == 1 ? "1 conversation stays unread on your phone. Open it there to clear it." : $"{left} conversations stay unread on your phone. Open them there to clear them.";
+                return left == 1 ? $"1 conversation stays unread on {phone}. Open it there to clear it." : $"{left} conversations stay unread on {phone}. Open them there to clear them.";
             case "blocked":
                 return Str(d?["result"]) switch
                 {
-                    "opened" => "Blocked numbers is open on your phone.",
-                    "notified" => "Tap the notification on your phone to open Blocked numbers.",
-                    "unavailable" => "Your phone has no Blocked numbers screen.",
-                    _ => "Your phone didn't answer.",
+                    "opened" => $"Blocked numbers is open on {phone}.",
+                    "notified" => $"Tap the notification on {phone} to open Blocked numbers.",
+                    "unavailable" => $"{phone} has no Blocked numbers screen.",
+                    _ => $"{phone} didn't answer.",
                 };
             default:
                 return null;
@@ -374,7 +375,7 @@ public sealed partial class MessagesViewModel : ObservableObject
         var answer = Command(command);
         if (!Bool(answer?["ok"]))
         {
-            Notice = Str(answer?["error"]) == "invalid" ? "That number can't take texts." : "Your phone isn't connected.";
+            Notice = Str(answer?["error"]) == "invalid" ? "That number can't take texts." : $"{PhoneName} isn't connected.";
             return;
         }
         Draft = "";
@@ -473,8 +474,8 @@ public sealed partial class MessagesViewModel : ObservableObject
         }
         Status = _phone is null ? ""
             : !IsAvailable ? $"{_nameOf(_phone)} isn't connected."
-            : phone is null ? "Waiting for your phone…"
-            : !Bool(phone["read"]) ? "Your phone needs permission to read texts. Open Bridgey on the phone."
+            : phone is null ? $"Waiting for {PhoneName}…"
+            : !Bool(phone["read"]) ? $"{PhoneName} needs permission to read texts. Open Bridgey there."
             : "";
     }
 
