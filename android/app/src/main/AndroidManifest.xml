@@ -29,12 +29,11 @@
          the read activity start from the background once that same command allows it. -->
     <uses-permission android:name="android.permission.READ_LOGS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Clipboard > Send a fresh screenshot (on by default, asked for on first use): finds a screenshot
-         taken in the last minute. Selected photos only (Android 14+) is declared so it can be told
-         apart from full access; it cannot see new screenshots. -->
+    <!-- Photos and videos: the notification's last screenshot or recording button (asked for on its first tap),
+         the attach sheet's Photos and videos tab (asked once, inline) and, with "Let other devices browse this
+         phone", the Mac's Media section. Selected photos only (Android 14+) is declared so it can be told apart
+         from full access; it cannot see new screenshots. Never MANAGE_EXTERNAL_STORAGE. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <!-- Files 2.0: the attach sheet's Photos and videos tab (asked once, inline) and, with
-         "Let other devices browse this phone", the Mac's Media section. Never MANAGE_EXTERNAL_STORAGE. -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -184,6 +183,14 @@
             android:exported="false"
             android:noHistory="true"
             android:taskAffinity="${applicationId}.clipboard_action"
+            android:theme="@style/Theme.Bridgey.Transparent" />
+        <!-- Send last screenshot or recording. Not noHistory: Android's answer about photos comes back to it. -->
+        <activity
+            android:name=".LastShotActivity"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.last_shot"
             android:theme="@style/Theme.Bridgey.Transparent" />
         <activity
             android:name=".OpenReceivedFileActivity"

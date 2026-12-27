@@ -93,8 +93,6 @@ data class SettingsState(
     val backgroundClipboardCommand: String,
     /** Images and files go with Clipboard (off only where they were turned off while that was a switch). */
     val clipboardFilesEnabled: Boolean = true,
-    /** Clipboard > Send a fresh screenshot. */
-    val screenshotSendEnabled: Boolean = true,
     val tileAddSupported: Boolean,
     val tileAdded: Boolean,
     val notificationAppsEnabled: Int,
@@ -188,7 +186,6 @@ class SettingsActions(
     val allowCallControl: () -> Unit = {},
     val setAutoClipboard: (Boolean) -> Unit = {},
     val setBackgroundClipboard: (Boolean) -> Unit = {},
-    val setScreenshotSend: (Boolean) -> Unit = {},
     val setShareAlwaysAsk: (Boolean) -> Unit = {},
     val copyCommand: () -> Unit = {},
     val addTile: () -> Unit = {},

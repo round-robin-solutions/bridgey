@@ -341,6 +341,9 @@ class BridgeyConnectionService : Service() {
             captureIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val pendingShot = PendingIntent.getActivity(
+            this, 8, LastShotActivity.intent(this), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val swipedAway = PendingIntent.getService(
             this,
             3,
@@ -376,7 +379,7 @@ class BridgeyConnectionService : Service() {
             val action = (application as BridgeyApplication).clipboardContext.action.value
             val pendingLocal = localClipboardPendingIntent(action, captureIntent)
             notification.clipboardControls(
-                this, status, pendingCapture, pendingLocal, action?.kind,
+                this, status, pendingCapture, pendingShot, pendingLocal, action?.kind,
                 customLayouts = customNotificationLayoutsAllowed(System.currentTimeMillis(), firstInstallTime, lastUpdateTime),
             )
         } else localClipboardPendingIntent(null, captureIntent)
@@ -537,11 +540,8 @@ class BridgeyConnectionService : Service() {
 }
 
 class ClipboardCaptureActivity : Activity() {
-    /** onResume runs again when the photo access dialog closes: send once. */
+    /** onResume can run again: send once. */
     private var started = false
-
-    /** The clip read before asking for photo access, sent once the answer is in. */
-    private var waitingForPhotos: Pair<LocalClip?, Long>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -559,7 +559,6 @@ class ClipboardCaptureActivity : Activity() {
         internal const val ACTION_OPEN_CONTEXT = "dev.bridgey.android.OPEN_CLIPBOARD_CONTEXT"
         internal const val EXTRA_CONTEXT_KIND = "dev.bridgey.android.extra.CONTEXT_KIND"
         internal const val EXTRA_CONTEXT_FINGERPRINT = "dev.bridgey.android.extra.CONTEXT_FINGERPRINT"
-        private const val REQUEST_PHOTOS = 7_301
     }
 
     private var gate: FocusGatedRun? = null
@@ -595,16 +594,9 @@ class ClipboardCaptureActivity : Activity() {
                 close()
                 return@FocusGatedRun
             }
-            val clip = pairing.readClipForManualSend(sendTo())
-            val timestamp = clipTimeForScreenshot(clip, readClipTimestamp(this))
-            if (photoAccessNeeded()) {
-                // Send a fresh screenshot is on (the default) and has never had photo access: ask once,
-                // on this tap, then send.
-                waitingForPhotos = clip to timestamp
-                requestPermissions(PhotoPermissions.request, REQUEST_PHOTOS)
-                return@FocusGatedRun
-            }
-            send(clip, timestamp)
+            val target = sendTo()
+            sendClipboard(applicationContext, pairing, pairing.readClipForManualSend(target), target)
+            close()
         }.also { it.arm() }
         // Focus may already be here by the time onResume runs.
         if (hasWindowFocus()) gate?.onWindowFocusChanged(true)
@@ -637,63 +629,13 @@ class ClipboardCaptureActivity : Activity() {
         // The fallback focus timer must not turn a background clipboard denial into an action.
         val expected = if (kind != null && fingerprint != null) ClipboardContextAction(kind, fingerprint) else null
         // User initiated local intent only. Call uses the dialler; this path never sends to a peer,
-        // asks for screenshot access, places a call, or sends an email automatically.
+        // places a call, or sends an email automatically.
         when (executeClipboardContext(app.clipboardContext, expected, hasWindowFocus(), app.isBridgeyEnabled,
             read = { readClipboardContext(this) }, open = ::startActivity)) {
             ClipboardContextOpenResult.OPENED -> Unit
             ClipboardContextOpenResult.CHANGED -> Toast.makeText(this, R.string.clipboard_action_changed, Toast.LENGTH_LONG).show()
             ClipboardContextOpenResult.NO_HANDLER -> Toast.makeText(this, R.string.clipboard_action_no_app, Toast.LENGTH_LONG).show()
         }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQUEST_PHOTOS) return
-        val (clip, timestamp) = waitingForPhotos ?: return close()
-        waitingForPhotos = null
-        when (PhotoPermissions.access(this)) {
-            PhotoAccess.FULL -> Unit
-            PhotoAccess.PARTIAL -> turnScreenshotsOff(R.string.screenshot_off_partial)
-            PhotoAccess.NONE -> turnScreenshotsOff(R.string.screenshot_off_denied)
-        }
-        send(clip, timestamp)
-    }
-
-    /** True when photo access should be asked for now. Selected photos only cannot see new screenshots: the setting goes off. */
-    private fun photoAccessNeeded(): Boolean {
-        val app = application as BridgeyApplication
-        if (!app.settings.state.value.screenshotSendEnabled || !app.pairing.clipboardOffersAvailable(sendTo())) return false
-        return when (PhotoPermissions.access(this)) {
-            PhotoAccess.FULL -> false
-            PhotoAccess.PARTIAL -> {
-                turnScreenshotsOff(R.string.screenshot_off_partial)
-                false
-            }
-            PhotoAccess.NONE -> true
-        }
-    }
-
-    private fun turnScreenshotsOff(reason: Int) {
-        (application as BridgeyApplication).settings.setScreenshotSendEnabled(false)
-        Toast.makeText(applicationContext, reason, Toast.LENGTH_LONG).show()
-    }
-
-    private fun send(clip: LocalClip?, timestamp: Long) {
-        val pairing = (application as BridgeyApplication).pairing
-        val appContext = applicationContext
-        val main = Handler(Looper.getMainLooper())
-        val deviceId = sendTo()
-        pairing.sendCopiedItem(timestamp, deviceId = deviceId, sendClipboard = { sendClipboard(appContext, pairing, clip, deviceId) }) { result, peerName ->
-            main.post {
-                val message = if (result == ClipboardSendResult.DELIVERED) {
-                    appContext.getString(R.string.screenshot_sent, peerName)
-                } else {
-                    sendResultMessage(appContext, result, peerName)
-                }
-                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
-            }
-        }
-        close()
     }
 
     private fun sendClipboard(appContext: android.content.Context, pairing: PairingCoordinator, clip: LocalClip?, deviceId: String?) {

@@ -170,8 +170,7 @@ class SharedPrefsMigrationTest(private val release: Int) {
         // The fixtures chose Merge from Beta 10 on: the phone always asks now.
         assertEquals(ConflictPolicy.ASK, state.folderReceiveSettings.policy)
 
-        // Beta 11: fresh screenshots and Privacy > Logging.
-        assertEquals(release < 11, state.screenshotSendEnabled)
+        // Beta 11: Privacy > Logging. The fixtures also hold clipboard.screenshot.enabled, which nothing reads any more.
         val logging = if (release >= 11) LoggingPolicy(connection = false, callNumbers = true, remoteControl = false) else LoggingPolicy()
         assertEquals(logging, state.logging)
         assertEquals(logging, BridgeyLogging.policy)

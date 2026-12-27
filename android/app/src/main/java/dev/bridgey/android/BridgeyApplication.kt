@@ -110,6 +110,8 @@ class BridgeyApplication : Application() {
     private var startedActivityCount = 0
     private var clipListenerRegistered = false
     internal val clipboardContext = ClipboardContextActions()
+    /** Send last screenshot or recording, on the connection notification. */
+    internal val lastShots by lazy { LastShotSender(this, PairingShotLink(pairing), applicationScope) }
     private val clipboardFocusListeners = mutableMapOf<Activity, android.view.ViewTreeObserver.OnWindowFocusChangeListener>()
     private val localClipboardActionActivities = mutableSetOf<Activity>()
     private val clipboardChangeListener = ClipboardManager.OnPrimaryClipChangedListener { readAndAutoSendClipboard() }
@@ -497,7 +499,9 @@ class BridgeyApplication : Application() {
     private fun registerForegroundClipboardWatcher() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
-                if (activity is ClipboardCaptureActivity && activity.intent?.action == ClipboardCaptureActivity.ACTION_OPEN_CONTEXT) {
+                // The last screenshot window too: a copy made earlier must not go now and take the screenshot's place.
+                if (activity is LastShotActivity ||
+                    activity is ClipboardCaptureActivity && activity.intent?.action == ClipboardCaptureActivity.ACTION_OPEN_CONTEXT) {
                     localClipboardActionActivities.add(activity)
                 }
                 if (startedActivityCount++ == 0 && !clipListenerRegistered) {
@@ -518,6 +522,8 @@ class BridgeyApplication : Application() {
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) {
+                // It has no use for the clipboard, and Android tells the person whenever an app reads it.
+                if (activity is LastShotActivity) return
                 val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
                     if (focused) observeClipboardContext()
                     // Multi-resume can keep us started/resumed while another app edits the

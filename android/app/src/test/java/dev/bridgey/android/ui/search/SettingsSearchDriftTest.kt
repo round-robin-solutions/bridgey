@@ -317,7 +317,7 @@ class SettingsSearchDriftTest {
     /** Results for rows inside More options name their card, so the card opens them; others name none. */
     @Test fun moreOptionsRowsOpenTheirCard() {
         val entries = SettingsSearchRegistry.resolve(context, developerMenu = true, sync = SyncUiState(), devices = devices).associateBy { it.id }
-        assertEquals("clipboard", entries.getValue("clipboard.screenshot").expand)
+        assertEquals("clipboard", entries.getValue("clipboard.tile").expand)
         assertEquals("developer", entries.getValue("developer.logCalls").expand)
         assertNull(entries.getValue("clipboard.auto").expand)
         assertNull(entries.getValue("device.work.0").expand)

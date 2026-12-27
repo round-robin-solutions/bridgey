@@ -61,8 +61,8 @@
     <string name="perm_phone_calls_why">Lets your computer answer, decline and place calls through this phone, and lists the SIMs for Text messages and the Calls window.</string>
     <string name="perm_phone_calls_without">Calls from your computer open the dialer for you to confirm; Answer and Decline do not work.</string>
     <string name="perm_photos_name">Photos and videos</string>
-    <string name="perm_photos_why">Shows your recent photos and videos when you send files, lets your other devices browse them, and sends a screenshot you just took with \"Send copied item\".</string>
-    <string name="perm_photos_without">The Photos and videos tab and your other devices see no photos, and \"Send a fresh screenshot\" stays off.</string>
+    <string name="perm_photos_why">Shows your recent photos and videos when you send files, lets your other devices browse them, and sends your last screenshot or screen recording from the notification.</string>
+    <string name="perm_photos_without">The Photos and videos tab and your other devices see no photos, and the last screenshot or recording cannot be sent from the notification.</string>
     <string name="perm_camera_name">Camera</string>
     <string name="perm_camera_why">Takes a photo when another device asks for one, after you unlock this phone and tap.</string>
     <string name="perm_camera_without">A device that asks for a photo is told that the camera is not allowed.</string>
@@ -123,7 +123,7 @@
     <string name="reset_item_mac_actions">Each Mac\'s saved list of Mac actions (controls, widgets and the Lock tile)</string>
     <string name="reset_item_caches">Other caches, including the recent documents index and camera photos waiting to be sent</string>
     <string name="reset_item_features">Feature switches, per-device settings, logging switches, Focus switches and this phone\'s name</string>
-    <string name="reset_item_app">Previews, remote control, screenshot, attach sheet and widget choices</string>
+    <string name="reset_item_app">Previews, remote control, attach sheet and widget choices</string>
     <string name="reset_item_channel">Update channel</string>
     <string name="reset_item_update_records">Update all records: the last run, automatic update waits and Laters</string>
     <string name="reset_item_places">Folder destinations and places</string>

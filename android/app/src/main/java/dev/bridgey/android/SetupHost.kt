@@ -172,7 +172,6 @@ internal fun setupFacts(context: Context, settings: SettingsState, paired: Boole
         ).forEach { (setting, feature) -> put(setting, settings.switchOn(feature).toString()) }
         put(SetupSetting.PAIRING, paired.toString())
         put(SetupSetting.AUTO_CLIPBOARD, settings.autoClipboardEnabled.toString())
-        put(SetupSetting.SCREENSHOT_SEND, settings.screenshotSendEnabled.toString())
         put(SetupSetting.BACKGROUND_CLIPBOARD, settings.backgroundClipboardEnabled.toString())
         put(SetupSetting.NOTIFICATION_ACCESS, settings.notificationAccessEnabled.toString())
         put(SetupSetting.APP_NOTIFICATIONS, settings.appNotificationsEnabled.toString())
@@ -244,7 +243,6 @@ internal fun applySetupChange(
         SetupSetting.FEATURE_SMS -> setGlobal(BridgeyFeature.SMS, on)
         SetupSetting.SMS_REPLY_AS_SMS -> settings.setSmsReplyAsSms(on)
         SetupSetting.AUTO_CLIPBOARD -> settings.setAutoClipboardGlobal(on)
-        SetupSetting.SCREENSHOT_SEND -> settings.setScreenshotSendEnabled(on)
         SetupSetting.DIRECT_CALLS -> settings.setDirectCallsEnabled(on)
         SetupSetting.FOCUS_SHARE -> settings.setFocusShare(on)
         SetupSetting.FOCUS_FOLLOW -> settings.setFocusFollow(on)
@@ -508,13 +506,8 @@ internal fun permissionFacts(context: Context, settings: SettingsState): Permiss
         if (listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS).all(::granted)) {
             add(PermissionKind.PHONE_CALLS)
         }
-        // Files 2.0 needs photos and videos (attach sheet, Mac browsing); a fresh screenshot needs photos only.
-        val photosGranted = if (settings.featureOn(BridgeyFeature.FILES)) {
-            dev.bridgey.android.browse.MediaAccessRules.complete(Build.VERSION.SDK_INT, ::granted)
-        } else {
-            PhotoPermissions.access(context) == PhotoAccess.FULL
-        }
-        if (photosGranted) add(PermissionKind.PHOTOS)
+        // Files (attach sheet, browsing from other devices) and the last screenshot or recording need photos and videos.
+        if (dev.bridgey.android.browse.MediaAccessRules.complete(Build.VERSION.SDK_INT, ::granted)) add(PermissionKind.PHOTOS)
         if (granted(Manifest.permission.CAMERA)) add(PermissionKind.CAMERA)
         if (settings.focus.access) add(PermissionKind.DO_NOT_DISTURB)
         if (settings.codes.linked) add(PermissionKind.COMPANION_LINK)
@@ -531,7 +524,7 @@ internal fun permissionFacts(context: Context, settings: SettingsState): Permiss
         granted = granted,
         notificationsOn = settings.featureOn(BridgeyFeature.NOTIFICATIONS),
         callsOn = settings.featureOn(BridgeyFeature.CALLS),
-        screenshotOn = settings.featureOn(BridgeyFeature.CLIPBOARD) && settings.clipboardFilesEnabled && settings.screenshotSendEnabled,
+        lastShotOn = settings.featureOn(BridgeyFeature.CLIPBOARD),
         backgroundClipboardOn = settings.backgroundClipboardEnabled,
         mediaOn = settings.featureOn(BridgeyFeature.FILES),
         cameraOn = settings.featureOn(BridgeyFeature.CAMERA),
@@ -571,12 +564,8 @@ internal fun PermissionsRoute(
             PermissionKind.NOTIFICATION_ACCESS -> context.openNotificationAccess()
             PermissionKind.POST_NOTIFICATIONS -> onRequestAppNotifications()
             PermissionKind.PHONE_CALLS -> if (allowed) context.openAppInfo() else onRequestDirectCalls()
-            // Files 2.0 also needs videos, which the screenshot request does not ask for.
-            PermissionKind.PHOTOS -> when {
-                allowed -> context.openAppInfo()
-                settings.featureOn(BridgeyFeature.FILES) -> request.ask(dev.bridgey.android.browse.MediaAccessRules.request(Build.VERSION.SDK_INT).toList())
-                else -> actions.setScreenshotSend(true)
-            }
+            PermissionKind.PHOTOS -> if (allowed) context.openAppInfo()
+            else request.ask(dev.bridgey.android.browse.MediaAccessRules.request(Build.VERSION.SDK_INT).toList())
             PermissionKind.CAMERA -> request.ask(listOf(Manifest.permission.CAMERA))
             PermissionKind.COMPANION_LINK -> onOpenSection(SettingsSection.NOTIFICATIONS)
             PermissionKind.DO_NOT_DISTURB -> actions.focus.openAccess()

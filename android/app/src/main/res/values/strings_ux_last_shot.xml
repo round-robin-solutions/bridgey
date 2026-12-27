@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The connection notification's small button: the newest screenshot or screen recording on this phone. -->
+<resources>
+    <!-- Spoken; the button shows an icon. -->
+    <string name="ux_shot_action">Send last screenshot or screen recording</string>
+    <!-- A standard notification action, where three share one row. -->
+    <string name="ux_shot_action_short">Last screenshot</string>
+    <string name="ux_shot_sent_screenshot">Sent screenshot to %1$s</string>
+    <string name="ux_shot_sending_screenshot">Sending screenshot to %1$s</string>
+    <string name="ux_shot_sending_recording">Sending screen recording to %1$s</string>
+    <string name="ux_shot_failed_screenshot">Could not send the screenshot to %1$s</string>
+    <string name="ux_shot_none">No screenshots or screen recordings yet</string>
+    <string name="ux_shot_no_computer">No computer is connected</string>
+    <string name="ux_shot_waiting">Waiting for the screen recording to be saved</string>
+    <string name="ux_shot_unfinished_screenshot">The screenshot is still being saved. Try again in a moment.</string>
+    <string name="ux_shot_unfinished_recording">The screen recording is still being saved. Try again in a moment.</string>
+    <string name="ux_shot_needs_access">Allow photos and videos to send your last screenshot or recording</string>
+    <string name="ux_shot_access_title">Allow all photos and videos</string>
+    <string name="ux_shot_access_chosen">Bridgey sees only the photos and videos you chose, never a new screenshot or recording. In Settings, open Permissions, then Photos and videos, and choose to allow all.</string>
+</resources>

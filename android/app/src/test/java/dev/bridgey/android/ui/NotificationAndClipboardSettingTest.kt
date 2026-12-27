@@ -12,7 +12,6 @@ import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,6 +28,7 @@ import dev.bridgey.android.BridgeyFeature
 import dev.bridgey.android.R
 import dev.bridgey.android.UpdateChannel
 import dev.bridgey.android.UpdateUiState
+import dev.bridgey.android.clipboardNotificationContent
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,14 +41,14 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The connection notification as the system draws it (DecoratedCustomViewStyle header, our content,
- * the Turn off action) on a light and a dark shade, and Settings > Clipboard with Send a fresh
- * screenshot. The notification is inflated with the app theme, as the system does, so a theme
- * attribute that stays dark on a dark shade fails here. PNGs only with -Pscreenshots=<dir>.
+ * the Turn off action) on a light and a dark shade, and Settings > Clipboard. The notification is
+ * inflated with the app theme, as the system does, so a theme attribute that stays dark on a dark
+ * shade fails here. PNGs only with -Pscreenshots=<dir>.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h915dp-port-xxhdpi")
-class NotificationAndScreenshotSettingTest {
+class NotificationAndClipboardSettingTest {
     private val context get() = ApplicationProvider.getApplicationContext<Application>()
 
     @Before
@@ -66,10 +66,8 @@ class NotificationAndScreenshotSettingTest {
     private fun shadeColor() = if (dark()) AndroidColor.parseColor("#1F1F23") else AndroidColor.parseColor("#F3F1F6")
 
     private fun notification(): Notification {
-        val content = RemoteViews(context.packageName, R.layout.notification_clipboard).apply {
-            setTextViewText(R.id.notification_status, "Connected to Work Mac")
-            setTextViewText(R.id.notification_send, context.getString(R.string.notification_send_copied_text))
-        }
+        val tap = PendingIntent.getActivity(context, 1, Intent("tap"), PendingIntent.FLAG_IMMUTABLE)
+        val content = clipboardNotificationContent(context, "Connected to Work Mac", tap, tap)
         val turnOff = PendingIntent.getService(context, 4, Intent("off"), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(context, "bridgey_clipboard_v2")
             .setSmallIcon(R.drawable.ic_bridgey_notification)
@@ -86,6 +84,7 @@ class NotificationAndScreenshotSettingTest {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             var status: TextView? = null
             var send: TextView? = null
+            var shot: View? = null
             scenario.onActivity { activity ->
                 // The system inflates with the app's theme (Theme.Bridgey, a light theme).
                 val appThemed = ContextThemeWrapper(activity, R.style.Theme_Bridgey)
@@ -108,6 +107,7 @@ class NotificationAndScreenshotSettingTest {
                 activity.setContentView(page)
                 status = view.findViewById(R.id.notification_status)
                 send = view.findViewById(R.id.notification_send)
+                shot = view.findViewById(R.id.notification_shot)
             }
             repeat(3) { shadowOf(Looper.getMainLooper()).idle() }
 
@@ -120,7 +120,14 @@ class NotificationAndScreenshotSettingTest {
             assertEquals(View.VISIBLE, status!!.visibility)
             // The button keeps midnight text on the aurora, the same on either shade.
             assertEquals(AndroidColor.parseColor("#050B18"), send!!.currentTextColor)
-            assertTrue(send!!.height >= (48 * context.resources.displayMetrics.density).toInt())
+            val target = (48 * context.resources.displayMetrics.density).toInt()
+            assertTrue(send!!.height >= target)
+            // Three quarters and one quarter of the row, both big enough to hit.
+            assertEquals(0.75, send!!.width.toDouble() / (send!!.width + shot!!.width), 0.01)
+            assertEquals(send!!.height, shot!!.height)
+            assertTrue(shot!!.width >= target)
+            val icon = ColorUtils.calculateContrast(context.getColor(R.color.notification_shot_icon), shadeColor())
+            assertTrue("icon contrast $icon on ${theme()} shade", icon >= 4.5)
 
             scenario.onActivity { it.window.decorView.captureRoboImage("${directory()}/android-notification-${theme()}.png") }
         }
@@ -139,7 +146,7 @@ class NotificationAndScreenshotSettingTest {
         }
     }
 
-    private fun settingsClipboard(screenshotOn: Boolean, filesOn: Boolean = true, suffix: String = "") {
+    private fun settingsClipboard(filesOn: Boolean = true, suffix: String = "") {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.enableEdgeToEdge()
@@ -158,7 +165,6 @@ class NotificationAndScreenshotSettingTest {
                                 backgroundClipboardStatus = dev.bridgey.android.BackgroundClipboardStatus.READY,
                                 backgroundClipboardCommand = "",
                                 clipboardFilesEnabled = filesOn,
-                                screenshotSendEnabled = screenshotOn,
                                 tileAddSupported = true,
                                 tileAdded = true,
                                 notificationAppsEnabled = 12,
@@ -188,12 +194,10 @@ class NotificationAndScreenshotSettingTest {
         }
     }
 
-    @Test fun settingsClipboardLight() = settingsClipboard(screenshotOn = true)
+    @Test fun settingsClipboardLight() = settingsClipboard()
 
-    @Test @Config(qualifiers = "+night") fun settingsClipboardDark() = settingsClipboard(screenshotOn = true)
-
-    @Test fun settingsClipboardScreenshotOffLight() = settingsClipboard(screenshotOn = false, suffix = "-screenshot-off")
+    @Test @Config(qualifiers = "+night") fun settingsClipboardDark() = settingsClipboard()
 
     @Test @Config(qualifiers = "+night") fun settingsClipboardFilesOffDark() =
-        settingsClipboard(screenshotOn = true, filesOn = false, suffix = "-files-off")
+        settingsClipboard(filesOn = false, suffix = "-files-off")
 }

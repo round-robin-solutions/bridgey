@@ -250,7 +250,7 @@ class SetupScreenshotTest {
             granted = setOf(PermissionKind.NOTIFICATION_ACCESS, PermissionKind.POST_NOTIFICATIONS, PermissionKind.BATTERY, PermissionKind.INSTALL_PACKAGES),
             notificationsOn = true,
             callsOn = true,
-            screenshotOn = false,
+            lastShotOn = false,
             backgroundClipboardOn = false,
         ),
     )

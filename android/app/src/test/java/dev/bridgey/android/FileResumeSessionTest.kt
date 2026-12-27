@@ -964,6 +964,67 @@ class FileResumeSessionTest {
         storeAutoResume(true)
     }
 
+    // MARK: Send copied item
+
+    /** Counts what is asked of the photos and videos, and always has a screenshot taken just now. */
+    class FreshScreenshotStore : ContentProvider() {
+        companion object {
+            @Volatile var asked = 0
+        }
+
+        override fun onCreate() = true
+
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): android.database.Cursor {
+            val columns = projection ?: arrayOf(MediaStore.Images.Media._ID)
+            val cursor = MatrixCursor(columns)
+            if ("images" !in uri.pathSegments && "video" !in uri.pathSegments) return cursor
+            asked++
+            cursor.addRow(columns.map<String, Any?> { column ->
+                when (column) {
+                    MediaStore.Images.Media._ID -> 1L
+                    MediaStore.Images.Media.DATE_ADDED -> System.currentTimeMillis() / 1000
+                    MediaStore.Images.Media.SIZE -> 420_000L
+                    MediaStore.Images.Media.RELATIVE_PATH -> "Pictures/Screenshots/"
+                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME -> "Screenshots"
+                    else -> null
+                }
+            })
+            return cursor
+        }
+
+        override fun getType(uri: Uri) = "image/png"
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
+
+    /** Send copied item used to send a screenshot from the last minute in place of what was copied. */
+    @Test
+    fun aCopiedItemIsNeverReplacedByAScreenshot() {
+        Robolectric.setupContentProvider(FreshScreenshotStore::class.java, "media")
+        FreshScreenshotStore.asked = 0
+        shadowOf(context).grantPermissions(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO)
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            // The Mac takes images, so a screenshot could go.
+            val features = JSONObject().apply { BridgeyFeature.entries.forEach { put(it.key, true) } }.put(CLIPBOARD_FILES_FEATURE_KEY, true)
+            link.encrypted("features.update", JSONObject().put("version", 1).put("features", features).toString().toByteArray())
+            assertTrue(waitFor(5_000) { pairing.clipboardOffersAvailable(macId) })
+            context.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("fixture", "what was copied"))
+
+            pairing.sendClipboard(macId)
+
+            val sent = link.next(setOf("clipboard.update", "clipboard.rich", "clipboard.offer"), 10_000)
+            assertEquals("clipboard.update", sent?.kind)
+            assertEquals("what was copied", String(link.open(sent!!), Charsets.UTF_8))
+            assertEquals("photos and videos were read", 0, FreshScreenshotStore.asked)
+            link.close()
+            pairing.stop()
+        }
+    }
+
     /** What the switch stored while resuming was a setting. */
     private fun storeAutoResume(on: Boolean) {
         context.getSharedPreferences("bridgey.settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("files.auto_resume", on).commit()

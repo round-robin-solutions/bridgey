@@ -200,7 +200,6 @@ object SettingsSearchRegistry {
         // Clipboard
         feature("clipboard.switch", SettingsCard.CLIPBOARD.place, R.string.feature_clipboard, R.string.feature_clipboard_detail, BridgeyFeature.CLIPBOARD, CLIPBOARD_WORDS + listOf("images", "photos", "картинки")),
         SettingsSearchEntry("clipboard.auto", SettingsCard.CLIPBOARD.place, null, R.string.auto_clipboard_title, R.string.auto_clipboard_detail, CLIPBOARD_WORDS, syncKey = SyncKey.AUTO_CLIPBOARD),
-        SettingsSearchEntry("clipboard.screenshot", SettingsCard.CLIPBOARD.more, null, R.string.screenshot_send_title, R.string.screenshot_send_detail, listOf("screenshot", "скриншот")),
         SettingsSearchEntry("clipboard.tile", SettingsCard.CLIPBOARD.more, null, R.string.settings_tile, R.string.settings_tile_detail, listOf("quick settings", "tile", "плитка")),
 
         // Notifications

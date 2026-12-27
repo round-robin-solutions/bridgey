@@ -154,8 +154,8 @@ class AttachScreenshotTest {
                             .setContentTitle("Bridgey")
                             .setContentText("Connected to Work Mac")
                             .setStyle(Notification.DecoratedCustomViewStyle())
-                            .setCustomContentView(clipboardNotificationContent(context, "Connected to Work Mac", pending, local, kind, expanded = false))
-                            .setCustomBigContentView(clipboardNotificationContent(context, "Connected to Work Mac", pending, local, kind))
+                            .setCustomContentView(clipboardNotificationContent(context, "Connected to Work Mac", pending, pending, local, kind, expanded = false))
+                            .setCustomBigContentView(clipboardNotificationContent(context, "Connected to Work Mac", pending, pending, local, kind))
                             .build()
                         val builder = Notification.Builder.recoverBuilder(appThemed, notification)
                         val content = if (expanded) builder.createBigContentView() else builder.createContentView()
@@ -179,13 +179,13 @@ class AttachScreenshotTest {
                         val local = cardView!!.findViewById<TextView>(R.id.notification_local_action)
                         assertTrue(send.width > 0)
                         assertTrue(send.height >= (48 * activity.resources.displayMetrics.density).toInt())
-                        if (kind != null) {
+                        assertTrue(send.height >= send.layout.height + send.paddingTop + send.paddingBottom)
+                        if (kind != null && expanded) {
+                            // A row of its own, as wide as the two sends together.
                             assertEquals(View.VISIBLE, local.visibility)
-                            val parent = local.parent as View
-                            assertTrue(local.left >= 0 && send.right <= parent.width)
+                            assertEquals((send.parent as View).width, local.width)
                             assertTrue(local.height >= local.layout.height + local.paddingTop + local.paddingBottom)
-                            assertTrue(send.height >= send.layout.height + send.paddingTop + send.paddingBottom)
-                        } else assertEquals(null, local)
+                        } else assertEquals(View.GONE, local.visibility)
                         val state = kind?.name?.lowercase() ?: "unknown"
                         val size = if (expanded) "expanded" else "collapsed"
                         activity.window.decorView.captureRoboImage("$directory/android-clipboard-context-$state-$size-${theme()}.png")

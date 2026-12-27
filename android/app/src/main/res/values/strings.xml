@@ -287,17 +287,6 @@
     <string name="pair_new_suffix">New device, tap to pair</string>
     <string name="action_close">Close</string>
     <!-- Clipboard offers: images, files and long text (draft protocol clipboard_files_draft1) -->
-    <!-- Clipboard > Send a fresh screenshot: Send copied item sends a screenshot from the last minute -->
-    <string name="screenshot_send_title">Send a fresh screenshot</string>
-    <string name="screenshot_send_detail">If you took a screenshot in the last minute, Send copied item sends it</string>
-    <string name="screenshot_sent">Sent screenshot to %1$s</string>
-    <string name="screenshot_off_denied">Send a fresh screenshot is off. Bridgey needs photo access to find your screenshots.</string>
-    <string name="screenshot_off_partial">Send a fresh screenshot is off. It needs access to all photos, not only selected ones.</string>
-    <string name="screenshot_access_title">Allow access to all photos</string>
-    <string name="screenshot_access_partial">Bridgey can see only the photos you selected, so it can\'t see a new screenshot. To send fresh screenshots, open Settings, then Permissions, then Photos and videos, and choose Allow all.</string>
-    <string name="screenshot_access_blocked">Photo access is off for Bridgey. To send fresh screenshots, open Settings, then Permissions, then Photos and videos, and allow it.</string>
-    <string name="screenshot_access_open_settings">Open Settings</string>
-    <string name="screenshot_access_not_now">Not now</string>
     <string name="stream_clip_failed_title">Couldn\'t paste from %1$s</string>
     <string name="stream_clip_failed_detail">Copy it again and paste</string>
     <string name="paste_progress_title">Pasting from %1$s</string>

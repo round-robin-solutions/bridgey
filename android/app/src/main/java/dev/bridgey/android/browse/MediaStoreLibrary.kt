@@ -113,7 +113,7 @@ object MediaAccessRules {
     /**
      * Partial only means the photos the person chose (Android 14+: READ_MEDIA_VISUAL_USER_SELECTED without
      * READ_MEDIA_IMAGES), since the Mac and the attach sheet then say "Showing the photos you chose". All
-     * photos (READ_MEDIA_IMAGES, as Send a fresh screenshot asks for) is full even before videos are allowed.
+     * photos (READ_MEDIA_IMAGES alone, which Bridgey once asked for) is full even before videos are allowed.
      */
     fun access(sdk: Int, granted: (String) -> Boolean): MediaAccess = when {
         sdk < 33 -> if (granted(Manifest.permission.READ_EXTERNAL_STORAGE)) MediaAccess.FULL else MediaAccess.NONE
