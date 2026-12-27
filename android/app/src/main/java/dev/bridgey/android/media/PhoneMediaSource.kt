@@ -43,6 +43,8 @@ class PhoneMediaSource(
     private val send: (deviceId: String, sessionId: String, payload: JSONObject) -> Unit,
     private val notificationListener: ComponentName = ComponentName(context, BridgeyNotificationListenerService::class.java),
     private val handler: Handler = Handler(Looper.getMainLooper()),
+    /** Whether what an app plays may be shown on other devices. */
+    private val allowed: (packageName: String) -> Boolean = { true },
 ) {
     private val context = context.applicationContext
     private val sessions = this.context.getSystemService(MediaSessionManager::class.java)
@@ -226,7 +228,7 @@ class PhoneMediaSource(
     }
 
     private fun shown(): Tracked? {
-        val id = choosePhoneMedia(tracked.values.map { it.candidate() }, lastPlayed) ?: return null
+        val id = choosePhoneMedia(tracked.values.filter { allowed(it.controller.packageName.orEmpty()) }.map { it.candidate() }, lastPlayed) ?: return null
         return tracked.values.firstOrNull { it.id == id }?.also { if (it.playing) lastPlayed = it.id }
     }
 

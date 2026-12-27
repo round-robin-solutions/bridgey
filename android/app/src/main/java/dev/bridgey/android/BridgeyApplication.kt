@@ -224,6 +224,7 @@ class BridgeyApplication : Application() {
         startRemoteInput()
         startCodeAccess()
         notificationHistory = dev.bridgey.android.history.NotificationHistory.create(this) { codeAccess.redactedPlaceholder }.also { it.start() }
+        pairing.keptOutOfHistory = { it in notificationHistory.choices.value.excluded }
         startUpdateAll()
         startCamera()
         startBlockedNumbers()

@@ -73,6 +73,20 @@ class PhoneMediaSourceTest {
         assertFalse(source.command("seek", "604801"))
     }
 
+    @Test fun anAppThePersonTurnedOffIsNeitherShownNorControlled() {
+        shadowOf(player("Private", PlaybackState.STATE_PLAYING)).setPackageName("app.off")
+        shadowOf(player("Paused song", PlaybackState.STATE_PAUSED)).setPackageName("app.on")
+        val filtered = PhoneMediaSource(
+            application, CoroutineScope(Dispatchers.Unconfined), { peers }, { id, _, payload -> sent += id to payload }, allowed = { it != "app.off" },
+        )
+        try {
+            filtered.peersChanged()
+            assertEquals("Paused song", sent.single().second.getString("title"))
+        } finally {
+            filtered.stop()
+        }
+    }
+
     @Test fun volumeIsTheMediaStreamOnly() {
         val audio = application.getSystemService(AudioManager::class.java)
         val ring = audio.getStreamVolume(AudioManager.STREAM_RING)

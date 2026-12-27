@@ -430,7 +430,7 @@ class PairingCoordinator(
     private val callQuietSources = dev.bridgey.android.media.CallQuietSources(appContext, callQuietHub::localCallsChanged)
 
     /** What plays on this phone, for the devices that show it (draft media_peers_draft1). Main thread only. */
-    private val phoneMedia = dev.bridgey.android.media.PhoneMediaSource(appContext, scope, peers = ::phoneMediaPeers, send = ::sendPhoneMedia)
+    private val phoneMedia = dev.bridgey.android.media.PhoneMediaSource(appContext, scope, peers = ::phoneMediaPeers, send = ::sendPhoneMedia, allowed = ::mediaMayLeave)
 
     /** Set by the application: a Mac's photo request was accepted; show the camera or its notification. */
     @Volatile var cameraRequested: (dev.bridgey.android.camera.CameraRequest) -> Unit = {}
@@ -6127,6 +6127,7 @@ class PairingCoordinator(
                 remotePhoneControl = phoneControl,
                 remoteEdit = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.remote.REMOTE_EDIT_FEATURE_KEY),
                 remoteMediaPeers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MEDIA_PEERS_FEATURE_KEY),
+                remoteShowsPlayers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MAC_ONLY_FEATURE_KEY),
                 remoteAgentsMirror = !current.agent && drafts[dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY] == true,
                 remoteInbox = current.agent && current.envelopeKey != null && current.peerLarge && received[BridgeyFeature.FILES] != false,
                 remoteCodesDetect = current.agent && drafts[dev.bridgey.android.agents.CODES_DETECT_FEATURE_KEY] == true,
@@ -6280,10 +6281,18 @@ class PairingCoordinator(
             mediaHere = settings.isEnabled(BridgeyFeature.MEDIA, current.remoteDeviceId),
             mediaThere = remote.remoteFeatures[BridgeyFeature.MEDIA] == true,
             peersThere = remote.remoteMediaPeers,
+            showsPlayers = remote.remoteShowsPlayers,
             protocol2 = current.envelopeKey != null,
             restricted = current.agent || isAgent(current.remoteDeviceId),
         )
     }
+
+    /** Set by the application: this app is left out of the notification history. */
+    @Volatile var keptOutOfHistory: (packageName: String) -> Boolean = { false }
+
+    /** An app the person turned off in Notification apps, or left out of the history, does not show what it plays either. */
+    private fun mediaMayLeave(packageName: String): Boolean =
+        packageName !in settings.state.value.disabledNotificationPackages && !keptOutOfHistory(packageName)
 
     private fun phoneMediaPeers(): Map<String, String> = registry.connectedIds().mapNotNull { id ->
         registry.session(id)?.takeIf(::phoneMediaAvailable)?.let { id to it.id }
