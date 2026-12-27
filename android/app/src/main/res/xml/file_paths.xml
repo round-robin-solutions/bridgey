@@ -7,4 +7,8 @@
     <cache-path
         name="camera"
         path="camera/" />
+    <!-- Clipboard history items being shared or sent (ClipHistoryStore.EXPORTS), gone after a day. -->
+    <cache-path
+        name="clips"
+        path="clips/" />
 </paths>

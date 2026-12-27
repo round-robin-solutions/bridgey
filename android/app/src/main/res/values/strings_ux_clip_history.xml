@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Clipboard history: Home's button, the screen, Settings › Privacy. The Mac's Clipboard History window says the same. -->
+    <string name="clips_title">Clipboard history</string>
+    <string name="clips_search">Search</string>
+    <string name="clips_keep">Keep new clips</string>
+    <string name="clips_paused">Paused. What is already here stays.</string>
+    <string name="clips_pinned">Pinned</string>
+    <string name="clips_empty">Text and images you send or receive with Bridgey show here for 7 days.</string>
+    <string name="clips_empty_paused">Nothing is being kept. Turn on Keep new clips to start again.</string>
+    <string name="clips_no_match">Nothing matches</string>
+    <!-- "Image · 1.2 MB · 1920 × 1080" -->
+    <string name="clips_image">Image · %1$s</string>
+    <string name="clips_image_sized">Image · %1$s · %2$d × %3$d</string>
+    <!-- "From Work MacBook · 14:05" -->
+    <string name="clips_from">From %1$s</string>
+    <string name="clips_to">To %1$s</string>
+    <string name="clips_detail">%1$s · %2$s</string>
+    <string name="clips_unknown_device">another device</string>
+    <string name="clips_copied">Copied</string>
+    <string name="clips_gone">This clip is no longer here</string>
+    <string name="clips_send_to">Send to…</string>
+    <string name="clips_send_to_device">Send to %1$s</string>
+    <string name="clips_send_title">Send to</string>
+    <string name="clips_send_none">No connected device can take this</string>
+    <string name="clips_sent">Sent to %1$s</string>
+    <string name="clips_pin">Pin</string>
+    <string name="clips_unpin">Unpin</string>
+    <string name="clips_delete">Delete</string>
+    <string name="clips_deleted">Deleted</string>
+    <string name="clips_undo">Undo</string>
+    <string name="clips_clear">Clear history</string>
+    <string name="clips_clear_title">Clear clipboard history?</string>
+    <string name="clips_clear_pinned">Also remove pinned items</string>
+    <string name="clips_clear_label">Clear clipboard history</string>
+    <string name="clips_settings">Keep clipboard history</string>
+    <string name="clips_settings_detail">Text and images sent or received, for 7 days. Passwords, codes and files are never kept.</string>
+    <string name="reset_item_clipboard_history">Clipboard history, including pinned items</string>
+</resources>

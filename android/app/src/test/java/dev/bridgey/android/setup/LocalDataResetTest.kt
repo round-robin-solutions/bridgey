@@ -48,6 +48,8 @@ class LocalDataResetTest {
     /** Every file and directory, relative to its root. */
     private val files = listOf(
         ResetRoot.NO_BACKUP to "activity-stream.json",
+        ResetRoot.NO_BACKUP to "clipboard-history/index.json",
+        ResetRoot.CACHE to "clips/clip-1/image.png",
         ResetRoot.NO_BACKUP to "diagnostics.json",
         ResetRoot.NO_BACKUP to "clipboard-cache/offer-1/0/data",
         ResetRoot.NO_BACKUP to "folder-transfers/abc.journal",
@@ -89,9 +91,15 @@ class LocalDataResetTest {
     @Test
     fun activityAndLogs() {
         reset(ResetChoice.ACTIVITY_AND_LOGS)
-        assertState(emptySet(), setOf("activity-stream.json", "diagnostics.json", "diagnostics/Bridgey-Diagnostics.json"))
+        assertState(
+            emptySet(),
+            setOf("activity-stream.json", "clipboard-history/index.json", "clips/clip-1/image.png", "diagnostics.json", "diagnostics/Bridgey-Diagnostics.json"),
+        )
         assertEquals(
-            listOf(ResetHook.CLEAR_ACTIVITY, ResetHook.CLEAR_DIAGNOSTICS, ResetHook.CLEAR_CONNECTION_HEALTH, ResetHook.CLEAR_TRANSFER_HISTORY),
+            listOf(
+                ResetHook.CLEAR_ACTIVITY, ResetHook.CLEAR_CLIPBOARD_HISTORY, ResetHook.CLEAR_DIAGNOSTICS, ResetHook.CLEAR_CONNECTION_HEALTH,
+                ResetHook.CLEAR_TRANSFER_HISTORY,
+            ),
             hooks,
         )
         assertTrue(LocalDataReset.IDENTITY_ALIAS in aliases)
@@ -104,7 +112,7 @@ class LocalDataResetTest {
             setOf("bridgey.mac_actions"),
             setOf(
                 "clipboard-cache/offer-1/0/data", "folder-transfers/abc.journal", "folder-sends/def.plan", "document-index.json",
-                "updates/bridgey-610.apk", "perf-test/bench.bin", "camera/photo-1.jpg",
+                "updates/bridgey-610.apk", "perf-test/bench.bin", "camera/photo-1.jpg", "clips/clip-1/image.png",
             ),
         )
         // The cache directory itself stays, as do exported diagnostics (Activity and logs owns them).

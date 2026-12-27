@@ -130,6 +130,7 @@ internal fun BridgeyApplication.runResetHook(hook: ResetHook) {
             pairing.pause()
         }
         ResetHook.CLEAR_ACTIVITY -> activityLog.clear()
+        ResetHook.CLEAR_CLIPBOARD_HISTORY -> pairing.clipHistory.erase()
         ResetHook.CLEAR_DIAGNOSTICS -> pairing.clearDiagnostics()
         ResetHook.CLEAR_TRANSFER_HISTORY -> pairing.clearTransferHistory()
         ResetHook.CLEAR_CLIPBOARD_CACHE -> pairing.clearClipboardCache()

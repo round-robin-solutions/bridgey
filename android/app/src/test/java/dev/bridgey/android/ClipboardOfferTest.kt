@@ -160,15 +160,7 @@ class ClipboardOfferTest {
     }
 
     @Test
-    fun summariesNameOnlyASingleFile() {
-        assertEquals(ClipSummary("file", 1, 10, "a.bin"), offer(item(0)).summary())
-        assertEquals(ClipSummary("file", 2, 20, null), offer(item(0), item(1, name = "b")).summary())
-        assertEquals(ClipSummary("image", 2, 20, null), offer(item(0, ClipItemKind.IMAGE), item(1, ClipItemKind.IMAGE)).summary())
-        val text = ClipOffer(offerId, 0, false, listOf(
-            ClipOfferItem(0, ClipItemKind.TEXT, "text/plain", null, 70_000, null, null),
-            ClipOfferItem(1, ClipItemKind.HTML, "text/html", null, 90_000, null, null),
-        ))
-        assertEquals(ClipSummary("text", 1, 70_000, null), text.summary())
+    fun imagesAreNamedByTheirType() {
         assertEquals("image.jpg", clipDisplayName(ClipOfferItem(0, ClipItemKind.IMAGE, "image/jpeg", null, 1, null, null)))
         assertEquals(Base64.getEncoder().encodeToString(ByteArray(32)).length, sha256Base64(ByteArray(0)).length)
     }

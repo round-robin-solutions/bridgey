@@ -407,4 +407,33 @@ class ClipboardInboxTest {
         assertEquals(null, parseClipCompletion(JSONObject().put("transferId", UUID.randomUUID().toString()).put("sha256", hash), transferId))
         assertNotNull(hash)
     }
+
+    /** The clipboard history hears of every item once it is here whole: inline with the offer, pushed or pasted. */
+    @Test
+    fun itemsAreReportedOnceTheyAreHere() {
+        val (inbox, link) = inbox()
+        val kept = mutableListOf<Pair<Int, Int>>()
+        inbox.onItem = { received, item -> kept += item.index to (item.inline ?: cache.dataFile(received.offer.offerId, item.index).readBytes()).size }
+        val hello = "hello".toByteArray()
+        inbox.accept(ClipOffer(UUID.randomUUID().toString(), now, false, listOf(ClipOfferItem(0, ClipItemKind.TEXT, "text/plain", null, 5, sha256Base64(hello), hello))), link!!)
+        assertEquals(listOf(0 to 5), kept)
+        val offer = fileOffer(video.size.toLong())
+        inbox.accept(offer, link)
+        assertEquals("nothing yet for an item that has not moved", 1, kept.size)
+        deliver(inbox, link, offer, 0, UUID.randomUUID().toString(), video)
+        assertEquals(listOf(0 to 5, 0 to video.size), kept)
+    }
+
+    /** A history image goes back on the clipboard as Bridgey's own clip, from the cache, with nothing asked of a device. */
+    @Test
+    fun aHistoryItemIsServedFromTheCache() {
+        val (inbox, link) = inbox()
+        val item = ClipOfferItem(0, ClipItemKind.IMAGE, "image/png", null, video.size.toLong(), null, null)
+        assertTrue(inbox.putBack(item, video, "", "Work Mac"))
+        val clip = written.single() as IncomingClip.Items
+        assertEquals(listOf(IncomingClipItem(0, "image/png", "image.png")), clip.items)
+        val open = inbox.open(clip.offerId, 0, allowFetch = true) as ClipOpen.Cached
+        assertArrayEquals(video, open.file.readBytes())
+        assertTrue(link!!.sent.isEmpty())
+    }
 }

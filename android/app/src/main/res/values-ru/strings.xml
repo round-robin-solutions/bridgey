@@ -41,7 +41,6 @@
     <string name="ring_pair_action">Связать с этим устройством</string>
 
     <string name="filter_all">Все</string>
-    <string name="filter_clipboard">Буфер</string>
     <string name="filter_files">Файлы</string>
     <string name="filter_alerts">Уведомления</string>
     <string name="filter_calls">Звонки</string>
@@ -51,7 +50,7 @@
     <string name="stream_earlier">Ранее на неделе</string>
     <string name="stream_now">Сейчас</string>
     <string name="stream_empty_title">Пока ничего не передавалось</string>
-    <string name="stream_empty_body">Отправьте буфер обмена ниже или поделитесь файлом через Bridgey. Всё, что передаётся между устройствами, хранится здесь 7 дней.</string>
+    <string name="stream_empty_body">Для начала поделитесь файлом через Bridgey. Всё, что происходит между устройствами, хранится здесь 7 дней.</string>
     <string name="stream_empty_unpaired">Откройте Bridgey на обоих устройствах в одной сети Wi-Fi и нажмите «Добавить» для сопряжения.</string>
     <string name="stream_empty_filter_title">Здесь пока пусто</string>
     <string name="stream_empty_filter_body">Выберите «Все», чтобы увидеть всё за последние 7 дней.</string>
@@ -98,7 +97,7 @@
         <item quantity="other">%1$d уведомления %2$s</item>
     </plurals>
     <string name="settings_show_previews">Показывать превью в активности</string>
-    <string name="settings_show_previews_detail">Текст буфера, ссылки, названия приложений и абоненты. Если выключено, хранятся только события.</string>
+    <string name="settings_show_previews_detail">Ссылки, названия приложений и абоненты. Если выключено, хранятся только события.</string>
     <string name="stream_shown_on">Показано на %1$s</string>
     <string name="stream_call_started_title">Звонок начат с %1$s</string>
     <string name="stream_call_started_detail">Звонок с этого телефона</string>

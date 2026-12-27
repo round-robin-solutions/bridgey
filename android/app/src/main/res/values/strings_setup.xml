@@ -100,7 +100,7 @@
     <string name="reset_detail">Delete activity, caches, settings or everything</string>
     <string name="reset_intro">Choose what to delete. Each choice lists exactly what goes and what stays. Your Macs keep their own data.</string>
     <string name="reset_choice_activity">Activity and logs</string>
-    <string name="reset_choice_activity_summary">Activity, notification history, diagnostics and transfer history. Keeps settings and pairings.</string>
+    <string name="reset_choice_activity_summary">Activity, clipboard history, notification history, diagnostics and transfer history. Keeps settings and pairings.</string>
     <string name="reset_choice_caches">Downloaded models and caches</string>
     <string name="reset_choice_caches_summary">Downloaded updates, the clipboard cache and folder journals. Keeps settings, pairings and history.</string>
     <string name="reset_choice_settings">Settings</string>

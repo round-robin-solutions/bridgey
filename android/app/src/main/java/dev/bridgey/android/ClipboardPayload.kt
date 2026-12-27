@@ -1,7 +1,6 @@
 package dev.bridgey.android
 
 import android.content.ClipDescription
-import android.os.Build
 import java.security.MessageDigest
 import org.json.JSONObject
 
@@ -88,6 +87,8 @@ internal data class RichClipboardContent(val text: String, val html: String) {
 internal fun clipboardTextFits(text: String): Boolean =
     text.isNotEmpty() && text.toByteArray(Charsets.UTF_8).size <= MAX_CLIPBOARD_CONTENT_BYTES
 
-/** Android 13+ lets apps mark a clip as sensitive (passwords, codes). */
-internal fun ClipDescription?.isMarkedSensitive(): Boolean =
-    Build.VERSION.SDK_INT >= 33 && this?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+/** ClipDescription.EXTRA_IS_SENSITIVE, a constant since Android 13. Password managers set it on older versions too. */
+private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
+/** Apps mark a clip as sensitive (passwords, codes). */
+internal fun ClipDescription?.isMarkedSensitive(): Boolean = this?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true

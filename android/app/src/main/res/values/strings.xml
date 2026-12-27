@@ -41,7 +41,6 @@
     <string name="ring_pair_action">Pair with this device</string>
 
     <string name="filter_all">All</string>
-    <string name="filter_clipboard">Clipboard</string>
     <string name="filter_files">Files</string>
     <string name="filter_alerts">Alerts</string>
     <string name="filter_calls">Calls</string>
@@ -51,7 +50,7 @@
     <string name="stream_earlier">Earlier this week</string>
     <string name="stream_now">Now</string>
     <string name="stream_empty_title">Nothing has moved yet</string>
-    <string name="stream_empty_body">Send your clipboard below, or share a file to Bridgey. What moves between your devices shows here for 7 days.</string>
+    <string name="stream_empty_body">Share a file to Bridgey to start. What happens between your devices shows here for 7 days.</string>
     <string name="stream_empty_unpaired">Keep Bridgey open on both devices, on the same Wi-Fi, then tap Add to pair.</string>
     <string name="stream_empty_filter_title">Nothing here yet</string>
     <string name="stream_empty_filter_body">Try All to see everything from the last 7 days.</string>
@@ -92,7 +91,7 @@
         <item quantity="other">%1$d %2$s alerts</item>
     </plurals>
     <string name="settings_show_previews">Show previews in activity</string>
-    <string name="settings_show_previews_detail">Clipboard text, links, app names and callers. Off keeps only what happened.</string>
+    <string name="settings_show_previews_detail">Links, app names and callers. Off keeps only what happened.</string>
     <string name="stream_shown_on">Shown on %1$s</string>
     <string name="stream_call_started_title">Call started from %1$s</string>
     <string name="stream_call_started_detail">Placed on this phone</string>

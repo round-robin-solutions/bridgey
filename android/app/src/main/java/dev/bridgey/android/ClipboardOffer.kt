@@ -293,21 +293,6 @@ internal fun clipDisplayName(item: ClipOfferItem): String = when (item.kind) {
     ClipItemKind.HTML -> "Clipboard text.html"
 }
 
-/** What the activity stream calls an offer: its content kind, count, total size and single name. */
-internal data class ClipSummary(val content: String, val count: Int, val bytes: Long, val name: String?)
-
-internal fun ClipOffer.summary(): ClipSummary {
-    val content = when {
-        isText -> "text"
-        items.all { it.kind == ClipItemKind.IMAGE } -> "image"
-        else -> "file"
-    }
-    val count = if (isText) 1 else items.size
-    val bytes = if (isText) items.first().size else totalSize
-    val name = items.singleOrNull()?.takeIf { it.kind == ClipItemKind.FILE }?.name
-    return ClipSummary(content, count, bytes, name)
-}
-
 /** clipboard.fetch payload. */
 internal fun clipFetchPayload(offerId: String, index: Int, transferId: String): ByteArray = JSONObject()
     .put("version", ClipLimits.VERSION)

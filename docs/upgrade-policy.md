@@ -62,6 +62,7 @@ build, pair again.
 | Tray (Mac) | Every item; files and folders are bookmarks, so they must still exist | 200 items |
 | Transfer history (Mac) | Every entry | 2,000 entries, 30 days |
 | Clipboard cache | Items still in date | 24 hours, 2 GB |
+| Clipboard history (phone) | Every item still in date, and every pinned item | 7 days, 500 items, 200 MB; pinned items stay |
 | On-device code model, its paused download and the terms acceptance (Mac) | Always | None |
 
 Not covered: the diagnostics logs (`diagnostics.json` on both, a bounded ring that may be reset),
@@ -194,6 +195,7 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
 | | | Adds `fileCount`, `destination`, `detail` and the `folder_*` kinds | Beta 10 (af501f7) | `activity-stream.beta.10.json` |
 | Folder journals (receiver) | `noBackupFilesDir/folder-transfers/<id>.journal` (owner only) | Text: header `v1 <peer> <sha> <createdAt> <place> <choice> <rootName> <rootUri> <label> <oneOffTree>`, then `d`, `p`, `r`, `f`, `x` lines; URL-encoded fields; last progress is the file's modification time | Beta 10 (b381592, af501f7) | `folder-transfers/` |
 | Clipboard cache | `noBackupFilesDir/clipboard-cache/<offerId>/offer.json`, `<index>/data`, `complete`, `handed-out` | `offer.json`: `{offer: {version: 1, offerId, createdAt, sensitive?, items: [...]}, deviceId, peerName, receivedAt}` | Beta 5 (f5229f8, 0982ca4) | `clipboard-cache/` |
+| Clipboard history | `noBackupFilesDir/clipboard-history/index.json` and one `<id>.<extension>` per item (owner only); `clipboard_history_paused` in `bridgey.ui` | Array of `{id, kind, direction, deviceId, deviceName, at, snippet, file, mime, bytes, width, height, hash, pinned}`, dates in ms; bad items dropped one by one | After 1.1.0-beta.2 | built in the test |
 | Folder journals (sender) | `noBackupFilesDir/folder-sends/<id>.plan` and `<id>.done` (owner only) | `.plan`: JSON `{v: 1, id, peer, peerName, root, into, download, skipped, created, release, entries: [[type, path, size, sha256, modified, sourceUri]]}` (`""` and `-1` for none); `.done`: one confirmed entry index per line; last progress is the later modification time. A plan this build cannot read is removed | 0.8.0-rr.1 (02b09ed) | `folder-sends/` |
 | Recent documents index | `noBackupFilesDir/document-index.json` (owner only) | JSON `{v: 1, builtAt, signature, items: [{p, d, n, s, m, t, u, l}]}`, dates in ms; a rebuildable cache, bad items dropped one by one, another version starts empty | 0.8.0-rr.1 (82d6e16) | `document-index/` |
 | Attach sheet | SharedPreferences `bridgey.attach` | `tab` (`MEDIA`, `FILES`, `FOLDERS`), `target` (device id), `documents_card_dismissed`, `media_asked` | 0.8.0-rr.1 (e65b5b8) | `shared_prefs/0.8.0-rr.1/bridgey.attach.xml` |

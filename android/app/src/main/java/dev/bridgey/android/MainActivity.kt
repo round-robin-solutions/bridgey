@@ -1095,6 +1095,7 @@ private fun BridgeyApp(
                     ),
                     actions = HomeActions(
                         openSettings = { stack.push(Route.Settings) },
+                        openClipboard = { stack.push(Route.ClipboardHistory) },
                         openDevice = { ring -> ring.deviceId?.let { stack.push(Route.Device(it)) } },
                         pairRing = { ring -> ring.peer?.host?.let { pairing.pair(it, ring.peer.port ?: 42_458, ring.peer.deviceNameHint, ring.peer.deviceIdHint, ring.peer.addresses) } ?: run { pairDialog = true } },
                         addDevice = { pairDialog = true },
@@ -1313,6 +1314,7 @@ private fun BridgeyApp(
                             reduceMotion = reduceMotion,
                             showPreviews = showPreviews,
                             activityCount = activity.size,
+                            clipHistory = clipHistorySettingsState(pairing),
                             update = updateState,
                             installedVersion = updater.installedVersionName,
                             installedBuild = updater.installedVersionCode,
@@ -1448,6 +1450,7 @@ private fun BridgeyApp(
                                 activityLog.clear()
                                 pairing.clearClipboardCache()
                             },
+                            clipHistory = clipHistorySettingsActions(pairing) { stack.push(Route.ClipboardHistory) },
                             exportDiagnostics = onExportDiagnostics,
                             setLogging = settings::setLogging,
                             clearLogs = pairing::clearDiagnostics,
@@ -1678,6 +1681,7 @@ private fun BridgeyApp(
                         rename = folderUi.placesActions.rename,
                     ),
                 )
+                Route.ClipboardHistory -> ClipHistoryRoute(pairing, snackbar, now, onBack = { stack.pop() })
                 Route.NotificationApps -> NotificationAppsRoute(settings, onBack = { stack.pop() })
             }
         }

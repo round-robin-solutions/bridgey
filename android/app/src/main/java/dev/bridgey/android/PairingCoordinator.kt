@@ -1,5 +1,14 @@
 package dev.bridgey.android
 
+import dev.bridgey.android.clipboard.ClipContent
+import dev.bridgey.android.clipboard.ClipDirection
+import dev.bridgey.android.clipboard.ClipEntry
+import dev.bridgey.android.clipboard.ClipHistorySends
+import dev.bridgey.android.clipboard.ClipHistoryStore
+import dev.bridgey.android.clipboard.ClipKind
+import dev.bridgey.android.clipboard.ClipProblemNotifier
+import dev.bridgey.android.clipboard.historyContents
+import dev.bridgey.android.clipboard.keepReceived
 import dev.bridgey.android.ui.FolderText
 import dev.bridgey.android.routing.*
 
@@ -128,15 +137,6 @@ enum class ClipboardSendResult {
     TOO_LARGE,
 }
 
-/**
- * What a received offer carried, for the stream's "same clip through two devices": the items' SHA-256 when
- * the sender gave every one, else the offer id (which never matches another device's offer).
- */
-internal fun clipOfferHash(offer: ClipOffer): String {
-    val hashes = offer.items.map { it.sha256 }
-    return if (hashes.isNotEmpty() && hashes.all { it != null }) hashes.joinToString(",") else "offer:${offer.offerId}"
-}
-
 /** A screenshot whose send ended like this did not reach the Mac, so a later tap may send it again. */
 internal val SCREENSHOT_NOT_SENT = setOf(
     ClipboardSendResult.EMPTY,
@@ -191,12 +191,13 @@ sealed interface RediscoverState {
     data class Done(val found: List<String>, val stillMissing: List<String>) : RediscoverState
 }
 
-/** Events reported to the activity stream. Only clipboard events carry text, for the stream's preview. */
+/** Events reported to the activity stream. Clips are not its business: they are in the clipboard history. */
 enum class PeerActivity {
-    CLIPBOARD_SENT, CLIPBOARD_RECEIVED, CLIPBOARD_RECEIVE_FAILED, PING_RECEIVED, CALL_STARTED,
+    /** Text arrived. The stream leaves it out; the acceptance commands (stress builds) count it. */
+    CLIPBOARD_RECEIVED,
+    PING_RECEIVED, CALL_STARTED,
     /** Calls window: a WhatsApp call started, or a call waiting for a tap here. */
     WHATSAPP_CALL_STARTED, CALL_WAITING,
-    CLIP_OFFER_SENT, CLIP_OFFER_RECEIVED, CLIP_PASTED, CLIP_PASTE_FAILED,
     PING_SENT, FIND_REMOTE_STARTED, FIND_PHONE_STARTED,
 }
 
@@ -204,26 +205,8 @@ data class PeerEvent(
     val activity: PeerActivity,
     val deviceId: String,
     val deviceName: String,
-    /** Clipboard text (plain text of rich clips); the stream keeps a short preview only. */
+    /** The text of [PeerActivity.CLIPBOARD_RECEIVED]. */
     val clipboardText: String? = null,
-    /** The clip was marked sensitive (ClipDescription.EXTRA_IS_SENSITIVE). */
-    val sensitive: Boolean = false,
-    /** Automatic clipboard moved this, rather than a manual Send. */
-    val automatic: Boolean = false,
-    /** Clipboard offers: "text", "image" or "file", how many items, total bytes, a single file's name. */
-    val clipContent: String? = null,
-    val clipCount: Int = 1,
-    val clipBytes: Long? = null,
-    val clipName: String? = null,
-    /**
-     * Sends: one copy to several devices shares one id and lists every target (id to name), so the stream
-     * shows one item that follows each device's [result].
-     */
-    val groupId: String? = null,
-    val groupTargets: List<Pair<String, String>> = emptyList(),
-    val result: ClipboardSendResult = ClipboardSendResult.DELIVERED,
-    /** Arrivals: what the clip was (in memory only), so the same clip through a second device joins the first item. */
-    val clipHash: String? = null,
 )
 
 data class RemoteBatteryStatus(val level: Int, val isCharging: Boolean)
@@ -715,7 +698,16 @@ class PairingCoordinator(
     internal val clipboardInbox = ClipboardInbox(
         clipboardCache, AndroidClipWriter(appContext), eagerLimit = { settings.state.value.clipboardEagerLimit },
     )
-    private val clipboardOutbox = ClipboardOutbox(scope, ContentClipSourceOpener(appContext.contentResolver))
+    private val clipSources = ContentClipSourceOpener(appContext.contentResolver)
+    private val clipboardOutbox = ClipboardOutbox(scope, clipSources)
+
+    /** The Clipboard history screen: text and images moved to or from this phone. Never synced, logged or in diagnostics. */
+    val clipHistory = ClipHistoryStore(
+        java.io.File(appContext.noBackupFilesDir, ClipHistoryStore.DIRECTORY),
+        java.io.File(appContext.cacheDir, ClipHistoryStore.EXPORTS),
+        appContext.getSharedPreferences("bridgey.ui", Context.MODE_PRIVATE),
+    )
+    private val clipSends = ClipHistorySends(clipHistory, { appContext.getString(R.string.stream_list_and) }) { work -> scope.launch { work() } }
     private val mutableRemoteClipboardFiles = MutableStateFlow(false)
 
     /** The selected device takes clipboard offers (it advertised clipboard_files_draft1). */
@@ -847,6 +839,9 @@ class PairingCoordinator(
         lanUpgrade.dial = ::dialLanUpgrade
         lanUpgrade.onEvent = ::recordLanUpgrade
         clipboardInbox.listener = ::onClipboardInboxEvent
+        clipboardInbox.onItem = { received, item ->
+            clipHistory.keepReceived(received, item) { item.inline ?: clipboardCache.dataFile(received.offer.offerId, item.index).readBytes() }
+        }
         // Wi-Fi out of power saving while any transfer runs (TransferPower.kt).
         scope.launch {
             var active = false
@@ -872,6 +867,13 @@ class PairingCoordinator(
             runCatching {
                 clipboardCache.removePartials()
                 clipboardCache.evict()
+            }
+        }
+        // The process can live for weeks: clips past 7 days go without waiting for a restart.
+        scope.launch {
+            while (isActive) {
+                delay(CLIP_HISTORY_PRUNE_MILLIS)
+                clipHistory.prune()
             }
         }
         // Folder journals (6.6): drop the stale ones, delete part files, finish interrupted replaces.
@@ -1803,12 +1805,11 @@ class PairingCoordinator(
         // Something else is on the clipboard now: the last offer no longer matches it.
         if (invalidate) clipboardOutbox.invalidate(currentClipLink())
         if (textTargets.isNotEmpty()) {
-            // One copy, one stream item: every device's send shares the group.
+            // One copy, one history entry: every device's send shares the group.
             val text = clip as LocalClip.Text
             val groupId = UUID.randomUUID().toString()
-            val targets = textTargets.map { it.remoteDeviceId to it.peerName }
             textTargets.forEach { current ->
-                sendClipboardContent(text.text, html = null, sensitive = text.sensitive, automatic = true, target = current, groupId = groupId, groupTargets = targets)
+                sendClipboardContent(text.text, html = null, sensitive = text.sensitive, target = current, groupId = groupId)
             }
         }
         if (offerTargets.isNotEmpty()) sendClipOffer(clip!!, automatic = true, targets = offerTargets)
@@ -1848,30 +1849,17 @@ class PairingCoordinator(
                 onResult(ClipboardSendResult.EMPTY)
                 return@launch
             }
-            val summary = offer.summary()
             // This phone's clipboard now holds a local copy: what came from the Mac is superseded.
             clipboardInbox.supersede()
             val sent = mutableListOf<SessionClipLink>()
             val messageIds = mutableListOf<String>()
             val reported = AtomicBoolean(false)
-            val groupId = offer.offerId
-            val groupTargets = live.map { it.remoteDeviceId to it.peerName }
+            clipSends.hold(offer.offerId, offer.sensitive, historyContents(clip, offer, sources, clipSources))
             live.forEach { current ->
                 val link = SessionClipLink(current)
                 val messageId = UUID.randomUUID().toString()
-                // Every device's answer, so the one item shows each device's state.
-                val record: (ClipboardSendResult) -> Unit = { result ->
-                    activityListener?.invoke(
-                        PeerEvent(
-                            PeerActivity.CLIP_OFFER_SENT, current.remoteDeviceId, current.peerName,
-                            sensitive = offer.sensitive, automatic = automatic,
-                            clipContent = summary.content, clipCount = summary.count, clipBytes = summary.bytes, clipName = summary.name,
-                            groupId = groupId, groupTargets = groupTargets, result = result,
-                        ),
-                    )
-                }
                 pendingClipboardSends[messageId] = PendingClipSend(current.remoteDeviceId) { result ->
-                    record(result)
+                    if (result == ClipboardSendResult.DELIVERED) clipSends.delivered(offer.offerId, current.remoteDeviceId, current.peerName)
                     // One result per send: the first device's answer (manual sends have one device).
                     if (reported.compareAndSet(false, true)) onResult(result)
                 }
@@ -1879,8 +1867,8 @@ class PairingCoordinator(
                     sent += link
                     messageIds += messageId
                 } else {
-                    // Only this device's state: the send as a whole goes on if another device took it.
-                    if (takePendingClip(messageId) != null) record(ClipboardSendResult.CONNECTION_LOST)
+                    // The send as a whole goes on if another device took it.
+                    takePendingClip(messageId)
                 }
             }
             if (sent.isEmpty()) {
@@ -1960,38 +1948,14 @@ class PairingCoordinator(
         }
     }
 
-    /** Clips from the Mac reach the stream, loop prevention and diagnostics (event names only). */
+    /** Clips from the Mac reach loop prevention and diagnostics (event names only); the person hears of one that failed. */
     private fun onClipboardInboxEvent(event: ClipInboxEvent) {
         when (event) {
-            is ClipInboxEvent.Received -> {
-                val summary = event.received.offer.summary()
-                diagnostics.record("clipboard", "offer_received")
-                activityListener?.invoke(
-                    PeerEvent(
-                        PeerActivity.CLIP_OFFER_RECEIVED, event.received.deviceId, event.received.peerName,
-                        sensitive = event.received.offer.sensitive, automatic = true,
-                        clipContent = summary.content, clipCount = summary.count, clipBytes = summary.bytes, clipName = summary.name,
-                        clipHash = clipOfferHash(event.received.offer),
-                    ),
-                )
-            }
-            is ClipInboxEvent.Pasted -> {
-                diagnostics.record("clipboard", "item_pasted")
-                val content = when (event.item.kind) {
-                    ClipItemKind.IMAGE -> "image"
-                    ClipItemKind.FILE -> "file"
-                    else -> "text"
-                }
-                activityListener?.invoke(
-                    PeerEvent(
-                        PeerActivity.CLIP_PASTED, event.deviceId, event.peerName,
-                        clipContent = content, clipBytes = event.item.size, clipName = event.item.name,
-                    ),
-                )
-            }
+            is ClipInboxEvent.Received -> diagnostics.record("clipboard", "offer_received")
+            is ClipInboxEvent.Pasted -> diagnostics.record("clipboard", "item_pasted")
             is ClipInboxEvent.PasteFailed -> {
                 diagnostics.record("clipboard", "paste_failed", event.code)
-                activityListener?.invoke(PeerEvent(PeerActivity.CLIP_PASTE_FAILED, event.deviceId, event.peerName))
+                clipProblem(appContext.getString(R.string.stream_clip_failed_title, event.peerName), R.string.stream_clip_failed_detail)
             }
             is ClipInboxEvent.TextWritten -> {
                 // Our own clip-change event and the next resume read must not bounce it back.
@@ -2000,7 +1964,35 @@ class PairingCoordinator(
             }
             is ClipInboxEvent.WriteFailed -> {
                 diagnostics.record("clipboard", "offer_received", "write_failed")
-                activityListener?.invoke(PeerEvent(PeerActivity.CLIPBOARD_RECEIVE_FAILED, event.deviceId, event.peerName, automatic = true))
+                clipProblem(appContext.getString(R.string.stream_clipboard_failed_title), R.string.stream_clipboard_failed_detail)
+            }
+        }
+    }
+
+    /** A notification, since the person is in another app; without notifications, the line Bridgey shows next time it is open. */
+    private fun clipProblem(title: String, detail: Int) {
+        val words = appContext.getString(detail)
+        if (!ClipProblemNotifier.show(appContext, title, words)) mutableClipboardStatus.value = "$title. $words"
+    }
+
+    /** Puts a history item back on this phone's clipboard. Automatic clipboard does not send it on. False when its content is gone. */
+    suspend fun copyFromHistory(entry: ClipEntry): Boolean {
+        val data = clipHistory.read(entry) ?: return false
+        return withContext(Dispatchers.IO) {
+            // What this phone offered is no longer what it holds.
+            clipboardOutbox.invalidate(currentClipLink())
+            if (entry.kind == ClipKind.TEXT && data.size <= ClipLimits.TEXT_IN_MEMORY_BYTES) {
+                val text = data.toString(Charsets.UTF_8)
+                // Before the write: the clip-change event comes right after it. Every paired device, not only the
+                // connected ones, since one that connects in the next minutes is offered the current clip.
+                val hash = clipboardHash(text)
+                (registry.connectedIds() + trust.trustedDevices.value.map { it.id }).toSet().forEach { autoClipboardTracker.record(it, hash) }
+                clipboardInbox.supersede()
+                AndroidClipWriter(appContext).write(IncomingClip.Text(entry.id, text, null, sensitive = false))
+            } else {
+                val kind = if (entry.kind == ClipKind.TEXT) ClipItemKind.TEXT else ClipItemKind.IMAGE
+                val item = ClipOfferItem(0, kind, entry.mime ?: "text/plain", null, data.size.toLong(), null, null)
+                runCatching { clipboardInbox.putBack(item, data, entry.deviceId.orEmpty(), entry.deviceName) }.getOrDefault(false)
             }
         }
     }
@@ -2025,21 +2017,13 @@ class PairingCoordinator(
         text: String,
         html: String?,
         sensitive: Boolean = false,
-        automatic: Boolean = false,
         target: Session,
         explicitShare: Boolean = false,
         onResult: (ClipboardSendResult) -> Unit = {},
         groupId: String = UUID.randomUUID().toString(),
-        groupTargets: List<Pair<String, String>> = listOf(target.remoteDeviceId to target.peerName),
     ) {
-        // Every ending reaches the stream, so one copy's item shows each device's state.
         val finish: (ClipboardSendResult) -> Unit = { result ->
-            activityListener?.invoke(
-                PeerEvent(
-                    PeerActivity.CLIPBOARD_SENT, target.remoteDeviceId, target.peerName, text, sensitive, automatic,
-                    groupId = groupId, groupTargets = groupTargets, result = result,
-                ),
-            )
+            if (result == ClipboardSendResult.DELIVERED) clipSends.delivered(groupId, target.remoteDeviceId, target.peerName)
             onResult(result)
         }
         if (!isFeatureAvailable(BridgeyFeature.CLIPBOARD, target.remoteDeviceId)) {
@@ -2074,6 +2058,7 @@ class PairingCoordinator(
                 return@launch
             }
             val messageId = UUID.randomUUID().toString()
+            clipSends.hold(groupId, sensitive, listOf({ ClipContent.Text(text) }))
             pendingClipboardSends[messageId] = PendingClipSend(current.remoteDeviceId, finish)
             clipboardOutbox.supersede(SessionClipLink(current))
             clipboardInbox.supersede()
@@ -5029,7 +5014,7 @@ class PairingCoordinator(
         if (!written) {
             diagnostics.record("clipboard", if (rich) "rich_received" else "text_received", "write_failed")
             BridgeyLogging.w(LogCategory.CLIPBOARD, "CLIPBOARD write failed")
-            activityListener?.invoke(PeerEvent(PeerActivity.CLIPBOARD_RECEIVE_FAILED, current.remoteDeviceId, current.peerName, automatic = true))
+            clipProblem(appContext.getString(R.string.stream_clipboard_failed_title), R.string.stream_clipboard_failed_detail)
             current.send(Message(kind = "clipboard.ack", sessionId = current.id, messageId = messageId))
             return
         }
@@ -5042,9 +5027,8 @@ class PairingCoordinator(
         // Never the clip itself in an agent's activity.
         if (current.agent) agents.record(current.remoteDeviceId, dev.bridgey.android.agents.AuditAction.CLIPBOARD_SET, dev.bridgey.android.agents.AuditOutcome.DELIVERED)
         BridgeyLogging.line(LogLines.clipboard(BridgeyLogging.policy, "received", text.takeUnless { sensitive }))
-        activityListener?.invoke(
-            PeerEvent(PeerActivity.CLIPBOARD_RECEIVED, current.remoteDeviceId, current.peerName, text, sensitive, automatic = true),
-        )
+        clipHistory.record(ClipContent.Text(text), ClipDirection.RECEIVED, current.remoteDeviceId, current.peerName, sensitive)
+        activityListener?.invoke(PeerEvent(PeerActivity.CLIPBOARD_RECEIVED, current.remoteDeviceId, current.peerName, text))
         current.send(Message(kind = "clipboard.ack", sessionId = current.id, messageId = messageId))
     }
 
@@ -7046,6 +7030,7 @@ class PairingCoordinator(
         /** An agent's ring stops by itself after this long. */
         const val AGENT_RING_MILLIS = 60_000L
         const val CLIPBOARD_CACHE_DIRECTORY = "clipboard-cache"
+        private const val CLIP_HISTORY_PRUNE_MILLIS = 6L * 60 * 60 * 1000
         const val FOLDER_JOURNAL_DIRECTORY = "folder-transfers"
         const val FOLDER_SEND_JOURNAL_DIRECTORY = "folder-sends"
 

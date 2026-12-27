@@ -521,7 +521,7 @@ class BridgeyConnectionService : Service() {
         }
 
         private const val NOTIFICATION_ID = 42_458
-        private const val TRANSFER_CHANNEL_ID = "bridgey_file_transfers_v1"
+        internal const val TRANSFER_CHANNEL_ID = "bridgey_file_transfers_v1"
         private const val FIND_CHANNEL_ID = "bridgey_find_device_v1"
         private const val FIND_NOTIFICATION_ID = 42_459
         private const val ACTION_SWIPED_AWAY = "dev.bridgey.android.NOTIFICATION_SWIPED_AWAY"
