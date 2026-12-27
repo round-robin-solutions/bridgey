@@ -90,8 +90,12 @@ private const val SCREENSHOTS = "screenshots"
 /** What makers call the folder, without case, spaces, hyphens and underscores. */
 private val RECORDING_FOLDERS = setOf("screenrecord", "screenrecorder", "screenrecording", "screenrecordings", "screencast")
 
-/** Recorders that save straight into Movies: Screen_Recording_2026..., Screenrecorder-2026..., screen-20261227-101500.mp4. */
-private val RECORDING_NAME = Regex("^(screen_recording_|screenrecorder-|screen-20\\d{2})", RegexOption.IGNORE_CASE)
+/**
+ * Recorders that save straight into Movies: Screen_Recording_2026..., Screenrecorder-2026..., screen-20261227-101500.mp4,
+ * and OnePlus's Record_2026-12-27-10-15-00.mp4, with its whole date and time.
+ */
+private val RECORDING_NAME =
+    Regex("^(screen_recording_|screenrecorder-|screen-20\\d{2}|record_20\\d{2}-\\d{2}-\\d{2}-\\d{2}-\\d{2})", RegexOption.IGNORE_CASE)
 
 /** The folders a file is in, lower case: the segments of its path, and its bucket. DATA ends with the file name. */
 private fun folders(relativePath: String?, bucket: String?, dataPath: String?): List<String> {
@@ -107,8 +111,8 @@ internal fun isScreenshot(relativePath: String?, bucket: String?, dataPath: Stri
     folders(relativePath, bucket, dataPath).let { SCREENSHOTS in it && !it.received() }
 
 /**
- * A video in a screen recorder's folder or in Screenshots, or one with a recorder's file name. Names that say less,
- * such as OnePlus's Record_2026..., count only through their folder.
+ * A video in a screen recorder's folder or in Screenshots, or one with a recorder's file name. A name that says less,
+ * such as Record_1.mp4, counts only through its folder.
  */
 internal fun isScreenRecording(relativePath: String?, bucket: String?, dataPath: String?, name: String?): Boolean {
     val folders = folders(relativePath, bucket, dataPath)

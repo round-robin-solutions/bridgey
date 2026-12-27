@@ -71,8 +71,9 @@ class LastShotTest {
         assertFalse(isScreenRecording("DCIM/Camera/", "Camera", null, "VID_20261227_101500.mp4"))
         assertFalse(isScreenRecording("Download/", "Download", null, "Screen.Time.2026.1080p.mkv"))
         assertFalse(isScreenRecording("Movies/", "Movies", null, "The.Big.Screen.2026.mp4"))
-        // Record_ says too little without the folder.
-        assertFalse(isScreenRecording("Movies/", "Movies", null, "Record_2026-12-27-10-15-00.mp4"))
+        // Record_ alone says too little without the folder.
+        assertFalse(isScreenRecording("Movies/", "Movies", null, "Record_1.mp4"))
+        assertTrue(isScreenRecording("Movies/", "Movies", null, "Record_2026-12-27-10-15-00.mp4"))
         // Another device's recording, received by Bridgey.
         assertFalse(isScreenRecording("Download/Bridgey/", "Bridgey", null, "Screen_Recording_20261227_101500.mp4"))
     }
