@@ -270,8 +270,6 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
     var onOpenConversation: ((String, Int?) -> Void)?
     /// A Bridgey notification that points at Settings (the email code model prompt): the pane's raw value.
     var onOpenSettingsPane: ((String) -> Void)?
-    /// A Bridgey notification that points at the Transfers window (a send that waited too long).
-    var onOpenTransfers: (() -> Void)?
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -298,10 +296,6 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
         }
         if let pane = userInfo[openSettingsPaneUserInfoKey] as? String {
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier { onOpenSettingsPane?(pane) }
-            return
-        }
-        if userInfo[openTransfersUserInfoKey] as? Bool == true {
-            if response.actionIdentifier == UNNotificationDefaultActionIdentifier { onOpenTransfers?() }
             return
         }
         if let codeReference = userInfo[codeReferenceUserInfoKey] as? String,
@@ -378,8 +372,9 @@ final class PairingCoordinator: ObservableObject {
     @Published private(set) var callStatus: String?
     /// Answer, Decline or Hang up pressed on this Mac, until the phone does it or does not (CallCardProgress.swift).
     @Published private(set) var callProgress: CallCardProgress?
-    /// A call whose phone went away while it was being answered or ended: its card stays a moment to say so.
-    private var lostCall: RemoteCallStatus?
+    /// A call whose phone went away while it was being answered or ended: its card stays a moment to say so. Changes with
+    /// `callProgress`.
+    private(set) var lostCall: RemoteCallStatus?
     @Published private(set) var pingStatus: String?
     /// The panel's status line for the per-app actions on alert rows (Stop forwarding, Show Alerts).
     @Published private(set) var notificationAppStatus: String?
@@ -404,6 +399,7 @@ final class PairingCoordinator: ObservableObject {
     let transferHistory = TransferHistoryStore()
     /// Sends to paired devices that are away: they go when the device is back (WaitingSends.swift).
     let waitingSends = WaitingSends()
+    private var waitingObserver: AnyCancellable?
     /// Notifications for files and folders that arrive from a phone (Files 2.0 quick win).
     private let receivedNotifier = ReceivedNotifier()
     /// Without notification permission: what arrives together is revealed in Finder once, together.
@@ -639,7 +635,6 @@ final class PairingCoordinator: ObservableObject {
     /// Hashing in progress, per queued file, so Cancel stops it.
     private var filePreparationCancellations: [String: FileCancellationToken] = [:]
     private var fileTransferWindow: FileTransferWindowController?
-    private var fileDropWindow: FileDropWindowController?
     private lazy var callOverlayWindow: CallOverlayWindowController = {
         let controller = CallOverlayWindowController()
         controller.onHide = { [weak self] in self?.hideCallOverlay() }
@@ -674,7 +669,7 @@ final class PairingCoordinator: ObservableObject {
     private let sendFailures = SendFailureWatcher()
     private var cancelledTransferIDs = Set<String>()
     private let findMacAlarm = FindMacAlarm()
-    private let findMacPill = RemoteControlIndicator(hotKeyIdentifier: 92)
+    private let findMacPill = RemoteControlIndicator()
     private var lastSentBattery: LocalBatteryStatus?
     /// Kept on disk, so the night's drops and retries are still in a report exported next morning.
     private let diagnostics = BridgeyDiagnostics(limit: 1_000, fileURL: BridgeyDiagnostics.defaultFileURL())
@@ -741,12 +736,9 @@ final class PairingCoordinator: ObservableObject {
                 if let pane = SettingsPane(rawValue: raw) { self?.openSettingsPane?(pane) }
             }
         }
-        notificationPresenter.onOpenTransfers = { [weak self] in
-            Task { @MainActor [weak self] in self?.showFileTransferWindow(history: true) }
-        }
-        waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, expired: true) }
+        waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, .expired) }
         DispatchQueue.main.async { [weak self] in
-            self?.waitingSends.expire()
+            self?.startWaitingSends()
             DroppedData.prune(now: Date())
         }
         notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text, source in
@@ -1386,9 +1378,7 @@ final class PairingCoordinator: ObservableObject {
         macScreen.disconnected(id)
         speedTest.phoneDisconnected(id)
         replyReceipts.lost(deviceID: id).forEach { BridgeyNotice.post($0) }
-        let interruptedReplies = textMessages.outgoing.filter { $0.phoneID == id && $0.isNotificationReply && $0.state == .sending }
         textMessages.disconnected(id)
-        interruptedReplies.forEach { postReplyFailed($0, interrupted: true) }
         phoneCalls.disconnected(id)
         settingsSync.sessionEnded(id)
         var record = healthRecords[id] ?? DeviceHealthRecord()
@@ -2869,6 +2859,7 @@ final class PairingCoordinator: ObservableObject {
                     guard !transfer.isCancelled,
                           self.outgoingFiles[transferID] === transfer,
                           !self.cancelledTransferIDs.contains(transferID) else { return }
+                    self.waitingSends.confirming(transferID: transferID)
                     current.send(completion)
                 case .failure:
                     self.outgoingFiles.removeValue(forKey: transferID)
@@ -2991,7 +2982,7 @@ final class PairingCoordinator: ObservableObject {
     private func retryWhenBack(_ transferID: String, to deviceID: String) {
         // An interrupted folder resumes by itself then, from where it stopped.
         guard !folders.canResume(transferID) else {
-            fileTransferStatus = WaitingText.whenBack(phoneName(deviceID))
+            fileTransferStatus = WaitingText.line(phoneName(deviceID), waitingReason(deviceID))
             return
         }
         guard let url = folders.owns(transferID) ? folders.root(of: transferID) : outgoingFileSources[transferID] else { return }
@@ -3012,7 +3003,7 @@ final class PairingCoordinator: ObservableObject {
             outgoingFileSources.removeValue(forKey: transferID)
             transferDevices.removeValue(forKey: transferID)
         }
-        fileTransferStatus = WaitingText.whenBack(phoneName(deviceID))
+        fileTransferStatus = WaitingText.line(phoneName(deviceID), waitingReason(deviceID))
     }
 
     /// A send that stopped before its end is in the history too, so Retry is still there after a restart.
@@ -3022,9 +3013,20 @@ final class PairingCoordinator: ObservableObject {
         recordFileHistory(transferID, direction: .sent, outcome: .incomplete, name: row.name, bytes: 0, localURL: source, phoneID: phoneID)
     }
 
-    /// Quitting: the files still being sent or queued.
+    /// The list of waiting sends takes up what the last run left, then follows the transfers its items become.
+    private func startWaitingSends() {
+        recoverWaiting { [folders] in folders.isJournalled($0) }
+        waitingSends.expire()
+        waitingObserver = $fileTransfers.sink { [weak self] rows in self?.settleWaiting(rows) }
+    }
+
+    func settleWaiting(_ rows: [String: FileTransferRow]) {
+        waitingSends.settle(rows) { [folders] in folders.isJournalled($0) }
+    }
+
+    /// Quitting: the files still being sent or queued. The ones that waited for their device go again by themselves.
     private func recordUnfinishedSends() {
-        for row in fileTransfers.values where row.active {
+        for row in fileTransfers.values where row.active && !waitingSends.follows(transferID: row.id) {
             if let phoneID = transferDevices[row.id] { recordUnfinishedSend(row.id, phoneID: phoneID) }
         }
     }
@@ -3063,13 +3065,6 @@ final class PairingCoordinator: ObservableObject {
     /// An interrupted file goes again when its device is back (Resume interrupted files automatically).
     func resendsByItself(_ transferID: String) -> Bool {
         settings.autoResumeFiles && autoResume.entries.contains { $0.id == transferID }
-    }
-
-    func showFileDropWindow() {
-        if fileDropWindow == nil {
-            fileDropWindow = FileDropWindowController(pairing: self)
-        }
-        fileDropWindow?.show()
     }
 
     /// A send started on this Mac: the Transfers window comes forward once for a run of transfers (until none is left),
@@ -8224,6 +8219,11 @@ func smsReplyAction() -> UNTextInputNotificationAction {
     )
 }
 
+/// No answer came, so it may have gone out after all.
+func smsUnconfirmedText(_ phone: String) -> String {
+    String(format: L10n.text("sms.reason.unconfirmed", fallback: "%@ didn\u{2019}t confirm it."), phone)
+}
+
 /// Why a send did not go, in plain words.
 func smsFailureText(_ reason: SmsSendReason?, phone: String) -> String {
     switch reason {
@@ -8355,8 +8355,8 @@ extension PairingCoordinator {
         diagnostics.record(category: "notification", event: "sms_reply_sent")
     }
 
-    /// The typed text comes back with the reason. `interrupted`: the phone went before it said how it went.
-    fileprivate func postReplyFailed(_ item: SmsOutgoing, interrupted: Bool = false) {
+    /// The typed text comes back with the reason. Unconfirmed: the phone went, or stayed silent, before it said how it went.
+    fileprivate func postReplyFailed(_ item: SmsOutgoing) {
         var source: NotificationHistoryItem?
         if case let .notification(notificationID) = item.target {
             source = smsReplySources["\(item.phoneID)|\(notificationID)"]
@@ -8364,8 +8364,8 @@ extension PairingCoordinator {
         let connected = registry.session(for: item.phoneID) != nil
         BridgeyNotice.post(UnsentReply(
             text: item.body, appName: source?.applicationName, packageName: source?.packageName, deviceID: item.phoneID,
-            deviceName: phoneName(item.phoneID), reason: interrupted ? .uncertain : connected ? .failed : .away, sms: true,
-            threadID: source?.smsThreadID, detail: connected && !interrupted ? smsFailureText(item.reason, phone: phoneName(item.phoneID)) : nil
+            deviceName: phoneName(item.phoneID), reason: item.unconfirmed ? .uncertain : connected ? .failed : .away, sms: true,
+            threadID: source?.smsThreadID, detail: !connected ? nil : item.unconfirmed ? smsUnconfirmedText(phoneName(item.phoneID)) : smsFailureText(item.reason, phone: phoneName(item.phoneID))
         ), id: item.id)
         diagnostics.record(category: "notification", event: "sms_reply_failed", outcome: item.reason?.rawValue ?? "failed")
     }

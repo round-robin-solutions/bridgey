@@ -16,11 +16,11 @@ struct TrayBanner: Equatable {
     /// There is something to take back: the send is still going or waiting, or the Tray was cleared.
     var canUndo: Bool { kind == .sending || kind == .waiting || kind == .cleared }
 
-    static func of(_ progress: SendHandle.Progress, count: Int, device: String) -> TrayBanner {
+    static func of(_ progress: SendHandle.Progress, count: Int, device: String, reason: WaitingReason = .away) -> TrayBanner {
         let one = count == 1
         switch progress {
         case .waiting:
-            return TrayBanner(kind: .waiting, text: WaitingText.whenBack(device))
+            return TrayBanner(kind: .waiting, text: WaitingText.line(device, reason))
         case .sending:
             return TrayBanner(kind: .sending, text: one
                 ? String(format: L10n.text("drop.toast.sentOne", fallback: "Sending 1 item to %@"), device)
@@ -442,13 +442,14 @@ final class TrayModel: ObservableObject {
         undoItems = store.clear()
         override = nil
         sending = (handle, count, name)
-        show(.of(handle.progress(in: pairing), count: count, device: name))
+        show(.of(handle.progress(in: pairing), count: count, device: name, reason: pairing.waitingReason(target)))
     }
 
     /// Follows the send in the banner: Sending until every item has gone, then Sent.
     private func followSend() {
         guard let sending else { return }
-        let banner = TrayBanner.of(sending.handle.progress(in: pairing), count: sending.count, device: sending.device)
+        let banner = TrayBanner.of(sending.handle.progress(in: pairing), count: sending.count, device: sending.device,
+                                   reason: pairing.waitingReason(sending.handle.deviceID))
         if banner != state.banner { show(banner) }
     }
 

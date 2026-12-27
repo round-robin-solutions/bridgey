@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-// Which devices the send surfaces list (the send sheet, the Tray, the drop window, the drop tiles and the Share
+// Which devices the send surfaces list (the send sheet, the Tray, the drop tiles and the Share
 // chooser): the connected ones, then the paired ones that are away, whose sends wait for them (WaitingSends.swift).
 
 /// The connected devices that take files.
@@ -20,7 +20,7 @@ func awaySendTargets(_ pairing: PairingCoordinator) -> [SendTarget] {
     let platforms = devicePlatforms(pairing)
     return pairing.browserDevices()
         .filter { !connected.contains($0.id) && pairing.observedSettings.isEnabled(.files, for: $0.id) }
-        .map { SendTarget(id: $0.id, name: $0.name, platform: platforms[$0.id], away: true) }
+        .map { SendTarget(id: $0.id, name: $0.name, platform: platforms[$0.id], away: true, held: pairing.disconnectHold.holds($0.id)) }
 }
 
 @MainActor

@@ -699,8 +699,13 @@ final class TextMessages: ObservableObject {
     /// Puts `text` in a conversation's box, under anything already typed there.
     func addToDraft(_ text: String, phoneID: String, _ target: MessagesTarget) {
         let typed = draft(phoneID, target)
-        guard !text.isEmpty, typed != text else { return }
-        setDraft(typed.isEmpty ? text : typed + "\n" + text, phoneID: phoneID, target)
+        let next = Self.joined(typed, text)
+        if next != typed { setDraft(next, phoneID: phoneID, target) }
+    }
+
+    static func joined(_ typed: String, _ text: String) -> String {
+        if text.isEmpty || typed == text { return typed }
+        return typed.isEmpty ? text : typed + "\n" + text
     }
 
     /// A new number got its conversation: what was being typed to it goes along.

@@ -324,6 +324,30 @@ final class TextMessagesTests: XCTestCase {
         XCTAssertFalse(messages.outgoing.contains { $0.id == going })
     }
 
+    /// The bug: a reply in flight when the phone dropped was reported twice, by the messages and by the connection.
+    func testADropReportsAReplyInFlightOnceAsUnconfirmed() {
+        XCTAssertNotNil(messages.send("Thanks", to: .notification("n1"), phoneID: phone))
+        messages.disconnected(phone)
+        messages.disconnected(phone)
+        XCTAssertEqual(failedReplies.map(\.unconfirmed), [true])
+    }
+
+    /// A failed text opened from its notice goes under what is being written, never in its place.
+    func testAFailedTextJoinsTheDraftInItsConversation() {
+        let selection = MessagesWindowController.selection
+        defer {
+            selection.draftPush = nil
+            selection.forwardText = nil
+        }
+        messages.setDraft("Half a repl", phoneID: phone, .thread(7))
+        MessagesWindowController.addDraft("On my way", to: .thread(7), phoneID: phone, messages: messages)
+        XCTAssertEqual(messages.draft(phone, .thread(7)), "Half a repl\nOn my way")
+        XCTAssertEqual(selection.draftPush?.text, "Half a repl\nOn my way", "also when the conversation is on screen")
+        selection.forwardText = "Passed on"
+        MessagesWindowController.addDraft("On my way", to: .compose, phoneID: phone, messages: messages)
+        XCTAssertEqual(selection.forwardText, "Passed on\nOn my way")
+    }
+
     func testANotificationReplyWithNoAnswerTimesOutAsFailed() throws {
         _ = try XCTUnwrap(messages.send("Thanks", to: .notification("n1"), phoneID: phone))
         runScheduled()

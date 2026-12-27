@@ -87,14 +87,14 @@ enum SendDispatcher {
     /// Whatever a drop carried: files and folders queue as transfers (after optimisation when the settings
     /// change any of them); images without a file are written to an owner-only folder first; text and links
     /// go as clipboard text. `optimization` nil uses Settings > Files > Before sending. For a paired device that is
-    /// away it all waits until the device is back (WaitingSends.swift); `returning` is that later send, which brings no
-    /// window forward.
+    /// away it all waits until the device is back (WaitingSends.swift); `returning` is that later send, one item for each
+    /// file or text in `payloads`, which brings no window forward.
     @discardableResult
     static func send(_ payloads: [DropPayload], to deviceID: String, pairing: PairingCoordinator,
-                     optimization: SendOptimization? = nil, returning: Bool = false) -> SendHandle? {
+                     optimization: SendOptimization? = nil, returning: [WaitingSend]? = nil) -> SendHandle? {
         let handle = SendHandle(deviceID: deviceID, payloads: payloads)
         handle.bind(pairing)
-        if !returning, pairing.isAway(deviceID) {
+        if returning == nil, pairing.isAway(deviceID) {
             return pairing.hold(payloads, for: deviceID, optimization: optimization ?? SendPreferences.shared.optimization, handle: handle) ? handle : nil
         }
         var urls: [URL] = []
@@ -114,13 +114,15 @@ enum SendDispatcher {
                 guard pairing.connectedPhones.contains(where: { $0.id == deviceID }), pairing.isFeatureAvailable(.files, for: deviceID) else {
                     return texts.isEmpty ? nil : sendTexts(texts, handle: handle, pairing: pairing)
                 }
-                SendPreparation.start(urls, options: options, handle: handle, pairing: pairing, quietly: returning)
+                SendPreparation.start(urls, options: options, handle: handle, pairing: pairing, returning: returning)
                 sent = true
             } else {
                 let before = Set(pairing.fileTransfers.keys)
-                if pairing.sendDroppedFiles(urls, to: deviceID, quietly: returning) {
+                if pairing.sendDroppedFiles(urls, to: deviceID, quietly: returning != nil) {
                     sent = true
-                    handle.started(Set(pairing.fileTransfers.keys).subtracting(before))
+                    let started = Set(pairing.fileTransfers.keys).subtracting(before)
+                    handle.started(started)
+                    if let returning { pairing.followWaiting(returning, sent: urls, transferIDs: started) }
                 }
             }
         }
@@ -169,7 +171,7 @@ enum SendPreparation {
 
     static func isRow(_ id: String) -> Bool { id.hasPrefix(rowPrefix) }
 
-    static func start(_ urls: [URL], options: SendOptimization, handle: SendHandle, pairing: PairingCoordinator, quietly: Bool = false) {
+    static func start(_ urls: [URL], options: SendOptimization, handle: SendHandle, pairing: PairingCoordinator, returning: [WaitingSend]? = nil) {
         let rowID = rowPrefix + UUID().uuidString.lowercased()
         let work = urls.filter { SendOptimizer.mightChange($0, with: options) }
         let name = urls.count == 1 ? urls[0].lastPathComponent
@@ -211,11 +213,22 @@ enum SendPreparation {
                 handle.cancelPreparation = nil
                 guard !cancel.isCancelled, !handle.cancelled else {
                     handle.couldNotSend()
+                    if let returning { pairing.waitingSends.end(Set(returning.map(\.id))) }
                     return
                 }
                 let before = Set(pairing.fileTransfers.keys)
-                if pairing.sendDroppedFiles(finished, to: handle.deviceID, quietly: quietly) {
-                    handle.started(Set(pairing.fileTransfers.keys).subtracting(before))
+                if pairing.sendDroppedFiles(finished, to: handle.deviceID, quietly: returning != nil) {
+                    let started = Set(pairing.fileTransfers.keys).subtracting(before)
+                    handle.started(started)
+                    if let returning { pairing.followWaiting(returning, sent: finished, transferIDs: started) }
+                } else if let returning {
+                    if pairing.isAway(handle.deviceID) {
+                        pairing.waitingSends.putBack(returning, handle: handle)
+                        handle.waits(returning.map(\.id))
+                    } else {
+                        handle.couldNotSend()
+                        pairing.waitingEnded(pairing.waitingSends.end(Set(returning.map(\.id))), .failed)
+                    }
                 } else if !pairing.hold([.files(urls)], for: handle.deviceID, optimization: options, handle: handle) {
                     // Neither sent nor kept for a device that went away meanwhile.
                     handle.couldNotSend()

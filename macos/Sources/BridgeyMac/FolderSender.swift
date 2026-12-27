@@ -655,6 +655,9 @@ final class FolderSender {
         host?.folderRowRemoved(id)
     }
 
+    /// The phone accepted it: from here its journal brings it back after a restart.
+    func isJournalled(_ id: String) -> Bool { items[id]?.journal != nil }
+
     func canResume(_ id: String) -> Bool { items[id].map { $0.journal != nil && ($0.state == .interrupted || $0.canResume) } ?? false }
     func canSendAgain(_ id: String) -> Bool { items[id]?.canSendAgain ?? false }
 

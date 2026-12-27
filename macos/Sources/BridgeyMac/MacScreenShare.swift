@@ -917,10 +917,10 @@ extension MacScreenShare {
 
 // MARK: The real pill and prompt
 
-/// The remote control pill, with its own stop shortcut registration, on the shared display.
+/// The remote control pill, on the shared display.
 @MainActor
 final class DisplayShareIndicator: DisplayIndicating {
-    private let pill = RemoteControlIndicator(hotKeyIdentifier: 91)
+    private let pill = RemoteControlIndicator()
 
     func show(deviceName: String, controlling: Bool, displayID: UInt32, onStop: @escaping () -> Void) {
         let title = controlling

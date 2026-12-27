@@ -181,13 +181,14 @@ extension PairingCoordinator {
         case .openPanel:
             MenuBarHost.openPanel()
         case .openTransfers:
-            showFileTransferWindow()
+            showFileTransferWindow(history: true)
         case let .copyReply(reply):
             UnsentReplyText.copy(reply.text)
         case let .openReply(reply):
-            // Messages can show the conversation only while the phone is there; otherwise the alerts window keeps the text.
-            if reply.sms, textMessagesAvailable(for: reply.deviceID) {
-                MessagesWindowController.show(pairing: self, phoneID: reply.deviceID, threadID: reply.threadID, draft: reply.text)
+            // Under what is typed in its conversation already. Without one, the text waits in a new message.
+            if reply.sms, opensInMessages(reply) {
+                MessagesWindowController.show(pairing: self, phoneID: reply.deviceID, target: reply.threadID.map(MessagesTarget.thread) ?? .compose,
+                                              draft: reply.text)
             } else {
                 AppAlertsWindowController.show(
                     pairing: self,
@@ -199,6 +200,14 @@ extension PairingCoordinator {
             break
         }
     }
+
+    /// Away, the phone's kept conversations still open; otherwise the alerts window has the text and Copy.
+    private func opensInMessages(_ reply: UnsentReply) -> Bool {
+        if textMessagesAvailable(for: reply.deviceID) { return true }
+        guard let threadID = reply.threadID else { return false }
+        loadKeptMessages()
+        return messagesPhones.contains { $0.id == reply.deviceID } && textMessages.data(reply.deviceID).cache.thread(threadID) != nil
+    }
 }
 
 enum UnsentReplyText {
@@ -206,19 +215,6 @@ enum UnsentReplyText {
         let pasteboard = AppPasteboard.current
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
-    }
-}
-
-extension MessagesWindowController {
-    /// The Messages window with `draft` in the composer: in the conversation when known, else in a new message.
-    static func show(pairing: PairingCoordinator, phoneID: String, threadID: Int?, draft: String) {
-        show(pairing: pairing, phoneID: phoneID)
-        // The composer reads its draft when its pane appears, so a conversation already open closes first.
-        selection.target = nil
-        DispatchQueue.main.async {
-            selection.forwardText = draft
-            selection.target = threadID.map(MessagesTarget.thread) ?? .compose
-        }
     }
 }
 
@@ -269,6 +265,8 @@ final class PairingAttention {
 // MARK: - A send that failed out of sight
 
 enum SendFailures {
+    static func title(_ device: String) -> String { String(format: L10n.text("send.failed.title", fallback: "Not sent to %@"), device) }
+
     /// A file or folder this Mac was sending that ended without arriving, and not because someone here cancelled it.
     static func isFailedSend(_ row: FileTransferRow) -> Bool {
         guard !row.active, row.retryable, !row.incoming else { return false }
@@ -322,7 +320,7 @@ final class SendFailureWatcher {
         for (deviceID, rows) in Dictionary(grouping: failed, by: { $0.deviceID ?? "" }) {
             BridgeyNotice.post(
                 id: "bridgey.send.failed.\(deviceID)", kind: BridgeyNotice.transfers,
-                title: String(format: L10n.text("send.failed.title", fallback: "Not sent to %@"), pairing.phoneName(deviceID)),
+                title: SendFailures.title(pairing.phoneName(deviceID)),
                 body: SendFailures.body(rows.map { $0.folder?.displayName ?? $0.name })
             )
         }

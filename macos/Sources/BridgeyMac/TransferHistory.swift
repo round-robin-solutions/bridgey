@@ -40,6 +40,8 @@ struct TransferHistoryEntry: Codable, Equatable, Identifiable {
     var bytesPerSecond: Double?
     /// It waited 24 hours for a device that stayed away (WaitingSends.swift).
     var waited: Bool?
+    /// Bridgey stopped just as the device was saving it, so it may have arrived (WaitingSends.swift).
+    var unsure: Bool?
     /// An upload into a folder chosen in Phone files: Retry here would send it elsewhere. Nil in older entries.
     var upload: Bool?
 

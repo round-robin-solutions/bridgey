@@ -19,6 +19,8 @@ struct SendTarget: Identifiable, Equatable {
     var platform: String?
     /// Paired but not connected: a send waits until it is back.
     var away = false
+    /// Away because it was disconnected on this Mac, so it stays away until Connect.
+    var held = false
 }
 
 // MARK: - Candidates
@@ -628,7 +630,7 @@ struct SendTargetChip: View {
                     .foregroundStyle(c.on)
                     .lineLimit(1)
                 if target.away {
-                    Text(L10n.text("sendsheet.away", fallback: "Sends when it\u{2019}s back"))
+                    Text(WaitingText.short(held: target.held))
                         .font(BrandFont.body(11, .medium))
                         .foregroundStyle(c.on2)
                         .lineLimit(1)
