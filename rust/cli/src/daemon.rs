@@ -1231,7 +1231,7 @@ pub fn refusal(p: &Value, peer: &str, me: &str) -> Option<CliError> {
 pub fn not_granted(phone: &str, grant: &str, me: &str) -> CliError {
     CliError::new(
         "not_granted",
-        format!("{phone} has not allowed \"{}\" for this device. Turn it on in Bridgey on the phone: Devices, {me}, Permissions (or ask with: bridgey grants request {grant}).", grant_title(grant)),
+        format!("{phone} has not allowed \"{}\" for this device. Turn it on in Bridgey there: Devices, {me}, Permissions (or ask with: bridgey grants request {grant}).", grant_title(grant)),
     )
     .with("feature", grant)
 }
@@ -1257,7 +1257,7 @@ pub fn no_agent_devices(peer: &Peer) -> CliError {
             format!("{} keeps this install restricted (paired over your tailnet): nothing is allowed until someone chooses \"Trust as my device\" there", peer.name),
         )
     } else {
-        CliError::new("incompatible", format!("{} runs a Bridgey without agent devices; update the app", peer.name))
+        CliError::new("incompatible", format!("The Bridgey on {} is too old to work with the bridgey command; update it there", peer.name))
     }
 }
 

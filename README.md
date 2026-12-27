@@ -1,7 +1,8 @@
 # Bridgey by Round Robin
 
-Bridgey connects an Android phone and a Mac: copy on one and paste on the other, get the phone's
-notifications, calls and texts on the Mac, and move files either way. It is Round Robin's edition of
+Bridgey connects your phones, Macs, Windows PCs, Linux computers and servers: copy on one and paste on
+another, get the phone's notifications, calls and texts on your computer, and move files between them. It is
+Round Robin's edition of
 [Bridgey](https://github.com/singeol/bridgey) by Semyon Mikhailov, a separate app
 (`in.roundrobin.bridgey`) that installs next to upstream Bridgey.
 
@@ -10,7 +11,8 @@ Every release is in the [changelog](CHANGELOG.md).
 
 ## Install
 
-Needs macOS 13 or later and Android 8 or later.
+Needs Android 8, macOS 13 or Windows 10 (version 2004), or later, or a recent Linux (Ubuntu 24.04, Debian 13,
+Fedora 40 or newer).
 
 - Mac, Homebrew: `brew install --cask round-robin-solutions/tap/bridgey-rr` from
   [round-robin-solutions/homebrew-tap](https://github.com/round-robin-solutions/homebrew-tap). The app is
@@ -38,24 +40,24 @@ releases when they are newer, and Nightly gets everything. The apps check and in
 
 ## What it does
 
-- Clipboard: Mac to phone is automatic; phone to Mac is automatic while Bridgey is open, otherwise one
-  tap. Images, files and long text work too.
-- Notifications: the phone's notifications appear on the Mac you're using; your other Macs get them
+- Clipboard: computer to phone is automatic; phone to computer is automatic while Bridgey is open on the
+  phone, otherwise one tap. Images, files and long text work too.
+- Notifications: the phone's notifications appear on the computer you're using; your other computers get them
   quietly.
-- Calls: a call card on the Mac for incoming calls, and a Calls window to dial, search contacts and
+- Calls: a call card on your Mac or PC for incoming calls, and a Calls window to dial, search contacts and
   choose the SIM. Music and videos pause or mute while you're on a call and come back afterwards.
-- Texts and codes: read and reply to text messages on the Mac. One-time codes from texts and email
+- Texts and codes: read and reply to text messages on your Mac or PC. One-time codes from texts and email
   show as a Copy code card.
-- Files: send files and folders either way, browse the phone's photos and folders from the Mac, and
-  copy or download them Optimised or Original.
+- Files: send files and folders either way, browse the phone's photos and folders from your Mac or PC,
+  and on the Mac copy or download them Optimised or Original.
 - Browser: send the page you are on, or a link, from Chrome, Edge, Firefox, Brave or Arc with Bridgey's
   [browser extension](docs/browser-extensions.md).
 - Control: use the phone as a touchpad, keyboard or slide clicker for the Mac, see the phone's screen
-  on the Mac, run Mac actions and control whatever is playing.
-- Away from home: phone and Mac stay connected on different networks through an encrypted relay (the
+  on your Mac or PC, run Mac actions and control whatever is playing.
+- Away from home: your devices stay connected on different networks through an encrypted relay (the
   phone needs no VPN) or over Tailscale.
-- Several devices: one phone with several Macs, settings that sync between them, and agent servers
-  paired through the `bridgey` command.
+- Several devices: one phone with several computers, settings that sync between the phone and your Macs, and
+  servers paired through the `bridgey` command.
 
 Most features are off until you turn them on in setup or Settings, and each asks for its permission only
 then. The [user guide](docs/user-guide.md) covers each one.
@@ -76,7 +78,7 @@ keyboard ([Android 10 clipboard changes](https://developer.android.com/about/ver
 OnePlus O+ Connect and Microsoft Phone Link are system or phone-maker partner apps: they hold
 `READ_CLIPBOARD_IN_BACKGROUND`, which only apps signed by the phone maker can get. ADB cannot
 grant it, and an app installed from a download cannot hold it. So Bridgey does the most that is
-allowed: Mac to phone is always automatic; phone to Mac is automatic while Bridgey is open,
+allowed: computer to phone is automatic; phone to computer is automatic while Bridgey is open,
 otherwise one tap on "Send copied item" in the notification or on the Quick Settings tile. The
 optional "Background clipboard (advanced)" uses the same one-time ADB setup as
 [KDE Connect](https://userbase.kde.org/KDEConnect) (it grants READ_LOGS, reading system logs) and
@@ -103,10 +105,10 @@ progress; [upstream's roadmap](https://github.com/singeol/bridgey#roadmap) remai
 [Website and documentation](https://bridgey.ai/) ·
 [Download the latest release](https://github.com/singeol/bridgey/releases/latest)
 
-Bridgey is an open-source, local-first bridge between Android and macOS. It aims
+Bridgey is an open-source, local-first bridge between phones, computers and servers. It aims
 to provide a small, native and extensible subset of Apple Continuity and KDE
-Connect without accounts, telemetry, or a mandatory cloud service. A Linux
-client can later implement the same public protocol without Android changes.
+Connect without accounts, telemetry, or a mandatory cloud service. The
+Windows, Linux and iOS clients use the same public protocol.
 
 > This edition builds on upstream's local Android–macOS companion with remote input,
 > folders and phone-file browsing, multiple devices, automation, text messages,
@@ -280,7 +282,7 @@ capability blocks v1.0. See [automation](docs/automation.md),
 - [ ] Complete the v1.0 acceptance work below before freezing the protocol or declaring Stable
 
 Details: [edition](docs/rr-edition.md), [connect anywhere](docs/connect-anywhere.md),
-[email codes](docs/codes-from-email.md), [agent CLI setup](docs/agent-cli-setup.md) and
+[email codes](docs/codes-from-email.md), [server setup](docs/agent-cli-setup.md) and
 [codes without a Mac and tailnet pairing](docs/mesh-and-codes.md#phase-2-2026-11-04).
 For an existing Tailscale network, follow the
 [Tailscale setup and pairing guide](docs/tailscale-setup.md).
@@ -458,15 +460,15 @@ Bridgey asks for access only when the related feature needs it:
 - Android notifications let the foreground connection, transfer progress,
   received files, and Find Device controls remain visible.
 - Android notification access is optional and is used only to forward a
-  notification's application name, title, and text to the paired Mac.
+  notification's application name, title, and text to your paired computers.
 - Android Phone access is optional and requested only when the user enables
   call status and controls. `CALL_PHONE` starts validated calls,
   `READ_PHONE_STATE` distinguishes ringing from active calls, and
   `ANSWER_PHONE_CALLS` enables Answer, Decline, and Hang Up. Bridgey does not
-  request contacts or call-log access. Without this opt-in, a request from Mac
+  request contacts or call-log access. Without this opt-in, a request from a computer
   opens the system dialer through an Android notification for confirmation.
 - macOS local-network access is required for Bonjour discovery and direct
-  encrypted connections to Android devices.
+  encrypted connections to your other devices.
 - macOS notifications are optional and are requested only when the user enables
   Android notification display on the Mac.
 - File access is scoped to the files selected by the user and the Bridgey
@@ -495,7 +497,7 @@ system dialer. An explicit Android Settings switch enables call status and
 controls. It asks for `CALL_PHONE`, `READ_PHONE_STATE`, and
 `ANSWER_PHONE_CALLS` so Bridgey can start a validated call, distinguish
 ringing from an active call, and answer, decline, or hang up from the paired
-Mac. It does not request contacts or call history, and emergency numbers are
+computer. It does not request contacts or call history, and emergency numbers are
 never dialled directly by Bridgey.
 
 Bridgey can also handle `tel:` links from browsers. In macOS Settings, press

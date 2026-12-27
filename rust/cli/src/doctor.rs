@@ -214,7 +214,7 @@ pub async fn run(paths: &Paths, config: &Config, connect_ms: u64) -> Vec<Check> 
         if let Ok(g) = client::request(paths, "grants", json!({"device": id, "connectTimeoutMs": 2000}), true, |_| {}).await {
             let on: Vec<String> = g["grants"].as_array().map(|a| a.iter().filter(|x| x["state"] == "on").filter_map(|x| x["key"].as_str().map(str::to_string)).collect()).unwrap_or_default();
             let waiting = g["grants"].as_array().map(|a| a.iter().filter(|x| x["state"] == "waiting").count()).unwrap_or(0);
-            let detail = if on.is_empty() { "nothing granted yet; turn permissions on in Bridgey on the phone".to_string() } else { format!("on: {}", on.join(", ")) };
+            let detail = if on.is_empty() { format!("nothing granted yet; turn permissions on in Bridgey on {name}") } else { format!("on: {}", on.join(", ")) };
             let detail = if waiting > 0 { format!("{detail}; {waiting} waiting for you") } else { detail };
             checks.push(check(&format!("grants from {name}"), if on.is_empty() { Level::Warn } else { Level::Ok }, detail, g));
         }

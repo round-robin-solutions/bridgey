@@ -56,7 +56,7 @@ pub fn systemd_unit(exe: &str, paths: &Paths) -> String {
     let env = std::env::var("XDG_CONFIG_HOME").ok().filter(|v| !v.is_empty()).map(|v| format!("Environment={}\n", systemd_word(&format!("XDG_CONFIG_HOME={v}")))).unwrap_or_default();
     format!(
         "[Unit]\n\
-Description=Bridgey agent (Bridgey by Round Robin, profile {profile})\n\
+Description=Bridgey by Round Robin (profile {profile})\n\
 Documentation=https://github.com/round-robin-solutions/bridgey/blob/rr/main/docs/agent-cli-setup.md\n\
 After=network-online.target\n\
 Wants=network-online.target\n\

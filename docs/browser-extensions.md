@@ -10,7 +10,7 @@ extensions for link handoff" (v0.9).
 - **Right-click** a page or a link: **Send this page to Pixel 8**, **Send link to Work Mac**.
 - **Alt+Shift+S** sends the page to the device you used last (or the only one that can take it). **Alt+Shift+B**
   opens the popup. Both can be changed in the browser's extension shortcuts.
-- A `tel:` link goes to the chosen phone as a call request on the Mac, under Settings > Calls > When another
+- A `tel:` link goes to the chosen phone as a call request on the Mac, under Settings > Phone > Calls > When another
   app asks to call (it asks first by default). An email address from a `mailto:` link goes to the device's
   clipboard.
 
@@ -29,7 +29,7 @@ extensions for link handoff" (v0.9).
 Every beta and Stable release carries `Bridgey-RR-<version>-Chrome.zip`, `-Edge.zip` and `-Firefox.zip`, listed
 in `SHA256SUMS`. Until the extension is in the stores:
 
-1. **Turn on browser support in Bridgey.** Mac: Settings > Media and actions > **Browser extensions** >
+1. **Turn on browser support in Bridgey.** Mac: Settings > Sharing > Links > **Browser extensions** >
    **Install**. Windows: Settings > Media and actions > **Browser extensions** (switch on). This registers the
    helper with the browsers on this computer, for your user only.
 2. **Chrome, Brave, Arc, Vivaldi:** unzip the Chrome zip into a folder you keep (for example
