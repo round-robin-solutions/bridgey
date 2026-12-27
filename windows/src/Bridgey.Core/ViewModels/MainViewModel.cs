@@ -411,18 +411,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         item.FilesReady = item.IsConnected && On(local, "files") && On(remote, "files");
         item.FindReady = item.IsConnected && On(local, "find_device") && On(remote, "find_device");
         item.LinksReady = item.IsConnected && On(local, "links") && On(remote, "links");
-        item.MessagesReady = item.IsConnected && On(local, "sms_draft1") && On(remote, "sms_draft1");
+        item.MessagesReady = item.IsConnected && item.MayBePhone && On(local, "sms_draft1") && On(remote, "sms_draft1");
         Messages.Readiness(item, item.MessagesReady);
         // Calls: Settings > Calls and this phone allowed; never an agent.
         var calls = Settings.CallsWindow && Settings.IsCallsAllowed(item.Id);
         if (local is not null)
             foreach (var key in new[] { "dialer_draft1", "calls" })
                 if (On(local, key) != calls) Try(() => _client.SetFeature(item.Id, key, calls));
-        item.CallsReady = item.IsConnected && calls && !On(remote, "agent_draft1") && (On(remote, "dialer_draft1") || On(remote, "calls"));
+        item.CallsReady = item.IsConnected && item.MayBePhone && calls && !On(remote, "agent_draft1") && (On(remote, "dialer_draft1") || On(remote, "calls"));
         Calls.Readiness(item, item.CallsReady);
         item.PhoneFilesReady = item.IsConnected && On(local, "files") && On(remote, "files") && On(remote, "files_browse_draft1");
         PhoneFiles.Readiness(item, item.PhoneFilesReady);
-        item.ScreenReady = item.IsConnected && On(local, "screen_draft1") && On(remote, "screen_draft1");
+        item.ScreenReady = item.IsConnected && item.MayBePhone && On(local, "screen_draft1") && On(remote, "screen_draft1");
         Screen.Readiness(item, item.ScreenReady);
         if (!(On(local, "battery") && On(remote, "battery"))) item.BatteryLevel = null;
         Raise(nameof(CanSendDraft));

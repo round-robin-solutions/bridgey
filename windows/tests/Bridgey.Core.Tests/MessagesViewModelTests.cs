@@ -44,6 +44,19 @@ public sealed class MessagesViewModelTests
 
     private List<string> Ops() => _client.PhoneCommands.Select(c => JsonNode.Parse(c.Command)!["op"]!.GetValue<string>()).ToList();
 
+    /// <summary>A Mac shows sms_draft1 and screen_draft1 too, for using a phone's messages and screen.</summary>
+    [Fact]
+    public void A_computer_is_never_taken_for_a_phone()
+    {
+        const string all = """{"sms_draft1":true,"dialer_draft1":true,"screen_draft1":true}""";
+        _client.State.Devices.Add(new SnapshotDevice { DeviceId = Phone, Name = "Work Mac", Platform = "macos", Local = new() { ["sms_draft1"] = true, ["dialer_draft1"] = true, ["screen_draft1"] = true } });
+        var model = new MainViewModel(_client, new SettingsViewModel(_settings, _ => { }, "Test PC"), new InlineDispatcher(), new FakeClipboard(), new FakeAlerts());
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Connected, 0, 0, Phone, "Work Mac", null, null));
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Features, 0, 0, Phone, null, all, all));
+        var mac = model.Devices.Single();
+        Assert.False(mac.MessagesReady || mac.CallsReady || mac.ScreenReady);
+    }
+
     [Fact]
     public void A_ready_phone_shows_its_conversations_unread_first()
     {

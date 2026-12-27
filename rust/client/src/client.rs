@@ -2148,7 +2148,7 @@ impl Inner {
         let Ok((handle, _)) = self.feature_session(device_id, "media") else { return };
         let payload = match self.media.lock().unwrap().clone() {
             Some(p) => p,
-            None => crate::quick::media_state_payload(r#"{"player":"Off","detail":"Nothing is playing on this PC","controls":[]}"#).unwrap_or_default(),
+            None => crate::quick::media_state_payload(r#"{"player":"Off","detail":"Nothing is playing on this computer","controls":[]}"#).unwrap_or_default(),
         };
         {
             let mut st = self.state.lock().unwrap();
