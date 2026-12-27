@@ -67,7 +67,7 @@ Action titles and outcomes in the Activity tab (phone and Mac), and the Mac's ex
 | mac.offline | Offline | Не в сети |
 | mac.lastKnown | %1$s is not connected. This is the last state it sent. | %1$s не подключён. Это последнее состояние, которое он прислал. |
 | mac.waiting.one | %1$s is waiting for you | %1$s ждёт вашего ответа |
-| mac.waiting | %1$d agents are waiting for you | Ваш ответ нужен агентам: %1$d |
+| mac.waiting | %1$d servers are waiting for you | Ваш ответ нужен серверам: %1$d |
 | mac.forget | To forget a server, open it in Bridgey on %1$s and choose Forget in its menu. | Чтобы забыть сервер, откройте его в Bridgey на %1$s и выберите «Забыть» в меню. |
 | mac.pending | Changing on %1$s | Меняем на %1$s |
 | mac.show | Show permissions and activity | Показать разрешения и действия |
