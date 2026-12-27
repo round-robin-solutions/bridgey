@@ -1,14 +1,14 @@
 # Bridgey by Round Robin for Windows
 
-The Windows app: pairing with the Android and Mac apps (protocol 2), a home screen with each device's status and
+The Windows app: pairing with your phones, Macs and other computers (protocol 2), a home screen with each device's status and
 battery, clipboard text and files in both directions, and find device both ways. It runs from the notification area.
 Phone notifications show as Windows notifications with the phone's own buttons, a reply box and Dismiss, and on the
 Notifications page. Notifications from other milestones follow ([plan](../docs/session-client.md)).
 
-Links go both ways: a link the phone sends opens at once (or waits on Home with Open), and a link typed or pasted
-into the send box goes to the phone with **Send link**. With Media controls on (off by default), the phone's media
+Links go both ways: a link another device sends opens at once (or waits on Home with Open), and a link typed or pasted
+into the send box goes to the chosen device with **Send link**. With Media controls on (off by default), the phone's media
 buttons control whatever plays on this PC through Windows' media controls and show what it is. Connect away from home
-(on by default) lets the phone and Mac reach this PC from other networks.
+(on by default) lets your devices reach this PC from other networks.
 
 When the phone routes alerts to the device in use, this PC tells it whether it's in use (whether there was input
 in the last two minutes, or the PC is locked; never keys or apps) and keeps notifications the phone marks quiet without
@@ -106,7 +106,7 @@ say so: the new installer runs silently, and Bridgey opens again on the new vers
 
 Builds aren't signed yet, so Windows SmartScreen says "Windows protected your PC" on the first run. Choose
 **More info**, then **Run anyway**. The first time Bridgey listens for your devices, Windows Firewall asks whether
-it may use private networks. Allow it, or your phone and Mac can't connect.
+it may use private networks. Allow it, or your devices can't connect.
 
 The settings that change the app's behaviour are in Settings:
 - the name other devices see;
