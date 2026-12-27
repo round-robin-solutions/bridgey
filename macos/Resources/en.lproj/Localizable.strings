@@ -1697,6 +1697,8 @@
 "reply.unsent.failed" = "Notifications are not available from %@ now.";
 "reply.unsent.tooLong" = "It is too long to send from a notification.";
 "sms.retry" = "Retry";
+"sms.retry.unconfirmed" = "Send this text again?";
+"sms.retry.unconfirmed.detail" = "%@ didn’t confirm the first one, so it may arrive twice.";
 "sms.search" = "Search messages";
 "sms.search.clear" = "Clear the search";
 "sms.search.conversations" = "Conversations";

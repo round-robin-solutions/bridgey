@@ -158,6 +158,11 @@ enum MessagesWindowController {
 
     /// Adds `text` to a conversation's box, on screen or not.
     static func addDraft(_ text: String, to target: MessagesTarget, phoneID: String, messages: TextMessages) {
+        guard target != .compose else {
+            // A new message shows the text it passes on until someone is picked.
+            selection.forwardText = TextMessages.joined(selection.forwardText ?? "", text)
+            return
+        }
         messages.addToDraft(text, phoneID: phoneID, target)
         selection.draftPush = MessagesDraftPush(id: (selection.draftPush?.id ?? 0) + 1, target: target, text: messages.draft(phoneID, target))
     }
@@ -680,7 +685,10 @@ private struct MessagesLiveView: View {
         }
         actions.savePicture = savePicture
         actions.dragPicture = { part in pictureFile(part).flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider() }
-        actions.retry = { id in if messages.retry(id) == nil, let phoneID { messages.sayNotSent(phoneID) } }
+        actions.retry = { id in
+            guard let item = messages.outgoing.first(where: { $0.id == id }) else { return }
+            if item.unconfirmed { confirmRetry(item) } else { retry(id) }
+        }
         actions.discard = { messages.discard($0) }
         actions.requestImage = { part in if let phoneID { messages.requestImage(phoneID, partID: part) } }
         actions.copyCode = { message in
@@ -852,6 +860,24 @@ private struct MessagesLiveView: View {
             if case let .thread(open)? = selection.target, ids.contains(open) { selection.target = nil }
             finishBulk(ids)
         }
+        if let window = MessagesWindowController.current { alert.beginSheetModal(for: window, completionHandler: finish) } else { finish(alert.runModal()) }
+    }
+
+    private func retry(_ id: String) {
+        // The phone may have confirmed it while the question was open.
+        guard let item = messages.outgoing.first(where: { $0.id == id && $0.failed }) else { return }
+        if messages.retry(id) == nil { messages.sayNotSent(item.phoneID) }
+    }
+
+    /// The phone never said how it went, so the first one may have gone out.
+    private func confirmRetry(_ item: SmsOutgoing) {
+        let alert = NSAlert()
+        alert.messageText = L10n.text("sms.retry.unconfirmed", fallback: "Send this text again?")
+        alert.informativeText = String(format: L10n.text("sms.retry.unconfirmed.detail", fallback: "%@ didn\u{2019}t confirm the first one, so it may arrive twice."),
+                                       pairing.phoneName(item.phoneID))
+        alert.addButton(withTitle: L10n.text("folders.action.sendAgain", fallback: "Send Again"))
+        alert.addButton(withTitle: L10n.text("action.cancel", fallback: "Cancel"))
+        let finish: (NSApplication.ModalResponse) -> Void = { response in if response == .alertFirstButtonReturn { retry(item.id) } }
         if let window = MessagesWindowController.current { alert.beginSheetModal(for: window, completionHandler: finish) } else { finish(alert.runModal()) }
     }
 
@@ -2214,7 +2240,7 @@ private struct OutgoingBubble: View {
                 case .delivered:
                     Text(L10n.text("sms.status.delivered", fallback: "Delivered")).foregroundStyle(c.good)
                 case .failed, .refused:
-                    Text(item.unconfirmed ? String(format: L10n.text("sms.reason.unconfirmed", fallback: "%@ didn\u{2019}t confirm it."), phone) : smsFailureText(item.reason))
+                    Text(item.unconfirmed ? smsUnconfirmedText(phone) : smsFailureText(item.reason))
                         .foregroundStyle(c.warn).lineLimit(2)
                     Button(L10n.text("sms.retry", fallback: "Retry")) { actions.retry(item.id) }
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 22))

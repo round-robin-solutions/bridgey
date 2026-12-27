@@ -1697,6 +1697,8 @@
 "reply.unsent.failed" = "Уведомления с %@ сейчас недоступны.";
 "reply.unsent.tooLong" = "Ответ слишком длинный для отправки из уведомления.";
 "sms.retry" = "Повторить";
+"sms.retry.unconfirmed" = "Отправить это сообщение снова?";
+"sms.retry.unconfirmed.detail" = "%@ не подтвердил первую отправку, поэтому сообщение может прийти дважды.";
 "sms.search" = "Поиск по сообщениям";
 "sms.search.clear" = "Очистить поиск";
 "sms.search.conversations" = "Переписки";
