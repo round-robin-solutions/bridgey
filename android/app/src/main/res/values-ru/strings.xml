@@ -66,12 +66,10 @@
     <string name="stream_clipboard_failed_detail">Не удалось записать на этом телефоне</string>
     <string name="stream_file_unnamed">Файл</string>
     <string name="stream_file_sent_detail">Отправлен на %1$s</string>
-    <string name="stream_file_received_detail">С %1$s, в Download/Bridgey</string>
+    <string name="stream_file_received_detail">С %1$s</string>
     <string name="stream_file_failed_detail">Не доставлен, %1$s</string>
     <string name="stream_link_sent_title">Ссылка отправлена на %1$s</string>
-    <string name="stream_link_sent_detail">Откроется, когда вы нажмёте на неё там</string>
     <string name="stream_link_received_title">Ссылка с %1$s</string>
-    <string name="stream_link_received_detail">Ссылка</string>
     <plurals name="stream_alerts_title">
         <item quantity="one">%1$d уведомление</item>
         <item quantity="few">%1$d уведомления</item>
@@ -101,7 +99,7 @@
         <item quantity="other">%1$d уведомления %2$s</item>
     </plurals>
     <string name="settings_show_previews">Показывать превью в активности</string>
-    <string name="settings_show_previews_detail">Текст буфера, названия приложений и абоненты. Если выключено, хранятся только события.</string>
+    <string name="settings_show_previews_detail">Текст буфера, ссылки, названия приложений и абоненты. Если выключено, хранятся только события.</string>
     <string name="stream_shown_on">Показано на %1$s</string>
     <string name="stream_call_started_title">Звонок начат с %1$s</string>
     <string name="stream_call_started_detail">Звонок с этого телефона</string>

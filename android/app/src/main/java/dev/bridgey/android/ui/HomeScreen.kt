@@ -106,6 +106,7 @@ class HomeActions(
     /** Restarts discovery, announces this phone again and retries every paired device now. */
     val lookForDevices: () -> Unit = {},
     val live: LiveActions = LiveActions(),
+    val timeline: TimelineActions = TimelineActions(),
 )
 
 /** Light mode band: status bar + 64 dp app bar + 112 dp rings + 16 dp. */
@@ -162,10 +163,11 @@ fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostSta
                             if (shownFilter == StreamFilter.ALL) {
                                 StreamEmpty(stringResource(R.string.stream_empty_title), stringResource(if (state.rings.none { it.trusted }) R.string.stream_empty_unpaired else R.string.stream_empty_body))
                             } else {
-                                StreamEmpty(stringResource(R.string.stream_empty_filter_title), stringResource(R.string.stream_empty_filter_body))
+                                TimelineEmpty(shownFilter, actions.timeline)
                             }
                         },
                         modifier = Modifier.fillMaxSize(),
+                        timeline = actions.timeline,
                     )
                 }
             }
@@ -174,6 +176,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions, snackbar: SnackbarHostSta
             SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp)) { data ->
                 Snackbar(data, Modifier.springIn(), containerColor = BridgeyTheme.colors.onSurface, contentColor = BridgeyTheme.colors.background, shape = RoundedCornerShape(16.dp))
             }
+            TimelineUndoHost(actions.timeline.undo)
             HomeComposer(state, actions)
         }
     }

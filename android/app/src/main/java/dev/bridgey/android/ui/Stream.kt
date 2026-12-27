@@ -13,10 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.bridgey.android.FileTransferState
 import dev.bridgey.android.MacMediaState
 import dev.bridgey.android.R
@@ -170,7 +170,9 @@ fun ActivityItem.visual(): Pair<ImageVector, Tint> = when {
 @Composable
 fun itemTitle(item: ActivityItem, device: String): String {
     val show = LocalShowPreviews.current
+    if (show && item.url != null) return linkTitle(item.url)
     if (show && item.kind == ActivityKind.NOTIFICATIONS_SHOWN && item.appName != null) {
+        if (item.count == 1) return stringResource(R.string.timeline_app_alert, item.appName)
         return pluralStringResource(R.plurals.stream_app_alerts_title, item.count, item.count, item.appName)
     }
     if (show && item.kind == ActivityKind.CALL_SHOWN && item.preview != null) {
@@ -277,7 +279,11 @@ private fun itemTitleWithoutPreview(item: ActivityItem, device: String): String 
         item.fileName ?: stringResource(R.string.stream_file_unnamed)
     ActivityKind.LINK_SENT -> stringResource(R.string.stream_link_sent_title, device)
     ActivityKind.LINK_RECEIVED -> stringResource(R.string.stream_link_received_title, device)
-    ActivityKind.NOTIFICATIONS_SHOWN -> pluralStringResource(R.plurals.stream_alerts_title, item.count, item.count)
+    ActivityKind.NOTIFICATIONS_SHOWN -> if (item.count == 1) {
+        stringResource(R.string.timeline_alert)
+    } else {
+        pluralStringResource(R.plurals.stream_alerts_title, item.count, item.count)
+    }
     ActivityKind.CALL_SHOWN -> if (item.count == 1) {
         stringResource(R.string.stream_call_title)
     } else {
@@ -316,9 +322,10 @@ fun itemDetail(item: ActivityItem, device: String): String = when (item.kind) {
     ActivityKind.FILE_SENT -> stringResource(R.string.stream_file_sent_detail, device)
     ActivityKind.FILE_RECEIVED -> stringResource(R.string.stream_file_received_detail, device)
     ActivityKind.FILE_FAILED -> stringResource(R.string.stream_file_failed_detail, device)
-    ActivityKind.LINK_SENT -> stringResource(R.string.stream_link_sent_detail)
-    ActivityKind.LINK_RECEIVED -> stringResource(R.string.stream_link_received_detail)
-    ActivityKind.NOTIFICATIONS_SHOWN, ActivityKind.CALL_SHOWN -> stringResource(R.string.stream_shown_on, device)
+    // Without the address the title already names the device.
+    ActivityKind.LINK_SENT -> if (item.url != null && LocalShowPreviews.current) stringResource(R.string.timeline_link_sent_to, device) else ""
+    ActivityKind.LINK_RECEIVED -> if (item.url != null && LocalShowPreviews.current) stringResource(R.string.timeline_link_from, device) else ""
+    ActivityKind.NOTIFICATIONS_SHOWN, ActivityKind.CALL_SHOWN -> shownOnText(item, device)
     ActivityKind.CALL_STARTED -> stringResource(R.string.stream_call_started_detail)
     ActivityKind.WHATSAPP_CALL_STARTED -> stringResource(R.string.stream_whatsapp_call_detail)
     ActivityKind.CALL_WAITING -> stringResource(R.string.stream_call_waiting_detail)
@@ -379,8 +386,15 @@ fun StreamList(
     empty: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     leading: (LazyListScope.() -> Unit)? = null,
+    timeline: TimelineActions = TimelineActions(),
 ) {
     val tracker = remember { ArrivalTracker() }
+    // Back from another app: a received file may be gone, or an app uninstalled.
+    var visit by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        visit++
+        onPauseOrDispose {}
+    }
     val hasToday = rows.any { it is StreamRow.Header && it.section == DaySection.TODAY }
     val keys = buildList {
         live.forEach { add(it.key) }
@@ -417,7 +431,7 @@ fun StreamList(
                 is StreamRow.Item -> item(key = row.key, contentType = "item") {
                     val firstInRail = row.first && !(row.section == DaySection.TODAY && live.isNotEmpty())
                     ArrivingItem(row.key, tracker) {
-                        StreamItemRow(row, deviceName(row.item), now, firstInRail)
+                        TimelineRow(row, deviceName(row.item), now, firstInRail, visit, timeline)
                     }
                 }
             }
@@ -474,57 +488,6 @@ private fun Modifier.rail(first: Boolean, last: Boolean, color: androidx.compose
     val top = if (first) tileCenter.dp.toPx() else -8.dp.toPx()
     val bottom = if (last) tileCenter.dp.toPx() else size.height
     if (bottom > top) drawLine(color, Offset(x, top), Offset(x, bottom), strokeWidth = 2.dp.toPx())
-}
-
-@Composable
-private fun StreamItemRow(row: StreamRow.Item, device: String, now: Long, first: Boolean) {
-    val colors = BridgeyTheme.colors
-    val item = row.item
-    val (icon, tint) = item.visual()
-    val names = deliveredNames(item, device)
-    val title = itemTitle(item, names)
-    val quote = itemQuote(item)
-    // One copy to several devices: how it went on the others comes first.
-    val states = peerStatesText(item)
-    val detail = listOfNotNull(states, quote ?: itemDetail(item, names)).joinToString(" \u00B7 ")
-    val time = timeLabel(item.atMillis, now, row.section)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = if (row.last) 0.dp else 8.dp)
-            // 80 dp, taller when large text wraps; the rail and the card stretch to the row.
-            .height(IntrinsicSize.Min)
-            .heightIn(min = 80.dp)
-            .semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.width(40.dp).fillMaxHeight().rail(first, row.last, colors.outlineVariant),
-            contentAlignment = Alignment.Center,
-        ) { IconTile(icon, tint, corner = 20.dp) }
-        Row(
-            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(colors.surface1).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val large = largeText()
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(title, style = BridgeyType.itemTitle, maxLines = if (large) 3 else if (item.kind.isClipOffer || item.kind.isFolder) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(time, style = BridgeyType.small, color = colors.onSurfaceVariant, maxLines = 1)
-                }
-                Text(
-                    detail,
-                    style = BridgeyType.itemBody,
-                    color = if (quote != null && states == null && !item.sensitive) colors.onSurface else colors.onSurfaceVariant,
-                    maxLines = if (large) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
-    }
 }
 
 @Composable
