@@ -163,6 +163,7 @@ class BridgeyApplication : Application() {
         uiPreferences = UiPreferences(this)
         activityLog = ActivityLog(File(noBackupFilesDir, ActivityLog.FILE_NAME), Executors.newSingleThreadExecutor())
         activity = ActivityRecorder(activityLog, pairing, applicationScope) { uiPreferences.showPreviews.value }.also { it.start() }
+        applicationScope.launch { uiPreferences.showPreviews.collect { on -> if (!on) activityLog.forgetDetails() } }
         startSettingsSync()
         backgroundClipboardSource = LogcatClipboardSource(
             this,

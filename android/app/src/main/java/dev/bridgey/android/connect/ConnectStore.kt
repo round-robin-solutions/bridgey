@@ -98,7 +98,7 @@ class AndroidConnectStore(context: Context) : ConnectStore {
     }
 
     private companion object {
-        const val WRAP_ALIAS = "bridgey.connect.wrap.v1"
+        const val WRAP_ALIAS = dev.bridgey.android.setup.LocalDataReset.CONNECT_WRAP_ALIAS
     }
 }
 
@@ -153,6 +153,6 @@ class ConnectNodeKey {
     }
 
     private companion object {
-        const val ALIAS = "bridgey.connect.node.p256.v1"
+        const val ALIAS = dev.bridgey.android.setup.LocalDataReset.CONNECT_NODE_ALIAS
     }
 }

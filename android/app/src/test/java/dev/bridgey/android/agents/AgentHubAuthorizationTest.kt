@@ -100,6 +100,13 @@ class AgentHubAuthorizationTest {
             .single { it.tag.startsWith(prefix) }.tag.removePrefix(prefix)
     }
 
+    @Test fun aServerPairedAgainStartsWithNothingAllowed() {
+        grant("a", AgentGrant.CODES); grant("b", AgentGrant.CODES)
+        hub.paired("a")
+        assertFalse(hub.isOn("a", AgentGrant.CODES))
+        assertTrue(hub.isOn("b", AgentGrant.CODES))
+    }
+
     @Test fun revokingOneReaderCancelsItsWaitWhileAnotherReaderReceives() {
         grant("a", AgentGrant.CODES); grant("b", AgentGrant.CODES)
         query("a"); query("b")

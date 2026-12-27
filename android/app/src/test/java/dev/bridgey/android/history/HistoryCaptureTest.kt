@@ -112,6 +112,8 @@ class HistoryCaptureTest {
     fun aNumberAsTheSenderIsNotACode() {
         val entry = take(posted("What is the wifi password?", title = "+91 98765 43210")).single()
         assertEquals("+91 98765 43210" to "What is the wifi password?", entry.title to entry.text)
+        // A number to call beside the code does not make the title harmless.
+        assertEquals("", take(posted("Call us", title = "482913 is your code, +91 98765 43210", key = "both")).single().title)
     }
 
     @Test

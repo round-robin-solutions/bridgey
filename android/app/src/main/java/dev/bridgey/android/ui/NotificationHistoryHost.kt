@@ -147,17 +147,23 @@ private fun shareText(context: Context, text: String): Boolean =
 /** Settings › Privacy. */
 @Composable
 internal fun rememberHistorySettings(
-    history: NotificationHistory, access: Boolean, allowAccess: () -> Unit, open: () -> Unit,
+    history: NotificationHistory, access: Boolean, forwarding: Boolean, allowAccess: () -> Unit, open: () -> Unit,
 ): Pair<HistorySettingsState, HistorySettingsActions> {
     val choices by history.choices.collectAsStateWithLifecycle()
     val count by history.count.collectAsStateWithLifecycle()
     return HistorySettingsState(choices.on, access, count) to HistorySettingsActions(
         turnOn = {
             history.setOn(true)
-            if (!access) allowAccess()
+            askForHistoryAccess(access, forwarding, allowAccess, open)
         },
         turnOff = history::turnOff,
         clear = history::clear,
         open = open,
     )
+}
+
+/** Where allowing access would also start forwarding, the page goes first: it says so, beside its Allow access button. */
+internal fun askForHistoryAccess(access: Boolean, forwarding: Boolean, allowAccess: () -> Unit, openPage: () -> Unit) {
+    if (access) return
+    if (forwarding) openPage() else allowAccess()
 }

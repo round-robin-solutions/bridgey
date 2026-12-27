@@ -1278,7 +1278,8 @@ private fun BridgeyApp(
                         sharingWith = { id -> settings.isEnabled(BridgeyFeature.SCREEN, id) },
                     )
                     val (historySettings, historySettingsActions) = dev.bridgey.android.ui.rememberHistorySettings(
-                        notificationHistory, notificationAccessEnabled, onOpenNotificationAccessSettings,
+                        notificationHistory, notificationAccessEnabled,
+                        forwarding = settingsState.globalFeatures[BridgeyFeature.NOTIFICATIONS] != false, onOpenNotificationAccessSettings,
                     ) { openNotificationHistory(null) }
                     val settingsUi =
                         SettingsState(

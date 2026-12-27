@@ -17,6 +17,18 @@ class NotificationHistoryModelTest {
     /** 24 December 2026, 12:00 in India. */
     private val noon = 1_798_093_800_000L
 
+    /** Settings used to open Android's page at once, and allowing access there also started forwarding, unsaid. */
+    @Test fun turningItOnInSettingsShowsThePageThatSaysForwardingStartsToo() {
+        fun asked(access: Boolean, forwarding: Boolean): String? {
+            var went: String? = null
+            askForHistoryAccess(access, forwarding, allowAccess = { went = "android" }, openPage = { went = "page" })
+            return went
+        }
+        assertEquals("page", asked(access = false, forwarding = true))
+        assertEquals("nothing more to say", "android", asked(access = false, forwarding = false))
+        assertEquals(null, asked(access = true, forwarding = true))
+    }
+
     private fun entry(id: Long, at: Long, app: String, name: String, title: String = "T$id", text: String = "text", code: Boolean = false) =
         HistoryEntry(id, at, app, name, title, text, code)
 

@@ -8,6 +8,7 @@ import android.os.Build
 import dev.bridgey.android.codes.CodeGuard
 import dev.bridgey.android.imageExtension
 import dev.bridgey.android.isUuid
+import dev.bridgey.android.ui.UiPreferences
 import java.io.File
 import java.security.MessageDigest
 import java.text.Normalizer
@@ -189,6 +190,8 @@ object ClipHistoryRules {
 class ClipHistorySearch {
     private val folded = HashMap<Pair<String, String>, String>()
 
+    /** Off the main thread; a search that was replaced may still be finishing. */
+    @Synchronized
     fun filter(entries: List<ClipEntry>, query: String): List<ClipEntry> {
         val words = ClipHistoryRules.words(query)
         if (words.isEmpty()) return entries
@@ -218,13 +221,21 @@ class ClipHistoryStore(
     /** Newest first; null until loaded. */
     val entries: StateFlow<List<ClipEntry>?> = mutableEntries.asStateFlow()
 
-    private val mutablePaused = MutableStateFlow(preferences.getBoolean(KEY_PAUSED, false))
+    private val mutablePaused = MutableStateFlow(startsPaused())
 
     /** Keep new clips is off: nothing new is kept. What is kept stays. */
     val paused: StateFlow<Boolean> = mutablePaused.asStateFlow()
 
     init {
         later(::load)
+    }
+
+    /** The first time, someone who had activity previews off starts paused: until then no text of their clips was stored. */
+    private fun startsPaused(): Boolean {
+        if (!preferences.contains(KEY_PAUSED)) {
+            preferences.edit().putBoolean(KEY_PAUSED, !preferences.getBoolean(UiPreferences.KEY_SHOW_PREVIEWS, true)).apply()
+        }
+        return preferences.getBoolean(KEY_PAUSED, false)
     }
 
     fun setPaused(paused: Boolean) {

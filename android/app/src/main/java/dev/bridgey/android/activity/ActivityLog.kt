@@ -632,6 +632,18 @@ class ActivityLog(
         }
     }
 
+    /** Previews were turned off: what they kept goes now, not when the items are seven days old. */
+    @Synchronized
+    fun forgetDetails() {
+        val updated = mutableItems.value.map {
+            // The app a code was read from is a record of that access, kept with previews off too.
+            it.copy(preview = null, packageName = null, url = null, appName = it.appName.takeIf { _ -> it.kind == ActivityKind.CODE_CLOUD_READ })
+        }
+        if (updated == mutableItems.value) return
+        mutableItems.value = updated
+        persist(updated)
+    }
+
     @Synchronized
     fun clear() {
         removedIds.clear()

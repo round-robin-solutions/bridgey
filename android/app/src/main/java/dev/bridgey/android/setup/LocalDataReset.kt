@@ -159,6 +159,12 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             // Which Macs may control this phone, bound to their keys: kept, a Mac paired again after Everything would get
             // its old grant back without being asked (security review 1.0).
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.control.PhoneControlGrants.FILE_NAME),
+            // The same for a server: what it may do here, and what is kept about it.
+            ResetTarget.Preferences("bridgey.agents"), ResetTarget.Preferences("bridgey.agents.grants"),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, "agents"),
+            // Connect away from home: the secret shared with each device, and this phone's key for the service.
+            ResetTarget.Preferences("bridgey.connect"),
+            ResetTarget.KeystoreAlias(LocalDataReset.CONNECT_WRAP_ALIAS), ResetTarget.KeystoreAlias(LocalDataReset.CONNECT_NODE_ALIAS),
             // Settings sync's first-connect answers belong with the pairings: Reset > Settings keeps them.
             ResetTarget.Preferences(dev.bridgey.android.sync.SettingsSyncController.ANSWER_PREFERENCES),
         ),
@@ -230,6 +236,8 @@ class LocalDataReset(private val environment: ResetEnvironment) {
 
     companion object {
         const val IDENTITY_ALIAS = "bridgey.identity.p256.v1"
+        const val CONNECT_WRAP_ALIAS = "bridgey.connect.wrap.v1"
+        const val CONNECT_NODE_ALIAS = "bridgey.connect.node.p256.v1"
 
         private val history = listOf(ResetItem.ACTIVITY, ResetItem.CLIPBOARD_HISTORY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)
         private val caches = listOf(
