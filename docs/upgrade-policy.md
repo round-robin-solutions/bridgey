@@ -184,7 +184,7 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
 | | | `connection.keep_wifi_awake` | Beta 8 (129147d) | `beta.8/` |
 | | | Feature `remote_input_draft1` (off by default) | Beta 9 (24a55f7) | `beta.9/` |
 | | | `files.folder_destination`, `files.folder_conflict`, `files.folder_default_place`, `files.folder_allow_replace`, `files.folder_recent` (JSON) | Beta 10 (af501f7) | `beta.10/` |
-| | | `clipboard.screenshot.enabled`, `logging.*` (9 switches) | Beta 11 (3ba3f65, 1c83719) | `beta.11/`, `beta.13/` |
+| | | `clipboard.screenshot.enabled`, `logging.*` (9 switches) | Beta 11 (3ba3f65, 1c83719) | `beta.11/`, `beta.13/`. `clipboard.screenshot.enabled` is not read since 27 December 2026 |
 | | | `files.allow_browse` (on by default; "Allow other devices to change files here" keeps `files.folder_allow_replace`) | 0.8.0-rr.1 (3118376) | `shared_prefs/0.8.0-rr.1/` |
 | | | `files.folder_include_hidden`, `files.folder_include_system` (both off by default, as the Mac's `folders.includeHidden` and `folders.includeSystem`) | 0.10.0-rr.1 | Not read since 27 December 2026, like `files.folder_conflict`, `notifications.smart_routing`, `calls.quiet.mode` and `calls.quiet.restoration`: the phone fixed these |
 | | | v0.9 automation: features `mac_actions_draft1` and `camera_draft1` in `global.*` and `device.*` (both on by default), `focus.share`, `focus.follow` | Merged after 0.8.0-rr.1-beta.1 (8c62f61, 08b2a15, bb5f5ca) | `shared_prefs/automation/` |
@@ -208,7 +208,7 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
 | Camera photos | `cacheDir/camera/` | JPEGs waiting to be sent to the Mac that asked; removed after an hour | Merged after 0.8.0-rr.1-beta.1 (08b2a15) | Rebuildable cache, name pinned in `StorageNamesTest` |
 | Phone control grants (which Macs may control this phone) | `noBackupFilesDir/phone-control-grants.json` (owner only, never synced) | `{version: 1, devices: {id: {mode (ask, always), key (64 hex, SHA-256 of the identity key)}}}`; Off was stored by removing the entry | 1.0 Beta 6 (b12651c7) | `phone-control/phone-control-grants.1.0.0-beta.6.json` |
 | | | Adds `unattended` (Unattended access, a Boolean; missing reads as on, any other value, null included, as off) and `off` entries (an explicit Off; written without `key` when it stands for an entry that did not decode); a Mac without an entry, or with one for another key, is Default. An entry that does not decode is Off for that Mac whatever its key; a file that cannot be read, or has another version, turns the switch off and keeps every device ID it still names as Off | Unattended access (26 Nov) | `phone-control/phone-control-grants.malformed.json` |
-| Other preferences | `bridgey.places` (Beta 10, 552f197), `bridgey.remote` (Beta 9, 24a55f7), `bridgey.screenshot` (Beta 11, 3ba3f65), `bridgey_codes` (Beta 13, 9e23012) | Owned by the Files, remote control, screenshot and codes features | As listed | None yet (deferred) |
+| Other preferences | `bridgey.places` (Beta 10, 552f197), `bridgey.remote` (Beta 9, 24a55f7), `bridgey.screenshot` (Beta 11, 3ba3f65), `bridgey_codes` (Beta 13, 9e23012) | Owned by the Files, remote control and codes features; `bridgey.screenshot` is not read since 27 December 2026, only cleared by Reset | As listed | None yet (deferred) |
 
 ## Known gaps (to close before 1.0)
 
@@ -218,7 +218,7 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
   replaces the file; the address book is rebuilt from Bonjour and connections.
 - On Android, an address book entry that is not a JSON object drops the whole book (a bad address
   inside an entry is dropped on its own).
-- The Android preferences of Files places, remote control, fresh screenshots and code access have
+- The Android preferences of Files places, remote control and code access have
   no migration fixtures yet.
 - A macOS downgrade below Beta 8 loses pairing in the older build (see Downgrades).
 

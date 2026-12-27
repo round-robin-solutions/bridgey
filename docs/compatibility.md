@@ -73,7 +73,7 @@ The app supports Android 8.0 (API 26, `minSdk`) and up. It is built for Android 
 | --- | --- | --- |
 | 8.0 to 8.1 | 26 to 27 | Lowest supported version. |
 | 9 | 28 | Diagnostics add the app standby bucket from here (see [diagnostics](diagnostics.md)). |
-| 10 to 12L | 29 to 32 | Android 10 and later let an app read the clipboard only while it is on screen (see below). Photo access for "Send a fresh screenshot" uses the older storage permission up to Android 12L. |
+| 10 to 12L | 29 to 32 | Android 10 and later let an app read the clipboard only while it is on screen (see below). Photo and video access uses the older storage permission up to Android 12L. |
 | 13 to 14 | 33 to 34 | Notification permission is a runtime prompt. Android 13 adds the sensitive-clip flag that Bridgey honours. "Keep Wi-Fi awake" applies to Android 13 and older only. Photo access has a "selected photos only" mode, which cannot see new screenshots. Sideloaded apps hit "restricted settings" (see below). |
 | 15 | 35 | Android hides the text of notifications it thinks hold a code unless the phone is linked to the Mac (see below). |
 | 16 | 36 | As Android 15. |
