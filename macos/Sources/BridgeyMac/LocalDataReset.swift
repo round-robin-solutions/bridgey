@@ -225,7 +225,7 @@ struct LocalDataReset {
     static let settingsPrefixes = ["settings.", "media.", "shortcuts.", "folders.lastDestination.", "setup.", "send.", "phoneFiles."]
     static let settingsKeys = [UpdateChannel.defaultsKey, "SUEnableAutomaticChecks", "SUAutomaticallyUpdate",
                                "SUScheduledCheckInterval", "SUSkippedVersion", "SUSkippedMajorVersion",
-                               UpdateAllCoordinator.remoteStartKey, AutoUpdateCoordinator.choiceKey]
+                               UpdateAllCoordinator.remoteStartKey, AutoUpdateCoordinator.choiceKey, PanelLayout.defaultsKey]
     /// Not settings: the relay's random install ID (identity) and the record of accepted model terms.
     static let notSettingsKeys = ["settings.codes.installId", "settings.codes.model.acceptance"]
     static let identityKeys = ["deviceID", "settings.codes.installId"]

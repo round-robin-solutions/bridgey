@@ -131,6 +131,7 @@ struct SettingsModel {
     var showPreviews = true
     var reduceMotion = false
     var panelMoves = true
+    var panelLayout: PanelLayout = .standard
     var activityCount = 0
     var channel: UpdateChannel = .stable
     var automaticallyChecks = false
@@ -325,6 +326,7 @@ struct SettingsActions {
     var exportDiagnostics: () -> Void = {}
     var setReduceMotion: (Bool) -> Void = { _ in }
     var setPanelMoves: (Bool) -> Void = { _ in }
+    var setPanelLayout: (PanelLayout) -> Void = { _ in }
     var usePhoneLinks: () -> Void = {}
     var setChannel: (UpdateChannel) -> Void = { _ in }
     var setAutomaticallyChecks: (Bool) -> Void = { _ in }
@@ -1861,6 +1863,7 @@ struct LiveSettingsView: View {
         model.showPreviews = settings.showActivityPreviews
         model.reduceMotion = settings.reduceMotion
         model.panelMoves = settings.panelMotion == .move
+        model.panelLayout = settings.panelLayout
         model.activityCount = activity.items.count
         model.channel = updater.channel
         model.automaticallyChecks = updater.automaticallyChecks
@@ -2112,6 +2115,7 @@ struct LiveSettingsView: View {
         actions.exportDiagnostics = { pairing.exportDiagnostics() }
         actions.setReduceMotion = { settings.setReduceMotion($0) }
         actions.setPanelMoves = { settings.setPanelMotion($0 ? .move : .fade) }
+        actions.setPanelLayout = { settings.setPanelLayout($0) }
         actions.usePhoneLinks = { makeDefaultPhoneLinkHandler() }
         actions.setChannel = { updater.setChannel($0) }
         actions.setAutomaticallyChecks = { updater.setAutomaticallyChecks($0) }

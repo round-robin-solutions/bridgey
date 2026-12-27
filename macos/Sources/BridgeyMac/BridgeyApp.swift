@@ -97,6 +97,10 @@ enum MenuBarHost {
         Task { @MainActor [weak controller] in controller?.prepareContent() }
         controller.reduceMotion = { settings.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         controller.panelMotion = { settings.panelMotion }
+        controller.panelLayout = {
+            PanelLayout.shown(settings.panelLayout, onboardingDone: settings.hasCompletedOnboarding,
+                              hasPairedDevice: !pairing.trustedDeviceIDs.isEmpty)
+        }
         // Right-click: the short menu Mac users expect from a menu bar icon.
         controller.iconMenu = {
             [
@@ -115,6 +119,10 @@ enum MenuBarHost {
         }
         status = controller
         MenuBarDropController.shared.attach(pairing: pairing, status: controller)
+        Publishers.CombineLatest3(settings.$panelLayout, settings.$hasCompletedOnboarding, pairing.$trustedDeviceIDs)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in controller.refreshLayout() }
+            .store(in: &subscriptions)
         Publishers.CombineLatest3(pairing.$state, pairing.remoteInput.$active, pairing.macScreen.$active)
             .receive(on: DispatchQueue.main)
             .sink { state, active, screen in

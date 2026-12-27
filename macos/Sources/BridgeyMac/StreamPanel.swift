@@ -22,6 +22,7 @@ enum NotificationPrompt: Equatable { case request, openSettings }
 
 struct PanelModel {
     var onboardingDone = true
+    var panelLayout: PanelLayout = .standard
     /// Once after an update from before v0.10 setup: "See what's new and review your setup".
     var showsSetupReview = false
     var state: PairingState = .idle

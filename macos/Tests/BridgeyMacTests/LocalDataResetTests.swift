@@ -37,6 +37,7 @@ final class LocalDataResetTests: XCTestCase {
         "settings.sms.enabled", "settings.sms.keepOnMac",
         // Calls from other apps
         "settings.calls.otherApps",
+        "panel.layout",
     ]
     private let identityKeys = ["deviceID", "settings.codes.installId"]
     private let trustKeys = ["trustedDeviceIDs", "trusted.11111111-1111-1111-1111-111111111111.name", "protocolPin.11111111-1111-1111-1111-111111111111",

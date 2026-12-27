@@ -418,6 +418,8 @@ enum SettingsSearchRegistry {
             row("general.login", .general, L10n.text("settings.launchAtLogin", fallback: "Launch at login"), nil, login),
             row("general.reduceMotion", .general, L10n.text("settings.reduceMotion", fallback: "Reduce motion"),
                 L10n.text("settings.reduceMotion.detail", fallback: "Fade between screens; nothing moves or bounces"), motion, sync: .reduceMotion),
+            row("general.panelLayout", .general, more: true, L10n.text("panel.layout", fallback: "Panel layout"), nil,
+                ["menu bar", "panel", "wide", "width", "two columns", "standard", "панель", "широкий", "ширина", "две колонки"]),
             row("general.panelMotion", .general, more: true, L10n.text("settings.panelMotion", fallback: "Animate the menu bar panel"), nil,
                 motion + ["menu bar", "panel", "animation", "панель", "анимация"]),
             row("general.sync", .sync, L10n.text("settings.sync", fallback: "Sync settings with paired devices"),
