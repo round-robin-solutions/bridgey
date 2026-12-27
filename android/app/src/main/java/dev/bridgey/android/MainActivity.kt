@@ -113,6 +113,7 @@ import dev.bridgey.android.ui.SettingsDeepLink
 import dev.bridgey.android.ui.settingsRoute
 import dev.bridgey.android.ui.UiPreferences
 import dev.bridgey.android.ui.deviceIcon
+import dev.bridgey.android.ui.devicePlatform
 import dev.bridgey.android.ui.deviceRings
 import dev.bridgey.android.ui.transferCards
 import dev.bridgey.android.ui.motion.LocalMotion
@@ -692,10 +693,11 @@ private fun BridgeyApp(
     val phoneRinging by pairing.phoneRinging.collectAsStateWithLifecycle()
     val trustedDevices by pairing.trustedDevices.collectAsStateWithLifecycle()
     val receivedLink by pairing.quickActions.receivedLink.collectAsStateWithLifecycle()
+    val media by pairing.quickActions.media.collectAsStateWithLifecycle()
     val deviceMedia by pairing.deviceMedia.collectAsStateWithLifecycle()
     val macCatalogs by pairing.macActions.catalogs.collectAsStateWithLifecycle()
     val macLive by pairing.macActions.live.collectAsStateWithLifecycle()
-    // Share screen with Macs: the hub lives in the application (absent in previews and tests).
+    // Share screen with other devices: the hub lives in the application (absent in previews and tests).
     val screenHub = (LocalContext.current.applicationContext as? BridgeyApplication)?.takeIf { it.isPrimaryUser }?.screenShare
     val screenState by (screenHub?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(dev.bridgey.android.screen.ScreenShareState()) })
         .collectAsStateWithLifecycle()
@@ -865,8 +867,8 @@ private fun BridgeyApp(
             val from = pairing.phoneRingingDeviceId
             add(LiveCard.Ringing(rings.firstOrNull { it.deviceId != null && it.deviceId == from }?.name ?: connected?.peerName ?: context.getString(R.string.brand_name)))
         }
-        receivedLink?.takeIf { link -> link.deviceId?.let { pairing.isFeatureAvailable(BridgeyFeature.LINKS, it) } ?: linksAvailable }
-            ?.let { add(LiveCard.Link(it.url, it.deviceName)) }
+        // It stays when its sender disconnects; turning Links off for that device clears it.
+        receivedLink?.let { add(LiveCard.Link(it.url, it.deviceName)) }
         addAll(transferCards(fileTransfers))
     }
     // The target's media on Home while it plays. The media state belongs to the selected device, so both must agree.
@@ -911,7 +913,7 @@ private fun BridgeyApp(
     )
     val liveActions = liveActionsFor(null)
     fun cardsOf(deviceId: String): List<LiveCard> = dev.bridgey.android.ui.deviceLiveCards(
-        homeLive, deviceId, ringing = pairing.isRingingThisPhone(deviceId), linkFrom = receivedLink?.deviceId,
+        homeLive, deviceId, ringing = pairing.phoneRingingDeviceId == deviceId, linkFrom = receivedLink?.deviceId,
     )
     // Files 2.0: the in-app attach sheet is the main way to send; the system pickers are its Browse… fallback.
     val attach = rememberAttachUi(pairing, snackbar)
@@ -1059,7 +1061,7 @@ private fun BridgeyApp(
         devicePages = rings.mapNotNullTo(HashSet()) { ring -> ring.deviceId.takeIf { ring.trusted } },
         notificationAccess = notificationAccessEnabled,
         turnOnNotificationAccess = { permissionPrompt = PermissionPrompt.NotificationForwarding },
-        copied = pairing::timelineCopied,
+        copied = pairing::linkCopied,
         openDevice = { stack.push(Route.Device(it)) },
         openUpdates = { updateAllSheet = true },
         openCodes = {
@@ -1148,7 +1150,7 @@ private fun BridgeyApp(
                                 battery = connection?.state?.battery,
                                 connected = isConnected,
                                 available = available,
-                                ringing = isConnected && (connection?.state?.ringing == true || phoneRinging && pairing.isRingingThisPhone(route.deviceId)),
+                                ringing = isConnected && (connection?.state?.ringing == true || phoneRinging && pairing.phoneRingingDeviceId == route.deviceId),
                                 permissions = PermissionOrder.filter { features -> features.all(BuildGates::featureBuilt) }.map { features ->
                                     val deviceId = ring.deviceId!!
                                     PermissionRow(
@@ -1339,9 +1341,6 @@ private fun BridgeyApp(
                                 callLogBuilt = BuildGates.callLog,
                                 askFirst = settingsState.dialerAskFirst,
                                 notificationsAllowed = appNotificationsEnabled,
-                                macs = trustedDevices.filterNot { it.isAgent }.map {
-                                    dev.bridgey.android.ui.DialerMac(it.id, it.name, settingsState.deviceFeatures[it.id]?.get(BridgeyFeature.DIALER) == true)
-                                },
                             ),
                             connect = connectSettingsState(settingsState.connectAway, connectStatus),
                             developerMenu = developerOn,
@@ -1494,7 +1493,6 @@ private fun BridgeyApp(
                                     if (on && !appNotificationsEnabled) permissionPrompt = PermissionPrompt.BridgeyNotifications
                                 },
                                 allowNotifications = { permissionPrompt = PermissionPrompt.BridgeyNotifications },
-                                setMacAllowed = { id, on -> settings.setForDevice(id, BridgeyFeature.DIALER, on) },
                             ),
                             messages = dev.bridgey.android.ui.MessagesSettingsActions(
                                 setReplyAsSms = settings::setSmsReplyAsSms,
@@ -1525,7 +1523,8 @@ private fun BridgeyApp(
                             actions = settingsUiActions,
                             pairedNames = trustedDevices.map { it.name },
                             nearby = peers.map { peer ->
-                                dev.bridgey.android.ui.SetupNearbyMac(peer.key, peer.deviceNameHint, trustedDevices.any { it.id == peer.deviceIdHint })
+                                dev.bridgey.android.ui.SetupNearbyMac(peer.key, peer.deviceNameHint, trustedDevices.any { it.id == peer.deviceIdHint },
+                                    devicePlatform(null, peer.platformHint, peer.deviceNameHint))
                             },
                             onPair = { mac ->
                                 peers.firstOrNull { it.key == mac.key }?.let { peer -> peer.host?.let { pairing.pair(it, peer.port ?: 42_458, peer.deviceNameHint, peer.deviceIdHint, peer.addresses) } }
@@ -1955,7 +1954,7 @@ internal fun PairDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        DeviceGlyph(RingState.NEARBY.style(), deviceIcon(peer.platformHint), 40.dp, iconSize = 18.dp)
+                        DeviceGlyph(RingState.NEARBY.style(), deviceIcon(devicePlatform(null, peer.platformHint, peer.deviceNameHint)), 40.dp, iconSize = 18.dp)
                         Column(Modifier.weight(1f)) {
                             Text(peer.deviceNameHint, style = BridgeyType.itemTitle)
                             Text(

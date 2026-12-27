@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Share screen with Macs under unattended access: it cannot be turned on while a Mac controls the phone, and turning it
+ * Share screen with other devices under unattended access: it cannot be turned on while a Mac controls the phone, and turning it
  * on from another device through settings sync is not this phone's consent to be seen without asking.
  */
 @RunWith(RobolectricTestRunner::class)

@@ -225,7 +225,7 @@ class SendToMacModel(application: Application) : AndroidViewModel(application) {
 
     /** A share can be what started Bridgey: without its service, Android ends the process soon after the sheet closes. */
     private fun keepRunning() {
-        runCatching { app.startForegroundService(Intent(app, BridgeyConnectionService::class.java)) }
+        runCatching { BridgeyConnectionService.start(app) }
     }
 
     private fun sentTo(id: String) {

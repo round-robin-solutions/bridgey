@@ -352,7 +352,7 @@ private fun PreviewContent(plan: UpdatePlan, actions: UpdateAllActions) {
         SectionLabel(stringResource(R.string.update_all_skipped), Modifier.padding(start = 24.dp, top = 18.dp, bottom = 8.dp))
         DeviceList(plan.skipped.size) { index, shape ->
             val skip = plan.skipped[index]
-            DeviceRowFrame(shape, BridgeyIcons.LaptopMac, skip.name, muted = true) {
+            DeviceRowFrame(shape, namedDeviceIcon(skip.name), skip.name, muted = true) {
                 Text(skipText(skip.reason), style = BridgeyType.itemBody, color = colors.onSurfaceVariant)
             }
         }

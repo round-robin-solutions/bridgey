@@ -57,6 +57,7 @@ import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.activity.ActivityKind
 import dev.bridgey.android.activity.ActivityPeerState
 import dev.bridgey.android.activity.joinDeviceNames
+import dev.bridgey.android.isPhotoName
 import dev.bridgey.android.ui.motion.springIn
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
@@ -193,7 +194,7 @@ private fun RowTile(item: ActivityItem, facts: RowFacts) {
     val savedUri = facts.saved.uri
     val key = when {
         item.kind == ActivityKind.NOTIFICATIONS_SHOWN -> facts.packageName?.let(TimelineImages::appKey)
-        item.kind == ActivityKind.FILE_RECEIVED && facts.previews && facts.saved.state == SavedState.HERE && savedUri != null && isPicture(item.fileName) ->
+        item.kind == ActivityKind.FILE_RECEIVED && facts.previews && facts.saved.state == SavedState.HERE && savedUri != null && item.fileName?.let(::isPhotoName) == true ->
             TimelineImages.fileKey(savedUri)
         else -> null
     }
@@ -205,7 +206,7 @@ private fun RowTile(item: ActivityItem, facts: RowFacts) {
             modifier = Modifier.size(40.dp).clip(CircleShape).background(BridgeyTheme.colors.surface1),
         )
     } else {
-        val (icon, tint) = item.visual()
+        val (icon, tint) = item.kind.visual()
         IconTile(icon, tint, corner = 20.dp)
     }
 }

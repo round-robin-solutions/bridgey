@@ -2,7 +2,6 @@ package dev.bridgey.android.ui
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
-import android.text.format.Formatter
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.Image
@@ -58,8 +57,6 @@ import dev.bridgey.android.R
 import dev.bridgey.android.TransferBatch
 import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.activity.ActivityKind
-import dev.bridgey.android.activity.ActivityPeerState
-import dev.bridgey.android.activity.joinDeviceNames
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.MotionMode
 import dev.bridgey.android.ui.theme.BridgeyTheme
@@ -186,14 +183,6 @@ fun ActivityKind.visual(): Pair<ImageVector, Tint> = when (this) {
     ActivityKind.CODE_CLOUD_READ -> BridgeyIcons.Shield to Tint.PURPLE
 }
 
-/** Clipboard offers show what they carried: an image or a file, else the clipboard. */
-fun ActivityItem.visual(): Pair<ImageVector, Tint> = when {
-    kind == ActivityKind.CLIP_PASTE_FAILED || !kind.isClipOffer -> kind.visual()
-    content == "image" -> BridgeyIcons.Image to Tint.BLUE
-    content == "file" -> BridgeyIcons.Description to Tint.GREEN
-    else -> kind.visual()
-}
-
 @Composable
 fun itemTitle(item: ActivityItem, device: String): String {
     val show = LocalShowPreviews.current
@@ -205,103 +194,15 @@ fun itemTitle(item: ActivityItem, device: String): String {
     if (show && item.kind == ActivityKind.CALL_SHOWN && item.preview != null) {
         return stringResource(R.string.stream_call_from_title, item.preview)
     }
-    if (item.kind.isClipOffer) return clipTitle(item, device, if (show) item.fileName else null)
     if (item.kind.isFolder) return FolderText.itemTitle(LocalContext.current, item, device)
     return itemTitleWithoutPreview(item, device)
 }
 
-/** "Copied image from Personal Mac (2.1 MB)", "Pasted video.mp4 from OnePlus 11 (340 MB)", "Copied 3 files". */
-@Composable
-private fun clipTitle(item: ActivityItem, device: String, name: String?): String {
-    if (item.kind == ActivityKind.CLIP_PASTE_FAILED) return stringResource(R.string.stream_clip_failed_title, device)
-    val size = Formatter.formatShortFileSize(LocalContext.current, item.bytes ?: 0L)
-    val image = item.content == "image"
-    if (item.count > 1) {
-        val res = when (item.kind) {
-            ActivityKind.CLIP_OFFER_SENT -> if (image) R.plurals.stream_clip_sent_images else R.plurals.stream_clip_sent_files
-            ActivityKind.CLIP_OFFER_RECEIVED -> if (image) R.plurals.stream_clip_received_images else R.plurals.stream_clip_received_files
-            else -> if (image) R.plurals.stream_clip_pasted_images else R.plurals.stream_clip_pasted_files
-        }
-        return if (item.kind == ActivityKind.CLIP_OFFER_SENT) {
-            pluralStringResource(res, item.count, item.count)
-        } else {
-            pluralStringResource(res, item.count, item.count, device)
-        }
-    }
-    return when (item.kind) {
-        ActivityKind.CLIP_OFFER_SENT -> when {
-            image -> stringResource(R.string.stream_clip_sent_image, size)
-            item.content == "text" -> stringResource(R.string.stream_clip_sent_text, size)
-            name != null -> stringResource(R.string.stream_clip_sent_file, name, size)
-            else -> stringResource(R.string.stream_clip_sent_file_unnamed, size)
-        }
-        ActivityKind.CLIP_OFFER_RECEIVED -> when {
-            image -> stringResource(R.string.stream_clip_received_image, device, size)
-            item.content == "text" -> stringResource(R.string.stream_clip_received_text, device, size)
-            name != null -> stringResource(R.string.stream_clip_received_file, name, device, size)
-            else -> stringResource(R.string.stream_clip_received_file_unnamed, device, size)
-        }
-        else -> when {
-            image -> stringResource(R.string.stream_clip_pasted_image, device, size)
-            item.content == "text" -> stringResource(R.string.stream_clip_pasted_text, device, size)
-            name != null -> stringResource(R.string.stream_clip_pasted_file, name, device, size)
-            else -> stringResource(R.string.stream_clip_pasted_file_unnamed, device, size)
-        }
-    }
-}
-
-/** A clipboard item's quoted preview, "Hidden" for sensitive clips, or null to use the plain detail. */
-@Composable
-fun itemQuote(item: ActivityItem): String? {
-    if (item.kind != ActivityKind.CLIPBOARD_SENT && item.kind != ActivityKind.CLIPBOARD_RECEIVED) return null
-    if (item.sensitive) return stringResource(R.string.stream_clipboard_hidden)
-    val preview = item.preview?.takeIf { LocalShowPreviews.current } ?: return null
-    return "\u201C$preview\u201D"
-}
-
-/**
- * One copy names the devices it reached ("OnePlus 11 5G and MacBook Pro"); other items, older items
- * without devices, and arrivals (named by the first device) keep [device].
- */
-@Composable
-fun deliveredNames(item: ActivityItem, device: String): String {
-    val peers = item.peers?.takeIf { it.isNotEmpty() } ?: return device
-    if (item.kind != ActivityKind.CLIPBOARD_SENT && item.kind != ActivityKind.CLIP_OFFER_SENT) return device
-    val names = peers.filter { it.state == ActivityPeerState.DELIVERED }.map { it.deviceName }
-    return if (names.isEmpty()) device else joinDeviceNames(names, stringResource(R.string.stream_list_and))
-}
-
-/** "Waiting for Work Mac · Not delivered to Pixel" for a copy to several devices, "Also came through MacBook Pro" for an arrival; null when there is nothing to add. */
-@Composable
-fun peerStatesText(item: ActivityItem): String? {
-    val peers = item.peers?.takeIf { it.isNotEmpty() } ?: return null
-    val and = stringResource(R.string.stream_list_and)
-    fun names(state: ActivityPeerState) = peers.filter { it.state == state }.map { it.deviceName }.takeIf { it.isNotEmpty() }?.let { joinDeviceNames(it, and) }
-    val parts = if (item.kind == ActivityKind.CLIPBOARD_RECEIVED || item.kind == ActivityKind.CLIP_OFFER_RECEIVED) {
-        val others = peers.drop(1).map { it.deviceName }
-        listOfNotNull(others.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.stream_clip_also_from, joinDeviceNames(it, and)) })
-    } else {
-        listOfNotNull(
-            names(ActivityPeerState.PENDING)?.let { stringResource(R.string.stream_clip_waiting, it) },
-            names(ActivityPeerState.FAILED)?.let { stringResource(R.string.stream_clip_missed, it) },
-            names(ActivityPeerState.OFF)?.let {
-                stringResource(if (item.kind == ActivityKind.CLIP_OFFER_SENT) R.string.stream_clip_offers_off else R.string.stream_clip_off, it)
-            },
-        )
-    }
-    return parts.joinToString(" \u00B7 ").ifEmpty { null }
-}
-
 @Composable
 private fun itemTitleWithoutPreview(item: ActivityItem, device: String): String = when (item.kind) {
-    // Same as the Mac: an item that follows its devices is "Copied to", older items keep "Sent to".
-    ActivityKind.CLIPBOARD_SENT -> if (!item.peers.isNullOrEmpty()) {
-        stringResource(R.string.stream_clipboard_copied_to, device)
-    } else {
-        stringResource(R.string.stream_clipboard_sent_title, device)
-    }
-    ActivityKind.CLIPBOARD_RECEIVED -> stringResource(R.string.stream_clipboard_received_title, device)
-    ActivityKind.CLIPBOARD_RECEIVE_FAILED -> stringResource(R.string.stream_clipboard_failed_title)
+    // Clips are in the clipboard history: streamRows leaves out those an older version recorded.
+    ActivityKind.CLIPBOARD_SENT, ActivityKind.CLIPBOARD_RECEIVED, ActivityKind.CLIPBOARD_RECEIVE_FAILED,
+    ActivityKind.CLIP_OFFER_SENT, ActivityKind.CLIP_OFFER_RECEIVED, ActivityKind.CLIP_PASTED, ActivityKind.CLIP_PASTE_FAILED -> ""
     ActivityKind.FILE_SENT, ActivityKind.FILE_RECEIVED, ActivityKind.FILE_FAILED ->
         item.fileName ?: stringResource(R.string.stream_file_unnamed)
     ActivityKind.LINK_SENT -> stringResource(R.string.stream_link_sent_title, device)
@@ -324,8 +225,6 @@ private fun itemTitleWithoutPreview(item: ActivityItem, device: String): String 
     ActivityKind.FIND_MAC -> stringResource(R.string.stream_find_mac_title, device)
     ActivityKind.FIND_PHONE -> stringResource(R.string.stream_find_phone_title, device)
     ActivityKind.PAIRED -> stringResource(R.string.stream_paired_title, device)
-    ActivityKind.CLIP_OFFER_SENT, ActivityKind.CLIP_OFFER_RECEIVED, ActivityKind.CLIP_PASTED, ActivityKind.CLIP_PASTE_FAILED ->
-        clipTitle(item, device, null)
     ActivityKind.FOLDER_SENT, ActivityKind.FOLDER_RECEIVED, ActivityKind.FOLDER_INCOMPLETE -> FolderText.itemTitle(LocalContext.current, item, device)
     ActivityKind.UPDATE_AUTO_DONE, ActivityKind.UPDATE_AUTO_WAITING, ActivityKind.UPDATE_AUTO_SKIPPED,
     ActivityKind.UPDATE_AUTO_STARTED_BY, ActivityKind.UPDATE_AUTO_FAILED -> autoUpdateItemTitle(item, device)
@@ -335,17 +234,8 @@ private fun itemTitleWithoutPreview(item: ActivityItem, device: String): String 
 
 @Composable
 fun itemDetail(item: ActivityItem, device: String): String = when (item.kind) {
-    ActivityKind.CLIP_OFFER_SENT ->
-        stringResource(if (item.automatic) R.string.stream_clip_sent_auto else R.string.stream_clip_sent_detail, device)
-    ActivityKind.CLIP_OFFER_RECEIVED ->
-        stringResource(if (item.automatic) R.string.stream_clipboard_received_auto else R.string.stream_clipboard_received_detail)
-    ActivityKind.CLIP_PASTED -> stringResource(R.string.stream_clip_pasted_detail)
-    ActivityKind.CLIP_PASTE_FAILED -> stringResource(R.string.stream_clip_failed_detail)
-    ActivityKind.CLIPBOARD_SENT ->
-        stringResource(if (item.automatic) R.string.stream_clipboard_auto else R.string.stream_clipboard_sent_detail)
-    ActivityKind.CLIPBOARD_RECEIVED ->
-        stringResource(if (item.automatic) R.string.stream_clipboard_received_auto else R.string.stream_clipboard_received_detail)
-    ActivityKind.CLIPBOARD_RECEIVE_FAILED -> stringResource(R.string.stream_clipboard_failed_detail)
+    ActivityKind.CLIPBOARD_SENT, ActivityKind.CLIPBOARD_RECEIVED, ActivityKind.CLIPBOARD_RECEIVE_FAILED,
+    ActivityKind.CLIP_OFFER_SENT, ActivityKind.CLIP_OFFER_RECEIVED, ActivityKind.CLIP_PASTED, ActivityKind.CLIP_PASTE_FAILED -> ""
     ActivityKind.FILE_SENT -> stringResource(R.string.stream_file_sent_detail, device)
     ActivityKind.FILE_RECEIVED -> stringResource(R.string.stream_file_received_detail, device)
     ActivityKind.FILE_FAILED -> stringResource(R.string.stream_file_failed_detail, device)
@@ -527,7 +417,7 @@ internal fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, l
         is LiveCard.Ringing -> BridgeyIcons.MyLocation to Tint.PURPLE
         is LiveCard.Media -> BridgeyIcons.MusicNote to Tint.BLUE
         is LiveCard.Reconnecting -> (if (card.struggling) BridgeyIcons.WifiOff else BridgeyIcons.Sync) to (if (card.struggling) Tint.NEUTRAL else Tint.BLUE)
-        is LiveCard.PairingRequest -> BridgeyIcons.LaptopMac to (if (card.request.oldVersion) Tint.NEUTRAL else Tint.PURPLE)
+        is LiveCard.PairingRequest -> namedDeviceIcon(card.request.peerName) to (if (card.request.oldVersion) Tint.NEUTRAL else Tint.PURPLE)
         is LiveCard.PairingReady -> BridgeyIcons.Timer to Tint.PURPLE
         is LiveCard.UpdateAll -> BridgeyIcons.Update to Tint.PURPLE
     }

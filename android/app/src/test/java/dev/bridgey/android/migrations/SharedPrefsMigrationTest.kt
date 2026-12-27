@@ -114,7 +114,7 @@ class SharedPrefsMigrationTest(private val release: Int) {
         val state = settings.state.value
         assertEquals("Test Phone", state.deviceName)
 
-        // Share screen with Macs is off by default even on installs from before off-until-chosen.
+        // Share screen with other devices is off by default even on installs from before off-until-chosen.
         val globals = BridgeyFeature.entries.associateWith { it != BridgeyFeature.CLIPBOARD && it != BridgeyFeature.MEDIA && it != BridgeyFeature.SCREEN }
             .plus(BridgeyFeature.REMOTE_INPUT to (release >= 9))
             .plus(BridgeyFeature.PING to !pingOff)

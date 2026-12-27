@@ -100,7 +100,7 @@ fun SendToMacSheet(
                                     mac.sessionId == null -> stringResource(R.string.share_offline)
                                     !mac.allowed -> stringResource(R.string.ux_share_off_there, mac.name)
                                     mac.server -> stringResource(R.string.ux_share_server)
-                                    mac.presence?.activeAge(SystemClock.elapsedRealtime()) != null -> stringResource(R.string.share_active)
+                                    mac.presence?.activeAge(SystemClock.elapsedRealtime()) != null -> stringResource(R.string.destination_active)
                                     else -> null
                                 }
                                 label?.let { Text(it, style = BridgeyType.itemBody, color = colors.onSurfaceVariant) }

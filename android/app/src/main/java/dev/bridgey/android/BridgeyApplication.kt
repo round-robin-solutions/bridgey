@@ -75,7 +75,7 @@ class BridgeyApplication : Application() {
     lateinit var remotePreferences: RemoteInputPreferences
         private set
 
-    /** Share screen with Macs (draft screen_draft1): consent, the stream and its state. */
+    /** Share screen with other devices (draft screen_draft1): consent, the stream and its state. */
     lateinit var screenShare: dev.bridgey.android.screen.ScreenShareHub
 
     /** The Mac controls the phone (phone_control_draft1): grants, the accessibility service and control sessions. */

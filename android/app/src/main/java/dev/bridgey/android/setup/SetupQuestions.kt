@@ -61,7 +61,7 @@ enum class SetupSetting(val default: String) {
     FEATURE_MAC_ACTIONS("true"),
     FEATURE_MEDIA("true"),
     FEATURE_CAMERA("true"),
-    /** Share screen with Macs: off by default on every install, even those from before 0.10. */
+    /** Share screen with other devices: off by default on every install, even those from before 0.10. */
     FEATURE_SCREEN("false"),
     FEATURE_LINKS("true"),
     /** Find and Ping: one switch for both. */

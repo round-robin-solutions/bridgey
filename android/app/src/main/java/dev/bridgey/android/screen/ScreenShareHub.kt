@@ -202,7 +202,7 @@ class ScreenShareHub(
     // MARK: Unattended access
 
     /**
-     * A grant, Unattended access, Share screen with Macs or a device's kind changed: a screenshot share that is no longer
+     * A grant, Unattended access, Share screen with other devices or a device's kind changed: a screenshot share that is no longer
      * allowed ends at once and the Mac hears `disabled`. A video share stays: the person approved it on this phone.
      */
     fun accessChanged() {

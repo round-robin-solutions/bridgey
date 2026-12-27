@@ -86,12 +86,11 @@ class DialerScreenshotTest {
             globalFeatures = sample.globalFeatures + (BridgeyFeature.CALL_QUIET to false) + (BridgeyFeature.DIALER to true),
             dialer = DialerSettingsState(
                 placeAllowed = true, contactsAllowed = true, callLogAllowed = false, askFirst = false,
-                macs = listOf(DialerMac("mac-1", "Work Mac", allowed = true), DialerMac("mac-2", "MacBook Air", allowed = false)),
             ),
         )
     }
 
-    /** The Calls page scrolled to the Calls window: the switch, permissions, Ask first and the Macs. */
+    /** The Calls page scrolled to the Calls window: the switch, permissions and Ask first. */
     private fun settingsPage() = capture("calls-window-settings") {
         val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 1)
         SettingsScreen(state = state, actions = SettingsActions(), section = SettingsSection.CALLS, listState = list)

@@ -126,7 +126,7 @@ internal fun DeviceControls(state: DeviceState, actions: DeviceActions, modifier
         if (BridgeyFeature.REMOTE_INPUT in state.available) Control(stringResource(R.string.remote_entry_title), BridgeyIcons.Mouse, actions.remoteControl) else null,
         // See Mac screens here, and this Mac lets the phone see its screen.
         if (BridgeyFeature.SCREEN_CONTROL in state.available) Control(stringResource(R.string.display_entry_title), BridgeyIcons.DesktopMac, actions.seeScreen) else null,
-        // Share screen with Macs here, Show phone screens on the Mac. A running share has its own card with Stop.
+        // Share screen with other devices here, Show phone screens on the Mac. A running share has its own card with Stop.
         if (BridgeyFeature.SCREEN in state.available && state.screen?.active != true) {
             Control(stringResource(R.string.screen_entry_title), BridgeyIcons.ScreenShare, actions.shareScreen)
         } else {

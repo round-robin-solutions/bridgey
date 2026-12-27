@@ -51,7 +51,7 @@ import org.json.JSONObject
  * - `display-control` with `--es state on|off`: Control on or off in the running viewer, as its button does.
  * - `display-status`: the viewer: phase, Mac name, geometry, control, decoded frames a second, decode time, frames
  *   lost, and the Mac's latest stats.
- * - `screen-on`: Share screen with Macs on, for every Mac (fresh installs start with it off).
+ * - `screen-on`: Share screen with other devices on, for every Mac (fresh installs start with it off).
  * - `control-grant` with `--es mode off|ask|always`: the phone control grant for every paired Mac, as Settings sets it.
  * - `control-answer` with `--es state allow|deny`: answers the prompt showing now, as its buttons do.
  * - `control-stop`: Stop on the indicator.

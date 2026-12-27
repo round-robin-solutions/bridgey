@@ -103,11 +103,6 @@ internal fun packageOf(item: ActivityItem, applications: Map<String, String>, pr
 internal fun linkTitle(url: String): String =
     url.substringAfter("://").substringBefore('?').substringBefore('#').removePrefix("www.").trimEnd('/').ifEmpty { url }
 
-/** A received file that has a picture to show, by its name. */
-internal fun isPicture(name: String?): Boolean = name?.substringAfterLast('.', "")?.lowercase() in PictureExtensions
-
-private val PictureExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif", "bmp")
-
 /** The timeline's data and callbacks. The defaults suit previews and tests: rows without actions. */
 data class TimelineActions(
     /** Notifications showing on this phone, by hashed ID, and whether each can be cleared. */

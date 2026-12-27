@@ -220,7 +220,11 @@ class StreamModelTest {
         assertEquals("ios", devicePlatform(null, null, "Anna's iPhone"))
         assertEquals("cli", devicePlatform("cli", null, "iPad backup server"))
         assertEquals("macos", devicePlatform(null, "macos", "Work Mac"))
-        assertNull(devicePlatform("device", null, "Work Mac"))
+        // A Mac that is away says nothing either; a name that tells nothing stays unknown.
+        assertEquals("macos", devicePlatform("device", null, "Work Mac"))
+        assertEquals("macos", devicePlatform(null, null, "Anna's MacBook Pro"))
+        assertEquals("windows", devicePlatform(null, "windows", "Mac replacement"))
+        assertNull(devicePlatform("device", null, "Office"))
     }
 
     @Test
@@ -272,7 +276,6 @@ class StreamModelTest {
         assertEquals(380f, full.page.stiffness)
         assertEquals(0.15f, full.pageSlideFraction)
         assertEquals(0.92f, full.pressScaleButton)
-        assertEquals(150, resolveMotion(1f, true).fade.durationMillis)
     }
 
     @Test

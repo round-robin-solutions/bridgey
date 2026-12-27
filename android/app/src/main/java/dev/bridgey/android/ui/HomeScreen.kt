@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -405,7 +404,7 @@ private fun TargetPicker(state: HomeState, name: String, detail: String, onPick:
         if (target != null) {
             DeviceGlyph(target.state.style(), deviceIcon(target.platform), 36.dp, iconSize = 16.dp)
         } else {
-            DeviceGlyph(RingStyle.OFFLINE, BridgeyIcons.LaptopMac, 36.dp, iconSize = 16.dp)
+            DeviceGlyph(RingStyle.OFFLINE, BridgeyIcons.Devices, 36.dp, iconSize = 16.dp)
         }
         Column(Modifier.weight(1f, fill = false)) {
             Text(detail, style = BridgeyType.tinyLabel, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
