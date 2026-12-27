@@ -6,13 +6,13 @@ Phone notifications can appear on several Macs because forwarding previously sen
 
 ## Notification destination
 
-On the phone, open **Settings → Notifications → Smart notification routing**. It starts on. **Preferred Mac** is an explicit, local choice on this phone, with **None** available; it is not selected by connection order and is not synced to another phone.
+This is always on; it was a switch until 27 December 2026. On the phone, **Settings → Notifications and calls → Notification forwarding → More options → Preferred Mac** is an explicit, local choice on this phone, with **None** available; it is not selected by connection order and is not synced to another phone.
 
 1. Choose the connected, eligible Mac with the most recent input, using fresh activity samples. It must be unlocked and have input within the last two minutes.
 2. If activity is unclear, use the connected preferred Mac. A known locked preferred Mac is excluded. An explicitly preferred older Mac can work without activity support.
 3. If neither is available, the notification stays on the phone. Another idle Mac is not silently substituted.
 
-The route explains its choice with **Active now**, **Preferred Mac**, or a phone-only status. Incoming calls follow the same single-Mac alert rule. Quiet media during calls still receives its independent call state on every linked device allowed to participate.
+Incoming calls follow the same single-Mac alert rule. Quiet media during calls still receives its independent call state on every linked device allowed to participate.
 
 Each message's alert destination is captured in an immutable dispatch plan. Reposts of that message stay on the same Mac and retain sound deduplication across reconnect or notification-permission off/on; a **new message in an existing conversation** chooses the Mac you are using now, even when Android reuses the notification ID. Message apps with Android MessagingStyle metadata distinguish identical message text using the message timestamp. Apps without message identity fall back to content: two identical texts cannot reliably be distinguished from a repost, so they stay pinned rather than interrupting another Mac. Routing identifiers are opaque hashes, never message text or sender names.
 

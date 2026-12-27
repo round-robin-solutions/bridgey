@@ -260,12 +260,10 @@ class StreamModelTest {
     }
 
     @Test
-    fun motionStillsWhenReducedOrAnimatorScaleIsZero() {
-        assertEquals(MotionMode.Full, resolveMotion(1f, reduceMotion = false).mode)
-        assertEquals(MotionMode.Fade, resolveMotion(1f, reduceMotion = true).mode)
-        assertEquals(MotionMode.Instant, resolveMotion(0f, reduceMotion = false).mode)
-        assertEquals(MotionMode.Instant, resolveMotion(0f, reduceMotion = true).mode)
-        val full = resolveMotion(1f, false)
+    fun motionStillsWhenAndroidRemovesAnimations() {
+        assertEquals(MotionMode.Full, resolveMotion(1f).mode)
+        assertEquals(MotionMode.Instant, resolveMotion(0f).mode)
+        val full = resolveMotion(1f)
         assertEquals(0.5f, full.pop.dampingRatio)
         assertEquals(600f, full.pop.stiffness)
         assertEquals(0.6f, full.small.dampingRatio)

@@ -271,7 +271,7 @@ class BridgeyApplication : Application() {
         applicationScope.launch {
             // Any synced setting changed here (Settings, setup, shortcuts, a Mac's change being applied): the
             // controller stamps only what differs from its record, so applied changes are never sent back.
-            combine(settings.state, uiPreferences.reduceMotion, uiPreferences.showPreviews) { _, _, _ -> }.collect { sync.localChanged() }
+            combine(settings.state, uiPreferences.showPreviews) { _, _ -> }.collect { sync.localChanged() }
         }
     }
 

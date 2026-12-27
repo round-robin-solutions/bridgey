@@ -894,7 +894,7 @@ class FileResumeSessionTest {
     private fun interruptedSend(autoResume: Boolean): Pair<PairingCoordinator, Link> {
         val server = ServerSocket(0, 8, loopback)
         val port = freePort()
-        BridgeySettings(context, "Test phone").setAutoResumeFiles(autoResume)
+        storeAutoResume(autoResume)
         val pairing = coordinator(port)
         pairing.start()
         val link = pair(pairing, server)
@@ -952,7 +952,7 @@ class FileResumeSessionTest {
     }
 
     @Test
-    fun withTheSettingOffInterruptedFilesWaitForRetry() {
+    fun whereItWasTurnedOffInterruptedFilesWaitForRetry() {
         val (pairing, link) = interruptedSend(autoResume = false)
         var again: Message? = null
         assertFalse("nothing sent by itself", waitFor(3_000) { again = link.next(setOf("files.offer"), 100); again != null })
@@ -961,7 +961,12 @@ class FileResumeSessionTest {
         assertTrue(row.retryable)
         link.close()
         pairing.stop()
-        BridgeySettings(context, "Test phone").setAutoResumeFiles(true)
+        storeAutoResume(true)
+    }
+
+    /** What the switch stored while resuming was a setting. */
+    private fun storeAutoResume(on: Boolean) {
+        context.getSharedPreferences("bridgey.settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("files.auto_resume", on).commit()
     }
 }
 

@@ -41,7 +41,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Settings sync: the General card, Choose what syncs, a feature that differs on a Mac (Apply to all), one waiting
+ * Settings sync: the General card, a feature that differs on a Mac (Apply to all), one waiting
  * for a permission here and one waiting on the Mac, the device page switch and the activity item, light and dark.
  * Always rendered; PNGs only with -Pscreenshots=<dir>.
  */
@@ -93,7 +93,7 @@ class SettingsSyncScreenshotTest {
             SyncKey.CALLS to SyncRowStatus(differentOn = listOf("Work MacBook")),
             SyncKey.NOTIFICATIONS to SyncRowStatus(waitingHere = true),
             SyncKey.REMOTE_INPUT to SyncRowStatus(waitingOn = listOf("Work MacBook")),
-            SyncKey.REDUCE_MOTION to SyncRowStatus(differentOn = listOf("Work MacBook", "Personal Mac")),
+            SyncKey.ACTIVITY_PREVIEWS to SyncRowStatus(differentOn = listOf("Work MacBook", "Personal Mac")),
         ),
     )
 
@@ -126,10 +126,6 @@ class SettingsSyncScreenshotTest {
 
     @Test @Config(qualifiers = "+night") fun waitingOnMacDark() = settings(SettingsSection.REMOTE_CONTROL, "waiting-on-mac")
 
-    private fun choose() = capture("choose", dialog = true) {
-        ChooseWhatSyncsDialog(sync, SyncSettingsActions()) {}
-    }
-
     /** First connect: the question over the Settings page it appears on. */
     private fun firstConnect() = capture("first-connect", dialog = true) {
         SettingsScreen(state = sampleSettingsState(now).copy(sync = sync), actions = SettingsActions(), section = SettingsSection.GENERAL)
@@ -139,10 +135,6 @@ class SettingsSyncScreenshotTest {
     @Test fun firstConnectLight() = firstConnect()
 
     @Test @Config(qualifiers = "+night") fun firstConnectDark() = firstConnect()
-
-    @Test fun chooseLight() = choose()
-
-    @Test @Config(qualifiers = "+night") fun chooseDark() = choose()
 
     private val trusted = listOf(TrustedDevice("work", "Work MacBook"), TrustedDevice("personal", "Personal Mac"))
     private val rings get() = deviceRings(trusted, emptyList(), PairingState.Connected("work", "Work MacBook"))

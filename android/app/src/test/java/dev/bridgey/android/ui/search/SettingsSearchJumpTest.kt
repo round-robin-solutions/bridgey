@@ -32,9 +32,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * A search result opens its page scrolled to the row, which then highlights. Privacy > Logging > Remote control sessions
- * sits inside the Logging card's More options, below the fold on a phone-sized screen: the card opens them first. Each
- * motion mode, since the full one waits for the page to arrive and animates the scroll.
+ * A search result opens its page scrolled to the row, which then highlights. Remote control sessions sits inside the
+ * developer card's More options, below the fold on a phone-sized screen: the card opens them first. Each motion mode,
+ * since the full one waits for the page to arrive and animates the scroll.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h915dp-port-mdpi")
@@ -50,15 +50,15 @@ class SettingsSearchJumpTest {
     private fun jump(motion: MotionSpec): Pair<SettingsSearchHost, LazyListState> {
         val host = SettingsSearchHost()
         val list = LazyListState()
-        val route = settingsRoute(SettingsGroup.PRIVACY).key
-        host.open(route, context.getString(R.string.logging_remote), scope = SettingsCard.LOGGING.key, expand = SettingsCard.LOGGING.key)
+        val route = settingsRoute(SettingsGroup.APP).key
+        host.open(route, context.getString(R.string.logging_remote), scope = SettingsCard.DEVELOPER.key, expand = SettingsCard.DEVELOPER.key)
         val token = host.pending!!.token
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     BridgeyTheme {
                         CompositionLocalProvider(LocalSettingsSearch provides host, LocalSearchRoute provides route, LocalMotion provides motion) {
-                            SettingsScreen(state = sampleSettingsState(1_793_000_000_000L), actions = SettingsActions(), listState = list, group = SettingsGroup.PRIVACY)
+                            SettingsScreen(state = sampleSettingsState(1_793_000_000_000L).copy(developerMenu = true), actions = SettingsActions(), listState = list, group = SettingsGroup.APP)
                         }
                     }
                 }
@@ -84,8 +84,6 @@ class SettingsSearchJumpTest {
     }
 
     @Test fun fullMotion() = scrollsToTheRow(MotionTokens.ExpressiveSnap)
-
-    @Test fun reducedMotion() = scrollsToTheRow(MotionTokens.reduced(MotionTokens.ExpressiveSnap))
 
     @Test fun noAnimations() = scrollsToTheRow(MotionTokens.instant(MotionTokens.ExpressiveSnap))
 }

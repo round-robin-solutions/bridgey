@@ -3,7 +3,7 @@
 
 Obtainium (https://obtainium.imranr.dev) installs and updates Android apps from GitHub releases. A link
 of the form obtainium://app/<URL-encoded JSON> adds this app with the right release filters in one tap.
-The Android app builds the same links, so keep this file and the app identical: the JSON keys are in
+The README, the user guide and the website carry them (the app has no row for it). The JSON keys are in
 the fixed order id, url, author, name, additionalSettings (a JSON string, compact separators), and the
 JSON is percent-encoded like Dart's Uri.encodeComponent (letters, digits and - _ . ! ~ * ' ( ) stay).
 

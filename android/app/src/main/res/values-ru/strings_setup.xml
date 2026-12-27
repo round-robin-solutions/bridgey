@@ -96,30 +96,22 @@
 
     <!-- Настройки, Конфиденциальность, Сброс -->
     <string name="reset_title">Сбросить Bridgey на этом устройстве</string>
-    <string name="reset_detail">Удалить события, кэш, настройки или всё</string>
-    <string name="reset_intro">Выберите, что удалить. Для каждого варианта точно указано, что удаляется и что остаётся. Данные на ваших Mac не затрагиваются.</string>
-    <string name="reset_choice_activity">События и журналы</string>
-    <string name="reset_choice_activity_summary">События, история буфера обмена, история уведомлений, диагностика и история передач. Настройки и связи сохраняются.</string>
-    <string name="reset_choice_caches">Загруженные модели и кэш</string>
-    <string name="reset_choice_caches_summary">Загруженные обновления, кэш буфера обмена и журналы папок. Настройки, связи и история сохраняются.</string>
-    <string name="reset_choice_settings">Настройки</string>
+    <string name="reset_detail">Сбросить настройки или стереть всё</string>
+    <string name="reset_intro">Для каждого варианта точно указано, что удаляется и что остаётся. Данные на ваших Mac не затрагиваются.</string>
+    <string name="reset_choice_settings">Сбросить настройки</string>
     <string name="reset_choice_settings_summary">Все настройки по умолчанию, и настройка запустится заново. Связи, история и кэш сохраняются.</string>
-    <string name="reset_choice_everything">Всё, включая связи</string>
-    <string name="reset_choice_everything_summary">Всё перечисленное, а также доверенные устройства и ключи этого телефона. Потом Mac придётся связать заново.</string>
-    <string name="reset_confirm_activity">Удалить события и журналы?</string>
-    <string name="reset_confirm_caches">Удалить загруженные модели и кэш?</string>
+    <string name="reset_choice_everything">Стереть всё</string>
+    <string name="reset_choice_everything_summary">Настройки, события, журналы, кэш, связанные устройства и ключи этого телефона. Потом устройства придётся связать заново.</string>
     <string name="reset_confirm_settings">Сбросить все настройки?</string>
-    <string name="reset_confirm_everything">Полностью сбросить Bridgey?</string>
+    <string name="reset_confirm_everything">Стереть всё?</string>
     <string name="reset_deleted">Удаляется</string>
     <string name="reset_kept">Остаётся</string>
     <string name="reset_restart_note">После этого Bridgey перезапустится.</string>
     <string name="reset_everything_note">Bridgey отключится, перезапустится и откроет первую настройку. Связанные устройства придётся связать заново.</string>
-    <string name="reset_delete">Удалить</string>
-    <string name="reset_bridgey">Сбросить Bridgey</string>
-    <string name="reset_done_activity">События и журналы удалены</string>
-    <string name="reset_done_caches">Загруженные модели и кэш удалены</string>
+    <string name="reset_delete">Сбросить</string>
+    <string name="reset_bridgey">Стереть</string>
     <string name="reset_done_settings">Настройки сброшены</string>
-    <string name="reset_done_everything">Bridgey сброшен</string>
+    <string name="reset_done_everything">Всё стёрто</string>
     <string name="reset_item_activity">Лента событий, включая историю уведомлений</string>
     <string name="reset_item_diagnostics">События диагностики, включая журнал удалённого управления и состояние соединения</string>
     <string name="reset_item_transfers">История передач</string>
@@ -130,7 +122,7 @@
     <string name="reset_item_mac_actions">Сохранённые списки действий на Mac (элементы управления, виджеты и плитка блокировки)</string>
     <string name="reset_item_caches">Прочий кэш, включая указатель недавних документов и фото с камеры, ожидающие отправки</string>
     <string name="reset_item_features">Переключатели функций, настройки устройств, журналов и фокусирования, имя этого телефона</string>
-    <string name="reset_item_app">Предпросмотр, уменьшение движения, выбор для удалённого управления, скриншотов, панели отправки и виджетов</string>
+    <string name="reset_item_app">Предпросмотр, выбор для удалённого управления, скриншотов, панели отправки и виджетов</string>
     <string name="reset_item_channel">Канал обновлений</string>
     <string name="reset_item_update_records">Записи «Обновить всё»: последний запуск, ожидания и отсрочки автообновления</string>
     <string name="reset_item_places">Папки назначения и места</string>
@@ -140,7 +132,6 @@
     <string name="reset_item_reconnect">Адреса для переподключения</string>
     <string name="reset_item_codes">Связь для кодов из сообщений</string>
     <string name="reset_item_whats_new">История «Что нового»</string>
-    <string name="reset_keep_settings">Настройки</string>
     <string name="reset_keep_pairings">Связи с устройствами</string>
     <string name="reset_keep_history">События и история</string>
     <string name="reset_keep_caches">Кэш</string>
@@ -197,8 +188,6 @@
     <string name="oem_pixel_pause_if_unused">Настройки, Приложения, Bridgey, Настройки неиспользуемых приложений: выключите «Приостановить работу в неактивный период». В некоторых версиях это «Остановить работу приложения при простое».</string>
 
     <!-- Настройки, О приложении -->
-    <string name="obtainium_title">Добавить в Obtainium</string>
-    <string name="obtainium_detail">Получать обновления канала «%1$s» через Obtainium</string>
 
     <!-- Коды из сообщений: связь и её Mac -->
     <string name="codes_link_to">Связать с %1$s</string>

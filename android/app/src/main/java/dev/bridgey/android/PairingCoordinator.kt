@@ -296,15 +296,9 @@ class PairingCoordinator(
         }
     }
 
-    private fun notificationTargets(): List<Session> = notificationTargets(
-        suggestedDevice(BridgeyFeature.NOTIFICATIONS).deviceId, settings.state.value.smartNotificationRouting)
-
-    private fun notificationTargets(owner: String?, routed: Boolean): List<Session> {
-        val eligible = broadcastTargets(BridgeyFeature.NOTIFICATIONS)
-        if (!routed) return eligible
-        return eligible.filter { it.remoteDeviceId == owner ||
+    private fun notificationTargets(owner: String? = suggestedDevice(BridgeyFeature.NOTIFICATIONS).deviceId): List<Session> =
+        broadcastTargets(BridgeyFeature.NOTIFICATIONS).filter { it.remoteDeviceId == owner ||
             it.envelopeKey != null && registry.state(it.remoteDeviceId)?.remoteNotificationRouting == true }
-    }
 
     /** Actual successful recipients, revalidated at candidate processing time, never an earlier snapshot. */
     private fun notificationReaderLinks(delivered: List<Session>): List<dev.bridgey.android.agents.ReaderLink> =
@@ -418,26 +412,22 @@ class PairingCoordinator(
 
     // Call quieting is independent of notification mirroring and selected-device media controls.
     @Volatile private var callQuietRunning = false
-    private val mutableCallMediaResult = MutableStateFlow(dev.bridgey.android.media.CallMediaResult())
-    val callMediaResult = mutableCallMediaResult.asStateFlow()
-    private val mutableCallQuietPeerResults = MutableStateFlow<Map<String, dev.bridgey.android.media.CallQuietResult>>(emptyMap())
-    val callQuietPeerResults = mutableCallQuietPeerResults.asStateFlow()
     private val callQuietScheduler = dev.bridgey.android.media.AndroidCallMediaScheduler()
     private val callMediaPlatform = dev.bridgey.android.media.AndroidCallMediaPlatform(appContext)
     private val callMediaController: dev.bridgey.android.media.CallMediaController = dev.bridgey.android.media.CallMediaController(
         callMediaPlatform, callQuietScheduler,
-        onResult = { result -> mutableCallMediaResult.value = result; callQuietHub.effectsChanged(result) },
+        onResult = { result -> callQuietHub.effectsChanged(result) },
     )
     private val callQuietHub: dev.bridgey.android.media.CallQuietHub = dev.bridgey.android.media.CallQuietHub(
         effects = callMediaController,
         scheduler = callQuietScheduler,
         now = SystemClock::elapsedRealtime,
         enabled = ::callQuietEnabled,
-        policy = { settings.state.value.callMediaPolicy },
+        // Pause what plays (mute what cannot pause), then restore and resume it: the policy's defaults, for everyone.
+        policy = { dev.bridgey.android.media.CallMediaPolicy() },
         peers = ::callQuietPeers,
         send = ::sendCallQuiet,
         connectedSession = { registry.session(it)?.id },
-        resultsChanged = { mutableCallQuietPeerResults.value = it },
     )
     private val callQuietSources = dev.bridgey.android.media.CallQuietSources(appContext, callQuietHub::localCallsChanged)
 
@@ -813,7 +803,6 @@ class PairingCoordinator(
         prepare = { task -> scope.launch { task() } },
         openUri = { uri -> appContext.contentResolver.openInputStream(Uri.parse(uri)) ?: throw java.io.IOException("open failed") },
         log = { BridgeyLogging.i(LogCategory.FILES, it) },
-        scanOptions = { settings.state.value.folderScanOptions },
     )
 
     /** Files 2.0: browse servers, one per device session; thumbnails and previews on a small pool. */
@@ -3018,11 +3007,10 @@ class PairingCoordinator(
         alertEventId: String? = null,
         onDelivered: ((List<dev.bridgey.android.routing.NotificationRecipient>) -> Unit)? = null,
     ): Unit = synchronized(notificationDispatchLock) {
-        val routed = settings.state.value.smartNotificationRouting
-        val ticket = notificationAlertRoutes.plan(notificationId, pinOwner = routed, eventId = alertEventId.takeIf { callType == null }) {
+        val ticket = notificationAlertRoutes.plan(notificationId, eventId = alertEventId.takeIf { callType == null }) {
             suggestedDevice(BridgeyFeature.NOTIFICATIONS).deviceId
         } ?: return@synchronized
-        val targets = notificationTargets(ticket.owner, routed)
+        val targets = notificationTargets(ticket.owner)
         // A Mac with Calls off still sees the call, but gets no Answer, Decline or Hang Up.
         fun payload(callsEnabled: Boolean) = JSONObject()
             .put("packageName", packageName.take(256))
@@ -3063,8 +3051,8 @@ class PairingCoordinator(
         }.toString().toByteArray()
         val smsCapable = smsDefaultApp && smsReply
         scope.launch(notificationLane) {
-            val delivered = dispatchNotification(ticket, targets, allDevices = !routed,
-                current = { notificationAlertRoutes.current(ticket) && settings.state.value.smartNotificationRouting == routed },
+            val delivered = dispatchNotification(ticket, targets, allDevices = false,
+                current = { notificationAlertRoutes.current(ticket) },
                 deviceId = { it.remoteDeviceId }, send = send@{ current, alert ->
                     if (!registry.isActive(current) || !isFeatureAvailable(BridgeyFeature.NOTIFICATIONS, current.remoteDeviceId)) return@send false
                     val supportsRouting = current.envelopeKey != null && registry.state(current.remoteDeviceId)?.remoteNotificationRouting == true
@@ -3081,7 +3069,7 @@ class PairingCoordinator(
                 })
             if (delivered.isNotEmpty()) {
                 onDelivered?.invoke(dev.bridgey.android.routing.notificationRecipients(
-                    ticket, delivered, allDevices = !routed, deviceId = { it.remoteDeviceId }, deviceName = { it.peerName },
+                    ticket, delivered, allDevices = false, deviceId = { it.remoteDeviceId }, deviceName = { it.peerName },
                 ))
             }
             // No receiver and revoked/dead receivers must not suppress permitted detector/cloud fallback.
@@ -5606,7 +5594,7 @@ class PairingCoordinator(
 
     /**
      * [deviceId] is back with Files on and the resume key: the single files a disconnect interrupted within the last 24
-     * hours go again, in the order they were queued, unless Resume interrupted files automatically is off.
+     * hours go again, in the order they were queued, unless the person turned that off while it was a setting.
      */
     private fun resendInterrupted(deviceId: String) {
         if (interruptedFiles.values.none { it.deviceId == deviceId }) return

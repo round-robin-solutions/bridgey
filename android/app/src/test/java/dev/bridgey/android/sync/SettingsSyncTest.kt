@@ -352,19 +352,55 @@ class SettingsSyncTest {
         assertEquals(listOf("Home Mac"), phone.sync.ui.value.row(SyncKey.MEDIA)!!.differentOn)
     }
 
-    @Test fun anUncheckedSettingIsNeitherSentNorApplied() {
-        val (net, phone, mac) = pair()
-        phone.sync.setSyncs(SyncKey.LINKS, false)
+    @Test fun aSettingKeptOnThisPhoneStaysHereUntilSyncIsTurnedOnAgain() {
+        clear("phone", "mac")
+        context.getSharedPreferences("sync-test-phone", Context.MODE_PRIVATE).edit()
+            .putStringSet(SettingsSyncController.KEY_EXCLUDED, setOf(SyncKey.LINKS.key)).commit()
+        val net = Net()
+        val phone = Device("phone", "OnePlus 11", net)
+        val mac = Device("mac", "Work Mac", net)
         net.link(phone, mac)
         net.pump()
         assertFalse(net.log.first { it.from == "phone" && it.kind == SettingsSyncKinds.SNAPSHOT }.payload.getJSONObject("records").has("feature.links"))
         mac.edit(SyncKey.LINKS, true)
         net.pump()
         assertEquals(false, phone[SyncKey.LINKS])
-        // Turning it back on sends the phone's own value; the Mac decides by the stamps.
-        phone.sync.setSyncs(SyncKey.LINKS, true)
+        // On while it was on already changes nothing; off and on again is a new choice, for every setting.
+        phone.sync.setEnabled(true)
+        assertEquals(setOf(SyncKey.LINKS), phone.sync.switches.value.excluded)
+        phone.sync.setEnabled(false)
+        assertEquals(setOf(SyncKey.LINKS), phone.sync.switches.value.excluded)
+        phone.sync.setEnabled(true)
         net.pump()
-        assertTrue(net.log.any { it.from == "phone" && it.kind == SettingsSyncKinds.UPDATE && it.payload.getJSONObject("records").has("feature.links") })
+        assertTrue(phone.sync.switches.value.excluded.isEmpty())
+        assertTrue(net.log.last { it.from == "phone" && it.kind == SettingsSyncKinds.SNAPSHOT }.payload.getJSONObject("records").has("feature.links"))
+    }
+
+    /** Reduce motion and the folder options, which the phone fixed: passed on between the Macs, with no effect here. */
+    @Test fun aSettingThePhoneFixedIsRelayedAndNeverAppliedOrSentBack() {
+        val key = SyncKey.REDUCE_MOTION
+        assertTrue(key in FixedSyncKeys)
+        val store = object : SyncRecordStore {
+            var saved: Map<SyncKey, SyncRecord>? = null
+            override fun load() = saved
+            override fun save(records: Map<SyncKey, SyncRecord>) { saved = LinkedHashMap(records) }
+        }
+        val phone = SettingsSyncEngine("phone", { now }, store, mapOf(key to RelayedSetting(key)))
+        listOf("a", "b").forEach { mac ->
+            phone.start(mac, "snapshot-$mac")
+            phone.receiveSnapshot(mac, emptyMap(), emptyList())
+        }
+        val chosen = SyncRecord(true, now, 1, "a")
+        val receipt = phone.receiveUpdate("a", mapOf(key to chosen), emptyList())!!
+        assertEquals(listOf(key), receipt.applied)
+        assertTrue("no activity here", receipt.changes.isEmpty())
+        val out = phone.flush { "update" }
+        assertEquals(setOf("b"), out.keys)
+        assertEquals(mapOf(key to chosen), out.getValue("b").second.records)
+        // The observer sees nothing to stamp, so nothing goes round again, and no difference is shown.
+        assertFalse(phone.observeLocal())
+        assertTrue(phone.flush { "again" }.isEmpty())
+        assertTrue(phone.status().isEmpty())
     }
 
     @Test fun syncOffKeepsValuesAndOnAgainSendsAFreshSnapshot() {

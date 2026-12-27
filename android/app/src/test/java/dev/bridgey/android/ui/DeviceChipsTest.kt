@@ -81,19 +81,16 @@ class DeviceChipsTest {
         assertFalse(settings.isEnabled(BridgeyFeature.PING, "work"))
     }
 
-    @Test fun automaticClipboardChipFollowsClipboardAndStoresThePerDeviceKey() {
-        val settings = BridgeySettings(context, "Phone")
-        settings.setAutoClipboardGlobal(true)
-        val chip = autoClipboardChips(state(settings)) { id, on -> settings.setAutoClipboardForDevice(id, on) }.single()
-        assertTrue(chip.enabled)
-        assertEquals(settings.isAutoClipboardEnabled("work"), chip.checked)
-        chip.onChange(false)
-        assertFalse(settings.isAutoClipboardEnabled("work"))
-        // Clipboard off for the device: the switch was hidden, the chip is shown off and cannot be tapped.
-        settings.setForDevice("work", BridgeyFeature.CLIPBOARD, false)
-        val off = autoClipboardChips(state(settings)) { _, _ -> }.single()
-        assertFalse(off.enabled)
-        assertFalse(off.checked)
+    @Test fun aSingleDevicesChipShowsOnlyWhenItSaysMoreThanTheSwitch() {
+        fun chip(checked: Boolean) = listOf(DeviceChip("work", "Work MacBook", checked, enabled = true) {})
+        assertTrue(shownChips(chip(checked = true), switchOn = true).isEmpty())
+        assertTrue(shownChips(chip(checked = false), switchOn = false).isEmpty())
+        // Off for this device, or on its side, while the switch is on.
+        assertEquals(1, shownChips(chip(checked = false), switchOn = true).size)
+        // Off until allowed for each device: the chip is the permission, so it stays while the feature is on.
+        assertEquals(1, shownChips(chip(checked = true), switchOn = true, needsGrant = true).size)
+        assertTrue(shownChips(chip(checked = false), switchOn = false, needsGrant = true).isEmpty())
+        assertEquals(2, shownChips(chip(checked = true) + chip(checked = true), switchOn = true).size)
     }
 
     @Test fun syncChipFollowsTheSyncSwitch() {

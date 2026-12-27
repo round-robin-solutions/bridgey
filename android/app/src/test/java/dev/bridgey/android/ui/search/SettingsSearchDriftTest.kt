@@ -69,7 +69,6 @@ import dev.bridgey.android.ui.settingsRoute
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -89,8 +88,9 @@ class SettingsSearchDriftTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val now = 1_793_000_000_000L
     private val work = TrustedDevice("work", "Work MacBook")
+    private val home = TrustedDevice("home", "Home Mac")
     private val agent = TrustedDevice("agent1", "build-server", AGENT_PLATFORM)
-    private val devices = listOf(SearchDevice(work.id, work.name, false), SearchDevice(agent.id, agent.name, true))
+    private val devices = listOf(SearchDevice(work.id, work.name, false), SearchDevice(home.id, home.name, false), SearchDevice(agent.id, agent.name, true))
 
     @Before
     fun setUp() {
@@ -130,12 +130,12 @@ class SettingsSearchDriftTest {
             messages = MessagesSettingsState(dualSim = true),
             setup = SetupSettingsState(oem = OemChecklist(OemVendor.ONEPLUS, listOf(OemStep(OemStepKind.AUTO_START, emptyList())))),
             connect = ConnectSettingsState(on = true, state = ConnectState.ONLINE, reachable = 1),
-            // The paired Mac's chips on every card, and the paired devices list.
-            devices = listOf(SettingsDevice(work.id, work.name, on = BridgeyFeature.entries.associateWith { true })),
-            rings = deviceRings(listOf(work, agent), emptyList(), PairingState.Connected("work", "Work MacBook")),
+            // Two paired Macs, so every card shows its chips, and the paired devices list.
+            devices = listOf(work, home).map { SettingsDevice(it.id, it.name, on = BridgeyFeature.entries.associateWith { true }) },
+            rings = deviceRings(listOf(work, home, agent), emptyList(), PairingState.Connected("work", "Work MacBook")),
             // A paired Mac's own rows: Macs that can call, and control of this phone.
             dialer = DialerSettingsState(macs = listOf(DialerMac(work.id, work.name, allowed = true))),
-            phoneControl = PhoneControlSettingsState(macs = listOf(PhoneControlMac(work.id, work.name, PhoneControlGrantMode.ASK, sharing = true))),
+            phoneControl = PhoneControlSettingsState(macs = listOf(work, home).map { PhoneControlMac(it.id, it.name, PhoneControlGrantMode.ASK, sharing = true) }),
             // Sync on with status lines, so the lines are drawn (and must not count as settings).
             sync = SyncUiState(
                 switches = SyncSwitches(enabled = true),
@@ -169,7 +169,7 @@ class SettingsSearchDriftTest {
         pages[Route.Permissions.key] = record(Route.Permissions.key) {
             PermissionsScreen(PermissionKind.entries.map { PermissionEntry(it, PermissionState.ALLOWED) }, onBack = {}) {}
         }
-        pages[Route.Reset.key] = record(Route.Reset.key) { ResetScreen(null, null, {}, {}, {}) }
+        pages[Route.Reset.key] = record(Route.Reset.key) { ResetScreen(null, {}, {}, {}) }
         val deviceKey = Route.Device(work.id).key
         pages[deviceKey] = record(deviceKey) {
             DeviceScreen(deviceState(), DeviceActions(), remember { SnackbarHostState() }, { "" }, initialTab = DeviceTab.PERMISSIONS)
@@ -213,7 +213,7 @@ class SettingsSearchDriftTest {
         // Guard against a harness that draws nothing: the pages hold well over a hundred settings rows.
         val total = pages.values.sumOf { drawn -> drawn.count { it.searchable } }
         pages.forEach { (key, drawn) -> println("drift: $key ${drawn.count { it.searchable }} rows") }
-        assertTrue("only $total rows drawn", total >= 120)
+        assertTrue("only $total rows drawn", total >= 100)
     }
 
     /**
@@ -237,7 +237,7 @@ class SettingsSearchDriftTest {
             }
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
-        assertTrue("only $disclosed rows behind More options", disclosed >= 25)
+        assertTrue("only $disclosed rows behind More options", disclosed >= 20)
     }
 
     /** One row per title on a page: rows sharing a title would all highlight, and the scroll would pick either. */
@@ -282,7 +282,24 @@ class SettingsSearchDriftTest {
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
         // The off state really hides the option rows (Files, Calls, Text messages...).
-        assertTrue("only $hidden rows hidden", hidden >= 30)
+        assertTrue("only $hidden rows hidden", hidden >= 20)
+    }
+
+    /** With one device paired its chips are left out while they repeat the switch: a result for one shows the switch. */
+    @Test fun aSingleDevicesChipsFallBackToTheirSwitches() {
+        val full = fullState()
+        val state = full.copy(devices = full.devices.take(1), phoneControl = full.phoneControl.copy(macs = full.phoneControl.macs.take(1)))
+        val pages = SettingsGroup.entries.associate { group ->
+            val key = settingsRoute(group).key
+            key to record(key, expanded = true) { SettingsScreen(state = state, actions = SettingsActions(), group = group) }.filter { it.searchable }.map { it.id() }
+        }
+        val chips = SettingsSearchRegistry.resolve(context, developerMenu = false, sync = SyncUiState(), devices = devices.take(1)).filter { it.scope == work.id }
+        val hidden = chips.filter { it.id() !in pages.getValue(it.route.key) }
+        hidden.forEach { assertTrue("${it.id} lands on nothing", (it.fallbackScope to it.fallbackTitle) in pages.getValue(it.route.key)) }
+        // The features that are off for a device until it is allowed keep their chip: it is the permission.
+        val kept = (chips - hidden.toSet()).map { it.rowTitle }
+        assertTrue("$kept", context.getString(R.string.dialer_title) in kept && context.getString(R.string.call_quiet_title) in kept)
+        assertTrue("only ${hidden.size} hidden", hidden.size >= 10)
     }
 
     @Test fun statusLinesAreNotOffered() {
@@ -303,9 +320,8 @@ class SettingsSearchDriftTest {
     /** Results for rows inside More options name their card, so the card opens them; others name none. */
     @Test fun moreOptionsRowsOpenTheirCard() {
         val entries = SettingsSearchRegistry.resolve(context, developerMenu = true, sync = SyncUiState(), devices = devices).associateBy { it.id }
-        assertEquals("clipboard", entries.getValue("clipboard.eager").expand)
-        assertEquals("logging", entries.getValue("privacy.logCalls").expand)
-        assertEquals("clipboard", entries.getValue("device.work.1").expand)
+        assertEquals("clipboard", entries.getValue("clipboard.screenshot").expand)
+        assertEquals("developer", entries.getValue("developer.logCalls").expand)
         assertNull(entries.getValue("clipboard.auto").expand)
         assertNull(entries.getValue("device.work.0").expand)
         assertEquals("work", entries.getValue("device.work.0").scope)
@@ -321,7 +337,6 @@ class SettingsSearchDriftTest {
         assertEquals("away.switch", topIds("hotspot", entries).first())
         assertEquals("away.switch", topIds("tailscale", entries).first())
         assertTrue(topIds("update", entries).first().startsWith("updates."))
-        assertEquals("general.reduceMotion", topIds("animation", entries).first())
         // Russian synonyms work whatever the app's language.
         assertTrue(topIds("одноразовый код", entries).first().startsWith("notifications.codes"))
         assertTrue(topIds("обновление", entries).first().startsWith("updates."))
@@ -331,12 +346,13 @@ class SettingsSearchDriftTest {
         val entries = SettingsSearchRegistry.resolve(context, developerMenu = false, sync = SyncUiState(), devices = devices)
         val hits = topIds("build-server", entries)
         assertEquals("device.agent1", hits.first())
-        // A Mac's name leads to its page, then to its chips and its row on Let Macs control this phone.
+        // A Mac's name leads to its page, then to its chips and its row on Share screen with Macs.
         val mac = topIds("work macbook", entries)
         assertEquals("device.work", mac.first())
-        assertTrue("remote.mac.work" in mac && "device.work.12" in mac)
-        // "May it start calls" was a row on Calls and a switch on its page: now one chip, one result.
-        assertFalse(entries.any { it.id == "calls.mac.work" })
+        assertTrue("device.work.11" in mac && "device.work.12" in mac)
+        // Seeing and controlling this phone are one row per Mac, found by either.
+        assertEquals("device.work.12", topIds("unattended work", entries).first())
+        assertEquals("device.work.12", topIds("screen sharing work", entries).first())
         val work = SettingsSearch.search("work clipboard", entries.map { it.doc }).map { entries[it.index] }
         assertEquals(Route.SettingsGroupPage(SettingsGroup.SHARING), work.first().route)
         assertEquals(context.getString(R.string.feature_clipboard), work.first().rowTitle)
@@ -347,13 +363,13 @@ class SettingsSearchDriftTest {
     @Test fun syncedRowsAreFoundAsSyncedAndByTheirStatus() {
         val sync = SyncUiState(
             switches = SyncSwitches(enabled = true),
-            rows = mapOf(SyncKey.REDUCE_MOTION to SyncRowStatus(waitingOn = listOf("Mac mini"))),
+            rows = mapOf(SyncKey.ACTIVITY_PREVIEWS to SyncRowStatus(waitingOn = listOf("Mac mini"))),
         )
         val entries = SettingsSearchRegistry.resolve(context, developerMenu = false, sync = sync, devices = emptyList())
-        assertTrue("general.reduceMotion" in topIds("synced", entries))
-        assertEquals("general.reduceMotion", topIds("needs permission mac mini", entries).first())
+        assertTrue("privacy.previews" in topIds("synced", entries))
+        assertEquals("privacy.previews", topIds("needs permission mac mini", entries).first())
         val off = SettingsSearchRegistry.resolve(context, developerMenu = false, sync = SyncUiState(switches = SyncSwitches(enabled = false)), devices = emptyList())
-        assertTrue("general.reduceMotion" !in topIds("synced", off))
+        assertTrue("privacy.previews" !in topIds("synced", off))
     }
 
     /** Every string search uses exists in English and Russian, and search's own strings have no em dash. */

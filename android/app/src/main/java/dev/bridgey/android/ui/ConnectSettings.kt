@@ -36,16 +36,6 @@ internal fun connectStatusText(connect: ConnectSettingsState): Pair<String, Tint
     ConnectState.OFF -> stringResource(R.string.connect_status_off) to Tint.NEUTRAL
 }
 
-/** The home row's summary. */
-@Composable
-internal fun connectSummary(connect: ConnectSettingsState): String = when {
-    connect.state == ConnectState.UNAVAILABLE -> stringResource(R.string.connect_status_unavailable)
-    !connect.on -> stringResource(R.string.connect_summary_off)
-    connect.state == ConnectState.ONLINE -> stringResource(R.string.connect_summary_on)
-    connect.state == ConnectState.UNREACHABLE -> stringResource(R.string.connect_summary_unreachable)
-    else -> stringResource(R.string.connect_status_connecting)
-}
-
 /** A connected device's route in plain words: Same Wi-Fi, Private network, Direct, or the relay's city. */
 @Composable
 fun connectRouteLabel(route: ConnectRoute): String = when (route.route) {

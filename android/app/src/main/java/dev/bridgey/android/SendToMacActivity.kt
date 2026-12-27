@@ -391,10 +391,9 @@ class SendToMacActivity : ComponentActivity() {
             BridgeyTheme {
                 val flow by model.flow.collectAsStateWithLifecycle()
                 val macs by model.macs.collectAsStateWithLifecycle()
-                val reduceMotion by (application as BridgeyApplication).uiPreferences.reduceMotion.collectAsStateWithLifecycle()
                 val progress by model.progress.collectAsStateWithLifecycle()
                 val canLeave by model.canLeave.collectAsStateWithLifecycle()
-                CompositionLocalProvider(LocalMotion provides resolveMotion(rememberAnimatorScale(), reduceMotion)) {
+                CompositionLocalProvider(LocalMotion provides resolveMotion(rememberAnimatorScale())) {
                     SendToMacSheet(
                         flow, macs, model.host, model.isFileShare, model::choose, model::send, model::change,
                         cancel = {

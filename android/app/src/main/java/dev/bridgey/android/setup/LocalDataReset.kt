@@ -4,8 +4,8 @@ import android.content.Context
 import dev.bridgey.android.clipboard.ClipHistoryStore
 import java.io.File
 
-/** Settings > Privacy > Reset Bridgey on this device: the four choices, smallest first. */
-enum class ResetChoice { ACTIVITY_AND_LOGS, MODELS_AND_CACHES, SETTINGS, EVERYTHING }
+/** Settings > Privacy > Reset Bridgey on this device: settings only, or everything. */
+enum class ResetChoice { SETTINGS, EVERYTHING }
 
 /** Where a reset item lives. Every real storage location is named here. */
 sealed interface ResetTarget {
@@ -169,7 +169,7 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
 }
 
 /** What a kept line in the dialog says. Copy: strings_setup.xml `reset_keep_<key>`. */
-enum class ResetKept(val key: String) { SETTINGS("settings"), PAIRINGS("pairings"), HISTORY("history"), CACHES("caches"), APP("app") }
+enum class ResetKept(val key: String) { PAIRINGS("pairings"), HISTORY("history"), CACHES("caches"), APP("app") }
 
 /** The phone's storage and the running app, as the reset sees them. Tests pass temporary directories. */
 interface ResetEnvironment {
@@ -183,8 +183,8 @@ interface ResetEnvironment {
 
 /**
  * The reset itself: [items] for the dialogs, [perform] to delete. Live hooks run first, sessions
- * before anything else, so nothing writes a file back after it is deleted. Settings and Everything
- * then need a restart (the app holds settings in memory); the caller restarts Bridgey.
+ * before anything else, so nothing writes a file back after it is deleted. The caller then restarts
+ * Bridgey (the app holds settings in memory); Everything returns to first-run setup.
  */
 class LocalDataReset(private val environment: ResetEnvironment) {
     fun perform(choice: ResetChoice): Boolean {
@@ -219,16 +219,15 @@ class LocalDataReset(private val environment: ResetEnvironment) {
     companion object {
         const val IDENTITY_ALIAS = "bridgey.identity.p256.v1"
 
+        private val history = listOf(ResetItem.ACTIVITY, ResetItem.CLIPBOARD_HISTORY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)
+        private val caches = listOf(
+            ResetItem.UPDATE_APKS, ResetItem.CLIPBOARD_CACHE, ResetItem.FOLDER_JOURNALS, ResetItem.MAC_ACTION_CATALOGS, ResetItem.OTHER_CACHES,
+        )
+
         fun items(choice: ResetChoice): List<ResetItem> = when (choice) {
-            ResetChoice.ACTIVITY_AND_LOGS -> listOf(
-                ResetItem.ACTIVITY, ResetItem.CLIPBOARD_HISTORY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES,
-            )
-            ResetChoice.MODELS_AND_CACHES -> listOf(
-                ResetItem.UPDATE_APKS, ResetItem.CLIPBOARD_CACHE, ResetItem.FOLDER_JOURNALS, ResetItem.MAC_ACTION_CATALOGS, ResetItem.OTHER_CACHES,
-            )
             ResetChoice.SETTINGS -> listOf(ResetItem.FEATURE_SETTINGS, ResetItem.APP_PREFERENCES, ResetItem.UPDATE_CHANNEL, ResetItem.FOLDER_PLACES, ResetItem.SETUP)
             ResetChoice.EVERYTHING -> (
-                items(ResetChoice.ACTIVITY_AND_LOGS) + items(ResetChoice.MODELS_AND_CACHES) + items(ResetChoice.SETTINGS) +
+                history + caches + items(ResetChoice.SETTINGS) +
                     listOf(
                         ResetItem.TRUSTED_DEVICES, ResetItem.IDENTITY, ResetItem.RECONNECT_ADDRESSES, ResetItem.CODES_LINK, ResetItem.WHATS_NEW,
                         ResetItem.UPDATE_RECORDS,
@@ -237,14 +236,9 @@ class LocalDataReset(private val environment: ResetEnvironment) {
         }
 
         fun kept(choice: ResetChoice): List<ResetKept> = when (choice) {
-            ResetChoice.ACTIVITY_AND_LOGS -> listOf(ResetKept.SETTINGS, ResetKept.PAIRINGS)
-            ResetChoice.MODELS_AND_CACHES -> listOf(ResetKept.SETTINGS, ResetKept.PAIRINGS, ResetKept.HISTORY)
             ResetChoice.SETTINGS -> listOf(ResetKept.PAIRINGS, ResetKept.HISTORY, ResetKept.CACHES)
             ResetChoice.EVERYTHING -> listOf(ResetKept.APP)
         }
-
-        /** Settings and Everything restart Bridgey; Everything returns to first-run setup. */
-        fun needsRestart(choice: ResetChoice): Boolean = choice == ResetChoice.SETTINGS || choice == ResetChoice.EVERYTHING
     }
 }
 

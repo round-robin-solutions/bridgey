@@ -7,8 +7,8 @@ it, a separate grant and key (`phone_control_draft1`, "The Mac controls the phon
 
 ## How it works
 
-1. Both switches are on: Settings > Media and quick actions > Share screen with Macs on the phone (per
-   Mac), Settings > Remote control > Show phone screens on the Mac. Setup asks too ("Let your Mac see
+1. Both switches are on: Settings > Control > Share screen with Macs on the phone (with one row
+   per Mac), Settings > Remote control > Show phone screens on the Mac. Setup asks too ("Let your Mac see
    this screen?"), and the Remote control bundle includes it.
 2. Either the Mac asks (Show Phone Screen in the panel's Phone menu or the device menu sends
    `screen.request`; the phone shows "MacBook Air wants to see your screen" with Share and Not now),

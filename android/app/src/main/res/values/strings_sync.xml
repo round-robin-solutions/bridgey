@@ -45,10 +45,6 @@
     <string name="sync_notification_waiting">Needs your permission on this phone. Tap Allow.</string>
     <string name="settings_sync_title">Sync settings with paired devices</string>
     <string name="settings_sync_detail">Keeps settings and features the same on your devices. Permissions, pairing and folders stay on each device.</string>
-    <string name="settings_sync_choose">Choose what syncs</string>
-    <string name="settings_sync_choose_detail">%1$d of %2$d settings sync</string>
-    <string name="settings_sync_choose_note">Unchecked settings stay on this phone only.</string>
-    <string name="settings_sync_choose_done">Done</string>
     <string name="settings_sync_mark">Syncs with your devices</string>
     <string name="settings_sync_waiting_here">On, waiting for permission</string>
     <string name="settings_sync_allow">Allow</string>

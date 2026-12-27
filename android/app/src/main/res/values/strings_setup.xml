@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v0.10 setup, permissions, reset, What's new, OEM checklist, Obtainium and the Codes link picker.
+<!-- v0.10 setup, permissions, reset, What's new, OEM checklist and the Codes link picker.
      Kept apart from strings.xml so parallel branches do not conflict. The Mac uses the same copy. -->
 <resources>
     <!-- First-run setup -->
@@ -97,30 +97,22 @@
 
     <!-- Settings > Privacy > Reset Bridgey on this device -->
     <string name="reset_title">Reset Bridgey on this device</string>
-    <string name="reset_detail">Delete activity, caches, settings or everything</string>
-    <string name="reset_intro">Choose what to delete. Each choice lists exactly what goes and what stays. Your Macs keep their own data.</string>
-    <string name="reset_choice_activity">Activity and logs</string>
-    <string name="reset_choice_activity_summary">Activity, clipboard history, notification history, diagnostics and transfer history. Keeps settings and pairings.</string>
-    <string name="reset_choice_caches">Downloaded models and caches</string>
-    <string name="reset_choice_caches_summary">Downloaded updates, the clipboard cache and folder journals. Keeps settings, pairings and history.</string>
-    <string name="reset_choice_settings">Settings</string>
+    <string name="reset_detail">Reset settings or erase everything</string>
+    <string name="reset_intro">Each choice lists exactly what goes and what stays. Your Macs keep their own data.</string>
+    <string name="reset_choice_settings">Reset settings</string>
     <string name="reset_choice_settings_summary">Every setting back to its default, and setup runs again. Keeps pairings, history and caches.</string>
-    <string name="reset_choice_everything">Everything, including pairings</string>
-    <string name="reset_choice_everything_summary">All of the above, plus trusted devices and this phone\'s identity. Pair your Macs again afterwards.</string>
-    <string name="reset_confirm_activity">Delete activity and logs?</string>
-    <string name="reset_confirm_caches">Delete downloaded models and caches?</string>
+    <string name="reset_choice_everything">Erase everything</string>
+    <string name="reset_choice_everything_summary">Settings, activity, logs, caches, paired devices and this phone\'s identity. Pair your devices again afterwards.</string>
     <string name="reset_confirm_settings">Reset every setting?</string>
-    <string name="reset_confirm_everything">Reset Bridgey completely?</string>
+    <string name="reset_confirm_everything">Erase everything?</string>
     <string name="reset_deleted">Deleted</string>
     <string name="reset_kept">Kept</string>
     <string name="reset_restart_note">Bridgey restarts afterwards.</string>
     <string name="reset_everything_note">Bridgey disconnects, restarts and opens first-run setup. Paired devices will need pairing again.</string>
-    <string name="reset_delete">Delete</string>
-    <string name="reset_bridgey">Reset Bridgey</string>
-    <string name="reset_done_activity">Activity and logs deleted</string>
-    <string name="reset_done_caches">Downloaded models and caches deleted</string>
+    <string name="reset_delete">Reset</string>
+    <string name="reset_bridgey">Erase</string>
     <string name="reset_done_settings">Settings reset</string>
-    <string name="reset_done_everything">Bridgey reset</string>
+    <string name="reset_done_everything">Everything erased</string>
     <string name="reset_item_activity">Activity stream, including notification history</string>
     <string name="reset_item_diagnostics">Diagnostics events, including the remote control audit log and connection health</string>
     <string name="reset_item_transfers">Transfer history</string>
@@ -131,7 +123,7 @@
     <string name="reset_item_mac_actions">Each Mac\'s saved list of Mac actions (controls, widgets and the Lock tile)</string>
     <string name="reset_item_caches">Other caches, including the recent documents index and camera photos waiting to be sent</string>
     <string name="reset_item_features">Feature switches, per-device settings, logging switches, Focus switches and this phone\'s name</string>
-    <string name="reset_item_app">Previews, reduced motion, remote control, screenshot, attach sheet and widget choices</string>
+    <string name="reset_item_app">Previews, remote control, screenshot, attach sheet and widget choices</string>
     <string name="reset_item_channel">Update channel</string>
     <string name="reset_item_update_records">Update all records: the last run, automatic update waits and Laters</string>
     <string name="reset_item_places">Folder destinations and places</string>
@@ -141,7 +133,6 @@
     <string name="reset_item_reconnect">Reconnect addresses</string>
     <string name="reset_item_codes">The Codes from messages link</string>
     <string name="reset_item_whats_new">What\'s new history</string>
-    <string name="reset_keep_settings">Settings</string>
     <string name="reset_keep_pairings">Pairings</string>
     <string name="reset_keep_history">Activity and history</string>
     <string name="reset_keep_caches">Caches</string>
@@ -198,10 +189,6 @@
     <string name="oem_pixel_app_battery_usage">Settings, Apps, Bridgey, App battery usage: tap Allow background usage, then choose Unrestricted.</string>
     <string name="oem_pixel_adaptive_battery">Settings, Battery, Battery Saver, Adaptive Battery. Unrestricted already keeps Bridgey out of it, so it can stay on. If notifications still arrive late, turn it off.</string>
     <string name="oem_pixel_pause_if_unused">Settings, Apps, Bridgey, Unused app settings: turn off Pause app activity if unused. Some versions call it Manage app if unused.</string>
-
-    <!-- Settings > About -->
-    <string name="obtainium_title">Add to Obtainium</string>
-    <string name="obtainium_detail">Get %1$s updates through Obtainium</string>
 
     <!-- Codes from messages: the link and its Mac -->
     <string name="codes_link_to">Link to %1$s</string>

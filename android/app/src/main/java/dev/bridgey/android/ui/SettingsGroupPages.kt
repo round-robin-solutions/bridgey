@@ -2,8 +2,6 @@ package dev.bridgey.android.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +35,9 @@ import androidx.compose.ui.unit.dp
 import dev.bridgey.android.BridgeyFeature
 import dev.bridgey.android.BuildGates
 import dev.bridgey.android.R
+import dev.bridgey.android.featuresBehind
+import dev.bridgey.android.needsDeviceGrant
+import dev.bridgey.android.sync.FixedSyncKeys
 import dev.bridgey.android.sync.SyncKey
 import dev.bridgey.android.ui.search.settingsSearchHighlight
 import dev.bridgey.android.ui.theme.BridgeyTheme
@@ -55,7 +56,6 @@ internal fun cardsOn(group: SettingsGroup, state: SettingsState): List<SettingsC
         SettingsCard.CODES -> state.featureOn(BridgeyFeature.NOTIFICATIONS)
         SettingsCard.MESSAGES -> BuildGates.sms
         SettingsCard.UPDATES -> BuildGates.selfUpdate
-        SettingsCard.PHONE_CONTROL -> state.phoneControl.built
         SettingsCard.DEVELOPER -> state.developerMenu
         else -> true
     }
@@ -84,8 +84,8 @@ internal fun SettingsGroupPage(group: SettingsGroup, state: SettingsState, actio
 
 @Composable
 private fun CardView(card: SettingsCard, state: SettingsState, actions: SettingsActions) {
-    // Rows answer to search inside their card, so two cards may share a row title (Contacts in Text messages and the
-    // Calls window).
+    // Rows answer to search inside their card, so two cards may share a row title (Contacts in Text messages and in
+    // Calls).
     androidx.compose.runtime.CompositionLocalProvider(dev.bridgey.android.ui.search.LocalSearchScope provides card.key) { CardContent(card, state, actions) }
 }
 
@@ -95,7 +95,7 @@ private fun CardContent(card: SettingsCard, state: SettingsState, actions: Setti
         SettingsCard.THIS_PHONE -> ThisPhone(state, actions)
         SettingsCard.PAIRED -> PairedCard(state, actions)
         SettingsCard.AWAY -> AwayCard(state, actions)
-        SettingsCard.FIND_PING -> FindPingCard(state, actions)
+        SettingsCard.FIND_PING -> ChoiceCard(card, BridgeyFeature.FIND_DEVICE, R.string.feature_find_ping, state, actions)
         SettingsCard.BATTERY -> ChoiceCard(card, BridgeyFeature.BATTERY, R.string.feature_battery, state, actions, detail = false)
         SettingsCard.CLIPBOARD -> ClipboardCard(state, actions)
         SettingsCard.FILES -> FilesCard(state, actions)
@@ -116,17 +116,24 @@ private fun CardContent(card: SettingsCard, state: SettingsState, actions: Setti
         )
         SettingsCard.MESSAGES -> MessagesCard(state, actions)
         SettingsCard.CALLS -> CallsCard(state, actions)
-        SettingsCard.CALLS_WINDOW -> CallsWindowCard(state, actions)
-        SettingsCard.CALL_QUIET -> CallQuietCard(state, actions)
         SettingsCard.REMOTE -> RemoteCard(state, actions)
         SettingsCard.SEE_MAC_SCREEN -> ChoiceCard(card, BridgeyFeature.SCREEN_CONTROL, R.string.feature_screen_control, state, actions)
-        SettingsCard.SHARE_SCREEN -> ChoiceCard(card, BridgeyFeature.SCREEN, R.string.feature_screen, state, actions)
-        SettingsCard.PHONE_CONTROL -> PhoneControlCard(state.phoneControl, actions.phoneControl, CardGap)
+        SettingsCard.SHARE_SCREEN -> if (state.phoneControl.built) {
+            ShareScreenCard(
+                featureHeader(BridgeyFeature.SCREEN, state, actions, detail = true), state.phoneControl, actions.phoneControl,
+                share = { id, on -> actions.setDeviceFeature(id, listOf(BridgeyFeature.SCREEN), on) },
+                offOn = state.devices.filter { BridgeyFeature.SCREEN in it.remoteOff }.mapTo(HashSet()) { it.id },
+                modifier = CardGap,
+                sync = { featureSync(BridgeyFeature.SCREEN, state, actions) },
+            )
+        } else {
+            ChoiceCard(card, BridgeyFeature.SCREEN, R.string.feature_screen, state, actions)
+        }
         SettingsCard.MAC_ACTIONS -> ChoiceCard(card, BridgeyFeature.MAC_ACTIONS, R.string.feature_mac_actions, state, actions)
         SettingsCard.ACTIVITY -> ActivityCard(state, actions)
         SettingsCard.CLIPBOARD_HISTORY -> ClipboardHistoryCard(state.clipHistory, actions.clipHistory, CardGap)
         SettingsCard.PERMISSIONS -> FeatureCard(SettingsCard.PERMISSIONS, null, CardGap, rows = { privacySetupRows(actions.setup) })
-        SettingsCard.LOGGING -> LoggingCard(state.logging, actions.setLogging, actions.exportDiagnostics, actions.clearLogs, CardGap)
+        SettingsCard.LOGGING -> LoggingCard(actions.exportDiagnostics, actions.clearLogs, CardGap)
         SettingsCard.UPDATES -> UpdatesCard(state, actions)
         SettingsCard.GENERAL -> GeneralCard(state, actions)
         SettingsCard.SYNC -> SyncCard(state, actions, CardGap)
@@ -155,11 +162,11 @@ private val CardGap = Modifier.padding(top = 16.dp)
 private fun featureHeader(feature: BridgeyFeature, state: SettingsState, actions: SettingsActions, detail: Boolean = false): CardHeader {
     val (icon, tint) = permissionVisual(feature)
     return CardHeader(
-        title = featureSettingTitle(feature),
+        title = permissionTitle(feature),
         icon = icon,
         tint = tint,
         detail = if (detail) globalFeatureDetail(feature) else null,
-        switch = CardSwitch(state.featureOn(feature), { actions.setGlobal(feature, it) }, synced = syncKeyFor(feature)?.let(state.sync::syncs) == true),
+        switch = CardSwitch(state.switchOn(feature), { actions.setGlobal(feature, it) }, synced = syncKeyFor(feature)?.let(state.sync::syncs) == true),
     )
 }
 
@@ -168,13 +175,32 @@ private fun featureHeader(feature: BridgeyFeature, state: SettingsState, actions
 private fun titleHeader(@StringRes title: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Tint) =
     CardHeader(stringResource(title), icon, tint)
 
-private fun GroupScope.featureSync(feature: BridgeyFeature, state: SettingsState, actions: SettingsActions) =
-    syncRows(syncKeyFor(feature), state.sync, actions.sync)
+/** The sync lines under a feature's switch, for every synced setting it stands for. */
+private fun GroupScope.featureSync(feature: BridgeyFeature, state: SettingsState, actions: SettingsActions) {
+    val keys = featuresBehind(feature).mapNotNull(::syncKeyFor)
+    syncRows(if (feature == BridgeyFeature.CLIPBOARD) keys + SyncKey.CLIPBOARD_FILES else keys, state.sync, actions.sync)
+}
+
+/** A feature's switch inside another feature's card. */
+private fun GroupScope.featureSwitchRow(feature: BridgeyFeature, state: SettingsState, actions: SettingsActions) {
+    row { shape ->
+        val (icon, tint) = permissionVisual(feature)
+        val on = state.switchOn(feature)
+        SwitchRow(
+            shape, permissionTitle(feature), globalFeatureDetail(feature), icon, if (on) tint else Tint.NEUTRAL, on,
+            { actions.setGlobal(feature, it) }, synced = syncKeyFor(feature)?.let(state.sync::syncs) == true,
+        )
+    }
+    featureSync(feature, state, actions)
+}
 
 /** The Devices chips for a per-device feature choice (the device page's switch, as it read and wrote it). */
 private fun GroupScope.choiceChips(@StringRes choice: Int, state: SettingsState, actions: SettingsActions, @StringRes title: Int = R.string.settings_card_devices) {
     val features = DeviceChoices.first { it.titleRes == choice }.features
-    deviceChips(choice, featureChips(state, features, actions.setDeviceFeature), remotelyOffNames(state, features), title)
+    val chips = shownChips(
+        featureChips(state, features, actions.setDeviceFeature), features.any(state::featureOn), features.any { it.needsDeviceGrant },
+    )
+    deviceChips(choice, chips, remotelyOffNames(state, features), title)
 }
 
 // region Devices
@@ -226,30 +252,9 @@ private fun PairedCard(state: SettingsState, actions: SettingsActions) {
     )
 }
 
-@Composable
-private fun FindPingCard(state: SettingsState, actions: SettingsActions) {
-    FeatureCard(
-        SettingsCard.FIND_PING, featureHeader(BridgeyFeature.FIND_DEVICE, state, actions), CardGap,
-        rows = {
-            featureSync(BridgeyFeature.FIND_DEVICE, state, actions)
-            row { shape ->
-                val on = state.featureOn(BridgeyFeature.PING)
-                SwitchRow(
-                    shape, featureSettingTitle(BridgeyFeature.PING), globalFeatureDetail(BridgeyFeature.PING),
-                    BridgeyIcons.Sensors, if (on) Tint.BLUE else Tint.NEUTRAL, on, { actions.setGlobal(BridgeyFeature.PING, it) },
-                    synced = syncKeyFor(BridgeyFeature.PING)?.let(state.sync::syncs) == true,
-                )
-            }
-            featureSync(BridgeyFeature.PING, state, actions)
-            choiceChips(R.string.feature_find_ping, state, actions)
-        },
-    )
-}
-
-/** Connect away from home: the switch, where it stands; Tailscale and the identity reset under More options. */
+/** Connect away from home: the switch, and where it stands. */
 @Composable
 private fun AwayCard(state: SettingsState, actions: SettingsActions) {
-    var confirmReset by rememberSaveable { mutableStateOf(false) }
     val connect = state.connect
     val available = connect.state != ConnectState.UNAVAILABLE
     FeatureCard(
@@ -268,37 +273,7 @@ private fun AwayCard(state: SettingsState, actions: SettingsActions) {
                 }
             }
         },
-        more = {
-            row { shape ->
-                Box(Modifier.fillMaxWidth().clip(shape).background(BridgeyTheme.colors.surface1).padding(horizontal = 20.dp, vertical = 16.dp)) {
-                    TailscaleSetupGuidance(state.tailscale, actions.tailscale, forPairing = false)
-                }
-            }
-            if (connect.on && available) {
-                row { shape ->
-                    ListRow(
-                        shape, stringResource(R.string.connect_reset), stringResource(R.string.connect_reset_detail),
-                        BridgeyIcons.Refresh, Tint.NEUTRAL, onClick = { confirmReset = true },
-                    )
-                }
-            }
-        },
-        footer = { Note(stringResource(R.string.connect_how), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp)) },
     )
-    if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text(stringResource(R.string.connect_reset_confirm_title)) },
-            text = { Text(stringResource(R.string.connect_reset_confirm_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReset = false
-                    actions.connect.resetIdentity()
-                }) { Text(stringResource(R.string.connect_reset_confirm)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-    }
 }
 
 // endregion
@@ -308,45 +283,36 @@ private fun AwayCard(state: SettingsState, actions: SettingsActions) {
 @Composable
 private fun ClipboardCard(state: SettingsState, actions: SettingsActions) {
     FeatureCard(
-        SettingsCard.CLIPBOARD, featureHeader(BridgeyFeature.CLIPBOARD, state, actions), CardGap,
+        SettingsCard.CLIPBOARD,
+        featureHeader(BridgeyFeature.CLIPBOARD, state, actions).let { header ->
+            // Images and files were a switch of their own: say so where they are still off.
+            if (state.featureOn(BridgeyFeature.CLIPBOARD) && !state.clipboardFilesEnabled) header.copy(detail = stringResource(R.string.clipboard_text_only)) else header
+        },
+        CardGap,
         rows = {
             featureSync(BridgeyFeature.CLIPBOARD, state, actions)
             row { shape ->
+                // Each device had a switch of its own: name the ones still left out.
+                val leftOut = if (state.autoClipboardEnabled) state.devices.filterNot { it.autoClipboard }.map { it.name } else emptyList()
                 SwitchRow(
-                    shape, stringResource(R.string.auto_clipboard_title), stringResource(R.string.auto_clipboard_detail),
+                    shape, stringResource(R.string.auto_clipboard_title),
+                    if (leftOut.isEmpty()) stringResource(R.string.auto_clipboard_detail) else stringResource(R.string.auto_clipboard_left_out, leftOut.joinToString(", ")),
                     BridgeyIcons.Sync, if (state.autoClipboardEnabled) Tint.BLUE else Tint.NEUTRAL,
                     state.autoClipboardEnabled, actions.setAutoClipboard,
                     synced = state.sync.syncs(SyncKey.AUTO_CLIPBOARD),
                 )
             }
             syncRows(SyncKey.AUTO_CLIPBOARD, state.sync, actions.sync)
-            row { shape ->
-                SwitchRow(
-                    shape, stringResource(R.string.clipboard_files_title), stringResource(R.string.clipboard_files_detail),
-                    BridgeyIcons.Image, if (state.clipboardFilesEnabled) Tint.BLUE else Tint.NEUTRAL,
-                    state.clipboardFilesEnabled, actions.setClipboardFiles,
-                    synced = state.sync.syncs(SyncKey.CLIPBOARD_FILES),
-                )
-            }
-            syncRows(SyncKey.CLIPBOARD_FILES, state.sync, actions.sync)
             choiceChips(R.string.feature_clipboard, state, actions)
         },
         more = {
-            row { shape -> EagerLimitRow(shape, state, actions) }
             row { shape ->
-                // A screenshot goes as an image offer, so it follows Copy images and files.
+                // A screenshot goes as an image offer, so it needs images to go with Clipboard.
                 val on = state.screenshotSendEnabled && state.clipboardFilesEnabled
                 SwitchRow(
                     shape, stringResource(R.string.screenshot_send_title), stringResource(R.string.screenshot_send_detail),
                     BridgeyIcons.Smartphone, if (on) Tint.BLUE else Tint.NEUTRAL,
                     on, actions.setScreenshotSend, enabled = state.clipboardFilesEnabled,
-                )
-            }
-            row { shape ->
-                SwitchRow(
-                    shape, stringResource(R.string.bg_clipboard_title), stringResource(R.string.bg_clipboard_detail),
-                    BridgeyIcons.DeveloperMode, if (state.backgroundClipboardEnabled) Tint.BLUE else Tint.NEUTRAL,
-                    state.backgroundClipboardEnabled, actions.setBackgroundClipboard,
                 )
             }
             row { shape ->
@@ -365,36 +331,28 @@ private fun ClipboardCard(state: SettingsState, actions: SettingsActions) {
                     )
                 }
             }
-            // Automatic clipboard for each device: only while Clipboard and Automatic clipboard are on for it.
-            deviceChips(R.string.auto_clipboard_title, autoClipboardChips(state, actions.setDeviceAutoClipboard), title = R.string.auto_clipboard_title)
         },
-        footer = {
-            Note(stringResource(R.string.auto_clipboard_explain), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
-            if (state.backgroundClipboardEnabled) BackgroundClipboardCard(state, actions)
-        },
+        footer = { Note(stringResource(R.string.auto_clipboard_explain), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp)) },
     )
 }
 
 @Composable
 private fun FilesCard(state: SettingsState, actions: SettingsActions) {
-    val filesOn = state.featureOn(BridgeyFeature.FILES)
-    val folders = filesOn && state.folders.supported
+    val folders = state.featureOn(BridgeyFeature.FILES) && state.folders.supported
     FeatureCard(
         SettingsCard.FILES, featureHeader(BridgeyFeature.FILES, state, actions), CardGap,
         rows = {
             featureSync(BridgeyFeature.FILES, state, actions)
             if (folders) folderModeRows(state.folders, actions.folders, state.sync, actions.sync)
-            if (filesOn) autoResumeRow(state.folders, actions.folders)
             choiceChips(R.string.feature_files, state, actions)
         },
         more = {
-            if (folders) folderMoreRows(state.folders, actions.folders, state.sync, actions.sync)
+            if (folders) folderMoreRows(state.folders, actions.folders)
             row { shape -> ShareWhenRow(shape, state, actions) }
         },
         footer = {
             if (folders) {
                 Note(stringResource(if (state.folders.allowBrowse) R.string.settings_folders_note_browse else R.string.settings_folders_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
-                Note(stringResource(R.string.settings_folder_send_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
             }
         },
     )
@@ -467,7 +425,7 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions) {
             choiceChips(R.string.feature_notifications, state, actions)
         },
         more = {
-            smartRoutingRows(state.smartRouting, actions.smartRouting)
+            row { shape -> PreferredMacRow(shape, state.smartRouting, actions.smartRouting) }
             if (state.appNotificationsEnabled) row { shape ->
                 ListRow(
                     shape, stringResource(R.string.settings_app_notifications),
@@ -496,52 +454,34 @@ private fun MessagesCard(state: SettingsState, actions: SettingsActions) {
     )
 }
 
+/** Calls: its switch, then the two features that build on it, each with its own switch, access and devices. */
 @Composable
 private fun CallsCard(state: SettingsState, actions: SettingsActions) {
-    val callsOn = state.featureOn(BridgeyFeature.CALLS)
+    val dialerOn = state.featureOn(BridgeyFeature.DIALER)
     FeatureCard(
         SettingsCard.CALLS, featureHeader(BridgeyFeature.CALLS, state, actions, detail = true), CardGap,
         rows = {
             featureSync(BridgeyFeature.CALLS, state, actions)
-            if (callsOn) {
+            // Calls asks for this when it is turned on. Without it the Mac can only ask this phone to call.
+            if (state.featureOn(BridgeyFeature.CALLS) && !state.directCallsEnabled) {
                 row { shape ->
-                    SwitchRow(
-                        shape, stringResource(R.string.devices_direct_calls), stringResource(R.string.devices_direct_calls_detail),
-                        BridgeyIcons.Call, if (state.directCallsEnabled) Tint.GREEN else Tint.NEUTRAL, state.directCallsEnabled, actions.setDirectCalls,
-                    )
+                    val title = stringResource(R.string.perm_phone_calls_name)
+                    ListRow(
+                        shape, title, stringResource(R.string.calls_access_missing), BridgeyIcons.Call, Tint.NEUTRAL,
+                        detailWarning = true, onClick = actions.allowCallControl,
+                    ) { TonalPillButton(stringResource(R.string.messages_allow), actions.allowCallControl, label = stringResource(R.string.action_allow_named, title)) }
                 }
             }
             choiceChips(R.string.feature_calls, state, actions)
-        },
-    )
-}
-
-@Composable
-private fun CallsWindowCard(state: SettingsState, actions: SettingsActions) {
-    val dialerOn = state.featureOn(BridgeyFeature.DIALER)
-    FeatureCard(
-        SettingsCard.CALLS_WINDOW, featureHeader(BridgeyFeature.DIALER, state, actions, detail = true), CardGap,
-        rows = {
-            featureSync(BridgeyFeature.DIALER, state, actions)
+            featureSwitchRow(BridgeyFeature.DIALER, state, actions)
             if (dialerOn) dialerMainRows(state.dialer, actions.dialer)
-            choiceChips(R.string.dialer_title, state, actions)
+            choiceChips(R.string.dialer_title, state, actions, title = R.string.dialer_macs)
+            featureSwitchRow(BridgeyFeature.CALL_QUIET, state, actions)
+            if (state.featureOn(BridgeyFeature.CALL_QUIET)) callQuietAccessRows(state.callQuiet, actions.callQuiet)
+            choiceChips(R.string.call_quiet_title, state, actions, title = R.string.call_quiet_devices)
         },
         more = { if (dialerOn) dialerMoreRows(state.dialer, actions.dialer) },
-        footer = { Note(stringResource(R.string.dialer_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp)) },
-    )
-}
-
-@Composable
-private fun CallQuietCard(state: SettingsState, actions: SettingsActions) {
-    val quietOn = state.featureOn(BridgeyFeature.CALL_QUIET)
-    FeatureCard(
-        SettingsCard.CALL_QUIET, featureHeader(BridgeyFeature.CALL_QUIET, state, actions, detail = true), CardGap,
-        rows = {
-            featureSync(BridgeyFeature.CALL_QUIET, state, actions)
-            if (quietOn) callQuietMainRows(state.callQuiet, actions.callQuiet)
-            choiceChips(R.string.call_quiet_title, state, actions)
-        },
-        more = { if (quietOn) callQuietMoreRows(state.callQuiet, actions.callQuiet) },
+        footer = { if (dialerOn) Note(stringResource(R.string.dialer_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp)) },
     )
 }
 
@@ -650,25 +590,8 @@ private fun GeneralCard(state: SettingsState, actions: SettingsActions) {
                     }
                 }
             }
-            row { shape ->
-                SwitchRow(
-                    shape, stringResource(R.string.settings_reduce_motion), stringResource(R.string.settings_reduce_motion_detail),
-                    BridgeyIcons.Animation, Tint.NEUTRAL, state.reduceMotion, actions.setReduceMotion,
-                    synced = state.sync.syncs(SyncKey.REDUCE_MOTION),
-                )
-            }
-            syncRows(SyncKey.REDUCE_MOTION, state.sync, actions.sync)
         },
         more = {
-            if (state.keepWifiAwakeSupported) {
-                row { shape ->
-                    SwitchRow(
-                        shape, stringResource(R.string.settings_wifi_awake_title), stringResource(R.string.settings_wifi_awake_detail),
-                        BridgeyIcons.Wifi, if (state.keepWifiAwake) Tint.BLUE else Tint.NEUTRAL,
-                        state.keepWifiAwake, actions.setKeepWifiAwake,
-                    )
-                }
-            }
             row { shape ->
                 ListRow(
                     shape, stringResource(R.string.settings_turn_off), stringResource(R.string.settings_turn_off_detail),
@@ -705,7 +628,6 @@ private fun AboutCard(state: SettingsState, actions: SettingsActions) {
                 ) { Chevron() }
             }
         },
-        more = { obtainiumRow(state.update.channel, actions.setup) },
         footer = { Credit(actions) },
     )
     if (licences) {
@@ -718,43 +640,42 @@ private fun AboutCard(state: SettingsState, actions: SettingsActions) {
     }
 }
 
-/** Sync settings with paired devices: the switch, What syncs, and which devices it syncs with. */
+/** Sync settings with paired devices: the switch, and which devices it syncs with. */
 @Composable
 private fun SyncCard(state: SettingsState, actions: SettingsActions, modifier: Modifier) {
-    var choosing by rememberSaveable { mutableStateOf(false) }
-    val sync = state.sync
-    val enabled = sync.switches.enabled
+    val switches = state.sync.switches
+    // Settings the person kept on this phone while they could choose each one.
+    val keptHere = switches.excluded.count { it !in FixedSyncKeys }
     FeatureCard(
         SettingsCard.SYNC,
         CardHeader(
             stringResource(R.string.settings_sync_title), BridgeyIcons.Sync, Tint.BLUE,
             detail = stringResource(R.string.settings_sync_detail),
-            switch = CardSwitch(enabled, actions.sync.setEnabled),
+            switch = CardSwitch(switches.enabled, actions.sync.setEnabled),
         ),
         modifier,
         rows = {
-            if (enabled) {
-                row { shape ->
-                    val total = ChoosableSyncKeys.size
-                    ListRow(
-                        shape, stringResource(R.string.settings_sync_choose),
-                        stringResource(R.string.settings_sync_choose_detail, ChoosableSyncKeys.count { it !in sync.switches.excluded }, total),
-                        BridgeyIcons.Settings, Tint.NEUTRAL, onClick = { choosing = true },
-                    ) { Chevron() }
-                }
+            val offThere = state.devices.filter { it.sync && it.syncOffRemote }.map { it.name }
+            val chips = syncChips(state, actions.setDeviceSync)
+            // The note about the other device's side needs its row, even with one device.
+            deviceChips(R.string.devices_sync_title, if (offThere.isEmpty()) shownChips(chips, switches.enabled) else chips, offThere)
+        },
+        footer = {
+            if (switches.enabled && keptHere > 0) {
+                Note(pluralStringResource(R.plurals.settings_sync_kept_here, keptHere, keptHere), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
             }
-            deviceChips(R.string.devices_sync_title, syncChips(state, actions.setDeviceSync), state.devices.filter { it.sync && it.syncOffRemote }.map { it.name })
         },
     )
-    if (choosing) ChooseWhatSyncsDialog(sync, actions.sync) { choosing = false }
 }
 
 /**
- * Developer and experimental (hidden, DeveloperMenu.kt): tests and facts for people chasing a problem, the experiments
- * Rahul turns on before they are ready for everyone, then the way to hide the card again.
+ * Developer and experimental (hidden, DeveloperMenu.kt): tests and facts for people chasing a problem, the switches few
+ * people need (background clipboard, Wi-Fi, the away-from-home identity, and what is logged under More options), then the
+ * way to hide the card again. Hiding it changes none of them.
  */
 @Composable
 private fun DeveloperCard(state: SettingsState, actions: SettingsActions) {
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
     FeatureCard(
         SettingsCard.DEVELOPER, titleHeader(R.string.settings_developer, BridgeyIcons.DeveloperMode, Tint.PURPLE), CardGap,
         rows = {
@@ -787,7 +708,30 @@ private fun DeveloperCard(state: SettingsState, actions: SettingsActions) {
                     )
                 }
             }
-            row { shape -> ListRow(shape, stringResource(R.string.developer_experimental_empty), null, BridgeyIcons.Sensors, Tint.NEUTRAL, searchable = false) }
+            row { shape ->
+                SwitchRow(
+                    shape, stringResource(R.string.bg_clipboard_title), stringResource(R.string.bg_clipboard_detail),
+                    BridgeyIcons.DeveloperMode, if (state.backgroundClipboardEnabled) Tint.BLUE else Tint.NEUTRAL,
+                    state.backgroundClipboardEnabled, actions.setBackgroundClipboard,
+                )
+            }
+            if (state.keepWifiAwakeSupported) {
+                row { shape ->
+                    SwitchRow(
+                        shape, stringResource(R.string.settings_wifi_awake_title), stringResource(R.string.settings_wifi_awake_detail),
+                        BridgeyIcons.Wifi, if (state.keepWifiAwake) Tint.BLUE else Tint.NEUTRAL,
+                        state.keepWifiAwake, actions.setKeepWifiAwake,
+                    )
+                }
+            }
+            row { shape ->
+                val usable = state.connect.on && state.connect.state != ConnectState.UNAVAILABLE
+                ListRow(
+                    shape, stringResource(R.string.connect_reset),
+                    stringResource(if (usable) R.string.connect_reset_detail else R.string.connect_reset_needs_on),
+                    BridgeyIcons.Refresh, Tint.NEUTRAL, onClick = if (usable) ({ confirmReset = true }) else null,
+                )
+            }
             row { shape ->
                 ListRow(
                     shape, stringResource(R.string.developer_turn_off), stringResource(R.string.developer_turn_off_detail),
@@ -795,7 +739,23 @@ private fun DeveloperCard(state: SettingsState, actions: SettingsActions) {
                 ) { OutlinePillButton(stringResource(R.string.developer_turn_off_action), null, actions.turnOffDeveloper) }
             }
         },
+        more = { loggingCategoryRows(state.logging, actions.setLogging) },
+        footer = { if (state.backgroundClipboardEnabled) BackgroundClipboardCard(state, actions) },
     )
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(stringResource(R.string.connect_reset_confirm_title)) },
+            text = { Text(stringResource(R.string.connect_reset_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    actions.connect.resetIdentity()
+                }) { Text(stringResource(R.string.connect_reset_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
 }
 
 // endregion
