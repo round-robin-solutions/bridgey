@@ -106,7 +106,7 @@ open apps or run Shortcuts. On real devices:
 3. Tap Lock six times quickly: the fourth is refused as too many at once.
 4. Device Controls, the widget and the Lock Mac tile: see the Android steps in the report.
 5. Share a page from Chrome on the phone, choose Open on Mac, then Open. With "Open links from
-   other devices right away" on, the Mac's browser opens it; off, it waits in the panel.
+   phones right away" on, the Mac's browser opens it; off, it waits in the panel.
 6. On the Mac, open a page in Safari, then panel > Link > Send the Current Safari Tab. Allow
    Automation when asked. The phone shows the link.
 7. Settings > Devices on the Mac and the Connection tab on the phone: route, round trip, last
