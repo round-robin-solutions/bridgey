@@ -160,7 +160,8 @@ Phone notifications can appear on the Mac.
 2. Choose **Notification forwarding** and allow **notification access** for Bridgey in Android's
    own screen.
 3. On the Mac, allow notifications for Bridgey when asked.
-4. Under **Notification apps**, choose which apps may be shown on the Mac.
+4. Under **Notification apps**, choose which apps may be shown on the Mac. The apps that posted last are at
+   the top, and you can search for the others.
 
 You can dismiss, act on or reply to a notification from the Mac when the phone app offers that.
 Dismissals sync both ways. A notification history on the Mac is off by default.
