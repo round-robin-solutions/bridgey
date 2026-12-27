@@ -22,9 +22,10 @@ Bridgey v0.5 does not declare `READ_SMS`, `SEND_SMS`, `READ_CALL_LOG`,
 - Bridgey does not read the SMS database or call log and does not make itself
   the default SMS or Phone application.
 - A Mac may send a validated phone number to Android. The default path uses
-  `ACTION_DIAL` and requires confirmation on the phone. Users may separately
-  opt in to call status and controls, which requests `CALL_PHONE`,
-  `READ_PHONE_STATE`, and `ANSWER_PHONE_CALLS`. Bridgey blocks direct handling
+  `ACTION_DIAL` and requires confirmation on the phone. Users who turn
+  on Calls are also asked for call status and controls, which requests `CALL_PHONE`,
+  `READ_PHONE_STATE`, and `ANSWER_PHONE_CALLS`; Calls works without them, through the
+  default path. Bridgey blocks direct handling
   of platform-recognized emergency numbers.
 
 This keeps the feature useful without adding broad access to unrelated message

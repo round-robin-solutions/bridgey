@@ -115,7 +115,9 @@ Settings > Clipboard > "Copy images and files" (on by default) lifts the 32 KiB 
 edition devices: images, videos, several files at once, and text of any size. It works like
 Universal Clipboard: the other device learns about a copy at once, and the data moves when you
 paste, with progress for big items. "Send right away up to" (5, 25 (default) or 100 MB, or Always
-ask when pasting) pushes small copies straight away so pasting them is instant. The messages are
+ask when pasting) pushes small copies straight away so pasting them is instant. On the phone neither is a
+setting any more (27 December 2026): images and files go with Clipboard and the limit is 25 MB, except where
+the person had chosen less, which holds until they turn Clipboard on again. The messages are
 the draft `clipboard_files_draft1` in `docs/protocol.md`; with an upstream peer, or with the switch
 off on either side, only text up to 32 KiB moves, as before.
 
@@ -157,7 +159,7 @@ allowed:
   the last minute, after the last copy, "Send copied item" sends that screenshot as an image
   instead, once. It asks for photo access on first use (`READ_MEDIA_IMAGES`; selected photos only
   cannot see new screenshots) and turns itself off if access is refused.
-- The optional "Background clipboard (advanced)" uses the same one-time ADB setup as
+- The optional "Background clipboard (advanced)", in the phone's hidden developer menu, uses the same one-time ADB setup as
   [KDE Connect](https://userbase.kde.org/KDEConnect) (it grants READ_LOGS, reading system logs),
   and is off by default.
 
@@ -222,9 +224,9 @@ Recents, through the draft `phone_control_draft1` (protocol and security review 
 measurements in [screen-sharing.md](screen-sharing.md)). It uses the shared contract in
 [screen-control-core.md](screen-control-core.md) with the phone as the input host.
 
-- **Android:** Settings > Remote control > Unattended access (on by default) and Let Macs control this
-  phone. A Mac on Default follows the switch (Allow without asking while it is on); each Mac can instead be
-  Off, Ask each time or Allow without asking. Raising a Mac's choice or turning the switch on is refused
+- **Android:** Settings > Control > Share screen with Macs holds Unattended access (on by default), Let Macs control
+  this phone, and one row per Mac. A Mac on Default follows the switch (Allow without asking while it is on); each Mac can instead be
+  Not shared, View only, Ask each time or Allow without asking. Raising a Mac's choice or turning the switch on is refused
   while a Mac controls the phone. Agents and servers never get access. A Mac allowed without asking sees
   the phone without Bridgey's question; with nobody to approve video it gets accessibility screenshots,
   about 3 a second (Android 11 and later, [screen-sharing.md](screen-sharing.md)), with Use video in the
@@ -397,7 +399,7 @@ in [sms-call-policy.md](sms-call-policy.md).
 ### Settings search
 
 Command-F on the Mac, the search button on Android's Settings home. Results are grouped by page; choosing one
-opens the page scrolled to the row, which pulses (a steady tint with Reduce motion). The rows live in
+opens the page scrolled to the row, which pulses (a steady tint when motion is reduced). The rows live in
 `SettingsSearchRegistry` on each app; drift tests render every page and fail when a drawn row has no entry, an
 entry is not drawn, a page draws one title twice, or a row hidden while its feature is off names no switch to
 show instead (`revealedBy`).

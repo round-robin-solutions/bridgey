@@ -90,7 +90,8 @@ Both apps run the same rules as the session client, identical on the wire; the r
   send that stops moving (no acknowledgement in time, or a failed write, while the session still looks alive) ends as
   interrupted without `files.cancel`, so the receiver keeps its partial and automatic retry picks the file up; seen in
   the live check, where a receiver killed over a Connect anywhere tunnel left the session up for another 50 seconds.
-- **Resume interrupted files automatically** (Settings > Files, on by default; Android `files.auto_resume`, Mac
+- **Resume interrupted files automatically** (Mac: Settings > Files, on by default; the phone always does it since
+  27 December 2026, except where it was turned off before, until Files is turned on again. Android `files.auto_resume`, Mac
   `settings.files.autoResume`, on that device only, not synced). Single files a disconnect interrupted to a device that
   showed the key (the one in flight and the queued ones) go again, in their order, through the same path as Retry
   when that device reconnects with Files on within 24 hours. Off, they wait for Retry as before. The list lives in

@@ -102,9 +102,11 @@ After this the devices reconnect on their own. To stop trusting a device, open i
   Bridgey notification, or add the **Send copied item** tile to Quick Settings. Android does not
   let an ordinary app read the clipboard in the background (Android 10 and later); see
   [why](rr-edition.md#automatic-clipboard-and-why-it-is-not-fully-automatic-from-the-phone).
-- **Images and files:** with **Copy images and files** on in Settings > Sharing > Clipboard, copied images,
-  videos and files move when you paste. This works between two Round Robin edition apps. With
-  the original Bridgey only text up to 32 KiB moves.
+- **Images and files:** copied images, videos and files move too: up to 25 MB as soon as you copy, larger ones
+  when you paste. On the phone they are part of Settings > Sharing > **Clipboard**; the Mac has a **Copy images and
+  files** switch there. If you had turned them off on the phone, the Clipboard card says "Text only": turn Clipboard off
+  and on to include them. This works between two Round Robin edition apps. With the original Bridgey only text up to
+  32 KiB moves.
 - **Fresh screenshot:** if you took a screenshot in the last minute, **Send copied item** sends
   it instead. This needs access to all photos.
 
@@ -131,14 +133,16 @@ is not shown in the notification or stored for these actions.
   to include another range. ⌘A/Ctrl+A selects loaded files, and Escape clears the selection.
   [All selection shortcuts and keyboard controls](file-selection.md).
 - Several files go one after another in a queue. Each can be cancelled on its own. An interrupted
-  send can be retried once the devices reconnect.
+  send goes again by itself when the devices reconnect within 24 hours, or tap Retry.
 - **Where they land:** Android saves to `Download/Bridgey`. The Mac saves to `Downloads/Bridgey` by
   default; change it in Settings > Sharing > Files (Received files). A file never replaces an existing one.
+- **Folders sent to the phone:** Settings > Sharing > Files > **Folders sent to this phone** has one choice: choose on
+  the Mac while sending, ask on the phone each time, or always save to one of your places. When a folder with that name
+  is already there, the phone asks. Removing a place offers **Undo** for a few seconds.
 - **Hidden files in folders:** a folder skips hidden files (names that start with a dot, such as
-  `.gitignore`) and system clutter (`.DS_Store`, `._` files, `Thumbs.db`). Two switches in Settings >
-  Sharing > Files (More options) on the phone and on the Mac, "Include hidden files when sending folders" and "Include system
-  files when sending folders", turn each on; both are off by default. On the phone they also apply
-  when a Mac downloads a folder from it.
+  `.gitignore`) and system clutter (`.DS_Store`, `._` files, `Thumbs.db`). The phone always skips them, also when a Mac
+  downloads a folder from it. On the Mac, two switches in Settings > Sharing > Files (More options), "Include hidden files
+  when sending folders" and "Include system files when sending folders", turn each on; both are off by default.
 
 ## Send from your browser
 
@@ -162,6 +166,9 @@ Phone notifications can appear on the Mac.
 3. On the Mac, allow notifications for Bridgey when asked.
 4. Under **Notification apps**, choose which apps may be shown on the Mac.
 
+With more than one Mac, an alert shows on the one you are using and the others keep a quiet copy. When none is in use it
+goes to your **Preferred Mac** (More options), or stays on the phone.
+
 You can dismiss, act on or reply to a notification from the Mac when the phone app offers that.
 Dismissals sync both ways. A notification history on the Mac is off by default.
 
@@ -170,16 +177,18 @@ Dismissals sync both ways. A notification history on the Mac is off by default.
 - **Call from the Mac:** copy a phone number and press **Call** in Bridgey or Control-Option-P. In
   apps with macOS Services, select a number and choose **Services > Call with Bridgey RR**. By
   default the phone shows a notification; tap it to review the number in the dialer.
-- **Call status and answer controls on the Mac:** on the phone open **Settings > Notifications and calls > Calls** and turn on
-  **Call status and controls**. Android asks for Phone permissions. After that the Mac shows incoming
-  and active calls with **Answer**, **Decline** and **Hang Up**. This option does not ask for contacts or
-  call history, and Bridgey never dials emergency numbers itself.
+- **Call status and answer controls on the Mac:** on the phone turn on **Settings > Notifications and calls > Calls**.
+  Android asks for Phone permissions. After that the Mac shows incoming and active calls with **Answer**, **Decline** and
+  **Hang Up**. If you do not allow it, Calls stays on, says what is missing and offers **Allow**. It does not ask for
+  contacts or call history, and Bridgey never dials emergency numbers itself.
 - **Calls window:** a keypad, your phone's contacts and recent calls on the Mac. Turn it on in
-  the **Calls window** card (Settings > Notifications and calls on the phone, Settings > Phone on the
-  Mac) on both devices and choose each Mac in its Devices row on the phone (and each phone on the
+  the **Calls** card on the phone (Settings > Notifications and calls) and the **Calls window** card on the Mac
+  (Settings > Phone), and choose each Mac under **Macs that can call** on the phone (and each phone on the
   Mac); the phone asks for Phone, Contacts and Call history then. Open it from the menu bar panel. Type digits or a name, then press Return to call; Option-Return starts a WhatsApp call through
   the phone's WhatsApp and Shift-Option-Return a WhatsApp video call. Command-1 and Command-2 pick the
   SIM. The phone places every call, so the call audio stays on the phone or its earbuds.
+- **Quiet media during calls:** a switch in the phone's **Calls** card. What is playing pauses when a call starts and
+  resumes after it, on the phone and on the devices you allow under it. It asks for the access it needs when you turn it on.
 - **Phone links:** on the Mac, Settings > Phone > Calls > More options > **Phone links** > **Use Bridgey** sends `tel:` links
   from your browser to Bridgey.
 
@@ -257,6 +266,10 @@ until you turn it on, and only works between two Round Robin edition apps.
 The Mac keeps a 30-day session record (device, times and counts, never what you typed) that you can
 clear in the same pane.
 
+The other way round, **Share screen with Macs** (phone, Settings > Control) lets your Macs see the phone, and control it.
+It has one row per Mac: Default (follows **Unattended access**), Not shared, View only, Ask each time or Allow without
+asking.
+
 ## Connect away from home
 
 Your paired devices stay connected when they are not on the same Wi-Fi, with no VPN on the phone.
@@ -272,7 +285,7 @@ It is on by default.
   settings sync on, your other devices turn it off too. Once you turn it off it stays off, including
   after updates. Same Wi-Fi keeps working either way.
 
-Already use Tailscale? Bridgey can use that private network too. Its setup helper
+Already use Tailscale? Bridgey can use that private network too. Its setup helper, in **Pair a new device**,
 opens the official Tailscale app and explains how to connect both devices; it
 does not add another VPN engine or Tailscale login to Bridgey. See
 [Connect Bridgey through Tailscale](tailscale-setup.md) for setup, device discovery
@@ -360,12 +373,12 @@ What the optional permissions are for:
 | Notification access | Forwarding phone notifications; reading code messages |
 | SMS | Text messages: your conversations on the Mac and sending replies (only if you turn it on) |
 | Contacts | Text messages: names instead of numbers, and finding a contact for a new message |
-| Phone | Call status and Answer, Decline, Hang Up (only if you turn on Call status and controls); choosing the SIM for Text messages on a dual-SIM phone |
+| Phone | Call status and Answer, Decline, Hang Up (only if you turn on Calls); choosing the SIM for Text messages on a dual-SIM phone |
 | Photos | Sending a fresh screenshot (needs all photos) |
 | Battery optimisation | Staying connected while the phone sleeps |
 | Install unknown apps | Installing Bridgey's own updates |
 | Companion link (Bluetooth dialog) | Android 15+ code access |
-| Logs (ADB only) | The optional "Background clipboard (advanced)" |
+| Logs (ADB only) | The optional "Background clipboard (advanced)" in the developer menu |
 
 On the Mac: Local network (always), Notifications (for phone alerts), Bluetooth (linking for
 codes), Accessibility (remote control) and Automation (Music or Spotify control). Bridgey does not
@@ -374,17 +387,24 @@ build.
 
 ## Reset local data
 
-On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are four choices.
+On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are two choices.
 Each asks you to confirm and lists what it will delete. In short:
 
-- **Activity and logs:** the activity stream and the diagnostics log.
-- **Downloaded models and caches:** downloaded files and cached items that Bridgey can fetch again.
-- **Settings:** your preferences, back to defaults.
-- **Everything, including pairings:** all of the above, and the trust records. You must pair again.
+- **Reset settings:** your preferences, back to defaults. Pairings and activity stay.
+- **Erase everything:** settings, activity, logs, caches and the trust records. You must pair again.
+
+To delete only activity or logs, use the **Clear** buttons in Settings > Privacy. Android's own App info page clears caches.
 
 Each choice's confirmation screen is the source of truth for what it deletes. If you do not see this
 screen, you are running a build from before it was added. The Mac has its own **Clear** buttons in
 Settings > Privacy (Activity, Logging). Resetting one device does not change the other.
+
+## Developer menu on the phone
+
+Tap **Settings > App > About > Version** five times to show **Developer and experimental** at the end of the App page. It
+holds the transfer and performance tests, **Background clipboard (advanced)**, **Keep Wi-Fi awake** (Android 13 and older),
+**Reset away-from-home identity** and, under More options, what the diagnostics log records. **Hide** puts the menu away
+and changes nothing in it.
 
 ## Uninstall
 
