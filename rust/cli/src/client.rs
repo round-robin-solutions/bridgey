@@ -23,7 +23,7 @@ pub async fn connect(paths: &Paths, start: bool) -> Result<Conn, CliError> {
         }
         if std::time::Instant::now() > deadline {
             let log = paths.state.join("daemon.log");
-            return Err(CliError::new("failed", format!("the background agent did not start; see {}", log.display())));
+            return Err(CliError::new("failed", format!("the background process did not start; see {}", log.display())));
         }
     }
 }
@@ -39,7 +39,7 @@ fn spawn_daemon(paths: &Paths) -> Result<(), CliError> {
         .open(paths.state.join("daemon.log"))
         .map_err(|e| CliError::new("failed", e.to_string()))?;
     let mut cmd = std::process::Command::new(exe);
-    // A clean environment and folder: the background agent serves every later command, so it must not
+    // A clean environment and folder: the background process serves every later command, so it must not
     // depend on whichever shell happened to start it.
     cmd.env_clear().current_dir("/");
     for key in ["HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "XDG_CONFIG_HOME", "BRIDGEY_CONFIG", "BRIDGEY_PROFILE", "BRIDGEY_DEBUG", "BRIDGEY_RELAY_ONLY"] {
@@ -58,9 +58,9 @@ fn spawn_daemon(paths: &Paths) -> Result<(), CliError> {
             Ok(())
         });
     }
-    cmd.spawn().map_err(|e| CliError::new("failed", format!("cannot start the background agent: {e}")))?;
+    cmd.spawn().map_err(|e| CliError::new("failed", format!("cannot start the background process: {e}")))?;
     if std::env::var_os("BRIDGEY_QUIET").is_none() {
-        eprintln!("bridgey: started a background agent (it stops after 10 minutes unused). To keep one running: bridgey service install");
+        eprintln!("bridgey: started a background process (it stops after 10 minutes unused). To keep one running: bridgey service install");
     }
     Ok(())
 }
@@ -70,7 +70,7 @@ pub async fn request(paths: &Paths, cmd: &str, args: Value, start: bool, mut on_
     let mut conn = connect(paths, start).await?;
     conn.send(&json!({"cmd": cmd, "args": args, "caller": crate::audit::caller()})).await.map_err(|e| CliError::new("failed", e.to_string()))?;
     loop {
-        let Some(line) = conn.recv().await else { return Err(CliError::new("failed", "the background agent closed the connection")) };
+        let Some(line) = conn.recv().await else { return Err(CliError::new("failed", "the background process closed the connection")) };
         if let Some(r) = line.get("result") {
             return Ok(r.clone());
         }

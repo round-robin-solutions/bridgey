@@ -62,9 +62,9 @@ struct Global {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Pair with a phone by QR code or link (the code is confirmed on both ends)
+    /// Pair with a phone by QR code or link, or with a device on your tailnet (the code is confirmed on both ends)
     Pair {
-        /// The name the phone shows for this install (saved as device_name)
+        /// The name your other devices show for this install (saved as device_name)
         #[arg(long)]
         name: Option<String>,
         /// Print only the link
@@ -92,7 +92,7 @@ enum Command {
         #[command(subcommand)]
         action: Option<GrantsAction>,
     },
-    /// Send files to the phone (Download/Bridgey/<this device>)
+    /// Send files to a phone (Download/Bridgey/<this device>) or another server (its inbox)
     Send {
         #[arg(required = true)]
         paths: Vec<String>,
@@ -179,12 +179,12 @@ enum Command {
         #[command(subcommand)]
         action: ServiceAction,
     },
-    /// Run the background agent in the foreground (the service runs this)
+    /// Run bridgey's background process in this terminal (the service runs this)
     Daemon {
         /// Never exit on idle (set by the service files)
         #[arg(long)]
         service: bool,
-        /// Ask a running background agent to stop (a service restarts it)
+        /// Ask a running background process to stop (a service restarts it)
         #[arg(long)]
         stop: bool,
     },
@@ -232,7 +232,7 @@ enum ClipAction {
         #[arg(long, value_name = "FILE")]
         html: Option<String>,
     },
-    /// Ask the phone for its clipboard; Rahul taps Send
+    /// Ask the phone for its clipboard; you tap Send there
     Get {
         #[arg(long, default_value = "2m")]
         timeout: String,
@@ -547,7 +547,7 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
         }
         Command::Grants { action: Some(GrantsAction::Request { keys, note }), .. } => {
             let v = ctx.call("grants-request", json!({"keys": keys, "note": note})).await?;
-            let t = format!("Asked {} for: {}. They show as \"Waiting for you\" on the phone.\n", v["device"]["name"].as_str().unwrap_or("the phone"), keys.iter().map(|k| daemon::grant_title(k)).collect::<Vec<_>>().join(", "));
+            let t = format!("Asked {} for: {}. They show as \"Waiting for you\" there.\n", v["device"]["name"].as_str().unwrap_or("the phone"), keys.iter().map(|k| daemon::grant_title(k)).collect::<Vec<_>>().join(", "));
             Ok((v, t))
         }
         Command::Grants { action: None, .. } => {
@@ -555,7 +555,7 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
             let mut t = format!(
                 "What {} lets this device do{}\n\n",
                 v["device"]["name"].as_str().unwrap_or("the phone"),
-                if v["live"] == true { String::new() } else { format!(" (phone away; as of {})", v["asOf"].as_u64().map(|a| time::relative(a, now)).unwrap_or_else(|| "never".into())) }
+                if v["live"] == true { String::new() } else { format!(" (away; as of {})", v["asOf"].as_u64().map(|a| time::relative(a, now)).unwrap_or_else(|| "never".into())) }
             );
             for g in v["grants"].as_array().cloned().unwrap_or_default() {
                 let mut line = format!("  {:<24} {}", g["title"].as_str().unwrap_or(""), state_text(&g, now));
@@ -566,13 +566,13 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
                 t.push('\n');
                 t.push_str(&format!("  {:<24} {}\n", "", g["detail"].as_str().unwrap_or("")));
             }
-            t.push_str("\nChange these in Bridgey on the phone: Devices, this device, Permissions.\n");
+            t.push_str(&format!("\nChange these in Bridgey on {}: Devices, this device, Permissions.\n", v["device"]["name"].as_str().unwrap_or("the phone")));
             Ok((v, t))
         }
         Command::Send { paths, no_wait } => {
             let abs: Vec<String> = paths.iter().map(|p| std::fs::canonicalize(p).map(|a| a.display().to_string()).unwrap_or_else(|_| p.clone())).collect();
             let v = ctx.call("send", json!({"paths": abs, "noWait": no_wait})).await?;
-            let t = format!("Sent {} file(s), {} bytes, to {}\n", v["files"], v["bytes"], v["device"]["name"].as_str().unwrap_or("the phone"));
+            let t = format!("Sent {} file(s), {} bytes, to {}\n", v["files"], v["bytes"], v["device"]["name"].as_str().unwrap_or("the other device"));
             Ok((v, t))
         }
         Command::Transfers => {
@@ -586,7 +586,7 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
                 }
             }
             if t.is_empty() {
-                t = "No transfers since the background agent started.\n".into();
+                t = "No transfers since the background process started.\n".into();
             }
             Ok((v, t))
         }
@@ -751,7 +751,7 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
         }
         Command::Forget { .. } => {
             let v = ctx.call("forget", json!({})).await?;
-            Ok((v.clone(), format!("Forgot {} on this side. Forget this device on the phone too.\n", v["device"]["name"].as_str().unwrap_or("it"))))
+            Ok((v.clone(), format!("Forgot {} on this side. Forget this device there too.\n", v["device"]["name"].as_str().unwrap_or("it"))))
         }
         Command::Config { action } => config_cmd(ctx, action).await,
         Command::Service { action } => service_cmd(ctx, action).await,
@@ -823,7 +823,7 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
     loop {
         let mut line = String::new();
         if conn_reader.read_line(&mut line).await.unwrap_or(0) == 0 {
-            return Err(CliError::new("failed", "the background agent closed the connection"));
+            return Err(CliError::new("failed", "the background process closed the connection"));
         }
         let Ok(v) = serde_json::from_str::<Value>(line.trim_end()) else { continue };
         if let Some(r) = v.get("result") {
@@ -883,7 +883,7 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
             Some("waiting") => eprintln!("{}", session::printable(v["message"].as_str().unwrap_or(""), 120)),
             Some("listening") => eprintln!("Allowing pairing on port {} for devices on your tailnet. On the other device, pair with this one by its tailnet name.", v["port"]),
             Some("incoming") => eprintln!("A device at {} wants to pair.", session::printable(v["address"].as_str().unwrap_or(""), 64)),
-            Some("attempt_failed") => eprintln!("bridgey: the phone's attempt ended ({}); waiting for another within the invite's time", session::printable(v["reason"].as_str().unwrap_or(""), 64)),
+            Some("attempt_failed") => eprintln!("bridgey: {other}'s attempt ended ({}); waiting for another within the invite's time", session::printable(v["reason"].as_str().unwrap_or(""), 64)),
             Some("paired") => eprintln!("Paired. Setting up the connection for away from home..."),
             _ => {}
         }
@@ -922,7 +922,7 @@ async fn config_cmd(ctx: &Ctx, action: ConfigAction) -> Result<(Value, String), 
 async fn service_cmd(ctx: &Ctx, action: ServiceAction) -> Result<(Value, String), CliError> {
     match action {
         ServiceAction::Install => {
-            // A background agent a command started holds the profile's lock: ask it to stop first.
+            // A background process a command started holds the profile's lock: ask it to stop first.
             let _ = client::request(&ctx.paths, "shutdown", json!({}), false, |_| {}).await;
             tokio::time::sleep(std::time::Duration::from_millis(600)).await;
             let v = service::install(&ctx.paths)?;

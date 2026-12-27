@@ -103,6 +103,15 @@ pub fn too_large(path: &str, limit: u64) -> CliError {
     CliError::new("too_large", format!("{path}: Too large: Bridgey sends files up to {} GB", transfer::limit_gb(limit)))
 }
 
+/// Why `bridgey send` stops when the other end refuses the offer: a phone's permission, or a server's inbox that is off.
+pub fn files_refused(peer: &str, me: &str) -> CliError {
+    CliError::new(
+        "not_granted",
+        format!("{peer} is not taking files from this device. If it is a phone, turn on \"Send you files\" there: Bridgey, Devices, {me}, Permissions. If it is a server, run this on it: bridgey config set inbox.receive on"),
+    )
+    .with("feature", "files")
+}
+
 /// Why `bridgey send` stops after hashing a file: its length changed while it was read (a download still running).
 pub fn changed(path: &str) -> CliError {
     CliError::new("file_changed", format!("{path}: The file changed while Bridgey was reading it. Try again when it has finished."))
@@ -223,7 +232,7 @@ pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgo
         };
         match r.kind.as_str() {
             "files.accept" => break 0,
-            "files.rejected" => return Err(Failed { state: "rejected", error: crate::daemon::not_granted(peer, "files", o.me) }),
+            "files.rejected" => return Err(Failed { state: "rejected", error: files_refused(peer, o.me) }),
             "agent.request_result" => {
                 if let Some(e) = refusal(r.payload.as_ref().unwrap_or(&Value::Null), peer, o.me) {
                     return Err(Failed { state: "rejected", error: e });

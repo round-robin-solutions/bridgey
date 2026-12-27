@@ -784,6 +784,10 @@ async fn the_inbox_keeps_to_its_rules() {
     off.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(&offer_plain(&id, b"abc", false)));
     assert_eq!(sent(&mut out), vec!["files.rejected"]);
     assert!(!dir.join("in").exists(), "nothing made while off");
+    // The sender is told what to do on a server too, with the code and exit a missing permission has.
+    let refused = files_refused("web-2", "web-1");
+    assert_eq!((refused.code.as_str(), refused.exit), ("not_granted", 5));
+    assert!(refused.message.contains("inbox.receive on"));
 
     let r = inbox(true);
     let (h, mut out) = Handle::for_tests(1);
