@@ -174,4 +174,15 @@ class FreshScreenshotTest {
         assertNull(finder(source).find(0, lastSentId = 1))
         assertNull(finder(source).find(clipTimestampMillis = now - 1_000, lastSentId = null))
     }
+
+    /** On OxygenOS the clip came back without a time, and a screenshot from the last minute went in its place. */
+    @Test
+    fun aCopiedItemWithoutATimeIsNeverReplacedByAScreenshot() = runBlocking {
+        val ready = shot(1, ageMillis = 3_000)
+        val source = FakeSource(listOf(ready)) { ready }
+        val clip = LocalClip.Text("copied", null, false)
+        assertNull(finder(source).find(clipTimeForScreenshot(clip, 0L), lastSentId = null))
+        assertEquals(ready, finder(source).find(clipTimeForScreenshot(null, 0L), lastSentId = null))
+        assertEquals(now - 1_000, clipTimeForScreenshot(clip, now - 1_000))
+    }
 }

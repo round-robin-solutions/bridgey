@@ -372,8 +372,7 @@ class BridgeyConnectionService : Service() {
             notification.setForegroundServiceBehavior(android.app.Notification.FOREGROUND_SERVICE_IMMEDIATE)
         }
         val pairing = (application as BridgeyApplication).pairing
-        val connectedDeviceId = (pairing.state.value as? PairingState.Connected)?.deviceId
-        if (connectedDeviceId != null && pairing.isFeatureAvailable(BridgeyFeature.CLIPBOARD)) {
+        if (pairing.copiedItemTarget() != null) {
             val action = (application as BridgeyApplication).clipboardContext.action.value
             val pendingLocal = localClipboardPendingIntent(action, captureIntent)
             notification.clipboardControls(
@@ -546,6 +545,8 @@ class ClipboardCaptureActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(R.layout.clipboard_capture)
+        findViewById<android.view.View>(R.id.clipboard_capture_focus).requestFocus()
         window.setDimAmount(0f)
     }
 
@@ -553,7 +554,7 @@ class ClipboardCaptureActivity : Activity() {
         /** Set by the optional background clipboard source to auto-send silently (no toasts). */
         const val EXTRA_AUTOMATIC = "dev.bridgey.android.extra.AUTOMATIC"
 
-        /** Device Controls and widgets: send to this Mac instead of the selected one. */
+        /** Device Controls and widgets: send to this device instead of the one in use. */
         const val EXTRA_DEVICE_ID = "dev.bridgey.android.extra.DEVICE_ID"
         internal const val ACTION_OPEN_CONTEXT = "dev.bridgey.android.OPEN_CLIPBOARD_CONTEXT"
         internal const val EXTRA_CONTEXT_KIND = "dev.bridgey.android.extra.CONTEXT_KIND"
@@ -578,8 +579,8 @@ class ClipboardCaptureActivity : Activity() {
         if (started) return
         started = true
         // Clipboard access is allowed only to the app with input focus. From the Quick Settings tile
-        // the shade is still collapsing after onResume, so wait for window focus (1.5 s fallback).
-        gate = FocusGatedRun(Handler(Looper.getMainLooper())) {
+        // the shade is still collapsing after onResume, so wait for window focus.
+        gate = FocusGatedRun(Handler(Looper.getMainLooper()), onTimeout = ::withoutFocus) {
             val app = application as BridgeyApplication
             val pairing = app.pairing
             if (intent?.action == ACTION_OPEN_CONTEXT) {
@@ -594,8 +595,8 @@ class ClipboardCaptureActivity : Activity() {
                 close()
                 return@FocusGatedRun
             }
-            val clip = pairing.readClipForManualSend()
-            val timestamp = readClipTimestamp(this)
+            val clip = pairing.readClipForManualSend(sendTo())
+            val timestamp = clipTimeForScreenshot(clip, readClipTimestamp(this))
             if (photoAccessNeeded()) {
                 // Send a fresh screenshot is on (the default) and has never had photo access: ask once,
                 // on this tap, then send.
@@ -607,6 +608,25 @@ class ClipboardCaptureActivity : Activity() {
         }.also { it.arm() }
         // Focus may already be here by the time onResume runs.
         if (hasWindowFocus()) gate?.onWindowFocusChanged(true)
+    }
+
+    /** The device this tap sends to: the one it names, else the computer in use. */
+    private fun sendTo(): String? = (application as BridgeyApplication).pairing.copiedItemTarget(intent?.getStringExtra(EXTRA_DEVICE_ID)?.takeIf { it.isNotBlank() })
+
+    /** Android never let this window read the clipboard. Send nothing: what it says now is not what was copied. */
+    private fun withoutFocus() {
+        val app = application as BridgeyApplication
+        when {
+            // Its own check refuses without focus, and says so.
+            intent?.action == ACTION_OPEN_CONTEXT -> openClipboardContext(app)
+            intent?.getBooleanExtra(EXTRA_AUTOMATIC, false) == true -> Unit
+            else -> {
+                app.pairing.diagnosticsNoClipboardFocus()
+                Toast.makeText(applicationContext, R.string.ux_share_clipboard_unread, Toast.LENGTH_LONG).show()
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        close()
     }
 
     private fun openClipboardContext(app: BridgeyApplication) {
@@ -642,7 +662,7 @@ class ClipboardCaptureActivity : Activity() {
     /** True when photo access should be asked for now. Selected photos only cannot see new screenshots: the setting goes off. */
     private fun photoAccessNeeded(): Boolean {
         val app = application as BridgeyApplication
-        if (!app.settings.state.value.screenshotSendEnabled || !app.pairing.clipboardOffersAvailable()) return false
+        if (!app.settings.state.value.screenshotSendEnabled || !app.pairing.clipboardOffersAvailable(sendTo())) return false
         return when (PhotoPermissions.access(this)) {
             PhotoAccess.FULL -> false
             PhotoAccess.PARTIAL -> {
@@ -662,7 +682,7 @@ class ClipboardCaptureActivity : Activity() {
         val pairing = (application as BridgeyApplication).pairing
         val appContext = applicationContext
         val main = Handler(Looper.getMainLooper())
-        val deviceId = intent?.getStringExtra(EXTRA_DEVICE_ID)?.takeIf { it.isNotBlank() }
+        val deviceId = sendTo()
         pairing.sendCopiedItem(timestamp, deviceId = deviceId, sendClipboard = { sendClipboard(appContext, pairing, clip, deviceId) }) { result, peerName ->
             main.post {
                 val message = if (result == ClipboardSendResult.DELIVERED) {

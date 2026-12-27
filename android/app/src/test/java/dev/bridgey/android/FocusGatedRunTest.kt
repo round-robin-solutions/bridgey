@@ -42,12 +42,31 @@ class FocusGatedRunTest {
     }
 
     @Test
-    fun fallsBackAfterTimeoutWhenFocusNeverArrives() {
+    fun givesUpWithoutReadingWhenFocusNeverArrives() {
         var runs = 0
-        FocusGatedRun(Handler(looper)) { runs++ }.arm()
-        advance(1_400)
-        assertEquals(0, runs)
+        var gaveUp = 0
+        val gate = FocusGatedRun(Handler(looper), onTimeout = { gaveUp++ }) { runs++ }
+        gate.arm()
+        advance(1_900)
+        assertEquals(0, gaveUp)
         advance(200)
+        gate.onWindowFocusChanged(true)
+        advance(200)
+        assertEquals(0, runs)
+        assertEquals(1, gaveUp)
+    }
+
+    @Test
+    fun focusLostWithinTheSettleTimeReadsNothing() {
+        var runs = 0
+        val gate = FocusGatedRun(Handler(looper)) { runs++ }
+        gate.arm()
+        gate.onWindowFocusChanged(true)
+        gate.onWindowFocusChanged(false)
+        advance(500)
+        assertEquals(0, runs)
+        gate.onWindowFocusChanged(true)
+        advance(100)
         assertEquals(1, runs)
     }
 

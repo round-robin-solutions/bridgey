@@ -287,3 +287,7 @@ internal class FreshScreenshots(
 internal fun readClipTimestamp(context: Context): Long = runCatching {
     context.getSystemService(android.content.ClipboardManager::class.java).primaryClipDescription?.timestamp ?: 0L
 }.getOrDefault(0L)
+
+/** A clip without a time could be newer than any screenshot, so no screenshot may take its place. */
+internal fun clipTimeForScreenshot(clip: LocalClip?, timestampMillis: Long): Long =
+    if (clip != null && timestampMillis <= 0L) Long.MAX_VALUE else timestampMillis

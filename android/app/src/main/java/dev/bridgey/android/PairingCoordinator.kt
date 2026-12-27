@@ -271,6 +271,19 @@ class PairingCoordinator(
         return chooseRoutingTarget(candidates, settings.state.value.preferredNotificationDeviceId, SystemClock.elapsedRealtime())
     }
 
+    /**
+     * Where Send copied item goes: [deviceId] when the tap names one, else the computer in use, else the device picked
+     * in Bridgey, else the latest one connected. Never a server. Null when nothing can take the clipboard. The device
+     * picked in Bridgey alone would be whichever one the app last showed, hours ago.
+     */
+    fun copiedItemTarget(deviceId: String? = null): String? = deviceId ?: dev.bridgey.android.routing.copiedItemTarget(
+        suggestedDevice(BridgeyFeature.CLIPBOARD).deviceId, selectedDeviceId,
+        registry.connectedIds().filter { !isAgent(it) && it in trust.trustedDeviceIds.value && isFeatureAvailable(BridgeyFeature.CLIPBOARD, it) },
+    )
+
+    /** A capture window that Android never gave focus: says why Send copied item did nothing on a phone. */
+    fun diagnosticsNoClipboardFocus() = diagnostics.record("clipboard", "capture_no_focus")
+
     fun deviceActivityLabel(deviceId: String): String? = deviceActivityRes(deviceId)?.let { appContext.getString(it) }
 
     /** The same for Home's send bar, where a few letters fit; null when there is nothing worth the room. */
@@ -1666,7 +1679,7 @@ class PairingCoordinator(
      */
     fun sendClipboard(deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) {
         val clip = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
-        sendCopiedItem(readClipTimestamp(appContext), deviceId, sendClipboard = {
+        sendCopiedItem(clipTimeForScreenshot(clip, readClipTimestamp(appContext)), deviceId, sendClipboard = {
             if (clip == null || clip == LocalClip.Own) {
                 mutableClipboardStatus.value = if (clip == LocalClip.Own) {
                     appContext.getString(R.string.clip_status_own)
@@ -1755,7 +1768,7 @@ class PairingCoordinator(
         readLocalClip(appContext, registry.connectedIds().any(::clipboardOffersAvailable), includeHtml = false)
 
     /** Reads the clipboard for a manual send; call only while Bridgey may read it. */
-    fun readClipForManualSend(): LocalClip? = readLocalClip(appContext, clipboardOffersAvailable(), includeHtml = true)
+    fun readClipForManualSend(deviceId: String?): LocalClip? = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
 
     /** Copy images and files is on here and Clipboard is on for the device. */
     private fun clipboardOffersEnabledLocally(current: Session? = sessionFor(null)): Boolean =

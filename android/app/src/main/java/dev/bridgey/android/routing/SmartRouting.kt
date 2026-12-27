@@ -23,6 +23,10 @@ fun chooseRoutingTarget(candidates: List<RoutingCandidate>, preferred: String?, 
         else RoutingDecision(null, RoutingReason.PHONE_ONLY)
 }
 
+/** Send copied item without a named device: [suggested] (in use, or preferred), else [picked] in Bridgey, else the latest of [usable]. */
+internal fun copiedItemTarget(suggested: String?, picked: String?, usable: List<String>): String? =
+    suggested ?: picked?.takeIf { it in usable } ?: usable.lastOrNull()
+
 data class NotificationDispatchTicket(val notificationId: String, val generation: Long, val owner: String?, val eventId: String? = null)
 
 /** Pin an alert to its original presenter and invalidate queued work on removal/reconciliation. */

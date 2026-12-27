@@ -42,4 +42,5 @@
     <string name="ux_share_shortcut_copied">Send copied item</string>
     <string name="ux_share_shortcut_files">Send files</string>
     <string name="ux_share_shortcut_remote">%1$s remote</string>
+    <string name="ux_share_clipboard_unread">Bridgey could not read what you copied. Tap Send in Bridgey.</string>
 </resources>

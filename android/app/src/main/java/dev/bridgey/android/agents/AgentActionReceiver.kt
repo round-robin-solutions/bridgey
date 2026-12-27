@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import dev.bridgey.android.BridgeyApplication
+import dev.bridgey.android.R
 
 /** Bridgey's own notification actions for agents (answers, swipes, Deny) and the grant expiry alarm. Not exported. */
 class AgentActionReceiver : BroadcastReceiver() {
@@ -50,7 +51,11 @@ class AgentClipboardActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Without content OxygenOS never gives this window focus, and it would stay over the app below.
+        setContentView(R.layout.clipboard_capture)
+        findViewById<android.view.View>(R.id.clipboard_capture_focus).requestFocus()
         window.setDimAmount(0f)
+        Handler(Looper.getMainLooper()).postDelayed({ if (!done) finish() }, 2_000)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

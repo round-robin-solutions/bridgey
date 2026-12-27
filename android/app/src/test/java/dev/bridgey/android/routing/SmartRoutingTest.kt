@@ -179,4 +179,13 @@ class SmartRoutingTest {
         routes.clear()
         assertEquals("c", routes.owner("first") { "c" })
     }
+
+    /** The notification button and the tile sent to whichever device Bridgey last showed, or the latest to connect. */
+    @Test fun aCopiedItemGoesToTheComputerInUse() {
+        assertEquals("work", copiedItemTarget(suggested = "work", picked = "home", usable = listOf("home", "work")))
+        assertEquals("home", copiedItemTarget(suggested = null, picked = "home", usable = listOf("home", "work")))
+        // A picked server, or a device that left, is not in the list.
+        assertEquals("work", copiedItemTarget(suggested = null, picked = "server", usable = listOf("home", "work")))
+        assertNull(copiedItemTarget(suggested = null, picked = "server", usable = emptyList()))
+    }
 }

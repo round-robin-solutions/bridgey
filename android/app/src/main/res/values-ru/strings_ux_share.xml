@@ -46,4 +46,5 @@
     <string name="ux_share_shortcut_copied">Отправить скопированное</string>
     <string name="ux_share_shortcut_files">Отправить файлы</string>
     <string name="ux_share_shortcut_remote">Пульт %1$s</string>
+    <string name="ux_share_clipboard_unread">Bridgey не удалось прочитать скопированное. Нажмите «Отправить» в Bridgey.</string>
 </resources>
