@@ -1,9 +1,9 @@
 # Bridgey by Round Robin for Linux
 
-The Linux app: pairing with the Android and Mac apps (protocol 2), a home screen with each device's status and battery,
-the clipboard both ways, files both ways, the phone's notifications as desktop notifications with their buttons and a
-reply, codes, links, find device both ways, the phone's media buttons for what plays here, and Connect away from home.
-It keeps running in the background, with an icon in the tray where the desktop has one.
+The Linux app: pairing with phones, other computers and servers (protocol 2), a home screen with each device's status
+and battery, the clipboard both ways, files both ways, the phone's notifications as desktop notifications with their
+buttons and a reply, codes, links, find device both ways, the phone's media buttons for what plays here, and Connect
+away from home. It keeps running in the background, with an icon in the tray where the desktop has one.
 
 Files go from a device card's **Send files**, by dragging them onto the window or a card, from the tray menu, or from
 the file manager: **Send to Bridgey** in Files (Nautilus) and Nemo (right-click, **Scripts**) and in Dolphin. Received
@@ -17,8 +17,8 @@ side of each (`sms.rs`, `calls.rs`, `phone_files.rs`, `screen.rs`, from Windows 
 
 | | GNOME on Wayland | KDE Plasma on Wayland | Sway, Hyprland, COSMIC, niri, labwc | Any desktop on X11 |
 | --- | --- | --- | --- | --- |
-| Clipboard, this computer to the phone | in the background, through XWayland | in the background (data-control) | in the background (data-control) | in the background |
-| Clipboard, the phone to this computer | set at once, through XWayland | set at once | set at once | set at once |
+| Clipboard, this computer to another device | in the background, through XWayland | in the background (data-control) | in the background (data-control) | in the background |
+| Clipboard, another device to this computer | set at once, through XWayland | set at once | set at once | set at once |
 | Tray icon | only with the AppIndicator extension (Ubuntu turns it on); otherwise none, and Bridgey opens from the app grid | yes | with a bar that shows StatusNotifierItems (waybar) | yes on Xfce, Cinnamon, MATE, Budgie |
 | Notification buttons | up to three, Reply opens Bridgey | yes, and Reply in the banner | depends on the daemon (mako, dunst, swaync show them) | depends on the daemon |
 | Start at sign-in | yes | yes | if the session runs XDG autostart | yes |
@@ -28,11 +28,11 @@ GNOME's compositor (Mutter) offers no clipboard protocol for apps in the backgro
 upstream declined the request) and gives the Wayland clipboard only to the app in front. Bridgey therefore talks to the X11 clipboard of XWayland, which Mutter
 keeps in step with the Wayland clipboard both ways (spice-vdagent works the same way). If a GNOME session runs without
 X11 support at all, Bridgey falls back to the window in front: it reads copies made elsewhere when you bring Bridgey
-forward, **Send copied item** in the tray or the menu brings it forward for a moment, and text from the phone waits on a
-banner with **Copy**. Settings > Sharing > Clipboard says which of these applies.
+forward, **Send copied item** in the tray or the menu brings it forward for a moment, and text from another device
+waits on a banner with **Copy**. Settings > Sharing > Clipboard says which of these applies.
 
-Copied images and files go to the phone as files (Send copied item, or by themselves with Automatic clipboard on). The
-phone's own images and files reach this computer the same way, as files; the clipboard offer protocol
+Copied images and files go to the other device as files (Send copied item, or by themselves with Automatic clipboard on).
+Its own images and files reach this computer the same way, as files; the clipboard offer protocol
 (`clipboard_files_draft1`) is not in rust/client yet.
 
 Text a password manager marks secret (`x-kde-passwordManagerHint`, which KeePassXC sets) is never sent by itself.
