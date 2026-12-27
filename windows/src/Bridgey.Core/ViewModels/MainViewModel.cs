@@ -351,6 +351,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_target is null || !Devices.Contains(_target) || !_target.IsConnected) Target = Devices.FirstOrDefault(d => d.IsConnected) ?? Devices.FirstOrDefault();
     }
 
+    private string? PlatformOf(string deviceId)
+    {
+        try { return _client.Snapshot().Devices.FirstOrDefault(d => d.DeviceId == deviceId)?.Platform; }
+        catch (BridgeyException) { return null; }
+    }
+
     /// <summary>Reads everything from bridgey_core again (at start and after dropped events).</summary>
     public void Refresh()
     {
@@ -472,6 +478,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 var item = Find(e.DeviceId) ?? Add(e.DeviceId);
                 if (e.Name is not null) item.Name = e.Name;
+                // A device paired by address can say what it is only now; until then it is listed as a possible phone.
+                if (string.IsNullOrEmpty(item.Platform)) item.Platform = PlatformOf(e.DeviceId);
                 item.IsConnected = true;
                 foreach (var n in Nearby.Where(n => n.DeviceId == e.DeviceId).ToList()) Nearby.Remove(n);
                 UpdateReadiness(item);

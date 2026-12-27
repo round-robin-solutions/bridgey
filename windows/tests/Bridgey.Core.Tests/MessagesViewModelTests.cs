@@ -57,6 +57,19 @@ public sealed class MessagesViewModelTests
         Assert.False(mac.MessagesReady || mac.CallsReady || mac.ScreenReady);
     }
 
+    /// <summary>A Mac paired by address has no kind until a later connection names it.</summary>
+    [Fact]
+    public void A_computer_whose_kind_arrives_with_the_connection_is_not_a_phone()
+    {
+        var device = new SnapshotDevice { DeviceId = Phone, Name = "Work Mac", Local = new() { ["sms_draft1"] = true } };
+        _client.State.Devices.Add(device);
+        var model = new MainViewModel(_client, new SettingsViewModel(_settings, _ => { }, "Test PC"), new InlineDispatcher(), new FakeClipboard(), new FakeAlerts());
+        device.Platform = "macos";
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Connected, 0, 0, Phone, "Work Mac", null, null));
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Features, 0, 0, Phone, null, Both, Both));
+        Assert.False(model.Devices.Single().MessagesReady);
+    }
+
     [Fact]
     public void A_ready_phone_shows_its_conversations_unread_first()
     {
