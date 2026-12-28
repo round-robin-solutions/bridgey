@@ -292,7 +292,7 @@ async fn offer(ctx: &Ctx, ask: &mut dyn Ask, machines: &[Value]) -> Result<(), C
 
 fn summary(name: &str, changed: &[&str], service: &Value, by_tailscale: bool, net: &Net, machines: &[Value], notes: &[String]) -> String {
     let mut t = if changed.is_empty() { format!("This machine is already set up as {name}. Nothing changed.\n") } else { format!("This machine is set up as {name}.\n") };
-    let state = if service["active"] == true { "running, and it starts with this machine" } else { "not running" };
+    let state = if service["active"] == true { "running" } else { "not running" };
     t.push_str(&format!("  Service    {state}\n"));
     let trust = match (by_tailscale, &net.account) {
         (true, Some(a)) => format!("on, for {a}"),
@@ -301,9 +301,11 @@ fn summary(name: &str, changed: &[&str], service: &Value, by_tailscale: bool, ne
     };
     t.push_str(&format!("  Tailscale  trust without a code is {trust}\n"));
     t.push_str("  Folders    your home folder (bridgey allow FOLDER adds one)\n");
-    if !machines.is_empty() {
+    // The rest of the tailnet is in bridgey machines.
+    let ready: Vec<&Value> = machines.iter().filter(|m| m["trusted"] == true || m["bridgey"] == true).collect();
+    if !ready.is_empty() {
         t.push_str("\nYour machines:\n");
-        t.push_str(&table(machines.iter().map(|m| {
+        t.push_str(&table(ready.iter().map(|m| {
             let trusted = m["trusted"] == true;
             vec![printable(m["name"].as_str().unwrap_or("?"), 32), if trusted { format!("trusted, {}", access_text(m)) } else { "not trusted yet".into() }]
         })));
@@ -410,6 +412,15 @@ mod tests {
         assert_eq!(Net::read(Ok(status)), net());
         let tagged = Net::read(Ok(json!({"Self": {"UserID": 8, "Tags": ["tag:server"]}, "User": {"8": {"LoginName": "tagged-devices"}}})));
         assert!(tagged.tagged && tagged.account.is_none() && tailscale_question(&tagged).contains("policy"));
+    }
+
+    #[test]
+    fn the_summary_names_only_machines_that_are_ready() {
+        let list = [json!({"name": "mac", "trusted": true, "read": true, "write": true, "bridgey": true}), json!({"name": "srv", "trusted": false, "bridgey": true}), json!({"name": "tv", "trusted": false, "bridgey": false})];
+        let t = summary("box", &["machines.enabled"], &json!({"active": true}), true, &net(), &list, &[]);
+        assert!(t.contains("set up as box") && t.contains("mac") && t.contains("srv  not trusted yet") && !t.contains("tv"));
+        assert!(t.contains("on, for me@example.com") && !t.contains("Next:"));
+        assert!(summary("box", &[], &json!({}), false, &net(), &[], &[]).contains("Nothing changed"));
     }
 
     #[test]

@@ -457,6 +457,9 @@ fn machines_text(v: &Value) -> String {
             access_text(m).to_string()
         } else if m["bridgey"] == true {
             format!("not trusted yet: bridgey trust \"{name}\"")
+        } else if m["online"] == true {
+            // Only a machine with trust by Tailscale on answers.
+            "not trusted, and not set up for trust by Tailscale".into()
         } else {
             "not trusted".into()
         };
@@ -717,10 +720,12 @@ mod tests {
     fn the_machine_list_and_what_trust_says() {
         let v = json!({"setUp": true, "machines": [
             {"id": "1", "name": "MacBook Pro", "tailnetName": "mbp.tail1.ts.net", "trusted": true, "read": true, "write": true, "online": true, "route": "lan", "bridgey": true},
-            {"name": "srv", "tailnetName": "srv.tail1.ts.net", "trusted": false, "online": true, "bridgey": true}
+            {"name": "srv", "tailnetName": "srv.tail1.ts.net", "trusted": false, "online": true, "bridgey": true},
+            {"name": "nas", "trusted": false, "online": true, "bridgey": false}
         ], "tailscale": {"running": true, "account": "me@example.com", "trust": true}});
         let t = machines_text(&v);
         assert!(t.contains("MacBook Pro  online, same network  may put and fetch files here"));
+        assert!(!t.contains("bridgey trust \"nas\"") && t.contains("not set up for trust by Tailscale"));
         assert!(t.contains("bridgey trust \"srv\"") && t.contains("on for me@example.com"));
         assert!(machines_text(&json!({"setUp": false, "machines": [], "tailscale": {"running": false, "trust": false}})).contains("bridgey setup"));
         assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "code"}), "mac", "box", true, false).contains("bridgey trust \"box\""));

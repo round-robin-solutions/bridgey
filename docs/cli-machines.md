@@ -164,7 +164,7 @@ reported, and everything else goes.
 
 Ctrl-C or closing the terminal cancels a transfer. If the connection drops, `bridgey` tries for 60 seconds to get it
 back. After that it stops with exit code 11, and the same command run again goes on from what arrived. A file shows up
-under its name only when it is complete.
+under its name only when it is complete. `bridgey transfers` lists current and recent transfers.
 
 Links and special files inside a folder are not followed or copied. A link that you name yourself is followed once.
 
@@ -189,7 +189,7 @@ bridgey allow --remove /srv/backup     # take it off
 
 `/` and system folders such as `/etc`, `/usr` and `/Library` cannot be added as a whole.
 
-These places are blocked even though they are in your home folder. They can be neither read, written nor listed:
+These places are blocked even though they are in your home folder. No machine can read, write or list them:
 
 - keys and tokens: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.netrc`, `.npmrc`, `.git-credentials` and
   the like
@@ -230,7 +230,7 @@ Run `bridgey doctor`. It checks the service, the port, the allowed folders, Tail
 says when Tailscale uses a relay, which is slower, and what usually causes that.
 
 Bridgey uses the best way it finds: the same network, a private network such as Tailscale, a direct connection, or a
-relay. Opening these ports is optional:
+relay. Opening these ports is optional. After you change one run `bridgey service install`, which restarts the service.
 
 | Port | What for |
 | --- | --- |
