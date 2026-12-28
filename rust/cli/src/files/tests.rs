@@ -10,7 +10,7 @@ use crate::daemon::own_features;
 use crate::session::{self, Event, Local, Mode, Outgoing as Wire, PinLookup, Spec};
 use bridgey_core::{Client, Config, Event as CoreEvent, MemoryStorage, Next as CoreNext};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::Condvar;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -920,6 +920,27 @@ async fn records_survive_a_restart() {
 }
 
 // endregion
+
+/// An offer that names a batch between machines never lands in the inbox: without that batch it is refused, whether the
+/// inbox is on or not. A null `machine` is no batch, as for the other optional fields.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_for_an_unknown_batch_is_refused() {
+    let r = inbox(true);
+    let (h, mut rx) = Handle::for_tests(1);
+    let peer = crypto::uuid4();
+    let offer = |machine: Value| {
+        let id = crypto::uuid4();
+        let mut o: Value = serde_json::from_slice(&offer_plain(&id, b"abc", false)).unwrap();
+        o["machine"] = machine;
+        r.inbox.offer(&h, 1, &peer, RESUME, &offer_message(&id), Some(o.to_string().as_bytes()));
+    };
+    offer(json!({"batch": crypto::uuid4(), "i": 0}));
+    let refused = rx.try_recv().ok();
+    assert!(matches!(&refused, Some(Wire::Encrypted { kind, plaintext, .. }) if kind == "files.cancel" && String::from_utf8_lossy(plaintext).contains("unknown_batch")));
+    assert_eq!(names(&r.files()), Vec::<String>::new());
+    offer(Value::Null);
+    assert!(matches!(rx.try_recv(), Ok(Wire::Plain(m)) if m.kind == "files.accept"));
+}
 
 // region Free space on a server (inbox.min_free)
 
