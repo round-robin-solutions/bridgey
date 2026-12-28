@@ -43,6 +43,8 @@ struct Link {
     sites: [Weak<Site>; 2],
     cuts: Mutex<Vec<u64>>,
     up: AtomicBool,
+    /// Bytes that went through it, both ways, over every connection.
+    moved: Arc<AtomicU64>,
     joining: tokio::sync::Mutex<()>,
 }
 
@@ -237,6 +239,7 @@ impl Link {
         let mut far = TcpStream::connect(inner.local_addr().unwrap()).await.unwrap();
         let accepted = inner.accept().await.unwrap().0;
         let mut left = self.cuts.lock().unwrap().pop().unwrap_or(u64::MAX);
+        let moved = self.moved.clone();
         tokio::spawn(async move {
             let (mut x, mut y) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
             while left > 0 {
@@ -248,6 +251,7 @@ impl Link {
                     return;
                 }
                 left = left.saturating_sub(n as u64);
+                moved.fetch_add(n as u64, Ordering::Relaxed);
             }
         });
         b.serve(accepted, Mode::Listen);
@@ -269,7 +273,7 @@ async fn pair() -> Pair {
     let (a, b) = (Site::new("here"), Site::new("there"));
     a.trust(&b, true, true);
     b.trust(&a, true, true);
-    let link = Arc::new(Link { sites: [Arc::downgrade(&a), Arc::downgrade(&b)], cuts: Mutex::default(), up: AtomicBool::new(true), joining: Default::default() });
+    let link = Arc::new(Link { sites: [Arc::downgrade(&a), Arc::downgrade(&b)], cuts: Mutex::default(), up: AtomicBool::new(true), moved: Arc::default(), joining: Default::default() });
     let _ = (a.link.set(link.clone()), b.link.set(link.clone()));
     Pair { a, b, link }
 }
@@ -524,6 +528,21 @@ async fn a_dropped_session_goes_on() {
     assert_eq!(r.unwrap()["files"], 6);
     assert_eq!(tree(&back), tree(&from));
     assert_eq!(events.iter().filter(|e| e["event"] == "reconnecting").count(), 1);
+    no_partials(&p.b.home());
+}
+
+/// A large file goes on from the bytes the other end kept, and does not start again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_file_continues_where_it_stopped() {
+    let p = pair().await;
+    let file = p.a.home().join("large.bin");
+    put(&file, &pattern(24 * MIB, 5), 1_000_000);
+    *p.link.cuts.lock().unwrap() = vec![16 * MIB as u64];
+    let r = p.send(&[&file], "~", json!({})).await;
+    assert_eq!((r["files"].as_u64(), codes(&r).len()), (Some(1), 0));
+    assert_eq!(fs::read(p.b.home().join("large.bin")).unwrap(), fs::read(&file).unwrap());
+    let moved = p.link.moved.load(Ordering::Relaxed) as usize;
+    assert!(moved < 34 * MIB, "{moved} bytes: starting again would take 40 MiB");
     no_partials(&p.b.home());
 }
 

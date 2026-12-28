@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn only_plain_relative_paths_are_taken() {
-        for good in ["a", "a/b.txt", "café/x y", ".hidden/..twodots", "a\\b", &"d/".repeat(63).trim_end_matches('/')] {
+        for good in ["a", "a/b.txt", "café/x y", ".hidden/..twodots", "a\\b", "d/".repeat(63).trim_end_matches('/')] {
             assert!(valid(good), "{good}");
         }
         let long = ["x".repeat(200).as_str(); 6].join("/");
