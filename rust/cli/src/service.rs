@@ -51,12 +51,22 @@ fn systemd_word(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%").replace('$', "$$"))
 }
 
+/// The folders the commands were told to use. The service must use the same: its settings are in the first, and keyrings
+/// that must stay blocked may be in the second.
+fn kept_env() -> Vec<(&'static str, String)> {
+    ["XDG_CONFIG_HOME", "XDG_DATA_HOME"].into_iter().filter_map(|k| Some((k, std::env::var(k).ok().filter(|v| v.starts_with('/') && !v.chars().any(char::is_control))?))).collect()
+}
+
 pub fn systemd_unit(exe: &str, paths: &Paths) -> String {
+    systemd_unit_with(exe, paths, &kept_env())
+}
+
+fn systemd_unit_with(exe: &str, paths: &Paths, env: &[(&str, String)]) -> String {
     let args = profile_args(paths).join(" ");
     let args = if args.is_empty() { String::new() } else { format!(" {args}") };
     let exe = systemd_word(exe);
-    // The service must use the same folder as the commands that set it up.
-    let env = std::env::var("XDG_CONFIG_HOME").ok().filter(|v| !v.is_empty()).map(|v| format!("Environment={}\n", systemd_word(&format!("XDG_CONFIG_HOME={v}")))).unwrap_or_default();
+    // Unlike ExecStart, Environment= takes a dollar sign as it is.
+    let env: String = env.iter().map(|(k, v)| format!("Environment={}\n", systemd_word(&format!("{k}={v}")).replace("$$", "$"))).collect();
     format!(
         "[Unit]\n\
 Description=Bridgey by Round Robin (profile {profile})\n\
@@ -80,12 +90,18 @@ WantedBy=default.target\n",
 }
 
 pub fn launchd_plist(exe: &str, paths: &Paths) -> String {
+    launchd_plist_with(exe, paths, &kept_env())
+}
+
+fn launchd_plist_with(exe: &str, paths: &Paths, env: &[(&str, String)]) -> String {
     let mut args = vec![exe.to_string()];
     args.extend(profile_args(paths));
     args.push("daemon".into());
     args.push("--service".into());
     let program: String = args.iter().map(|a| format!("    <string>{}</string>\n", xml(a))).collect();
     let log = paths.state.join("daemon.log");
+    let env: String = env.iter().map(|(k, v)| format!("    <key>{k}</key>\n    <string>{}</string>\n", xml(v))).collect();
+    let env = if env.is_empty() { env } else { format!("  <key>EnvironmentVariables</key>\n  <dict>\n{env}  </dict>\n") };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -93,7 +109,7 @@ pub fn launchd_plist(exe: &str, paths: &Paths) -> String {
 <dict>\n\
   <key>Label</key>\n  <string>{label}</string>\n\
   <key>ProgramArguments</key>\n  <array>\n{program}  </array>\n\
-  <key>RunAtLoad</key>\n  <true/>\n\
+{env}  <key>RunAtLoad</key>\n  <true/>\n\
   <key>KeepAlive</key>\n  <true/>\n\
   <key>ProcessType</key>\n  <string>Background</string>\n\
   <key>Umask</key>\n  <integer>63</integer>\n\
@@ -252,5 +268,17 @@ mod tests {
         let plist = launchd_plist("/usr/local/bin/bridgey", &paths);
         assert!(plist.contains("<string>in.roundrobin.bridgey.cli.ci</string>"));
         assert!(plist.contains("<string>--service</string>"));
+    }
+
+    /// Setup and the service look in the same folders on both systems.
+    #[test]
+    fn the_service_gets_the_folders_of_the_commands() {
+        let paths = Paths::resolve(Some("ci")).unwrap();
+        let env = [("XDG_CONFIG_HOME", "/srv/a & $b/100%".to_string()), ("XDG_DATA_HOME", "/srv/data".to_string())];
+        let unit = systemd_unit_with("/b", &paths, &env);
+        assert!(unit.contains("Environment=\"XDG_CONFIG_HOME=/srv/a & $b/100%%\"\nEnvironment=\"XDG_DATA_HOME=/srv/data\"\n"), "{unit}");
+        let plist = launchd_plist_with("/b", &paths, &env);
+        assert!(plist.contains("<key>EnvironmentVariables</key>\n  <dict>\n    <key>XDG_CONFIG_HOME</key>\n    <string>/srv/a &amp; $b/100%</string>\n    <key>XDG_DATA_HOME</key>\n    <string>/srv/data</string>\n  </dict>"), "{plist}");
+        assert!(!launchd_plist_with("/b", &paths, &[]).contains("EnvironmentVariables"));
     }
 }

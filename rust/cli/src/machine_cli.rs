@@ -240,6 +240,9 @@ fn set_up(ctx: &Ctx) -> Result<(), CliError> {
 
 /// What to do about an error, when its message does not already name the command.
 fn next_step(code: &str, message: &str, machine: &str, me: &str) -> Option<String> {
+    if code == "not_trusted" && message.contains("was not trusted") {
+        return None; // That was `bridgey trust` itself, and its message says why.
+    }
     let (word, step) = match code {
         "not_set_up" => ("bridgey setup", format!("On {machine}: bridgey setup")),
         "not_trusted" => ("bridgey trust", format!("Here: bridgey trust \"{machine}\". On {machine}: bridgey trust \"{me}\"")),
@@ -258,6 +261,10 @@ fn next_step(code: &str, message: &str, machine: &str, me: &str) -> Option<Strin
 
 fn with_next(ctx: &Ctx, e: CliError, machine: &str) -> CliError {
     let me = ctx.config.str("device_name").unwrap_or_else(config::default_device_name);
+    if ctx.command == "get" && matches!(e.code.as_str(), "path_blocked" | "path_not_allowed") && !e.message.contains("bridgey allow") {
+        // It can be the place there, or the one here that a file would land in.
+        return e.with("next", format!("If the place is on {machine}, run there: bridgey allow FOLDER. If it is in the folder you save to, run it here."));
+    }
     match next_step(&e.code, &e.message, machine, &me) {
         Some(step) if !e.extra.contains_key("next") => e.with("next", step),
         _ => e,
@@ -445,8 +452,21 @@ pub async fn machines(ctx: &Ctx) -> Result<(Value, String), CliError> {
     Ok((v, text))
 }
 
+/// What to do about half a trust, for the lists of `machines` and `setup`.
+pub fn half_text(m: &Value, me: &str) -> Option<String> {
+    let name = printable(m["name"].as_str().unwrap_or("?"), 64);
+    if m["waiting"] == true {
+        Some(format!("asks to be trusted: bridgey trust \"{name}\""))
+    } else if m["approved"] == true {
+        Some(format!("needs your yes there: bridgey trust \"{me}\""))
+    } else {
+        None
+    }
+}
+
 fn machines_text(v: &Value) -> String {
     let list = v["machines"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let me = printable(v["thisMachine"].as_str().unwrap_or("NAME"), 64);
     let mut t = table(list.iter().map(|m| {
         let name = printable(m["name"].as_str().unwrap_or("?"), 32);
         let state = match (m["online"] == true, route(&m["route"])) {
@@ -456,6 +476,8 @@ fn machines_text(v: &Value) -> String {
         };
         let what = if m["trusted"] == true {
             access_text(m).to_string()
+        } else if let Some(half) = half_text(m, &me) {
+            half
         } else if m["bridgey"] == true {
             format!("not trusted yet: bridgey trust \"{name}\"")
         } else if m["online"] == true {
@@ -471,22 +493,34 @@ fn machines_text(v: &Value) -> String {
     } else if list.is_empty() {
         t.push_str("No other machines yet. Run bridgey setup on each, then bridgey trust NAME.\n");
     }
+    if list.iter().any(|m| m["waiting"] == true) {
+        t.push_str("\nA machine that asks has no access. Trust it only if it is yours. To refuse it: bridgey forget NAME. The request ends after 24 hours.\n");
+    }
     let ts = &v["tailscale"];
     if ts["running"] == true {
         let account = ts["account"].as_str().map(|a| format!(" for {}", printable(a, 128))).unwrap_or_default();
         t.push_str(&format!("\nTailscale is running. Trust without a code is {}.\n", if ts["trust"] == true { format!("on{account}") } else { "off".into() }));
+        if let Some(e) = ts["listener"]["error"].as_str() {
+            t.push_str(&format!("This machine cannot be trusted that way now: {}. See bridgey doctor.\n", printable(e, 200)));
+        }
     } else if ts["trust"] == true {
         t.push_str(&format!("\nTrust by Tailscale is on, but {}.\n", printable(ts["error"].as_str().unwrap_or("Tailscale is not running here"), 200)));
     }
     t
 }
 
+/// How long `bridgey trust` waits for the yes on the other machine when a person is watching. A script gets the state.
+const TRUST_WAIT_MS: u64 = 5 * 60 * 1000;
+
 pub async fn trust(ctx: &Ctx, machine: &str, read: bool, write: bool) -> Result<(Value, String), CliError> {
     set_up(ctx)?;
     // `bridgey trust "MacBook Pro:"` is a slip of the hand, not another name.
     let machine = machine.trim().trim_end_matches(':');
     let mut screen = Screen::new(ctx, false, "");
-    let v = call(ctx, "trust", json!({"machine": machine, "read": read, "write": write}), &mut screen).await.map_err(|e| with_next(ctx, e, machine))?;
+    let person = !ctx.json && !ctx.jsonl && std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let args = json!({"machine": machine, "read": read, "write": write, "waitMs": if person { TRUST_WAIT_MS } else { 0 }});
+    // The next step for a machine that is not trusted would be this same command. The message says what is wrong.
+    let v = call(ctx, "trust", args, &mut screen).await.map_err(|e| if e.code == "not_trusted" { e } else { with_next(ctx, e, machine) })?;
     drop(screen);
     let me = ctx.config.str("device_name").unwrap_or_else(config::default_device_name);
     let text = trust_text(&v, machine, &me, read, write);
@@ -495,12 +529,17 @@ pub async fn trust(ctx: &Ctx, machine: &str, read: bool, write: bool) -> Result<
 
 fn trust_text(v: &Value, asked: &str, me: &str, read: bool, write: bool) -> String {
     let name = printable(v["machine"]["name"].as_str().unwrap_or(asked), 64);
-    let mut t = format!("Trusted {name}. It {}.\n", access_text(&json!({"read": read, "write": write})));
+    let me = printable(v["thisMachine"].as_str().unwrap_or(me), 64);
+    let access = access_text(&json!({"read": read, "write": write}));
+    if v["state"] == "waiting" {
+        return format!("{name} is not trusted yet. It needs your yes too. Run on {name}: bridgey trust \"{me}\"\nYour yes here is kept for 24 hours. Once you have done that, {name} {access}. To take it back: bridgey forget \"{name}\"\n");
+    }
+    let mut t = format!("Trusted {name}. It {access}.\n");
     let via = v["via"].as_str().or_else(|| v["machine"]["via"].as_str());
     if via == Some("tailscale") {
-        t.push_str(&format!("Tailscale confirmed it, and {name} trusts this machine too.\n"));
+        t.push_str(&format!("What this machine may do on {name} was chosen there. To change it, run on {name}: bridgey trust \"{me}\", with --read-only or --write-only if you want less.\n"));
     } else {
-        t.push_str(&format!("To let this machine do the same there, run on {name}: bridgey trust \"{me}\"\n"));
+        t.push_str(&format!("What this machine may do on {name} is chosen there. If you have not done that, run on {name}: bridgey trust \"{me}\"\n"));
     }
     t
 }
@@ -732,7 +771,34 @@ mod tests {
         assert!(t.contains("bridgey trust \"srv\"") && t.contains("on for me@example.com"));
         assert!(machines_text(&json!({"setUp": false, "machines": [], "tailscale": {"running": false, "trust": false}})).contains("bridgey setup"));
         assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "code"}), "mac", "box", true, false).contains("bridgey trust \"box\""));
-        assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "tailscale"}), "mac", "box", true, true).contains("mac trusts this machine too"));
+        // Both directions: what it may do here, and where the other half is decided.
+        let t = trust_text(&json!({"machine": {"name": "mac"}, "via": "tailscale", "state": "trusted", "thisMachine": "box-1"}), "mac", "box", true, false);
+        assert!(t.contains("It may fetch files here, not put any.") && t.contains("on mac was chosen there") && t.contains("run on mac: bridgey trust \"box-1\""), "{t}");
+        let t = trust_text(&json!({"machine": {"name": "mac"}, "state": "waiting", "thisMachine": "box-1"}), "mac", "box", true, true);
+        assert!(t.contains("not trusted yet") && t.contains("Run on mac: bridgey trust \"box-1\"") && t.contains("24 hours"));
+    }
+
+    #[test]
+    fn the_list_says_what_a_waiting_machine_needs() {
+        let v = json!({"thisMachine": "box", "machines": [
+            {"name": "alpha", "trusted": false, "waiting": true, "online": true, "bridgey": true},
+            {"name": "gamma", "trusted": false, "approved": true, "online": true, "bridgey": true}
+        ], "tailscale": {"running": true, "trust": true, "listener": {"ready": false, "error": "another program holds port 42461"}}});
+        let t = machines_text(&v);
+        assert!(t.contains("asks to be trusted: bridgey trust \"alpha\"") && t.contains("has no access") && t.contains("bridgey forget"));
+        assert!(t.contains("needs your yes there: bridgey trust \"box\"") && t.contains("another program holds port 42461"));
+    }
+
+    #[tokio::test]
+    async fn trust_from_a_script_does_not_wait_and_ends_well() {
+        let c = ctx(true);
+        let answer = json!({"state": "waiting", "machine": {"name": "mac", "trusted": false}, "via": "tailscale", "thisMachine": "box", "next": "On mac: bridgey trust \"box\""});
+        let asked = daemon(&c, vec![json!({"event": "dialling"}), json!({"result": answer})]);
+        let (v, _) = trust(&c, "mac", true, false).await.unwrap();
+        assert_eq!((&v["state"], &v["next"]), (&json!("waiting"), &answer["next"]));
+        let args = asked.await.unwrap()["args"].clone();
+        assert_eq!((&args["waitMs"], &args["read"], &args["write"]), (&json!(0), &json!(true), &json!(false)));
+        std::fs::remove_dir_all(&c.paths.root).unwrap();
     }
 
     /// REVIEW: the daemon names 500 files at most; the rest are in failedMore.
@@ -743,9 +809,9 @@ mod tests {
         assert!(e.message.contains("2000"), "{}", e.message);
     }
 
-    /// REVIEW: a trust that Tailscale refused does not advise the same command again.
+    /// A trust that Tailscale refused does not advise the same command again.
     #[test]
-    fn review_a_refused_trust_does_not_advise_itself() {
+    fn a_refused_trust_does_not_advise_itself() {
         assert_eq!(next_step("not_trusted", "srv was not trusted: it is shared from another tailnet.", "srv", "box"), None);
     }
 }

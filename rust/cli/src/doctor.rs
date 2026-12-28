@@ -260,20 +260,18 @@ async fn machine_checks(paths: &Paths, config: &Config, daemon: Option<&Value>, 
     let (level, detail) = tailscale_state(&net, trust, status.as_ref().ok());
     checks.push(check("tailscale", level, detail, json!({"running": net.error.is_none(), "error": net.error, "account": net.account, "tagged": net.tagged, "trust": trust})));
     let port = config.machines_port();
-    if let (true, Ok(j)) = (trust, &status) {
-        if let Some(ip) = crate::tailnet::self_ips(j).into_iter().min_by_key(|ip| ip.is_ipv6()) {
-            let open = crate::tailnet::probe(std::net::SocketAddr::new(ip, port), Duration::from_secs(2)).await;
-            let detail = if open {
-                format!("TCP {port} is open on this machine's Tailscale address, for trust without a code. machines.port must be {port} on your other machines too")
-            } else {
-                format!("nothing answers on TCP {port} here, so no machine can be trusted without a code. Another program may use the port. bridgey service install restarts Bridgey")
-            };
-            checks.push(check("tailscale port", if open { Level::Ok } else { Level::Fail }, detail, json!({"port": port, "open": open})));
-        }
-    }
-
     let asked = client::request(paths, "machines", json!({}), true, |_| {});
-    let list = match tokio::time::timeout(Duration::from_secs(20), asked).await {
+    let asked = tokio::time::timeout(Duration::from_secs(20), asked).await;
+    if let (true, Ok(j)) = (trust, &status) {
+        // Knocking alone cannot tell whose port it is, so the background process says whether it holds every address.
+        let knocks = crate::tailnet::self_ips(j).into_iter().map(|ip| async move { (ip, crate::tailnet::probe(std::net::SocketAddr::new(ip, port), Duration::from_secs(2)).await) });
+        let open: Vec<(std::net::IpAddr, bool)> = futures_util::future::join_all(knocks).await;
+        let listener = asked.as_ref().ok().and_then(|r| r.as_ref().ok()).map(|v| v["tailscale"]["listener"].clone()).unwrap_or(Value::Null);
+        let (level, detail) = trust_port(port, &open, &listener);
+        let data: Vec<Value> = open.iter().map(|(ip, open)| json!({"address": ip.to_string(), "open": open})).collect();
+        checks.push(check("tailscale port", level, detail, json!({"port": port, "addresses": data, "ready": listener["ready"], "error": listener["error"]})));
+    }
+    let list = match asked {
         Ok(Ok(v)) => v["machines"].as_array().cloned().unwrap_or_default(),
         Ok(Err(e)) => {
             checks.push(check("machines", Level::Fail, e.message.clone(), e.to_json()));
@@ -285,6 +283,14 @@ async fn machine_checks(paths: &Paths, config: &Config, daemon: Option<&Value>, 
         }
     };
     let trusted: Vec<&Value> = list.iter().filter(|m| m["trusted"] == true).collect();
+    for m in &list {
+        let name = printable(m["name"].as_str().unwrap_or("?"), 64);
+        if m["waiting"] == true {
+            checks.push(check(&format!("machine {name}"), Level::Warn, format!("asks to be trusted and has no access. If it is yours: bridgey trust \"{name}\". If not: bridgey forget \"{name}\""), m.clone()));
+        } else if m["approved"] == true {
+            checks.push(check(&format!("machine {name}"), Level::Warn, "you said yes here, and it needs your yes there too: run bridgey trust on it, with the name of this machine", m.clone()));
+        }
+    }
     if trusted.is_empty() {
         checks.push(check("machines", Level::Warn, "none trusted yet (bridgey machines, then bridgey trust NAME)", Value::Null));
     }
@@ -305,6 +311,23 @@ fn udp_port(want: u64, have: u64) -> (Level, String) {
         (Level::Ok, format!("UDP {have}; open it in a firewall for direct connections"))
     } else {
         (Level::Warn, format!("UDP {want} is in use by another program, so Bridgey uses {have} for now. Direct connections through a firewall may fail. Close the other program and run bridgey service install, or choose another port with bridgey config set udp_port"))
+    }
+}
+
+/// The port the other machines call back on: every Tailscale address of this machine must be Bridgey's.
+fn trust_port(port: u16, open: &[(std::net::IpAddr, bool)], listener: &Value) -> (Level, String) {
+    let same = format!("machines.port must be {port} on your other machines too");
+    if let Some(e) = listener["error"].as_str() {
+        return (Level::Fail, format!("{}, so this machine cannot be trusted without a code, and that program could answer in its place. Close it, or set another machines.port on every machine. Then run bridgey service install", printable(e, 200)));
+    }
+    let closed: Vec<String> = open.iter().filter(|(_, o)| !o).map(|(ip, _)| ip.to_string()).collect();
+    // An address that is off on this machine (IPv6, say) is closed and nobody else's either: the process knows.
+    if listener["ready"] == true {
+        (Level::Ok, format!("TCP {port} is Bridgey's on this machine's Tailscale addresses, for trust without a code. {same}"))
+    } else if closed.is_empty() && !open.is_empty() {
+        (Level::Warn, format!("TCP {port} answers, but Bridgey does not say that it holds the port. bridgey service install restarts it. {same}"))
+    } else {
+        (Level::Fail, format!("nothing answers on TCP {port} at {}, so this machine cannot be trusted without a code. bridgey service install restarts Bridgey", if closed.is_empty() { "this machine's Tailscale addresses".into() } else { closed.join(" and ") }))
     }
 }
 
@@ -447,6 +470,19 @@ mod tests {
         assert!(udp_port(42460, 42460).0 == Level::Ok && udp_port(0, 5000).0 == Level::Ok);
         let (level, text) = udp_port(42460, 5000);
         assert!(level == Level::Warn && text.contains("in use by another program"));
+    }
+
+    /// Another program on one of the two addresses answers a knock as well as Bridgey does.
+    #[test]
+    fn the_trust_port_must_be_bridgeys_on_every_address() {
+        let (v4, v6) = ("100.64.0.1".parse().unwrap(), "fd7a:115c:a1e0::1".parse().unwrap());
+        let both = [(v4, true), (v6, true)];
+        assert!(trust_port(42461, &both, &json!({"ready": true, "error": null})).0 == Level::Ok);
+        let (level, text) = trust_port(42461, &both, &json!({"ready": false, "error": "another program holds port 42461 on this machine's Tailscale address fd7a:115c:a1e0::1"}));
+        assert!(level == Level::Fail && text.contains("another program holds port 42461") && text.contains("Close it"));
+        let (level, text) = trust_port(42461, &[(v4, true), (v6, false)], &json!({"ready": false, "error": null}));
+        assert!(level == Level::Fail && text.contains("fd7a:115c:a1e0::1") && !text.contains("100.64.0.1"));
+        assert!(trust_port(42461, &both, &Value::Null).0 == Level::Warn, "an answer alone proves nothing");
     }
 
     #[test]
