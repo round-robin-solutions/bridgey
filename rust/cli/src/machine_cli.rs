@@ -57,6 +57,7 @@ fn time_left(seconds: u64) -> String {
 fn route(v: &Value) -> Option<&'static str> {
     match v.as_str()? {
         "lan" => Some("same network"),
+        "tailscale" => Some("Tailscale"),
         "vpn" => Some("private network"),
         "direct" => Some("direct"),
         "relay" => Some("relay"),
@@ -514,7 +515,7 @@ pub async fn allow(ctx: &Ctx, folder: Option<String>, remove: Option<String>) ->
         changed = !added.already;
         text = format!("{} {}.\n", if added.already { "Already allowed:" } else { "Your machines may now use" }, added.path.display());
         if added.sensitive {
-            text.push_str("This place is blocked unless you add it, because it can hold keys, passwords or programs that start by themselves. Every machine you trust can use it now.\n");
+            text.push_str("This place is blocked unless you add it, because it can hold keys or passwords, or make programs run. Every machine you trust can use it now.\n");
         }
     } else if let Some(f) = remove {
         let path = policy::remove_folder(&mut config, &f)?;
@@ -575,7 +576,8 @@ mod tests {
 
     /// Answers one request with these lines and gives back what was asked.
     fn daemon(ctx: &Ctx, lines: Vec<Value>) -> tokio::task::JoinHandle<Value> {
-        let listener = crate::ipc::listen(&ctx.paths.socket()).unwrap();
+        // Not ipc::listen: its umask holds for the whole process, and folders other tests make meanwhile could not be entered.
+        let listener = tokio::net::UnixListener::bind(ctx.paths.socket()).unwrap();
         tokio::spawn(async move {
             let mut conn = crate::ipc::Conn::new(listener.accept().await.unwrap().0);
             let asked = conn.recv().await.unwrap();
@@ -654,6 +656,7 @@ mod tests {
         assert_eq!([0, 59, 61, 7500].map(time_left), ["1 s left", "59 s left", "2 min left", "2 h 5 min left"]);
         let e = json!({"event": "progress", "files": 12, "filesDone": 3, "bytes": 1_200_000_000u64, "total": 3_400_000_000u64, "rate": 12_300_000, "route": "lan"});
         assert_eq!(progress_line("Sending", &e), "Sending 3 of 12 files, 35%, 1.2 GB of 3.4 GB, 12.3 MB/s, 3 min left, same network");
+        assert_eq!(["lan", "tailscale", "vpn", "direct", "relay"].map(|r| route(&json!(r)).is_some()), [true; 5], "every route has words");
         assert_eq!(progress_line("Fetching", &json!({"files": 1, "filesDone": 0, "bytes": 0, "total": 0, "rate": 0})), "Fetching 1 file", "nothing known yet, nothing divided by zero");
     }
 

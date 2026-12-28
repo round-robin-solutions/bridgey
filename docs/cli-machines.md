@@ -66,7 +66,8 @@ bridgey trust "MacBook Pro" --write-only   # it may only put files here
 bridgey forget "MacBook Pro"           # end it
 ```
 
-A machine you forgot cannot come back until you run `bridgey trust` for it here again.
+Forgetting sticks. A machine you forgot cannot come back by calling this one, even with trust by Tailscale on. To let it
+back, run `bridgey trust` on the machine that forgot it. If you had paired the two with a code, pair them again first.
 
 ### With Tailscale
 
@@ -77,13 +78,17 @@ Know what the yes means:
 
 - It trusts every untagged machine that is signed in to the same Tailscale account and also said yes. That includes
   machines you add to the account later.
-- It trusts anyone who can run programs on those machines, as any user. Tailscale tells Bridgey which machine is calling
-  but not which user on it.
+- Anyone who can control Bridgey or its port on one of those machines counts as that machine.
 
-Leave it off if you share the account or if other people have a login on one of the machines. Pair with a code there.
+Tailscale names the machine that calls but not the program or the user on it. So Bridgey also calls back the Bridgey you
+run there and asks whether the call was its own. While yours runs, a container or another user on that machine cannot be
+trusted in its name. While yours is stopped, nothing there can answer for you, and someone else may take the port.
+
+Leave this off if you share the account. Think twice on a server where other people can log in, and pair it with a code.
 
 Bridgey asks the Tailscale on each machine who the other one is and checks the account and the machine's own ID. A name
-or an address is never enough. A machine that someone shared with you is not trusted.
+or an address is never enough. A machine that someone shared with you is not trusted. Each Tailscale machine counts as
+one Bridgey, so a second one on the same machine is refused.
 
 To turn it off run `bridgey setup --trust-tailscale no`. Machines you already trust stay trusted until you forget them.
 
@@ -154,7 +159,7 @@ folder of this machine. A pattern such as `server:*.log` does not work: name the
 | `--if-exists skip` | Leaves files that are already there, also when they differ |
 | `--if-exists replace` | Replaces files that differ |
 | `--if-exists rename` | Saves a file that differs under a new name |
-| `--exclude GLOB` | Leaves out what matches, such as `'*.log'` or `node_modules`. Repeat it for more |
+| `--exclude GLOB` | Leaves out files and folders with a matching name at any depth, such as `'*.log'` or `node_modules`. Repeat it for more |
 | `--silent` | See [Silent](#silent) |
 | `--json` | Prints one JSON object at the end |
 | `--jsonl` | Prints one JSON line per event, then the result |
@@ -197,10 +202,10 @@ These places are blocked even though they are in your home folder. No machine ca
 - browser profiles
 - things that start by themselves, such as `Library/LaunchAgents`, `.config/systemd` and `.config/autostart`
 - shell start files, such as `.profile`, `.bashrc` and `.zshrc`
-- folders of commands, such as `.local/bin`, `bin` and `.cargo/bin`
-- settings that name programs to run, such as `.gitconfig` and those of Vim and Emacs
+- folders of commands: `.local/bin`, `bin`, `.cargo/bin` and `go/bin`
+- settings that name programs to run: `.gitconfig`, `.config/git` and the settings of Vim and Emacs
 
-To open one of them, add that very place by name, for example `bridgey allow ~/.ssh`. Then every machine you trust can
+To open one of them, add that very place by name, for example `bridgey allow ~/.local/bin`. Then every machine you trust can
 use it. Bridgey's own `~/.config/bridgey` always stays blocked.
 
 A link that leads out of the allowed folders is refused. These limits protect the machine that is asked. You may send
@@ -235,7 +240,7 @@ relay. Opening these ports is optional. After you change one run `bridgey servic
 | Port | What for |
 | --- | --- |
 | UDP 42460 | Direct connections through a firewall. `bridgey config set udp_port` changes it |
-| TCP 42461 | Trust by Tailscale. It is open only on the machine's Tailscale addresses. `bridgey config set machines.port` changes it, and it must be the same on every machine |
+| TCP 42461 | Trust by Tailscale. It is open only on the machine's Tailscale addresses. `bridgey config set machines.port` changes it, and it must be the same on every machine, because each one calls the other back on it |
 
 ## Exit codes
 
@@ -268,7 +273,7 @@ bridgey ls server:releases --silent --json
 A result looks like this:
 
 ```json
-{"ok":true,"command":"send","machine":{"id":"5b1c...","name":"server"},"root":"/home/me/releases","files":12,"bytes":3400000,"skipped":0,"renamed":0,"failed":[],"route":"vpn"}
+{"ok":true,"command":"send","machine":{"id":"5b1c...","name":"server"},"root":"/home/me/releases","files":12,"bytes":3400000,"skipped":0,"renamed":0,"failed":[],"route":"tailscale"}
 ```
 
 An error has the code, a message and often `next`, which says what to do. For codes 9 and 12 it also has the whole

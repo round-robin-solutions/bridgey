@@ -855,8 +855,11 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
             Ok((json!({"checks": list, "failures": fails, "exit": if fails > 0 { 1 } else { 0 }}), t))
         }
         Command::Forget { .. } => {
+            // Asked first: once forgotten, nothing here says what it was.
+            let before = ctx.call("devices", json!({})).await.unwrap_or(Value::Null);
             let v = ctx.call("forget", json!({})).await?;
-            Ok((v.clone(), format!("Forgot {} on this side. Forget this device there too.\n", v["device"]["name"].as_str().unwrap_or("it"))))
+            let text = forget_text(&v, is_install(&before, &v["device"]));
+            Ok((v, text))
         }
         Command::Config { action } => config_cmd(ctx, action).await,
         Command::Service { action } => service_cmd(ctx, action).await,
@@ -865,6 +868,20 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
 
 /// A request ID for checking a payload before the daemon writes the real one.
 const CHECK_ID: &str = "00000000-0000-4000-8000-000000000000";
+
+/// Whether a device is another install of this command, and not a phone or an app.
+fn is_install(devices: &Value, device: &Value) -> bool {
+    devices["devices"].as_array().is_some_and(|l| l.iter().any(|d| device["id"].is_string() && d["id"] == device["id"] && d["platform"] == "cli"))
+}
+
+fn forget_text(v: &Value, install: bool) -> String {
+    let name = session::printable(v["device"]["name"].as_str().unwrap_or("it"), 64);
+    let mut t = format!("Forgot {name} on this side. Forget this device there too.\n");
+    if install {
+        t.push_str(&format!("{name} cannot come back by itself. To let it back, run here: bridgey trust \"{name}\"\nIf you paired it with a code, pair again first.\n"));
+    }
+    t
+}
 
 fn answer_text(v: &Value) -> String {
     let a = &v["answer"];
@@ -937,7 +954,8 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
             // Pairing moves no files. Between two machines, each side says what the other may do.
             let peer = session::printable(r["device"]["name"].as_str().unwrap_or("the other device"), 64);
             let machine = format!("If {peer} is one of your own machines, run on each: bridgey trust NAME\n");
-            if joining {
+            let install = is_install(&ctx.call("devices", json!({})).await.unwrap_or(Value::Null), &r["device"]);
+            if joining || (install && !direct) {
                 return Ok((r.clone(), format!("Paired with {peer}.\n{machine}")));
             }
             if direct {
@@ -1102,6 +1120,15 @@ mod command_tests {
         assert!(e.message.contains("./notes:draft.txt"), "it may have been a file: {}", e.message);
         assert!(!run(&["send", "/", "--to", "notes:draft.txt"]).await.unwrap_err().message.contains("./notes"), "--to leaves no doubt");
         assert!(!root.exists(), "nothing was started or written");
+    }
+
+    #[test]
+    fn forgetting_a_machine_says_that_it_sticks() {
+        let list = json!({"devices": [{"id": "1", "platform": "cli"}, {"id": "2", "platform": "phone"}]});
+        let (mac, phone) = (json!({"id": "1", "name": "My Mac"}), json!({"id": "2", "name": "Phone"}));
+        assert!(is_install(&list, &mac) && !is_install(&list, &phone) && !is_install(&Value::Null, &Value::Null));
+        assert!(forget_text(&json!({"device": mac}), true).contains("run here: bridgey trust \"My Mac\""));
+        assert_eq!(forget_text(&json!({"device": phone}), false), "Forgot Phone on this side. Forget this device there too.\n", "a phone as before");
     }
 
     #[test]

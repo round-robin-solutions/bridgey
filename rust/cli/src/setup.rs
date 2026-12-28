@@ -107,10 +107,10 @@ fn is_yes(answer: &str) -> bool {
 
 fn tailscale_question(net: &Net) -> String {
     if net.tagged {
-        "\nThis machine is tagged in Tailscale, so it belongs to no account.\nTrust the machines your Tailscale policy names for Bridgey, without a code? They could put files here and fetch them.".into()
+        "\nThis machine is tagged in Tailscale, so it belongs to no account.\nTrust the machines your Tailscale policy names for Bridgey, without a code? They could put files here and fetch them. Anyone who can control Bridgey or its port on one of them counts as that machine.".into()
     } else {
         format!(
-            "\nTrust your other machines by Tailscale account, without a code?\nYes lets every untagged machine signed in as {} that also said yes put files here and fetch them.",
+            "\nTrust your other machines by Tailscale account, without a code?\nYes lets every untagged machine signed in as {} that also said yes put files here and fetch them. Anyone who can control Bridgey or its port on one of them counts as that machine.",
             net.account.as_deref().unwrap_or("this account")
         )
     }
@@ -369,6 +369,7 @@ mod tests {
         let a = decide(&args(None, None, false), &c, "box", &net(), Some(&mut s)).unwrap();
         assert_eq!(a, Answers { enable: true, name: Some("box".into()), tailscale: Some(false) });
         assert!(s.1[2].contains("me@example.com") && s.1[2].contains("put files here and fetch them"), "says what yes allows");
+        assert!(s.1[2].contains("control Bridgey or its port"), "and who counts as a machine");
         assert_eq!(apply(&mut c, &a).unwrap(), ["device_name", "machines.enabled", "machines.tailscale", "udp_port"]);
         assert_eq!(c.udp_port(), 42460);
         // Again: everything is answered, so nothing is asked and nothing changes.
