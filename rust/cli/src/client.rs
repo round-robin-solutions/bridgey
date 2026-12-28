@@ -42,7 +42,7 @@ fn spawn_daemon(paths: &Paths) -> Result<(), CliError> {
     // A clean environment and folder: the background process serves every later command, so it must not
     // depend on whichever shell happened to start it.
     cmd.env_clear().current_dir("/");
-    for key in ["HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "XDG_CONFIG_HOME", "BRIDGEY_CONFIG", "BRIDGEY_PROFILE", "BRIDGEY_DEBUG", "BRIDGEY_RELAY_ONLY"] {
+    for key in ["HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "BRIDGEY_CONFIG", "BRIDGEY_PROFILE", "BRIDGEY_DEBUG", "BRIDGEY_RELAY_ONLY"] {
         if let Some(v) = std::env::var_os(key) {
             cmd.env(key, v);
         }

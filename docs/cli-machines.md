@@ -28,7 +28,8 @@ It asks up to three things:
 
 1. Whether the machines you trust may put files here and fetch them.
 2. The name of this machine. Press Enter to keep the one shown.
-3. Whether to trust your other machines by Tailscale account. It asks only where Tailscale runs, and Enter means no.
+3. Whether machines of your Tailscale account may ask to be trusted without a code. It asks only where Tailscale runs,
+   and Enter means no.
 
 Then it installs a service that keeps `bridgey` running and lists the machines it can see. Run setup as yourself, not as
 root. Running it again asks nothing it already knows and changes only what you give as an option.
@@ -55,40 +56,61 @@ there, setup says so. The service then starts at the next login.
 
 ## Trust
 
-Files move only between machines that trust each other. Each machine decides for itself who may reach its files. A phone,
-the Bridgey app or a server that is only paired is not a trusted machine.
+Files move only between machines that trust each other. Each machine decides for itself who may reach its files, so you
+say yes on both. A phone, the Bridgey app or a server that is only paired is not a trusted machine.
 
 ```sh
-bridgey machines                       # your machines, and those on your tailnet you can trust
+bridgey machines                       # your machines, and those that ask or that you can trust
 bridgey trust "MacBook Pro"            # it may put files here and fetch them
 bridgey trust "MacBook Pro" --read-only    # it may only fetch files from here
 bridgey trust "MacBook Pro" --write-only   # it may only put files here
-bridgey forget "MacBook Pro"           # end it
+bridgey forget "MacBook Pro"           # end it, or refuse a machine that asks
 ```
 
-Forgetting sticks. A machine you forgot cannot come back by calling this one, even with trust by Tailscale on. To let it
-back, run `bridgey trust` on the machine that forgot it. If you had paired the two with a code, pair them again first.
+`--read-only` and `--write-only` limit what the other machine may do here. They never change what this machine may do
+there. To limit that, run `bridgey trust` with the option on the other machine.
+
+A machine can change the name it gives itself. An ID or a Tailscale name from `bridgey machines` always means one
+machine and wins over such a name. If a name could mean two machines, `bridgey` stops and lists the IDs.
+
+Forgetting sticks. A machine you forgot cannot come back or ask again by itself, even with trust by Tailscale on. To let
+it back, run `bridgey trust` on the machine that forgot it. If you had paired the two with a code, pair them again first.
 
 ### With Tailscale
 
-Say yes to the Tailscale question on both machines, or run `bridgey setup --trust-tailscale yes` on both. Then run
-`bridgey trust NAME` on one of them. There is no code to compare. Both machines then trust each other.
+There is no code to compare, but you still say yes on both machines:
 
-Know what the yes means:
+1. Run `bridgey setup --trust-tailscale yes` on both, or say yes to that question in setup.
+2. Run `bridgey trust NAME` on one of them. It tells you what to run on the other and waits up to 5 minutes for it.
+3. Run `bridgey trust NAME` on the other one, with the name of the first.
 
-- It trusts every untagged machine that is signed in to the same Tailscale account and also said yes. That includes
-  machines you add to the account later.
-- Anyone who can control Bridgey or its port on one of those machines counts as that machine.
+The order does not matter. After the second yes both trust each other at once.
 
-Tailscale names the machine that calls but not the program or the user on it. So Bridgey also calls back the Bridgey you
-run there and asks whether the call was its own. While yours runs, a container or another user on that machine cannot be
-trusted in its name. While yours is stopped, nothing there can answer for you, and someone else may take the port.
+A machine that has only asked gets nothing: no files, no lists and no connection. `bridgey machines` and `bridgey doctor`
+show it with what to run. The request ends after 24 hours. Your own yes is kept as long, so you can finish on the other
+machine later. In a script, or with `--json`, `bridgey trust` does not wait. It ends with exit code 0 and
+`"state": "waiting"`, or `"state": "trusted"` when both have said yes.
+
+Who can ask:
+
+- Macs and Linux machines signed in to the same Tailscale account, also those you add later. Bridgey must answer on them.
+- Not a phone, not another person's machine, and not a machine that someone shared with you.
+
+Know what your yes means. **Someone who controls Bridgey or its port on a machine you approve is that machine.** Tailscale
+names the machine that calls but not the program or the user on it. So Bridgey also calls back every Tailscale address of
+that machine and asks whether the call was its own:
+
+- While your Bridgey runs there, a container or another user on that machine cannot ask in its name.
+- If your Bridgey is stopped there or was never installed, another program can take the port and ask. So before you say
+  yes, make sure that Bridgey runs on that machine and that you just used it to ask.
+- Once you trust a machine, another program on it cannot take its place, because the key would be a new one.
 
 Leave this off if you share the account. Think twice on a server where other people can log in, and pair it with a code.
 
 Bridgey asks the Tailscale on each machine who the other one is and checks the account and the machine's own ID. A name
-or an address is never enough. A machine that someone shared with you is not trusted. Each Tailscale machine counts as
-one Bridgey, so a second one on the same machine is refused.
+or an address is never enough. Each Tailscale machine counts as one Bridgey, so a second one on the same machine is
+refused. If another program holds Bridgey's port on one of this machine's Tailscale addresses, trust by Tailscale stops
+until that is solved. `bridgey doctor` says so.
 
 To turn it off run `bridgey setup --trust-tailscale no`. Machines you already trust stay trusted until you forget them.
 
@@ -110,7 +132,7 @@ A tagged machine has no account in Tailscale. Pair it once with a code, or add a
 ```
 
 The rule must hold in both directions, because each machine checks the other. Here both names are in `src` and in `dst`.
-Both machines still need `--trust-tailscale yes`.
+Both machines still need `--trust-tailscale yes`, and `bridgey trust` on each.
 
 ### With a code
 
@@ -129,7 +151,7 @@ bridgey pair --join "LINK"             # on the second
 ```
 
 Both terminals show a six-digit code. Compare them and type `y` on both. Then run `bridgey trust NAME` on each machine,
-with the name of the other one.
+with the name of the other one. If Bridgey cannot tell which device you mean by that name, it shows the ID to use.
 
 ## Commands
 
@@ -263,7 +285,7 @@ relay. Opening these ports is optional. After you change one run `bridgey servic
 | Port | What for |
 | --- | --- |
 | UDP 42460 | Direct connections through a firewall. `bridgey config set udp_port` changes it |
-| TCP 42461 | Trust by Tailscale. It is open only on the machine's Tailscale addresses. `bridgey config set machines.port` changes it, and it must be the same on every machine, because each one calls the other back on it |
+| TCP 42461 | Asking to be trusted by Tailscale. It is open only on the machine's Tailscale addresses. `bridgey config set machines.port` changes it, and it must be the same on every machine, because each one calls the other back on it |
 
 ## Exit codes
 

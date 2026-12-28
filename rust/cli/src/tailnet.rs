@@ -193,13 +193,19 @@ pub const CAPABILITY: &str = "roundrobin.in/cap/bridgey";
 /// How long the local Tailscale has to answer. A later answer is never read.
 const LOOKUP: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 
-/// A tailnet machine that passed [decide]: Tailscale's stable node ID, its MagicDNS name for display only, and its own
-/// address as the answer gives it (of the same family as the connection).
+/// A tailnet machine that passed [decide]: Tailscale's stable node ID, its MagicDNS name for display only, every address
+/// of its own as the answer gives them, and this machine's own addresses at the time (both for the call back).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TailnetNode {
     pub id: String,
     pub name: String,
-    pub addr: IpAddr,
+    pub addrs: Vec<IpAddr>,
+    pub here: Vec<IpAddr>,
+}
+
+/// The systems the command runs on, as Tailscale writes them. A phone or a TV of the same account is no machine.
+fn computer(os: &str) -> bool {
+    matches!(os, "linux" | "macOS")
 }
 
 /// Why the other end of a connection is not trusted.
@@ -212,6 +218,7 @@ pub enum Refusal {
     WrongAddress,
     ThisMachine,
     Shared,
+    NotComputer,
     OtherAccount,
     TaggedThere,
     TaggedHere,
@@ -227,6 +234,7 @@ impl Refusal {
             Refusal::WrongAddress => "Tailscale's answer is about another address",
             Refusal::ThisMachine => "it is this machine",
             Refusal::Shared => "it is shared from another tailnet",
+            Refusal::NotComputer => "Tailscale does not know it as a Mac or a Linux machine",
             Refusal::OtherAccount => "it is signed in to another Tailscale account",
             Refusal::TaggedThere => "it is a tagged machine and no rule in the tailnet policy names Bridgey for it. Pair it once with a code",
             Refusal::TaggedHere => "this machine is tagged and no rule in the tailnet policy names Bridgey for the other one. Pair them once with a code",
@@ -263,14 +271,19 @@ pub fn decide(whois: Option<&Value>, status: Option<&Value>, remote: IpAddr, loc
     let node = &whois["Node"];
     let id = node["StableID"].as_str().filter(|i| !i.is_empty()).ok_or(Refusal::Unreadable)?;
     let addresses = node["Addresses"].as_array().ok_or(Refusal::Unreadable)?;
-    let whole = if remote.is_ipv4() { "32" } else { "128" };
-    let own = addresses.iter().filter_map(|a| a.as_str()?.split_once('/')).filter(|(_, bits)| *bits == whole).filter_map(|(ip, _)| ip.parse::<IpAddr>().ok());
-    let addr = own.into_iter().find(|ip| *ip == remote).ok_or(Refusal::WrongAddress)?;
+    let whole = |(ip, bits): (&str, &str)| ip.parse::<IpAddr>().ok().filter(|ip| bits == if ip.is_ipv4() { "32" } else { "128" });
+    let addrs: Vec<IpAddr> = addresses.iter().filter_map(|a| whole(a.as_str()?.split_once('/')?)).filter(|ip| machine_address(*ip)).collect();
+    if !addrs.contains(&remote) {
+        return Err(Refusal::WrongAddress);
+    }
     if id == my_id {
         return Err(Refusal::ThisMachine);
     }
     if node.get("Sharer").is_some_and(|s| !s.is_null()) {
         return Err(Refusal::Shared);
+    }
+    if !node["Hostinfo"]["OS"].as_str().is_some_and(computer) {
+        return Err(Refusal::NotComputer);
     }
     let there = tagged(node).ok_or(Refusal::Unreadable)?;
     let here = tagged(me).ok_or(Refusal::Unreadable)?;
@@ -291,7 +304,7 @@ pub fn decide(whois: Option<&Value>, status: Option<&Value>, remote: IpAddr, loc
             return Err(Refusal::OtherAccount);
         }
     }
-    Ok(TailnetNode { id: id.into(), name: clean(node["Name"].as_str().unwrap_or("").trim_end_matches('.'), 253), addr })
+    Ok(TailnetNode { id: id.into(), name: clean(node["Name"].as_str().unwrap_or("").trim_end_matches('.'), 253), addrs, here: machine_ips(me) })
 }
 
 /// This machine's own tailnet addresses, from the `Self` of a status.
@@ -311,8 +324,8 @@ pub struct Seen {
 }
 
 impl Seen {
-    pub fn phone(&self) -> bool {
-        ["android", "ios", "tvos"].contains(&self.os.to_lowercase().as_str())
+    pub fn computer(&self) -> bool {
+        computer(&self.os)
     }
 
     /// The name to show and to type: the first label of its MagicDNS name, else its host name.
@@ -345,6 +358,18 @@ pub fn machines_in(status: &Value) -> Vec<Seen> {
         .collect();
     seen.sort_by_key(|s| (!s.online, s.label().to_lowercase()));
     seen
+}
+
+/// The name other machines on the tailnet find this one by: the first label of its MagicDNS name, else its host name.
+pub fn own_label(status: &Value) -> Option<String> {
+    let me = &status["Self"];
+    [me["DNSName"].as_str().and_then(|n| n.split('.').next()), me["HostName"].as_str()].into_iter().flatten().map(|n| clean(n, 64)).find(|n| !n.is_empty())
+}
+
+/// The stable ID of the node with this address, whoever it belongs to.
+pub fn node_at(status: &Value, ip: IpAddr) -> Option<String> {
+    let has = |p: &Value| p["TailscaleIPs"].as_array().is_some_and(|l| l.iter().any(|i| i.as_str().and_then(|i| i.parse().ok()) == Some(ip)));
+    status["Peer"].as_object()?.values().find(|p| has(p))?["ID"].as_str().filter(|i| !i.is_empty()).map(str::to_string)
 }
 
 /// The machine a name or address means. A MagicDNS name (one per tailnet) comes before a host name, which its owner
@@ -525,7 +550,7 @@ mod tests {
 
     fn them() -> Value {
         json!({
-            "Node": {"ID": 2, "StableID": "nodeThere", "Name": "there.example.ts.net.", "User": 11, "Addresses": ["100.64.0.2/32", "fd7a:115c:a1e0::2/128"]},
+            "Node": {"ID": 2, "StableID": "nodeThere", "Name": "there.example.ts.net.", "User": 11, "Addresses": ["100.64.0.2/32", "fd7a:115c:a1e0::2/128"], "Hostinfo": {"OS": "linux"}},
             "UserProfile": {"ID": 11, "LoginName": "someone@example.com"},
             "CapMap": null
         })
@@ -544,7 +569,9 @@ mod tests {
 
     #[test]
     fn the_same_account_on_an_untagged_machine_is_accepted() {
-        assert_eq!(verdict(&them(), &me()), Ok(TailnetNode { id: "nodeThere".into(), name: "there.example.ts.net".into(), addr: THERE.parse().unwrap() }));
+        let ips = |l: [&str; 2]| l.iter().map(|i| i.parse().unwrap()).collect::<Vec<IpAddr>>();
+        let node = TailnetNode { id: "nodeThere".into(), name: "there.example.ts.net".into(), addrs: ips([THERE, "fd7a:115c:a1e0::2"]), here: ips([HERE, "fd7a:115c:a1e0::1"]) };
+        assert_eq!(verdict(&them(), &me()), Ok(node), "with every address of both, for the call back");
         let v6 = decide(Some(&them()), Some(&me()), "fd7a:115c:a1e0::2".parse().unwrap(), "fd7a:115c:a1e0::1".parse().unwrap());
         assert_eq!(v6.unwrap().id, "nodeThere");
         // A newer Tailscale may send an empty list where it sent nothing.
@@ -561,6 +588,18 @@ mod tests {
         let shared_and_granted = with(with(with(them(), "/Node/Sharer", json!(12)), "/Node/Tags", json!(["tag:x"])), "/CapMap", json!({CAPABILITY: [{"trust": true}]}));
         assert_eq!(verdict(&shared_and_granted, &me()), Err(Refusal::Shared));
         assert_eq!(verdict(&with(them(), "/Node/StableID", json!("nodeHere")), &me()), Err(Refusal::ThisMachine));
+    }
+
+    #[test]
+    fn only_a_mac_or_a_linux_machine_is_a_machine() {
+        assert!(verdict(&with(them(), "/Node/Hostinfo/OS", json!("macOS")), &me()).is_ok());
+        let granted = with(with(them(), "/Node/Tags", json!(["tag:x"])), "/CapMap", json!({CAPABILITY: [{"trust": true}]}));
+        for node in [them(), granted] {
+            for os in [json!("android"), json!("iOS"), json!("tvOS"), json!("windows"), json!("Linux"), json!(""), json!(null), json!(["linux"])] {
+                assert_eq!(verdict(&with(node.clone(), "/Node/Hostinfo/OS", os.clone()), &me()), Err(Refusal::NotComputer), "{os}");
+            }
+            assert_eq!(verdict(&with(node, "/Node/Hostinfo", json!(null)), &me()), Err(Refusal::NotComputer));
+        }
     }
 
     #[test]
@@ -648,6 +687,8 @@ mod tests {
         let seen = machines_in(&status);
         assert!(seen.iter().all(|s| s.id != "n3"), "another person's machine is never listed");
         assert!(seen.iter().any(|s| s.id == "n6"));
+        assert_eq!(node_at(&status, "100.64.0.4".parse().unwrap()).as_deref(), Some("n3"));
+        assert_eq!(node_at(&status, "100.64.0.99".parse().unwrap()), None);
         assert_eq!(find_seen(&seen, "Desk").unwrap().id, "n1");
         assert_eq!(find_seen(&seen, "desk-1.example.ts.net").unwrap().id, "n2");
         assert_eq!(find_seen(&seen, "100.64.0.3").unwrap().id, "n2");

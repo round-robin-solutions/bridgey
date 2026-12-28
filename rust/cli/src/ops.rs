@@ -143,7 +143,7 @@ impl Daemon {
             "pair" => self.op_pair(args, reader, out).await,
             "forget" => {
                 let peer = self.to_forget(arg_str(args, "device"))?;
-                self.forget(&peer.device_id);
+                self.forget(&peer.device_id)?;
                 Ok(json!({"device": device_json(&peer), "forgotten": true}))
             }
             "notify" => self.op_notify(args).await,
@@ -356,8 +356,10 @@ impl Daemon {
     async fn op_pair_direct(self: Arc<Self>, args: &Value, reader: &mut BufReader<OwnedReadHalf>, out: &mut Out) -> Result<Value, CliError> {
         let (tx, mut rx) = mpsc::unbounded_channel::<InviteEvent>();
         let mut current: Option<u64> = None;
+        let mut over = None;
         let result: Result<crate::session::AuthPeer, CliError> = if let Some(to) = arg_str(args, "to") {
             let addr = crate::tailnet::resolve(to).await.map_err(|e| CliError::new("unreachable", e))?;
+            over = Some(addr.ip());
             out.event(json!({"event": "dialling", "address": addr.to_string(), "tailnet": crate::tailnet::is_tailnet(addr.ip())})).await;
             let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
             let mut told_wait = false;
@@ -436,6 +438,7 @@ impl Daemon {
                     a = conn_rx.recv() => a,
                 };
                 let Some((stream, from)) = accepted else { break Err(CliError::new("failed", "the listener stopped")) };
+                over = Some(from.ip());
                 out.event(json!({"event": "incoming", "address": from.ip().to_string()})).await;
                 current = Some(self.start_direct(stream, crate::session::Mode::Listen, tx.clone()));
                 // The attempt ends with the window, whatever stage it is in.
@@ -460,6 +463,9 @@ impl Daemon {
         }
         let peer = result?;
         out.event(json!({"event": "paired", "device": {"id": peer.device_id, "name": peer.name}})).await;
+        if let Some(ip) = over {
+            self.note_node(&peer.device_id, ip).await;
+        }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         while self.trust().peers.get(&peer.device_id).is_some_and(|p| p.pair_secret.is_none()) {
             if tokio::time::timeout_at(deadline, self.changed.notified()).await.is_err() {

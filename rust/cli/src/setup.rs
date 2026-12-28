@@ -7,7 +7,7 @@
 
 use crate::config::Config;
 use crate::errors::CliError;
-use crate::machine_cli::{access_text, table};
+use crate::machine_cli::{access_text, half_text, table};
 use crate::session::printable;
 use crate::{client, service, Ctx};
 use serde_json::{json, Value};
@@ -22,7 +22,7 @@ pub struct SetupArgs {
     /// What your other machines call this one
     #[arg(long)]
     name: Option<String>,
-    /// Trust machines signed in to your Tailscale account without a code, when they say yes too
+    /// Let machines signed in to your Tailscale account ask to be trusted, without a code. You still say yes to each
     #[arg(long, value_name = "yes|no", value_parser = ["yes", "no"])]
     trust_tailscale: Option<String>,
     /// Set up without asking. It never says yes to Tailscale: that needs --trust-tailscale yes
@@ -106,14 +106,12 @@ fn is_yes(answer: &str) -> bool {
 }
 
 fn tailscale_question(net: &Net) -> String {
-    if net.tagged {
-        "\nThis machine is tagged in Tailscale, so it belongs to no account.\nTrust the machines your Tailscale policy names for Bridgey, without a code? They could put files here and fetch them. Anyone who can control Bridgey or its port on one of them counts as that machine.".into()
+    let who = if net.tagged {
+        "This machine is tagged in Tailscale, so it belongs to no account.\nUse Tailscale instead of a code to trust the machines your Tailscale policy names for Bridgey?\nYes lets those machines".into()
     } else {
-        format!(
-            "\nTrust your other machines by Tailscale account, without a code?\nYes lets every untagged machine signed in as {} that also said yes put files here and fetch them. Anyone who can control Bridgey or its port on one of them counts as that machine.",
-            net.account.as_deref().unwrap_or("this account")
-        )
-    }
+        format!("Use Tailscale instead of a code to trust your other machines?\nYes lets Macs and Linux machines signed in as {}", net.account.as_deref().unwrap_or("this account"))
+    };
+    format!("\n{who} ask to be trusted. Each gets nothing until you run bridgey trust for it here. Anyone who can control Bridgey or its port on a machine you trust counts as that machine.")
 }
 
 /// What this run changes. None: leave it.
@@ -268,11 +266,12 @@ async fn list(ctx: &Ctx) -> Vec<Value> {
     }
 }
 
-/// The machines that run Bridgey and are not trusted yet, one question each.
+/// The machines that run Bridgey and are not trusted yet, one question each. Those that asked come first in the list.
 async fn offer(ctx: &Ctx, ask: &mut dyn Ask, machines: &[Value]) -> Result<(), CliError> {
-    for m in machines.iter().filter(|m| m["trusted"] != true && m["bridgey"] == true) {
+    for m in machines.iter().filter(|m| m["trusted"] != true && m["approved"] != true && (m["bridgey"] == true || m["waiting"] == true)) {
         let name = printable(m["name"].as_str().unwrap_or(""), 64);
-        if !ask.yes(&format!("\nTrust {name}? It can then put files here and fetch them."))? {
+        let asks = if m["waiting"] == true { format!("{name} asks to be trusted. ") } else { String::new() };
+        if !ask.yes(&format!("\n{asks}Trust {name}? It can then put files here and fetch them."))? {
             continue;
         }
         let who = ["id", "tailnetName", "name"].iter().find_map(|k| m[*k].as_str()).unwrap_or("");
@@ -283,6 +282,7 @@ async fn offer(ctx: &Ctx, ask: &mut dyn Ask, machines: &[Value]) -> Result<(), C
         })
         .await;
         match r {
+            Ok(v) if v["state"] == "waiting" => eprintln!("{name} needs your yes too. {}", printable(v["next"].as_str().unwrap_or(""), 200)),
             Ok(_) => eprintln!("Trusted {name}."),
             Err(e) => eprintln!("{name} is not trusted yet: {}", e.message),
         }
@@ -302,12 +302,13 @@ fn summary(name: &str, changed: &[&str], service: &Value, by_tailscale: bool, ne
     t.push_str(&format!("  Tailscale  trust without a code is {trust}\n"));
     t.push_str("  Folders    your home folder (bridgey allow FOLDER adds one)\n");
     // The rest of the tailnet is in bridgey machines.
-    let ready: Vec<&Value> = machines.iter().filter(|m| m["trusted"] == true || m["bridgey"] == true).collect();
+    let ready: Vec<&Value> = machines.iter().filter(|m| ["trusted", "bridgey", "waiting", "approved"].iter().any(|k| m[*k] == true)).collect();
     if !ready.is_empty() {
         t.push_str("\nYour machines:\n");
         t.push_str(&table(ready.iter().map(|m| {
             let trusted = m["trusted"] == true;
-            vec![printable(m["name"].as_str().unwrap_or("?"), 32), if trusted { format!("trusted, {}", access_text(m)) } else { "not trusted yet".into() }]
+            let half = || half_text(m, "NAME").unwrap_or_else(|| "not trusted yet".into());
+            vec![printable(m["name"].as_str().unwrap_or("?"), 32), if trusted { format!("trusted, {}", access_text(m)) } else { half() }]
         })));
     }
     for n in notes {
@@ -368,7 +369,7 @@ mod tests {
         let mut s = Script::new(&["y", "", ""]);
         let a = decide(&args(None, None, false), &c, "box", &net(), Some(&mut s)).unwrap();
         assert_eq!(a, Answers { enable: true, name: Some("box".into()), tailscale: Some(false) });
-        assert!(s.1[2].contains("me@example.com") && s.1[2].contains("put files here and fetch them"), "says what yes allows");
+        assert!(s.1[2].contains("signed in as me@example.com ask to be trusted") && s.1[2].contains("nothing until you run bridgey trust"), "says what yes allows");
         assert!(s.1[2].contains("control Bridgey or its port"), "and who counts as a machine");
         assert_eq!(apply(&mut c, &a).unwrap(), ["device_name", "machines.enabled", "machines.tailscale", "udp_port"]);
         assert_eq!(c.udp_port(), 42460);
@@ -421,6 +422,8 @@ mod tests {
         let t = summary("box", &["machines.enabled"], &json!({"active": true}), true, &net(), &list, &[]);
         assert!(t.contains("set up as box") && t.contains("mac") && t.contains("srv  not trusted yet") && !t.contains("tv"));
         assert!(t.contains("on, for me@example.com") && !t.contains("Next:"));
+        let asks = [json!({"name": "srv", "trusted": false, "waiting": true, "bridgey": null})];
+        assert!(summary("box", &[], &json!({}), true, &net(), &asks, &[]).contains("srv  asks to be trusted: bridgey trust \"srv\""));
         assert!(summary("box", &[], &json!({}), false, &net(), &[], &[]).contains("Nothing changed"));
     }
 

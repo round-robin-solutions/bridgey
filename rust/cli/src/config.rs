@@ -22,7 +22,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("inbox.min_free", "free space a received file must leave on the inbox's volume: a size (2G, 500M) or a share (10%); unset: 2G or 5%, whichever is more"),
     ("transfers.fast", "on: binary frames with devices that read them; off sends JSON chunks (for tests)"),
     ("machines.enabled", "on after bridgey setup: this machine and your trusted machines can move files between each other"),
-    ("machines.tailscale", "on: trust machines signed in to your Tailscale account without a code, when they allow it too (default off)"),
+    ("machines.tailscale", "on: machines signed in to your Tailscale account may ask to be trusted without a code; bridgey trust says yes to each (default off)"),
     ("machines.port", "the TCP port machines on your tailnet are trusted through (42461)"),
     ("transfers.resume", "on: interrupted files continue from what the receiver kept; off starts them again"),
 ];

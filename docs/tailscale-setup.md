@@ -46,9 +46,10 @@ what to share. In the Bridgey apps a Tailscale sign-in never bypasses the code
 comparison or per-device permissions. Servers retain their separate grant controls.
 
 The `bridgey` command has one exception, which is off until you turn it on. With
-`bridgey setup --trust-tailscale yes` on two computers of the same Tailscale
-account, those two can trust each other for files without a code. It gives nothing
-to phones or the apps. See [what that yes means](cli-machines.md#with-tailscale).
+`bridgey setup --trust-tailscale yes`, Macs and Linux machines of the same Tailscale
+account can ask each other to be trusted for files without a code. Nothing happens
+until you run `bridgey trust` on both machines. Phones and the apps cannot ask and
+get nothing. See [what your yes means](cli-machines.md#with-tailscale).
 
 ## If the device does not appear
 
