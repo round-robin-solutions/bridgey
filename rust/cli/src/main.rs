@@ -1087,6 +1087,23 @@ mod command_tests {
         Cli::command().debug_assert();
     }
 
+    #[tokio::test]
+    async fn send_keeps_to_the_machine_or_says_why() {
+        let root = std::env::temp_dir().join(format!("bc-{}", &crypto::uuid4()[..8]));
+        let paths = Paths { profile: "default".into(), config: root.join("config.toml"), keys: root.join("keys"), state: root.join("state"), run: root.join("run"), root: root.clone() };
+        let ctx = Ctx { paths, config: config::Config { table: toml::Table::new() }, json: true, jsonl: false, command: "send".into(), device: None, connect_ms: None };
+        let run = |args: &'static [&'static str]| execute(&ctx, parse(args).unwrap());
+        // Without a machine these would have gone to the phone.
+        for args in [&["send", "/x", "--silent"][..], &["send", "/x", "--exclude", "*.log"], &["send", "/x", "--if-exists", "skip"], &["send", "/x", "mac:y", "--no-wait"]] {
+            assert_eq!(run(args).await.unwrap_err().code, "usage", "{args:?}");
+        }
+        let e = run(&["send", "/", "notes:draft.txt"]).await.unwrap_err();
+        assert_eq!((e.code.as_str(), e.exit), ("not_set_up", 8));
+        assert!(e.message.contains("./notes:draft.txt"), "it may have been a file: {}", e.message);
+        assert!(!run(&["send", "/", "--to", "notes:draft.txt"]).await.unwrap_err().message.contains("./notes"), "--to leaves no doubt");
+        assert!(!root.exists(), "nothing was started or written");
+    }
+
     #[test]
     fn notification_read_is_bounded_and_explicit() {
         assert!(matches!(Cli::try_parse_from(["bridgey", "notifications"]).unwrap().command, Command::Notifications { limit: 20 }));

@@ -556,6 +556,95 @@ pub fn audit_line(e: &Value) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// A set up install in a folder of its own, without a background process.
+    fn ctx(enabled: bool) -> Ctx {
+        // Short: a socket's path has little room on a Mac.
+        let root = std::env::temp_dir().canonicalize().unwrap().join(format!("bc-{}", &crate::crypto::uuid4()[..8]));
+        let paths = crate::paths::Paths { profile: "default".into(), config: root.join("config.toml"), keys: root.join("keys"), state: root.join("state"), run: root.join("run"), root };
+        paths.ensure().unwrap();
+        let mut config = config::Config { table: toml::Table::new() };
+        if enabled {
+            config.set("machines.enabled", "on").unwrap();
+        }
+        config.set("device_name", "box").unwrap();
+        Ctx { paths, config, json: true, jsonl: false, command: "send".into(), device: Some("phone".into()), connect_ms: Some(5000) }
+    }
+
+    /// Answers one request with these lines and gives back what was asked.
+    fn daemon(ctx: &Ctx, lines: Vec<Value>) -> tokio::task::JoinHandle<Value> {
+        let listener = crate::ipc::listen(&ctx.paths.socket()).unwrap();
+        tokio::spawn(async move {
+            let mut conn = crate::ipc::Conn::new(listener.accept().await.unwrap().0);
+            let asked = conn.recv().await.unwrap();
+            for l in &lines {
+                conn.send(l).await.unwrap();
+            }
+            asked
+        })
+    }
+
+    #[tokio::test]
+    async fn send_and_get_ask_the_daemon_as_agreed() {
+        let c = ctx(true);
+        let file = c.paths.root.join("a b.txt");
+        std::fs::write(&file, "x").unwrap();
+        let done = json!({"machine": {"id": "i", "name": "My Mac"}, "root": "/in", "files": 1, "bytes": 1, "skipped": 0, "renamed": 0, "failed": [], "route": "lan"});
+        let asked = daemon(&c, vec![json!({"event": "plan", "files": 1, "bytes": 1, "skipped": 0}), json!({"event": "progress", "files": 1, "filesDone": 1, "bytes": 1, "total": 1, "rate": 1, "route": "lan"}), json!({"result": done})]);
+        let to = Target::parse("My Mac:").unwrap();
+        let options = FileOptions { if_exists: None, exclude: vec!["*.log".into()] };
+        let (v, text) = send(&c, &[file.display().to_string()], &to, &options, true).await.unwrap();
+        assert_eq!((v, text.as_str()), (done.clone(), ""), "silent prints nothing when it works");
+        let asked = asked.await.unwrap();
+        assert_eq!(asked["cmd"], "machine-send");
+        let args = &asked["args"];
+        assert_eq!((&args["machine"], &args["dest"], &args["ifExists"], &args["exclude"]), (&json!("My Mac"), &json!("~/"), &json!("error"), &json!(["*.log"])));
+        assert_eq!((&args["paths"], &args["connectTimeoutMs"]), (&json!([file]), &json!(5000)));
+        assert!(args["device"].is_null() && args["caller"].is_object(), "the phone chosen with -d is not part of it");
+
+        std::fs::remove_file(c.paths.socket()).unwrap();
+        let asked = daemon(&c, vec![json!({"error": {"code": "not_trusted", "message": "My Mac is not trusted here.", "exit": 8}})]);
+        let dest = format!("{}/new/", c.paths.root.display());
+        let e = get(&c, vec!["My Mac:logs/x".into(), dest.clone()], &FileOptions { if_exists: Some("replace".into()), exclude: vec![] }, false).await.unwrap_err();
+        assert_eq!((e.code.as_str(), e.exit), ("not_trusted", 8));
+        assert!(e.to_json()["next"].as_str().unwrap().contains("bridgey trust \"My Mac\""));
+        let asked = asked.await.unwrap();
+        assert_eq!((&asked["cmd"], &asked["args"]["paths"], &asked["args"]["dest"], &asked["args"]["ifExists"]), (&json!("machine-get"), &json!(["logs/x"]), &json!(dest), &json!("replace")));
+        std::fs::remove_dir_all(&c.paths.root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn nothing_starts_before_setup() {
+        let c = ctx(false);
+        let to = Target::parse("mac:x").unwrap();
+        let options = FileOptions::default();
+        for e in [
+            send(&c, &["/".into()], &to, &options, true).await.unwrap_err(),
+            get(&c, vec!["mac:x".into(), ".".into()], &options, true).await.unwrap_err(),
+            ls(&c, "mac:", true).await.unwrap_err(),
+            trust(&c, "mac", true, true).await.unwrap_err(),
+        ] {
+            assert_eq!((e.code.as_str(), e.exit, e.to_json()["next"].as_str()), ("not_set_up", 8, Some("bridgey setup")));
+        }
+        assert!(!c.paths.socket().exists() && !c.paths.state.join("daemon.log").exists(), "no background process");
+        std::fs::remove_dir_all(&c.paths.root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn allow_adds_lists_and_removes() {
+        let mut c = ctx(true);
+        let folder = c.paths.root.join("shared");
+        std::fs::create_dir(&folder).unwrap();
+        let name = folder.display().to_string();
+        let (v, _) = allow(&c, Some(name.clone()), None).await.unwrap();
+        assert_eq!((&v["changed"], &v["folders"][0]["path"]), (&json!(true), &json!(name)));
+        c.config = config::Config::load(&c.paths).unwrap();
+        assert_eq!(allow(&c, Some(name.clone()), None).await.unwrap().0["changed"], false, "again changes nothing");
+        assert!(allow(&c, None, None).await.unwrap().1.contains(&name));
+        assert_eq!(allow(&c, Some("/".into()), None).await.unwrap_err().exit, 5);
+        assert_eq!(allow(&c, None, Some(name)).await.unwrap().0["folders"], json!([]));
+        std::fs::remove_dir_all(&c.paths.root).unwrap();
+    }
+
     #[test]
     fn sizes_times_and_the_progress_line() {
         assert_eq!([0, 1, 999, 1000, 999_499, 999_500, 1_234_567, 3_400_000_000, 2_000_000_000_000].map(size), ["0 bytes", "1 byte", "999 bytes", "1 KB", "999 KB", "1.0 MB", "1.2 MB", "3.4 GB", "2.0 TB"]);
