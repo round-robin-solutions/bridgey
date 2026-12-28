@@ -92,6 +92,8 @@ fn left_out(name: &str, meta: &std::fs::Metadata) -> Option<Kind> {
 enum Kind {
     Hidden,
     System,
+    /// Only Windows marks files that are kept in the cloud.
+    #[cfg_attr(not(windows), allow(dead_code))]
     NotDownloaded,
 }
 
