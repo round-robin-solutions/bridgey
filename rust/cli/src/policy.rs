@@ -83,6 +83,8 @@ const BLOCKED: &[&str] = &[
     ".profile", ".bash*", ".zsh*", ".zprofile", ".zlogin", ".zlogout", ".oh-my-zsh", ".login", ".logout", ".cshrc", ".tcshrc", ".kshrc",
     ".mkshrc", ".inputrc", ".xprofile", ".xinitrc", ".xsession*", ".xsessionrc", ".pam_environment", ".config/fish", ".config/zsh",
     ".config/nushell", ".config/powershell", ".config/environment.d",
+    // Commands on the PATH, and settings that name programs to run.
+    ".local/bin", "bin", ".cargo/bin", "go/bin", ".gitconfig", ".config/git", ".vim", ".vimrc", ".gvimrc", ".config/nvim", ".emacs", ".emacs.d", ".config/emacs",
     // The Bridgey app's own data.
     "Library/Application Support/in.roundrobin.bridgey*",
 ];
@@ -676,7 +678,7 @@ mod tests {
         let t = Temp::new();
         let p = t.policy(&[]);
         for text in [
-            ".ssh", "~/.ssh/authorized_keys", ".gnupg/x", ".aws/credentials", ".config/gcloud/x", ".config/gh/hosts.yml", ".netrc", ".npmrc", ".bashrc",
+            ".ssh", "~/.ssh/authorized_keys", ".gnupg/x", ".aws/credentials", ".config/gcloud/x", ".config/gh/hosts.yml", ".netrc", ".npmrc", ".local/bin/ls", "~/bin/x", ".gitconfig", ".vimrc", ".bashrc",
             ".bash_profile", ".zshenv", ".profile", ".config/fish/config.fish", ".config/environment.d/x.conf", ".config/autostart/x.desktop",
             ".config/systemd/user/x.service", ".local/share/applications/x.desktop", "Library/LaunchAgents/x.plist", "Library/Keychains/login.keychain-db",
             "Library/Application Support/Google/Chrome/Default/Cookies", "Library/Application Support/Google/Chrome Beta", ".mozilla/firefox",
