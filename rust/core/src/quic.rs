@@ -124,6 +124,21 @@ pub const MAX_UDP: u16 = 1_452;
 
 /// Spec 7.4 values; keep-alive 15 s on NATed paths and 25 s on LAN and VPN.
 pub fn transport(keep_alive: Duration, mtu: Mtu) -> Arc<quinn::TransportConfig> {
+    Arc::new(settings(keep_alive, mtu))
+}
+
+/// [transport] for a direct dial, either end. With `bbr` this end sends at the speed it measures. Cubic, quinn's default,
+/// slows down at every lost packet, and on a long path with a little loss it stayed at about half (docs/transfer-speed.md).
+/// quinn calls its BBR experimental, so it is the app's choice and never used on ICE tunnels, which may run on a relay.
+pub fn direct_transport(keep_alive: Duration, bbr: bool) -> Arc<quinn::TransportConfig> {
+    let mut t = settings(keep_alive, Mtu::Discover);
+    if bbr {
+        t.congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
+    }
+    Arc::new(t)
+}
+
+fn settings(keep_alive: Duration, mtu: Mtu) -> quinn::TransportConfig {
     let mut t = quinn::TransportConfig::default();
     t.keep_alive_interval(Some(keep_alive));
     t.max_idle_timeout(Some(quinn::IdleTimeout::try_from(Duration::from_secs(45)).expect("idle")));
@@ -142,8 +157,11 @@ pub fn transport(keep_alive: Duration, mtu: Mtu) -> Arc<quinn::TransportConfig> 
             Some(discovery)
         }
     });
-    Arc::new(t)
+    t
 }
+
+/// Keep-alive of accepted connections, whose path is not known yet.
+pub const ACCEPTED_KEEP_ALIVE: Duration = Duration::from_secs(15);
 
 /// Accepted connections: [Mtu::Base] for the endpoint (ICE tunnels arrive from virtual addresses), [Mtu::Discover]
 /// for a direct dial to one of our addresses (`Incoming::accept_with`).
@@ -158,7 +176,7 @@ pub fn server_config(identity: &Identity, mtu: Mtu) -> quinn::ServerConfig {
     tls.alpn_protocols = vec![ALPN.to_vec()];
     tls.max_early_data_size = 0;
     let mut config = quinn::ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls).expect("QUIC server")));
-    config.transport_config(transport(Duration::from_secs(15), mtu));
+    config.transport_config(transport(ACCEPTED_KEEP_ALIVE, mtu));
     config.migration(true);
     config
 }

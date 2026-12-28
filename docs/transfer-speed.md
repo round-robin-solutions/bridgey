@@ -189,6 +189,17 @@ every byte crosses it twice). On rr-dev-1 the two probes used 64 to 87 CPU-secon
 open on the personal Mac, section 2); the tunnel used about 20 per GiB on the M1, so the second layer of encryption is
 not what limits it.
 
+**BBR for the command line (28 Dec 2026, CLI 0.4.2).** quinn sends with cubic, which slows down at every lost packet.
+Between a busy server in Mumbai and one in Singapore (round trip about 75 ms, a little loss) `bridgey` now sends with
+quinn's BBR on direct dials (`transfers.bbr`). ICE tunnels and the apps keep cubic: quinn calls its BBR experimental.
+**Measured**, 100 MB, seconds for a whole copy with its check, runs in turn:
+
+| Route | Cubic | BBR | rclone, 8 connections |
+| --- | --- | --- | --- |
+| Public address, both alternating | 13.9, 7.8 | 6.3, 4.9 | |
+| Public address | | 15.0, 10.0, 8.1 | 20.8, 52.3, 50.5 |
+| Inside Tailscale | 10.5, 11.7 | 7.8, 8.0, 13.6, 9.3 | 14.4, 46.7, 63.0 |
+
 ## 5. Security of the binary path
 
 A fresh reviewer checked the binary frame path on 2026-10-30, including what is parsed before authentication.

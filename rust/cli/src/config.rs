@@ -21,6 +21,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("inbox.dir", "where received files land (~/bridgey-inbox)"),
     ("inbox.min_free", "free space a received file must leave on the inbox's volume: a size (2G, 500M) or a share (10%); unset: 2G or 5%, whichever is more"),
     ("transfers.fast", "on: binary frames with devices that read them; off sends JSON chunks (for tests)"),
+    ("transfers.bbr", "on: direct connections send at the speed they measure, which is faster over long or lossy links; off slows down at every lost packet"),
     ("machines.enabled", "on after bridgey setup: this machine and your trusted machines can move files between each other"),
     ("machines.tailscale", "on: machines signed in to your Tailscale account may ask to be trusted without a code; bridgey trust says yes to each (default off)"),
     ("machines.port", "the TCP port machines on your tailnet are trusted through (42461)"),
@@ -78,7 +79,7 @@ impl Config {
             }
             "control_url" if !(raw.starts_with("wss://") || raw.starts_with("ws://") || raw.is_empty()) => return Err("control_url starts with wss://".into()),
             "machines.port" => Value::Integer(raw.parse::<u16>().ok().filter(|p| *p > 0).ok_or("machines.port is 1 to 65535")?.into()),
-            "machines.enabled" | "machines.tailscale" | "inbox.receive" | "transfers.fast" | "transfers.resume" if raw != "on" && raw != "off" => return Err(format!("{key} is on or off")),
+            "machines.enabled" | "machines.tailscale" | "inbox.receive" | "transfers.fast" | "transfers.bbr" | "transfers.resume" if raw != "on" && raw != "off" => return Err(format!("{key} is on or off")),
             "inbox.dir" if !(raw.starts_with('/') || raw.starts_with("~/")) => return Err("inbox.dir is a full path (or starts with ~/)".into()),
             "inbox.min_free" if crate::files::MinFree::parse(raw).is_none() => return Err("inbox.min_free is a size such as 2G or 500M, or a share such as 10%".into()),
             "device_name" if raw.chars().count() > 64 || raw.trim().is_empty() => return Err("device_name is 1 to 64 characters".into()),
@@ -101,6 +102,10 @@ impl Config {
             Some(url) => url.to_string(),
             None => DEFAULT_CONTROL_URL.into(),
         }
+    }
+
+    pub fn bbr(&self) -> bool {
+        self.str("transfers.bbr").as_deref() != Some("off")
     }
 
     pub fn udp_port(&self) -> u16 {
@@ -203,6 +208,9 @@ mod tests {
         let mut c = Config { table: Table::new() };
         c.set("timeouts.connect", "20s").unwrap();
         c.set("udp_port", "42458").unwrap();
+        assert!(c.bbr(), "on unless the person turns it off");
+        c.set("transfers.bbr", "off").unwrap();
+        assert!(!c.bbr());
         assert_eq!(c.duration("timeouts.connect", Duration::ZERO), Duration::from_secs(20));
         assert_eq!(c.udp_port(), 42458);
         // What is not text opens nothing, and the other settings of the section stay.

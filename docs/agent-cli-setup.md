@@ -16,7 +16,7 @@ default), and for codes, the Mac app with **Codes from messages** on, or a serve
 Linux (x86_64 or aarch64) and macOS:
 
 ```sh
-curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.4.1/install.sh | sh
+curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.4.2/install.sh | sh
 ```
 
 It downloads the build for this machine, checks it against `SHA256SUMS`, and puts `bridgey` in

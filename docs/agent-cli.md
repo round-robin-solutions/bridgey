@@ -404,6 +404,7 @@ min_free = "2G"                                     # or "10%"; unset: 2 GiB or 
 
 [transfers]
 fast = "on"                                         # off sends JSON chunks (tests)
+bbr = "on"                                          # off uses cubic on direct connections
 resume = "on"                                       # off starts interrupted files again
 ```
 
