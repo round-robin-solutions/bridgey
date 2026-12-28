@@ -1155,6 +1155,32 @@ mod tests {
         assert!(!b.peers()[0].machine.as_ref().unwrap().read);
     }
 
+    /// The connection two machines were trusted on is one slow TCP connection. They leave it for the core's own, but not
+    /// at once and not while files are on their way.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn trusted_machines_leave_the_pairing_connection() {
+        let (a, b) = two().await;
+        trust(&a, "beta", true, true).await.unwrap();
+        trust(&b, "alpha", true, true).await.unwrap();
+        until("both ends have the pair secret and addresses", || [&a, &b].iter().all(|i| i.peers().first().is_some_and(|p| p.pair_secret.is_some() && p.learned.port != 0))).await;
+        if a.daemon.node.addresses()["addrs"].as_array().is_none_or(|l| l.is_empty()) {
+            return;
+        }
+        let on_pairing = |i: &Install| i.daemon.status_json()["sessions"].as_array().is_some_and(|s| s.iter().any(|s| s["tunnel"].as_str().is_some_and(|t| t.starts_with("tailnet"))));
+        let (low, high) = if a.id() < b.id() { (&a, &b) } else { (&b, &a) };
+        let row = |ended_at| crate::daemon::TransferInfo { transfer_id: "t".into(), device: high.id(), name: "f".into(), bytes: 0, total: 1, state: "sending".into(), started_at: now_ms(), ended_at, incoming: false, path: None, resumed_from: None };
+        low.daemon.leave_pairings(now_ms());
+        low.daemon.transfer_update(row(None));
+        low.daemon.leave_pairings(now_ms() + 10_000);
+        high.daemon.leave_pairings(now_ms() + 10_000);
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(on_pairing(low) && on_pairing(high), "too early, busy, or the other end's turn");
+        low.daemon.transfer_update(row(Some(now_ms())));
+        low.daemon.leave_pairings(now_ms() + 10_000);
+        until("both ends moved to the core's connection", || [low, high].iter().all(|i| !on_pairing(i) && i.daemon.status_json()["sessions"].as_array().is_some_and(|s| s.len() == 1))).await;
+        assert!(low.daemon.handle_for(&high.id()).is_some() && high.daemon.handle_for(&low.id()).is_some());
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_refused_check_on_either_end_saves_nothing() {
         let (a, b) = two().await;

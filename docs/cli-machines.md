@@ -11,7 +11,7 @@ You need `bridgey` 0.4.0 or newer on both machines. For the phone commands see [
 On each machine:
 
 ```sh
-curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.4.0/install.sh | sh
+curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.4.1/install.sh | sh
 ```
 
 This puts `bridgey` in `~/.local/bin`. It does not need root.
