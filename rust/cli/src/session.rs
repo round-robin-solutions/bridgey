@@ -26,6 +26,10 @@ const HEARTBEAT: Duration = Duration::from_secs(25);
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(75);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const CODE_TIMEOUT: Duration = Duration::from_secs(120);
+/// Between machines nobody reads a code, so both waits are short: 10 s to get to the code, then one more Tailscale
+/// lookup at each end.
+const MACHINE_START: Duration = Duration::from_secs(10);
+const MACHINE_CODE: Duration = Duration::from_secs(12);
 const MAX_BAD_FRAMES: u32 = 16;
 const REPLAY_WINDOW: usize = 256;
 
@@ -35,8 +39,8 @@ pub enum Mode {
     Reconnect { expected: Option<String> },
     /// One first pairing from an invite; the value is base64(SHA-256(invite secret)).
     Invite { invite_hash: String },
-    /// The joining end of an invite (test hook `bridgey pair --join`): this end commits, reveals and is the
-    /// initiator, as the phone is.
+    /// The joining end of an invite (`bridgey pair --join LINK`): this end commits, reveals and is the initiator, as
+    /// the phone is. Its person compares the code too.
     Join { invite_hash: String },
     /// Pairing over the tailnet (docs/mesh-and-codes.md, phase 2): this end dialled another device's address over
     /// plain TCP and makes a normal protocol 2 first pairing as the initiator (commit, reveal, the code at both ends).
@@ -44,12 +48,26 @@ pub enum Mode {
     /// Pairing over the tailnet: this end allowed pairing (`bridgey pair --allow`) and answers exactly one committed
     /// first pairing from a device it does not trust, on a connection that came in over plain TCP.
     Listen,
+    /// Trust between the person's own machines (machines.rs): [Dial] and [Listen] with the daemon confirming the code
+    /// after Tailscale vouched for the other end. A device already paired may pair again, only with its pinned key.
+    MachineDial,
+    MachineListen,
 }
 
 impl Mode {
     /// A first pairing over plain TCP: the transcript is `bridgey-auth-v1`, as on the local network.
     pub fn direct(&self) -> bool {
-        matches!(self, Mode::Dial | Mode::Listen)
+        matches!(self, Mode::Dial | Mode::Listen) || self.machine()
+    }
+
+    /// Confirmed by the daemon, not by a person.
+    pub fn machine(&self) -> bool {
+        matches!(self, Mode::MachineDial | Mode::MachineListen)
+    }
+
+    /// The end that commits first in a first pairing.
+    fn commits(&self) -> bool {
+        matches!(self, Mode::Join { .. } | Mode::Dial | Mode::MachineDial)
     }
 }
 
@@ -251,9 +269,9 @@ async fn run(mut spec: Spec, local: Arc<Local>, pins: PinLookup, events: mpsc::U
     };
     let invite_hash = match &spec.mode {
         Mode::Invite { invite_hash } | Mode::Join { invite_hash } => Some(invite_hash.clone()),
-        Mode::Reconnect { .. } | Mode::Dial | Mode::Listen => None,
+        Mode::Reconnect { .. } | Mode::Dial | Mode::Listen | Mode::MachineDial | Mode::MachineListen => None,
     };
-    if spec.quic_client && matches!(spec.mode, Mode::Join { .. } | Mode::Dial) {
+    if spec.quic_client && spec.mode.commits() {
         let mut offer = Message::new("pairing.offer", &st.id);
         offer.device_id = Some(local.device_id.clone());
         offer.device_name = Some(local.name());
@@ -272,7 +290,8 @@ async fn run(mut spec: Spec, local: Arc<Local>, pins: PinLookup, events: mpsc::U
         write_frame(&mut write, &offer).await.map_err(|_| fail("send"))?;
     }
     let (code_tx, mut code_rx) = mpsc::unbounded_channel::<bool>();
-    let handshake_deadline = tokio::time::sleep(HANDSHAKE_TIMEOUT);
+    let (start_limit, code_limit) = if spec.mode.machine() { (MACHINE_START, MACHINE_CODE) } else { (HANDSHAKE_TIMEOUT, CODE_TIMEOUT) };
+    let handshake_deadline = tokio::time::sleep(start_limit);
     tokio::pin!(handshake_deadline);
     let mut code_deadline: Option<tokio::time::Instant> = None;
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
@@ -315,8 +334,12 @@ async fn run(mut spec: Spec, local: Arc<Local>, pins: PinLookup, events: mpsc::U
                 };
                 match step {
                     Step::Continue => if st.authenticated { code_deadline = None },
-                    Step::AwaitCode => code_deadline = Some(tokio::time::Instant::now() + CODE_TIMEOUT),
+                    Step::AwaitCode => code_deadline = Some(tokio::time::Instant::now() + code_limit),
                     Step::Close(reason) => {
+                        if spec.mode.machine() && reason == "identity_changed" {
+                            // The person at the other machine is waiting for a reason they can act on.
+                            say_why(&mut write, &st, &local, "trust_key_changed").await;
+                        }
                         return Err((reason, peer_of(&st), st.authenticated));
                     }
                 }
@@ -347,7 +370,12 @@ async fn run(mut spec: Spec, local: Arc<Local>, pins: PinLookup, events: mpsc::U
             out = rx.recv() => {
                 let Some(out) = out else { continue };
                 let m = match out {
-                    Outgoing::Close(why) => return Ok((why.into(), peer_of(&st), st.authenticated)),
+                    Outgoing::Close(why) => {
+                        if spec.mode.machine() && why.starts_with("trust_") {
+                            say_why(&mut write, &st, &local, why).await;
+                        }
+                        return Ok((why.into(), peer_of(&st), st.authenticated));
+                    }
                     Outgoing::FastChunk { transfer_id, sequence, plaintext } => {
                         // Sealed with the frame key: the AES-GCM tag stands in for the envelope tag.
                         let Some(key) = st.fast_key else { continue };
@@ -414,6 +442,13 @@ fn tagged(st: &State, local: &Local, mut m: Message) -> Message {
         }
     }
     m
+}
+
+/// Ends the session with a reason the other end can show.
+async fn say_why(write: &mut tokio::net::tcp::OwnedWriteHalf, st: &State, local: &Local, why: &str) {
+    let mut cancel = Message::new("pairing.cancel", &st.id);
+    cancel.reason = Some(why.into());
+    let _ = write_frame(write, &tagged(st, local, cancel)).await;
 }
 
 async fn write_frame(write: &mut tokio::net::tcp::OwnedWriteHalf, m: &Message) -> std::io::Result<()> {
@@ -552,7 +587,9 @@ async fn receive(
             let trusted = pins(&remote_id).is_some();
             match (&spec.mode, m.public_key.is_none(), m.commitment.is_some()) {
                 (Mode::Invite { .. } | Mode::Listen, true, true) if !trusted => {}
-                (Mode::Invite { .. } | Mode::Join { .. } | Mode::Listen | Mode::Dial, _, _) => return Step::Close("invite_untrusted_offer".into()),
+                // Paired already is fine between machines: pairing.confirm holds the peer to its pinned key.
+                (Mode::MachineListen, true, true) => {}
+                (Mode::Invite { .. } | Mode::Join { .. } | Mode::Listen | Mode::Dial | Mode::MachineListen | Mode::MachineDial, _, _) => return Step::Close("invite_untrusted_offer".into()),
                 (Mode::Reconnect { expected }, false, false) if trusted && expected.as_ref().is_none_or(|e| remote_id.eq_ignore_ascii_case(e)) => {}
                 (Mode::Reconnect { .. }, _, _) => return Step::Close("tunnel_untrusted".into()),
             }
@@ -611,9 +648,14 @@ async fn receive(
             if !st.initiated || st.key.is_some() || m.session_id != st.id {
                 return Step::Continue;
             }
-            let joining = matches!(spec.mode, Mode::Join { .. } | Mode::Dial);
+            let joining = spec.mode.commits();
             let (Some(remote_id), Some(remote_eph)) = (m.device_id.clone().filter(|d| crypto::is_uuid(d)), m.public_key.clone()) else { return Step::Close("malformed_answer".into()) };
+            // The responder refuses its own ID in an offer; the committing end holds the answer to the same rule.
+            if remote_id.eq_ignore_ascii_case(&local.device_id) {
+                return Step::Close("malformed_answer".into());
+            }
             match &spec.mode {
+                Mode::MachineDial => {}
                 Mode::Reconnect { expected: Some(expected) } if remote_id.eq_ignore_ascii_case(expected) => {}
                 Mode::Join { .. } | Mode::Dial if pins(&remote_id).is_none() => {}
                 _ => return Step::Close("wrong_device".into()),
@@ -664,7 +706,7 @@ async fn receive(
                 if pinned != identity_key {
                     return Step::Close("identity_changed".into());
                 }
-            } else if !matches!(spec.mode, Mode::Invite { .. } | Mode::Join { .. } | Mode::Dial | Mode::Listen) {
+            } else if matches!(spec.mode, Mode::Reconnect { .. }) {
                 return Step::Close("not_trusted".into());
             }
             let key = st.key.unwrap();
@@ -772,7 +814,7 @@ mod tailnet_pairing_tests {
     }
 
     fn spec(local_id: u64, mode: Mode, stream: TcpStream) -> Spec {
-        let dial = matches!(mode, Mode::Dial);
+        let dial = mode.commits();
         Spec { local_id, port: 0, token: String::new(), exporter: String::new(), tunnel: "tailnet".into(), quic_client: dial, mode, direct: Some(stream) }
     }
 
@@ -790,7 +832,7 @@ mod tailnet_pairing_tests {
                     let _ = confirm.send(accept);
                 }
                 Event::Authenticated { peer: p, handle, direct, invite, .. } => {
-                    assert!(direct && !invite);
+                    assert!(direct != invite);
                     peer = Some(p);
                     handle.close("done");
                 }
@@ -835,6 +877,24 @@ mod tailnet_pairing_tests {
         let dial = side(a, spec(1, Mode::Dial, TcpStream::connect(addr).await.unwrap()), true).await;
         let listen = accept.await.unwrap();
         assert!(dial.1.is_none() && listen.1.is_none());
+    }
+
+    /// Two installs by invite (`bridgey pair` and `bridgey pair --join LINK`): both people compare the same code, a no at
+    /// the joining end pairs nothing, and a joiner without the invite's secret cannot authenticate.
+    #[tokio::test]
+    async fn the_joining_end_is_as_strict_as_the_inviting_end() {
+        for (secret, accept, pairs) in [("s", true, true), ("s", false, false), ("other", true, false)] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let inviting = tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                side(local("a"), spec(2, Mode::Invite { invite_hash: "s".into() }, stream), true).await
+            });
+            let join = side(local("b"), spec(1, Mode::Join { invite_hash: secret.into() }, TcpStream::connect(addr).await.unwrap()), accept).await;
+            let invite = inviting.await.unwrap();
+            assert!(join.0.is_some() && join.0 == invite.0, "the same code at both ends");
+            assert_eq!((join.1.is_some(), invite.1.is_some()), (pairs, pairs), "{secret} {accept}");
+        }
     }
 
     /// Runs the shared session client's event pump on a thread: confirms its code, returns (code, connected peer).
