@@ -4,6 +4,9 @@
 something, ring the phone, read its battery, read one-time codes, send files. Each server is its own
 paired device, and the phone gives it nothing until you switch each permission on.
 
+To move files between your own computers and servers you need no phone. Follow
+[Move files between your own machines](cli-machines.md) instead.
+
 What you need: Bridgey by Round Robin on the phone with **Connect away from home** on (it is on by
 default), and for codes, the Mac app with **Codes from messages** on, or a server that detects codes
 (section 6) for when no Mac is awake.
@@ -13,7 +16,7 @@ default), and for codes, the Mac app with **Codes from messages** on, or a serve
 Linux (x86_64 or aarch64) and macOS:
 
 ```sh
-curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.3.0/install.sh | sh
+curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.4.0/install.sh | sh
 ```
 
 It downloads the build for this machine, checks it against `SHA256SUMS`, and puts `bridgey` in
@@ -112,7 +115,9 @@ On a server that is on your Tailscale tailnet, `bridgey tailnet` lists the Bridg
 - **With a Mac:** on the Mac, open Settings > Devices > Pair a new device and tap Allow pairing (or open Bridgey's
   pairing screen); then `bridgey pair --to <mac's tailnet name>`. Or the other way round: `bridgey pair --allow` here,
   then on the Mac pick this server from "On your tailnet" (or type its tailnet name) and tap Pair.
-- **With another server:** `bridgey pair --allow` on one, `bridgey pair --to <its tailnet name>` on the other.
+- **With another server:** `bridgey pair --allow` on one, `bridgey pair --to <its tailnet name>` on the other. Without a
+  tailnet: `bridgey pair` on one, `bridgey pair --join "LINK"` on the other. To then send files to any folder and fetch
+  them, see [Trust](cli-machines.md#trust).
 
 Both ends show the same six-digit code; confirm it on both. The Mac gives this server nothing (every feature stays
 off), and the phone's grants are not affected.
@@ -125,7 +130,7 @@ any of these (`systemctl --user restart bridgey`).
 A big file that was cut off continues where it stopped when it is sent again.
 
 **Files from the phone** land in the same folder. On the phone, open this server's page and tap **Send file**. This
-needs a `bridgey` newer than 0.3.0; with an older one the phone says to update it.
+needs `bridgey` 0.4.0 or newer; with an older one the phone says to update it.
 
 ## 6. Detect codes (optional)
 

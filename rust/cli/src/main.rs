@@ -855,11 +855,7 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
             Ok((json!({"checks": list, "failures": fails, "exit": if fails > 0 { 1 } else { 0 }}), t))
         }
         Command::Forget { .. } => {
-            let v = match ctx.call("forget", json!({})).await {
-                // A machine also goes by its Tailscale name, which the pairing does not know.
-                Err(e) if e.code == "unknown_device" => machine_cli::forget_by_tailnet_name(ctx, ctx.device.as_deref().unwrap_or("")).await.unwrap_or(Err(e))?,
-                r => r?,
-            };
+            let v = ctx.call("forget", json!({})).await?;
             Ok((v.clone(), format!("Forgot {} on this side. Forget this device there too.\n", v["device"]["name"].as_str().unwrap_or("it"))))
         }
         Command::Config { action } => config_cmd(ctx, action).await,
@@ -966,11 +962,7 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
             println!("{v}");
         }
         match v["event"].as_str() {
-            Some("invite") if joining => {
-                if !ctx.jsonl {
-                    eprintln!("Joining the invite. This machine and the other one show the same code.");
-                }
-            }
+            Some("joining") => eprintln!("Joining the invite of {}. Both terminals will show a code.", session::printable(v["name"].as_str().unwrap_or("the other machine"), 64)),
             Some("invite") => {
                 let out = if ctx.jsonl { None } else { Some(()) };
                 if out.is_some() {

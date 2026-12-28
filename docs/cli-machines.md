@@ -1,0 +1,309 @@
+# Move files between your own machines
+
+The `bridgey` command copies files and folders between your Macs and Linux machines, to and from any folder you allow.
+It needs no SSH keys, no open ports and no account. It resumes after a dropped connection and checks every file. The
+Bridgey app takes no part: nothing shows in it, and it need not be installed.
+
+You need `bridgey` 0.4.0 or newer on both machines. For the phone commands see [agent-cli-setup.md](agent-cli-setup.md).
+
+## Install
+
+On each machine:
+
+```sh
+curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.4.0/install.sh | sh
+```
+
+This puts `bridgey` in `~/.local/bin`. It does not need root.
+
+## Setup
+
+On each machine:
+
+```sh
+bridgey setup
+```
+
+It asks up to three things:
+
+1. Whether the machines you trust may put files here and fetch them.
+2. The name of this machine. Press Enter to keep the one shown.
+3. Whether to trust your other machines by Tailscale account. It asks only where Tailscale runs, and Enter means no.
+
+Then it installs a service that keeps `bridgey` running and lists the machines it can see. Run setup as yourself, not as
+root. Running it again asks nothing it already knows and changes only what you give as an option.
+
+In a script, or over `ssh` without a terminal, give the answers as options:
+
+```sh
+bridgey setup --yes --name "Build server" --trust-tailscale no
+```
+
+`--yes` never says yes to Tailscale. Only `--trust-tailscale yes` does that.
+
+On a Linux server the service stops when you log out unless lingering is on. Turn it on once:
+
+```sh
+loginctl enable-linger $USER
+```
+
+If you have no login session at all, for example after `su`, setup tells you to run this with `sudo` and then to run
+setup again.
+
+On a Mac the service starts when you log in at the screen. If you set a Mac up over `ssh` while nobody is logged in
+there, setup says so. The service then starts at the next login.
+
+## Trust
+
+Files move only between machines that trust each other. Each machine decides for itself who may reach its files. A phone,
+the Bridgey app or a server that is only paired is not a trusted machine.
+
+```sh
+bridgey machines                       # your machines, and those on your tailnet you can trust
+bridgey trust "MacBook Pro"            # it may put files here and fetch them
+bridgey trust "MacBook Pro" --read-only    # it may only fetch files from here
+bridgey trust "MacBook Pro" --write-only   # it may only put files here
+bridgey forget "MacBook Pro"           # end it
+```
+
+A machine you forgot cannot come back until you run `bridgey trust` for it here again.
+
+### With Tailscale
+
+Say yes to the Tailscale question on both machines, or run `bridgey setup --trust-tailscale yes` on both. Then run
+`bridgey trust NAME` on one of them. There is no code to compare. Both machines then trust each other.
+
+Know what the yes means:
+
+- It trusts every untagged machine that is signed in to the same Tailscale account and also said yes. That includes
+  machines you add to the account later.
+- It trusts anyone who can run programs on those machines, as any user. Tailscale tells Bridgey which machine is calling
+  but not which user on it.
+
+Leave it off if you share the account or if other people have a login on one of the machines. Pair with a code there.
+
+Bridgey asks the Tailscale on each machine who the other one is and checks the account and the machine's own ID. A name
+or an address is never enough. A machine that someone shared with you is not trusted.
+
+To turn it off run `bridgey setup --trust-tailscale no`. Machines you already trust stay trusted until you forget them.
+
+### Tagged servers
+
+A tagged machine has no account in Tailscale. Pair it once with a code, or add a rule to your tailnet policy:
+
+```json
+{
+  "grants": [
+    {
+      "src": ["you@example.com", "tag:server"],
+      "dst": ["you@example.com", "tag:server"],
+      "ip":  ["tcp:42461", "udp:42460"],
+      "app": {"roundrobin.in/cap/bridgey": [{"trust": true}]}
+    }
+  ]
+}
+```
+
+The rule must hold in both directions, because each machine checks the other. Here both names are in `src` and in `dst`.
+Both machines still need `--trust-tailscale yes`.
+
+### With a code
+
+This works with or without Tailscale. When both machines are on your tailnet:
+
+```sh
+bridgey pair --allow                   # on the first machine
+bridgey pair --to first-machine        # on the second
+```
+
+Without Tailscale:
+
+```sh
+bridgey pair                           # on the first machine; it shows a link
+bridgey pair --join "LINK"             # on the second
+```
+
+Both terminals show a six-digit code. Compare them and type `y` on both. Then run `bridgey trust NAME` on each machine,
+with the name of the other one.
+
+## Commands
+
+Write the other machine and the path there as `MACHINE:PATH`. `MACHINE` is a name from `bridgey machines`, a Tailscale
+name or an ID. A path without a slash in front is inside the home folder there.
+
+```sh
+bridgey send report.pdf "MacBook Pro:Documents"       # into Documents in the home folder there
+bridgey send photos notes.txt server:/srv/backup/     # a folder and a file
+bridgey send build.zip --to server:releases/new.zip   # the same with --to, under a new name
+bridgey get server:logs/today.log .                   # into this folder
+bridgey get "server:My Files" server:notes.txt ~/in/  # two things at once
+bridgey ls server:                                    # the home folder there
+bridgey ls server:/srv/backup
+```
+
+Folders go with everything in them. As with `cp -r`, a source keeps its name when the target is a folder that exists or
+ends in a slash. Otherwise the target is its new name. Missing folders are made.
+
+Quote names that have spaces. Write `server:~/x` and not `server:$HOME/x`, because your shell would fill in the home
+folder of this machine. A pattern such as `server:*.log` does not work: name the folder and use `--exclude`.
+
+`bridgey send` without a machine sends to your phone, as before.
+
+| Option for `send` and `get` | What it does |
+| --- | --- |
+| `--if-exists skip` | Leaves files that are already there, also when they differ |
+| `--if-exists replace` | Replaces files that differ |
+| `--if-exists rename` | Saves a file that differs under a new name |
+| `--exclude GLOB` | Leaves out what matches, such as `'*.log'` or `node_modules`. Repeat it for more |
+| `--silent` | See [Silent](#silent) |
+| `--json` | Prints one JSON object at the end |
+| `--jsonl` | Prints one JSON line per event, then the result |
+
+Files that are the same on both sides are always skipped. Without `--if-exists` a file that differs is left alone and
+reported, and everything else goes.
+
+Ctrl-C or closing the terminal cancels a transfer. If the connection drops, `bridgey` tries for 60 seconds to get it
+back. After that it stops with exit code 11, and the same command run again goes on from what arrived. A file shows up
+under its name only when it is complete.
+
+Links and special files inside a folder are not followed or copied. A link that you name yourself is followed once.
+
+### File names with a colon
+
+`bridgey send` reads its last word as a machine when it has a colon and no file here has that name. A word that starts
+with `/`, `./`, `../` or `~/` is always a path here. So:
+
+- For a file called `notes:draft`, write `./notes:draft`.
+- For a machine when a file here has the same name, use `--to "notes:draft"`.
+- For a machine with a colon or a slash in its name, use its ID or its Tailscale name.
+
+## Folders
+
+Your machines may use your home folder here and nothing else, until you add a folder:
+
+```sh
+bridgey allow                          # the list
+bridgey allow /srv/backup              # add one
+bridgey allow --remove /srv/backup     # take it off
+```
+
+`/` and system folders such as `/etc`, `/usr` and `/Library` cannot be added as a whole.
+
+These places are blocked even though they are in your home folder. They can be neither read, written nor listed:
+
+- keys and tokens: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.netrc`, `.npmrc`, `.git-credentials` and
+  the like
+- keyrings, `Library/Keychains` and the data of password managers
+- browser profiles
+- things that start by themselves, such as `Library/LaunchAgents`, `.config/systemd` and `.config/autostart`
+- shell start files, such as `.profile`, `.bashrc` and `.zshrc`
+- folders of commands, such as `.local/bin`, `bin` and `.cargo/bin`
+- settings that name programs to run, such as `.gitconfig` and those of Vim and Emacs
+
+To open one of them, add that very place by name, for example `bridgey allow ~/.ssh`. Then every machine you trust can
+use it. Bridgey's own `~/.config/bridgey` always stays blocked.
+
+A link that leads out of the allowed folders is refused. These limits protect the machine that is asked. You may send
+any file you can read yourself, and `get` may put files in any folder you name here. Even then, files from the other
+machine cannot land in a blocked place inside that folder.
+
+The `.git` folder of a project is not blocked, and a hook in it runs when you use Git there. So trust only machines that
+you would let run programs here.
+
+## Silent
+
+`--silent` on `send`, `get` and `ls` uses only the way between your machines. It never falls back to the phone or the
+app. It asks nothing and shows no progress. A `send` or `get` that works prints nothing, unless you also ask for
+`--json` or `--jsonl`. Errors still print and exit codes stay the same.
+
+Silent is not secret. Both machines log the transfer.
+
+## The log
+
+`bridgey audit` shows the log of this machine. For each transfer both machines keep the time, the other machine, the
+folder, the number of files, their size, the result and the program that ran the command. The names of the files inside
+the folder are not kept. The log stays on the machine, in `~/.config/bridgey/state/audit.jsonl`.
+
+## When something does not work
+
+Run `bridgey doctor`. It checks the service, the port, the allowed folders, Tailscale and the way to each machine. It
+says when Tailscale uses a relay, which is slower, and what usually causes that.
+
+Bridgey uses the best way it finds: the same network, a private network such as Tailscale, a direct connection, or a
+relay. Opening these ports is optional:
+
+| Port | What for |
+| --- | --- |
+| UDP 42460 | Direct connections through a firewall. `bridgey config set udp_port` changes it |
+| TCP 42461 | Trust by Tailscale. It is open only on the machine's Tailscale addresses. `bridgey config set machines.port` changes it, and it must be the same on every machine |
+
+## Exit codes
+
+| Code | `error.code` | Meaning |
+| --- | --- | --- |
+| 0 | | Done. Files that were already there count as done |
+| 1 | `failed` | Another failure |
+| 2 | `usage`, `not_found`, `too_large` | A wrong option or path |
+| 3 | `unreachable` | The machine did not answer |
+| 4 | `timeout` | It took too long |
+| 5 | `path_blocked`, `path_not_allowed`, `access_denied` | The other machine does not allow this |
+| 7 | `declined` | You said no |
+| 8 | `not_set_up`, `not_trusted`, `not_a_machine`, `unknown_device`, `not_paired` | The machine is not ready for this |
+| 9 | `partial`, `transfer_failed`, `insufficient_space` | Some or all files did not go. `error.failed` lists them |
+| 10 | `incompatible` | The other machine needs a newer `bridgey` |
+| 11 | `interrupted_resumable` | The connection was lost. Run the same command again |
+| 12 | `exists` | Everything went except files that differ from the ones there |
+| 130 | `interrupted` | You pressed Ctrl-C |
+
+## For AI agents and scripts
+
+Always use `--silent --json` and name the machine:
+
+```sh
+bridgey send dist server:releases/ --silent --json
+bridgey get server:logs/today.log ./in/ --silent --json
+bridgey ls server:releases --silent --json
+```
+
+A result looks like this:
+
+```json
+{"ok":true,"command":"send","machine":{"id":"5b1c...","name":"server"},"root":"/home/me/releases","files":12,"bytes":3400000,"skipped":0,"renamed":0,"failed":[],"route":"vpn"}
+```
+
+An error has the code, a message and often `next`, which says what to do. For codes 9 and 12 it also has the whole
+result:
+
+```json
+{"ok":false,"command":"send","error":{"code":"not_trusted","message":"...","exit":8,"next":"..."}}
+```
+
+- Run the same command again after 11. It goes on from what arrived.
+- Try 3 and 4 again after a wait, a few times at most.
+- After 9 read `error.failed`. Run the command again only if the reasons can pass, and not for `insufficient_space` or a
+  blocked path.
+- After 12 decide with `--if-exists`. Do not replace files unless you were asked to.
+- Do not repeat 2, 5, 8 or 10. A person has to change something first.
+- Never run `bridgey setup --trust-tailscale yes`, `bridgey trust` or `bridgey allow` on your own. Those are the
+  person's decisions.
+
+Set `BRIDGEY_CALLER`, for example to `claude:website`, so that the log shows who ran the command. Ignore keys in the JSON
+that you do not know.
+
+## What 0.4 does not do
+
+- It does not keep folders in sync or watch them for changes.
+- It never deletes files on the other machine.
+- It does not send what you pipe in, read `.gitignore`, limit the speed or run transfers in the background.
+- It does not run commands on the other machine.
+- It does not run on Windows.
+- It does not send files to other people.
+
+## Remove it
+
+```sh
+bridgey service uninstall
+rm -rf ~/.config/bridgey ~/.local/bin/bridgey
+```
+
+Then run `bridgey forget NAME` on your other machines. If this machine was also paired with a phone, forget it there too.

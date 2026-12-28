@@ -42,8 +42,13 @@ address in Tailscale. A reachable Bridgey session is checked separately.
 
 New devices paired over a Tailscale address start restricted. After verifying
 the device, choose **Trust as my device** in its Bridgey settings, then choose
-what to share. A Tailscale sign-in never bypasses Bridgey's code comparison or
-per-device permissions. Servers retain their separate grant controls.
+what to share. In the Bridgey apps a Tailscale sign-in never bypasses the code
+comparison or per-device permissions. Servers retain their separate grant controls.
+
+The `bridgey` command has one exception, which is off until you turn it on. With
+`bridgey setup --trust-tailscale yes` on two computers of the same Tailscale
+account, those two can trust each other for files without a code. It gives nothing
+to phones or the apps. See [what that yes means](cli-machines.md#with-tailscale).
 
 ## If the device does not appear
 
@@ -65,6 +70,7 @@ The Bridgey service switch controls Bridgey's own away-from-home service.
 Independent Tailscale connections and same-Wi-Fi pairing remain available. To
 disconnect Tailscale itself, use Tailscale.
 
-Technical details: [tailnet pairing and trust](mesh-and-codes.md#pairing-over-the-tailnet),
+Technical details: [files between your own machines](cli-machines.md),
+[tailnet pairing and trust](mesh-and-codes.md#pairing-over-the-tailnet),
 [Connect anywhere](connect-anywhere.md),
 [supported Mac variants](https://tailscale.com/kb/1065/macos-variants).

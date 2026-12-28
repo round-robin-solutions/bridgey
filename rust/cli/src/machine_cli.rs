@@ -494,7 +494,7 @@ fn trust_text(v: &Value, asked: &str, me: &str, read: bool, write: bool) -> Stri
     let mut t = format!("Trusted {name}. It {}.\n", access_text(&json!({"read": read, "write": write})));
     let via = v["via"].as_str().or_else(|| v["machine"]["via"].as_str());
     if via == Some("tailscale") {
-        t.push_str("Tailscale confirmed it at both ends.\n");
+        t.push_str(&format!("Tailscale confirmed it, and {name} trusts this machine too.\n"));
     } else {
         t.push_str(&format!("To let this machine do the same there, run on {name}: bridgey trust \"{me}\"\n"));
     }
@@ -537,24 +537,6 @@ fn folders_text(folders: &[policy::Folder]) -> String {
     }
     t.push_str("Keys, passwords, browser data and startup files are blocked unless added by name.\n");
     t
-}
-
-/// The ID of the trusted machine a Tailscale name (whole or its first part) or a name means.
-fn machine_id(machines: &Value, query: &str) -> Option<String> {
-    let q = query.trim().trim_end_matches([':', '.']).to_lowercase();
-    let mut found = machines["machines"].as_array()?.iter().filter(|m| m["id"].is_string()).filter(|m| {
-        let dns = m["tailnetName"].as_str().unwrap_or("").trim_end_matches('.').to_lowercase();
-        m["name"].as_str().is_some_and(|n| n.to_lowercase() == q) || dns == q || dns.split('.').next().is_some_and(|first| !first.is_empty() && first == q)
-    });
-    let one = found.next()?;
-    found.next().is_none().then(|| one["id"].as_str().unwrap_or_default().to_string())
-}
-
-/// `bridgey forget NAME` with a name only the machine list knows, such as a Tailscale name.
-pub async fn forget_by_tailnet_name(ctx: &Ctx, query: &str) -> Option<Result<Value, CliError>> {
-    let list = client::request(&ctx.paths, "machines", json!({}), true, |_| {}).await.ok()?;
-    let id = machine_id(&list, query)?;
-    Some(client::request(&ctx.paths, "forget", json!({"device": id}), true, |_| {}).await)
 }
 
 /// The log line of a batch between machines (`bridgey audit`): the folder, files and size as well. None for the others.
@@ -643,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn the_machine_list_and_names() {
+    fn the_machine_list_and_what_trust_says() {
         let v = json!({"setUp": true, "machines": [
             {"id": "1", "name": "MacBook Pro", "tailnetName": "mbp.tail1.ts.net", "trusted": true, "read": true, "write": true, "online": true, "route": "lan", "bridgey": true},
             {"name": "srv", "tailnetName": "srv.tail1.ts.net", "trusted": false, "online": true, "bridgey": true}
@@ -651,12 +633,8 @@ mod tests {
         let t = machines_text(&v);
         assert!(t.contains("MacBook Pro  online, same network  may put and fetch files here"));
         assert!(t.contains("bridgey trust \"srv\"") && t.contains("on for me@example.com"));
-        assert_eq!(machine_id(&v, "MBP").as_deref(), Some("1"));
-        assert_eq!(machine_id(&v, "mbp.tail1.ts.net.").as_deref(), Some("1"));
-        assert_eq!(machine_id(&v, "macbook pro").as_deref(), Some("1"));
-        assert_eq!(machine_id(&v, "srv"), None, "nothing to forget without a pairing");
         assert!(machines_text(&json!({"setUp": false, "machines": [], "tailscale": {"running": false, "trust": false}})).contains("bridgey setup"));
         assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "code"}), "mac", "box", true, false).contains("bridgey trust \"box\""));
-        assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "tailscale"}), "mac", "box", true, true).contains("both ends"));
+        assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "tailscale"}), "mac", "box", true, true).contains("mac trusts this machine too"));
     }
 }
