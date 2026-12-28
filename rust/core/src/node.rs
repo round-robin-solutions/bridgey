@@ -47,6 +47,9 @@ pub struct StartConfig {
     /// allocation when a session needs one (metered networks, where every keep-alive wakes the radio).
     #[serde(default = "default_relay_keepalive")]
     pub relay_keepalive_s: u32,
+    /// Send with BBR on direct connections (quic::direct_transport). Only the command line sets it.
+    #[serde(default)]
+    pub bbr: bool,
 }
 
 fn default_port() -> u16 {
@@ -790,7 +793,8 @@ impl Node {
     }
 
     async fn dial_direct(self: Arc<Self>, peer: String, addr: SocketAddr, route: Route, vpn: Option<String>) {
-        let config = quic::client_config(&self.identity.read().unwrap(), None, keep_alive(route), Mtu::Discover);
+        let mut config = quic::client_config(&self.identity.read().unwrap(), None, keep_alive(route), Mtu::Discover);
+        config.transport_config(quic::direct_transport(keep_alive(route), self.cfg.bbr));
         let connecting = match self.endpoint.connect_with(config, addr, "bridgey") {
             Ok(c) => c,
             Err(_) => {
@@ -1761,7 +1765,9 @@ impl Node {
                 incoming.accept()
             } else {
                 let identity = self.identity.read().unwrap().clone();
-                incoming.accept_with(Arc::new(quic::server_config(&identity, Mtu::Discover)))
+                let mut config = quic::server_config(&identity, Mtu::Discover);
+                config.transport_config(quic::direct_transport(quic::ACCEPTED_KEEP_ALIVE, self.cfg.bbr));
+                incoming.accept_with(Arc::new(config))
             };
             let node = self.clone();
             tokio::spawn(async move {

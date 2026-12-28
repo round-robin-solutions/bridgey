@@ -328,6 +328,7 @@ impl Daemon {
             relay_only: std::env::var("BRIDGEY_RELAY_ONLY").is_ok_and(|v| v == "1"),
             state: std::fs::read(paths.state.join("core.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()),
             relay_keepalive_s: 25,
+            bbr: config.bbr(),
         };
         let node = Node::start(start, sink).await?;
         let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<Event>();

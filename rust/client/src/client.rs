@@ -2282,6 +2282,7 @@ impl Inner {
             relay_only: false,
             state,
             relay_keepalive_s: 25,
+            bbr: false,
         };
         let has_control = config.control_url.is_some();
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();

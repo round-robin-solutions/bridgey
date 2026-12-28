@@ -923,15 +923,27 @@ mod tests {
 
     /// A QUIC connection from `client_mux` to `target` on `server_mux`, whose server echoes the first stream.
     async fn connect(server_mux: &Arc<Mux>, client_mux: &Arc<Mux>, target: SocketAddr, server_mtu: Mtu, client_mtu: Mtu) -> Pair {
+        connect_with(server_mux, client_mux, target, server_mtu, client_mtu, false).await
+    }
+
+    /// [connect]; with `bbr` both ends use the direct transport with it.
+    async fn connect_with(server_mux: &Arc<Mux>, client_mux: &Arc<Mux>, target: SocketAddr, server_mtu: Mtu, client_mtu: Mtu, bbr: bool) -> Pair {
         let runtime = Arc::new(quinn::TokioRuntime);
         let identity = crate::quic::Identity::generate();
-        let server = quinn::Endpoint::new_with_abstract_socket(crate::quic::endpoint_config(), Some(crate::quic::server_config(&identity, server_mtu)), server_mux.clone(), runtime.clone()).unwrap();
+        let mut accepting = crate::quic::server_config(&identity, server_mtu);
+        if bbr {
+            accepting.transport_config(crate::quic::direct_transport(Duration::from_secs(5), true));
+        }
+        let server = quinn::Endpoint::new_with_abstract_socket(crate::quic::endpoint_config(), Some(accepting), server_mux.clone(), runtime.clone()).unwrap();
         let client = quinn::Endpoint::new_with_abstract_socket(crate::quic::endpoint_config(), None, client_mux.clone(), runtime).unwrap();
         let accept = {
             let server = server.clone();
             tokio::spawn(async move { server.accept().await.unwrap().await.unwrap() })
         };
-        let config = crate::quic::client_config(&crate::quic::Identity::generate(), None, Duration::from_secs(5), client_mtu);
+        let mut config = crate::quic::client_config(&crate::quic::Identity::generate(), None, Duration::from_secs(5), client_mtu);
+        if bbr {
+            config.transport_config(crate::quic::direct_transport(Duration::from_secs(5), true));
+        }
         let client_conn = tokio::time::timeout(Duration::from_secs(5), client.connect_with(config, target, "bridgey").unwrap()).await.expect("handshake in time").expect("handshake");
         let server_conn = tokio::time::timeout(Duration::from_secs(5), accept).await.unwrap().unwrap();
         let echo = server_conn.clone();
@@ -983,6 +995,19 @@ mod tests {
             assert_eq!(mtus, (expect(client_mtu), expect(server_mtu)), "client {client_mtu:?}, server {server_mtu:?}");
             assert_eq!(client_mux.counters.send_errors.load(Ordering::Relaxed) + server_mux.counters.send_errors.load(Ordering::Relaxed), 0);
         }
+    }
+
+    /// The command line's direct connections send with BBR. Data stays intact and the
+    /// MTU still grows.
+    #[tokio::test]
+    async fn direct_connections_carry_data_with_bbr() {
+        let (server_mux, client_mux) = (Mux::bind(0).unwrap(), Mux::bind(0).unwrap());
+        let pair = connect_with(&server_mux, &client_mux, loopback(&server_mux), Mtu::Discover, Mtu::Discover, true).await;
+        let (mut send, mut recv) = pair.client.open_bi().await.unwrap();
+        for round in 0..8 {
+            echo(&mut send, &mut recv, 2 << 20, round).await;
+        }
+        assert_eq!(pair.client.stats().path.current_mtu, crate::quic::MAX_UDP);
     }
 
     const CHANNEL: u16 = 0x4123;
