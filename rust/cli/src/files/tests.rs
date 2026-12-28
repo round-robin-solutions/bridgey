@@ -215,7 +215,7 @@ async fn dial(local: &Arc<Local>, addr: SocketAddr, inbox: &Inbox, switches: Swi
                     }
                     Event::Authenticated { handle: h, .. } => {
                         // As the daemon does: this install's map first.
-                        h.send_json("features.update", &own_features(false, switches));
+                        h.send_json("features.update", &own_features(false, switches, false));
                         handle = Some(h.clone());
                         if let Some(t) = ready_tx.take() {
                             let _ = t.send(h);
@@ -397,11 +397,11 @@ async fn client_saved(shared: &Shared) -> PathBuf {
 
 #[test]
 fn the_map_shows_fast_frames_and_resume_and_plans_follow_the_peer() {
-    let map = own_features(false, Switches::default());
+    let map = own_features(false, Switches::default(), false);
     let f = map["features"].as_object().unwrap();
     assert_eq!(f.get(fast::FEATURE), Some(&Value::Bool(true)), "files_fast_draft1 is a capability: always advertised");
     assert_eq!(f.get(resume::FEATURE), Some(&Value::Bool(true)));
-    let off = own_features(false, Switches { fast: false, resume: false });
+    let off = own_features(false, Switches { fast: false, resume: false }, false);
     assert_eq!(off["features"][fast::FEATURE], Value::Bool(false));
     assert_eq!(off["features"][resume::FEATURE], Value::Bool(false));
     // The newest map the agent vectors pin (protocol/test-vectors/agent-v1.json, agentFeatures; older cases are maps

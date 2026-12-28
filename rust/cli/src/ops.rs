@@ -28,7 +28,7 @@ impl Out {
     }
 }
 
-async fn read_line(reader: &mut BufReader<OwnedReadHalf>) -> Option<Value> {
+pub async fn read_line(reader: &mut BufReader<OwnedReadHalf>) -> Option<Value> {
     read_line_max(reader, 4096).await
 }
 
@@ -48,7 +48,7 @@ fn caller(claimed: &Value, (uid, pid): (u32, Option<i32>)) -> Value {
     json!({"uid": uid, "pid": pid, "user": text("user", 32), "parent": text("parent", 32), "label": text("label", 64)})
 }
 
-fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args[key].as_str().filter(|s| !s.is_empty())
 }
 
@@ -108,7 +108,7 @@ impl Daemon {
         self.clients.fetch_sub(1, Ordering::Relaxed);
     }
 
-    fn connect_timeout(&self, args: &Value) -> Duration {
+    pub fn connect_timeout(&self, args: &Value) -> Duration {
         args["connectTimeoutMs"].as_u64().map(Duration::from_millis).unwrap_or_else(|| self.config.duration("timeouts.connect", Duration::from_secs(10)))
     }
 
@@ -143,6 +143,11 @@ impl Daemon {
             "clip-set" => self.op_clip_set(args).await,
             "clip-get" => self.op_clip_get(args).await,
             "send" => self.op_send(args, out).await,
+            "machines" => self.op_machines(args).await,
+            "trust" => self.op_trust(args, reader, out).await,
+            "machine-send" => self.op_machine_send(args, reader, out).await,
+            "machine-get" => self.op_machine_get(args, reader, out).await,
+            "machine-ls" => self.op_machine_ls(args).await,
             "transfers" => Ok(json!({"transfers": self.transfers()})),
             "codes" => self.op_codes(args, out).await,
             "notifications" => self.op_notifications(args).await,

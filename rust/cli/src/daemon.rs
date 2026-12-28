@@ -53,6 +53,8 @@ pub const OWN_FEATURES: &[(&str, bool)] = &[
     ("files_resume_draft1", true),
     // Single files up to 256 GiB with a device that shows it (docs/protocol.md "Large files"), sending and receiving.
     ("files_large_draft1", true),
+    // Files between the person's own machines (docs/cli-machines.md): true only after `bridgey setup` here.
+    ("machine_files_draft1", false),
 ];
 
 /// Grant name (as `bridgey grants` shows it) to the phone's feature key and the words the phone uses.
@@ -328,6 +330,7 @@ impl Daemon {
                 }
             });
         }
+        daemon.start_machines();
         let socket = paths.socket();
         let _ = std::fs::remove_file(&socket);
         let listener = ipc::listen(&socket).map_err(|e| format!("{}: {e}", socket.display()))?;
@@ -418,7 +421,7 @@ impl Daemon {
     fn own_features(&self) -> Value {
         let detect = crate::detect::available(&self.paths);
         self.st.lock().unwrap().detect_advertised = detect;
-        own_features(detect, self.switches)
+        own_features(detect, self.switches, self.config.switched_on("machines.enabled"))
     }
 
     /// A file the inbox took, saved or lost: `bridgey transfers`, the log and the audit log (sizes, never names).
@@ -759,6 +762,8 @@ impl Daemon {
         let Some(handle) = self.current(peer, local_id) else { return };
         let payload: Option<Value> = plaintext.as_ref().and_then(|p| serde_json::from_slice(p).ok());
         match m.kind.as_str() {
+            "machine.request" => return self.on_machine_request(local_id, peer, handle, payload),
+            "machine.response" => return self.on_machine_response(local_id, peer, payload),
             "features.update" => {
                 let Some(map) = payload.as_ref().filter(|p| p["version"] == 1).and_then(|p| p["features"].as_object()).cloned() else { return };
                 let connect = map.get("connect_draft1") == Some(&Value::Bool(true));
@@ -1204,11 +1209,12 @@ impl Daemon {
 
 /// This install's features.update: the fixed map, with Detect codes as `detect` says and the file capabilities as the
 /// switches say.
-pub fn own_features(detect: bool, switches: crate::files::Switches) -> Value {
+pub fn own_features(detect: bool, switches: crate::files::Switches, machines: bool) -> Value {
     let value = |k: &str, v: bool| match k {
         "codes_detect_draft1" => detect,
         "files_fast_draft1" => switches.fast,
         "files_resume_draft1" => switches.resume,
+        "machine_files_draft1" => machines,
         _ => v,
     };
     let features: Map<String, Value> = OWN_FEATURES.iter().map(|(k, v)| (k.to_string(), Value::Bool(value(k, *v)))).collect();

@@ -21,6 +21,9 @@ pub const KEYS: &[(&str, &str)] = &[
     ("inbox.dir", "where received files land (~/bridgey-inbox)"),
     ("inbox.min_free", "free space a received file must leave on the inbox's volume: a size (2G, 500M) or a share (10%); unset: 2G or 5%, whichever is more"),
     ("transfers.fast", "on: binary frames with devices that read them; off sends JSON chunks (for tests)"),
+    ("machines.enabled", "on after bridgey setup: this machine and your trusted machines can move files between each other"),
+    ("machines.tailscale", "on: trust machines signed in to your Tailscale account without a code, when they allow it too (default off)"),
+    ("machines.port", "the TCP port machines on your tailnet are trusted through (42461)"),
     ("transfers.resume", "on: interrupted files continue from what the receiver kept; off starts them again"),
 ];
 
@@ -74,7 +77,8 @@ impl Config {
                 Value::String(raw.into())
             }
             "control_url" if !(raw.starts_with("wss://") || raw.starts_with("ws://") || raw.is_empty()) => return Err("control_url starts with wss://".into()),
-            "inbox.receive" | "transfers.fast" | "transfers.resume" if raw != "on" && raw != "off" => return Err(format!("{key} is on or off")),
+            "machines.port" => Value::Integer(raw.parse::<u16>().ok().filter(|p| *p > 0).ok_or("machines.port is 1 to 65535")?.into()),
+            "machines.enabled" | "machines.tailscale" | "inbox.receive" | "transfers.fast" | "transfers.resume" if raw != "on" && raw != "off" => return Err(format!("{key} is on or off")),
             "inbox.dir" if !(raw.starts_with('/') || raw.starts_with("~/")) => return Err("inbox.dir is a full path (or starts with ~/)".into()),
             "inbox.min_free" if crate::files::MinFree::parse(raw).is_none() => return Err("inbox.min_free is a size such as 2G or 500M, or a share such as 10%".into()),
             "device_name" if raw.chars().count() > 64 || raw.trim().is_empty() => return Err("device_name is 1 to 64 characters".into()),
@@ -114,6 +118,15 @@ impl Config {
     /// An on/off key: on unless it says off.
     pub fn switch(&self, key: &str) -> bool {
         self.str(key).as_deref() != Some("off")
+    }
+
+    /// An on/off key that is off unless it says on.
+    pub fn switched_on(&self, key: &str) -> bool {
+        self.str(key).as_deref() == Some("on")
+    }
+
+    pub fn machines_port(&self) -> u16 {
+        self.get("machines.port").and_then(Value::as_integer).and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0).unwrap_or(42461)
     }
 
     pub fn file_switches(&self) -> crate::files::Switches {

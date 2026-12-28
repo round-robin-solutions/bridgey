@@ -76,6 +76,28 @@ pub struct Peer {
     pub grants: Option<Value>,
     #[serde(default)]
     pub grants_at: u64,
+    /// Set by `bridgey trust` (or Tailscale trust): this device is one of the person's own machines and may move files
+    /// here (docs/cli-machines.md). None for phones, the apps and servers that are only paired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<Machine>,
+}
+
+/// What a trusted machine may do here, and how it came to be trusted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Machine {
+    /// It may list and fetch files here.
+    pub read: bool,
+    /// It may put files here.
+    pub write: bool,
+    /// `tailscale` (same account, checked on both ends) or `code` (paired by a code a person compared).
+    pub via: String,
+    pub trusted_at: u64,
+    /// Tailscale's stable node ID and MagicDNS name when it was trusted. The ID is the check, the name is for display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet_name: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
