@@ -21,6 +21,11 @@ pub struct Out {
 }
 
 impl Out {
+    #[cfg(test)]
+    pub fn new(writer: OwnedWriteHalf) -> Out {
+        Out { writer }
+    }
+
     pub async fn event(&mut self, v: Value) {
         let mut line = v.to_string();
         line.push('\n');
@@ -93,7 +98,9 @@ impl Daemon {
                 Ok(v) => ("ok".to_string(), v["device"]["name"].as_str().map(str::to_string)),
                 Err(e) => (e.code.clone(), self.resolve(arg_str(&args, "device")).ok().map(|p| p.name)),
             };
-            if !matches!(cmd.as_str(), "status" | "devices" | "transfers" | "ping-daemon") {
+            // A machine command names its machine; it is never the default device.
+            let device = arg_str(&args, "machine").map(|m| crate::session::printable(m, 64)).or(device);
+            if !matches!(cmd.as_str(), "status" | "devices" | "machines" | "transfers" | "ping-daemon") {
                 crate::audit::record(
                     &self.paths,
                     json!({"at": now_ms(), "command": cmd, "device": device.or_else(|| args["device"].as_str().map(str::to_string)), "outcome": outcome, "argsHash": crate::audit::args_hash(&self.paths, &args), "caller": caller(&req["caller"], peer)}),
@@ -130,7 +137,7 @@ impl Daemon {
             "grants-request" => self.op_grants_request(args).await,
             "pair" => self.op_pair(args, reader, out).await,
             "forget" => {
-                let peer = self.resolve(arg_str(args, "device"))?;
+                let peer = self.to_forget(arg_str(args, "device"))?;
                 self.forget(&peer.device_id);
                 Ok(json!({"device": device_json(&peer), "forgotten": true}))
             }
@@ -259,17 +266,21 @@ impl Daemon {
         if arg_str(args, "to").is_some() || args.get("allowMs").and_then(Value::as_u64).is_some() {
             return self.op_pair_direct(args, reader, out).await;
         }
-        if arg_str(args, "join").is_some() && !cfg!(debug_assertions) {
-            return Err(CliError::new("usage", "joining an invite is a test hook of debug builds"));
-        }
         let join = match arg_str(args, "join") {
-            Some(link) => Some(crate::invite::Invite::parse(link, now_ms()).map_err(|e| CliError::new("usage", format!("that invite cannot be used: {e}")))?),
+            Some(link) => Some(self.check_join(crate::invite::Invite::parse(link, now_ms()).map_err(|e| CliError::new("usage", format!("that invite cannot be used: {e}")))?)?),
             None => None,
         };
+        let joining = join.is_some();
         let (invite, mut rx) = self.start_invite(join);
         let label = invite.label();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(crate::invite::LIFETIME_S);
-        out.event(json!({"event": "invite", "link": invite.link(), "expiresAt": invite.expires_s.saturating_mul(1000), "name": invite.name, "qr": if args["linkOnly"] == true { Value::Null } else { json!(crate::invite::qr(&invite.link())) }})).await;
+        // An invite ends when it says so, at the end that made it and at the end that joins it.
+        let left = invite.expires_s.saturating_mul(1000).saturating_sub(now_ms()).min(crate::invite::LIFETIME_S * 1000);
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(left);
+        if joining {
+            out.event(json!({"event": "joining", "name": crate::session::printable(&invite.name, 64), "expiresAt": invite.expires_s.saturating_mul(1000)})).await;
+        } else {
+            out.event(json!({"event": "invite", "link": invite.link(), "expiresAt": invite.expires_s.saturating_mul(1000), "name": invite.name, "qr": if args["linkOnly"] == true { Value::Null } else { json!(crate::invite::qr(&invite.link())) }})).await;
+        }
         let mut shown = false;
         let result = loop {
             tokio::select! {
@@ -280,7 +291,7 @@ impl Daemon {
                     }
                 }
                 ev = rx.recv() => match ev {
-                    Some(InviteEvent::Code { code, peer_name, confirm }) => {
+                    Some(InviteEvent::Code { code, peer_name, confirm, .. }) => {
                         shown = true;
                         out.event(json!({"event": "code", "code": code, "peer": peer_name})).await;
                         // The answer comes from the person at the terminal; there is no flag that skips it.
@@ -318,6 +329,19 @@ impl Daemon {
         }
         let secret = self.trust().peers.get(&peer.device_id).is_some_and(|p| p.pair_secret.is_some());
         Ok(json!({"device": {"id": peer.device_id, "name": peer.name}, "connectAnywhere": secret, "thisDevice": {"id": self.local.device_id, "name": self.local.name()}}))
+    }
+
+    /// What a joining install checks before it uses someone's link.
+    pub(crate) fn check_join(&self, invite: crate::invite::Invite) -> Result<crate::invite::Invite, CliError> {
+        let refuse = |why: &str| Err(CliError::new("usage", format!("that invite cannot be used: {why}")));
+        // The two meet at the control service this install is set to; a link never moves it to another one.
+        if invite.control_url != self.config.control_url() {
+            return refuse("it is for another control service");
+        }
+        if self.has_invite(&invite.label()) {
+            return refuse("it was made on this machine, or is being joined here already");
+        }
+        Ok(invite)
     }
 
     /// Pairing over the tailnet (docs/mesh-and-codes.md, phase 2): `to` dials another device's address and pairs as the
@@ -456,7 +480,7 @@ impl Daemon {
             };
             match event {
                 Err(_) | Ok(None) => return Err(CliError::new("timeout", "The other device did not answer.")),
-                Ok(Some(InviteEvent::Code { code, peer_name, confirm })) => {
+                Ok(Some(InviteEvent::Code { code, peer_name, confirm, .. })) => {
                     out.event(json!({"event": "code", "code": code, "peer": peer_name})).await;
                     match tokio::time::timeout(Duration::from_secs(120), read_line(reader)).await {
                         Ok(Some(v)) if v["confirm"] == true && v["code"].as_str() == Some(code.as_str()) => {
