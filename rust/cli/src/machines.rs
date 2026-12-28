@@ -4,11 +4,25 @@
 //! Trust by Tailscale stands in for a person comparing a code, so every doubt refuses. Each end asks its own Tailscale
 //! who the other is before it says anything (`tailnet::decide`), asks again when the code is there, and only then
 //! confirms it. The keys are pinned as in any pairing, and the rules about keys, IDs and nodes are `Trust::admit`.
+//!
+//! **The call back.** Tailscale names a machine, not a program: a container or another user there goes out with the same
+//! address. So once the caller has proven its identity key, the listening end opens a second connection, to the caller's
+//! own Tailscale address on this machine's own `machines.port`, and asks the daemon there whether that dial is its own.
+//! One line each way, never part of the protocol of the apps:
+//!
+//! ```text
+//! bridgey-dialling-1 SESSION_ID DEVICE_ID IDENTITY_KEY NONCE     the caller's three values as the asker saw them
+//! yes SIGNATURE                                                  or: no
+//! ```
+//!
+//! The signature is the caller's identity key over the question and the asker's device ID ([yes_text]), so a yes counts
+//! for one question about one session. A no says nothing about why.
 
 use crate::daemon::{log, short, Daemon, InviteEvent};
 use crate::errors::CliError;
 use crate::ops::{arg_str, read_line, Out};
-use crate::session::printable;
+use crate::crypto;
+use crate::session::{printable, Vouch};
 use crate::store::{Peer, Rights, Trust};
 use crate::tailnet::{self, Seen, TailnetNode};
 use crate::time::now_ms;
@@ -18,20 +32,30 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedReadHalf;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, Semaphore};
+use tokio::sync::{mpsc, oneshot, Notify, Semaphore};
 use tokio::time::{timeout, timeout_at, Instant};
 
-/// Pairings answered at once, over all addresses.
+/// Pairings answered at once, over all addresses. Call backs have as many places of their own.
 const AT_ONCE: usize = 4;
-/// Pairings one address may start in a minute.
+/// Pairings one address may start in a minute, and questions it may ask.
 const PER_MINUTE: usize = 5;
+const QUESTIONS_PER_MINUTE: usize = 20;
+/// Connections that have not said yet what they want: over all addresses, and from one (a pairing, a call back and a look
+/// from `bridgey machines` can come together).
+const WAITING: usize = 16;
+const WAITING_EACH: usize = 3;
 /// How long a caller has to send its first byte. The dialling end asks its Tailscale first, which takes up to 5 s.
 const FIRST_BYTE: Duration = Duration::from_secs(10);
 /// A whole pairing. Each step has its own shorter limit; this one is for whatever they miss.
 const PAIRING: Duration = Duration::from_secs(50);
+/// The whole call back, with the caller's own Tailscale lookup in it.
+const CALL_BACK: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 6 });
+/// The first word of the question. Its first byte tells it from a pairing, which starts with `{`.
+const QUESTION: &str = "bridgey-dialling-1";
 /// How often the listener looks at the settings and this machine's addresses.
 const TICK: Duration = Duration::from_secs(10);
 /// How long `bridgey trust` keeps trying while the other machine is not ready.
@@ -40,26 +64,53 @@ const PATIENCE: Duration = Duration::from_secs(120);
 const PROBE: Duration = Duration::from_millis(900);
 const PROBES: usize = 64;
 
-/// The callers the listener has seen: one pairing at a time and a few a minute from each address.
+/// What a connection to the listener is for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Lane {
+    Pairing,
+    Question,
+}
+
+/// The callers the listener has seen: from each address one pairing and one question at a time, and a few a minute. The
+/// two are counted apart, so the call back of one pairing never waits for a place another one holds.
 #[derive(Default)]
 struct Gate {
-    busy: HashSet<IpAddr>,
-    tries: HashMap<IpAddr, VecDeque<Instant>>,
+    waiting: HashMap<IpAddr, usize>,
+    busy: HashSet<(Lane, IpAddr)>,
+    tries: HashMap<(Lane, IpAddr), VecDeque<Instant>>,
 }
 
 impl Gate {
-    fn enter(&mut self, ip: IpAddr) -> bool {
-        self.busy.insert(ip)
+    fn wait(&mut self, ip: IpAddr) -> bool {
+        let n = self.waiting.entry(ip).or_default();
+        *n += 1;
+        if *n > WAITING_EACH {
+            *n -= 1;
+            return false;
+        }
+        true
+    }
+
+    fn enter(&mut self, lane: Lane, ip: IpAddr) -> bool {
+        self.busy.insert((lane, ip))
+    }
+
+    fn leave(&mut self, lane: Option<Lane>, ip: IpAddr) {
+        match (lane, self.waiting.get_mut(&ip)) {
+            (Some(lane), _) => drop(self.busy.remove(&(lane, ip))),
+            (None, Some(n)) if *n > 1 => *n -= 1,
+            (None, _) => drop(self.waiting.remove(&ip)),
+        }
     }
 
     /// Counts a try, unless the address had its share of the last minute.
-    fn count(&mut self, ip: IpAddr, now: Instant) -> bool {
+    fn count(&mut self, lane: Lane, ip: IpAddr, now: Instant) -> bool {
         self.tries.retain(|_, t| {
             t.retain(|at| now.duration_since(*at) < Duration::from_secs(60));
             !t.is_empty()
         });
-        let tries = self.tries.entry(ip).or_default();
-        if tries.len() >= PER_MINUTE {
+        let tries = self.tries.entry((lane, ip)).or_default();
+        if tries.len() >= if lane == Lane::Pairing { PER_MINUTE } else { QUESTIONS_PER_MINUTE } {
             return false;
         }
         tries.push_back(now);
@@ -67,13 +118,28 @@ impl Gate {
     }
 }
 
-/// An address's place in the gate, given back however the attempt ends.
-struct Place(Arc<Mutex<Gate>>, IpAddr);
+/// The gate and the places behind it, shared by the listeners on all addresses.
+struct Door {
+    gate: Mutex<Gate>,
+    waiting: Arc<Semaphore>,
+    pairings: Arc<Semaphore>,
+    questions: Arc<Semaphore>,
+}
+
+/// An address's place in the gate (None: not known yet what for), given back however the connection ends.
+struct Place(Arc<Door>, Option<Lane>, IpAddr);
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.0.lock().unwrap().busy.remove(&self.1);
+        self.0.gate.lock().unwrap().leave(self.1, self.2);
     }
+}
+
+/// Whether this machine can be called back: `bridgey trust` waits for it before it dials.
+#[derive(Default)]
+pub struct Listener {
+    bound: AtomicUsize,
+    look: Notify,
 }
 
 /// Ends the pairing when whoever waits for it goes away (Ctrl-C, a timeout). One that is saved stays.
@@ -96,6 +162,7 @@ fn explain(reason: &str, name: &str, me: &str) -> CliError {
         ("trust_off", true) => not_trusted(format!("Trust by Tailscale was turned off on {name}. Nothing was trusted.")),
         ("trust_off", false) => not_trusted("Trust by Tailscale was turned off here. Nothing was trusted.".into()),
         ("trust_refused" | "mismatch", true) => not_trusted(format!("{name} refused this machine: its Tailscale did not confirm that both use the same account. The log there says why.")),
+        ("trust_no_call_back", _) => not_trusted(format!("{name} called this machine back to ask whether it is really dialling, and got no yes. Run bridgey setup here, say yes to trust by Tailscale, and use the same machines.port on both machines.")),
         ("trust_key_changed" | "identity_changed", true) => not_trusted(format!("{name} knows this machine by another key. Run bridgey forget {me} there, then bridgey trust {me} there.")),
         ("trust_key_changed" | "identity_changed", false) => not_trusted(format!("{name} has another key than the one paired here before. If you set it up again, run bridgey forget {name}, then bridgey trust {name}.")),
         ("trust_forgotten", _) => not_trusted(format!("{name} has forgotten this machine. Run bridgey trust {me} there.")),
@@ -119,8 +186,8 @@ impl Daemon {
 
     /// One listener per tailnet address of this machine, never on 0.0.0.0. Turning trust off closes them.
     async fn listen_for_machines(self: Arc<Self>) {
-        let gate: Arc<Mutex<Gate>> = Default::default();
-        let slots = Arc::new(Semaphore::new(AT_ONCE));
+        let places = |n| Arc::new(Semaphore::new(n));
+        let door = Arc::new(Door { gate: Default::default(), waiting: places(WAITING), pairings: places(AT_ONCE), questions: places(AT_ONCE) });
         let mut bound: HashMap<SocketAddr, AbortOnDrop> = HashMap::new();
         // The interface addresses the listeners were made for; None when they are to be looked at again.
         let mut made_for: Option<Vec<IpAddr>> = None;
@@ -150,8 +217,8 @@ impl Daemon {
                             }
                             match TcpListener::bind(addr).await {
                                 Ok(l) => {
-                                    let (d, gate, slots) = (self.clone(), gate.clone(), slots.clone());
-                                    bound.insert(addr, AbortOnDrop(tokio::spawn(async move { d.accept_machines(l, gate, slots).await })));
+                                    let (d, door) = (self.clone(), door.clone());
+                                    bound.insert(addr, AbortOnDrop(tokio::spawn(async move { d.accept_machines(l, door).await })));
                                 }
                                 Err(e) => problem = Some(format!("port {}: {e}", addr.port())),
                             }
@@ -166,11 +233,24 @@ impl Daemon {
                     told = now;
                 }
             }
-            tokio::time::sleep(wait).await;
+            self.listener.bound.store(bound.len(), Ordering::Relaxed);
+            let _ = timeout(wait, self.listener.look.notified()).await;
         }
     }
 
-    async fn accept_machines(self: Arc<Self>, listener: TcpListener, gate: Arc<Mutex<Gate>>, slots: Arc<Semaphore>) {
+    /// The other machine calls back before it trusts this one, so nothing is dialled until this one can answer.
+    async fn need_listener(&self) -> Result<(), CliError> {
+        for _ in 0..120 {
+            if self.listener.bound.load(Ordering::Relaxed) > 0 {
+                return Ok(());
+            }
+            self.listener.look.notify_one();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Err(CliError::new("failed", format!("This machine cannot be called back: port {} on its Tailscale address is not open. The log here says why (bridgey doctor).", self.config.machines_port())))
+    }
+
+    async fn accept_machines(self: Arc<Self>, listener: TcpListener, door: Arc<Door>) {
         loop {
             let Ok((stream, from)) = listener.accept().await else {
                 // Out of file handles, say: the listener itself is fine.
@@ -179,30 +259,27 @@ impl Daemon {
             };
             let ip = from.ip().to_canonical();
             // Whatever is over the limits is closed at once, before it costs a Tailscale lookup.
-            if !tailnet::machine_address(ip) || !gate.lock().unwrap().enter(ip) {
+            if !tailnet::machine_address(ip) || !door.gate.lock().unwrap().wait(ip) {
                 continue;
             }
-            let place = Place(gate.clone(), ip);
-            let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
-            let (d, gate) = (self.clone(), gate.clone());
+            let place = Place(door.clone(), None, ip);
+            let Ok(slot) = door.waiting.clone().try_acquire_owned() else { continue };
+            let (d, door) = (self.clone(), door.clone());
             tokio::spawn(async move {
-                let _held = (place, slot);
-                d.answer_machine(stream, from, ip, &gate).await;
+                let Some((lane, _held)) = sort_caller(&stream, ip, &door).await else { return };
+                // It has a place of its kind now; the one it waited in is free again.
+                drop((place, slot));
+                let Ok(local) = stream.local_addr() else { return };
+                match lane {
+                    Lane::Pairing => d.answer_machine(stream, from, local).await,
+                    Lane::Question => d.answer_call_back(stream, from, local).await,
+                }
             });
         }
     }
 
-    /// One caller on the listener.
-    async fn answer_machine(self: &Arc<Self>, stream: TcpStream, from: SocketAddr, ip: IpAddr, gate: &Mutex<Gate>) {
-        let first = timeout(FIRST_BYTE, stream.peek(&mut [0u8; 1])).await;
-        if matches!(first, Ok(Ok(0) | Err(_))) {
-            // `bridgey machines` on another machine, looking whether Bridgey is here.
-            return;
-        }
-        if !gate.lock().unwrap().count(ip, Instant::now()) || first.is_err() {
-            return;
-        }
-        let Ok(local) = stream.local_addr() else { return };
+    /// One pairing on the listener.
+    async fn answer_machine(self: &Arc<Self>, stream: TcpStream, from: SocketAddr, local: SocketAddr) {
         let node = match self.vouched(from, local).await {
             Ok(node) => node,
             Err(why) => {
@@ -242,16 +319,25 @@ impl Daemon {
         let deadline = Instant::now() + PAIRING;
         loop {
             match timeout_at(deadline, rx.recv()).await {
-                Ok(Some(InviteEvent::Code { confirm, .. })) => {
+                Ok(Some(InviteEvent::Code { confirm, machine: Some(vouch), .. })) => {
                     // This is where a person would compare the code. The same connection must still be the same node.
                     let again = self.vouched(remote, local).await;
-                    let same = again.as_ref().is_ok_and(|n| n.id == node.id);
-                    let _ = confirm.send(same);
-                    if !same {
+                    if !again.as_ref().is_ok_and(|n| n.id == node.id) {
                         log(&format!("trust by Tailscale: the second check refused: {}", again.err().unwrap_or_else(|| "another machine has that address now".into())));
-                        return Err(if self.trusts_tailscale() { "trust_refused_here" } else { "trust_off" }.into());
+                        let off = !self.trusts_tailscale();
+                        turn_down(vouch, confirm, &mut rx, if off { "trust_off" } else { "trust_refused" }).await;
+                        return Err(if off { "trust_off" } else { "trust_refused_here" }.into());
                     }
+                    if rights.is_none() {
+                        if let Err(why) = self.call_back(&node, local, &vouch).await {
+                            log(&format!("trust by Tailscale: called the machine back, and {why}. Run bridgey setup there, and use the same machines.port on both machines"));
+                            turn_down(vouch, confirm, &mut rx, "trust_no_call_back").await;
+                            return Err("trust_no_call_back".into());
+                        }
+                    }
+                    let _ = confirm.send(true);
                 }
+                Ok(Some(InviteEvent::Code { .. })) => return Err("trust_cancelled".into()),
                 Ok(Some(InviteEvent::Paired { peer })) => {
                     drop(attempt);
                     return self.trust().peers.get(&peer.device_id).cloned().ok_or_else(|| "forgotten".into());
@@ -260,6 +346,55 @@ impl Daemon {
                 Ok(None) | Err(_) => return Err("timeout".into()),
             }
         }
+    }
+
+    /// Asks the machine at the caller's own address whether this pairing is its own dial. Only a signed yes to this very
+    /// question passes; the error says what came instead, for the log.
+    async fn call_back(&self, node: &TailnetNode, local: SocketAddr, caller: &Vouch) -> Result<(), &'static str> {
+        let key = caller.peer_key.as_deref().ok_or("it has not proven its key")?;
+        let addr = SocketAddr::new(node.addr, self.tailscale.their_port(self.config.machines_port()));
+        let ask = async {
+            let mut stream = TcpStream::connect(addr).await.map_err(|_| "nothing answers on that port there")?;
+            // Out through Tailscale, as the pairing came in.
+            if stream.local_addr().map(|a| a.ip().to_canonical()).ok() != Some(local.ip().to_canonical()) {
+                return Err("the way there does not run over Tailscale");
+            }
+            let nonce = crypto::b64(&crypto::random::<16>());
+            let question = format!("{QUESTION} {} {} {key} {nonce}\n", caller.session_id, caller.peer_id);
+            stream.write_all(question.as_bytes()).await.map_err(|_| "it closed the connection")?;
+            let answer = short_line(&mut stream).await.ok_or("it gave no answer")?;
+            let signature = answer.strip_prefix("yes ").ok_or("it did not say yes")?;
+            let text = yes_text(&caller.session_id, &caller.peer_id, key, &self.local.device_id, &nonce);
+            if crypto::verify_signature(key, &text, signature) { Ok(()) } else { Err("its yes was not for this pairing") }
+        };
+        timeout(CALL_BACK, ask).await.unwrap_or(Err("it did not answer in time"))
+    }
+
+    /// A question on the listener.
+    async fn answer_call_back(&self, mut stream: TcpStream, from: SocketAddr, local: SocketAddr) {
+        let Ok(Some(question)) = timeout(Duration::from_secs(2), short_line(&mut stream)).await else { return };
+        let answer = match self.own_dial(&question, from, local).await {
+            Some(signature) => format!("yes {signature}\n"),
+            None => "no\n".to_string(),
+        };
+        let _ = stream.write_all(answer.as_bytes()).await;
+        let _ = stream.shutdown().await;
+    }
+
+    /// The signature for a yes: the question names a dial that is open here now, and this machine's own Tailscale says the
+    /// asker is the machine it goes to. Anything without such a dial is a no before it costs a lookup.
+    async fn own_dial(&self, question: &str, from: SocketAddr, local: SocketAddr) -> Option<String> {
+        let [word, session, device, key, nonce] = question.split(' ').collect::<Vec<_>>().try_into().ok()?;
+        if word != QUESTION || nonce.is_empty() {
+            return None;
+        }
+        let dial = self.open_dial(session, device, key)?;
+        let asker = self.vouched(from, local).await.ok()?;
+        // The lookup took a moment: the dial must still be there.
+        if asker.id != dial.0 || self.open_dial(session, device, key).as_ref() != Some(&dial) {
+            return None;
+        }
+        Some(crypto::b64(&self.local.identity.sign(&yes_text(session, device, key, &dial.1, nonce))))
     }
 
     /// A trusted machine by name, tailnet name (short or full) or ID. Errors: `not_set_up` (no bridgey setup here),
@@ -325,7 +460,7 @@ impl Daemon {
         let seen: Vec<Seen> = status.as_ref().map(tailnet::machines_in).unwrap_or_default().into_iter().filter(|s| !s.phone()).collect();
         // Every machine is asked at once: one that is asleep costs its timeout, not everyone's.
         let slots = Arc::new(Semaphore::new(PROBES));
-        let port = self.config.machines_port();
+        let port = self.tailscale.their_port(self.config.machines_port());
         let mut probes = tokio::task::JoinSet::new();
         for s in seen.iter().filter(|s| s.online) {
             let (id, ip, slots) = (s.id.clone(), first_ip(s), slots.clone());
@@ -465,7 +600,8 @@ impl Daemon {
             return Err(CliError::new("unreachable", format!("{name} is offline in Tailscale.")));
         }
         let me = self.local.name();
-        let addr = SocketAddr::new(first_ip(seen), self.config.machines_port());
+        let addr = SocketAddr::new(first_ip(seen), self.tailscale.their_port(self.config.machines_port()));
+        self.need_listener().await?;
         out.event(json!({"event": "dialling"})).await;
         let deadline = Instant::now() + PATIENCE;
         let mut told = false;
@@ -506,6 +642,49 @@ impl Daemon {
             }
         }
     }
+}
+
+/// Waits for a caller's first byte, which tells a pairing from a call back, and finds it a place of that kind. None when
+/// it said nothing, wants something else, or is over a limit.
+async fn sort_caller(stream: &TcpStream, ip: IpAddr, door: &Arc<Door>) -> Option<(Lane, (Place, tokio::sync::OwnedSemaphorePermit))> {
+    let mut first = [0u8; 1];
+    let lane = match timeout(FIRST_BYTE, stream.peek(&mut first)).await {
+        // `bridgey machines` on another machine, looking whether Bridgey is here.
+        Ok(Ok(0) | Err(_)) => return None,
+        Ok(Ok(_)) if first[0] == QUESTION.as_bytes()[0] => Lane::Question,
+        // Silence and noise count against the address as a pairing would.
+        _ => Lane::Pairing,
+    };
+    let mut gate = door.gate.lock().unwrap();
+    if !gate.count(lane, ip, Instant::now()) || (lane == Lane::Pairing && first[0] != b'{') || !gate.enter(lane, ip) {
+        return None;
+    }
+    drop(gate);
+    let place = Place(door.clone(), Some(lane), ip);
+    let slots = if lane == Lane::Pairing { &door.pairings } else { &door.questions };
+    Some((lane, (place, slots.clone().try_acquire_owned().ok()?)))
+}
+
+/// One short line, complete with its line feed.
+async fn short_line(stream: &mut TcpStream) -> Option<String> {
+    let mut line = String::new();
+    BufReader::new(stream.take(512)).read_line(&mut line).await.ok()?;
+    line.strip_suffix('\n').map(str::to_string)
+}
+
+/// What a yes signs: the question's values, and the asker the dial goes to as the answering machine knows it. The first
+/// field keeps it apart from everything else the identity key signs.
+fn yes_text(session: &str, caller: &str, caller_key: &str, asker: &str, nonce: &str) -> Vec<u8> {
+    [QUESTION, "yes", session, caller, caller_key, asker, nonce].join("\0").into_bytes()
+}
+
+/// Ends a pairing that is not confirmed, with the reason for the other end. Dropping `confirm` is a no as well, but one
+/// without a reason, so it waits until the session is over.
+async fn turn_down(vouch: Vouch, confirm: oneshot::Sender<bool>, rx: &mut mpsc::UnboundedReceiver<InviteEvent>, why: &'static str) {
+    vouch.handle.close(why);
+    let over = async { while rx.recv().await.is_some_and(|e| !matches!(e, InviteEvent::Failed(_))) {} };
+    let _ = timeout(Duration::from_secs(2), over).await;
+    drop(confirm);
 }
 
 /// Tells a caller why before closing. What it already sent is read first, or the close would cut the reason off.
@@ -612,18 +791,87 @@ mod tests {
         Install { daemon, fake, dir, _lock }
     }
 
-    /// Two installs that never met; the second one listens.
+    /// Two installs that never met, each listening. The ports differ because they share one loopback address.
     async fn two() -> (Install, Install) {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let (a, b) = (install("alpha", "beta", port).await, install("beta", "alpha", port).await);
-        b.daemon.start_machines();
-        for _ in 0..100 {
-            if tailnet::probe(SocketAddr::from(([127, 0, 0, 1], port)), PROBE).await {
-                return (a, b);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        let free = || std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (x, y) = (free(), free());
+        let (pa, pb) = (x.local_addr().unwrap().port(), y.local_addr().unwrap().port());
+        drop((x, y));
+        let (a, b) = (install("alpha", "beta", pa).await, install("beta", "alpha", pb).await);
+        *a.fake.their_port.lock().unwrap() = Some(pb);
+        *b.fake.their_port.lock().unwrap() = Some(pa);
+        for i in [&a, &b] {
+            i.daemon.start_machines();
+            i.daemon.need_listener().await.unwrap();
         }
-        panic!("the listener did not start");
+        (a, b)
+    }
+
+    /// What the machine at the caller's address says when it is called back.
+    #[derive(Clone, Copy, Debug)]
+    enum Says {
+        Yes,
+        No,
+        Nothing,
+        YesForAnotherSession,
+        YesToAnotherQuestion,
+        YesWithAnotherKey,
+        Noise,
+        Closed,
+        NoListener,
+    }
+
+    /// Dials `b` as a program that is not the daemon would, with `says` at the port `b` calls back, and shows `features`
+    /// once it is authenticated. Returns why the session ended.
+    async fn rogue(b: &Install, says: Says, features: Value, then: impl Fn()) -> String {
+        let key = || crypto::SigningKey::from_pkcs8(&crypto::SigningKey::generate_pkcs8()).unwrap();
+        let identity = key();
+        let identity_public = crypto::b64(&identity.public_raw());
+        let me = Arc::new(Local { device_id: crypto::uuid4(), device_name: std::sync::RwLock::new("rogue".into()), identity: Arc::new(identity), identity_public });
+        let port = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        *b.fake.their_port.lock().unwrap() = Some(port.local_addr().unwrap().port());
+        let (caller, asker) = (me.clone(), b.id());
+        let _answering = AbortOnDrop(tokio::spawn(async move {
+            if matches!(says, Says::NoListener) {
+                return;
+            }
+            let (mut stream, _) = port.accept().await.unwrap();
+            let question = short_line(&mut stream).await.unwrap();
+            let [_, session, device, k, nonce] = question.split(' ').collect::<Vec<_>>().try_into().unwrap();
+            assert_eq!((device, k), (caller.device_id.as_str(), caller.identity_public.as_str()));
+            let other = crypto::uuid4();
+            let yes = |session: &str, nonce: &str, by: &crypto::SigningKey| format!("yes {}\n", crypto::b64(&by.sign(&yes_text(session, device, k, &asker, nonce))));
+            let answer = match says {
+                Says::Yes => yes(session, nonce, &caller.identity),
+                Says::YesForAnotherSession => yes(&other, nonce, &caller.identity),
+                Says::YesToAnotherQuestion => yes(session, "bm9uY2U=", &caller.identity),
+                Says::YesWithAnotherKey => yes(session, nonce, &key()),
+                Says::No => "no\n".into(),
+                Says::Noise => "yes\n".into(),
+                Says::Nothing => std::future::pending().await,
+                Says::Closed | Says::NoListener => return,
+            };
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }));
+        let stream = TcpStream::connect(("127.0.0.1", b.daemon.config.machines_port())).await.unwrap();
+        let spec = Spec { local_id: 1, port: 0, token: String::new(), exporter: String::new(), tunnel: "test".into(), quic_client: true, mode: Mode::MachineDial, direct: Some(stream) };
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        session::spawn(spec, me, Arc::new(|_| None), tx);
+        loop {
+            match rx.recv().await.expect("the session ends with a reason") {
+                Event::Code { confirm, .. } => drop(confirm.send(true)),
+                Event::Authenticated { handle, .. } => {
+                    then();
+                    handle.send_json("features.update", &features);
+                }
+                Event::Closed { reason, .. } => return reason,
+                _ => {}
+            }
+        }
+    }
+
+    fn features(machines: bool) -> Value {
+        crate::daemon::own_features(false, crate::files::Switches { fast: true, resume: true }, machines)
     }
 
     /// `bridgey trust NAME` as the socket would run it.
@@ -698,18 +946,106 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn turning_the_setting_off_stops_a_pairing_that_runs() {
+        // Off after every check and the call back passed: the last look at the setting is when it saves.
         let (a, b) = two().await;
+        let port = *b.fake.their_port.lock().unwrap();
+        assert_eq!(rogue(&b, Says::Yes, features(true), || b.set("machines.tailscale", "off")).await, "cancelled_remote:trust_off");
+        assert!(b.peers().is_empty());
+        // Off at the dialling end while the other one checks: it no longer answers the call back.
+        b.set("machines.tailscale", "on");
+        *b.fake.their_port.lock().unwrap() = port;
+        let (confirm, _vouch, mut rx) = dial(&a, &b).await;
+        a.set("machines.tailscale", "off");
+        let _ = confirm.send(true);
+        assert!(matches!(rx.recv().await, Some(InviteEvent::Failed(r)) if r == "cancelled_remote:trust_no_call_back"));
+        assert!(a.peers().is_empty() && b.peers().is_empty());
+    }
+
+    /// `a` dials `b` and stops at the code, before it confirms.
+    async fn dial(a: &Install, b: &Install) -> (oneshot::Sender<bool>, Vouch, mpsc::UnboundedReceiver<InviteEvent>) {
         let stream = TcpStream::connect(("127.0.0.1", b.daemon.config.machines_port())).await.unwrap();
-        let (remote, local) = (stream.peer_addr().unwrap(), stream.local_addr().unwrap());
-        let node = a.daemon.vouched(remote, local).await.unwrap();
+        let node = a.daemon.vouched(stream.peer_addr().unwrap(), stream.local_addr().unwrap()).await.unwrap();
         let (tx, mut rx) = mpsc::unbounded_channel();
         a.daemon.start_machine_pairing(stream, node, Some(Rights { read: true, write: true }), tx);
-        let Some(InviteEvent::Code { confirm, .. }) = rx.recv().await else { panic!("no code") };
-        // Both checks have passed at b by now, or are about to: the last look at the setting is when it saves.
-        b.set("machines.tailscale", "off");
-        let _ = confirm.send(true);
-        assert!(matches!(rx.recv().await, Some(InviteEvent::Failed(_))));
-        assert!(a.peers().is_empty() && b.peers().is_empty());
+        let Some(InviteEvent::Code { confirm, machine: Some(vouch), .. }) = rx.recv().await else { panic!("no code") };
+        (confirm, vouch, rx)
+    }
+
+    /// A container or another user on the caller's machine: Tailscale vouches for the address, the daemon there does not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_caller_its_own_machine_does_not_own_up_to_is_refused() {
+        // One install each, so the limit of five a minute stays out of it, and all at once: silence takes its timeout.
+        let mut cases = tokio::task::JoinSet::new();
+        for says in [Says::No, Says::Nothing, Says::YesForAnotherSession, Says::YesToAnotherQuestion, Says::YesWithAnotherKey, Says::Noise, Says::Closed, Says::NoListener] {
+            cases.spawn(async move {
+                let (_a, b) = two().await;
+                assert_eq!(rogue(&b, says, features(true), || ()).await, "cancelled_remote:trust_no_call_back", "{says:?}");
+                assert!(b.peers().is_empty(), "{says:?}");
+            });
+        }
+        while let Some(done) = cases.join_next().await {
+            done.unwrap();
+        }
+        // The same caller passes when its machine says yes, so it is the answer that decides.
+        let (_a, b) = two().await;
+        let own = Arc::new(Mutex::new(0));
+        let _ = timeout(Duration::from_secs(2), rogue(&b, Says::Yes, features(true), || *own.lock().unwrap() += 1)).await;
+        assert_eq!((*own.lock().unwrap(), b.peers().len()), (1, 1));
+        // The real daemon there, which is not dialling, gives the refusal the person sees.
+        let e = explain("cancelled_remote:trust_no_call_back", "beta", "alpha");
+        assert!(e.code == "not_trusted" && e.message.contains("bridgey setup") && e.message.contains("machines.port"));
+    }
+
+    /// The asked daemon says yes only to the machine it dials, about that dial, while it is open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_back_is_answered_only_for_an_open_dial() {
+        let (a, b) = two().await;
+        let (_confirm, vouch, _rx) = dial(&a, &b).await;
+        assert_eq!(vouch.peer_id, b.id());
+        let (id, key) = (a.id(), a.daemon.local.identity_public.clone());
+        let ask = |question: String| {
+            let port = a.daemon.config.machines_port();
+            async move {
+                let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+                s.write_all(question.as_bytes()).await.unwrap();
+                short_line(&mut s).await
+            }
+        };
+        let good = format!("{QUESTION} {} {id} {key} bm9uY2U=\n", vouch.session_id);
+        let yes = ask(good.clone()).await.unwrap();
+        let text = |asker: &str| yes_text(&vouch.session_id, &id, &key, asker, "bm9uY2U=");
+        let signature = yes.strip_prefix("yes ").unwrap();
+        assert!(crypto::verify_signature(&key, &text(&b.id()), signature) && !crypto::verify_signature(&key, &text(&crypto::uuid4()), signature));
+        let looked = a.fake.asked.load(Ordering::Relaxed);
+        for (from, to) in [(vouch.session_id.as_str(), crypto::uuid4()), (id.as_str(), b.id()), (key.as_str(), b.daemon.local.identity_public.clone())] {
+            assert_eq!(ask(good.replace(from, &to)).await.as_deref(), Some("no"));
+        }
+        assert_eq!(ask(format!("{QUESTION} x\n")).await.as_deref(), Some("no"));
+        assert_eq!(a.fake.asked.load(Ordering::Relaxed), looked, "a wrong question costs no lookup");
+        // Another machine asks about it.
+        *a.fake.whois.lock().unwrap() = vec![whois("gamma", 7)];
+        assert_eq!(ask(good.clone()).await.as_deref(), Some("no"));
+        *a.fake.whois.lock().unwrap() = vec![whois("beta", 7)];
+        assert!(ask(good.clone()).await.unwrap().starts_with("yes "));
+        a.daemon.end_machine_pairing(vouch.handle.local_id, "trust_cancelled");
+        assert_eq!(ask(good).await.as_deref(), Some("no"), "the dial is over");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_machines_that_dial_each_other_at_once_end_up_trusted() {
+        // A race, so a few pairs of machines, side by side.
+        let round = || async {
+            let (a, b) = two().await;
+            let (x, y) = tokio::join!(trust(&a, "beta", true, false), trust(&b, "alpha", true, true));
+            assert_eq!((x.unwrap()["machine"]["id"].as_str(), y.unwrap()["machine"]["id"].as_str()), (Some(b.id().as_str()), Some(a.id().as_str())));
+            until("one pair secret", || a.peers()[0].pair_secret.is_some() && a.peers()[0].pair_secret == b.peers()[0].pair_secret).await;
+            let m = a.peers()[0].machine.clone().unwrap();
+            assert_eq!((m.read, m.write), (true, false), "the other's dial does not widen what this end chose");
+            // Both keep the same connection, and it outlives the spare one.
+            tokio::time::sleep(Duration::from_millis(5500)).await;
+            assert!(a.daemon.handle_for(&b.id()).is_some() && b.daemon.handle_for(&a.id()).is_some());
+        };
+        tokio::join!(round(), round(), round());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -722,22 +1058,7 @@ mod tests {
         assert_eq!((b.peers()[0].identity_key.as_str(), &b.peers()[0].machine), ("old", &None));
         b.daemon.forget(&a.id());
         // A peer with the right account whose feature map shows no files between machines (an app, or no setup there).
-        let stream = TcpStream::connect(("127.0.0.1", b.daemon.config.machines_port())).await.unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let spec = Spec { local_id: 1, port: 0, token: String::new(), exporter: String::new(), tunnel: "test".into(), quic_client: true, mode: Mode::MachineDial, direct: Some(stream) };
-        let identity = crate::crypto::SigningKey::from_pkcs8(&crate::crypto::SigningKey::generate_pkcs8()).unwrap();
-        let identity_public = crate::crypto::b64(&identity.public_raw());
-        let app = Local { device_id: crate::crypto::uuid4(), device_name: std::sync::RwLock::new("app".into()), identity: Arc::new(identity), identity_public };
-        session::spawn(spec, Arc::new(app), Arc::new(|_| None), tx);
-        let reason = loop {
-            match rx.recv().await.expect("the session ends with a reason") {
-                Event::Code { confirm, .. } => drop(confirm.send(true)),
-                Event::Authenticated { handle, .. } => drop(handle.send_json("features.update", &crate::daemon::own_features(false, Default::default(), false))),
-                Event::Closed { reason, .. } => break reason,
-                _ => {}
-            }
-        };
-        assert_eq!(reason, "cancelled_remote:trust_not_a_machine");
+        assert_eq!(rogue(&b, Says::Yes, features(false), || ()).await, "cancelled_remote:trust_not_a_machine");
         assert!(b.peers().is_empty());
         a.set("machines.enabled", "off");
         assert_eq!(a.daemon.machine("beta").unwrap_err().code, "not_set_up");
@@ -773,11 +1094,18 @@ mod tests {
     fn floods_stop_at_the_gate() {
         let mut gate = Gate::default();
         let (a, b): (IpAddr, IpAddr) = ("100.64.0.2".parse().unwrap(), "100.64.0.3".parse().unwrap());
-        assert!(gate.enter(a) && !gate.enter(a) && gate.enter(b), "one at a time from each address");
+        let (pair, ask) = (Lane::Pairing, Lane::Question);
+        assert!((0..WAITING_EACH).all(|_| gate.wait(a)) && !gate.wait(a) && gate.wait(b));
+        gate.leave(None, a);
+        assert!(gate.wait(a) && !gate.wait(a));
+        assert!(gate.enter(pair, a) && !gate.enter(pair, a) && gate.enter(pair, b), "one at a time from each address");
+        assert!(gate.enter(ask, a), "a call back does not need the pairing's place");
+        gate.leave(Some(pair), a);
+        assert!(gate.enter(pair, a));
         let now = Instant::now();
-        assert!((0..PER_MINUTE).all(|_| gate.count(a, now)));
-        assert!(!gate.count(a, now) && gate.count(b, now));
-        assert!(gate.count(a, now + Duration::from_secs(61)));
+        assert!((0..PER_MINUTE).all(|_| gate.count(pair, a, now)));
+        assert!(!gate.count(pair, a, now) && gate.count(pair, b, now) && gate.count(ask, a, now));
+        assert!(gate.count(pair, a, now + Duration::from_secs(61)));
         assert_eq!(gate.tries.len(), 1, "old addresses are dropped");
     }
 

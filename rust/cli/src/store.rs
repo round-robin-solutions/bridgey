@@ -251,7 +251,7 @@ mod tests {
     const BOTH: Rights = Rights { read: true, write: true };
 
     fn node(id: &str) -> TailnetNode {
-        TailnetNode { id: id.into(), name: format!("{id}.example.ts.net") }
+        TailnetNode { id: id.into(), name: format!("{id}.example.ts.net"), addr: "100.64.0.2".parse().unwrap() }
     }
 
     fn trust() -> Trust {

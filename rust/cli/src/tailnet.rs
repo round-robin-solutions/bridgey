@@ -193,11 +193,13 @@ pub const CAPABILITY: &str = "roundrobin.in/cap/bridgey";
 /// How long the local Tailscale has to answer. A later answer is never read.
 const LOOKUP: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 
-/// A tailnet machine that passed [decide]: Tailscale's stable node ID, and its MagicDNS name for display only.
+/// A tailnet machine that passed [decide]: Tailscale's stable node ID, its MagicDNS name for display only, and its own
+/// address as the answer gives it (of the same family as the connection).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TailnetNode {
     pub id: String,
     pub name: String,
+    pub addr: IpAddr,
 }
 
 /// Why the other end of a connection is not trusted.
@@ -262,9 +264,8 @@ pub fn decide(whois: Option<&Value>, status: Option<&Value>, remote: IpAddr, loc
     let id = node["StableID"].as_str().filter(|i| !i.is_empty()).ok_or(Refusal::Unreadable)?;
     let addresses = node["Addresses"].as_array().ok_or(Refusal::Unreadable)?;
     let whole = if remote.is_ipv4() { "32" } else { "128" };
-    if !addresses.iter().filter_map(|a| a.as_str()?.split_once('/')).any(|(ip, bits)| bits == whole && ip.parse() == Ok(remote)) {
-        return Err(Refusal::WrongAddress);
-    }
+    let own = addresses.iter().filter_map(|a| a.as_str()?.split_once('/')).filter(|(_, bits)| *bits == whole).filter_map(|(ip, _)| ip.parse::<IpAddr>().ok());
+    let addr = own.into_iter().find(|ip| *ip == remote).ok_or(Refusal::WrongAddress)?;
     if id == my_id {
         return Err(Refusal::ThisMachine);
     }
@@ -290,7 +291,7 @@ pub fn decide(whois: Option<&Value>, status: Option<&Value>, remote: IpAddr, loc
             return Err(Refusal::OtherAccount);
         }
     }
-    Ok(TailnetNode { id: id.into(), name: clean(node["Name"].as_str().unwrap_or("").trim_end_matches('.'), 253) })
+    Ok(TailnetNode { id: id.into(), name: clean(node["Name"].as_str().unwrap_or("").trim_end_matches('.'), 253), addr })
 }
 
 /// This machine's own tailnet addresses, from the `Self` of a status.
@@ -384,6 +385,8 @@ pub struct Fake {
     pub whois: std::sync::Mutex<Vec<Value>>,
     pub delay: Duration,
     pub asked: std::sync::atomic::AtomicUsize,
+    /// Two installs on one loopback address cannot share a port as two machines do: the other one's.
+    pub their_port: std::sync::Mutex<Option<u16>>,
 }
 
 impl Tailscale {
@@ -449,6 +452,15 @@ impl Tailscale {
         let asked = remote.to_string();
         let (status, whois) = tokio::join!(self.status(), async { self.ask(&["whois", "--json", &asked]).await });
         decide(whois.ok().as_ref(), status.ok().as_ref(), remote.ip(), local)
+    }
+
+    /// The port the other machine listens on: this machine's own setting, never one the other names.
+    pub fn their_port(&self, own: u16) -> u16 {
+        #[cfg(test)]
+        if let Some(port) = self.fake.as_ref().and_then(|f| *f.their_port.lock().unwrap()) {
+            return port;
+        }
+        own
     }
 
     /// The tailnet addresses on this machine's interfaces now: cheap, so the listener can watch for a change and ask
@@ -532,7 +544,7 @@ mod tests {
 
     #[test]
     fn the_same_account_on_an_untagged_machine_is_accepted() {
-        assert_eq!(verdict(&them(), &me()), Ok(TailnetNode { id: "nodeThere".into(), name: "there.example.ts.net".into() }));
+        assert_eq!(verdict(&them(), &me()), Ok(TailnetNode { id: "nodeThere".into(), name: "there.example.ts.net".into(), addr: THERE.parse().unwrap() }));
         let v6 = decide(Some(&them()), Some(&me()), "fd7a:115c:a1e0::2".parse().unwrap(), "fd7a:115c:a1e0::1".parse().unwrap());
         assert_eq!(v6.unwrap().id, "nodeThere");
         // A newer Tailscale may send an empty list where it sent nothing.

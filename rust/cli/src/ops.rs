@@ -291,7 +291,7 @@ impl Daemon {
                     }
                 }
                 ev = rx.recv() => match ev {
-                    Some(InviteEvent::Code { code, peer_name, confirm }) => {
+                    Some(InviteEvent::Code { code, peer_name, confirm, .. }) => {
                         shown = true;
                         out.event(json!({"event": "code", "code": code, "peer": peer_name})).await;
                         // The answer comes from the person at the terminal; there is no flag that skips it.
@@ -480,7 +480,7 @@ impl Daemon {
             };
             match event {
                 Err(_) | Ok(None) => return Err(CliError::new("timeout", "The other device did not answer.")),
-                Ok(Some(InviteEvent::Code { code, peer_name, confirm })) => {
+                Ok(Some(InviteEvent::Code { code, peer_name, confirm, .. })) => {
                     out.event(json!({"event": "code", "code": code, "peer": peer_name})).await;
                     match tokio::time::timeout(Duration::from_secs(120), read_line(reader)).await {
                         Ok(Some(v)) if v["confirm"] == true && v["code"].as_str() == Some(code.as_str()) => {

@@ -27,9 +27,9 @@ const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(75);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 const CODE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Between machines nobody reads a code, so both waits are short: 10 s to get to the code, then one more Tailscale
-/// lookup at each end.
+/// lookup at each end and the call back.
 const MACHINE_START: Duration = Duration::from_secs(10);
-const MACHINE_CODE: Duration = Duration::from_secs(12);
+const MACHINE_CODE: Duration = Duration::from_secs(20);
 const MAX_BAD_FRAMES: u32 = 16;
 const REPLAY_WINDOW: usize = 256;
 
@@ -167,9 +167,20 @@ impl Handle {
     }
 }
 
+/// What the daemon goes by when it confirms a pairing between machines itself.
+pub struct Vouch {
+    pub session_id: String,
+    pub peer_id: String,
+    /// At the listening end the key the peer has already proven; the dialling end confirms first and has None.
+    pub peer_key: Option<String>,
+    /// To end the session with a reason instead of a plain no.
+    pub handle: Handle,
+}
+
 pub enum Event {
-    /// Invite pairing: compare this code; answer through `confirm` (true to confirm).
-    Code { local_id: u64, code: String, peer_name: String, confirm: oneshot::Sender<bool> },
+    /// Invite pairing: compare this code; answer through `confirm` (true to confirm). `machine` is set when the daemon
+    /// answers instead of a person.
+    Code { local_id: u64, code: String, peer_name: String, confirm: oneshot::Sender<bool>, machine: Option<Vouch> },
     Authenticated { local_id: u64, peer: AuthPeer, handle: Handle, invite: bool, direct: bool, tunnel: String },
     /// A frame that passed the tag and replay checks; `plaintext` when it had an encrypted payload that opened.
     Frame { local_id: u64, peer_id: String, message: Box<Message>, plaintext: Option<Vec<u8>> },
@@ -202,6 +213,8 @@ struct State {
     bad_frames: u32,
     seen: HashSet<String>,
     order: VecDeque<String>,
+    /// [Mode::MachineListen]: the code waits here until the peer proved its identity key, which the daemon asks about.
+    held: Option<(String, oneshot::Sender<bool>)>,
 }
 
 pub struct Spec {
@@ -266,6 +279,7 @@ async fn run(mut spec: Spec, local: Arc<Local>, pins: PinLookup, events: mpsc::U
         bad_frames: 0,
         seen: HashSet::new(),
         order: VecDeque::new(),
+        held: None,
     };
     let invite_hash = match &spec.mode {
         Mode::Invite { invite_hash } | Mode::Join { invite_hash } => Some(invite_hash.clone()),
@@ -442,6 +456,17 @@ fn tagged(st: &State, local: &Local, mut m: Message) -> Message {
         }
     }
     m
+}
+
+/// Asks for the code to be confirmed, by the person or (between machines) by the daemon.
+fn ask_code(st: &State, spec: &Spec, code: String, confirm: oneshot::Sender<bool>, events: &mpsc::UnboundedSender<Event>, tx: &mpsc::UnboundedSender<Outgoing>) {
+    let machine = spec.mode.machine().then(|| Vouch {
+        session_id: st.id.clone(),
+        peer_id: st.remote_id.clone(),
+        peer_key: st.remote_identity.clone(),
+        handle: Handle { local_id: spec.local_id, tx: tx.clone() },
+    });
+    let _ = events.send(Event::Code { local_id: spec.local_id, code, peer_name: st.remote_name.clone(), confirm, machine });
 }
 
 /// Ends the session with a reason the other end can show.
@@ -641,7 +666,11 @@ async fn receive(
                 let answer = confirm_rx.await.unwrap_or(false);
                 let _ = forward.send(answer);
             });
-            let _ = events.send(Event::Code { local_id: spec.local_id, code, peer_name: st.remote_name.clone(), confirm: confirm_tx });
+            if matches!(spec.mode, Mode::MachineListen) {
+                st.held = Some((code, confirm_tx));
+            } else {
+                ask_code(st, spec, code, confirm_tx, events, tx);
+            }
             Step::AwaitCode
         }
         "pairing.answer" => {
@@ -684,7 +713,7 @@ async fn receive(
                     let answer = confirm_rx.await.unwrap_or(false);
                     let _ = forward.send(answer);
                 });
-                let _ = events.send(Event::Code { local_id: spec.local_id, code, peer_name: st.remote_name.clone(), confirm: confirm_tx });
+                ask_code(st, spec, code, confirm_tx, events, tx);
                 return Step::AwaitCode;
             }
             if let Err(e) = confirm(st, local, invite_hash, spec, write).await {
@@ -715,6 +744,9 @@ async fn receive(
             }
             st.remote_identity = Some(identity_key);
             st.remote_confirmed = true;
+            if let Some((code, confirm_tx)) = st.held.take() {
+                ask_code(st, spec, code, confirm_tx, events, tx);
+            }
             match complete(st, spec, events, tx) {
                 Some((r, _, _)) => Step::Close(r),
                 None => Step::Continue,

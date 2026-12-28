@@ -103,6 +103,8 @@ struct Live {
     handle: Handle,
     tunnel: String,
     since: u64,
+    /// Set on the connection a pairing between machines ran on: whether this end dialled it.
+    dialled: Option<bool>,
 }
 
 struct PendingInvite {
@@ -114,7 +116,7 @@ struct PendingInvite {
 }
 
 pub enum InviteEvent {
-    Code { code: String, peer_name: String, confirm: oneshot::Sender<bool> },
+    Code { code: String, peer_name: String, confirm: oneshot::Sender<bool>, machine: Option<session::Vouch> },
     Paired { peer: AuthPeer },
     Failed(String),
 }
@@ -184,12 +186,19 @@ struct MachinePairing {
     /// What the person here asked for; None when the other machine dialled.
     rights: Option<Rights>,
     events: mpsc::UnboundedSender<InviteEvent>,
+    /// The session ID and the other end's device ID of a dial from here, once the code is there: what a call back is
+    /// answered from.
+    dialling: Option<(String, String)>,
     /// Set once the session authenticated.
     ready: Option<(AuthPeer, Handle, String)>,
 }
 
 /// How long an authenticated machine has to show its feature map.
 const MACHINE_FEATURES: Duration = Duration::from_secs(10);
+/// Two machines that dial each other within this many milliseconds end up with two connections for one pairing.
+const CROSSED_MS: u64 = 15_000;
+/// How long the spare one of the two stays open, so the other end can finish reading it.
+const SPARE: Duration = Duration::from_secs(5);
 
 /// Code candidates read at once; more are answered `failed` with `busy`.
 const DETECT_IN_FLIGHT: usize = 4;
@@ -217,6 +226,7 @@ pub struct Daemon {
     pub switches: crate::files::Switches,
     /// Who is calling, when it comes to machines.
     pub tailscale: Tailscale,
+    pub listener: crate::machines::Listener,
 }
 
 pub struct WaitGuard<'a> {
@@ -362,6 +372,7 @@ impl Daemon {
             inbox,
             switches,
             tailscale,
+            listener: Default::default(),
         });
         log(&format!("bridgey {VERSION} daemon started (profile {}, device {}, udp {}, {})", paths.profile, short(&daemon.local.device_id), daemon.node.udp_port(), if service { "service" } else { "on demand" }));
         daemon.sync_peers();
@@ -670,13 +681,16 @@ impl Daemon {
 
     fn on_session(self: &Arc<Self>, e: Event) {
         match e {
-            Event::Code { local_id, code, peer_name, confirm } => {
-                let st = self.st.lock().unwrap();
+            Event::Code { local_id, code, peer_name, confirm, machine } => {
+                let mut st = self.st.lock().unwrap();
+                if let (Some(v), Some(p)) = (&machine, st.machine_pairings.get_mut(&local_id)) {
+                    p.dialling = p.rights.is_some().then(|| (v.session_id.clone(), v.peer_id.clone()));
+                }
                 let tx = st.invite_sessions.get(&local_id).and_then(|l| st.invites.get(l)).map(|i| i.to_client.clone()).or_else(|| st.direct.get(&local_id).cloned()).or_else(|| st.machine_pairings.get(&local_id).map(|p| p.events.clone()));
                 drop(st);
                 match tx {
                     Some(tx) => {
-                        let _ = tx.send(InviteEvent::Code { code, peer_name, confirm });
+                        let _ = tx.send(InviteEvent::Code { code, peer_name, confirm, machine });
                     }
                     None => {
                         let _ = confirm.send(false);
@@ -745,7 +759,7 @@ impl Daemon {
                         let _ = i.to_client.send(InviteEvent::Paired { peer: peer.clone() });
                     }
                 }
-                if let Some(old) = st.sessions.insert(peer.device_id.clone(), Live { handle: handle.clone(), tunnel, since: now_ms() }) {
+                if let Some(old) = st.sessions.insert(peer.device_id.clone(), Live { handle: handle.clone(), tunnel, since: now_ms(), dialled: None }) {
                     if old.handle.local_id != handle.local_id {
                         old.handle.close("superseded");
                     }
@@ -1236,12 +1250,22 @@ impl Daemon {
     pub fn start_machine_pairing(self: &Arc<Self>, stream: tokio::net::TcpStream, node: TailnetNode, rights: Option<Rights>, events: mpsc::UnboundedSender<InviteEvent>) -> u64 {
         let local_id = self.next_local.fetch_add(1, Ordering::Relaxed);
         let mode = if rights.is_some() { Mode::MachineDial } else { Mode::MachineListen };
-        self.st.lock().unwrap().machine_pairings.insert(local_id, MachinePairing { node, rights, events, ready: None });
+        self.st.lock().unwrap().machine_pairings.insert(local_id, MachinePairing { node, rights, events, dialling: None, ready: None });
         let spec = session::Spec { local_id, port: 0, token: String::new(), exporter: String::new(), tunnel: format!("tailnet{local_id}"), quic_client: rights.is_some(), mode, direct: Some(stream) };
         let d = self.clone();
         let pins: session::PinLookup = Arc::new(move |id: &str| d.st.lock().unwrap().trust.peers.values().find(|p| p.device_id.eq_ignore_ascii_case(id)).map(|p| p.identity_key.clone()));
         session::spawn(spec, self.local.clone(), pins, self.events.clone());
         local_id
+    }
+
+    /// The dial a call back asks about, if it is open here now: the node it goes to and that machine's device ID. The
+    /// three values asked about must be the ones this install holds itself.
+    pub fn open_dial(&self, session: &str, device: &str, key: &str) -> Option<(String, String)> {
+        if device != self.local.device_id || key != self.local.identity_public {
+            return None;
+        }
+        let st = self.st.lock().unwrap();
+        st.machine_pairings.values().find_map(|p| p.dialling.as_ref().filter(|(s, _)| s == session).map(|(_, peer)| (p.node.id.clone(), peer.clone())))
     }
 
     /// Ends a pairing between machines that has not been saved; nothing happens to one that has.
@@ -1310,8 +1334,20 @@ impl Daemon {
                     Some(why)
                 }
                 Ok(()) => {
-                    if let Some(old) = st.sessions.insert(peer.device_id.clone(), Live { handle, tunnel, since: now_ms() }) {
-                        old.handle.close("superseded");
+                    // Both ends keep the same one of two crossed connections: the one the lower device ID dialled. The
+                    // spare stays open a moment, or its close could overtake what the other end still has to read.
+                    let (mine, keep) = (Some(rights.is_some()), Some(self.local.device_id < peer.device_id));
+                    let crossed = st.sessions.get(&peer.device_id).is_some_and(|l| l.handle.is_open() && l.dialled.is_some() && l.dialled != mine && now_ms().saturating_sub(l.since) < CROSSED_MS);
+                    let spare = if crossed && mine != keep {
+                        Some(handle)
+                    } else {
+                        st.sessions.insert(peer.device_id.clone(), Live { handle, tunnel, since: now_ms(), dialled: mine }).map(|old| old.handle)
+                    };
+                    if let Some(spare) = spare {
+                        tokio::spawn(async move {
+                            tokio::time::sleep(if crossed { SPARE } else { Duration::ZERO }).await;
+                            spare.close("superseded");
+                        });
                     }
                     st.last_failure.remove(&peer.device_id);
                     if let Some(p) = st.machine_pairings.remove(&local_id) {
