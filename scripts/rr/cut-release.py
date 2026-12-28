@@ -180,7 +180,7 @@ def push_tag(root: Path, remote: str, tag: str, commit: str, message: str) -> No
         handle.write(message.strip() + "\n")
         notes_path = handle.name
     try:
-        git("tag", "-a", tag, commit, "-F", notes_path, cwd=root)
+        git("tag", "-a", "--cleanup=whitespace", tag, commit, "-F", notes_path, cwd=root)
         result = subprocess.run(["git", "push", "--quiet", remote, f"refs/tags/{tag}"], cwd=root, capture_output=True, text=True)
         if result.returncode != 0:
             git("tag", "-d", tag, cwd=root, check=False)

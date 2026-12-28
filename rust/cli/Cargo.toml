@@ -3,7 +3,7 @@ name = "bridgey-cli"
 description = "bridgey: the agent command for Bridgey by Round Robin (docs/agent-cli.md)"
 edition.workspace = true
 license.workspace = true
-version = "0.3.0"
+version = "0.4.0"
 
 [[bin]]
 name = "bridgey"
@@ -30,3 +30,5 @@ futures-util.workspace = true
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "env"] }
 qrcode = { version = "0.14", default-features = false }
 libc = "0.2"
+# Two spellings of one name (composed or not) in a folder from another machine are one name on a Mac.
+unicode-normalization = "0.1"

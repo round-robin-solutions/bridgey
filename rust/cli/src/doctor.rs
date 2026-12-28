@@ -2,11 +2,14 @@
 //!
 //! Binary and version; config and key permissions; daemon and service; the control service (and the clock,
 //! from its Date header); every relay's STUN from this host and the daemon's relay allocation; the route to
-//! each paired device; and what each device granted.
+//! each paired device; and what each device granted. After `bridgey setup` also your own machines: the folders they
+//! may use, the ports, Tailscale, and whether Tailscale reaches each one directly (docs/cli-machines.md).
 
 use crate::client;
 use crate::config::Config;
 use crate::paths::{mode, Paths};
+use crate::session::printable;
+use crate::setup::Net;
 use crate::time::now_ms;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -189,6 +192,12 @@ pub async fn run(paths: &Paths, config: &Config, connect_ms: u64) -> Vec<Check> 
         (true, true) => (Level::Ok, format!("ready: {} (switch Detect codes on for this install on the phone)", detect["installed"]["name"].as_str().unwrap_or("model"))),
     };
     checks.push(check("detect codes", level, detail, detect));
+    let machines = if config.switched_on("machines.enabled") {
+        machine_checks(paths, config, daemon.as_ref().ok(), &mut checks).await
+    } else {
+        checks.push(check("machines", Level::Ok, "not set up; bridgey setup moves files between your own machines", Value::Null));
+        Vec::new()
+    };
     // Routes and grants per device.
     let devices = client::request(paths, "devices", json!({}), true, |_| {}).await.ok().and_then(|d| d["devices"].as_array().cloned()).unwrap_or_default();
     if devices.is_empty() {
@@ -197,6 +206,7 @@ pub async fn run(paths: &Paths, config: &Config, connect_ms: u64) -> Vec<Check> 
     for d in devices {
         let name = d["name"].as_str().unwrap_or("?").to_string();
         let id = d["id"].as_str().unwrap_or("").to_string();
+        let machine = machines.contains(&id);
         let st = client::request(paths, "device-status", json!({"device": id, "connectTimeoutMs": connect_ms}), true, |_| {}).await;
         match st {
             Ok(s) => {
@@ -204,12 +214,21 @@ pub async fn run(paths: &Paths, config: &Config, connect_ms: u64) -> Vec<Check> 
                     Some("relay") => format!("relay ({})", s["relayName"].as_str().unwrap_or("?")),
                     Some("vpn") => "private network".into(),
                     Some("lan") => "same network".into(),
+                    Some("tailscale") => "Tailscale".into(),
                     Some(r) => r.to_string(),
                     None => "?".into(),
                 };
-                checks.push(check(&format!("route to {name}"), Level::Ok, format!("{route}, round trip {} ms", s["rttMs"]), s.clone()));
+                let detail = match s["rttMs"].as_f64() {
+                    Some(ms) => format!("{route}, round trip {ms:.0} ms"),
+                    None => route,
+                };
+                checks.push(check(&format!("route to {name}"), Level::Ok, detail, s.clone()));
             }
-            Err(e) => checks.push(check(&format!("route to {name}"), Level::Fail, e.message.clone(), e.to_json())),
+            // A laptop that sleeps is nothing wrong with this host.
+            Err(e) => checks.push(check(&format!("route to {name}"), if machine { Level::Warn } else { Level::Fail }, e.message.clone(), e.to_json())),
+        }
+        if machine {
+            continue; // Your machines have no phone permissions to grant.
         }
         if let Ok(g) = client::request(paths, "grants", json!({"device": id, "connectTimeoutMs": 2000}), true, |_| {}).await {
             let on: Vec<String> = g["grants"].as_array().map(|a| a.iter().filter(|x| x["state"] == "on").filter_map(|x| x["key"].as_str().map(str::to_string)).collect()).unwrap_or_default();
@@ -222,8 +241,255 @@ pub async fn run(paths: &Paths, config: &Config, connect_ms: u64) -> Vec<Check> 
     checks
 }
 
+/// The checks for your own machines; the IDs of those trusted here.
+async fn machine_checks(paths: &Paths, config: &Config, daemon: Option<&Value>, checks: &mut Vec<Check>) -> Vec<String> {
+    let folders = crate::policy::folders(config);
+    let bad: Vec<String> = folders.iter().filter_map(|f| f.problem.as_ref().map(|p| format!("{}: {p}", f.path.display()))).collect();
+    let detail = match (folders.len(), bad.is_empty()) {
+        (0, _) => "your home folder".to_string(),
+        (n, true) => format!("your home folder and {n} more (bridgey allow)"),
+        _ => format!("not in use: {} (bridgey allow --remove FOLDER)", bad.join("; ")),
+    };
+    checks.push(check("folders", if bad.is_empty() { Level::Ok } else { Level::Warn }, detail, json!({"added": folders.len(), "problems": bad})));
+
+    // The core takes any free port when the chosen one is in use.
+    if let Some(have) = daemon.and_then(|d| d["udpPort"].as_u64()) {
+        let want = u64::from(config.udp_port());
+        let (level, detail) = udp_port(want, have);
+        checks.push(check("port", level, detail, json!({"wanted": want, "used": have})));
+    }
+
+    let trust = config.switched_on("machines.tailscale");
+    let status = tokio::task::spawn_blocking(crate::tailnet::status_json).await.unwrap_or_else(|e| Err(e.to_string()));
+    let net = Net::read(status.clone());
+    let (level, detail) = tailscale_state(&net, trust, status.as_ref().ok());
+    checks.push(check("tailscale", level, detail, json!({"running": net.error.is_none(), "error": net.error, "account": net.account, "tagged": net.tagged, "trust": trust})));
+    let port = config.machines_port();
+    let asked = client::request(paths, "machines", json!({}), true, |_| {});
+    let asked = tokio::time::timeout(Duration::from_secs(20), asked).await;
+    if let (true, Ok(j)) = (trust, &status) {
+        // Knocking alone cannot tell whose port it is, so the background process says whether it holds every address.
+        let knocks = crate::tailnet::self_ips(j).into_iter().map(|ip| async move { (ip, crate::tailnet::probe(std::net::SocketAddr::new(ip, port), Duration::from_secs(2)).await) });
+        let open: Vec<(std::net::IpAddr, bool)> = futures_util::future::join_all(knocks).await;
+        let listener = asked.as_ref().ok().and_then(|r| r.as_ref().ok()).map(|v| v["tailscale"]["listener"].clone()).unwrap_or(Value::Null);
+        let (level, detail) = trust_port(port, &open, &listener);
+        let data: Vec<Value> = open.iter().map(|(ip, open)| json!({"address": ip.to_string(), "open": open})).collect();
+        checks.push(check("tailscale port", level, detail, json!({"port": port, "addresses": data, "ready": listener["ready"], "error": listener["error"]})));
+    }
+    let list = match asked {
+        Ok(Ok(v)) => v["machines"].as_array().cloned().unwrap_or_default(),
+        Ok(Err(e)) => {
+            checks.push(check("machines", Level::Fail, e.message.clone(), e.to_json()));
+            return Vec::new();
+        }
+        Err(_) => {
+            checks.push(check("machines", Level::Fail, "the background process did not list them within 20 s", Value::Null));
+            return Vec::new();
+        }
+    };
+    let trusted: Vec<&Value> = list.iter().filter(|m| m["trusted"] == true).collect();
+    for m in &list {
+        let name = printable(m["name"].as_str().unwrap_or("?"), 64);
+        if m["waiting"] == true {
+            checks.push(check(&format!("machine {name}"), Level::Warn, format!("asks to be trusted and has no access. If it is yours: bridgey trust \"{name}\". If not: bridgey forget \"{name}\""), m.clone()));
+        } else if m["approved"] == true {
+            checks.push(check(&format!("machine {name}"), Level::Warn, "you said yes here, and it needs your yes there too: run bridgey trust on it, with the name of this machine", m.clone()));
+        }
+    }
+    if trusted.is_empty() {
+        checks.push(check("machines", Level::Warn, "none trusted yet (bridgey machines, then bridgey trust NAME)", Value::Null));
+    }
+    for m in &trusted {
+        let name = printable(m["name"].as_str().unwrap_or("?"), 64);
+        checks.push(check(&format!("machine {name}"), Level::Ok, crate::machine_cli::access_text(m), (*m).clone()));
+    }
+    if status.is_ok() {
+        tailscale_paths(&trusted, trust, port, checks).await;
+    }
+    trusted.iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect()
+}
+
+fn udp_port(want: u64, have: u64) -> (Level, String) {
+    if want == 0 {
+        (Level::Ok, format!("UDP {have}, any free port each time (udp_port is 0)"))
+    } else if want == have {
+        (Level::Ok, format!("UDP {have}; open it in a firewall for direct connections"))
+    } else {
+        (Level::Warn, format!("UDP {want} is in use by another program, so Bridgey uses {have} for now. Direct connections through a firewall may fail. Close the other program and run bridgey service install, or choose another port with bridgey config set udp_port"))
+    }
+}
+
+/// The port the other machines call back on: every Tailscale address of this machine must be Bridgey's.
+fn trust_port(port: u16, open: &[(std::net::IpAddr, bool)], listener: &Value) -> (Level, String) {
+    let same = format!("machines.port must be {port} on your other machines too");
+    if let Some(e) = listener["error"].as_str() {
+        return (Level::Fail, format!("{}, so this machine cannot be trusted without a code, and that program could answer in its place. Close it, or set another machines.port on every machine. Then run bridgey service install", printable(e, 200)));
+    }
+    let closed: Vec<String> = open.iter().filter(|(_, o)| !o).map(|(ip, _)| ip.to_string()).collect();
+    // An address that is off on this machine (IPv6, say) is closed and nobody else's either: the process knows.
+    if listener["ready"] == true {
+        (Level::Ok, format!("TCP {port} is Bridgey's on this machine's Tailscale addresses, for trust without a code. {same}"))
+    } else if closed.is_empty() && !open.is_empty() {
+        (Level::Warn, format!("TCP {port} answers, but Bridgey does not say that it holds the port. bridgey service install restarts it. {same}"))
+    } else {
+        (Level::Fail, format!("nothing answers on TCP {port} at {}, so this machine cannot be trusted without a code. bridgey service install restarts Bridgey", if closed.is_empty() { "this machine's Tailscale addresses".into() } else { closed.join(" and ") }))
+    }
+}
+
+fn tailscale_state(net: &Net, trust: bool, status: Option<&Value>) -> (Level, String) {
+    if let Some(e) = &net.error {
+        return if trust {
+            (Level::Warn, format!("{e}, so no machine can be trusted without a code. Start Tailscale and sign in. Machines you already trust still connect another way"))
+        } else {
+            (Level::Ok, format!("not used: {e}"))
+        };
+    }
+    let trusting = if trust { "trust without a code is on" } else { "trust without a code is off (bridgey setup --trust-tailscale yes)" };
+    let who = match (&net.account, net.tagged) {
+        (Some(a), _) => format!("running as {a}"),
+        (None, true) => "running, and this machine is tagged, so only a rule in your Tailscale policy can trust it without a code".into(),
+        _ => "running".into(),
+    };
+    // Tailscale's own words about what is wrong on this machine, such as a sign-in about to end or UDP blocked.
+    let health: Vec<String> = status.and_then(|s| s["Health"].as_array()).map(|h| h.iter().filter_map(Value::as_str).map(|t| printable(t, 200)).collect()).unwrap_or_default();
+    if health.is_empty() {
+        (Level::Ok, format!("{who}; {trusting}"))
+    } else {
+        (Level::Warn, format!("{who}; {trusting}. Tailscale reports: {}", health.join("; ")))
+    }
+}
+
+/// How Tailscale reaches a node, from `tailscale status --json`.
+#[derive(Debug, PartialEq, Eq)]
+enum Reach {
+    Direct,
+    Relayed(String),
+    Offline,
+    Expired,
+    /// No traffic lately, so Tailscale has no path to report.
+    Idle,
+}
+
+fn reach(node: &Value) -> Reach {
+    let text = |k: &str| node[k].as_str().filter(|s| !s.is_empty());
+    if node["Expired"] == true {
+        Reach::Expired
+    } else if node["Online"] == false {
+        Reach::Offline
+    } else if text("CurAddr").is_some() {
+        Reach::Direct
+    } else if node["Active"] != true {
+        Reach::Idle
+    } else {
+        Reach::Relayed(printable(text("PeerRelay").or(text("Relay")).unwrap_or("?"), 64))
+    }
+}
+
+fn tailnet_node<'a>(status: &'a Value, name: &str) -> Option<&'a Value> {
+    let clean = |s: &str| s.trim_end_matches('.').to_lowercase();
+    status["Peer"].as_object()?.values().find(|p| p["DNSName"].as_str().is_some_and(|d| !name.is_empty() && clean(d) == clean(name)))
+}
+
+/// Tailscale decides between a direct path and a relay once there is traffic: knock on each machine, wait a moment, ask.
+async fn tailscale_paths(trusted: &[&Value], trust: bool, port: u16, checks: &mut Vec<Check>) {
+    let on_tailnet: Vec<(String, String)> = trusted.iter().filter_map(|m| Some((printable(m["name"].as_str()?, 64), m["tailnetName"].as_str()?.to_string()))).collect();
+    if on_tailnet.is_empty() {
+        return;
+    }
+    let read = || async { tokio::task::spawn_blocking(crate::tailnet::status_json).await.ok().and_then(Result::ok) };
+    let Some(before) = read().await else { return };
+    let knocks = on_tailnet.iter().filter_map(|(_, dns)| Some((dns, tailnet_node(&before, dns)?))).filter(|(_, n)| n["Online"] == true).filter_map(|(dns, n)| {
+        let ip = n["TailscaleIPs"].as_array()?.iter().find_map(|i| i.as_str()?.parse::<std::net::IpAddr>().ok())?;
+        Some(async move { (dns.as_str(), crate::tailnet::probe(std::net::SocketAddr::new(ip, port), Duration::from_secs(2)).await) })
+    });
+    let answers: std::collections::HashMap<&str, bool> = futures_util::future::join_all(knocks).await.into_iter().collect();
+    // Two machines that trust by Tailscale ask each other on this port. One paired by code may keep it closed.
+    for m in trusted.iter().filter(|m| trust && m["via"] == "tailscale") {
+        if let (Some(name), Some(open)) = (m["name"].as_str(), m["tailnetName"].as_str().and_then(|dns| answers.get(dns))) {
+            let (level, detail) = peer_port(*open, port);
+            checks.push(check(&format!("trust port on {}", printable(name, 64)), level, detail, json!({"port": port, "open": open})));
+        }
+    }
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let Some(after) = read().await else { return };
+    for (name, dns) in &on_tailnet {
+        let title = format!("tailscale to {name}");
+        let Some(node) = tailnet_node(&after, dns) else {
+            checks.push(check(&title, Level::Warn, "it is not in your Tailscale network now. It may have left, been renamed, or your policy hides it", json!({"tailnetName": dns})));
+            continue;
+        };
+        let (level, detail) = reach_text(&reach(node));
+        checks.push(check(&title, level, detail, json!({"tailnetName": dns, "direct": node["CurAddr"].as_str().is_some_and(|a| !a.is_empty()), "relay": node["Relay"], "online": node["Online"]})));
+    }
+}
+
+fn peer_port(open: bool, port: u16) -> (Level, String) {
+    if open {
+        (Level::Ok, format!("TCP {port} answers"))
+    } else {
+        (Level::Warn, format!("nothing answers on TCP {port} there. machines.port must be the same on every machine, bridgey must run there with trust by Tailscale on, and your Tailscale policy must allow the port. Files still go to it while the two trust each other"))
+    }
+}
+
+fn reach_text(r: &Reach) -> (Level, String) {
+    match r {
+        Reach::Direct => (Level::Ok, "direct".into()),
+        Reach::Relayed(by) => (Level::Warn, format!("relayed through {by}, which is slower. The two machines cannot reach each other directly, usually because a firewall or router blocks UDP. Allow UDP 41641 to one of them. Bridgey also tries its own direct route")),
+        Reach::Offline => (Level::Warn, "that machine is off, asleep, or not connected to Tailscale".into()),
+        Reach::Expired => (Level::Warn, "its Tailscale sign-in has expired. Sign in to Tailscale again there".into()),
+        Reach::Idle => (Level::Ok, "connected; Tailscale has not picked a path yet".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn tailscale_paths_in_plain_words() {
+        let node = |v: Value| reach(&v);
+        assert_eq!(node(json!({"Online": true, "Active": true, "CurAddr": "192.0.2.1:41641", "Relay": "blr"})), Reach::Direct);
+        assert_eq!(node(json!({"Online": true, "Active": true, "CurAddr": "", "Relay": "blr"})), Reach::Relayed("blr".into()));
+        assert_eq!(node(json!({"Online": true, "Active": false, "CurAddr": "", "Relay": "blr"})), Reach::Idle, "no traffic is not a relay");
+        assert_eq!(node(json!({"Online": false, "Relay": "blr"})), Reach::Offline);
+        assert_eq!(node(json!({"Online": false, "Expired": true})), Reach::Expired);
+        let (level, text) = reach_text(&Reach::Relayed("blr".into()));
+        assert!(level == Level::Warn && text.contains("blr") && text.contains("firewall"));
+        let status = json!({"Peer": {"k": {"DNSName": "Mac.tail1.ts.net.", "Online": true}}});
+        assert!(tailnet_node(&status, "mac.tail1.ts.net").is_some() && tailnet_node(&status, "").is_none());
+    }
+
+    #[test]
+    fn tailscale_and_port_checks_say_why() {
+        let gone = Net { error: Some("Tailscale is not running here".into()), ..Default::default() };
+        assert!(tailscale_state(&gone, false, None).0 == Level::Ok, "not needed, so nothing is wrong");
+        let (level, text) = tailscale_state(&gone, true, None);
+        assert!(level == Level::Warn && text.contains("Start Tailscale"));
+        let on = Net { account: Some("me@example.com".into()), ..Default::default() };
+        assert!(tailscale_state(&on, true, Some(&json!({"Health": []}))).0 == Level::Ok);
+        let (level, text) = tailscale_state(&on, true, Some(&json!({"Health": ["UDP is blocked"]})));
+        assert!(level == Level::Warn && text.contains("Tailscale reports: UDP is blocked"));
+        let (level, text) = peer_port(false, 42461);
+        assert!(level == Level::Warn && text.contains("42461") && text.contains("the same on every machine"));
+        assert!(peer_port(true, 42461).0 == Level::Ok);
+        assert!(udp_port(42460, 42460).0 == Level::Ok && udp_port(0, 5000).0 == Level::Ok);
+        let (level, text) = udp_port(42460, 5000);
+        assert!(level == Level::Warn && text.contains("in use by another program"));
+    }
+
+    /// Another program on one of the two addresses answers a knock as well as Bridgey does.
+    #[test]
+    fn the_trust_port_must_be_bridgeys_on_every_address() {
+        let (v4, v6) = ("100.64.0.1".parse().unwrap(), "fd7a:115c:a1e0::1".parse().unwrap());
+        let both = [(v4, true), (v6, true)];
+        assert!(trust_port(42461, &both, &json!({"ready": true, "error": null})).0 == Level::Ok);
+        let (level, text) = trust_port(42461, &both, &json!({"ready": false, "error": "another program holds port 42461 on this machine's Tailscale address fd7a:115c:a1e0::1"}));
+        assert!(level == Level::Fail && text.contains("another program holds port 42461") && text.contains("Close it"));
+        let (level, text) = trust_port(42461, &[(v4, true), (v6, false)], &json!({"ready": false, "error": null}));
+        assert!(level == Level::Fail && text.contains("fd7a:115c:a1e0::1") && !text.contains("100.64.0.1"));
+        assert!(trust_port(42461, &both, &Value::Null).0 == Level::Warn, "an answer alone proves nothing");
+    }
+
     #[test]
     fn http_dates() {
         assert_eq!(super::parse_http_date("Sat, 25 Oct 2025 13:46:40 GMT"), Some(1_761_400_000_000));

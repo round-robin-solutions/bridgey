@@ -2869,6 +2869,104 @@ binary frames do (protocol 2). The key adds no messages: only the detail of the 
 - A receiver may also cap files across all its peers (Android takes 8 in all), so a sender within its 4 can still be
   refused `busy` while several devices send to the same receiver.
 
+## Draft: files between machines (`machine_files_draft1`)
+
+Files and folders between two installs of the `bridgey` command that belong to one person, to and from a chosen
+folder (docs/cli-machines.md). Two kinds, `machine.request` and `machine.response`, set up a batch. Its files then
+travel as ordinary `files.offer` transfers. The apps never show the key and never see either kind.
+
+### Negotiation
+
+An install shows `machine_files_draft1` only after `bridgey setup` was run on it. The key gives no permission. What a
+peer may do is in the trust record of the machine that is asked, and only a person at that machine changes it.
+
+### Messages
+
+Both kinds are encrypted, go in both directions and use the messageId window. A plaintext is at most 45,056 bytes, so
+the frame stays under 65,536 with base64 around it. Lists are cut to fit.
+
+- `machine.request`: `{version: 1, id, op, ...}`. `id` is a UUID.
+- `machine.response`: `{version: 1, id, ok: true, last, ...}`, or `{version: 1, id, ok: false, last: true, error: {code,
+  message}}`. With `last` false more parts follow. An empty part says that the other end is still working. The asker
+  gives up on a request after 90 seconds without a part.
+
+The receiver checks every request in this order: machines are enabled here, the peer is a trusted machine here, the
+access the op needs (`write` for a put, `read` for a get and a list), then the folder policy. It reads its settings again
+for each request and for each file. Settings it cannot read refuse everything. A `list`, `put` or `get` it refuses leaves
+a line in its log, at most 10 a minute for each machine.
+
+| `op` | From | Fields and answer |
+| --- | --- | --- |
+| `list` | asker | `path`, `cursor?` → `entries: [{name, kind, size, mtimeMs, exec, blocked?}]`, `next?`. `kind` is `file`, `dir`, `link` or `other`. `next` is an opaque cursor for the next page, at most 1,024 characters. A page with a `next` has at least one entry, and an asker stops after 1,000 pages |
+| `put` | sender | `batch`, `dest`, `single`, `sourceKind`, `sourceName`, `trailingSlash`, `ifExists`, `files`, `bytes`, `resume` → `root`, `ifExists`, `resumed` |
+| `entries` | sender | `batch`, `seq`, `last`, `entries: [{i, path, kind, size, mtimeMs, exec}]`, at most 500 → `plan: [{i, do, sha256?, renamed?, code?}]` |
+| `same` | sender | `batch`, `i: []` → nothing |
+| `finish` | sender | `batch` → parts with `unsaved: [[i, code]]`, then `saved`, `bytes`, `skipped`, `renamed`, `failed: [{path, code}]`, `failedMore`, `failedOther` |
+| `get` | asker | `batch`, `paths`, `exclude` → once the batch is over: `files`, `bytes`, `skipped`, `left`, `closed: [path]`, `closedMore`, `unlisted`, `failed`, `failedMore`, `failedOther` |
+| `cancel` | either | `batch` → nothing |
+
+`failedMore` counts failures that `failed` has no room for. `failedOther` says that at least one failure, listed or not,
+has another code than `exists`. `left` counts links and special files. `closed` names protected places in a folder that
+was asked for. `unlisted` counts failures of files that never got into `entries`.
+
+`list`, `put` and `get` may carry `caller`, the calling program in one word. It goes into the other machine's log and
+nowhere else.
+
+### A batch
+
+1. **`put`** settles the place, as `cp -r` does. Into a folder that is there, or a `dest` with a slash at the end, the
+   source keeps its name. Otherwise a single source takes the last name of `dest`. Missing folders are made.
+2. **`entries`** lists files and folders in order: `seq` and `i` count up without gaps, and a folder comes before what is
+   in it. Every `path` begins with its source's name. Up to four of these messages may be on the way at once.
+3. The receiver answers each entry: `send`, `skip` (same size and time, or a folder), `hash` (same size and another time:
+   `sha256` is of the file it has, and only a machine that may read there gets it), `exists` (a different file, and `ifExists` is `error`) or `refused` with a `code`.
+4. The sender compares the hashes and names the equal ones in `same`. A different one goes by `ifExists`.
+5. Each wanted file goes as `files.offer` with one more encrypted field, `machine: {batch, i}`. Up to four are on the way
+   at once and share one window. The receiver places the file by its entry and ignores the offer's name.
+   For these files `files.complete.ack` says that the file arrived and matches its hash. It does not say yet that the file
+   is saved.
+6. **`finish`** closes the batch. Its answer is the only one that says files are saved. Before it answers, the receiver
+   puts the bytes of every file on the disk, then gives the files their names, then puts the names on the disk. It may
+   hold small files back as partials and do this for many of them at once. `unsaved` names entries that arrived and could
+   not be saved. A sender that did not hear the answer asks again: a receiver keeps the last 32 answers.
+
+An offer the batch did not ask for is refused with `files.cancel` and an encrypted `code`: `unknown_batch`, `not_asked`,
+`busy`, `exists`, `file_changed`, `denied` or one of the plan's codes. `saved` says that the file already came and only
+its confirmation was lost.
+
+A `get` turns this round. The owner of the files sends the `put` for the batch the asker named, without `dest`. The asker
+takes it only while its own command waits for that batch from that peer. The folder, `ifExists` and the names at the top
+are the asker's. Both ends work the name out from the path that was asked for: its last part, or `home` for the home
+folder. Anything else in the owner's `put` is ignored or refused.
+
+### Rules for the receiver
+
+- A path is UTF-8, at most 1,024 bytes and 64 names of at most 255 bytes. No name is empty, `.` or `..`, or has a control
+  character.
+- Two entries for one name are refused, not merged. Letter case and Unicode form make no difference, on every system.
+- An entry whose folder was refused is refused.
+- For a put, every folder goes through the policy again, with its links resolved. For a get, no link beneath the chosen
+  folder is followed.
+- A file is written as a hidden partial in its folder and gets its name only when its SHA-256 matches. The name is taken
+  in one step that fails when something is there, unless the plan said to replace that file.
+- The modified time is kept. A file that replaces another one takes over its permission bits. A new file in the home
+  folder is 0600, or 0700 when its owner may run it, and a new folder is 0700. Elsewhere both follow the person's umask.
+  Setuid, setgid and sticky never come along.
+- A file is refused with `insufficient_space` when less than 2 GiB would stay free, or 1% of the disk where that is less.
+- A name such as `.bridgey-<uuid>.part` belongs to the receiver's partials and is refused in a list.
+- At most 200,000 entries and 32 MiB of names in a batch, and 8 batches at once from one machine.
+
+### When the session drops
+
+The sender tries to reconnect for 60 seconds, and the receiver keeps the batch for 90. The next `put` has the same
+`batch` and `resume: true` if the sender has the whole plan. `resumed: true` means that both go on from there. Otherwise
+the list is sent again, and files that are there already are skipped. Files that had arrived and were not saved yet are
+sent again. A file over 1 MiB continues from what the receiver
+kept (Resuming files). After a `cancel`, or when a machine is forgotten, partials go at once.
+
+A sender that compares very large files sends an empty `same` every minute, because a receiver ends a batch after an hour
+without a request.
+
 ## Compatibility
 
 Adding optional fields or message types is backward compatible. Changing field

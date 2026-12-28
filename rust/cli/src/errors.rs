@@ -55,16 +55,17 @@ impl From<&str> for CliError {
 
 pub fn exit_for(code: &str) -> i32 {
     match code {
-        "usage" | "too_large" => 2,
+        "usage" | "too_large" | "not_found" => 2,
         "unreachable" => 3,
         "timeout" => 4,
-        "not_granted" => 5,
+        "not_granted" | "path_blocked" | "path_not_allowed" | "access_denied" => 5,
         "rate_limited" => 6,
         "declined" | "dismissed" | "rejected" | "unexpected_answer" => 7,
-        "not_paired" | "unknown_device" => 8,
-        "transfer_failed" => 9,
+        "not_paired" | "unknown_device" | "not_trusted" | "not_set_up" | "not_a_machine" => 8,
+        "transfer_failed" | "partial" | "insufficient_space" => 9,
         "incompatible" | "unsupported" => 10,
         "interrupted_resumable" => 11,
+        "exists" => 12,
         "interrupted" => 130,
         _ => 1,
     }

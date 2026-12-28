@@ -10,7 +10,7 @@ use crate::daemon::own_features;
 use crate::session::{self, Event, Local, Mode, Outgoing as Wire, PinLookup, Spec};
 use bridgey_core::{Client, Config, Event as CoreEvent, MemoryStorage, Next as CoreNext};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::Condvar;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -215,7 +215,7 @@ async fn dial(local: &Arc<Local>, addr: SocketAddr, inbox: &Inbox, switches: Swi
                     }
                     Event::Authenticated { handle: h, .. } => {
                         // As the daemon does: this install's map first.
-                        h.send_json("features.update", &own_features(false, switches));
+                        h.send_json("features.update", &own_features(false, switches, false));
                         handle = Some(h.clone());
                         if let Some(t) = ready_tx.take() {
                             let _ = t.send(h);
@@ -397,11 +397,11 @@ async fn client_saved(shared: &Shared) -> PathBuf {
 
 #[test]
 fn the_map_shows_fast_frames_and_resume_and_plans_follow_the_peer() {
-    let map = own_features(false, Switches::default());
+    let map = own_features(false, Switches::default(), false);
     let f = map["features"].as_object().unwrap();
     assert_eq!(f.get(fast::FEATURE), Some(&Value::Bool(true)), "files_fast_draft1 is a capability: always advertised");
     assert_eq!(f.get(resume::FEATURE), Some(&Value::Bool(true)));
-    let off = own_features(false, Switches { fast: false, resume: false });
+    let off = own_features(false, Switches { fast: false, resume: false }, false);
     assert_eq!(off["features"][fast::FEATURE], Value::Bool(false));
     assert_eq!(off["features"][resume::FEATURE], Value::Bool(false));
     // The newest map the agent vectors pin (protocol/test-vectors/agent-v1.json, agentFeatures; older cases are maps
@@ -823,6 +823,7 @@ async fn the_inbox_keeps_to_its_rules() {
     r.inbox.chunk(1, PEER, &id, Some(0), &data, fast::MAX_PLAINTEXT);
     let sha = ring::digest::digest(&ring::digest::SHA256, &data);
     r.inbox.complete(1, PEER, Some(json!({"transferId": id, "sha256": crypto::b64(sha.as_ref())}).to_string().as_bytes()));
+    r.inbox.quiet();
     assert_eq!(sent(&mut out), vec!["files.accept", "files.chunk.ack", "files.complete.ack"]);
     assert_eq!(names(&r.files()), vec!["passwd".to_string()]);
     // A file whose bytes do not match the offer is not saved.
@@ -832,6 +833,7 @@ async fn the_inbox_keeps_to_its_rules() {
     wrong[7] ^= 1;
     r.inbox.chunk(1, PEER, &id, Some(0), &wrong, fast::MAX_PLAINTEXT);
     r.inbox.complete(1, PEER, Some(json!({"transferId": id, "sha256": crypto::b64(sha.as_ref())}).to_string().as_bytes()));
+    r.inbox.quiet();
     assert_eq!(sent(&mut out), vec!["files.accept", "files.chunk.ack", "files.cancel"]);
     assert_eq!(names(&r.files()), vec!["passwd".to_string()]);
     // Forgetting the device deletes what it left for a later attempt.
@@ -920,6 +922,102 @@ async fn records_survive_a_restart() {
 }
 
 // endregion
+
+/// An offer that names a batch between machines never lands in the inbox: without that batch it is refused, whether the
+/// inbox is on or not. A null `machine` is no batch, as for the other optional fields.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_for_an_unknown_batch_is_refused() {
+    let r = inbox(true);
+    let (h, mut rx) = Handle::for_tests(1);
+    let peer = crypto::uuid4();
+    let offer = |machine: Value| {
+        let id = crypto::uuid4();
+        let mut o: Value = serde_json::from_slice(&offer_plain(&id, b"abc", false)).unwrap();
+        o["machine"] = machine;
+        r.inbox.offer(&h, 1, &peer, RESUME, &offer_message(&id), Some(o.to_string().as_bytes()));
+    };
+    offer(json!({"batch": crypto::uuid4(), "i": 0}));
+    r.inbox.quiet();
+    let refused = rx.try_recv().ok();
+    assert!(matches!(&refused, Some(Wire::Encrypted { kind, plaintext, .. }) if kind == "files.cancel" && String::from_utf8_lossy(plaintext).contains("unknown_batch")));
+    assert_eq!(names(&r.files()), Vec::<String>::new());
+    offer(Value::Null);
+    assert!(matches!(rx.try_recv(), Ok(Wire::Plain(m)) if m.kind == "files.accept"));
+}
+
+/// A folder of a batch that does not answer holds up its own file and nothing else: the call that brings the offer
+/// returns at once, and other files go on. An offer cancelled meanwhile leaves nothing behind.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_hangs_stops_only_its_own_file() {
+    struct Hanging(Mutex<std::sync::mpsc::Receiver<()>>, PathBuf, Arc<Mutex<Vec<String>>>);
+    struct There(PathBuf, Arc<Mutex<Vec<String>>>);
+    impl Batches for Hanging {
+        fn place(&self, _: &str, _: &Value, _: u64) -> Result<Box<dyn Place>, &'static str> {
+            let _ = self.0.lock().unwrap().recv();
+            Ok(Box::new(There(self.1.clone(), self.2.clone())))
+        }
+        fn reply(&self, _: &str, _: &Message, _: Option<&[u8]>) -> bool {
+            false
+        }
+        fn closed(&self, _: u64) {}
+        fn forgotten(&self, _: &str) {}
+    }
+    impl Place for There {
+        fn batch(&self) -> &str {
+            "b"
+        }
+        fn folder(&self) -> PathBuf {
+            self.0.clone()
+        }
+        fn label(&self) -> String {
+            "x".into()
+        }
+        fn create(&self, part: &str) -> io::Result<File> {
+            create_partial(&self.0.join(part))
+        }
+        fn reopen(&self, _: &str) -> io::Result<File> {
+            Err(io::ErrorKind::NotFound.into())
+        }
+        fn holds(&self, _: &str, _: &File) -> bool {
+            true
+        }
+        fn remove(&self, part: &str) {
+            fs::remove_file(self.0.join(part)).unwrap();
+        }
+        fn save(&self, _: File, _: &str) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn progress(&self, _: u64) {}
+        fn failed(&self, why: &str) {
+            self.1.lock().unwrap().push(why.into());
+        }
+    }
+    let r = inbox(true);
+    let (go, wait) = std::sync::mpsc::channel();
+    let ended: Arc<Mutex<Vec<String>>> = Arc::default();
+    let folder = r.dir.join("batch");
+    fs::create_dir_all(&folder).unwrap();
+    let batches: Arc<dyn Batches> = Arc::new(Hanging(Mutex::new(wait), folder.clone(), ended.clone()));
+    r.inbox.set_batches(Arc::downgrade(&batches));
+    let (h, mut out) = Handle::for_tests(1);
+    let stuck = crypto::uuid4();
+    let mut o: Value = serde_json::from_slice(&offer_plain(&stuck, b"abc", false)).unwrap();
+    o["machine"] = json!({"batch": "b", "i": 0});
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&stuck), Some(o.to_string().as_bytes()));
+    // A phone's file from start to end, while the other one hangs.
+    let id = crypto::uuid4();
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(&offer_plain(&id, b"abc", false)));
+    r.inbox.chunk(1, PEER, &id, Some(0), b"abc", fast::MAX_PLAINTEXT);
+    let sha = ring::digest::digest(&ring::digest::SHA256, b"abc");
+    r.inbox.complete(1, PEER, Some(json!({"transferId": id, "sha256": crypto::b64(sha.as_ref())}).to_string().as_bytes()));
+    settle(&mut out, "files.complete.ack").await;
+    assert_eq!(names(&r.files()), ["doc.pdf"]);
+    assert!(r.inbox.cancel(1, PEER, &stuck));
+    go.send(()).unwrap();
+    r.inbox.quiet();
+    assert_eq!((names(&folder), ended.lock().unwrap().as_slice()), (Vec::<String>::new(), ["cancelled_remote".to_string()].as_slice()));
+    assert!(sent(&mut out).is_empty(), "never accepted");
+}
 
 // region Free space on a server (inbox.min_free)
 

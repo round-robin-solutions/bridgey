@@ -4,6 +4,8 @@ Status: phase 1 merged into `rr/main` and released as CLI 0.1.0 with app Beta 21
 CLI 0.2.0 and app Beta 22 add tailnet pairing and codes without a Mac; see
 [mesh and codes, phase 2](mesh-and-codes.md#phase-2-2026-11-04) and the
 [setup guide](agent-cli-setup.md). The design below also describes deferred work.
+CLI 0.4.0 moves files and folders between a person's own machines without the phone. Its guide is
+[cli-machines.md](cli-machines.md), and [Your own machines](#your-own-machines-2026-12-28) below has what differs here.
 
 Original spec, 2026-10-25. **Phase 1 built on branch `rr/agent-cli`
 (2026-11-03)**, with the daemon brought forward from phase 2: see [As built](#as-built-2026-11-03). Setup:
@@ -98,7 +100,22 @@ Over loopback on rr-dev-1 (256 MiB to tmpfs, release build, median of five runs 
 `rust/client` at 56 MiB/s before and 179 MiB/s in binary frames, and took files from it at 156 MiB/s. JSON chunks
 still run at about 70 MiB/s.
 
-**Not built in phase 1** (cut or left for phase 2): sending folders (`send` takes files; folders wait for
+### Your own machines (2026-12-28)
+
+`bridgey setup`, `machines`, `trust`, `allow`, `get` and `ls` are new, and `send` takes a machine. The guide, with the
+JSON and the advice for agents, is [cli-machines.md](cli-machines.md).
+
+- `bridgey send PATH...` without a machine goes to the phone as before, with the same JSON and exit codes. It goes to a
+  machine when `--to MACHINE:FOLDER` is given, or when the last word has the form `MACHINE:FOLDER` and no file here has
+  that name.
+- Agents use `--silent --json` and name the machine. `--silent` never falls back to the phone.
+- An error of these commands can have `next`, a line that says what to do. For `partial` and `exists` the error also
+  holds the whole result, with `failed` as the list of files that did not go.
+- `bridgey pair --join LINK` pairs with the machine that shows the link. The code is compared at both terminals.
+- `bridgey doctor` also checks the port, the allowed folders, Tailscale and the way to each machine. Before
+  `bridgey setup` it says only that machines are not set up.
+
+**Not built in phase 1** (cut or left for phase 2): sending folders to the phone (`send` takes files there; folders wait for
 the transfer engine), `bridgey transfer resume|cancel` (resuming is sending the same file again),
 `clip set --sensitive`, the Keychain on macOS, the Homebrew formula, `.deb`, the notifications grant
 (always off), and phase 2's `inbox` command (the inbox itself is built, above), `watch`, `mcp` and `update`.
@@ -150,7 +167,7 @@ bridgey pair --name "rr-dev-1 agent"
 and a `bridgey://pair#...` link. Then:
 
 1. On the phone: Devices, "Pair a device away from this network", then scan.
-2. Both show a six-digit code. The CLI asks `Does the phone show 407 747? [y/N]`. There is no flag
+2. Both show a six-digit code. The CLI asks `Does the other device show 407 747? [y/N]`. There is no flag
    that skips this; pairing needs a person at both ends.
 3. The phone opens the new device's permissions, all off, with presets to choose from (section 6).
 
@@ -164,7 +181,14 @@ there is only one paired phone, that one is the default. Durations look like `30
 
 | Command | What it does | Main options |
 | --- | --- | --- |
-| `bridgey pair` | Remote pairing by QR code or link | `--name`, `--link-only` |
+| `bridgey setup` | Set this machine up for your other machines ([guide](cli-machines.md)) | `--name`, `--trust-tailscale yes\|no`, `--yes` |
+| `bridgey machines` | Your machines, and those on your tailnet you can trust | |
+| `bridgey trust MACHINE` | Let it put files here and fetch them | `--read-only`, `--write-only` |
+| `bridgey allow [FOLDER]` | Folders your machines may use besides the home folder | `--remove FOLDER` |
+| `bridgey send PATH... MACHINE:FOLDER` | Send files and folders to a machine | `--to`, `--if-exists`, `--exclude`, `--silent` |
+| `bridgey get MACHINE:PATH... FOLDER` | Fetch files and folders from a machine | `--if-exists`, `--exclude`, `--silent` |
+| `bridgey ls MACHINE:[PATH]` | List a folder on a machine | `--silent` |
+| `bridgey pair` | Remote pairing by QR code or link | `--name`, `--link-only`, `--join LINK` |
 | `bridgey devices` | Paired devices, online state, route, granted features | |
 | `bridgey status [DEVICE]` | Route in use, round trip, relay, battery if granted | |
 | `bridgey grants [DEVICE]` | What the phone has granted this device, with expiries (read-only) | |
@@ -181,7 +205,7 @@ there is only one paired phone, that one is the default. Durations look like `30
 | `bridgey ping` | One short sound on the phone; reports delivery | |
 | `bridgey audit` | This install's local audit log | `--since`, `--json` |
 | `bridgey doctor` | Network check from this host (connect-anywhere section 12.2) plus config and key checks | |
-| `bridgey forget DEVICE` | Remove the pairing on this side | |
+| `bridgey forget DEVICE` | Remove a paired device or a trusted machine on this side | |
 | `bridgey config get\|set KEY [VALUE]` | Read or change `config.toml` | |
 
 Phase 2 adds `bridgey daemon`, `bridgey inbox`, `bridgey watch` and `bridgey mcp` (section 13).
@@ -246,13 +270,14 @@ must ignore keys they do not know.
 | 2 | Usage error (bad option or argument), including a file over the device's limit (`too_large`: 10 GB, or 256 GB when it shows `files_large_draft1`) |
 | 3 | Device unreachable: no route within the connect deadline (10 s, `--connect-timeout`) |
 | 4 | Timed out waiting for an answer or acknowledgement |
-| 5 | Not granted by the phone |
+| 5 | Not granted by the phone, or a place another machine does not allow (`path_blocked`, `path_not_allowed`, `access_denied`) |
 | 6 | Rate limited; `error.retryAfterMs` says when |
 | 7 | Declined or rejected: the user declined, the ask was dismissed, or `--fail-unless` saw another answer |
-| 8 | Not paired or unknown device |
-| 9 | Transfer failed (integrity, storage, cancelled on the phone) |
+| 8 | Not paired or unknown device, or a machine that is not ready (`not_set_up`, `not_trusted`, `not_a_machine`) |
+| 9 | Transfer failed (integrity, storage, cancelled on the phone), or only some files went to a machine (`partial`) |
 | 10 | Incompatible: the phone lacks the capability (for example an old app version) |
 | 11 | Transfer interrupted but resumable; send the same file again to continue (the JSON has the `transferId`) |
+| 12 | Files that differ were already on the machine and were left alone; everything else went (`exists`) |
 | 130 | Interrupted (Ctrl-C) |
 
 ## 6. Grants

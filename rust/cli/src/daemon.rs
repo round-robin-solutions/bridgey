@@ -13,7 +13,8 @@ use crate::invite::Invite;
 use crate::ipc::{self, Conn};
 use crate::paths::{write_private, Paths};
 use crate::session::{self, AuthPeer, Event, Handle, Local, Mode};
-use crate::store::{Keys, Peer, Trust};
+use crate::store::{Keys, Machine, Peer, Rights, Trust};
+use crate::tailnet::{TailnetNode, Tailscale};
 use crate::time::now_ms;
 use crate::wire::Message;
 use bridgey_connect::node::{Learned, Node, PeerConfig, StartConfig};
@@ -53,6 +54,8 @@ pub const OWN_FEATURES: &[(&str, bool)] = &[
     ("files_resume_draft1", true),
     // Single files up to 256 GiB with a device that shows it (docs/protocol.md "Large files"), sending and receiving.
     ("files_large_draft1", true),
+    // Files between the person's own machines (docs/cli-machines.md): true only after `bridgey setup` here.
+    ("machine_files_draft1", false),
 ];
 
 /// Grant name (as `bridgey grants` shows it) to the phone's feature key and the words the phone uses.
@@ -100,18 +103,20 @@ struct Live {
     handle: Handle,
     tunnel: String,
     since: u64,
+    /// Set on the connection a pairing between machines ran on: whether this end dialled it.
+    dialled: Option<bool>,
 }
 
 struct PendingInvite {
     invite: Invite,
-    /// This end joins someone else's invite (test hook `bridgey pair --join`).
+    /// This end joins someone else's invite (`bridgey pair --join LINK`).
     joining: bool,
     to_client: mpsc::UnboundedSender<InviteEvent>,
     session: Option<u64>,
 }
 
 pub enum InviteEvent {
-    Code { code: String, peer_name: String, confirm: oneshot::Sender<bool> },
+    Code { code: String, peer_name: String, confirm: oneshot::Sender<bool>, machine: Option<session::Vouch> },
     Paired { peer: AuthPeer },
     Failed(String),
 }
@@ -170,7 +175,34 @@ struct St {
     agent_peers: std::collections::HashSet<String>,
     /// Pairings over the tailnet in progress: the session's local ID to the `bridgey pair` waiting for it.
     direct: HashMap<u64, mpsc::UnboundedSender<InviteEvent>>,
+    /// Pairings between machines that Tailscale vouches for, by the session's local ID (machines.rs).
+    machine_pairings: HashMap<u64, MachinePairing>,
+    /// The last forget did not reach trust.json; housekeeping tries again.
+    unsaved: bool,
 }
+
+/// A pairing the daemon confirms by itself. Nothing is saved, and no frame but the feature map is read, until the other
+/// end shows that it moves files between machines.
+struct MachinePairing {
+    node: TailnetNode,
+    /// What the person here asked for; None when the other machine dialled.
+    rights: Option<Rights>,
+    events: mpsc::UnboundedSender<InviteEvent>,
+    /// The session ID and the other end's device ID of a dial from here, once the code is there: what a call back is
+    /// answered from.
+    dialling: Option<(String, String)>,
+    /// This end's feature map went out: only after the rules let the other machine in.
+    told: bool,
+    /// Set once the session authenticated.
+    ready: Option<(AuthPeer, Handle, String)>,
+}
+
+/// How long an authenticated machine has to show its feature map.
+const MACHINE_FEATURES: Duration = Duration::from_secs(10);
+/// Two machines that dial each other within this many milliseconds end up with two connections for one pairing.
+const CROSSED_MS: u64 = 15_000;
+/// How long the spare one of the two stays open, so the other end can finish reading it.
+const SPARE: Duration = Duration::from_secs(5);
 
 /// Code candidates read at once; more are answered `failed` with `busy`.
 const DETECT_IN_FLIGHT: usize = 4;
@@ -195,7 +227,12 @@ pub struct Daemon {
     detect_slots: crate::detect::DetectSlots,
     /// Files paired devices send here.
     pub inbox: crate::files::Inbox,
+    /// Files between the person's own machines (machine/mod.rs).
+    pub engine: Arc<crate::machine::Engine>,
     pub switches: crate::files::Switches,
+    /// Who is calling, when it comes to machines.
+    pub tailscale: Tailscale,
+    pub listener: crate::machines::Listener,
 }
 
 pub struct WaitGuard<'a> {
@@ -217,12 +254,55 @@ pub fn short(id: &str) -> String {
     crate::session::printable(id, 8)
 }
 
-fn log(msg: &str) {
+pub(crate) fn log(msg: &str) {
     eprintln!("{} {msg}", crate::time::rfc3339(now_ms()));
 }
 
 impl Daemon {
     pub async fn run(paths: Paths, service: bool) -> Result<(), String> {
+        let (daemon, lock) = Self::start(paths, service, Tailscale::default()).await?;
+        daemon.start_machines();
+        let socket = daemon.paths.socket();
+        let _ = std::fs::remove_file(&socket);
+        let listener = ipc::listen(&socket).map_err(|e| format!("{}: {e}", socket.display()))?;
+        let shutdown = async {
+            #[cfg(unix)]
+            {
+                let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal");
+                let mut int = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).expect("signal");
+                tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
+            }
+        };
+        tokio::pin!(shutdown);
+        loop {
+            tokio::select! {
+                _ = &mut shutdown => break,
+                _ = daemon.stop.notified() => { log("asked to stop"); break }
+                _ = daemon.idle_wait() => { log("idle, exiting"); break }
+                accepted = listener.accept() => {
+                    let Ok((stream, _)) = accepted else { continue };
+                    if !ipc::same_user(&stream) {
+                        continue;
+                    }
+                    let peer = ipc::peer(&stream);
+                    let d = daemon.clone();
+                    tokio::spawn(async move { d.serve(Conn::new(stream), peer).await });
+                }
+            }
+        }
+        let _ = std::fs::remove_file(&socket);
+        if let Some(detector) = daemon.detector.get() {
+            detector.shutdown();
+        }
+        daemon.save_core_state();
+        daemon.node.shutdown().await;
+        drop(lock);
+        log("stopped");
+        Ok(())
+    }
+
+    /// The daemon and its tasks, without the agent socket. The file is the profile's lock: keep it as long as the daemon.
+    pub(crate) async fn start(paths: Paths, service: bool, tailscale: Tailscale) -> Result<(Arc<Daemon>, std::fs::File), String> {
         paths.ensure().map_err(|e| e.to_string())?;
         let lock = acquire_lock(&paths)?;
         let config = Config::load(&paths)?;
@@ -296,8 +376,13 @@ impl Daemon {
             detector: std::sync::OnceLock::new(),
             detect_slots: crate::detect::DetectSlots::new(DETECT_IN_FLIGHT),
             inbox,
+            engine: Arc::default(),
             switches,
+            tailscale,
+            listener: Default::default(),
         });
+        let host: Arc<dyn crate::machine::Host> = daemon.clone();
+        daemon.engine.attach(&host, &daemon.inbox);
         log(&format!("bridgey {VERSION} daemon started (profile {}, device {}, udp {}, {})", paths.profile, short(&daemon.local.device_id), daemon.node.udp_port(), if service { "service" } else { "on demand" }));
         daemon.sync_peers();
         {
@@ -328,43 +413,7 @@ impl Daemon {
                 }
             });
         }
-        let socket = paths.socket();
-        let _ = std::fs::remove_file(&socket);
-        let listener = ipc::listen(&socket).map_err(|e| format!("{}: {e}", socket.display()))?;
-        let shutdown = async {
-            #[cfg(unix)]
-            {
-                let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal");
-                let mut int = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).expect("signal");
-                tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
-            }
-        };
-        tokio::pin!(shutdown);
-        loop {
-            tokio::select! {
-                _ = &mut shutdown => break,
-                _ = daemon.stop.notified() => { log("asked to stop"); break }
-                _ = daemon.idle_wait() => { log("idle, exiting"); break }
-                accepted = listener.accept() => {
-                    let Ok((stream, _)) = accepted else { continue };
-                    if !ipc::same_user(&stream) {
-                        continue;
-                    }
-                    let peer = ipc::peer(&stream);
-                    let d = daemon.clone();
-                    tokio::spawn(async move { d.serve(Conn::new(stream), peer).await });
-                }
-            }
-        }
-        let _ = std::fs::remove_file(&socket);
-        if let Some(detector) = daemon.detector.get() {
-            detector.shutdown();
-        }
-        daemon.save_core_state();
-        daemon.node.shutdown().await;
-        drop(lock);
-        log("stopped");
-        Ok(())
+        Ok((daemon, lock))
     }
 
     async fn idle_wait(&self) {
@@ -389,10 +438,19 @@ impl Daemon {
         }
     }
 
+    /// Ends requests that are over, and writes down a forget that could not be saved.
+    pub(crate) fn tidy(&self) {
+        let mut st = self.st.lock().unwrap();
+        if st.trust.expire(now_ms()) || st.unsaved {
+            st.unsaved = st.trust.save(&self.paths).is_err();
+        }
+    }
+
     async fn housekeeping(self: Arc<Self>) {
         let mut tick = tokio::time::interval(Duration::from_secs(30));
         loop {
             tick.tick().await;
+            self.tidy();
             let now = now_ms();
             let mut st = self.st.lock().unwrap();
             st.invites.retain(|_, i| i.invite.expires_s.saturating_mul(1000) > now || i.session.is_some());
@@ -418,7 +476,7 @@ impl Daemon {
     fn own_features(&self) -> Value {
         let detect = crate::detect::available(&self.paths);
         self.st.lock().unwrap().detect_advertised = detect;
-        own_features(detect, self.switches)
+        own_features(detect, self.switches, self.setting_on("machines.enabled"))
     }
 
     /// A file the inbox took, saved or lost: `bridgey transfers`, the log and the audit log (sizes, never names).
@@ -641,13 +699,16 @@ impl Daemon {
 
     fn on_session(self: &Arc<Self>, e: Event) {
         match e {
-            Event::Code { local_id, code, peer_name, confirm } => {
-                let st = self.st.lock().unwrap();
-                let tx = st.invite_sessions.get(&local_id).and_then(|l| st.invites.get(l)).map(|i| i.to_client.clone()).or_else(|| st.direct.get(&local_id).cloned());
+            Event::Code { local_id, code, peer_name, confirm, machine } => {
+                let mut st = self.st.lock().unwrap();
+                if let (Some(v), Some(p)) = (&machine, st.machine_pairings.get_mut(&local_id)) {
+                    p.dialling = p.rights.is_some().then(|| (v.session_id.clone(), v.peer_id.clone()));
+                }
+                let tx = st.invite_sessions.get(&local_id).and_then(|l| st.invites.get(l)).map(|i| i.to_client.clone()).or_else(|| st.direct.get(&local_id).cloned()).or_else(|| st.machine_pairings.get(&local_id).map(|p| p.events.clone()));
                 drop(st);
                 match tx {
                     Some(tx) => {
-                        let _ = tx.send(InviteEvent::Code { code, peer_name, confirm });
+                        let _ = tx.send(InviteEvent::Code { code, peer_name, confirm, machine });
                     }
                     None => {
                         let _ = confirm.send(false);
@@ -659,11 +720,33 @@ impl Daemon {
                     self.node.tunnel_authenticated(&tunnel);
                 }
                 let mut st = self.st.lock().unwrap();
-                if direct && !st.direct.contains_key(&local_id) {
+                if st.machine_pairings.contains_key(&local_id) {
+                    drop(st);
+                    return self.machine_authenticated(local_id, peer, handle, tunnel);
+                }
+                let waited_for = st.direct.contains_key(&local_id) || st.invite_sessions.get(&local_id).is_some_and(|l| st.invites.contains_key(l));
+                if (direct || invite) && !waited_for {
                     // A pairing whose `bridgey pair` gave up (its window ended, or it was cancelled): never saved.
                     drop(st);
                     handle.close("pairing_window_ended");
                     return;
+                }
+                // The session checked the pinned key, but another pairing or a forget may have run since: a key is never
+                // replaced here, and a device forgotten in between is not let back in.
+                let pinned = st.trust.peers.values().find(|p| p.device_id.eq_ignore_ascii_case(&peer.device_id)).map(|p| p.identity_key == peer.identity_key);
+                let refused = match pinned {
+                    Some(false) => Some("identity_changed"),
+                    None if !direct && !invite => Some("not_trusted"),
+                    _ => None,
+                };
+                if let Some(why) = refused {
+                    drop(st);
+                    handle.close(why);
+                    return;
+                }
+                if direct || invite {
+                    // A person compared the code: a device forgotten earlier is welcome again.
+                    st.trust.forgotten.retain(|f| *f != peer.identity_key);
                 }
                 if direct {
                     // A first pairing over the tailnet: a device of a kind this end does not know yet ("tailnet"); its own
@@ -681,7 +764,7 @@ impl Daemon {
                 }
                 if invite {
                     let label = st.invite_sessions.remove(&local_id);
-                    // This end joined another install's invite (test hook): the peer is a server, not a phone.
+                    // This end joined another install's invite: the peer is a server, not a phone.
                     let joined = label.as_ref().and_then(|l| st.invites.get(l)).is_some_and(|i| i.joining);
                     let now = now_ms();
                     let previous = st.trust.peers.get(&peer.device_id).cloned();
@@ -694,7 +777,7 @@ impl Daemon {
                         let _ = i.to_client.send(InviteEvent::Paired { peer: peer.clone() });
                     }
                 }
-                if let Some(old) = st.sessions.insert(peer.device_id.clone(), Live { handle: handle.clone(), tunnel, since: now_ms() }) {
+                if let Some(old) = st.sessions.insert(peer.device_id.clone(), Live { handle: handle.clone(), tunnel, since: now_ms(), dialled: None }) {
                     if old.handle.local_id != handle.local_id {
                         old.handle.close("superseded");
                     }
@@ -709,8 +792,7 @@ impl Daemon {
                 st.last_failure.remove(&peer.device_id);
                 drop(st);
                 log(&format!("session with {} authenticated", short(&peer.device_id)));
-                handle.send_json("features.update", &self.own_features());
-                handle.send_json("agent.hello", &crate::payloads::hello(&format!("bridgey {VERSION}"), &format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)));
+                self.introduce(&handle);
                 self.sync_peers();
                 self.changed.notify_waiters();
             }
@@ -724,6 +806,10 @@ impl Daemon {
                 let mut st = self.st.lock().unwrap();
                 if let Some(tx) = st.direct.remove(&local_id) {
                     let _ = tx.send(InviteEvent::Failed(reason.clone()));
+                }
+                if let Some(p) = st.machine_pairings.remove(&local_id) {
+                    let reason = self.keep_yes(&mut st.trust, &p, &reason).unwrap_or(&reason);
+                    let _ = p.events.send(InviteEvent::Failed(reason.to_string()));
                 }
                 if let Some(label) = st.invite_sessions.remove(&local_id) {
                     if let Some(i) = st.invites.get_mut(&label) {
@@ -756,23 +842,18 @@ impl Daemon {
     }
 
     fn on_frame(self: &Arc<Self>, local_id: u64, peer: &str, m: Message, plaintext: Option<Vec<u8>>) {
-        let Some(handle) = self.current(peer, local_id) else { return };
         let payload: Option<Value> = plaintext.as_ref().and_then(|p| serde_json::from_slice(p).ok());
+        if m.kind == "features.update" {
+            self.admit_machine(local_id, payload.as_ref());
+        }
+        let Some(handle) = self.current(peer, local_id) else { return };
         match m.kind.as_str() {
+            "machine.request" => return self.on_machine_request(local_id, peer, handle, payload),
+            "machine.response" => return self.on_machine_response(local_id, peer, payload),
             "features.update" => {
                 let Some(map) = payload.as_ref().filter(|p| p["version"] == 1).and_then(|p| p["features"].as_object()).cloned() else { return };
                 let connect = map.get("connect_draft1") == Some(&Value::Bool(true));
-                {
-                    let mut st = self.st.lock().unwrap();
-                    // A device paired over the tailnet says what it is in its own (authenticated) map: another server
-                    // advertises agent_draft1 and sends no grants. A phone or a Mac stays "tailnet" here.
-                    let is_agent = map.get("agent_draft1") == Some(&Value::Bool(true)) && map.get("notify_draft1") == Some(&Value::Bool(true));
-                    if let Some(p) = st.trust.peers.get_mut(peer).filter(|p| p.platform == "tailnet" && is_agent) {
-                        p.platform = "cli".into();
-                        let _ = st.trust.save(&self.paths);
-                    }
-                    st.features.insert(peer.to_string(), map);
-                }
+                self.st.lock().unwrap().features.insert(peer.to_string(), map);
                 self.changed.notify_waiters();
                 if connect {
                     self.send_addresses(peer, &handle);
@@ -857,7 +938,17 @@ impl Daemon {
                 return;
             }
             "agent.hello" => {
-                self.st.lock().unwrap().agent_peers.insert(peer.to_string());
+                let mut st = self.st.lock().unwrap();
+                st.agent_peers.insert(peer.to_string());
+                // Only another install of this command says hello, so this is what tells it from a phone or a Mac, over
+                // the tailnet and by invite alike (a phone that granted notifications has the same feature map). It is a
+                // label: what a machine may do comes from its own record.
+                if let Some(p) = st.trust.peers.get_mut(peer).filter(|p| p.platform != "cli") {
+                    p.platform = "cli".into();
+                    let _ = st.trust.save(&self.paths);
+                }
+                drop(st);
+                self.changed.notify_waiters();
                 return;
             }
             "codes.candidate" => {
@@ -1164,8 +1255,219 @@ impl Daemon {
         local_id
     }
 
+    /// A setting as config.toml has it now, off when it cannot be read: a trust decision never rests on what the file
+    /// said when the daemon started.
+    pub fn setting_on(&self, key: &str) -> bool {
+        Config::load(&self.paths).is_ok_and(|c| c.switched_on(key))
+    }
+
+    /// Both settings that let Tailscale vouch for a machine.
+    pub fn trusts_tailscale(&self) -> bool {
+        self.setting_on("machines.enabled") && self.setting_on("machines.tailscale")
+    }
+
+    /// A pairing with a machine that passed the Tailscale check. Its code goes to `events` for the caller to confirm
+    /// after a second check; what follows is [machine_authenticated] and [admit_machine].
+    pub fn start_machine_pairing(self: &Arc<Self>, stream: tokio::net::TcpStream, node: TailnetNode, rights: Option<Rights>, events: mpsc::UnboundedSender<InviteEvent>) -> u64 {
+        let local_id = self.next_local.fetch_add(1, Ordering::Relaxed);
+        let mode = if rights.is_some() { Mode::MachineDial } else { Mode::MachineListen };
+        self.st.lock().unwrap().machine_pairings.insert(local_id, MachinePairing { node, rights, events, dialling: None, told: false, ready: None });
+        let spec = session::Spec { local_id, port: 0, token: String::new(), exporter: String::new(), tunnel: format!("tailnet{local_id}"), quic_client: rights.is_some(), mode, direct: Some(stream) };
+        let d = self.clone();
+        let pins: session::PinLookup = Arc::new(move |id: &str| d.st.lock().unwrap().trust.peers.values().find(|p| p.device_id.eq_ignore_ascii_case(id)).map(|p| p.identity_key.clone()));
+        session::spawn(spec, self.local.clone(), pins, self.events.clone());
+        local_id
+    }
+
+    /// The dial a call back asks about, if it is open here now: the node it goes to and that machine's device ID. The
+    /// three values asked about must be the ones this install holds itself.
+    pub fn open_dial(&self, session: &str, device: &str, key: &str) -> Option<(String, String)> {
+        if device != self.local.device_id || key != self.local.identity_public {
+            return None;
+        }
+        let st = self.st.lock().unwrap();
+        st.machine_pairings.values().find_map(|p| p.dialling.as_ref().filter(|(s, _)| s == session).map(|(_, peer)| (p.node.id.clone(), peer.clone())))
+    }
+
+    /// Ends a pairing between machines that has not been saved; nothing happens to one that has.
+    pub fn end_machine_pairing(&self, local_id: u64, why: &'static str) {
+        let ended = self.st.lock().unwrap().machine_pairings.remove(&local_id);
+        if let Some(p) = ended {
+            if let Some((_, handle, _)) = p.ready {
+                handle.close(why);
+            }
+            let _ = p.events.send(InviteEvent::Failed(why.into()));
+        }
+    }
+
+    /// A dial from here ended because nobody at the other machine has said yes. The yes given here stays, so that person
+    /// can finish it. The reason is another one when the two said yes at the same time, or it could not be saved.
+    fn keep_yes(&self, trust: &mut Trust, p: &MachinePairing, reason: &str) -> Option<&'static str> {
+        let (Some(rights), Some((peer, _, _))) = (p.rights, &p.ready) else { return None };
+        if !matches!(reason, "cancelled_remote:trust_waiting" | "cancelled_remote:trust_forgotten") {
+            return None;
+        }
+        let before = trust.clone();
+        let asked = trust.say_yes(&peer.device_id, &peer.name, &peer.identity_key, &p.node, rights, now_ms());
+        if trust.save(&self.paths).is_err() {
+            *trust = before;
+            return Some("trust_not_saved");
+        }
+        asked.then_some("trust_crossed")
+    }
+
+    fn introduce(&self, handle: &Handle) {
+        handle.send_json("features.update", &self.own_features());
+        handle.send_json("agent.hello", &crate::payloads::hello(&format!("bridgey {VERSION}"), &format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)));
+    }
+
+    /// Both ends proved their keys. The rules run once now, so a refused machine never sees this one's features, and the
+    /// other end gets 10 seconds to show its own. One that only lacks a yes here shows them too, but sees nothing.
+    fn machine_authenticated(self: &Arc<Self>, local_id: u64, peer: AuthPeer, handle: Handle, tunnel: String) {
+        let on = self.trusts_tailscale();
+        let verdict = {
+            let mut st = self.st.lock().unwrap();
+            let mut trial = st.trust.clone();
+            match st.machine_pairings.get_mut(&local_id) {
+                None => return handle.close("cancelled"),
+                Some(p) => {
+                    p.ready = Some((peer.clone(), handle.clone(), tunnel));
+                    if on { trial.admit(&peer.device_id, &peer.name, &peer.identity_key, &p.node, p.rights, now_ms()) } else { Err("trust_off") }
+                }
+            }
+        };
+        match verdict {
+            Ok(()) => {
+                self.introduce(&handle);
+                if let Some(p) = self.st.lock().unwrap().machine_pairings.get_mut(&local_id) {
+                    p.told = true;
+                }
+            }
+            Err("trust_waiting") => {}
+            Err(why) => return self.end_machine_pairing(local_id, why),
+        }
+        let d = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(MACHINE_FEATURES).await;
+            d.end_machine_pairing(local_id, "trust_not_a_machine");
+        });
+    }
+
+    /// The first feature map of a pairing between machines: saves the machine, notes that it asks to be one, or refuses.
+    /// Whatever is not a yes ends the session with the reason.
+    /// Does nothing for any other session.
+    fn admit_machine(&self, local_id: u64, payload: Option<&Value>) {
+        if !self.st.lock().unwrap().machine_pairings.contains_key(&local_id) {
+            return;
+        }
+        let shown = payload.is_some_and(|p| p["version"] == 1 && p["features"]["machine_files_draft1"] == true);
+        let on = self.trusts_tailscale();
+        let mut late = None;
+        let refused = {
+            let mut st = self.st.lock().unwrap();
+            let Some(p) = st.machine_pairings.get(&local_id) else { return };
+            let Some((peer, handle, tunnel)) = p.ready.clone() else { return };
+            let (node, rights, told) = (p.node.clone(), p.rights, p.told);
+            let before = st.trust.clone();
+            let saved = if !on {
+                Err("trust_off")
+            } else if !shown {
+                Err("trust_not_a_machine")
+            } else {
+                st.trust.admit(&peer.device_id, &peer.name, &peer.identity_key, &node, rights, now_ms())
+            }
+            .and_then(|()| st.trust.save(&self.paths).map_err(|_| "trust_not_saved"));
+            match saved {
+                Err(why) => {
+                    st.trust = before;
+                    if why == "trust_waiting" && st.trust.ask(&peer.device_id, &peer.name, &peer.identity_key, &node, now_ms()) {
+                        let who = if node.name.is_empty() { node.id.clone() } else { node.name.clone() };
+                        let saved = st.trust.save(&self.paths).is_ok();
+                        log(&format!("trust by Tailscale: {who} asks to be trusted and has no access. bridgey trust on this machine lets it in{}", if saved { "" } else { " (not saved)" }));
+                        crate::audit::record(&self.paths, json!({"at": now_ms(), "command": "trust", "device": who, "outcome": "waiting", "detail": "asked by that machine, checked with Tailscale"}));
+                    }
+                    Some(why)
+                }
+                Ok(()) => {
+                    if !told {
+                        // The yes came while this session was on its way.
+                        late = Some(handle.clone());
+                    }
+                    // Both ends keep the same one of two crossed connections: the one the lower device ID dialled. The
+                    // spare stays open a moment, or its close could overtake what the other end still has to read.
+                    let (mine, keep) = (Some(rights.is_some()), Some(self.local.device_id < peer.device_id));
+                    let crossed = st.sessions.get(&peer.device_id).is_some_and(|l| l.handle.is_open() && l.dialled.is_some() && l.dialled != mine && now_ms().saturating_sub(l.since) < CROSSED_MS);
+                    let spare = if crossed && mine != keep {
+                        Some(handle)
+                    } else {
+                        st.sessions.insert(peer.device_id.clone(), Live { handle, tunnel, since: now_ms(), dialled: mine }).map(|old| old.handle)
+                    };
+                    if let Some(spare) = spare {
+                        tokio::spawn(async move {
+                            tokio::time::sleep(if crossed { SPARE } else { Duration::ZERO }).await;
+                            spare.close("superseded");
+                        });
+                    }
+                    st.last_failure.remove(&peer.device_id);
+                    if let Some(p) = st.machine_pairings.remove(&local_id) {
+                        let _ = p.events.send(InviteEvent::Paired { peer });
+                    }
+                    None
+                }
+            }
+        };
+        if let Some(why) = refused {
+            return self.end_machine_pairing(local_id, why);
+        }
+        if let Some(handle) = late {
+            self.introduce(&handle);
+        }
+        self.sync_peers();
+        self.changed.notify_waiters();
+    }
+
+    /// `bridgey trust` for a device already paired: its machine record, set or changed by the person here.
+    pub fn set_machine(&self, id: &str, rights: Rights) -> Result<Peer, CliError> {
+        let mut st = self.st.lock().unwrap();
+        let before = st.trust.clone();
+        let Some(p) = st.trust.peers.get_mut(id) else { return Err(CliError::new("unknown_device", "that device is no longer paired")) };
+        let old = p.machine.take().unwrap_or(Machine { via: "code".into(), trusted_at: now_ms(), ..Default::default() });
+        p.machine = Some(Machine { read: rights.read, write: rights.write, ..old });
+        let peer = p.clone();
+        if let Err(e) = st.trust.save(&self.paths) {
+            st.trust = before;
+            return Err(CliError::new("failed", e));
+        }
+        Ok(peer)
+    }
+
+    /// Notes the Tailscale node a device was paired over with a code, from this machine's own Tailscale.
+    pub async fn note_node(&self, id: &str, ip: std::net::IpAddr) {
+        let Some(node) = self.tailscale.status_full().await.ok().and_then(|s| crate::tailnet::node_at(&s, ip.to_canonical())) else { return };
+        let mut st = self.st.lock().unwrap();
+        if let Some(p) = st.trust.peers.get_mut(id) {
+            p.paired_node = Some(node);
+            let _ = st.trust.save(&self.paths);
+        }
+    }
+
     pub fn end_direct(&self, local_id: u64) {
         self.st.lock().unwrap().direct.remove(&local_id);
+    }
+
+    /// The requests as they are this many milliseconds from now (tests).
+    #[cfg(test)]
+    pub fn age_requests(&self, ms: u64) {
+        self.st.lock().unwrap().trust.requests.iter_mut().for_each(|r| r.at -= ms);
+    }
+
+    #[cfg(test)]
+    pub fn insert_peer(&self, peer: Peer) {
+        self.st.lock().unwrap().trust.peers.insert(peer.device_id.clone(), peer);
+    }
+
+    pub fn has_invite(&self, label: &str) -> bool {
+        self.st.lock().unwrap().invites.contains_key(label)
     }
 
     pub fn end_invite(&self, label: &str) {
@@ -1175,10 +1477,12 @@ impl Daemon {
         }
     }
 
-    pub fn forget(&self, peer: &str) -> bool {
+    /// Forgets a device, or a machine that only asked. It is out at once; the error says when that is not on disk yet.
+    pub fn forget(&self, peer: &str) -> Result<bool, CliError> {
         let mut st = self.st.lock().unwrap();
-        let had = st.trust.peers.remove(peer).is_some();
-        let _ = st.trust.save(&self.paths);
+        let had = st.trust.forget(peer).is_some() || st.trust.forget_request(peer);
+        let saved = st.trust.save(&self.paths);
+        st.unsaved = saved.is_err();
         if let Some(l) = st.sessions.remove(peer) {
             l.handle.close("forgotten");
         }
@@ -1188,7 +1492,9 @@ impl Daemon {
         // Partials it sent for a later attempt go with it.
         self.inbox.forget(peer);
         self.sync_peers();
-        had
+        saved.map(|()| had).map_err(|e| {
+            CliError::new("failed", format!("It is out for now, but that could not be saved ({e}). Bridgey keeps trying while it runs. If it stops first, the device is back. Free some space or make the folder writable, then look with bridgey machines."))
+        })
     }
 
     pub fn rename(&self, name: &str) {
@@ -1204,11 +1510,12 @@ impl Daemon {
 
 /// This install's features.update: the fixed map, with Detect codes as `detect` says and the file capabilities as the
 /// switches say.
-pub fn own_features(detect: bool, switches: crate::files::Switches) -> Value {
+pub fn own_features(detect: bool, switches: crate::files::Switches, machines: bool) -> Value {
     let value = |k: &str, v: bool| match k {
         "codes_detect_draft1" => detect,
         "files_fast_draft1" => switches.fast,
         "files_resume_draft1" => switches.resume,
+        "machine_files_draft1" => machines,
         _ => v,
     };
     let features: Map<String, Value> = OWN_FEATURES.iter().map(|(k, v)| (k.to_string(), Value::Bool(value(k, *v)))).collect();

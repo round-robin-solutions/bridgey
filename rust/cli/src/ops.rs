@@ -21,6 +21,11 @@ pub struct Out {
 }
 
 impl Out {
+    #[cfg(test)]
+    pub fn new(writer: OwnedWriteHalf) -> Out {
+        Out { writer }
+    }
+
     pub async fn event(&mut self, v: Value) {
         let mut line = v.to_string();
         line.push('\n');
@@ -28,7 +33,7 @@ impl Out {
     }
 }
 
-async fn read_line(reader: &mut BufReader<OwnedReadHalf>) -> Option<Value> {
+pub async fn read_line(reader: &mut BufReader<OwnedReadHalf>) -> Option<Value> {
     read_line_max(reader, 4096).await
 }
 
@@ -48,7 +53,7 @@ fn caller(claimed: &Value, (uid, pid): (u32, Option<i32>)) -> Value {
     json!({"uid": uid, "pid": pid, "user": text("user", 32), "parent": text("parent", 32), "label": text("label", 64)})
 }
 
-fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args[key].as_str().filter(|s| !s.is_empty())
 }
 
@@ -87,13 +92,20 @@ impl Daemon {
         let first = tokio::time::timeout(Duration::from_secs(10), read_line_max(&mut reader, 512 * 1024)).await.ok().flatten();
         if let Some(req) = first {
             let cmd = req["cmd"].as_str().unwrap_or("").to_string();
-            let args = req["args"].clone();
+            let mut args = req["args"].clone();
+            // Batches between machines write their own line, one for each, with who ran them (machine/mod.rs).
+            let machine = matches!(cmd.as_str(), "machine-send" | "machine-get" | "machine-ls");
+            if machine && args.is_object() {
+                args["caller"] = caller(&req["caller"], peer);
+            }
             let result = self.clone().dispatch(&cmd, &args, &req, &mut reader, &mut out).await;
             let (outcome, device) = match &result {
                 Ok(v) => ("ok".to_string(), v["device"]["name"].as_str().map(str::to_string)),
                 Err(e) => (e.code.clone(), self.resolve(arg_str(&args, "device")).ok().map(|p| p.name)),
             };
-            if !matches!(cmd.as_str(), "status" | "devices" | "transfers" | "ping-daemon") {
+            // A machine command names its machine; it is never the default device.
+            let device = arg_str(&args, "machine").map(|m| crate::session::printable(m, 64)).or(device);
+            if !machine && !matches!(cmd.as_str(), "status" | "devices" | "machines" | "transfers" | "ping-daemon") {
                 crate::audit::record(
                     &self.paths,
                     json!({"at": now_ms(), "command": cmd, "device": device.or_else(|| args["device"].as_str().map(str::to_string)), "outcome": outcome, "argsHash": crate::audit::args_hash(&self.paths, &args), "caller": caller(&req["caller"], peer)}),
@@ -108,7 +120,7 @@ impl Daemon {
         self.clients.fetch_sub(1, Ordering::Relaxed);
     }
 
-    fn connect_timeout(&self, args: &Value) -> Duration {
+    pub fn connect_timeout(&self, args: &Value) -> Duration {
         args["connectTimeoutMs"].as_u64().map(Duration::from_millis).unwrap_or_else(|| self.config.duration("timeouts.connect", Duration::from_secs(10)))
     }
 
@@ -130,8 +142,8 @@ impl Daemon {
             "grants-request" => self.op_grants_request(args).await,
             "pair" => self.op_pair(args, reader, out).await,
             "forget" => {
-                let peer = self.resolve(arg_str(args, "device"))?;
-                self.forget(&peer.device_id);
+                let peer = self.to_forget(arg_str(args, "device"))?;
+                self.forget(&peer.device_id)?;
                 Ok(json!({"device": device_json(&peer), "forgotten": true}))
             }
             "notify" => self.op_notify(args).await,
@@ -143,6 +155,11 @@ impl Daemon {
             "clip-set" => self.op_clip_set(args).await,
             "clip-get" => self.op_clip_get(args).await,
             "send" => self.op_send(args, out).await,
+            "machines" => self.op_machines(args).await,
+            "trust" => self.op_trust(args, reader, out).await,
+            "machine-send" => self.op_machine_send(args, reader, out).await,
+            "machine-get" => self.op_machine_get(args, reader, out).await,
+            "machine-ls" => self.op_machine_ls(args, reader, out).await,
             "transfers" => Ok(json!({"transfers": self.transfers()})),
             "codes" => self.op_codes(args, out).await,
             "notifications" => self.op_notifications(args).await,
@@ -179,10 +196,12 @@ impl Daemon {
         let connect_ms = started.elapsed().as_millis() as u64;
         let status = self.status_json();
         let s = status["sessions"].as_array().and_then(|a| a.iter().find(|s| s["device"] == peer.device_id.as_str())).cloned().unwrap_or(Value::Null);
+        // The friendly route word (same as bridgey machines): the raw session route does not tell a tailnet apart.
+        let route = (!s.is_null()).then(|| self.route_to(&peer.device_id)).flatten();
         let battery = self.battery(&peer.device_id).map(|(l, c, at)| json!({"level": l, "charging": c, "at": at}));
         let map = self.features(&peer.device_id);
         Ok(json!({
-            "device": device_json(&peer), "route": s["route"], "relay": s["relay"], "relayName": s["relay"].as_str().map(relay_name), "rttMs": s["rttMs"],
+            "device": device_json(&peer), "route": route.map(Value::from).unwrap_or(s["route"].clone()), "relay": s["relay"], "relayName": s["relay"].as_str().map(relay_name), "rttMs": s["rttMs"],
             "connectMs": connect_ms, "since": s["since"], "battery": battery, "control": status["control"],
             "granted": GRANTS.iter().filter(|g| map.get(g.1) == Some(&Value::Bool(true))).map(|g| g.0).collect::<Vec<_>>(),
         }))
@@ -254,17 +273,21 @@ impl Daemon {
         if arg_str(args, "to").is_some() || args.get("allowMs").and_then(Value::as_u64).is_some() {
             return self.op_pair_direct(args, reader, out).await;
         }
-        if arg_str(args, "join").is_some() && !cfg!(debug_assertions) {
-            return Err(CliError::new("usage", "joining an invite is a test hook of debug builds"));
-        }
         let join = match arg_str(args, "join") {
-            Some(link) => Some(crate::invite::Invite::parse(link, now_ms()).map_err(|e| CliError::new("usage", format!("that invite cannot be used: {e}")))?),
+            Some(link) => Some(self.check_join(crate::invite::Invite::parse(link, now_ms()).map_err(|e| CliError::new("usage", format!("that invite cannot be used: {e}")))?)?),
             None => None,
         };
+        let joining = join.is_some();
         let (invite, mut rx) = self.start_invite(join);
         let label = invite.label();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(crate::invite::LIFETIME_S);
-        out.event(json!({"event": "invite", "link": invite.link(), "expiresAt": invite.expires_s.saturating_mul(1000), "name": invite.name, "qr": if args["linkOnly"] == true { Value::Null } else { json!(crate::invite::qr(&invite.link())) }})).await;
+        // An invite ends when it says so, at the end that made it and at the end that joins it.
+        let left = invite.expires_s.saturating_mul(1000).saturating_sub(now_ms()).min(crate::invite::LIFETIME_S * 1000);
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(left);
+        if joining {
+            out.event(json!({"event": "joining", "name": crate::session::printable(&invite.name, 64), "expiresAt": invite.expires_s.saturating_mul(1000)})).await;
+        } else {
+            out.event(json!({"event": "invite", "link": invite.link(), "expiresAt": invite.expires_s.saturating_mul(1000), "name": invite.name, "qr": if args["linkOnly"] == true { Value::Null } else { json!(crate::invite::qr(&invite.link())) }})).await;
+        }
         let mut shown = false;
         let result = loop {
             tokio::select! {
@@ -275,7 +298,7 @@ impl Daemon {
                     }
                 }
                 ev = rx.recv() => match ev {
-                    Some(InviteEvent::Code { code, peer_name, confirm }) => {
+                    Some(InviteEvent::Code { code, peer_name, confirm, .. }) => {
                         shown = true;
                         out.event(json!({"event": "code", "code": code, "peer": peer_name})).await;
                         // The answer comes from the person at the terminal; there is no flag that skips it.
@@ -315,6 +338,19 @@ impl Daemon {
         Ok(json!({"device": {"id": peer.device_id, "name": peer.name}, "connectAnywhere": secret, "thisDevice": {"id": self.local.device_id, "name": self.local.name()}}))
     }
 
+    /// What a joining install checks before it uses someone's link.
+    pub(crate) fn check_join(&self, invite: crate::invite::Invite) -> Result<crate::invite::Invite, CliError> {
+        let refuse = |why: &str| Err(CliError::new("usage", format!("that invite cannot be used: {why}")));
+        // The two meet at the control service this install is set to; a link never moves it to another one.
+        if invite.control_url != self.config.control_url() {
+            return refuse("it is for another control service");
+        }
+        if self.has_invite(&invite.label()) {
+            return refuse("it was made on this machine, or is being joined here already");
+        }
+        Ok(invite)
+    }
+
     /// Pairing over the tailnet (docs/mesh-and-codes.md, phase 2): `to` dials another device's address and pairs as the
     /// initiator (redialling every 3 s for up to 2 minutes while that device has not allowed pairing); `allowMs` listens
     /// on port 42458 for that long and answers one committed first pairing from a tailnet address. Either way the code is
@@ -322,8 +358,10 @@ impl Daemon {
     async fn op_pair_direct(self: Arc<Self>, args: &Value, reader: &mut BufReader<OwnedReadHalf>, out: &mut Out) -> Result<Value, CliError> {
         let (tx, mut rx) = mpsc::unbounded_channel::<InviteEvent>();
         let mut current: Option<u64> = None;
+        let mut over = None;
         let result: Result<crate::session::AuthPeer, CliError> = if let Some(to) = arg_str(args, "to") {
             let addr = crate::tailnet::resolve(to).await.map_err(|e| CliError::new("unreachable", e))?;
+            over = Some(addr.ip());
             out.event(json!({"event": "dialling", "address": addr.to_string(), "tailnet": crate::tailnet::is_tailnet(addr.ip())})).await;
             let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
             let mut told_wait = false;
@@ -402,6 +440,7 @@ impl Daemon {
                     a = conn_rx.recv() => a,
                 };
                 let Some((stream, from)) = accepted else { break Err(CliError::new("failed", "the listener stopped")) };
+                over = Some(from.ip());
                 out.event(json!({"event": "incoming", "address": from.ip().to_string()})).await;
                 current = Some(self.start_direct(stream, crate::session::Mode::Listen, tx.clone()));
                 // The attempt ends with the window, whatever stage it is in.
@@ -426,6 +465,9 @@ impl Daemon {
         }
         let peer = result?;
         out.event(json!({"event": "paired", "device": {"id": peer.device_id, "name": peer.name}})).await;
+        if let Some(ip) = over {
+            self.note_node(&peer.device_id, ip).await;
+        }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         while self.trust().peers.get(&peer.device_id).is_some_and(|p| p.pair_secret.is_none()) {
             if tokio::time::timeout_at(deadline, self.changed.notified()).await.is_err() {
@@ -451,7 +493,7 @@ impl Daemon {
             };
             match event {
                 Err(_) | Ok(None) => return Err(CliError::new("timeout", "The other device did not answer.")),
-                Ok(Some(InviteEvent::Code { code, peer_name, confirm })) => {
+                Ok(Some(InviteEvent::Code { code, peer_name, confirm, .. })) => {
                     out.event(json!({"event": "code", "code": code, "peer": peer_name})).await;
                     match tokio::time::timeout(Duration::from_secs(120), read_line(reader)).await {
                         Ok(Some(v)) if v["confirm"] == true && v["code"].as_str() == Some(code.as_str()) => {

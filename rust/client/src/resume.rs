@@ -136,7 +136,8 @@ impl Store {
         self.take(|r| !r.expired(now) && r.length > 0 && part_length(&r.part_path()).is_some_and(|l| l >= r.length))
     }
 
-    fn expire(&mut self, now: u64) -> Vec<PathBuf> {
+    /// Drops the records that are too old and not in use. Returns the part files to delete.
+    pub fn expire(&mut self, now: u64) -> Vec<PathBuf> {
         let claimed = std::mem::take(&mut self.claimed);
         let gone = self.take(|r| claimed.contains(&r.part_path()) || !r.expired(now));
         self.claimed = claimed;

@@ -24,7 +24,8 @@ package() { # target, binary path
   chmod 755 "$dir/bridgey"
   cp "$ROOT/LICENSE" "$dir/LICENSE"
   cp "$ROOT/docs/agent-cli-setup.md" "$dir/SETUP.md"
-  tar -C "$dir" -czf "$OUT/bridgey-$VERSION-$1.tar.gz" bridgey LICENSE SETUP.md
+  cp "$ROOT/docs/cli-machines.md" "$dir/MACHINES.md"
+  tar -C "$dir" -czf "$OUT/bridgey-$VERSION-$1.tar.gz" bridgey LICENSE SETUP.md MACHINES.md
   rm -rf "$dir"
   echo "built $OUT/bridgey-$VERSION-$1.tar.gz"
 }

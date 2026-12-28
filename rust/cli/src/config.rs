@@ -21,6 +21,9 @@ pub const KEYS: &[(&str, &str)] = &[
     ("inbox.dir", "where received files land (~/bridgey-inbox)"),
     ("inbox.min_free", "free space a received file must leave on the inbox's volume: a size (2G, 500M) or a share (10%); unset: 2G or 5%, whichever is more"),
     ("transfers.fast", "on: binary frames with devices that read them; off sends JSON chunks (for tests)"),
+    ("machines.enabled", "on after bridgey setup: this machine and your trusted machines can move files between each other"),
+    ("machines.tailscale", "on: machines signed in to your Tailscale account may ask to be trusted without a code; bridgey trust says yes to each (default off)"),
+    ("machines.port", "the TCP port machines on your tailnet are trusted through (42461)"),
     ("transfers.resume", "on: interrupted files continue from what the receiver kept; off starts them again"),
 ];
 
@@ -74,7 +77,8 @@ impl Config {
                 Value::String(raw.into())
             }
             "control_url" if !(raw.starts_with("wss://") || raw.starts_with("ws://") || raw.is_empty()) => return Err("control_url starts with wss://".into()),
-            "inbox.receive" | "transfers.fast" | "transfers.resume" if raw != "on" && raw != "off" => return Err(format!("{key} is on or off")),
+            "machines.port" => Value::Integer(raw.parse::<u16>().ok().filter(|p| *p > 0).ok_or("machines.port is 1 to 65535")?.into()),
+            "machines.enabled" | "machines.tailscale" | "inbox.receive" | "transfers.fast" | "transfers.resume" if raw != "on" && raw != "off" => return Err(format!("{key} is on or off")),
             "inbox.dir" if !(raw.starts_with('/') || raw.starts_with("~/")) => return Err("inbox.dir is a full path (or starts with ~/)".into()),
             "inbox.min_free" if crate::files::MinFree::parse(raw).is_none() => return Err("inbox.min_free is a size such as 2G or 500M, or a share such as 10%".into()),
             "device_name" if raw.chars().count() > 64 || raw.trim().is_empty() => return Err("device_name is 1 to 64 characters".into()),
@@ -114,6 +118,28 @@ impl Config {
     /// An on/off key: on unless it says off.
     pub fn switch(&self, key: &str) -> bool {
         self.str(key).as_deref() != Some("off")
+    }
+
+    /// An on/off key that is off unless it says on.
+    pub fn switched_on(&self, key: &str) -> bool {
+        self.str(key).as_deref() == Some("on")
+    }
+
+    pub fn machines_port(&self) -> u16 {
+        self.get("machines.port").and_then(Value::as_integer).and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0).unwrap_or(42461)
+    }
+
+    /// `machines.folders`: what `bridgey allow` added. An entry that is not text is left out, so it opens nothing.
+    pub fn machine_folders(&self) -> Vec<String> {
+        let list = self.table.get("machines").and_then(|m| m.get("folders")).and_then(Value::as_array);
+        list.into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).collect()
+    }
+
+    /// Through `policy::add_folder` and `policy::remove_folder`, which check the folders.
+    pub fn set_machine_folders(&mut self, folders: &[String]) -> Result<(), String> {
+        let machines = self.table.entry("machines").or_insert_with(|| Value::Table(Table::new())).as_table_mut().ok_or("machines is not a table")?;
+        machines.insert("folders".into(), Value::Array(folders.iter().cloned().map(Value::String).collect()));
+        Ok(())
     }
 
     pub fn file_switches(&self) -> crate::files::Switches {
@@ -179,6 +205,14 @@ mod tests {
         c.set("udp_port", "42458").unwrap();
         assert_eq!(c.duration("timeouts.connect", Duration::ZERO), Duration::from_secs(20));
         assert_eq!(c.udp_port(), 42458);
+        // What is not text opens nothing, and the other settings of the section stay.
+        c.set("machines.port", "42499").unwrap();
+        c.set_machine_folders(&["/srv/a".into(), "~/b".into()]).unwrap();
+        assert_eq!((c.machine_folders(), c.machines_port()), (vec!["/srv/a".to_string(), "~/b".to_string()], 42499));
+        c = Config { table: "[machines]\nfolders = [\"/srv/a\", 7, \"\"]".parse().unwrap() };
+        assert_eq!(c.machine_folders(), ["/srv/a"]);
+        c = Config { table: "udp_port = 42458\n[machines]\nfolders = \"/\"\n[timeouts]\nconnect = \"20s\"".parse().unwrap() };
+        assert!(c.machine_folders().is_empty());
         assert!(c.set("nope", "x").is_err());
         assert!(c.set("output", "xml").is_err());
         assert_eq!(c.control_url(), DEFAULT_CONTROL_URL);

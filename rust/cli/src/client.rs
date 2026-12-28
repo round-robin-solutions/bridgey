@@ -42,7 +42,7 @@ fn spawn_daemon(paths: &Paths) -> Result<(), CliError> {
     // A clean environment and folder: the background process serves every later command, so it must not
     // depend on whichever shell happened to start it.
     cmd.env_clear().current_dir("/");
-    for key in ["HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "XDG_CONFIG_HOME", "BRIDGEY_CONFIG", "BRIDGEY_PROFILE", "BRIDGEY_DEBUG", "BRIDGEY_RELAY_ONLY"] {
+    for key in ["HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "BRIDGEY_CONFIG", "BRIDGEY_PROFILE", "BRIDGEY_DEBUG", "BRIDGEY_RELAY_ONLY"] {
         if let Some(v) = std::env::var_os(key) {
             cmd.env(key, v);
         }
@@ -50,6 +50,8 @@ fn spawn_daemon(paths: &Paths) -> Result<(), CliError> {
     if paths.profile != "default" {
         cmd.args(["--profile", &paths.profile]);
     }
+    // Its own umask is stricter. Files it puts outside the home folder follow the person's.
+    cmd.env(crate::safedir::UMASK_ENV, format!("{:o}", crate::safedir::own_umask()));
     cmd.arg("daemon").stdin(std::process::Stdio::null()).stdout(log.try_clone().map_err(|e| CliError::new("failed", e.to_string()))?).stderr(log);
     unsafe {
         cmd.pre_exec(|| {

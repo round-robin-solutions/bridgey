@@ -17,22 +17,33 @@ const SOURCES: &[(&str, &str)] = &[
     ("files.rs", include_str!("files.rs")),
     ("invite.rs", include_str!("invite.rs")),
     ("ipc.rs", include_str!("ipc.rs")),
+    ("machine/disk.rs", include_str!("machine/disk.rs")),
+    ("machine/mod.rs", include_str!("machine/mod.rs")),
+    ("machine/names.rs", include_str!("machine/names.rs")),
+    ("machine/receive.rs", include_str!("machine/receive.rs")),
+    ("machine/send.rs", include_str!("machine/send.rs")),
+    ("machines.rs", include_str!("machines.rs")),
     ("main.rs", include_str!("main.rs")),
     ("notifications.rs", include_str!("notifications.rs")),
     ("ops.rs", include_str!("ops.rs")),
     ("paths.rs", include_str!("paths.rs")),
     ("payloads.rs", include_str!("payloads.rs")),
+    ("policy.rs", include_str!("policy.rs")),
+    ("safedir.rs", include_str!("safedir.rs")),
     ("service.rs", include_str!("service.rs")),
     ("session.rs", include_str!("session.rs")),
+    ("setup.rs", include_str!("setup.rs")),
     ("store.rs", include_str!("store.rs")),
     ("tailnet.rs", include_str!("tailnet.rs")),
+    ("target.rs", include_str!("target.rs")),
     ("time.rs", include_str!("time.rs")),
     ("wire.rs", include_str!("wire.rs")),
+    ("machine_cli.rs", include_str!("machine_cli.rs")),
 ];
 
 /// Literals shaped like a kind that are not message kinds: audit command names, the core's events and service names.
 /// Files and settings keys are recognised on their own.
-const NOT_KINDS: &[&str] = &["codes.detect", "files.receive", "connect.failed", "tunnel.closed", "in.roundrobin.bridgey.cli", "bridgey.service"];
+const NOT_KINDS: &[&str] = &["codes.detect", "files.receive", "machine.put", "machine.get", "machine.list", "connect.failed", "tunnel.closed", "in.roundrobin.bridgey.cli", "bridgey.service"];
 
 /// Calls that put a kind on the wire.
 const SENDS: &[&str] = &["send_json(", "send_json_id(", "send_raw_id(", "send_encrypted(", "send_outer(", "Message::new("];

@@ -1,7 +1,7 @@
 //! `bridgey`: the agent command for Bridgey by Round Robin (docs/agent-cli.md, setup in docs/agent-cli-setup.md).
 //!
 //! Each install is its own paired device. The phone grants it nothing until Rahul turns permissions on, and
-//! enforces every grant itself.
+//! enforces every grant itself. Files between your own machines are in docs/cli-machines.md.
 
 mod audit;
 mod client;
@@ -14,26 +14,34 @@ mod errors;
 mod files;
 mod invite;
 mod ipc;
+mod machine;
+mod machine_cli;
+mod machines;
 mod ops;
 mod notifications;
 mod paths;
 mod payloads;
+mod policy;
+mod safedir;
 mod service;
+mod setup;
 mod session;
 mod store;
 mod tailnet;
+mod target;
 mod time;
 mod wire;
 
 use clap::{Args, Parser, Subcommand};
 use errors::CliError;
+use machine_cli::FileOptions;
 use paths::Paths;
 use serde_json::{json, Map, Value};
 use std::io::{IsTerminal, Read, Write};
 use time::{now_ms, parse_duration};
 
 #[derive(Parser)]
-#[command(name = "bridgey", version, about = "Reach your phone from any server: notify, ask, ring, read codes, send files. Bridgey by Round Robin.", disable_help_subcommand = true)]
+#[command(name = "bridgey", version, about = "Move files between your own machines, and reach your phone from any of them: notify, ask, ring, read codes, send files. Bridgey by Round Robin.", disable_help_subcommand = true)]
 struct Cli {
     #[command(flatten)]
     global: Global,
@@ -62,6 +70,48 @@ struct Global {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Set this machine up to move files to and from your other machines
+    Setup(setup::SetupArgs),
+    /// Your machines, and those on your tailnet you can trust
+    Machines,
+    /// Let one of your machines put files here and fetch them
+    Trust {
+        /// Its name, its Tailscale name or its ID, from bridgey machines
+        machine: String,
+        /// It may fetch files from here, not put any here
+        #[arg(long, conflicts_with = "write_only")]
+        read_only: bool,
+        /// It may put files here, not fetch any
+        #[arg(long)]
+        write_only: bool,
+    },
+    /// Folders your machines may use here besides the home folder: list, add or remove
+    Allow {
+        /// The folder to add; the list without one
+        folder: Option<String>,
+        /// Take a folder off the list
+        #[arg(long, value_name = "FOLDER", conflicts_with = "folder")]
+        remove: Option<String>,
+    },
+    /// Fetch files and folders from one of your machines
+    Get {
+        /// What to fetch, then the folder here: MACHINE:PATH... FOLDER
+        #[arg(required = true, value_name = "MACHINE:PATH... FOLDER")]
+        paths: Vec<String>,
+        #[command(flatten)]
+        files: FileOptions,
+        /// No progress and no message when it works; errors still show
+        #[arg(long)]
+        silent: bool,
+    },
+    /// List a folder on one of your machines
+    Ls {
+        #[arg(value_name = "MACHINE:[PATH]")]
+        path: String,
+        /// Only the list or an error
+        #[arg(long)]
+        silent: bool,
+    },
     /// Pair with a phone by QR code or link, or with a device on your tailnet (the code is confirmed on both ends)
     Pair {
         /// The name your other devices show for this install (saved as device_name)
@@ -70,8 +120,8 @@ enum Command {
         /// Print only the link
         #[arg(long)]
         link_only: bool,
-        /// Test hook: answer another install's invite instead of making one
-        #[arg(long, hide = true, value_name = "LINK")]
+        /// Pair with another of your machines: the link its bridgey pair shows
+        #[arg(long, value_name = "LINK")]
         join: Option<String>,
         /// Pair over your tailnet with a device that allowed pairing: its tailnet name, address or address:port
         #[arg(long, value_name = "NAME|ADDRESS", conflicts_with_all = ["join", "allow"])]
@@ -92,10 +142,19 @@ enum Command {
         #[command(subcommand)]
         action: Option<GrantsAction>,
     },
-    /// Send files to a phone (Download/Bridgey/<this device>) or another server (its inbox)
+    /// Send files and folders to one of your machines, or files to a phone (Download/Bridgey/<this device>)
     Send {
-        #[arg(required = true)]
+        /// What to send, then MACHINE:FOLDER. Without a machine it goes to the phone
+        #[arg(required = true, value_name = "PATH... [MACHINE:FOLDER]")]
         paths: Vec<String>,
+        /// The machine and the folder there, in place of the last word
+        #[arg(long, value_name = "MACHINE:FOLDER")]
+        to: Option<String>,
+        #[command(flatten)]
+        files: FileOptions,
+        /// Only to a machine, never the phone or the app. No progress and no message when it works; errors still show
+        #[arg(long)]
+        silent: bool,
         #[arg(long)]
         no_wait: bool,
     },
@@ -165,9 +224,9 @@ enum Command {
         #[arg(long, value_name = "DURATION", default_value = "7d")]
         since: String,
     },
-    /// Check this host: files, daemon, service, control service, relays, routes, clock, grants
+    /// Check this host: files, daemon, service, control service, relays, routes, clock, grants, machines, Tailscale
     Doctor,
-    /// Remove a pairing on this side
+    /// Remove a paired device or a trusted machine on this side
     Forget { device: String },
     /// Read or change config.toml
     Config {
@@ -337,6 +396,10 @@ fn main() {
             std::process::exit(code);
         }
     };
+    if let Command::Send { silent: true, .. } | Command::Get { silent: true, .. } | Command::Ls { silent: true, .. } = cli.command {
+        // A background process that starts for this command says nothing either. No other thread runs yet.
+        std::env::set_var("BRIDGEY_QUIET", "1");
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
     let code = runtime.block_on(run(cli));
     runtime.shutdown_timeout(std::time::Duration::from_millis(500));
@@ -393,6 +456,12 @@ async fn run(cli: Cli) -> i32 {
 
 fn command_name(c: &Command) -> &'static str {
     match c {
+        Command::Setup(_) => "setup",
+        Command::Machines => "machines",
+        Command::Trust { .. } => "trust",
+        Command::Allow { .. } => "allow",
+        Command::Get { .. } => "get",
+        Command::Ls { .. } => "ls",
         Command::Pair { .. } => "pair",
         Command::Tailnet => "tailnet",
         Command::Devices => "devices",
@@ -459,6 +528,9 @@ fn finish(command: &str, json: bool, jsonl: bool, result: Result<(Value, String)
                 println!("{o}");
             } else {
                 eprintln!("bridgey {command}: {}", e.message);
+                if let Some(next) = e.extra.get("next").and_then(Value::as_str) {
+                    eprintln!("Next: {}", session::printable(next, 300));
+                }
             }
             e.exit
         }
@@ -498,6 +570,12 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
     let now = now_ms();
     match command {
         Command::Daemon { .. } => unreachable!(),
+        Command::Setup(args) => setup::run(ctx, args).await,
+        Command::Machines => machine_cli::machines(ctx).await,
+        Command::Trust { machine, read_only, write_only } => machine_cli::trust(ctx, &machine, !write_only, !read_only).await,
+        Command::Allow { folder, remove } => machine_cli::allow(ctx, folder, remove).await,
+        Command::Get { paths, files, silent } => machine_cli::get(ctx, paths, &files, silent).await,
+        Command::Ls { path, silent } => machine_cli::ls(ctx, &path, silent).await,
         Command::Pair { name, link_only, join, to, allow } => {
             let allow_ms = allow.as_deref().map(ms).transpose()?;
             pair(ctx, name, link_only, join, to, allow_ms).await
@@ -569,9 +647,32 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
             t.push_str(&format!("\nChange these in Bridgey on {}: Devices, this device, Permissions.\n", v["device"]["name"].as_str().unwrap_or("the phone")));
             Ok((v, t))
         }
-        Command::Send { paths, no_wait } => {
+        Command::Send { paths, to, files, silent, no_wait } => {
+            let last = paths.last().cloned().unwrap_or_default();
+            let asked = target::send(paths, to.as_deref(), &std::env::current_dir().unwrap_or_default())?;
+            if let Some(machine) = &asked.to {
+                if no_wait {
+                    return Err(usage("--no-wait is only for the phone."));
+                }
+                // The name may be a file that is not here, so an unknown machine says how the word was read.
+                let unknown = |e: &CliError| to.is_none() && matches!(e.code.as_str(), "unknown_device" | "not_paired" | "not_set_up");
+                return machine_cli::send(ctx, &asked.sources, machine, &files, silent).await.map_err(|mut e| {
+                    if unknown(&e) {
+                        e.message = format!("{} {}", e.message, target::read_as_machine(&last));
+                    }
+                    e
+                });
+            }
+            let read_as_file = asked.ambiguous.as_deref().map(|l| format!(" {}", target::read_as_file(l))).unwrap_or_default();
+            if silent || files.if_exists.is_some() || !files.exclude.is_empty() {
+                return Err(usage(format!("--silent, --if-exists and --exclude are for your own machines, and no machine is named. Write bridgey send PATH... MACHINE:FOLDER.{read_as_file}")));
+            }
+            let paths = asked.sources;
             let abs: Vec<String> = paths.iter().map(|p| std::fs::canonicalize(p).map(|a| a.display().to_string()).unwrap_or_else(|_| p.clone())).collect();
-            let v = ctx.call("send", json!({"paths": abs, "noWait": no_wait})).await?;
+            let v = ctx.call("send", json!({"paths": abs, "noWait": no_wait})).await.map_err(|mut e| {
+                e.message.push_str(&read_as_file);
+                e
+            })?;
             let t = format!("Sent {} file(s), {} bytes, to {}\n", v["files"], v["bytes"], v["device"]["name"].as_str().unwrap_or("the other device"));
             Ok((v, t))
         }
@@ -723,6 +824,10 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
             let entries = audit::read(&ctx.paths, since_ms);
             let mut t = String::new();
             for e in &entries {
+                if let Some(line) = machine_cli::audit_line(e) {
+                    t.push_str(&line);
+                    continue;
+                }
                 t.push_str(&format!("{}  {:<14} {:<16} {:<12} {}\n", time::rfc3339(e["at"].as_u64().unwrap_or(0)), e["command"].as_str().unwrap_or(""), e["device"].as_str().unwrap_or("-"), e["outcome"].as_str().unwrap_or(""), e["caller"]["label"].as_str().or(e["caller"]["parent"].as_str()).unwrap_or("")));
             }
             if entries.is_empty() {
@@ -750,8 +855,11 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
             Ok((json!({"checks": list, "failures": fails, "exit": if fails > 0 { 1 } else { 0 }}), t))
         }
         Command::Forget { .. } => {
+            // Asked first: once forgotten, nothing here says what it was.
+            let before = ctx.call("devices", json!({})).await.unwrap_or(Value::Null);
             let v = ctx.call("forget", json!({})).await?;
-            Ok((v.clone(), format!("Forgot {} on this side. Forget this device there too.\n", v["device"]["name"].as_str().unwrap_or("it"))))
+            let text = forget_text(&v, is_install(&before, &v["device"]));
+            Ok((v, text))
         }
         Command::Config { action } => config_cmd(ctx, action).await,
         Command::Service { action } => service_cmd(ctx, action).await,
@@ -760,6 +868,20 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
 
 /// A request ID for checking a payload before the daemon writes the real one.
 const CHECK_ID: &str = "00000000-0000-4000-8000-000000000000";
+
+/// Whether a device is another install of this command, and not a phone or an app.
+fn is_install(devices: &Value, device: &Value) -> bool {
+    devices["devices"].as_array().is_some_and(|l| l.iter().any(|d| device["id"].is_string() && d["id"] == device["id"] && d["platform"] == "cli"))
+}
+
+fn forget_text(v: &Value, install: bool) -> String {
+    let name = session::printable(v["device"]["name"].as_str().unwrap_or("it"), 64);
+    let mut t = format!("Forgot {name} on this side. Forget this device there too.\n");
+    if install {
+        t.push_str(&format!("{name} cannot come back by itself. To let it back, run here: bridgey trust \"{name}\"\nIf you paired it with a code, pair again first.\n"));
+    }
+    t
+}
 
 fn answer_text(v: &Value) -> String {
     let a = &v["answer"];
@@ -814,7 +936,9 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
         return Err(usage("bridgey pair needs a terminal: you confirm the code it shows (there is no way to skip that)"));
     }
     let direct = to.is_some() || allow_ms.is_some();
-    let other = if direct { "the other device" } else { "the phone" };
+    let joining = join.is_some();
+    // An invite may be answered by a phone or by another machine (--join).
+    let other = "the other device";
     let mut conn = client::connect(&ctx.paths, true).await?;
     conn.send(&json!({"cmd": "pair", "args": {"name": name, "linkOnly": link_only, "join": join, "to": to, "allowMs": allow_ms}, "caller": audit::caller()})).await.map_err(|e| CliError::new("failed", e.to_string()))?;
     let (reader, mut writer) = conn.split();
@@ -827,15 +951,22 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
         }
         let Ok(v) = serde_json::from_str::<Value>(line.trim_end()) else { continue };
         if let Some(r) = v.get("result") {
+            // Pairing moves no files. Between two machines, each side says what the other may do.
+            let peer = session::printable(r["device"]["name"].as_str().unwrap_or("the other device"), 64);
+            let machine = format!("If {peer} is one of your own machines, run on each: bridgey trust NAME\n");
+            let install = is_install(&ctx.call("devices", json!({})).await.unwrap_or(Value::Null), &r["device"]);
+            if joining || (install && !direct) {
+                return Ok((r.clone(), format!("Paired with {peer}.\n{machine}")));
+            }
             if direct {
                 let t = format!(
-                    "Paired over your tailnet with {}.\nA phone or Mac keeps this install restricted, every permission off, until someone chooses \"Trust as my device\" there.\n",
-                    session::printable(r["device"]["name"].as_str().unwrap_or("the other device"), 64)
+                    "Paired over your tailnet with {}.\nA phone or Mac keeps this install restricted, every permission off, until someone chooses \"Trust as my device\" there.\n{machine}",
+                    peer
                 );
                 return Ok((r.clone(), t));
             }
             let t = format!(
-                "Paired with {} as \"{}\".\nEvery permission starts off. On the phone, choose what this device may do (Devices, {}, Permissions), then check with: bridgey grants\n",
+                "Paired with {} as \"{}\".\nEvery permission starts off. On the phone, choose what this device may do (Devices, {}, Permissions), then check with: bridgey grants\n{machine}",
                 r["device"]["name"].as_str().unwrap_or("the phone"),
                 r["thisDevice"]["name"].as_str().unwrap_or(""),
                 r["thisDevice"]["name"].as_str().unwrap_or("")
@@ -849,6 +980,7 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
             println!("{v}");
         }
         match v["event"].as_str() {
+            Some("joining") => eprintln!("Joining the invite of {}. Both terminals will show a code.", session::printable(v["name"].as_str().unwrap_or("the other machine"), 64)),
             Some("invite") => {
                 let out = if ctx.jsonl { None } else { Some(()) };
                 if out.is_some() {
@@ -856,7 +988,7 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
                     if let Some(qr) = v["qr"].as_str() {
                         let _ = writeln!(err, "\n{qr}");
                     }
-                    let _ = writeln!(err, "On the phone: Bridgey, Devices, \"Pair a device away from this network\", then scan this code or paste the link:\n\n  {}\n\nThe invite works once, for 10 minutes. Waiting for the phone...", v["link"].as_str().unwrap_or(""));
+                    let _ = writeln!(err, "On the phone: Bridgey, Devices, \"Pair a device away from this network\", then scan this code or paste the link:\n\n  {}\n\nOn another machine: bridgey pair --join \"LINK\"\n\nThe invite works once, for 10 minutes. Waiting for the other device...", v["link"].as_str().unwrap_or(""));
                 }
             }
             Some("code") => {
@@ -922,10 +1054,7 @@ async fn config_cmd(ctx: &Ctx, action: ConfigAction) -> Result<(Value, String), 
 async fn service_cmd(ctx: &Ctx, action: ServiceAction) -> Result<(Value, String), CliError> {
     match action {
         ServiceAction::Install => {
-            // A background process a command started holds the profile's lock: ask it to stop first.
-            let _ = client::request(&ctx.paths, "shutdown", json!({}), false, |_| {}).await;
-            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-            let v = service::install(&ctx.paths)?;
+            let v = service::install_fresh(&ctx.paths).await?;
             let mut t = format!("Installed and started: {}\n", v["installed"].as_str().unwrap_or(""));
             if v["linger"] == false {
                 t.push_str("Lingering is off, so the service stops when you log out. Turn it on with: loginctl enable-linger $USER\n");
@@ -951,6 +1080,56 @@ mod contract_tests;
 #[cfg(test)]
 mod command_tests {
     use super::*;
+
+    fn parse(args: &[&str]) -> Result<Command, clap::Error> {
+        Cli::try_parse_from([&["bridgey"], args].concat()).map(|c| c.command)
+    }
+
+    #[test]
+    fn machine_commands_parse() {
+        assert!(matches!(parse(&["trust", "mac", "--read-only"]).unwrap(), Command::Trust { read_only: true, write_only: false, .. }));
+        assert!(parse(&["trust", "mac", "--read-only", "--write-only"]).is_err());
+        assert!(parse(&["allow", "/srv", "--remove", "/data"]).is_err());
+        assert!(matches!(parse(&["allow"]).unwrap(), Command::Allow { folder: None, remove: None }));
+        assert!(parse(&["send", "a", "mac:", "--if-exists", "maybe"]).is_err());
+        assert!(parse(&["setup", "--trust-tailscale", "maybe"]).is_err());
+        match parse(&["send", "a b", "--to", "My Mac:x y", "--exclude", "*.log", "--exclude", ".git", "--silent", "--json"]).unwrap() {
+            Command::Send { paths, to, files, silent: true, no_wait: false } => {
+                assert_eq!((paths, to.as_deref(), files.exclude.len()), (vec!["a b".to_string()], Some("My Mac:x y"), 2));
+            }
+            _ => panic!("send"),
+        }
+        // As before: files alone go to the phone.
+        assert!(matches!(parse(&["send", "a", "b", "--no-wait"]).unwrap(), Command::Send { to: None, silent: false, no_wait: true, .. }));
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
+
+    #[tokio::test]
+    async fn send_keeps_to_the_machine_or_says_why() {
+        let root = std::env::temp_dir().join(format!("bc-{}", &crypto::uuid4()[..8]));
+        let paths = Paths { profile: "default".into(), config: root.join("config.toml"), keys: root.join("keys"), state: root.join("state"), run: root.join("run"), root: root.clone() };
+        let ctx = Ctx { paths, config: config::Config { table: toml::Table::new() }, json: true, jsonl: false, command: "send".into(), device: None, connect_ms: None };
+        let run = |args: &'static [&'static str]| execute(&ctx, parse(args).unwrap());
+        // Without a machine these would have gone to the phone.
+        for args in [&["send", "/x", "--silent"][..], &["send", "/x", "--exclude", "*.log"], &["send", "/x", "--if-exists", "skip"], &["send", "/x", "mac:y", "--no-wait"]] {
+            assert_eq!(run(args).await.unwrap_err().code, "usage", "{args:?}");
+        }
+        let e = run(&["send", "/", "notes:draft.txt"]).await.unwrap_err();
+        assert_eq!((e.code.as_str(), e.exit), ("not_set_up", 8));
+        assert!(e.message.contains("./notes:draft.txt"), "it may have been a file: {}", e.message);
+        assert!(!run(&["send", "/", "--to", "notes:draft.txt"]).await.unwrap_err().message.contains("./notes"), "--to leaves no doubt");
+        assert!(!root.exists(), "nothing was started or written");
+    }
+
+    #[test]
+    fn forgetting_a_machine_says_that_it_sticks() {
+        let list = json!({"devices": [{"id": "1", "platform": "cli"}, {"id": "2", "platform": "phone"}]});
+        let (mac, phone) = (json!({"id": "1", "name": "My Mac"}), json!({"id": "2", "name": "Phone"}));
+        assert!(is_install(&list, &mac) && !is_install(&list, &phone) && !is_install(&Value::Null, &Value::Null));
+        assert!(forget_text(&json!({"device": mac}), true).contains("run here: bridgey trust \"My Mac\""));
+        assert_eq!(forget_text(&json!({"device": phone}), false), "Forgot Phone on this side. Forget this device there too.\n", "a phone as before");
+    }
 
     #[test]
     fn notification_read_is_bounded_and_explicit() {

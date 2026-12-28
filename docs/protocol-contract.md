@@ -163,7 +163,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 17 draft; message kinds 30 core, 130 extension, 45 draft.
+Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 18 draft; message kinds 30 core, 130 extension, 47 draft.
 
 ### Feature keys
 
@@ -219,6 +219,7 @@ Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature
 | `handoff_takeover_draft1` | edition-draft | draft | no | false |
 | `notification_app_off_draft1` | edition-draft | draft | no | false |
 | `remote_edit_draft1` | edition-draft | draft | no | false |
+| `machine_files_draft1` | edition-draft | draft | no | false |
 | `media_peers_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
@@ -246,7 +247,7 @@ Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature
 
 ### Messages
 
-205 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
+207 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
 
 #### `pairing.*`
 
@@ -424,8 +425,9 @@ Explicit Android share only. Requires Clipboard grants at both ends. Copies with
 - `path`: edition extension: manifest path
 - `cameraRequestId`: edition extension (camera_draft1): string, UUID of the Mac's open camera.request that this photo answers; older Macs ignore it and simply receive a file
 - `resumable`: edition extension (files_resume_draft1): boolean, true only to a peer that shows the key, on a single file of more than 1 MiB without purpose; the receiver may answer files.resume instead of files.accept
+- `machine`: edition extension (machine_files_draft1): object {batch (UUID), i (integer)}, only for a file of a batch the receiver planned (machine.request). The receiver places it by the batch and refuses an unknown one with files.cancel and an encrypted code
 
-Outside the frozen v1 shape (gated by a draft key): `resumable`.
+Outside the frozen v1 shape (gated by a draft key): `resumable`, `machine`.
 
 Answered by `files.accept`, `files.rejected`, `files.resume`.
 
@@ -2382,5 +2384,34 @@ A remote action: refused unless this Mac is allowed on the phone. At most one ev
 - `idleSeconds`: integer 0..86400, only for active (0..119) or idle (120..86400)
 
 Trusted protocol-2 peers only, both presence keys enabled. Receiver freshness uses its monotonic arrival clock and expires at 20 seconds. New session, disconnect, revocation and forgetting invalidate activity. No keys, app names or screen content. Aggregate idle sampled every two seconds only with subscribers; state/input changes or ten-second keepalive publish. Lock/sleep reports immediately. Sequence fences survive same-session opt-out. Shared vectors: protocol/test-vectors/device-presence-v1.json.
+
+#### `machine.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `machine.request` | edition-draft | draft | either | machine_files_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | cli |
+| `machine.response` | edition-draft | draft | either | machine_files_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | cli |
+
+`machine.request`
+
+- `version`: integer, 1
+- `id`: string, UUID chosen by the asker
+- `op`: list | put | entries | same | finish | get | cancel; each with its own fields (docs/protocol.md, Files between machines)
+- `batch`: string, UUID, with every op but list
+- `caller`: optional string, at most 64 characters, with list, put and get: the calling program for the other machine's log; a claim, never a permission
+
+Answered by `machine.response`.
+
+Between two installs of the bridgey command only. For every request the receiver checks, in this order: machines are enabled here, the peer is a trusted machine here, the access the op needs, and the folder policy. Nothing the peer sends can stand in for any of them. The files of a batch travel as files.offer with one more encrypted field, machine {batch, i}, and are placed by the batch.
+
+`machine.response`
+
+- `version`: integer, 1
+- `id`: string, the request's
+- `ok`: boolean
+- `last`: boolean, false while more parts of the answer follow; an empty part says the other end is still working
+- `error`: with ok false: {code ([a-z_]{1,32}), message (at most 1,000 characters)}
+
+The other fields depend on the op (docs/protocol.md, Files between machines). An answer whose id nobody waits for is ignored.
 
 <!-- END GENERATED -->
