@@ -196,10 +196,12 @@ impl Daemon {
         let connect_ms = started.elapsed().as_millis() as u64;
         let status = self.status_json();
         let s = status["sessions"].as_array().and_then(|a| a.iter().find(|s| s["device"] == peer.device_id.as_str())).cloned().unwrap_or(Value::Null);
+        // The friendly route word (same as bridgey machines): the raw session route does not tell a tailnet apart.
+        let route = (!s.is_null()).then(|| self.route_to(&peer.device_id)).flatten();
         let battery = self.battery(&peer.device_id).map(|(l, c, at)| json!({"level": l, "charging": c, "at": at}));
         let map = self.features(&peer.device_id);
         Ok(json!({
-            "device": device_json(&peer), "route": s["route"], "relay": s["relay"], "relayName": s["relay"].as_str().map(relay_name), "rttMs": s["rttMs"],
+            "device": device_json(&peer), "route": route.map(Value::from).unwrap_or(s["route"].clone()), "relay": s["relay"], "relayName": s["relay"].as_str().map(relay_name), "rttMs": s["rttMs"],
             "connectMs": connect_ms, "since": s["since"], "battery": battery, "control": status["control"],
             "granted": GRANTS.iter().filter(|g| map.get(g.1) == Some(&Value::Bool(true))).map(|g| g.0).collect::<Vec<_>>(),
         }))

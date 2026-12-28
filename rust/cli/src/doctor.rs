@@ -214,10 +214,15 @@ pub async fn run(paths: &Paths, config: &Config, connect_ms: u64) -> Vec<Check> 
                     Some("relay") => format!("relay ({})", s["relayName"].as_str().unwrap_or("?")),
                     Some("vpn") => "private network".into(),
                     Some("lan") => "same network".into(),
+                    Some("tailscale") => "Tailscale".into(),
                     Some(r) => r.to_string(),
                     None => "?".into(),
                 };
-                checks.push(check(&format!("route to {name}"), Level::Ok, format!("{route}, round trip {} ms", s["rttMs"]), s.clone()));
+                let detail = match s["rttMs"].as_f64() {
+                    Some(ms) => format!("{route}, round trip {ms:.0} ms"),
+                    None => route,
+                };
+                checks.push(check(&format!("route to {name}"), Level::Ok, detail, s.clone()));
             }
             // A laptop that sleeps is nothing wrong with this host.
             Err(e) => checks.push(check(&format!("route to {name}"), if machine { Level::Warn } else { Level::Fail }, e.message.clone(), e.to_json())),
