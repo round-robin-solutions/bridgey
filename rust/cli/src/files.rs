@@ -103,6 +103,15 @@ pub fn too_large(path: &str, limit: u64) -> CliError {
     CliError::new("too_large", format!("{path}: Too large: Bridgey sends files up to {} GB", transfer::limit_gb(limit)))
 }
 
+/// Why `bridgey send` stops when the other end refuses the offer: a phone's permission, or a server's inbox that is off.
+pub fn files_refused(peer: &str, me: &str) -> CliError {
+    CliError::new(
+        "not_granted",
+        format!("{peer} is not taking files from this device. If it is a phone, turn on \"Send you files\" there: Bridgey, Devices, {me}, Permissions. If it is a server, run this on it: bridgey config set inbox.receive on"),
+    )
+    .with("feature", "files")
+}
+
 /// Why `bridgey send` stops after hashing a file: its length changed while it was read (a download still running).
 pub fn changed(path: &str) -> CliError {
     CliError::new("file_changed", format!("{path}: The file changed while Bridgey was reading it. Try again when it has finished."))
@@ -223,7 +232,7 @@ pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgo
         };
         match r.kind.as_str() {
             "files.accept" => break 0,
-            "files.rejected" => return Err(Failed { state: "rejected", error: crate::daemon::not_granted(peer, "files", o.me) }),
+            "files.rejected" => return Err(Failed { state: "rejected", error: files_refused(peer, o.me) }),
             "agent.request_result" => {
                 if let Some(e) = refusal(r.payload.as_ref().unwrap_or(&Value::Null), peer, o.me) {
                     return Err(Failed { state: "rejected", error: e });
@@ -596,6 +605,11 @@ impl InboxState {
     }
 }
 
+/// `files.cancel` with the encrypted reason, `insufficient_space` or `busy`, so the sender can say why.
+fn refuse_with(h: &Handle, id: &str, code: &str) {
+    h.send_encrypted("files.cancel", json!({"version": 1, "transferId": id, "code": code}).to_string().into_bytes(), Some(id.into()));
+}
+
 impl Inbox {
     /// The inbox, with the records of partials kept from an earlier run, less those that can no longer be resumed
     /// (expired, nothing verified, gone or shorter than recorded), whose files are deleted.
@@ -683,9 +697,11 @@ impl Inbox {
         if other_purpose || transfer_id != outer || !crypto::is_uuid(transfer_id) || name.is_empty() || size > transfer::max_file(keys.large) {
             return cancel();
         }
-        let taken = st.incoming.contains_key(transfer_id) || st.ended.iter().any(|e| e == transfer_id);
-        if taken || st.incoming.values().filter(|i| i.peer == peer).count() >= MAX_INCOMING {
+        if st.incoming.contains_key(transfer_id) || st.ended.iter().any(|e| e == transfer_id) {
             return cancel();
+        }
+        if st.incoming.values().filter(|i| i.peer == peer).count() >= MAX_INCOMING {
+            return refuse_with(h, &outer, "busy");
         }
         let name = transfer::safe_name(name);
         let dir = st.config.dir.clone();
@@ -734,7 +750,7 @@ impl Inbox {
                 if let Some((needed, free, floor)) = st.short_of_room(&dir, size.saturating_sub(r.length)) {
                     st.release(&part, true);
                     self.tell(Report::NoSpace { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size, needed, free, floor, during: false });
-                    return cancel();
+                    return refuse_with(h, &outer, "insufficient_space");
                 }
                 match (opened, prefix) {
                     (Ok((reader, file)), Some(prefix)) => {
@@ -755,7 +771,7 @@ impl Inbox {
         // cannot take: `files.cancel`.
         if let Some((needed, free, floor)) = st.short_of_room(&dir, size) {
             self.tell(Report::NoSpace { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size, needed, free, floor, during: false });
-            return cancel();
+            return refuse_with(h, &outer, "insufficient_space");
         }
         let part = transfer::part_path(&dir, transfer_id);
         let Ok(file) = create_partial(&part) else { return refuse("storage") };
@@ -908,7 +924,7 @@ impl Inbox {
                 st.ended(id);
                 self.tell(Report::NoSpace { transfer_id: id.into(), device: i.peer.clone(), name: i.name.clone(), size: i.size, needed, free, floor, during: true });
                 drop(st);
-                h.send_outer("files.cancel", id, None);
+                refuse_with(&h, id, "insufficient_space");
                 return;
             }
         }

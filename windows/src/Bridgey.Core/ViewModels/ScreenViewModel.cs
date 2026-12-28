@@ -39,7 +39,7 @@ public sealed partial class ScreenViewModel(IBridgeyClient client, Func<string, 
             case "too_soon":
                 break;
             case "feature_off":
-                item.Ended("Turn on Show phone screens in Settings here, and screen sharing for this PC on the phone.");
+                item.Ended($"Turn on Show phone screens in Settings here, and Share screen with other devices on {device.Name}.");
                 break;
             default:
                 item.Ended($"{device.Name} isn't connected.");

@@ -38,7 +38,7 @@ final class SetupScreenshots: XCTestCase {
         model.rings = deviceRings(trusted: [], peers: [peer(phoneID, "OnePlus 11"), peer(tabletID, "Pixel Tablet")], state: .idle)
         model.globalFeatures = Dictionary(uniqueKeysWithValues: BridgeyFeature.allCases.map { ($0, $0 != .media && $0 != .remoteInput) })
         model.receiveFolderPath = NSHomeDirectory() + "/Downloads/Bridgey"
-        model.shortcutKeys = [.clipboard: "C", .call: "P", .link: "Off", .ping: "Off"]
+        model.shortcutKeys = [.clipboard: "\u{2303}\u{2325}C", .call: "\u{2303}\u{2325}P"]
         model.channel = .stable
         model.automaticallyChecks = true
         model.updatesAvailable = true

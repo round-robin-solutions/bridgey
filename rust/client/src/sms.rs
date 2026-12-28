@@ -836,6 +836,8 @@ struct Outgoing {
     state: String,
     reason: Option<String>,
     via: Option<String>,
+    /// Failed here without the phone's answer, so it may have been sent all the same.
+    unconfirmed: bool,
 }
 
 impl Outgoing {
@@ -845,11 +847,16 @@ impl Outgoing {
     fn is_final(&self) -> bool {
         self.failed() || self.state == "delivered"
     }
+    fn unanswered(&mut self) {
+        self.state = "failed".into();
+        self.reason = Some("failed".into());
+        self.unconfirmed = true;
+    }
     fn notification_reply(&self) -> bool {
         matches!(self.target, Target::Notification(_))
     }
     fn to_json(&self) -> Value {
-        let mut v = json!({"requestId": self.id, "body": self.body, "state": self.state, "reason": self.reason, "via": self.via, "date": self.created_ms});
+        let mut v = json!({"requestId": self.id, "body": self.body, "state": self.state, "reason": self.reason, "via": self.via, "date": self.created_ms, "unconfirmed": self.unconfirmed});
         match &self.target {
             Target::Thread(t) => v["threadId"] = json!(t),
             Target::Address(a) => v["address"] = json!(a),
@@ -975,8 +982,7 @@ fn timed_out(inner: &Inner, device_id: &str, id: &str) {
         Pending::Send => {
             let failed = with(inner, device_id, |p| {
                 p.outgoing.iter_mut().find(|o| o.id == id && o.state == "sending").map(|o| {
-                    o.state = "failed".into();
-                    o.reason = Some("failed".into());
+                    o.unanswered();
                     o.clone()
                 })
             });
@@ -1105,12 +1111,14 @@ fn reconcile_outgoing(p: &mut PhoneData, messages: &[Message]) {
         return;
     }
     p.outgoing.retain(|o| {
-        if o.failed() {
+        if o.failed() && !o.unconfirmed {
             return true;
         }
+        // The clocks may differ. An unconfirmed text gets less room: an earlier one with the same words must not hide it.
+        let slack = if o.unconfirmed { 5_000 } else { 120_000 };
         !sent.iter().any(|m| {
             m.body == o.body
-                && m.date >= o.created_ms - 120_000
+                && m.date >= o.created_ms - slack
                 && match &o.target {
                     Target::Thread(t) => m.thread_id == *t,
                     Target::Address(a) => same_number(&m.address, a),
@@ -1305,6 +1313,7 @@ pub(crate) fn receive(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) 
                 let o = &mut p.outgoing[index];
                 o.state = status.status.clone();
                 o.reason = status.reason.clone();
+                o.unconfirmed = false;
                 if status.via.is_some() {
                     o.via = status.via.clone();
                 }
@@ -1606,7 +1615,7 @@ fn messages_json(inner: &Inner, device_id: &str, thread: i64) -> Value {
 fn send(inner: &Inner, device_id: &str, body: &str, target: Target, sub_id: Option<i64>) -> Value {
     let id = crate::crypto::uuid4();
     let Some(payload) = send_request(&id, body, &target, sub_id) else { return phone::error("invalid") };
-    let o = Outgoing { id: id.clone(), target, body: body.to_string(), sub_id, created_ms: now_ms(), state: "sending".into(), reason: None, via: None };
+    let o = Outgoing { id: id.clone(), target, body: body.to_string(), sub_id, created_ms: now_ms(), state: "sending".into(), reason: None, via: None, unconfirmed: false };
     // Listed before it goes, so a quick answer finds it.
     with(inner, device_id, |p| {
         p.outgoing.push(o.clone());
@@ -1684,8 +1693,7 @@ pub(crate) fn disconnected(inner: &Inner, device_id: &str) {
         p.contacts_request = None;
         let mut failed = Vec::new();
         for o in p.outgoing.iter_mut().filter(|o| o.state == "sending") {
-            o.state = "failed".into();
-            o.reason = Some("failed".into());
+            o.unanswered();
             failed.push(o.clone());
         }
         failed

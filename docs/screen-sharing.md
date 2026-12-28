@@ -7,10 +7,10 @@ it, a separate grant and key (`phone_control_draft1`, "The Mac controls the phon
 
 ## How it works
 
-1. Both switches are on: Settings > Media and quick actions > Share screen with Macs on the phone (per
-   Mac), Settings > Remote control > Show phone screens on the Mac. Setup asks too ("Let your Mac see
+1. Both switches are on: Settings > Control > Share screen with other devices on the phone (with one row
+   per device), Settings > Control > Show phone screens on the Mac. Setup asks too ("Let your other devices see
    this screen?"), and the Remote control bundle includes it.
-2. Either the Mac asks (Show Phone Screen in the panel's File menu or the device menu sends
+2. Either the Mac asks (Show Screen in the phone's menu in the panel sends
    `screen.request`; the phone shows "MacBook Air wants to see your screen" with Share and Not now),
    or the person starts it on the phone (the Mac's device page, or the Share screen Quick Settings
    tile).
@@ -23,7 +23,9 @@ it, a separate grant and key (`phone_control_draft1`, "The Mac controls the phon
    `screen.started`, and frames follow.
 5. While it runs the phone shows "Your screen is being shared with MacBook Air" with Stop, and
    Android 15 and later add their own status bar indicator. Stop on either side, the window closing,
-   the phone's screen turning off, a disconnect or a switch going off ends it.
+   the phone's screen turning off, a disconnect or a switch going off ends it. When the phone or the
+   connection ends it, the Mac's window stays, black, with the reason and **Show again**, which asks
+   the phone as in step 2.
 
 Encoder settings: H.264, long side at most 1,600 pixels (stepping down to 1,280 and 960 when the
 encoder cannot do it), 30 frames a second, no B-frames, the previous frame repeated after 100 ms of
@@ -119,7 +121,7 @@ phone, so the share falls back to Bridgey control's accessibility screenshots:
 - **When.** The phone is unlocked with its screen on, it runs Android 11 or later, and Bridgey control is
   connected. Otherwise the request waits for someone at the phone exactly as before, and `screen.status`
   `waiting` tells the Mac why (`needs`: `unlock`, `android_11` or `accessibility`), which the Mac shows in
-  its panel. The phone's Settings > Remote control says what is missing too.
+  its panel. The phone's Settings > Control says what is missing too.
 - **Frames.** `ScreenshotFrameSource` asks for one screenshot at a time, at most one every 340 ms (Android
   refuses two within 333 ms), so about 3 a second, and draws each onto the encoder's input surface with
   Android's mirroring fit (aspect kept, centred). The encoder, pacing, acks, stats and phone control are the
@@ -136,7 +138,7 @@ phone, so the share falls back to Bridgey control's accessibility screenshots:
   Locking the phone or turning its screen off ends the share; a request that waited for the unlock starts
   once the phone is unlocked (on Android's "user present", which comes before the keyguard stops reading
   locked, and otherwise by looking again every half second while the screen is on at the lock screen). Lowering access (the Mac to Ask each time or Off, the switch off for a Mac on
-  Default, Share screen with Macs off, the device an agent) ends it at once. There is no foreground service
+  Default, Share screen with other devices off, the device a server) ends it at once. There is no foreground service
   of its own: Bridgey's connection service and the bound accessibility service keep the app alive.
 - **On the Mac.** The window's header says "Slower mode" before its numbers.
 - **Checked live (26 Nov, Android 16 emulator, a throwaway Mac test instance):** an update keeps Bridgey control

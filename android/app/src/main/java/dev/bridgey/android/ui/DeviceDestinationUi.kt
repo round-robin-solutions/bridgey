@@ -56,7 +56,7 @@ object DeviceDestinationSelection {
 fun destinationChoices(context: Context, pairing: PairingCoordinator, feature: BridgeyFeature): List<DeviceDestination> {
     val connected = pairing.connections.value.associateBy { it.deviceId }
     val suggestion = pairing.suggestedDevice(feature)
-    return DeviceDestinationSelection.ordered(pairing.trustedDevices.value.filterNot { it.isAgent }.map { device ->
+    val computers = DeviceDestinationSelection.ordered(pairing.trustedDevices.value.filterNot { it.isAgent }.map { device ->
         val available = connected.containsKey(device.id) && pairing.isFeatureAvailable(feature, device.id)
         val suggested = available && suggestion.deviceId == device.id
         val detail = when {
@@ -68,6 +68,13 @@ fun destinationChoices(context: Context, pairing: PairingCoordinator, feature: B
         }
         DeviceDestination(device.id, device.name, available, detail, suggested)
     })
+    // Servers take files only, listed last and never suggested: the person picks one.
+    if (feature != BridgeyFeature.FILES) return computers
+    return computers + pairing.trustedDevices.value.filter { it.isAgent }.map { server ->
+        val block = pairing.serverFilesBlock(server.id)
+        val detail = block?.let { serverFilesText(context, it, server.name) } ?: context.getString(R.string.destination_connected)
+        DeviceDestination(server.id, server.name, available = block == null, detail = detail)
+    }
 }
 
 @Composable

@@ -69,7 +69,7 @@ internal val MAC_TO_PHONE_MIRROR_KINDS = setOf(AgentKinds.CODES_FOUND, AgentKind
 
 /**
  * What an agent may send at all (anything else from an agent is dropped): the session itself, the agent kinds,
- * and the existing kinds its grants cover (Set your clipboard, Ring this phone, Send you files).
+ * and the existing kinds its grants cover (Set your clipboard, Ring your phone, Send you files).
  */
 internal fun agentMaySend(kind: String): Boolean = kind in AGENT_TO_PHONE_KINDS || kind in AGENT_SESSION_KINDS || kind in AGENT_GRANTED_KINDS
 
@@ -86,7 +86,8 @@ private val AGENT_GRANTED_KINDS = setOf(
 /**
  * What this phone may send to an agent (Session.write drops anything else): answers to its requests, the agent
  * messages, battery while See battery is on (checked where it is sent), and the session itself. The phone never
- * pushes its own clipboard, notifications, files, texts, settings, focus or updates to an agent.
+ * pushes its own clipboard, notifications, files, texts, settings, focus or updates to an agent. A file the person
+ * sends to a server is the one exception, admitted per transfer ([personsFileToAgent]).
  */
 internal fun phoneMaySendToAgent(kind: String): Boolean = kind in PHONE_TO_AGENT_KINDS
 

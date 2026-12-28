@@ -128,6 +128,8 @@ Beta 2). The iOS app runs the same client but its first slice enables only pairi
 | `share_receive_draft1` | draft | 0.10 Beta 27, 11 Nov | Android, Mac | none | Share flow live checks are blocked ([phone-share-flow.md](phone-share-flow.md)) |
 | `handoff_takeover_draft1` | draft | 0.10 Beta 19, 1 Nov | Mac (to other Macs) | no messages | Macs sent it before the contract listed it (found by the v1 gaps work); a new entry starts as draft |
 | `notification_app_off_draft1` | draft | after the freeze | Android, Mac | none | Added after the freeze under its own key: Stop forwarding an app from the Mac's activity stream |
+| `remote_edit_draft1` | draft | after the freeze | Android, Mac | `protocol-v1.json` (`remoteEdit`) | Added after the freeze under its own key: Copy and Paste in remote control, as `input.edit`, because `input.key` is frozen |
+| `media_peers_draft1` | draft | after the freeze | Android, Mac, Windows, Linux (rust/client) | `media-peers-v1.json` | Added after the freeze under its own key: the Mac shows and controls what plays on phones and other computers, with the frozen `quick.request` and `media.state`; no messages of its own |
 
 ### Message kinds
 

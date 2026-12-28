@@ -102,7 +102,7 @@ media and documents the way Telegram shows them, and media from the phone that f
 | B3 | Ordinary folders sent from the Mac's send sheet stay governed by "Folders sent to this phone"; the write switch gates only browser uploads | Call (keeps the first slice unchanged) |
 | B4 | Downloads, single files included, are `into` folder transfers answering `places.download`: verified, journaled and resumable like folders | Call |
 | B5 | Uploads never merge or replace: a clashing top-level item becomes "Name (1)" or "name (1).ext" | Call; deleting and renaming are out of scope |
-| B6 | Recent documents come only from granted places (Android has no other way without broad permission); media from MediaStore with `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO` (new), partial access handled. Access is `partial` only for the photos the person chose (Android 14+: `READ_MEDIA_VISUAL_USER_SELECTED` without `READ_MEDIA_IMAGES`); all photos without videos (what Send a fresh screenshot asks for) is `full`, and setup keeps asking for videos. It is read on every `media.list`, so Refresh or a reconnect clears the banner once all photos are allowed | Rahul |
+| B6 | Recent documents come only from granted places (Android has no other way without broad permission); media from MediaStore with `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO` (new), partial access handled. Access is `partial` only for the photos the person chose (Android 14+: `READ_MEDIA_VISUAL_USER_SELECTED` without `READ_MEDIA_IMAGES`); all photos without videos (what Bridgey once asked for) is `full`, and setup keeps asking for videos. It is read on every `media.list`, so Refresh or a reconnect clears the banner once all photos are allowed | Rahul |
 | B7 | Thumbnails: batched `media.thumbnails`, WebP (Android 11+) or JPEG, at most 24 KiB each, visible first, sized per item so the short edge covers a square grid cell on Retina (384 or 512 px longest edge by aspect; tall screenshots are capped by the protocol's 512 px at about 229 px across), up to three requests at once that are cancelled only when nothing in them is wanted, sent by the phone as each is ready, a low-priority lane that yields to file chunks and control messages. Design and numbers: [files-browse-performance.md](files-browse-performance.md) | Rahul's spec; sizes and pipeline a call |
 | B8 | Hover prefetch after 150 ms, at most 3 in flight, kept when more than half arrived, LAN routes only (Tailscale counts as relay) | Rahul |
 | B9 | The Mac serves no places: folders from the phone use the Mac's own setting (Received files, or ask) | Call |
@@ -169,7 +169,7 @@ names). On the phone, Perfetto or `adb logcat` around opening the attach sheet.
   2 MB is cached on hover).
 - Drag-out to Finder does not resume after the Mac app restarts (the journal stays, the file
   promise is gone); the Download button path resumes.
-- Deleting, renaming and New Folder from the Phone files window.
+- Deleting and renaming from the Phone files window.
 - Hover prefetch on relay and metered routes (off until routes are classified).
 - Several downloads in a row are asked one at a time.
 - Copy and Download Optimised fetch like Quick Look (private cache, no resume after a disconnect;
@@ -191,4 +191,6 @@ names). On the phone, Perfetto or `adb logcat` around opening the attach sheet.
 | 10 | Optimised send of an iPhone photo (1280 px WebP) | WebP on the phone, no location |
 | 11 | History search and Show in Finder; Forget device | Entries found; Forget removes that phone's entries |
 | 12 | Select three photos and a video, Command-C, paste in Finder, Mail and Messages; Option-Command-C, paste again | Smaller copies first, then the originals; nothing appears on the phone's clipboard |
-| 13 | `adb logcat` and Console during 1 to 12 | No file names, paths or place labels |
+| 13 | With a second device connected, cut the phone's Wi-Fi for a minute while scrolled down in a folder | The window stays on the phone and says it is away, with the list where it was; it updates by itself when the phone is back |
+| 14 | Drop files on an empty folder, then on Photos and Videos; New Folder from the plus button | Into the folder; to the phone's default folder; the folder appears |
+| 15 | `adb logcat` and Console during 1 to 14 | No file names, paths or place labels |

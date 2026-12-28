@@ -10,6 +10,12 @@ import UniformTypeIdentifiers
 struct TransferDevice: Identifiable, Equatable {
     let id: String
     let name: String
+    /// "macos", "android" and so on, for its picture.
+    var platform: String?
+    /// Paired but not connected: what is sent to it waits until it is back.
+    var away = false
+    /// Away because it was disconnected on this Mac, so it stays away until Connect.
+    var held = false
 }
 
 /// What the window shows apart from the live card's rows and speeds (TransfersLiveFeed), worked out by
@@ -24,6 +30,8 @@ struct TransfersWindowState: Equatable {
     var devices: [TransferDevice] = []
     /// Connected devices: Send Files and Send to.
     var connected: [TransferDevice] = []
+    /// Paired devices that are away: a send to one waits for it.
+    var away: [TransferDevice] = []
     /// History items whose file is no longer where it was.
     var missing: Set<String> = []
     var today: String?
@@ -36,17 +44,24 @@ struct TransfersWindowState: Equatable {
 }
 
 struct TransfersWindowActions {
-    /// Send Files…: the open panel, then the device picker when more than one device is connected.
+    /// Send Files…: the open panel, then the device picker unless exactly one device is connected.
     var chooseFiles: () -> Void = {}
     var send: ([URL], String) -> Void = { _, _ in }
     var cancel: (String) -> Void = { _ in }
-    var retry: (TransferItem) -> Void = { _ in }
+    var cancelAll: () -> Void = {}
+    var retry: ([TransferItem]) -> Void = { _ in }
     var resume: (String) -> Void = { _ in }
-    var open: (URL) -> Void = { _ in }
-    var quickLook: (URL) -> Void = { _ in }
-    var showInFinder: (URL) -> Void = { _ in }
-    var copy: (URL) -> Void = { _ in }
-    var remove: (TransferItem) -> Void = { _ in }
+    /// A click on an item, with Command and with Shift.
+    var click: (String, Bool, Bool) -> Void = { _, _, _ in }
+    /// What a drag or a menu on an item acts on, and the files of those that are still there. Read when it happens: a
+    /// row on screen does not redraw when the selection changes elsewhere.
+    var targets: (TransferItem) -> [TransferItem] = { [$0] }
+    var urls: ([TransferItem]) -> [URL] = { $0.compactMap(\.localURL) }
+    var open: ([URL]) -> Void = { _ in }
+    var quickLook: ([URL]) -> Void = { _ in }
+    var showInFinder: ([URL]) -> Void = { _ in }
+    var copy: ([URL]) -> Void = { _ in }
+    var remove: ([TransferItem]) -> Void = { _ in }
     var clear: () -> Void = {}
     var openFolder: () -> Void = {}
 }
@@ -56,10 +71,14 @@ struct TransfersWindowView: View {
     /// The live card's rows and speeds. Only the card observes them.
     let live: TransfersLiveFeed
     @Binding var filter: TransfersFilter
-    @Binding var selection: String?
-    /// Files waiting for the device picker (Send Files… or a drop with more than one device connected).
+    let selection: Set<String>
+    /// Files waiting for the device picker (Send Files… or a drop, unless exactly one device is connected).
     @Binding var pendingSend: [URL]?
+    /// Several items the Delete key would take off the list, once that is confirmed.
+    var removing: Binding<[TransferItem]?> = .constant(nil)
     var scrollToken = 0
+    /// The item the keyboard moved to, scrolled into view.
+    var revealed: String?
     var actions = TransfersWindowActions()
 
     @State private var confirmClear = false
@@ -77,20 +96,20 @@ struct TransfersWindowView: View {
         GeometryReader { proxy in
             let width = proxy.size.width
             VStack(spacing: 0) {
-                TransfersHeader(canSend: !state.connected.isEmpty, query: $filter.query, compact: width < 640, choose: actions.chooseFiles)
+                TransfersHeader(canSend: !devices.isEmpty, query: $filter.query, compact: width < 640, choose: actions.chooseFiles)
                 if !state.items.isEmpty { filters(width: width) }
                 if state.hasLive {
                     // A short window keeps one detailed row, so the history still shows.
                     TransfersLiveCard(feed: live, routes: state.routes, previews: state.previews, durations: state.durations,
-                                      limit: proxy.size.height < 520 ? 1 : 2, cancel: actions.cancel)
+                                      limit: proxy.size.height < 520 ? 1 : 2, cancel: actions.cancel, cancelAll: actions.cancelAll)
                         .padding(.horizontal, Self.inset)
                         .transition(liveTransition)
                 }
                 TransfersHistoryList(items: state.items, filter: filter, selection: selection, missing: state.missing,
-                                     connected: state.connected, day: Calendar.current.startOfDay(for: state.now),
+                                     devices: devices, day: Calendar.current.startOfDay(for: state.now),
                                      width: width - Self.inset * 2, previews: state.previews, durations: state.durations,
-                                     hoveredID: state.hoveredID, scrollToken: scrollToken, actions: actions,
-                                     select: { selection = $0 }, confirmClear: { confirmClear = true })
+                                     hoveredID: state.hoveredID, scrollToken: scrollToken, revealed: revealed, actions: actions,
+                                     confirmClear: { confirmClear = true })
                     .equatable()
                 footer
             }
@@ -102,8 +121,9 @@ struct TransfersWindowView: View {
         .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: dropTargeted)
         .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: pendingSend != nil)
         .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: confirmClear)
+        .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: removing.wrappedValue != nil)
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            guard !state.connected.isEmpty else { return false }
+            guard !devices.isEmpty else { return false }
             TransfersDrop.urls(from: providers) { urls in
                 guard !urls.isEmpty else { return }
                 if state.connected.count == 1 { actions.send(urls, state.connected[0].id) } else { pendingSend = urls }
@@ -111,6 +131,9 @@ struct TransfersWindowView: View {
             return true
         }
     }
+
+    /// Where a send can go: the connected devices, then those that are away.
+    private var devices: [TransferDevice] { state.connected + state.away }
 
     private var liveTransition: AnyTransition {
         reduce ? .opacity : .opacity.combined(with: .offset(y: -10)).combined(with: .scale(scale: 0.98, anchor: .top))
@@ -260,14 +283,25 @@ struct TransfersWindowView: View {
     @ViewBuilder private var overlays: some View {
         if let urls = pendingSend {
             TransfersDialog(dismiss: { pendingSend = nil }) {
-                TransfersDevicePicker(devices: state.connected, routes: state.routes,
+                TransfersDevicePicker(devices: devices, routes: state.routes,
                                       pick: { id in pendingSend = nil; actions.send(urls, id) },
                                       cancel: { pendingSend = nil })
             }
             .transition(.opacity)
         } else if confirmClear {
             TransfersDialog(dismiss: { confirmClear = false }) {
-                TransfersClearConfirm(clear: { confirmClear = false; actions.clear() }, cancel: { confirmClear = false })
+                TransfersClearConfirm(title: L10n.text("history.clear.title", fallback: "Clear transfer history?"),
+                                      detail: L10n.text("history.clear.body", fallback: "Files stay where they are; only this list is cleared."),
+                                      button: L10n.text("history.clear", fallback: "Clear History"),
+                                      clear: { confirmClear = false; actions.clear() }, cancel: { confirmClear = false })
+            }
+            .transition(.opacity)
+        } else if let items = removing.wrappedValue {
+            TransfersDialog(dismiss: { removing.wrappedValue = nil }) {
+                TransfersClearConfirm(title: String(format: L10n.text("history.remove.many", fallback: "Remove %d items from the history?"), items.count),
+                                      detail: L10n.text("history.remove.body", fallback: "The files stay where they are."),
+                                      button: L10n.text("history.remove", fallback: "Remove from History"),
+                                      clear: { removing.wrappedValue = nil; actions.remove(items) }, cancel: { removing.wrappedValue = nil })
             }
             .transition(.opacity)
         }
@@ -281,9 +315,10 @@ struct TransfersWindowView: View {
 private struct TransfersHistoryList: View, Equatable {
     let items: [TransferItem]
     let filter: TransfersFilter
-    let selection: String?
+    let selection: Set<String>
     let missing: Set<String>
-    let connected: [TransferDevice]
+    /// Where a send can go, connected devices first.
+    let devices: [TransferDevice]
     /// The start of the day the history was worked out on (Today and Yesterday).
     let day: Date
     let width: CGFloat
@@ -291,8 +326,8 @@ private struct TransfersHistoryList: View, Equatable {
     let durations: [String: String]
     let hoveredID: String?
     let scrollToken: Int
+    let revealed: String?
     let actions: TransfersWindowActions
-    let select: (String) -> Void
     let confirmClear: () -> Void
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
@@ -301,14 +336,15 @@ private struct TransfersHistoryList: View, Equatable {
     /// What it draws. The closures stay out: they call the same coordinator and window model whichever copy runs them.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.items == rhs.items && lhs.filter == rhs.filter && lhs.selection == rhs.selection && lhs.missing == rhs.missing
-            && lhs.connected == rhs.connected && lhs.day == rhs.day && lhs.width == rhs.width && lhs.previews == rhs.previews
+            && lhs.devices == rhs.devices && lhs.day == rhs.day && lhs.width == rhs.width && lhs.previews == rhs.previews
             && lhs.durations == rhs.durations && lhs.hoveredID == rhs.hoveredID && lhs.scrollToken == rhs.scrollToken
+            && lhs.revealed == rhs.revealed
     }
 
     var body: some View {
         let shown = items.filter(filter.matches)
         if items.isEmpty {
-            TransfersEmpty(connected: !connected.isEmpty)
+            TransfersEmpty(connected: !devices.isEmpty)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if shown.isEmpty {
             Text(L10n.text("history.noMatch", fallback: "Nothing matches"))
@@ -318,7 +354,7 @@ private struct TransfersHistoryList: View, Equatable {
         } else {
             let columns = TransfersGrid.columns(width: width)
             let lines = TransferHistoryLine.lines(TransferDays.group(shown, now: day, locale: locale), columns: columns)
-            TransfersScroll(token: scrollToken) {
+            TransfersScroll(token: scrollToken, line: revealed.flatMap { TransferHistoryLine.id(of: $0, in: lines) }) {
                 Color.clear.frame(height: 0).id(TransfersScrollAnchor.history)
                 ForEach(lines) { line in
                     self.line(line, cardWidth: TransfersGrid.cardWidth(width: width, columns: columns))
@@ -345,43 +381,49 @@ private struct TransfersHistoryList: View, Equatable {
         case let .grid(_, row, last):
             HStack(spacing: TransfersGrid.gap) {
                 ForEach(row) { item in
-                    TransferCard(item: item, width: cardWidth, missing: missing.contains(item.id), selected: selection == item.id,
+                    TransferCard(item: item, width: cardWidth, missing: missing.contains(item.id), selected: selection.contains(item.id),
                                  hoveredFixture: hoveredID == item.id, preview: previews[item.id], duration: durations[item.id],
-                                 connected: connected, menu: { menuItems(item) }, actions: actions, select: { select(item.id) })
+                                 devices: devices, menu: { menuItems(item) }, confirmClear: confirmClear, actions: actions)
                         .equatable()
                 }
             }
             .padding(.bottom, last ? 6 : TransfersGrid.gap)
         case let .row(item):
-            TransferHistoryRow(item: item, missing: missing.contains(item.id), selected: selection == item.id,
+            TransferHistoryRow(item: item, missing: missing.contains(item.id), selected: selection.contains(item.id),
                                hoveredFixture: hoveredID == item.id, preview: previews[item.id], duration: durations[item.id],
-                               connected: connected, menu: { menuItems(item) }, actions: actions, select: { select(item.id) })
+                               devices: devices, menu: { menuItems(item) }, confirmClear: confirmClear, actions: actions)
                 .equatable()
                 .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: 6)))
         }
     }
 
-    /// More and the context menu: Open, Quick Look, Show in Finder, Copy, Send to, Retry or Resume, Remove from History,
-    /// Clear History.
+    /// More and the context menu, for the item or the selection it is in: Open, Quick Look, Show in Finder, Copy, Send
+    /// to, Retry or Resume, Remove from History, Clear History.
     private func menuItems(_ item: TransferItem) -> [PopUpMenuItem] {
-        let url = item.localURL
-        let available = url != nil && !missing.contains(item.id)
+        let targets = actions.targets(item)
+        let urls = actions.urls(targets)
+        let available = !urls.isEmpty
         var items: [PopUpMenuItem] = [
-            PopUpMenuItem(title: L10n.text("action.open", fallback: "Open"), enabled: available) { if let url { actions.open(url) } },
-            PopUpMenuItem(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"), enabled: available) { if let url { actions.quickLook(url) } },
-            PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), enabled: available) { if let url { actions.showInFinder(url) } },
-            PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), enabled: available) { if let url { actions.copy(url) } },
-            PopUpMenuItem(title: L10n.text("transfers.window.sendTo", fallback: "Send to"), enabled: available,
-                          submenu: connected.map { device in PopUpMenuItem(title: device.name) { if let url { actions.send([url], device.id) } } }) {},
+            PopUpMenuItem(title: L10n.text("action.open", fallback: "Open"), symbol: "arrow.up.forward.app", enabled: available) { actions.open(urls) },
+            PopUpMenuItem(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"), symbol: "eye", enabled: available) { actions.quickLook(urls) },
+            PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), symbol: "magnifyingglass", enabled: available) { actions.showInFinder(urls) },
+            PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), symbol: "doc.on.doc", enabled: available) { actions.copy(urls) },
+            PopUpMenuItem(title: L10n.text("transfers.window.sendTo", fallback: "Send to"), symbol: "paperplane", enabled: available,
+                          submenu: devices.map { device in
+                              PopUpMenuItem(title: device.away ? WaitingText.menuTitle(device.name, held: device.held) : device.name) { actions.send(urls, device.id) }
+                          }) {},
         ]
-        if item.canResume {
-            items.append(PopUpMenuItem(title: L10n.text("folders.action.resume", fallback: "Resume")) { actions.resume(item.id) })
-        } else if item.canRetry {
-            items.append(PopUpMenuItem(title: L10n.text("action.retry", fallback: "Retry")) { actions.retry(item) })
+        let retryable = targets.filter { $0.canRetry && !$0.canResume && !actions.urls([$0]).isEmpty }
+        if targets.count == 1, item.canResume {
+            // While its device is away an interrupted folder resumes by itself later.
+            items.append(PopUpMenuItem(title: L10n.text("folders.action.resume", fallback: "Resume"), symbol: "play",
+                                       enabled: devices.contains { $0.id == item.deviceID && !$0.away }) { actions.resume(item.id) })
+        } else if !retryable.isEmpty {
+            items.append(PopUpMenuItem(title: L10n.text("action.retry", fallback: "Retry"), symbol: "arrow.clockwise") { actions.retry(retryable) })
         }
         items.append(.separator)
-        items.append(PopUpMenuItem(title: L10n.text("history.remove", fallback: "Remove from History")) { actions.remove(item) })
-        items.append(PopUpMenuItem(title: L10n.text("transfers.window.clear", fallback: "Clear History…")) { confirmClear() })
+        items.append(PopUpMenuItem(title: L10n.text("history.remove", fallback: "Remove from History"), symbol: "minus.circle") { actions.remove(targets) })
+        items.append(PopUpMenuItem(title: L10n.text("transfers.window.clear", fallback: "Clear History\u{2026}"), symbol: "trash", destructive: true) { confirmClear() })
         return items
     }
 }
@@ -389,7 +431,7 @@ private struct TransfersHistoryList: View, Equatable {
 // MARK: - Header
 
 private struct TransfersHeader: View {
-    /// A device is connected: Send Files works.
+    /// There is a device to send to, connected or away.
     let canSend: Bool
     @Binding var query: String
     let compact: Bool
@@ -487,6 +529,9 @@ private struct TransfersLiveCard: View {
     let durations: [String: String]
     let limit: Int
     let cancel: (String) -> Void
+    let cancelAll: () -> Void
+    /// The waiting files are listed, each with Cancel.
+    @State private var showsWaiting = false
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
 
@@ -500,12 +545,23 @@ private struct TransfersLiveCard: View {
                                 preview: previews[live.id], duration: durations[live.id], cancel: { cancel(live.id) })
                     .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -6)))
             }
-            if split.waiting > 0 {
-                Text(TransfersText.waiting(split.waiting))
-                    .font(BrandFont.body(12).monospacedDigit())
-                    .foregroundStyle(c.on2)
-                    .padding(.leading, 52)
-                    .transition(.opacity)
+            if feed.live.count > 1 {
+                HStack(spacing: 10) {
+                    if split.waiting > 0 { waitingButton(split.waiting) }
+                    Spacer(minLength: 8)
+                    Button(action: cancelAll) {
+                        Text(L10n.text("transfers.cancelAll", fallback: "Cancel All"))
+                            .font(BrandFont.body(12, .medium))
+                            .foregroundStyle(c.on2)
+                            .padding(.horizontal, 7)
+                            .frame(height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(TransfersPressStyle(hover: true))
+                }
+                .padding(.leading, 45)
+                .transition(.opacity)
+                if showsWaiting, split.waiting > 0 { waitingList(split.rest).transition(.opacity) }
             }
         }
         .padding(.horizontal, 14)
@@ -515,12 +571,76 @@ private struct TransfersLiveCard: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(c.s1))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(c.panelBorder, lineWidth: 1))
         .animation(BrandMotion.animation(BrandMotion.small, reduce: reduce), value: feed.live.map(\.id))
+        .animation(BrandMotion.animation(BrandMotion.small, reduce: reduce), value: showsWaiting)
+    }
+
+    private func waitingButton(_ count: Int) -> some View {
+        Button { showsWaiting.toggle() } label: {
+            HStack(spacing: 5) {
+                Text(TransfersText.waiting(count)).font(BrandFont.body(12).monospacedDigit())
+                Image(systemName: showsWaiting ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(c.on2)
+            .padding(.horizontal, 7)
+            .frame(height: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TransfersPressStyle(hover: true))
+        .accessibilityValue(showsWaiting ? L10n.text("transfers.window.waiting.shown", fallback: "Shown") : L10n.text("transfers.window.waiting.hidden", fallback: "Hidden"))
+    }
+
+    /// Scrolls past a few lines, so the history below keeps its place.
+    private func waitingList(_ rest: [TransferLive]) -> some View {
+        ScrollView(.vertical) {
+            LazyVStack(spacing: 0) {
+                ForEach(rest) { live in
+                    TransferWaitingRow(live: live) { cancel(live.id) }
+                }
+            }
+        }
+        .frame(height: min(CGFloat(rest.count) * TransferWaitingRow.height, TransferWaitingRow.height * (limit == 1 ? 2.5 : 4.5)))
+        .padding(.leading, 52)
     }
 
     /// The route belongs to the connection, so it shows once per device.
     private func showsRoute(_ index: Int, in shown: [TransferLive]) -> Bool {
         let device = shown[index].deviceID
         return device != nil && !shown.prefix(index).contains { $0.deviceID == device }
+    }
+}
+
+/// A file that has not started, in the live card's list.
+private struct TransferWaitingRow: View {
+    let live: TransferLive
+    let cancel: () -> Void
+    @Environment(\.brand) private var c
+
+    static let height: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(live.name)
+                .font(BrandFont.body(12.5, .medium))
+                .foregroundStyle(c.on)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text(live.away ? live.status : TransfersText.device(live.deviceName, incoming: live.incoming))
+                .font(BrandFont.body(12))
+                .foregroundStyle(c.on2)
+                .lineLimit(1)
+                .layoutPriority(1)
+            Spacer(minLength: 4)
+            Button(action: cancel) {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(c.on2)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(TransfersPressStyle(hover: true))
+            .help(L10n.text("action.cancel", fallback: "Cancel"))
+            .accessibilityLabel(String(format: L10n.text("transfers.window.cancel.item", fallback: "Cancel %@"), live.name))
+        }
+        .frame(height: Self.height)
     }
 }
 
@@ -667,19 +787,20 @@ private struct TransferCard: View, Equatable {
     let preview: NSImage?
     let duration: String?
     /// What Send to in its menu lists, compared so the menu is never stale.
-    let connected: [TransferDevice]
+    let devices: [TransferDevice]
     let menu: () -> [PopUpMenuItem]
+    let confirmClear: () -> Void
     let actions: TransfersWindowActions
-    let select: () -> Void
     @State private var hovering = false
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
+    @Environment(\.snapshotRendering) private var snapshot
     @Environment(\.locale) private var locale
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item && lhs.width == rhs.width && lhs.missing == rhs.missing && lhs.selected == rhs.selected
             && lhs.hoveredFixture == rhs.hoveredFixture && lhs.preview == rhs.preview && lhs.duration == rhs.duration
-            && lhs.connected == rhs.connected
+            && lhs.devices == rhs.devices
     }
 
     private var hovered: Bool { hovering || hoveredFixture }
@@ -687,27 +808,13 @@ private struct TransferCard: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .bottomTrailing) {
+            ZStack {
                 TransferThumb(url: available ? item.localURL : nil, name: item.name, kind: item.kind,
                               side: width, height: 92, corner: 0, preview: preview, fixedDuration: duration, badge: .topLeading)
                 if hovered && available {
                     LinearGradient(colors: [Color(hex: 0x050B18).opacity(0), Color(hex: 0x050B18).opacity(0.72)],
                                    startPoint: UnitPoint(x: 0.5, y: 0.35), endPoint: .bottom)
-                        .allowsHitTesting(false)
                         .transition(.opacity)
-                    HStack(spacing: 5) {
-                        TransferOverlayButton(symbol: "eye", help: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look")) {
-                            if let url = item.localURL { actions.quickLook(url) }
-                        }
-                        TransferOverlayButton(symbol: "folder", help: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) {
-                            if let url = item.localURL { actions.showInFinder(url) }
-                        }
-                        PopUpMenuButton(items: menu) { TransferOverlayIcon(symbol: "ellipsis") }
-                            .help(L10n.text("action.more", fallback: "More"))
-                            .accessibilityLabel(L10n.text("action.more", fallback: "More"))
-                    }
-                    .padding(6)
-                    .transition(.opacity)
                 }
             }
             .frame(width: width, height: 92)
@@ -741,16 +848,88 @@ private struct TransferCard: View, Equatable {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .strokeBorder(selected ? c.pri : c.panelBorder, lineWidth: selected ? 2 : 1))
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay { if !snapshot { TransferItemLayer(item: item, selected: selected, menu: menu, actions: actions, hovering: $hovering) } }
+        .overlay(alignment: .topTrailing) { buttons }
         .scaleEffect(hovering && !reduce ? 1.01 : 1)
         .animation(BrandMotion.animation(BrandMotion.small, reduce: reduce), value: hovered)
         .animation(BrandMotion.animation(BrandMotion.small, reduce: reduce), value: selected)
-        .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { if available, let url = item.localURL { actions.open(url) } }
-        .simultaneousGesture(TapGesture().onEnded { select() })
-        .contextMenu { TransfersContextMenu(items: menu()) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(item.name)
+        .modifier(TransferItemAccessibility(item: item, selected: selected, available: available, devices: devices, confirmClear: confirmClear,
+                                            actions: actions))
+    }
+
+    /// Over the picture, above the layer that takes clicks and drags.
+    @ViewBuilder private var buttons: some View {
+        if hovered && available {
+            HStack(spacing: 5) {
+                TransferOverlayButton(symbol: "eye", help: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look")) {
+                    if let url = item.localURL { actions.quickLook([url]) }
+                }
+                TransferOverlayButton(symbol: "folder", help: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) {
+                    if let url = item.localURL { actions.showInFinder([url]) }
+                }
+                PopUpMenuButton(items: menu) { TransferOverlayIcon(symbol: "ellipsis") }
+                    .help(L10n.text("action.more", fallback: "More"))
+                    .accessibilityLabel(L10n.text("action.more", fallback: "More"))
+            }
+            .padding(6)
+            .frame(height: 92, alignment: .bottom)
+            .transition(.opacity)
+        }
+    }
+}
+
+/// Clicks, double clicks, the context menu and dragging out, for a card or a row. A drag carries the whole selection
+/// when the item is in it.
+private struct TransferItemLayer: View {
+    let item: TransferItem
+    let selected: Bool
+    let menu: () -> [PopUpMenuItem]
+    let actions: TransfersWindowActions
+    @Binding var hovering: Bool
+
+    var body: some View {
+        FileItemLayer(actions: FileItemActions(
+            click: { command, shift in actions.click(item.id, command, shift) },
+            activate: {
+                let urls = actions.urls([item])
+                if !urls.isEmpty { actions.open(urls) }
+            },
+            hover: { hovering = $0 },
+            isSelected: { selected },
+            dragItems: { actions.urls(actions.targets(item)).map(FileDragItem.file) },
+            menu: menu
+        ), takesKeyboard: true)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The layer's clicks and menu for VoiceOver, which cannot hover for the buttons.
+private struct TransferItemAccessibility: ViewModifier {
+    let item: TransferItem
+    let selected: Bool
+    let available: Bool
+    let devices: [TransferDevice]
+    let confirmClear: () -> Void
+    let actions: TransfersWindowActions
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(item.name)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAction { actions.click(item.id, false, false) }
+            .accessibilityActions {
+                if available, let url = item.localURL {
+                    Button(L10n.text("action.open", fallback: "Open")) { actions.open([url]) }
+                    Button(L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { actions.showInFinder([url]) }
+                    Button(L10n.text("phonefiles.copy", fallback: "Copy")) { actions.copy([url]) }
+                    ForEach(devices) { device in
+                        Button(L10n.text("transfers.window.sendTo", fallback: "Send to") + " " + device.name) { actions.send([url], device.id) }
+                    }
+                }
+                Button(L10n.text("history.remove", fallback: "Remove from History")) { actions.remove([item]) }
+                Button(L10n.text("transfers.window.clear", fallback: "Clear History\u{2026}"), action: confirmClear)
+            }
     }
 }
 
@@ -764,18 +943,19 @@ private struct TransferHistoryRow: View, Equatable {
     let preview: NSImage?
     let duration: String?
     /// What Send to in its menu lists, compared so the menu is never stale.
-    let connected: [TransferDevice]
+    let devices: [TransferDevice]
     let menu: () -> [PopUpMenuItem]
+    let confirmClear: () -> Void
     let actions: TransfersWindowActions
-    let select: () -> Void
     @State private var hovering = false
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
+    @Environment(\.snapshotRendering) private var snapshot
     @Environment(\.locale) private var locale
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item && lhs.missing == rhs.missing && lhs.selected == rhs.selected && lhs.hoveredFixture == rhs.hoveredFixture
-            && lhs.preview == rhs.preview && lhs.duration == rhs.duration && lhs.connected == rhs.connected
+            && lhs.preview == rhs.preview && lhs.duration == rhs.duration && lhs.devices == rhs.devices
     }
 
     private var hovered: Bool { hovering || hoveredFixture }
@@ -795,20 +975,18 @@ private struct TransferHistoryRow: View, Equatable {
                 meta
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing
+            // Keeps its room here; the buttons themselves are above the layer that takes clicks and drags.
+            trailing.hidden()
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
+        .overlay { if !snapshot { TransferItemLayer(item: item, selected: selected, menu: menu, actions: actions, hovering: $hovering) } }
+        .overlay(alignment: .trailing) { trailing.padding(.trailing, 8) }
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? c.tb : (hovered ? c.s2 : Color.clear)))
         .padding(.horizontal, -8)
-        .contentShape(Rectangle())
         .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: hovered)
-        .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { if available, let url = item.localURL { actions.open(url) } }
-        .simultaneousGesture(TapGesture().onEnded { select() })
-        .contextMenu { TransfersContextMenu(items: menu()) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(item.name)
+        .modifier(TransferItemAccessibility(item: item, selected: selected, available: available, devices: devices, confirmClear: confirmClear,
+                                            actions: actions))
     }
 
     @ViewBuilder private var meta: some View {
@@ -845,10 +1023,10 @@ private struct TransferHistoryRow: View, Equatable {
                 Group {
                     if available {
                         TransferIconButton(symbol: "eye", help: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look")) {
-                            if let url = item.localURL { actions.quickLook(url) }
+                            if let url = item.localURL { actions.quickLook([url]) }
                         }
                         TransferIconButton(symbol: "folder", help: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) {
-                            if let url = item.localURL { actions.showInFinder(url) }
+                            if let url = item.localURL { actions.showInFinder([url]) }
                         }
                     }
                     PopUpMenuButton(items: menu) { TransferIconLabel(symbol: "ellipsis") }
@@ -857,9 +1035,17 @@ private struct TransferHistoryRow: View, Equatable {
                 }
                 .transition(.opacity)
             }
-            if item.canResume || item.canRetry {
+            if item.canResume, !devices.contains(where: { $0.id == item.deviceID && !$0.away }) {
+                Text(devices.contains { $0.id == item.deviceID && $0.held }
+                     ? L10n.text("transfers.window.resumes.held", fallback: "Resumes once you connect it")
+                     : L10n.text("transfers.window.resumes", fallback: "Resumes when it\u{2019}s back"))
+                    .font(BrandFont.body(12))
+                    .foregroundStyle(c.on2)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+            } else if item.canResume || (item.canRetry && !missing) {
                 Button {
-                    if item.canResume { actions.resume(item.id) } else { actions.retry(item) }
+                    if item.canResume { actions.resume(item.id) } else { actions.retry([item]) }
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "arrow.counterclockwise").font(.system(size: 12, weight: .medium))
@@ -1098,26 +1284,6 @@ private struct TransferIconButton: View {
     }
 }
 
-/// The same entries as More, as a SwiftUI context menu.
-private struct TransfersContextMenu: View {
-    let items: [PopUpMenuItem]
-
-    var body: some View {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-            if item.isSeparator {
-                Divider()
-            } else if let children = item.submenu {
-                Menu(item.title) {
-                    ForEach(Array(children.enumerated()), id: \.offset) { _, child in Button(child.title, action: child.action) }
-                }
-                .disabled(!item.enabled || children.isEmpty)
-            } else {
-                Button(item.title, action: item.action).disabled(!item.enabled)
-            }
-        }
-    }
-}
-
 /// Presses to 0.97; hover tints the background for borderless buttons. Reduce Motion keeps the size.
 struct TransfersPressStyle: ButtonStyle {
     var hover = false
@@ -1190,6 +1356,8 @@ private enum TransfersScrollAnchor {
 /// The history's lines, in a lazy stack (a plain one while ImageRenderer draws, which has no scrolling).
 private struct TransfersScroll<Content: View>: View {
     let token: Int
+    /// The line the keyboard is on, moved into view when it is not.
+    let line: String?
     @ViewBuilder let content: Content
     @Environment(\.snapshotRendering) private var snapshot
     @Environment(\.brandReduceMotion) private var reduce
@@ -1214,6 +1382,7 @@ private struct TransfersScroll<Content: View>: View {
                 .onChange(of: token) { _ in
                     withAnimation(BrandMotion.animation(BrandMotion.page, reduce: reduce)) { proxy.scrollTo(TransfersScrollAnchor.history, anchor: .top) }
                 }
+                .onChange(of: line) { line in if let line { proxy.scrollTo(line) } }
             }
         }
     }
@@ -1268,10 +1437,12 @@ private struct TransfersDevicePicker: View {
     @ViewBuilder private func pickButton(_ device: TransferDevice, index: Int) -> some View {
         let button = Button { pick(device.id) } label: {
             HStack(spacing: 10) {
-                Image(systemName: "smartphone").font(.system(size: 15, weight: .medium)).foregroundStyle(c.on2).frame(width: 22)
+                DeviceRingView(state: device.away ? .offline : .connected, platform: device.platform, size: 24)
                 Text(device.name).font(BrandFont.body(13, .medium)).foregroundStyle(c.on).lineLimit(1)
                 Spacer(minLength: 8)
-                if let route = routes[device.id] { TransferRouteChipView(chip: route).fixedSize() }
+                if device.away {
+                    Text(WaitingText.short(held: device.held)).font(BrandFont.body(11.5)).foregroundStyle(c.on2).lineLimit(1)
+                } else if let route = routes[device.id] { TransferRouteChipView(chip: route).fixedSize() }
                 if index < 9 {
                     Text("\(index + 1)").font(BrandFont.body(11, .medium).monospacedDigit()).foregroundStyle(c.on2)
                 }
@@ -1292,16 +1463,19 @@ private struct TransfersDevicePicker: View {
 }
 
 private struct TransfersClearConfirm: View {
+    let title: String
+    let detail: String
+    let button: String
     let clear: () -> Void
     let cancel: () -> Void
     @Environment(\.brand) private var c
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L10n.text("history.clear.title", fallback: "Clear transfer history?"))
+            Text(title)
                 .font(BrandFont.heading(16))
                 .foregroundStyle(c.on)
-            Text(L10n.text("history.clear.body", fallback: "Files stay where they are; only this list is cleared."))
+            Text(detail)
                 .font(BrandFont.body(13))
                 .foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1310,7 +1484,7 @@ private struct TransfersClearConfirm: View {
                 Button(L10n.text("action.cancel", fallback: "Cancel"), action: cancel)
                     .buttonStyle(PillButtonStyle(kind: .neutral, height: 30))
                     .keyboardShortcut(.cancelAction)
-                Button(L10n.text("history.clear", fallback: "Clear History"), action: clear)
+                Button(button, action: clear)
                     .buttonStyle(PillButtonStyle(kind: .danger, height: 30))
             }
             .padding(.top, 4)

@@ -84,7 +84,7 @@ enum SettingsSearchRegistry {
     static let sms = ["sms", "texts", "mms", "смс", "сообщения"]
     static let calls = ["phone", "dial", "звонок", "вызов"]
     static let files = ["send file", "airdrop", "share", "transfer", "transfers", "folder", "файлы", "передача", "передачи"]
-    static let media = ["music", "spotify", "play", "pause", "volume", "музыка", "громкость"]
+    static let media = ["music", "spotify", "player", "play", "pause", "volume", "музыка", "громкость"]
     static let browsers = ["browser", "extension", "add-on", "chrome", "edge", "firefox", "brave", "arc", "native messaging",
                            "браузер", "расширение", "дополнение"]
     static let find = ["ring", "lost", "locate", "найти"]
@@ -135,7 +135,7 @@ enum SettingsSearchRegistry {
         case .battery: battery
         case .findDevice: find
         case .ping: ping
-        case .links: ["url", "browser", "ссылки"]
+        case .links: ["url", "web", "browser", "ссылки"]
         case .media: media
         case .calls: calls
         case .remoteInput: remote
@@ -156,7 +156,7 @@ enum SettingsSearchRegistry {
         let beforeSending = L10n.text("optimize.title", fallback: "Before sending")
         let quickActions = L10n.text("settings.quickActions", fallback: "Quick actions")
         let macActionsCard = L10n.text("settings.macActions", fallback: "Mac actions")
-        let remoteDevices = L10n.text("remote.devices", fallback: "Phones allowed to control this Mac")
+        let remoteDevices = L10n.text("remote.devices", fallback: "Devices allowed to control this Mac")
         let activityCard = L10n.text("settings.activity", fallback: "Activity")
         let loggingCard = L10n.text("settings.logging", fallback: "Logging")
         let licencesCard = L10n.text("licences.title", fallback: "Licences")
@@ -181,7 +181,7 @@ enum SettingsSearchRegistry {
             row("devices.away", .away, SettingsPane.away.title,
                 L10n.text("connect.detail", fallback: "Reach your paired devices from any network. They connect directly when they can, or through a Round Robin relay that only sees encrypted data. No account needed."),
                 ["away"]),
-            row("devices.pair", .pair, pairCard, L10n.text("devices.pair.detail", fallback: "Open Bridgey on the phone, on the same Wi-Fi as this Mac. Both screens then show the same code."), pair),
+            row("devices.pair", .pair, pairCard, L10n.text("devices.pair.detail", fallback: "Open Bridgey on both devices, on the same Wi-Fi or Tailscale network. Confirm only if the codes match."), pair),
             row("devices.pairAddress", .pair, section: pairCard, L10n.text("devices.pair.address", fallback: "Pair by tailnet name or address"),
                 L10n.text("devices.pair.address.detail", fallback: "For a device on your tailnet. Tap Allow pairing there first."), pair + ["tailnet", "ip address"]),
             row("devices.tailscaleSetup", .tailscale, L10n.text("tailscale.status.notInstalled", fallback: "Set up Tailscale"),
@@ -204,7 +204,7 @@ enum SettingsSearchRegistry {
                 L10n.text("settings.clipboardEager.detail", fallback: "Smaller copies move as soon as you copy, so pasting is instant."), ["size", "limit", "mb", "размер"]),
             row("clipboard.shortcut", .clipboard, more: true, section: shortcutCard, ShortcutAction.clipboard.displayTitle, nil, shortcut + clipboard),
 
-            row("notifications.presence", .notifications, more: true, L10n.text("settings.presence.share", fallback: "Share when I'm using this device"),
+            row("notifications.presence", .notifications, more: true, L10n.text("settings.presence.share", fallback: "Share when I'm using this Mac"),
                 L10n.text("settings.presence.detail", fallback: "Helps other devices send here. Only activity status and time since input are shared."),
                 ["share", "activity", "presence", "active device", "активность"]),
 
@@ -230,11 +230,11 @@ enum SettingsSearchRegistry {
             row("notifications.localCodesBlocked", .codes, more: true, section: LocalAgentCodesText.title, LocalAgentCodesText.blocked, nil,
                 codes + ["bank", "payment", "blocklist"]),
             row("notifications.codesAccess", .codes, more: true, section: codesCard, L10n.text("codes.access", fallback: "Code access"), nil,
-                codes + ["bluetooth", "link this phone", "companion"]),
-            row("notifications.focusShare", .focus, section: focusCard, L10n.text("focus.share", fallback: "Share Focus with phones"),
-                L10n.text("focus.share.detail", fallback: "Phones that follow this Mac turn on Do Not Disturb with your Focus"), focus, sync: .focusShare),
-            row("notifications.focusFollow", .focus, section: focusCard, L10n.text("focus.follow", fallback: "Follow the phone\u{2019}s Do Not Disturb"),
-                L10n.text("focus.follow.detail", fallback: "Runs your Shortcut when Do Not Disturb turns on or off on a phone that shares it"), focus, sync: .focusFollow),
+                codes + ["bluetooth", "link your phone", "companion"]),
+            row("notifications.focusShare", .focus, section: focusCard, L10n.text("focus.share", fallback: "Share Focus with your devices"),
+                L10n.text("focus.share.detail", fallback: "Devices that follow this Mac turn on Do Not Disturb with your Focus"), focus, sync: .focusShare),
+            row("notifications.focusFollow", .focus, section: focusCard, L10n.text("focus.follow", fallback: "Follow another device\u{2019}s Do Not Disturb"),
+                L10n.text("focus.follow.detail", fallback: "Runs your Shortcut when Do Not Disturb turns on or off on a device that shares it"), focus, sync: .focusFollow),
             row("notifications.focusOn", .focus, section: focusCard, L10n.text("focus.follow.on", fallback: "When it turns on, run"), nil,
                 focus + shortcut, visible: { $0.focusSync.follow }),
             row("notifications.focusOff", .focus, section: focusCard, L10n.text("focus.follow.off", fallback: "When it turns off, run"), nil,
@@ -242,9 +242,11 @@ enum SettingsSearchRegistry {
             row("notifications.mutedApps", .notifications, L10n.text("settings.mutedApps", fallback: "Muted apps"),
                 L10n.text("settings.mutedApps.detail", fallback: "Their alerts don\u{2019}t show on this Mac. Your other devices still get them."),
                 notifications + ["mute", "unmute", "silence", "apps", "заглушить", "без звука", "приложения"]),
-            row("notifications.history", .notifications, section: historyCard, L10n.text("settings.history.toggle", fallback: "Keep a private local history"),
-                L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 notifications, with their text, for 7 days on this Mac. Turning it off deletes the history."),
+            row("notifications.history", .notifications, section: historyCard, L10n.text("settings.history.toggle", fallback: "Keep alerts for 7 days"),
+                L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 alerts, with their text, on this Mac. Turning it off deletes them."),
                 activity + notifications),
+            row("notifications.alerts", .notifications, section: historyCard, L10n.text("alerts.window", fallback: "Alerts"), nil,
+                activity + notifications + ["past alerts", "clear history", "очистить"]),
 
             // Text messages
             row("messages.switch", .messages, smsSwitch,
@@ -312,7 +314,7 @@ enum SettingsSearchRegistry {
             row("files.stripCamera", .files, more: true, section: beforeSending, L10n.text("optimize.strip.camera", fallback: "Remove camera details"),
                 L10n.text("optimize.strip.camera.detail", fallback: "Make, model, lens and serial numbers."), ["exif", "metadata"]),
             row("files.stripDates", .files, more: true, section: beforeSending, L10n.text("optimize.strip.dates", fallback: "Remove dates"),
-                L10n.text("optimize.strip.dates.detail", fallback: "When it was taken. The phone's gallery sorts by this."), ["exif", "metadata", "date"]),
+                L10n.text("optimize.strip.dates.detail", fallback: "When it was taken. Photo galleries sort by this."), ["exif", "metadata", "date"]),
             row("files.videos", .files, more: true, section: beforeSending, L10n.text("optimize.videos", fallback: "Videos"),
                 L10n.text("optimize.videos.detail", fallback: "HEVC with this Mac's hardware encoder"), ["hevc", "compress", "video", "видео"]),
             row("files.folders", .files, more: true, section: beforeSending, L10n.text("optimize.folders", fallback: "Folders"), nil, ["zip", "folder", "папки"]),
@@ -397,13 +399,13 @@ enum SettingsSearchRegistry {
                 logs + ["export", "report", "bug"]),
             row("privacy.clearLogs", .logging, section: loggingCard, L10n.text("settings.logging.clear", fallback: "Clear logs"),
                 L10n.text("settings.logging.clear.detail", fallback: "Deletes the diagnostics log on this Mac"), logs),
-            row("privacy.reset", .reset, L10n.setup("reset.title", fallback: "Reset Bridgey on this device"),
+            row("privacy.reset", .reset, L10n.setup("reset.title", fallback: "Reset Bridgey on this Mac"),
                 L10n.setup("reset.row.detail", fallback: "Delete activity, caches, settings or everything"), reset),
 
             // Updates
             row("updates.status", .updates, checkForUpdates, nil, updates + ["install", "check now", "установить"]),
             row("updates.devices", .updates, more: true, L10n.text("updateAll.devices", fallback: "Your devices"),
-                L10n.text("updateAll.devices.detail", fallback: "This Mac and the phones connected to it. Macs are not connected to each other."), updates + ["update all", "phone"]),
+                L10n.text("updateAll.devices.detail", fallback: "This Mac and the devices connected to it"), updates + ["update all", "phone", "devices"]),
             row("updates.channel", .updates, L10n.text("updates.channel", fallback: "Release channel"),
                 L10n.text("updates.channel.note", fallback: "Switching to a steadier channel waits for its next release; nothing is downgraded."),
                 updates + ["stable", "nightly", "стабильный"]),
@@ -416,9 +418,10 @@ enum SettingsSearchRegistry {
             row("general.login", .general, L10n.text("settings.launchAtLogin", fallback: "Launch at login"), nil, login),
             row("general.reduceMotion", .general, L10n.text("settings.reduceMotion", fallback: "Reduce motion"),
                 L10n.text("settings.reduceMotion.detail", fallback: "Fade between screens; nothing moves or bounces"), motion, sync: .reduceMotion),
+            row("general.panelLayout", .general, more: true, L10n.text("panel.layout", fallback: "Panel layout"), nil,
+                ["menu bar", "panel", "wide", "width", "two columns", "standard", "панель", "широкий", "ширина", "две колонки"]),
             row("general.panelMotion", .general, more: true, L10n.text("settings.panelMotion", fallback: "Animate the menu bar panel"), nil,
                 motion + ["menu bar", "panel", "animation", "панель", "анимация"]),
-            row("general.shift", .general, more: true, L10n.text("settings.shortcuts.shift", fallback: "Also require Shift for shortcuts"), nil, shortcut),
             row("general.sync", .sync, L10n.text("settings.sync", fallback: "Sync settings with paired devices"),
                 L10n.text("settings.sync.detail", fallback: "Keeps settings and features the same on your devices. Permissions, pairing and folders stay on each device."), sync),
             row("general.syncChoose", .sync, L10n.text("sync.choose.title", fallback: "What syncs"), nil, sync + ["choose what syncs"]),
@@ -432,7 +435,7 @@ enum SettingsSearchRegistry {
             row("about.fonts", .about, more: true, L10n.text("about.fonts", fallback: "Fonts"),
                 L10n.text("about.fonts.detail", fallback: "Space Grotesk and Inter, under the SIL Open Font License 1.1."), ["font", "шрифты"]),
             row("about.data", .about, more: true, L10n.text("about.network", fallback: "Your data"),
-                L10n.text("about.network.detail", fallback: "Bridgey talks directly over your local network. Clipboard, files and notification content are encrypted in transit."),
+                L10n.text("about.network.detail", fallback: "On the same network your devices talk directly. Away from home they may use a relay that sees only encrypted data."),
                 ["privacy", "encryption", "шифрование"]),
         ]
         entries += LicenceDocument.allCases.map { document in
@@ -564,14 +567,14 @@ enum SettingsSearchRegistry {
         let macActionsGrant = L10n.text("actions.grant", fallback: "Allow Mac actions")
         for device in model.trustedDevices {
             out.append(SettingsSearchEntry(id: "device.\(device.id)", card: .pairedDevices, title: device.name, subtitle: permissions,
-                                           keywords: ["device", "permissions", "устройство", "разрешения"] + forget, scope: device.id))
+                                           keywords: ["device", "permissions", "устройство", "разрешения"] + forget + name, scope: device.id))
             for (index, row) in deviceRows(device, restricted: model.restrictedDevices.contains(device.id)).enumerated() {
                 out.append(SettingsSearchEntry(id: "device.\(device.id).\(index)", card: row.card, title: row.title,
                                                keywords: row.keywords + [device.name, permissions], scope: row.scope ?? device.id, place: device.name,
                                                anchor: row.anchor, more: row.more))
             }
             if let state = model.agents.phones[device.id] {
-                let section = String(format: L10n.agents("mac.section", fallback: "Agents on %1$@"), device.name)
+                let section = String(format: L10n.agents("mac.section", fallback: "Servers paired with %1$@"), device.name)
                 for agent in state.agents {
                     let scope = "agent:\(device.id):\(agent.deviceId)"
                     out.append(SettingsSearchEntry(id: "agent.\(device.id).\(agent.deviceId)", card: .pairedDevices, section: section, title: agent.name,
@@ -584,9 +587,9 @@ enum SettingsSearchRegistry {
                     }
                 }
             }
-            // The phone's chip in Remote control's Devices row (the old "Phones allowed to control this Mac" list).
+            // The phone's chip in Remote control's Devices row ("Devices allowed to control this Mac").
             out.append(SettingsSearchEntry(id: "remote.device.\(device.id)", card: .remoteControl,
-                                           section: L10n.text("remote.devices", fallback: "Phones allowed to control this Mac"),
+                                           section: L10n.text("remote.devices", fallback: "Devices allowed to control this Mac"),
                                            title: device.name, keywords: remote + ["allow", "разрешить"], scope: device.id, anchor: remoteGrant))
             if !model.restrictedDevices.contains(device.id) {
                 out.append(SettingsSearchEntry(id: "display.device.\(device.id)", card: .macScreen,

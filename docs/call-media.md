@@ -9,6 +9,7 @@ Platform research is recorded in PA `outputs/bridgey/roadmap-run/call-media-rese
 ## Agreed behavior
 
 - Default: pause media, then mute media that cannot pause. Also offer Pause only and Mute only.
+- The phone has no choice here since 27 December 2026: it always does the two defaults, and only asks for missing access.
 - After the last call ends, default to restoring sound and resuming only playback Bridgey paused.
   Also offer Restore sound, leave playback paused and Leave both for manual action.
   On Mac, temporary process mutes always release at call end. The old manual-restoration key

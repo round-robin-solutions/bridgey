@@ -15,6 +15,8 @@ protocol PhoneScreenControlling: AnyObject {
     func endControl(_ deviceID: String)
     @discardableResult func controlInput(_ deviceID: String, _ action: PhoneControlAction) -> Bool
     @discardableResult func pressKey(_ deviceID: String, _ key: ScreenControl.Key, shift: Bool) -> Bool
+    func showAgain(_ deviceID: String, phoneName: String)
+    func screenshot(_ deviceID: String) -> CGImage?
 }
 
 extension PhoneScreen: PhoneScreenControlling {}
@@ -106,9 +108,13 @@ final class PhoneScreenInput {
     var layout: () -> (view: CGSize, width: Int, height: Int) = { (.zero, 0, 0) }
     /// Control is on: nothing is sent otherwise.
     var active: () -> Bool = { false }
+    /// A click on the picture while control is off. It may start control; the click itself is never sent.
+    var begin: () -> Void = {}
     /// A right click holds this long, a long press on the phone.
     var longPressSeconds: TimeInterval = 0.65
-    var schedule: (TimeInterval, @escaping () -> Void) -> Void = { delay, work in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }
+    var schedule: (TimeInterval, @escaping @MainActor @Sendable () -> Void) -> Void = { delay, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(work) }
+    }
 
     private var dragging = false
     private var holding = false
@@ -131,7 +137,9 @@ final class PhoneScreenInput {
     }
 
     func mouseDown(at point: CGPoint) {
-        guard active(), !holding, pinch == nil, let at = fraction(point) else { return }
+        guard let at = fraction(point) else { return }
+        guard active() else { return begin() }
+        guard !holding, pinch == nil else { return }
         dragging = send(.touch(contact: 0, phase: .down, x: at.x, y: at.y))
     }
 

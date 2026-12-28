@@ -340,7 +340,7 @@ final class SetupCenter: ObservableObject {
              .clipboardEagerLimit, .shortcutClipboard, .codesAutoCopy, .codesModel, .codesPhoneLink, .focusShortcuts,
              .shortcutCall, .receiveFolder, .folderIncludeHidden, .folderIncludeSystem, .folderConflict, .tagReceivedFiles,
              .sendOptionsDetail, .menuBarDropMode, .macActionApps, .macActionShortcuts, .macActionsLog, .shortcutLink,
-             .shortcutPing, .remoteLog, .loggingDetail, .shortcutShift:
+             .shortcutPing, .remoteLog, .loggingDetail:
             break
         }
     }
@@ -625,6 +625,8 @@ final class SetupCenter: ObservableObject {
             pairing?.clearTransferHistory()
             // Files 2.0: the History window's entries, before the file goes.
             pairing?.transferHistory.clear()
+            // What waits for a device: names, places and whole texts. And the pictures kept for sends and drags.
+            pairing?.clearWaitingSends()
             // v0.9: the Mac actions log and the connection health counters.
             pairing?.macActions.audit.clear()
             // Agent devices: the codes.read log and the last known agents.
@@ -664,6 +666,7 @@ final class SetupCenter: ObservableObject {
                                  bundle.path, String(ProcessInfo.processInfo.processIdentifier)]
             try? process.run()
         }
+        QuitConfirmation.isRestarting = true
         NSApp.terminate(nil)
     }
 

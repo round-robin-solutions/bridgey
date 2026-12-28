@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification history on this phone: Home's button, the page, Settings > Privacy. -->
+<resources>
+    <string name="notif_history_title">Notification history</string>
+    <string name="notif_history_off">Keeps every app\'s notifications for 7 days, on this phone only. One-time codes are hidden.</string>
+    <string name="notif_history_off_kept">The history is off. What is here goes within 7 days.</string>
+    <string name="notif_history_no_access">Bridgey needs notification access to keep notifications.</string>
+    <string name="notif_history_access_forwards">Allowing access also starts Notification forwarding to your connected devices.</string>
+    <string name="notif_history_empty">New notifications from your apps show here.</string>
+    <string name="notif_history_no_match">Nothing matches</string>
+    <string name="notif_history_turn_on">Turn on</string>
+    <string name="notif_history_turn_off">Turn off</string>
+    <string name="notif_history_allow">Allow access</string>
+
+    <string name="notif_history_search">Search notifications</string>
+    <string name="notif_history_latest">Latest</string>
+    <string name="notif_history_by_app">By app</string>
+    <string name="notif_history_by_name">A to Z</string>
+    <plurals name="notif_history_count">
+        <item quantity="one">%1$d notification</item>
+        <item quantity="other">%1$d notifications</item>
+    </plurals>
+    <!-- The Mac says the same of a message with a code (codes.history). -->
+    <string name="notif_history_code">Sent a one-time code</string>
+
+    <string name="notif_history_show">Show in history</string>
+    <string name="notif_history_open_group">Show its notifications</string>
+    <string name="notif_history_close_group">Hide its notifications</string>
+    <string name="notif_history_all">Show all the text</string>
+    <string name="notif_history_less">Show less text</string>
+    <string name="notif_history_copy">Copy text</string>
+    <string name="notif_history_copied">Copied</string>
+    <string name="notif_history_only">Show only %1$s</string>
+    <string name="notif_history_forward">Forward %1$s</string>
+    <string name="notif_history_forwarded">%1$s alerts go to your computers</string>
+    <string name="notif_history_dont_keep">Don\'t keep %1$s</string>
+    <string name="notif_history_clear_app">Clear %1$s</string>
+    <string name="notif_history_delete">Delete</string>
+    <string name="notif_history_deleted">Deleted</string>
+    <plurals name="notif_history_deleted_count">
+        <item quantity="one">%1$d deleted</item>
+        <item quantity="other">%1$d deleted</item>
+    </plurals>
+
+    <string name="notif_history_exclude_title">Stop keeping %1$s?</string>
+    <string name="notif_history_exclude_body">New ones will not be kept. To change your mind, open Apps not kept in the page\'s menu.</string>
+    <string name="notif_history_exclude">Stop keeping</string>
+    <string name="notif_history_exclude_delete">Stop and delete</string>
+    <string name="notif_history_excluded">Apps not kept</string>
+    <string name="notif_history_include">Keep again</string>
+    <string name="notif_history_include_named">Keep %1$s again</string>
+    <string name="notif_history_done">Done</string>
+    <string name="notif_history_off_title">Turn off notification history?</string>
+    <string name="notif_history_off_body">New notifications will not be kept. What is here goes within 7 days, unless you delete it now.</string>
+    <string name="notif_history_off_delete">Turn off and delete</string>
+    <string name="notif_history_clear">Clear history</string>
+    <string name="notif_history_clear_title">Clear notification history?</string>
+    <string name="notif_history_clear_label">Clear notification history</string>
+
+    <string name="notif_history_setting">Keep notification history</string>
+    <string name="notif_history_setting_detail">Every app, for 7 days, on this phone only. One-time codes are hidden.</string>
+    <string name="reset_item_notification_history">Notification history on this phone</string>
+</resources>

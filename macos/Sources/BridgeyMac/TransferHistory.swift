@@ -38,6 +38,12 @@ struct TransferHistoryEntry: Codable, Equatable, Identifiable {
     /// The average speed of a completed transfer, for the Transfers window's "fastest". Nil when unknown (older
     /// entries, small files).
     var bytesPerSecond: Double?
+    /// It waited 24 hours for a device that stayed away (WaitingSends.swift).
+    var waited: Bool?
+    /// It ended just as the device was saving it, so it may have arrived (WaitingSends.swift).
+    var unsure: Bool?
+    /// An upload into a folder chosen in Phone files: Retry here would send it elsewhere. Nil in older entries.
+    var upload: Bool?
 
     init(id: String, date: Date, direction: Direction, deviceID: String, deviceName: String, name: String,
          isFolder: Bool = false, fileCount: Int = 1, bytes: Int64, outcome: Outcome, localPath: String? = nil,

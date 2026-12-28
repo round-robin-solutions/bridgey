@@ -32,7 +32,7 @@ data class PlaceStatus(val place: Place, val available: Boolean)
 /**
  * The places store: granted SAF trees in owner-only app preferences (the app has allowBackup off), plus the
  * optional full-access grant of Download/Bridgey. Keeps Android's persisted grants in step: Add takes one,
- * Remove releases it.
+ * Remove releases it once it can no longer be undone.
  */
 class PlacesStore(context: Context) {
     private val appContext = context.applicationContext
@@ -45,6 +45,16 @@ class PlacesStore(context: Context) {
 
     /** Download/Bridgey with full access: its tree, or null for the MediaStore fallback. */
     val defaultTree: StateFlow<String?> = mutableDefaultTree.asStateFlow()
+
+    /** Places removed a moment ago: Android's grant is kept until the person can no longer undo. */
+    private var removed: List<Place> = emptyList()
+
+    init {
+        // Bridgey stopped while an Undo was on offer: the removal stands.
+        val left = load(KEY_REMOVED)
+        preferences.edit().remove(KEY_REMOVED).apply()
+        left.forEach { releaseUnused(it.treeUri) }
+    }
 
     sealed interface AddResult {
         data class Added(val place: Place) : AddResult
@@ -85,11 +95,37 @@ class PlacesStore(context: Context) {
         return true
     }
 
+    /**
+     * Takes the place off the list at once, so no device can use it. Its grant stays until [finishRemoval], or [undoRemoval]
+     * puts it back as it was.
+     */
     @Synchronized
-    fun remove(placeId: String) {
-        val place = mutablePlaces.value.firstOrNull { it.placeId == placeId } ?: return
+    fun remove(placeId: String): Place? {
+        val place = mutablePlaces.value.firstOrNull { it.placeId == placeId } ?: return null
+        saveRemoved(removed + place)
         save(mutablePlaces.value - place)
-        release(Uri.parse(place.treeUri))
+        return place
+    }
+
+    /** False when it cannot come back: already finished, its folder was added again, or the list is full. */
+    @Synchronized
+    fun undoRemoval(place: Place): Boolean {
+        if (place !in removed) return false
+        if (mutablePlaces.value.size >= FolderLimits.MAX_PLACES || mutablePlaces.value.any { it.treeUri == place.treeUri }) {
+            finishRemoval(place)
+            return false
+        }
+        save(mutablePlaces.value + place)
+        saveRemoved(removed - place)
+        return true
+    }
+
+    /** The removal is final: gives Android's grant back, unless something else uses the same folder by now. */
+    @Synchronized
+    fun finishRemoval(place: Place) {
+        if (place !in removed) return
+        saveRemoved(removed - place)
+        releaseUnused(place.treeUri)
     }
 
     @Synchronized
@@ -113,8 +149,11 @@ class PlacesStore(context: Context) {
     fun takeOneOff(treeUri: Uri): Boolean = takeGrant(treeUri)
 
     /** Releases a one-off grant unless a place (or the default folder) uses the same tree. */
-    fun releaseOneOff(treeUri: String) {
-        if (mutablePlaces.value.any { it.treeUri == treeUri } || mutableDefaultTree.value == treeUri) return
+    fun releaseOneOff(treeUri: String) = releaseUnused(treeUri)
+
+    @Synchronized
+    private fun releaseUnused(treeUri: String) {
+        if (mutablePlaces.value.any { it.treeUri == treeUri } || mutableDefaultTree.value == treeUri || removed.any { it.treeUri == treeUri }) return
         release(Uri.parse(treeUri))
     }
 
@@ -149,6 +188,16 @@ class PlacesStore(context: Context) {
     }
 
     private fun save(list: List<Place>) {
+        preferences.edit().putString(KEY_PLACES, encode(list)).apply()
+        mutablePlaces.value = list
+    }
+
+    private fun saveRemoved(list: List<Place>) {
+        preferences.edit().apply { if (list.isEmpty()) remove(KEY_REMOVED) else putString(KEY_REMOVED, encode(list)) }.apply()
+        removed = list
+    }
+
+    private fun encode(list: List<Place>): String {
         val json = JSONArray()
         list.forEach { place ->
             json.put(
@@ -157,12 +206,11 @@ class PlacesStore(context: Context) {
                     .put("otherProvider", place.otherProvider),
             )
         }
-        preferences.edit().putString(KEY_PLACES, json.toString()).apply()
-        mutablePlaces.value = list
+        return json.toString()
     }
 
-    private fun load(): List<Place> = runCatching {
-        val json = JSONArray(preferences.getString(KEY_PLACES, "[]"))
+    private fun load(key: String = KEY_PLACES): List<Place> = runCatching {
+        val json = JSONArray(preferences.getString(key, "[]"))
         (0 until json.length()).mapNotNull { index ->
             val item = json.optJSONObject(index) ?: return@mapNotNull null
             Place(
@@ -180,6 +228,7 @@ class PlacesStore(context: Context) {
         const val DEFAULT_LABEL = "Download/Bridgey"
         const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
         private const val KEY_PLACES = "places"
+        private const val KEY_REMOVED = "places.removed"
         private const val KEY_DEFAULT_TREE = "default.tree"
         private val random = SecureRandom()
 

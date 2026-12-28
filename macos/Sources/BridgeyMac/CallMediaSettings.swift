@@ -35,18 +35,23 @@ struct CallMediaSettingsCard: View {
         FeatureCard(card: .callQuiet, detail: BridgeyFeature.callQuiet.subtitle, toggle: featureToggle(.callQuiet, model, actions),
                     footnote: L10n.text("callMedia.limits", fallback: "Allow each device in Devices. Music and Spotify have independent controls; other apps may be limited. Call audio is protected. Mac calls without an integration use the manual mark below.")) {
             SettingsRow(title: L10n.text("callMedia.mode", fallback: "During a call")) {
-                Picker("", selection: Binding(get: { model.callMediaMode }, set: actions.setCallMediaMode)) {
-                    ForEach(CallMediaMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.labelsHidden().frame(maxWidth: 270)
+                ChoiceButton(value: model.callMediaMode.title) {
+                    CallMediaMode.allCases.map { mode in
+                        PopUpMenuItem(title: mode.title, checked: mode == model.callMediaMode) { actions.setCallMediaMode(mode) }
+                    }
+                }
             }.disabled(!enabled)
             Text(L10n.text("callMedia.audioAccess", fallback: "Mac muting needs macOS 14.2 or later and System Audio Recording access. Audio stays in memory and is discarded; nothing is recorded or sent."))
                 .font(BrandFont.body(12)).foregroundStyle(c.on2).fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 8)
             SettingsRow(title: L10n.text("callMedia.restore", fallback: "After the last call"),
                         subtitle: L10n.text("callMedia.ownership", fallback: "Only changes made by Bridgey are restored. Later playback, volume and output choices stay yours.")) {
-                Picker("", selection: Binding(get: { model.callMediaRestoration == .leaveAsIs ? .restoreSound : model.callMediaRestoration }, set: actions.setCallMediaRestoration)) {
-                    ForEach(CallMediaRestoration.macChoices, id: \.self) { Text($0.title).tag($0) }
-                }.labelsHidden().frame(maxWidth: 270)
+                let chosen: CallMediaRestoration = model.callMediaRestoration == .leaveAsIs ? .restoreSound : model.callMediaRestoration
+                ChoiceButton(value: chosen.title) {
+                    CallMediaRestoration.macChoices.map { choice in
+                        PopUpMenuItem(title: choice.title, checked: choice == chosen) { actions.setCallMediaRestoration(choice) }
+                    }
+                }
             }.disabled(!enabled)
             DeviceChoicesRow(feature: SettingsCardID.callQuiet.title, chips: DeviceChoices.callQuiet(model, actions))
         } more: {
@@ -59,7 +64,7 @@ struct CallMediaSettingsCard: View {
             if !devices.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(devices) { device in
-                        Text(device.name + ": " + (model.callMediaStatuses[device.id] ?? L10n.text("callMedia.waiting", fallback: "Waiting for this device's playback result")))
+                        Text(device.name + ": " + (model.callMediaStatuses[device.id] ?? L10n.text("callMedia.waiting", fallback: "Waiting for its playback result")))
                             .font(BrandFont.body(12))
                             .foregroundStyle(c.on2)
                     }

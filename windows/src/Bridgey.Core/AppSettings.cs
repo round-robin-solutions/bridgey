@@ -62,7 +62,7 @@ public sealed class AppSettings
     public bool ShareActivity { get; set; } = true;
     /// <summary>Links both ways with paired devices.</summary>
     public bool Links { get; set; } = true;
-    /// <summary>A link a phone sends with Open on PC opens at once (otherwise it waits for Open or Dismiss).</summary>
+    /// <summary>A link another device sends to open here opens at once (otherwise it waits for Open or Dismiss).</summary>
     public bool OpenLinksRightAway { get; set; } = true;
     /// <summary>Browser extensions: the native messaging host for Chrome, Edge, Firefox and Brave (docs/browser-extensions.md). Off until chosen.</summary>
     public bool BrowserSupport { get; set; }

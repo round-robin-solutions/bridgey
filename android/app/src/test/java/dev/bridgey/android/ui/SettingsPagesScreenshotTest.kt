@@ -49,7 +49,6 @@ internal fun sampleSettingsState(now: Long) = SettingsState(
     notificationAppsTotal = 48,
     appNotificationsEnabled = true,
     notificationAccessEnabled = true,
-    reduceMotion = false,
     showPreviews = true,
     activityCount = 6,
     update = UpdateUiState(channel = UpdateChannel.BETA, lastCheckedAt = now - 10 * 60_000),

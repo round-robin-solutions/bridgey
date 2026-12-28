@@ -158,7 +158,7 @@ struct SendOptimizationPopover: View {
                 }
                 .toggleStyle(BrandSwitchStyle(scale: 0.6))
             }
-            Text(L10n.text("chip.popover.note", fallback: "Originals stay as they are. Defaults are in Settings, Files."))
+            Text(L10n.text("chip.popover.note", fallback: "Originals stay as they are. Defaults are in Settings > Sharing > Files."))
                 .font(BrandFont.body(11))
                 .foregroundStyle(c.on2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -283,7 +283,7 @@ struct SendOptimizationSettings: View {
                            subtitle: L10n.text("optimize.strip.camera.detail", fallback: "Make, model, lens and serial numbers."),
                            isOn: options.stripCamera) { var next = options; next.stripCamera = $0; change(next) }
             SettingsToggle(title: L10n.text("optimize.strip.dates", fallback: "Remove dates"),
-                           subtitle: L10n.text("optimize.strip.dates.detail", fallback: "When it was taken. The phone's gallery sorts by this."),
+                           subtitle: L10n.text("optimize.strip.dates.detail", fallback: "When it was taken. Photo galleries sort by this."),
                            isOn: options.stripDates) { var next = options; next.stripDates = $0; change(next) }
             SettingsRow(title: L10n.text("optimize.videos", fallback: "Videos"),
                         subtitle: L10n.text("optimize.videos.detail", fallback: "HEVC with this Mac's hardware encoder")) {

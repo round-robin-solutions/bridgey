@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings with fewer switches (27 Dec 2026). -->
+    <string name="clipboard_text_only">Только текст. Выключите и снова включите буфер обмена, чтобы добавить изображения и файлы.</string>
+    <string name="auto_clipboard_left_out">Кроме: %1$s. Выключите и снова включите, чтобы использовать со всеми устройствами.</string>
+    <string name="find_ping_detail">Позвонить на этот телефон с другого устройства или проверить, отвечает ли устройство</string>
+    <string name="calls_access_missing">Нужно, чтобы принимать и завершать звонки с компьютера</string>
+    <string name="call_quiet_devices">Устройства для паузы медиа</string>
+    <string name="control_mode_not_shared">Нет доступа</string>
+    <string name="control_mode_not_shared_detail">Не видит экран и не может управлять телефоном.</string>
+    <string name="connect_reset_needs_on">Сначала включите связь вне дома</string>
+    <string name="places_removed">Место «%1$s» удалено</string>
+    <string name="places_undo">Отменить</string>
+    <plurals name="settings_sync_kept_here">
+        <item quantity="one">%d настройка остаётся на этом телефоне. Выключите и снова включите синхронизацию, чтобы добавить её.</item>
+        <item quantity="few">%d настройки остаются на этом телефоне. Выключите и снова включите синхронизацию, чтобы добавить их.</item>
+        <item quantity="many">%d настроек остаются на этом телефоне. Выключите и снова включите синхронизацию, чтобы добавить их.</item>
+        <item quantity="other">%d настройки остаются на этом телефоне. Выключите и снова включите синхронизацию, чтобы добавить их.</item>
+    </plurals>
+</resources>

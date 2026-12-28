@@ -1,21 +1,21 @@
 # User guide
 
-Bridgey by Round Robin connects an Android phone and a Mac over your own Wi-Fi, and away from
-home through Round Robin's connect service (on by default, see
+Bridgey by Round Robin connects your phones, Macs, Windows PCs, Linux computers and servers over your
+own Wi-Fi, and away from home through Round Robin's connect service (on by default, see
 [Connect away from home](#connect-away-from-home)). It has no account. This guide covers the common tasks. For what has
 been tried on which devices, see [compatibility](compatibility.md).
 
-Contents: [install](#install), [pair](#pair-a-phone-and-a-mac), [clipboard and files](#send-the-clipboard-and-files),
+Contents: [install](#install), [pair](#pair-two-devices), [clipboard and files](#send-the-clipboard-and-files),
 [notifications](#notifications), [calls](#calls), [codes from messages](#codes-from-messages),
 [remote control](#remote-control), [connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates), [permissions](#permissions),
 [reset](#reset-local-data), [uninstall](#uninstall), [troubleshooting](#troubleshooting).
 
 ## Install
 
-Both apps are on the
+The apps are on the
 [releases page](https://github.com/round-robin-solutions/bridgey/releases) of
-`round-robin-solutions/bridgey`. Each release has an Android APK, a Mac DMG and ZIP, and a
-`SHA256SUMS` file.
+`round-robin-solutions/bridgey`. Each release has an Android APK, a Mac DMG and ZIP,
+Windows installers, Linux packages and a `SHA256SUMS` file.
 
 Quick ways in: on a Mac, `brew install --cask round-robin-solutions/tap/bridgey-rr`; on Android,
 [Obtainium](#android-with-obtainium) keeps the app updated from the same releases. The steps below
@@ -39,8 +39,7 @@ Bridgey supports Android 8.0 and later.
 
 [Obtainium](https://obtainium.imranr.dev) installs and updates apps straight from GitHub releases.
 With it installed, open one of these links on the phone. It adds Bridgey with the right release
-filter for the channel, and Android still shows its own confirmation for every install. There is no
-Stable release yet, so use Beta for now.
+filter for the channel, and Android still shows its own confirmation for every install.
 
 <!-- obtainium:start markdown -->
 [Stable](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522in.roundrobin.bridgey%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Fround-robin-solutions%252Fbridgey%2522%252C%2522author%2522%253A%2522Round%2520Robin%2522%252C%2522name%2522%253A%2522Bridgey%2520by%2520Round%2520Robin%2522%252C%2522additionalSettings%2522%253A%2522%257B%255C%2522includePrereleases%255C%2522%253Afalse%257D%2522%257D) | [Beta](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522in.roundrobin.bridgey%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Fround-robin-solutions%252Fbridgey%2522%252C%2522author%2522%253A%2522Round%2520Robin%2522%252C%2522name%2522%253A%2522Bridgey%2520by%2520Round%2520Robin%2522%252C%2522additionalSettings%2522%253A%2522%257B%255C%2522includePrereleases%255C%2522%253Atrue%252C%255C%2522filterReleaseTitlesByRegEx%255C%2522%253A%255C%2522%255B0-9%255D%252B%255B.%255D%255B0-9%255D%252B%255B.%255D%255B0-9%255D%252B%28-rr%255B.%255D%255B0-9%255D%252B%29%253F%28-beta%255B.%255D%255B0-9%255D%252B%29%253F%2524%255C%2522%257D%2522%257D)
@@ -58,7 +57,7 @@ brew install --cask round-robin-solutions/tap/bridgey-rr
 ```
 
 The cask comes from [round-robin-solutions/homebrew-tap](https://github.com/round-robin-solutions/homebrew-tap).
-It installs the newest Stable release (until there is one, the newest Beta) and removes the download
+It installs the newest Stable release and removes the download
 quarantine flag from the app, because the app is ad-hoc signed and not notarised yet. Homebrew 6 and
 later asks you to trust a third-party tap; naming the full cask as above trusts just that cask. The
 app updates itself afterwards, so `brew upgrade` leaves it alone; `brew uninstall --cask --zap
@@ -71,74 +70,132 @@ With the DMG:
 3. The first time, right-click the app and choose **Open**, or open System Settings > Privacy &
    Security and press **Open Anyway**. The app is not yet signed with an Apple Developer ID, so macOS
    asks once.
-4. Allow **local network** access when macOS asks. Bridgey needs it to find and reach your phone.
+4. Allow **local network** access when macOS asks. Bridgey needs it to find and reach your other devices.
 
 Bridgey needs macOS 13 or later.
+
+For a menu-bar panel with two columns, set Settings > App > General (More options) > **Panel layout** to **Wide**.
 
 The edition installs next to the original Bridgey. Both listen on the same port, so quit one
 before you run the other on a Mac.
 
-## Pair a phone and a Mac
+## Pair two devices
 
 Keep both on the same Wi-Fi. Open Bridgey on both.
 
-1. On the Mac, the menu-bar panel lists nearby phones. On the phone, open **Settings > Devices > Pair a new
+1. On the Mac, the menu-bar panel lists nearby devices. On the phone, open **Settings > Devices > Pair a new
    device** (or tap **Add** on the home screen).
 2. Choose the other device. Either side can start.
-3. Both screens show a six-digit code. Press **Codes Match** (Mac) and confirm on the phone only if
+3. Both screens show a six-digit code. Press **Codes Match** (Mac) and confirm on the other device only if
    the two codes are the same. If they differ, cancel: someone else may be on the network.
 
 After this the devices reconnect on their own. To stop trusting a device, open it and choose
 **Forget** (it must be forgotten on both sides to be gone everywhere).
 
+To take a device off for a while, click its chip in the Mac's menu-bar panel and choose **Disconnect**. It stays off,
+also after Bridgey restarts, until you choose **Connect** there.
+
+### The panel on the Mac
+
+Click Bridgey's icon in the menu bar. From top to bottom:
+
+- **Your devices.** The ring shows whether a device is connected, connecting, nearby or away. A click picks the device
+  Bridgey sends to and opens its menu: how it is connected and its battery, then **Ping**, **Find**, **Show Screen**,
+  **Take a Photo**, **Phone Files**, **Device Settings** and **Disconnect**, each where the device supports it. A device
+  that is not connected offers **Connect** or **Pair**.
+- **What needs you:** calls, codes, links, updates and files on their way.
+- **The last things that moved.** Scroll for more.
+- **Media** from all your devices, while something plays.
+- **Messages, Calls, Clipboard, Transfers and Tray.** A button shows only when its feature is on. A dot means unread
+  texts or files on their way.
+- **The send bar.** The arrow sends what you copied; you can also drop files on it. The **+** sends files, the copied
+  link or the current browser tab.
+
+The round arrow at the top looks for devices again. The gear has Settings, Transfers and **Quit Bridgey**.
+
 ## Send the clipboard and files
 
 ### Clipboard
 
-- **Mac to phone:** copy on the Mac. With "Automatic clipboard" on (default), it reaches the phone
-  without a tap. The Mac shortcut for "Send clipboard" is Control-Option-C (you can change it in
+- **From a Mac:** copy on the Mac. With "Automatic clipboard" on (default), it reaches your other
+  devices without a tap. The Mac shortcut for "Send clipboard" is Control-Option-C (you can change it in
   Settings).
-- **Phone to Mac:** while Bridgey is open it is automatic. Otherwise tap **Send copied item** in the
+- **From the phone:** while Bridgey is open it is automatic. Otherwise tap **Send copied item** in the
   Bridgey notification, or add the **Send copied item** tile to Quick Settings. Android does not
   let an ordinary app read the clipboard in the background (Android 10 and later); see
   [why](rr-edition.md#automatic-clipboard-and-why-it-is-not-fully-automatic-from-the-phone).
-- **Images and files:** with **Copy images and files** on in Settings > Sharing > Clipboard, copied images,
-  videos and files move when you paste. This works between two Round Robin edition apps. With
-  the original Bridgey only text up to 32 KiB moves.
-- **Fresh screenshot:** if you took a screenshot in the last minute, **Send copied item** sends
-  it instead. This needs access to all photos.
+- **Images and files:** copied images, videos and files move too: up to 25 MB as soon as you copy, larger ones
+  when you paste. On the phone they are part of Settings > Sharing > **Clipboard**; the Mac has a **Copy images and
+  files** switch there. If you had turned them off on the phone, the Clipboard card says "Text only": turn Clipboard off
+  and on to include them. This works between two Round Robin edition apps. With the original Bridgey only text up to
+  32 KiB moves.
+- **Last screenshot or recording:** the small button beside **Send copied item** in the Bridgey notification sends the
+  newest screenshot or screen recording on the phone, whichever is newer, to the computer you are using. Tap it again to
+  send it again. A screenshot can be pasted there straight away; a recording goes as a file, with its progress. The first
+  tap asks for photos and videos: allow all of them, since Android never shows Bridgey a new screenshot when you choose
+  only some. If a recording is still being saved, Bridgey waits up to 10 seconds for it. For the first 10 minutes after
+  you install Bridgey the button is called **Last screenshot**.
+- **Clipboard history on the phone:** the clipboard button at the top of Home lists the text and images Bridgey
+  sent or received in the last 7 days. Tap one to copy it again. The ⋯ menu, or a long press, has Send to,
+  Share, Pin and Delete, and Open for a link. Pinned items stay until you unpin them. Passwords, codes and
+  files are never kept. To stop keeping clips, turn off **Keep new clips** there, or **Keep clipboard history**
+  in Settings > Privacy. The Mac has the same list: **Clipboard** in the menu bar panel.
 
 Anything marked sensitive (for example by a password manager) is not sent.
 
+The connection notification can be swiped away on Android 14 and later: it stays away until a device
+connects or disconnects. While nothing is connected it offers **Retry now**. **Turn off** leaves a
+"Bridgey is off" notification with **Turn on**.
+
+**Links:** a link sent to the phone, for example from the browser extension, arrives as its own
+notification. Tap it to open the link, or use **Copy** or **Share**.
+
 When Bridgey can identify the current phone clipboard, its connection notification
-also offers **Open link**, **Call** or **Email**, beside **Send copied item**. These
+also offers **Open link**, **Call** or **Email**, below **Send copied item** when you expand it. These
 actions open the item on this phone: Call fills the dialler for you to confirm,
 and Email opens a draft. They do not send the item to a linked device.
 
 Android limits background clipboard access. When the type is unknown, the
-notification keeps **Send copied item** only. Sensitive items and short code-like
+notification leaves that button out. Sensitive items and short code-like
 numbers get no local action. On a local-action tap, Bridgey reads the clipboard
 again with input focus; if it changed, the old action is refused. Clipboard text
 is not shown in the notification or stored for these actions.
 
 ### Files
 
-- **From the Mac:** drop files on the panel, or use the send bar.
+- **From the Mac:** drop files on the panel, or choose **Send Files** behind the **+** of its send bar.
 - **From the phone:** tap the attach button in the send bar, or use Android's **Share** menu and
-  choose Bridgey.
+  choose your computer's name or **Send to device**. **Continue in background** closes the sheet while
+  the files go. If the computer is offline, choose **Send when it reconnects**: the files wait on the
+  phone for up to 24 hours, with Cancel in Bridgey.
+- **From the phone to a server:** open the server's page and tap **Send file**, or pick the server in the list when
+  you attach files. It saves them in `~/bridgey-inbox`. Files only: a server never gets your clipboard, links or
+  notifications this way.
+- **Shortcuts on the phone:** long-press Bridgey's icon for Send copied item, Send files and remote
+  control. Select text in any app and choose **Send to device** from its menu.
 - **Pick several files:** Shift-click the first and last file to select everything between them.
   Use ⌘-click on Mac or Ctrl-click with an Android keyboard to toggle separate files; add Shift
   to include another range. ⌘A/Ctrl+A selects loaded files, and Escape clears the selection.
   [All selection shortcuts and keyboard controls](file-selection.md).
-- Several files go one after another in a queue. Each can be cancelled on its own. An interrupted
-  send can be retried once the devices reconnect.
+- Several files go one after another in a queue. On the phone, files sent together share one card on
+  Home: "Sending 30 photos to Work Mac", "4 of 30 sent". **Cancel** stops them all; **Show files** lists
+  them, and each can be cancelled on its own. An interrupted
+  send goes again by itself when the devices reconnect within 24 hours, or tap Retry. **Dismiss** removes only that card.
 - **Where they land:** Android saves to `Download/Bridgey`. The Mac saves to `Downloads/Bridgey` by
   default; change it in Settings > Sharing > Files (Received files). A file never replaces an existing one.
+- **On the phone, a received file's notification** opens the file, with **Share** and **Show in folder**. An APK
+  opens Android's installer, which asks before it installs anything. Several files at once share one notification,
+  which opens the folder. A file that could not be sent or received says so, with **Retry** when the phone can
+  send it again.
+- **Browsing the phone:** with Files on, your paired computers can also look through the phone's photos and folders.
+  To stop that, turn off **Let other devices browse this phone** in Settings > Sharing > Files.
+- **Folders sent to the phone:** Settings > Sharing > Files > **Folders sent to this phone** has one choice: choose on
+  the sending device, ask on the phone each time, or always save to one of your places. When a folder with that name
+  is already there, the phone asks. Removing a place offers **Undo** for a few seconds.
 - **Hidden files in folders:** a folder skips hidden files (names that start with a dot, such as
-  `.gitignore`) and system clutter (`.DS_Store`, `._` files, `Thumbs.db`). Two switches in Settings >
-  Sharing > Files (More options) on the phone and on the Mac, "Include hidden files when sending folders" and "Include system
-  files when sending folders", turn each on; both are off by default. On the phone they also apply
-  when a Mac downloads a folder from it.
+  `.gitignore`) and system clutter (`.DS_Store`, `._` files, `Thumbs.db`). The phone always skips them, also when a
+  computer downloads a folder from it. On the Mac, two switches in Settings > Sharing > Files (More options), "Include hidden files
+  when sending folders" and "Include system files when sending folders", turn each on; both are off by default.
 
 ## Send from your browser
 
@@ -154,38 +211,72 @@ a paired device.
 
 ## Notifications
 
-Phone notifications can appear on the Mac.
+Phone notifications can appear on your computer. On a Mac:
 
 1. On the phone, open **Settings > Notifications and calls** and turn on **Notification forwarding**.
 2. Choose **Notification forwarding** and allow **notification access** for Bridgey in Android's
    own screen.
 3. On the Mac, allow notifications for Bridgey when asked.
-4. Under **Notification apps**, choose which apps may be shown on the Mac.
+4. Under **Notification apps**, choose which apps may be shown on your computer. The apps that posted last are at
+   the top, and you can search for the others.
+
+With more than one computer, an alert shows on the one you are using and the others keep a quiet copy. When none is in use it
+goes to your **Preferred device** (More options), or stays on the phone.
 
 You can dismiss, act on or reply to a notification from the Mac when the phone app offers that.
-Dismissals sync both ways. A notification history on the Mac is off by default.
+Dismissals sync both ways. Click an alert on the Mac to read it in full in the Alerts window. That window
+keeps nothing by default; **Keep alerts for 7 days** there (or in Settings > Phone > Notifications) turns it on.
+A reply that could not be sent comes back as a notification with its text and **Copy**.
+
+### Notification history on the phone
+
+The phone can keep every app's notifications for 7 days, including apps you do not forward. It is off
+until you turn it on, and it works with no computer connected.
+
+1. Tap the bell at the top of Home, then **Turn on**. Allow **notification access** if Android asks. If **Notification
+   forwarding** is on, allowing it also starts sending new notifications to your connected devices.
+   The switch is also in **Settings > Privacy**, with **Clear**.
+2. Choose **Latest** (by day), **By app** or **A to Z**. In the last two, tap an app to open its
+   notifications. Search works in all three. Tap an app's icon to see only that app.
+3. Tap a notification to open it, or its app once it is gone. Tap a long text to read all of it.
+   Swipe to delete, with Undo. The ⋯ menu, or a long press, has Copy text, Share, Stop forwarding,
+   Don't keep and Delete.
+
+Apps you chose not to keep are in the page's own ⋯ menu, under **Apps not kept**. When an alert in
+Home's activity has gone from the phone, its ⋯ menu has **Show in history**.
+
+The history never leaves the phone: not to your computers, not in settings sync, diagnostics or
+backups. It is encrypted on the phone. One-time codes are not kept; the row says "Sent a one-time code".
+Notifications an app marks as secret, and ones that only show a state (music, downloads, a call in
+progress), are not kept either.
 
 ## Calls
 
-- **Call from the Mac:** copy a phone number and press **Call** in Bridgey or Control-Option-P. In
-  apps with macOS Services, select a number and choose **Services > Call with Bridgey RR**. By
-  default the phone shows a notification; tap it to review the number in the dialer.
-- **Call status and answer controls on the Mac:** on the phone open **Settings > Notifications and calls > Calls** and turn on
-  **Call status and controls**. Android asks for Phone permissions. After that the Mac shows incoming
-  and active calls with **Answer**, **Decline** and **Hang Up**. This option does not ask for contacts or
-  call history, and Bridgey never dials emergency numbers itself.
+- **Call from the Mac:** copy a phone number, then choose **Call the Copied Number** behind the **+** of the panel's
+  send bar, or press Control-Option-P. In
+  apps with macOS Services, select a number and choose **Services > Call with Bridgey RR**. With
+  **Calls** on and Phone access allowed on the phone, the call starts at once, except to an emergency number.
+  Otherwise the phone shows a notification naming the Mac; tap it within two minutes to review the number in the dialler.
+- **Call status and answer controls on the Mac:** on the phone turn on **Settings > Notifications and calls > Calls**.
+  Android asks for Phone permissions. After that the Mac shows incoming and active calls with **Answer**, **Decline** and
+  **Hang Up**. If you do not allow it, Calls stays on, says what is missing and offers **Allow**. It does not ask for
+  contacts or call history, and Bridgey never dials emergency numbers itself.
 - **Calls window:** a keypad, your phone's contacts and recent calls on the Mac. Turn it on in
-  the **Calls window** card (Settings > Notifications and calls on the phone, Settings > Phone on the
-  Mac) on both devices and choose each Mac in its Devices row on the phone (and each phone on the
+  the **Calls** card on the phone (Settings > Notifications and calls) and the **Calls window** card on the Mac
+  (Settings > Phone), and choose each computer under **Devices that can call** on the phone (and each phone on the
   Mac); the phone asks for Phone, Contacts and Call history then. Open it from the menu bar panel. Type digits or a name, then press Return to call; Option-Return starts a WhatsApp call through
   the phone's WhatsApp and Shift-Option-Return a WhatsApp video call. Command-1 and Command-2 pick the
   SIM. The phone places every call, so the call audio stays on the phone or its earbuds.
+- **Start calls on speaker:** a switch in the phone's **Calls** card, off by default. Phone calls you start from a computer
+  open on the phone's loudspeaker, unless a headset is connected. WhatsApp decides its own sound.
+- **Quiet media during calls:** a switch in the phone's **Calls** card. What is playing pauses when a call starts and
+  resumes after it, on the phone and on the devices you allow under it. It asks for the access it needs when you turn it on.
 - **Phone links:** on the Mac, Settings > Phone > Calls > More options > **Phone links** > **Use Bridgey** sends `tel:` links
   from your browser to Bridgey.
 
 ## Codes from messages
 
-When a text message has a one-time code, the Mac can show "Code 482913 from HDFC Bank" with **Copy
+When a text message has a one-time code, your computer can show "Code 482913 from HDFC Bank" with **Copy
 code**. It is off by default.
 
 1. **On the Mac:** Settings > Phone > **Codes from messages** > turn on **Show codes from text
@@ -193,7 +284,7 @@ code**. It is off by default.
    time) and reads messages on the Mac. **Cloud (Cloudflare)** sends the message text to Round Robin's
    relay. See [the edition notes](rr-edition.md#codes-from-text-messages-draft-protocol) for the details.
 2. **On the phone (Android 15 and later):** Android hides code text from apps it does not trust. Open
-   **Settings > Notifications and calls > Codes from messages** and tap **Link this phone to the Mac**. The
+   **Settings > Notifications and calls > Codes from messages** and tap **Link to** your Mac (**Link this phone to a nearby device** while none is connected). The
    Mac advertises over Bluetooth for a minute, Android's own dialog finds it, and you tap **Allow**
    once. Turn on Bluetooth (and, if Android finds no Mac, Location) on the phone. The Mac asks for
    Bluetooth permission the first time.
@@ -209,12 +300,12 @@ seconds. Codes and message text are never written to logs or diagnostics.
 
 ## Text messages
 
-Read and answer your phone's text messages on the Mac. It is off until you turn it on.
+Read and answer your phone's text messages on your Mac or PC. It is off until you turn it on.
 
 1. On the phone, open **Settings > Notifications and calls > Text messages**, turn it on and choose your
-   Mac in its Devices row. Allow SMS access
+   computer in its Devices row. Allow SMS access
    when asked; contacts access is optional (without it you see numbers instead of names).
-2. On the Mac, open **Settings > Phone > Text messages** and turn it on.
+2. On the Mac, open **Settings > Phone > Text messages** and turn it on. On a PC, it is **Settings > Text messages**.
 
 Then:
 
@@ -238,8 +329,10 @@ Then:
 - Deleting removes a conversation or message from this Mac only; it stays on your phone. A deleted
   conversation comes back when a new message arrives in it, and so does an archived one unless
   it is muted.
+- When the connection drops while a text is going out, Bridgey says the phone didn't confirm it. It may have
+  been sent, so Bridgey asks before it sends the text again.
 - Group conversations can be read on the Mac; answer them on the phone.
-- Your messages go only to your own paired Macs, encrypted. Bridgey never becomes your default SMS
+- Your messages go only to your own paired computers, encrypted. Bridgey never becomes your default SMS
   app. Turning Text messages off, or forgetting the phone, deletes the copy on the Mac.
 
 ## Remote control
@@ -257,6 +350,28 @@ until you turn it on, and only works between two Round Robin edition apps.
 The Mac keeps a 30-day session record (device, times and counts, never what you typed) that you can
 clear in the same pane.
 
+The other way round, **Share screen with other devices** (phone, Settings > Control) lets your computers, iPhones and iPads
+see the phone, and control it once **Bridgey control** is on in Android's settings. It has one row per device: Default (follows **Unattended access**), Not shared, View only, Ask each time or Allow without
+asking.
+
+## Media on all your devices
+
+With **Media controls** on (Settings > Sharing, on the phone and on the Mac), your own devices show and control each
+other's music and videos:
+
+- **On the Mac:** the menu bar panel shows what plays on your phones, your other computers and this Mac. With more than
+  one, pick the device at the top. Play, pause, skip, drag the position and change the volume; a control the app does
+  not offer is not shown.
+- **On the phone:** a computer's page has the controls for what plays there.
+- **The phone needs notification access** to see what its apps play. Without it the Mac says so. Bridgey does not read
+  your notifications for this.
+- **What the phone shows:** title, artist, artwork and the app's name, to your own Macs only. An app that is off in
+  **Notification apps**, or left out of the notification history, is not shown. To share nothing, turn off Media
+  controls on the phone.
+- **This Mac's player:** Settings > Sharing > Media > **Player**. Automatic follows whatever plays.
+
+Titles and artwork go only between your own paired devices, never to servers, and are not kept.
+
 ## Connect away from home
 
 Your paired devices stay connected when they are not on the same Wi-Fi, with no VPN on the phone.
@@ -265,14 +380,14 @@ It is on by default.
 - **What it contacts.** While it is on, Bridgey keeps a connection to `connect.roundrobin.in`, which
   helps your devices find each other. When they cannot reach each other on the same Wi-Fi (or a
   private network such as Tailscale, or directly over the internet), the traffic goes through a
-  Round Robin relay.
+  relay: Cloudflare's, or one of Round Robin's own when that is not available.
 - **What the relay sees.** Only encrypted data: your devices' public addresses, and the timing and
   size of the traffic. Never device names, content or file names.
-- **Turn it off.** Settings > Devices > Connect away from home, on the phone or the Mac. With
+- **Turn it off.** Settings > Devices > Connect away from home, on the phone or the Mac (Settings > Away from home on a PC). With
   settings sync on, your other devices turn it off too. Once you turn it off it stays off, including
   after updates. Same Wi-Fi keeps working either way.
 
-Already use Tailscale? Bridgey can use that private network too. Its setup helper
+Already use Tailscale? Bridgey can use that private network too. Its setup helper, in **Pair a new device**,
 opens the official Tailscale app and explains how to connect both devices; it
 does not add another VPN engine or Tailscale login to Bridgey. See
 [Connect Bridgey through Tailscale](tailscale-setup.md) for setup, device discovery
@@ -280,7 +395,7 @@ and pairing. This method is independent of the Bridgey service switch above.
 
 ## Update channels and updates
 
-Bridgey updates itself. Open **Settings > App > Updates** on either device.
+Bridgey updates itself. Open **Settings > App > Updates** on the phone or the Mac, or **Settings > Updates** on a PC.
 
 | Channel | For |
 | --- | --- |
@@ -357,34 +472,46 @@ What the optional permissions are for:
 | Permission | Used for |
 | --- | --- |
 | Notifications (Android 13+) | The connection notification, transfer progress and Send copied item |
-| Notification access | Forwarding phone notifications; reading code messages |
+| Notification access | Forwarding phone notifications; reading code messages; the notification history on the phone |
 | SMS | Text messages: your conversations on the Mac and sending replies (only if you turn it on) |
-| Contacts | Text messages: names instead of numbers, and finding a contact for a new message |
-| Phone | Call status and Answer, Decline, Hang Up (only if you turn on Call status and controls); choosing the SIM for Text messages on a dual-SIM phone |
-| Photos | Sending a fresh screenshot (needs all photos) |
+| Contacts | Text messages and the Calls window: names instead of numbers, and finding a contact |
+| Phone | Call status and Answer, Decline, Hang Up (only if you turn on Calls); choosing the SIM for Text messages on a dual-SIM phone |
+| Call history | Recent calls in the Calls window (only if you turn it on) |
+| Camera | Taking a photo when another device asks for one, after you tap |
+| Do Not Disturb access | Following a Mac's Focus (only if you turn it on) |
+| Bridgey control (Accessibility) | Letting a device you allow tap and type on the phone while it sees the screen |
+| Photos and videos | Choosing files to send, letting your other devices browse them, and sending the last screenshot or recording (needs all of them) |
 | Battery optimisation | Staying connected while the phone sleeps |
 | Install unknown apps | Installing Bridgey's own updates |
 | Companion link (Bluetooth dialog) | Android 15+ code access |
-| Logs (ADB only) | The optional "Background clipboard (advanced)" |
+| Logs (ADB only) | The optional "Background clipboard (advanced)" in the developer menu |
 
 On the Mac: Local network (always), Notifications (for phone alerts), Bluetooth (linking for
-codes), Accessibility (remote control) and Automation (Music or Spotify control). Bridgey does not
-ask for location, contacts, SMS, call history, camera, microphone or screen recording in the normal
-build.
+codes), Accessibility (remote control, Lock from the phone, pasting from Clipboard History), Screen Recording
+(showing this Mac's screen on a device you allow), system audio (muting a player during calls) and Automation (Music or
+Spotify, and the browser tab you send). Bridgey does not ask for location or the microphone on either.
 
 ## Reset local data
 
-On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are four choices.
+On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are two choices.
 Each asks you to confirm and lists what it will delete. In short:
 
-- **Activity and logs:** the activity stream and the diagnostics log.
-- **Downloaded models and caches:** downloaded files and cached items that Bridgey can fetch again.
-- **Settings:** your preferences, back to defaults.
-- **Everything, including pairings:** all of the above, and the trust records. You must pair again.
+- **Reset settings:** your preferences, back to defaults. The notification history is off again, and what it
+  kept is deleted. Pairings and activity stay.
+- **Erase everything:** settings, activity, histories, logs, caches and the trust records. You must pair again.
+
+To delete only activity or logs, use the **Clear** buttons in Settings > Privacy. Android's own App info page clears caches.
 
 Each choice's confirmation screen is the source of truth for what it deletes. If you do not see this
 screen, you are running a build from before it was added. The Mac has its own **Clear** buttons in
 Settings > Privacy (Activity, Logging). Resetting one device does not change the other.
+
+## Developer menu on the phone
+
+Tap **Settings > App > About > Version** five times to show **Developer and experimental** at the end of the App page. It
+holds the transfer and performance tests, **Background clipboard (advanced)**, **Keep Wi-Fi awake** (Android 13 and older),
+**Reset away-from-home identity** and, under More options, what the diagnostics log records. **Hide** puts the menu away
+and changes nothing in it.
 
 ## Uninstall
 

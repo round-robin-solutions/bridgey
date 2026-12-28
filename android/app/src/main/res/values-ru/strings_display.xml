@@ -3,9 +3,7 @@
 <resources>
     <string name="feature_screen_control">Экран Mac</string>
     <string name="settings_screen_control_detail">Экран Mac на этом телефоне и управление им, если Mac это разрешает</string>
-    <string name="feature_screen_control_detail">Экран %1$s, если он разрешает этому телефону</string>
     <string name="display_entry_title">Смотреть экран</string>
-    <string name="display_entry_detail">Экран %1$s на этом телефоне</string>
     <string name="display_picture">Экран %1$s</string>
     <string name="display_status_asking">Запрос к Mac…</string>
     <string name="display_status_waiting">Ждём ответа Mac</string>
@@ -23,7 +21,7 @@
     <string name="display_type_send">Отправить текст</string>
     <string name="display_outcome_declined">%1$s не разрешил</string>
     <string name="display_outcome_busy">Экран %1$s уже смотрит другое устройство</string>
-    <string name="display_outcome_disabled">%1$s не разрешает этому телефону видеть экран. Разрешите в Bridgey на Mac, в разделе «Удалённое управление».</string>
+    <string name="display_outcome_disabled">%1$s не разрешает этому телефону видеть экран. Разрешите это там: настройки Bridgey › Управление › Экран этого Mac.</string>
     <string name="display_outcome_permission">На %1$s Bridgey нужна запись экрана. Разрешите её в Системных настройках на Mac.</string>
     <string name="display_outcome_locked">%1$s заблокирован</string>
     <string name="display_outcome_failed">Не удалось показать экран %1$s</string>

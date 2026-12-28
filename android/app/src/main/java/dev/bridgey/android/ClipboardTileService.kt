@@ -22,13 +22,21 @@ class ClipboardTileService : TileService() {
         if (!app.isPrimaryUser) { qsTile?.apply { state = Tile.STATE_UNAVAILABLE; updateTile() }; return }
         listening?.cancel()
         listening = scope.launch {
-            combine(app.pairing.state, app.pairing.remoteFeatures, app.settings.state) { _, _, _ -> Unit }.collect {
+            combine(app.pairing.connections, app.pairing.remoteFeatures, app.settings.state) { _, _, _ -> Unit }.collect {
                 qsTile?.apply {
-                    val ready = app.isBridgeyEnabled && app.pairing.state.value is PairingState.Connected &&
-                        app.pairing.isFeatureAvailable(BridgeyFeature.CLIPBOARD)
+                    val target = app.pairing.copiedItemTarget()?.takeIf { app.isBridgeyEnabled }
+                    val ready = target != null
                     state = if (ready) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                     label = getString(dev.bridgey.android.R.string.tile_label)
-                    if (Build.VERSION.SDK_INT >= 29) subtitle = getString(if (ready) dev.bridgey.android.R.string.tile_subtitle_ready else dev.bridgey.android.R.string.tile_subtitle_open)
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        // Which device it goes to: the computer in use.
+                        val connections = app.pairing.connections.value
+                        subtitle = when {
+                            target != null -> connections.firstOrNull { it.deviceId == target }?.peerName
+                            connections.isEmpty() || !app.isBridgeyEnabled -> getString(R.string.control_status_offline)
+                            else -> getString(R.string.tile_subtitle_open)
+                        }
+                    }
                     updateTile()
                 }
             }
@@ -44,8 +52,7 @@ class ClipboardTileService : TileService() {
         unlockAndRun {
             val app = application as BridgeyApplication
             if (!app.isPrimaryUser) return@unlockAndRun
-            val ready = app.isBridgeyEnabled && app.pairing.state.value is PairingState.Connected &&
-                app.pairing.isFeatureAvailable(BridgeyFeature.CLIPBOARD)
+            val ready = app.isBridgeyEnabled && app.pairing.copiedItemTarget() != null
             val activity = if (ready) ClipboardCaptureActivity::class.java else MainActivity::class.java
             val intent = Intent(this, activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (Build.VERSION.SDK_INT >= 34) {

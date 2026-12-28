@@ -57,22 +57,6 @@ struct BrandPalette: Equatable {
         isDark: false
     )
 
-    /// The midnight band used in light mode (the panel header and the Settings sidebar).
-    static let band = BrandPalette(
-        bg: Color(hex: 0x050B18), s1: Color(hex: 0x0D1321), s2: Color(hex: 0x151C29), s3: Color(hex: 0x1B2333), s4: Color(hex: 0x232A38),
-        on: Color(hex: 0xF4F7FA), on2: Color(hex: 0x9AA8B8),
-        ol: Color(hex: 0x2A303F), olv: Color(hex: 0x19202D),
-        pri: Color(hex: 0x54C7F5), onpri: Color(hex: 0x050B18), good: Color(hex: 0x5EF2B2),
-        tp: Color(red: 155 / 255, green: 124 / 255, blue: 1, opacity: 0.2), tpi: Color(hex: 0xCDBDFF),
-        tb: Color(red: 84 / 255, green: 199 / 255, blue: 245 / 255, opacity: 0.18), tbi: Color(hex: 0x6AD3FF),
-        tg: Color(red: 94 / 255, green: 242 / 255, blue: 178 / 255, opacity: 0.15), tgi: Color(hex: 0x5EF2B2),
-        warn: Color(hex: 0xFFB4A8),
-        panel: Color(hex: 0x0D1321), panelBorder: Color.white.opacity(0.08),
-        switchOn: Color(hex: 0x54C7F5), switchThumb: Color(hex: 0x050B18), switchOff: Color(hex: 0x232A38),
-        ringGap: Color(hex: 0x050B18),
-        isDark: true
-    )
-
     static func forScheme(_ scheme: ColorScheme) -> BrandPalette { scheme == .dark ? .dark : .light }
 
     /// The aurora gradient: purple, blue, green.
@@ -382,25 +366,36 @@ struct DeviceRingView: View {
                 startAngle: .degrees(110),
                 endAngle: .degrees(470)
             ))
-        case .connecting, .privateNetwork:
+        case .connecting:
             Circle().fill(BrandPalette.auroraBlue)
         case .nearby:
             Circle()
                 .strokeBorder(c.good, style: StrokeStyle(lineWidth: 2, dash: [3.2, 2.6]))
                 .padding(0.5)
-        case .relay:
-            Circle()
-                .strokeBorder(BrandPalette.auroraPurple, style: StrokeStyle(lineWidth: 3, dash: [3, 3]))
         case .offline:
             Circle().fill(c.ol)
         }
     }
 
-    private var symbol: String {
+    var symbol: String {
         switch platform {
         case "macos": "laptopcomputer"
-        default: "smartphone"
+        case "windows", "linux": "desktopcomputer"
+        case "android": BrandSymbol.phone
+        case "ios": "ipad.and.iphone"
+        // A server, or a device paired by address, never says what it is.
+        default: "laptopcomputer.and.iphone"
         }
+    }
+}
+
+/// Symbols that came with macOS 14: on 13 they would draw nothing.
+enum BrandSymbol {
+    static var phone: String { newer("smartphone", before14: "candybarphone") }
+
+    static func newer(_ name: String, before14 older: String) -> String {
+        if #available(macOS 14, *) { return name }
+        return older
     }
 }
 
@@ -486,6 +481,8 @@ struct PillButtonStyle: ButtonStyle {
         configuration.label
             .font(BrandFont.body(13, .semibold))
             .lineLimit(1)
+            // Three buttons on a narrow card, or longer Russian words: smaller before they are cut.
+            .minimumScaleFactor(0.8)
             .foregroundStyle(foreground)
             .padding(.horizontal, 14)
             .frame(height: height)
@@ -559,73 +556,6 @@ struct IconTile: View {
         case .purple: c.tpi
         case .neutral: c.on2
         }
-    }
-}
-
-/// A button that opens a native menu. The label is plain SwiftUI, so it renders in screenshots;
-/// the menu is AppKit's own and appears under the pointer.
-struct PopUpMenuButton<Label: View>: View {
-    let items: () -> [PopUpMenuItem]
-    @ViewBuilder let label: Label
-
-    var body: some View {
-        Button {
-            PopUpMenuPresenter.show(items())
-        } label: {
-            label
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-struct PopUpMenuItem {
-    let title: String
-    var checked = false
-    var enabled = true
-    var isSeparator = false
-    /// A submenu ("Send to" and its devices); the item's own action is not used.
-    var submenu: [PopUpMenuItem]? = nil
-    let action: () -> Void
-
-    static var separator: PopUpMenuItem { PopUpMenuItem(title: "", isSeparator: true, action: {}) }
-}
-
-@MainActor
-enum PopUpMenuPresenter {
-    private final class Target: NSObject {
-        let action: () -> Void
-        init(_ action: @escaping () -> Void) { self.action = action }
-        @objc func run() { action() }
-    }
-
-    static func show(_ items: [PopUpMenuItem]) {
-        menu(items).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
-    static func menu(_ items: [PopUpMenuItem]) -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for item in items {
-            if item.isSeparator {
-                menu.addItem(.separator())
-                continue
-            }
-            if let children = item.submenu {
-                let menuItem = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
-                menuItem.submenu = self.menu(children)
-                menuItem.isEnabled = item.enabled && !children.isEmpty
-                menu.addItem(menuItem)
-                continue
-            }
-            let target = Target(item.action)
-            let menuItem = NSMenuItem(title: item.title, action: #selector(Target.run), keyEquivalent: "")
-            menuItem.target = target
-            menuItem.state = item.checked ? .on : .off
-            menuItem.isEnabled = item.enabled
-            menuItem.representedObject = target
-            menu.addItem(menuItem)
-        }
-        return menu
     }
 }
 

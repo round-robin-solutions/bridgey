@@ -39,7 +39,10 @@ class LockMacTileService : TileService() {
                     val target = target(app)
                     state = if (target != null) Tile.STATE_INACTIVE else Tile.STATE_UNAVAILABLE
                     label = getString(R.string.tile_lock_label)
-                    if (Build.VERSION.SDK_INT >= 29) subtitle = target?.peerName ?: getString(R.string.tile_lock_unavailable)
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        val connected = app.isBridgeyEnabled && app.pairing.state.value is PairingState.Connected
+                        subtitle = target?.peerName ?: getString(if (connected) R.string.tile_lock_unavailable else R.string.control_status_offline)
+                    }
                     updateTile()
                 }
             }

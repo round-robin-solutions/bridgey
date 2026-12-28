@@ -4,11 +4,11 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Bridgey by Round Robin</name>
-  <summary>Your phone and this computer, together</summary>
-  <summary xml:lang="ru">Телефон и этот компьютер вместе</summary>
+  <summary>This computer and your other devices, together</summary>
+  <summary xml:lang="ru">Этот компьютер и другие ваши устройства вместе</summary>
   <description>
-    <p>Copy on one, paste on the other. Get your phone's notifications here, send files either way and ring a lost phone.</p>
-    <p xml:lang="ru">Копируйте на одном устройстве, вставляйте на другом. Получайте уведомления телефона здесь, отправляйте файлы в обе стороны и находите телефон звонком.</p>
+    <p>Copy on one device, paste on another. Get your phone's notifications here, send files either way and ring a lost device.</p>
+    <p xml:lang="ru">Копируйте на одном устройстве, вставляйте на другом. Получайте уведомления телефона здесь, отправляйте файлы в обе стороны и находите потерянное устройство по звонку.</p>
   </description>
   <launchable type="desktop-id">in.roundrobin.bridgey.desktop</launchable>
   <url type="homepage">https://github.com/round-robin-solutions/bridgey</url>

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -95,12 +97,6 @@ fun AttachSheetContent(state: AttachState, actions: AttachActions, modifier: Mod
     val selection = rememberAttachPickerSelection(state, actions)
     Column(modifier.fillMaxWidth().height(640.dp).onPreviewKeyEvent { selection.escape(it.nativeKeyEvent) }) {
         AttachHeader(state, actions)
-        dev.bridgey.android.ui.DeviceDestinationList(
-            state.targets.map { dev.bridgey.android.ui.DeviceDestination(it.deviceId, it.name, it.available, it.detail, it.suggested) },
-            state.targetId, actions.pickTarget,
-            Modifier.fillMaxWidth().heightIn(max = 180.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-            enabled = !state.submitting,
-        )
         if (state.extraSelectionCount > 0) Text(pluralStringResource(R.plurals.attach_browsed_count, state.extraSelectionCount, state.extraSelectionCount),
             style = BridgeyType.small, color = BridgeyTheme.colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
         AttachTabs(state.tab, actions.selectTab)
@@ -119,14 +115,8 @@ fun AttachSheetContent(state: AttachState, actions: AttachActions, modifier: Mod
 private fun AttachHeader(state: AttachState, actions: AttachActions) {
     var browsing by remember { mutableStateOf(false) }
     val colors = BridgeyTheme.colors
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            state.target?.let { stringResource(R.string.attach_title_to, it.name) } ?: stringResource(R.string.attach_title),
-            style = BridgeyType.cardTitle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        AttachTargetPicker(state, actions, Modifier.weight(1f))
         Box {
             TonalPillButton(stringResource(R.string.attach_browse), { if (!state.submitting) browsing = true }, tint = Tint.NEUTRAL)
             DropdownMenu(
@@ -153,6 +143,72 @@ private fun AttachHeader(state: AttachState, actions: AttachActions) {
                         actions.browseFolder()
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The title is the device picker, as in Home's send bar. */
+@Composable
+private fun AttachTargetPicker(state: AttachState, actions: AttachActions, modifier: Modifier = Modifier) {
+    var picking by remember { mutableStateOf(false) }
+    val colors = BridgeyTheme.colors
+    val target = state.target
+    Box(modifier) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(
+                    enabled = state.targets.isNotEmpty() && !state.submitting,
+                    onClickLabel = stringResource(R.string.composer_pick_device), role = Role.DropdownList,
+                ) { picking = true }
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(
+                    when {
+                        target != null -> stringResource(R.string.attach_title_to, target.name)
+                        state.targets.isNotEmpty() -> stringResource(R.string.composer_pick_device)
+                        else -> stringResource(R.string.attach_title)
+                    },
+                    style = BridgeyType.cardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                // Only what changes the send: it is away, or Files is off there.
+                val note = when {
+                    state.targets.isEmpty() -> stringResource(R.string.destination_none)
+                    target != null && !target.available -> target.detail
+                    else -> ""
+                }
+                if (note.isNotBlank()) Text(note, style = BridgeyType.small, color = colors.onSurfaceVariant)
+            }
+            if (state.targets.isNotEmpty()) Icon(BridgeyIcons.ArrowDropDown, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        }
+        DropdownMenu(
+            expanded = picking,
+            onDismissRequest = { picking = false },
+            containerColor = colors.surface2,
+            shape = RoundedCornerShape(20.dp),
+        ) {
+            state.targets.forEach { choice ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(choice.name, style = BridgeyType.label, color = colors.onSurface)
+                            if (choice.detail.isNotBlank()) Text(choice.detail, style = BridgeyType.small, color = colors.onSurfaceVariant)
+                        }
+                    },
+                    trailingIcon = if (choice.deviceId == state.targetId) ({ Icon(BridgeyIcons.Check, null, tint = colors.primary) }) else null,
+                    enabled = choice.available || choice.waits,
+                    onClick = {
+                        picking = false
+                        actions.pickTarget(choice.deviceId)
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp).semantics { selected = choice.deviceId == state.targetId },
                 )
             }
         }
@@ -441,8 +497,16 @@ private fun FoldersTab(state: AttachState, actions: AttachActions, selection: At
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
         if (!state.canSendFolders) {
             item(key = "note") {
+                val target = state.target
                 Note(
-                    stringResource(R.string.attach_folders_unsupported, state.target?.name ?: stringResource(R.string.attach_this_device)),
+                    stringResource(
+                        when {
+                            target?.waits == true -> R.string.ux_share_folders_need_connection
+                            target?.server == true -> R.string.ux_share_server_files_only
+                            else -> R.string.attach_folders_unsupported
+                        },
+                        target?.name ?: stringResource(R.string.attach_this_device),
+                    ),
                     Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
                 )
             }
@@ -498,6 +562,6 @@ private fun SendBar(state: AttachState, actions: AttachActions) {
             state.selectedBytes > 0 -> pluralStringResource(R.plurals.attach_send_count_size, count, count, Formatter.formatShortFileSize(context, state.selectedBytes))
             else -> pluralStringResource(R.plurals.attach_send_count, count, count)
         }
-        GradientButton(label, BridgeyIcons.Send, actions.send, enabled = !state.submitting && count > 0 && state.target?.available == true, height = 48.dp, textStyle = BridgeyType.label)
+        GradientButton(label, BridgeyIcons.Send, actions.send, enabled = state.canSend, height = 48.dp, textStyle = BridgeyType.label)
     }
 }

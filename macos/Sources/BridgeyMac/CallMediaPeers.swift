@@ -176,7 +176,7 @@ final class CallMediaPeers {
         guard enabled() else { return L10n.text("callMedia.off", fallback: "Quiet media during calls is off") }
         guard allowed(id) else { return L10n.text("callMedia.notAllowed", fallback: "Not enabled on both devices or not allowed here") }
         guard let result = remoteResults[id] else {
-            return L10n.text("callMedia.waiting", fallback: "Waiting for this device's playback result")
+            return L10n.text("callMedia.waiting", fallback: "Waiting for its playback result")
         }
         let counts = String(format: L10n.text("callMedia.counts", fallback: "%d paused, %d muted"), result.paused, result.muted)
         return result.limited > 0 ? counts + " · " + L10n.text("callMedia.limited", fallback: "Some apps cannot be controlled") : counts

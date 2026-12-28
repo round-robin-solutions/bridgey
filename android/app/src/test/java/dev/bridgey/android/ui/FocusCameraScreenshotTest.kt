@@ -97,7 +97,11 @@ class FocusCameraScreenshotTest {
         }
     }
 
-    @Test fun cameraLight() = camera("camera-ready", CameraUiState("Work MacBook", CameraPhase.READY))
+    @Test fun cameraLight() = camera("camera-ready", CameraUiState("Work MacBook", CameraPhase.READY, flash = false))
+
+    @Test fun cameraReviewLight() = camera(
+        "camera-review", CameraUiState("Work MacBook", CameraPhase.REVIEW, photo = androidx.compose.ui.graphics.ImageBitmap(300, 400)),
+    )
 
     @Test @Config(qualifiers = "+night") fun cameraDark() = camera("camera-ready", CameraUiState("Work MacBook", CameraPhase.READY))
 

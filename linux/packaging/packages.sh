@@ -24,7 +24,7 @@ case "$ARCH" in
   aarch64) DEB_ARCH=arm64 ;;
   *) echo "packages: no package architecture for $ARCH" >&2; exit 2 ;;
 esac
-SUMMARY="Clipboard, files and notifications between your phone and this computer"
+SUMMARY="Clipboard, files and notifications between your devices"
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -56,8 +56,8 @@ stage() {
 [Desktop Entry]
 Type=Application
 Name=Bridgey by Round Robin
-Comment=Clipboard, files and notifications between your phone and this computer
-Comment[ru]=Буфер обмена, файлы и уведомления между телефоном и этим компьютером
+Comment=Clipboard, files and notifications between your devices
+Comment[ru]=Буфер обмена, файлы и уведомления между вашими устройствами
 Exec=/usr/bin/bridgey-linux %F
 Icon=in.roundrobin.bridgey
 Terminal=false
@@ -85,8 +85,8 @@ Section: net
 Priority: optional
 Homepage: https://github.com/round-robin-solutions/bridgey
 Description: $SUMMARY
- Bridgey by Round Robin links this computer with your Android phone and your
- other computers: a shared clipboard, files both ways and phone notifications.
+ Bridgey by Round Robin links this computer with your phones, other computers
+ and servers: a shared clipboard, files both ways and phone notifications.
 EOF
 dpkg-deb --root-owner-group -Zxz --build "$DEB" "$OUT.deb" >/dev/null
 
@@ -106,7 +106,7 @@ Recommends: wl-clipboard, xclip
 %global _build_id_links none
 
 %description
-Bridgey by Round Robin links this computer with your Android phone and your other computers: a shared clipboard, files
+Bridgey by Round Robin links this computer with your phones, other computers and servers: a shared clipboard, files
 both ways and phone notifications.
 
 %install

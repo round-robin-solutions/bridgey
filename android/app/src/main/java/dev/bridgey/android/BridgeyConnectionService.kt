@@ -14,6 +14,7 @@ import android.os.Looper
 import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -21,6 +22,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+/**
+ * The devices Retry in the connection notification tries: while none is connected, every paired one except those the
+ * person disconnected here.
+ */
+internal fun retryableDevices(trusted: List<String>, connected: List<String>, states: Map<String, ReconnectDisplay>): List<String> =
+    if (connected.isNotEmpty()) emptyList() else trusted.filter { states[it]?.disconnectedByUser != true }
 
 class BridgeyConnectionService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -43,7 +51,7 @@ class BridgeyConnectionService : Service() {
         }
         notificationManager = getSystemService(NotificationManager::class.java)
         notificationManager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, getString(R.string.channel_connection), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL_ID, getString(R.string.channel_connection), NotificationManager.IMPORTANCE_LOW).apply {
                 description = getString(R.string.channel_connection_detail)
                 setSound(null, null)
                 enableVibration(false)
@@ -69,6 +77,9 @@ class BridgeyConnectionService : Service() {
             lastUpdateTime = it.lastUpdateTime
         }
         AppNotifications.startForeground(this, NOTIFICATION_ID, buildNotification(lastStatus))
+        running = true
+        // After startForeground: Android refuses to delete a channel a foreground service still shows on.
+        runCatching { notificationManager.deleteNotificationChannel(OLD_CHANNEL_ID) }
         // Just after a fresh install the clipboard controls are standard actions (FRESH_INSTALL_STANDARD_MS); the
         // full-width buttons return when that time is up.
         if (!customNotificationLayoutsAllowed(System.currentTimeMillis(), firstInstallTime, lastUpdateTime)) {
@@ -86,6 +97,7 @@ class BridgeyConnectionService : Service() {
                 .distinctUntilChanged()
                 .collect { (status, confirming) ->
                     lastStatus = status
+                    if (confirming) swiped = false
                     // "Confirm the code" while pairing is a prompt: it does not wait behind status updates.
                     refreshNotification(if (confirming) NotificationUrgency.IMMEDIATE else NotificationUrgency.NORMAL)
                 }
@@ -94,7 +106,22 @@ class BridgeyConnectionService : Service() {
         // now ask the throttle, which posts the latest state once.
         serviceScope.launch { bridgey.pairing.fileTransferActive.collect { refreshNotification() } }
         serviceScope.launch { bridgey.settings.state.collect { refreshNotification() } }
-        serviceScope.launch { bridgey.pairing.connections.collect { refreshNotification() } }
+        serviceScope.launch {
+            var connected = emptySet<String>()
+            bridgey.pairing.connections.collect { connections ->
+                val now = connections.mapTo(HashSet()) { it.deviceId }
+                // A swipe holds until a device connects or drops.
+                if (now != connected) swiped = false
+                connected = now
+                refreshNotification()
+            }
+        }
+        // Retry comes and goes with the devices it could reach.
+        serviceScope.launch {
+            combine(bridgey.pairing.trustedDevices, bridgey.pairing.connections, bridgey.pairing.reconnectStates) { _, _, _ -> retryTargets().isNotEmpty() }
+                .distinctUntilChanged()
+                .collect { refreshNotification() }
+        }
         serviceScope.launch { bridgey.clipboardContext.action.collect { refreshNotification() } }
         serviceScope.launch { bridgey.pairing.fileTransfers.collect(::updateTransferNotifications) }
         FolderNotifier.ensureChannels(this)
@@ -163,6 +190,7 @@ class BridgeyConnectionService : Service() {
             .setContentTitle(if (folder != null) FolderNotifier.progressTitle(this, folder) else transfer.name)
             .setContentText(if (folder != null) FolderNotifier.progressText(this, folder) else compactTransferStatus(transfer))
             .setSubText(transfer.progressPercent?.let { "$it%" })
+            .setContentIntent(openAppIntent())
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setCategory(android.app.Notification.CATEGORY_PROGRESS)
@@ -244,6 +272,7 @@ class BridgeyConnectionService : Service() {
             .setOngoing(true)
             .setCategory(android.app.Notification.CATEGORY_PROGRESS)
             .setProgress(100, percent, false)
+            .setContentIntent(openAppIntent())
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.action_cancel), cancel)
             .build()
     }
@@ -257,24 +286,48 @@ class BridgeyConnectionService : Service() {
 
     private fun transferNotificationId(transferId: String) = 50_000 + (transferId.hashCode() and 0x0fff)
 
+    /** The person swiped the connection notification away (Android 14 and later); the service itself keeps running. */
+    private var swiped = false
+
+    /** Retry was just tapped: the notification says Bridgey is looking. */
+    private var searching: Job? = null
+
+    /** The devices Retry would try now. */
+    private fun retryTargets(): List<String> {
+        val pairing = (application as BridgeyApplication).pairing
+        return retryableDevices(pairing.trustedDevices.value.map { it.id }, pairing.connections.value.map { it.deviceId }, pairing.reconnectStates.value)
+    }
+
+    private fun retryConnections() {
+        val pairing = (application as BridgeyApplication).pairing
+        retryTargets().forEach(pairing::retryNow)
+        searching?.cancel()
+        searching = serviceScope.launch {
+            delay(SEARCHING_SHOWN_MS)
+            searching = null
+            refreshNotification()
+        }
+        refreshNotification(NotificationUrgency.IMMEDIATE)
+    }
+
     /** Posts the connection notification's latest state through the throttle, built when it goes out. */
     private fun refreshNotification(urgency: NotificationUrgency = NotificationUrgency.NORMAL) {
+        if (swiped) return
         AppNotifications.post(this, NOTIFICATION_ID, urgency = urgency) { buildNotification(lastStatus) }
     }
 
-    private fun buildNotification(status: String): android.app.Notification {
-        val openAppIntent = Intent()
-            .setComponent(ComponentName(this, MainActivity::class.java)).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val pendingOpenApp = PendingIntent.getActivity(
-            this,
-            0,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent()
+            .setComponent(ComponentName(this, MainActivity::class.java))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun buildNotification(currentStatus: String): android.app.Notification {
+        val retry = retryTargets().isNotEmpty()
+        val status = if (retry && searching != null) getString(R.string.rediscover_looking) else currentStatus
         val captureIntent = Intent()
             .setComponent(ComponentName(this, ClipboardCaptureActivity::class.java)).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -288,12 +341,15 @@ class BridgeyConnectionService : Service() {
             captureIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val restoreNotification = PendingIntent.getService(
+        val pendingShot = PendingIntent.getActivity(
+            this, 8, LastShotActivity.intent(this), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val swipedAway = PendingIntent.getService(
             this,
             3,
             Intent()
                 .setComponent(ComponentName(this, BridgeyConnectionService::class.java))
-                .setAction(ACTION_RESTORE_NOTIFICATION),
+                .setAction(ACTION_SWIPED_AWAY),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val turnOff = PendingIntent.getService(
@@ -311,23 +367,33 @@ class BridgeyConnectionService : Service() {
             .setCategory(android.app.Notification.CATEGORY_SERVICE)
             .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setContentIntent(pendingOpenApp)
-            .setDeleteIntent(restoreNotification)
+            .setContentIntent(openAppIntent())
+            .setDeleteIntent(swipedAway)
             .setAutoCancel(false)
             .setOngoing(true)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             notification.setForegroundServiceBehavior(android.app.Notification.FOREGROUND_SERVICE_IMMEDIATE)
         }
         val pairing = (application as BridgeyApplication).pairing
-        val connectedDeviceId = (pairing.state.value as? PairingState.Connected)?.deviceId
-        if (connectedDeviceId != null && pairing.isFeatureAvailable(BridgeyFeature.CLIPBOARD)) {
+        if (pairing.copiedItemTarget() != null) {
             val action = (application as BridgeyApplication).clipboardContext.action.value
             val pendingLocal = localClipboardPendingIntent(action, captureIntent)
             notification.clipboardControls(
-                this, status, pendingCapture, pendingLocal, action?.kind,
+                this, status, pendingCapture, pendingShot, pendingLocal, action?.kind,
                 customLayouts = customNotificationLayoutsAllowed(System.currentTimeMillis(), firstInstallTime, lastUpdateTime),
             )
         } else localClipboardPendingIntent(null, captureIntent)
+        if (retry) {
+            val pendingRetry = PendingIntent.getService(
+                this,
+                7,
+                Intent()
+                    .setComponent(ComponentName(this, BridgeyConnectionService::class.java))
+                    .setAction(ACTION_RETRY),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            notification.addAction(android.R.drawable.ic_popup_sync, getString(R.string.action_retry_now), pendingRetry)
+        }
         return notification
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.notification_turn_off), turnOff)
             .build()
@@ -358,8 +424,12 @@ class BridgeyConnectionService : Service() {
         )
         return android.app.Notification.Builder(this, FIND_CHANNEL_ID)
             .setSmallIcon(dev.bridgey.android.R.drawable.ic_bridgey_notification)
-            .setContentTitle(getString(R.string.find_notification_title))
-            .setContentText(getString(R.string.find_notification_text))
+            .setContentTitle(
+                (application as BridgeyApplication).pairing.phoneRingingName?.let { getString(R.string.notice_find_title, it) }
+                    ?: getString(R.string.find_notification_title),
+            )
+            .setContentText(getString(R.string.notice_find_text))
+            .setContentIntent(stop)
             .setCategory(android.app.Notification.CATEGORY_ALARM)
             .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
@@ -373,7 +443,9 @@ class BridgeyConnectionService : Service() {
         if (intent?.action == ACTION_TURN_OFF) {
             (application as BridgeyApplication).disableBridgey()
             // No waiting update may bring the notification back after the process ends.
+            running = false
             AppNotifications.stopForeground(this, NOTIFICATION_ID)
+            OffNotice.show(this)
             stopSelf()
             Handler(Looper.getMainLooper()).postDelayed({
                 android.os.Process.killProcess(android.os.Process.myPid())
@@ -385,7 +457,7 @@ class BridgeyConnectionService : Service() {
             if (transferId != null) (application as BridgeyApplication).pairing.cancelFileTransfer(transferId)
             else (application as BridgeyApplication).pairing.cancelFileTransfer()
             updateTransferNotifications((application as BridgeyApplication).pairing.fileTransfers.value)
-            AppNotifications.startForeground(this, NOTIFICATION_ID, buildNotification(lastStatus))
+            refreshNotification()
             return START_STICKY
         }
         if (intent?.action == ACTION_FOLDER_ANSWER) {
@@ -403,14 +475,26 @@ class BridgeyConnectionService : Service() {
             AppNotifications.cancel(this, FIND_NOTIFICATION_ID)
             return START_STICKY
         }
-        // Re-post even when the service is already alive: Android 13+ and some
-        // Samsung builds allow users to dismiss foreground-service cards.
+        if (intent?.action == ACTION_SWIPED_AWAY) {
+            swiped = true
+            // With any update still waiting, which would bring it straight back.
+            AppNotifications.cancel(this, NOTIFICATION_ID)
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_RETRY) {
+            retryConnections()
+            return START_STICKY
+        }
+        // Every startForegroundService has to be answered with startForeground, so this one shows even after a swipe;
+        // [start] does not ask again while the service runs.
+        swiped = false
         AppNotifications.startForeground(this, NOTIFICATION_ID, buildNotification(lastStatus))
         return START_STICKY
     }
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        running = false
         serviceScope.cancel()
         if (supportedProfile) {
             // The service's own notifications go with it, with any update still waiting: a progress notification
@@ -426,12 +510,24 @@ class BridgeyConnectionService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "bridgey_clipboard_v2"
+        /** Low: it is always there, so it sits below real alerts. A channel's importance cannot be changed, only replaced. */
+        internal const val CHANNEL_ID = "bridgey_connection_v3"
+        private const val OLD_CHANNEL_ID = "bridgey_clipboard_v2"
+        private const val SEARCHING_SHOWN_MS = 6_000L
+
+        @Volatile private var running = false
+
+        /** Starts the service unless it runs already: asking again would bring back a notification that was swiped away. */
+        fun start(context: android.content.Context) {
+            if (!running) context.startForegroundService(Intent(context, BridgeyConnectionService::class.java))
+        }
+
         private const val NOTIFICATION_ID = 42_458
-        private const val TRANSFER_CHANNEL_ID = "bridgey_file_transfers_v1"
+        internal const val TRANSFER_CHANNEL_ID = "bridgey_file_transfers_v1"
         private const val FIND_CHANNEL_ID = "bridgey_find_device_v1"
         private const val FIND_NOTIFICATION_ID = 42_459
-        private const val ACTION_RESTORE_NOTIFICATION = "dev.bridgey.android.RESTORE_NOTIFICATION"
+        private const val ACTION_SWIPED_AWAY = "dev.bridgey.android.NOTIFICATION_SWIPED_AWAY"
+        private const val ACTION_RETRY = "dev.bridgey.android.RETRY_CONNECTIONS"
         const val ACTION_TURN_OFF = "dev.bridgey.android.TURN_OFF"
         private const val ACTION_CANCEL_TRANSFER = "dev.bridgey.android.CANCEL_TRANSFER"
         private const val ACTION_STOP_FINDING = "dev.bridgey.android.STOP_FINDING"
@@ -444,14 +540,13 @@ class BridgeyConnectionService : Service() {
 }
 
 class ClipboardCaptureActivity : Activity() {
-    /** onResume runs again when the photo access dialog closes: send once. */
+    /** onResume can run again: send once. */
     private var started = false
-
-    /** The clip read before asking for photo access, sent once the answer is in. */
-    private var waitingForPhotos: Pair<LocalClip?, Long>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContentView(R.layout.clipboard_capture)
+        findViewById<android.view.View>(R.id.clipboard_capture_focus).requestFocus()
         window.setDimAmount(0f)
     }
 
@@ -459,12 +554,11 @@ class ClipboardCaptureActivity : Activity() {
         /** Set by the optional background clipboard source to auto-send silently (no toasts). */
         const val EXTRA_AUTOMATIC = "dev.bridgey.android.extra.AUTOMATIC"
 
-        /** Device Controls and widgets: send to this Mac instead of the selected one. */
+        /** Device Controls and widgets: send to this device instead of the one in use. */
         const val EXTRA_DEVICE_ID = "dev.bridgey.android.extra.DEVICE_ID"
         internal const val ACTION_OPEN_CONTEXT = "dev.bridgey.android.OPEN_CLIPBOARD_CONTEXT"
         internal const val EXTRA_CONTEXT_KIND = "dev.bridgey.android.extra.CONTEXT_KIND"
         internal const val EXTRA_CONTEXT_FINGERPRINT = "dev.bridgey.android.extra.CONTEXT_FINGERPRINT"
-        private const val REQUEST_PHOTOS = 7_301
     }
 
     private var gate: FocusGatedRun? = null
@@ -484,8 +578,8 @@ class ClipboardCaptureActivity : Activity() {
         if (started) return
         started = true
         // Clipboard access is allowed only to the app with input focus. From the Quick Settings tile
-        // the shade is still collapsing after onResume, so wait for window focus (1.5 s fallback).
-        gate = FocusGatedRun(Handler(Looper.getMainLooper())) {
+        // the shade is still collapsing after onResume, so wait for window focus.
+        gate = FocusGatedRun(Handler(Looper.getMainLooper()), onTimeout = ::withoutFocus) {
             val app = application as BridgeyApplication
             val pairing = app.pairing
             if (intent?.action == ACTION_OPEN_CONTEXT) {
@@ -500,19 +594,31 @@ class ClipboardCaptureActivity : Activity() {
                 close()
                 return@FocusGatedRun
             }
-            val clip = pairing.readClipForManualSend()
-            val timestamp = readClipTimestamp(this)
-            if (photoAccessNeeded()) {
-                // Send a fresh screenshot is on (the default) and has never had photo access: ask once,
-                // on this tap, then send.
-                waitingForPhotos = clip to timestamp
-                requestPermissions(PhotoPermissions.request, REQUEST_PHOTOS)
-                return@FocusGatedRun
-            }
-            send(clip, timestamp)
+            val target = sendTo()
+            sendClipboard(applicationContext, pairing, pairing.readClipForManualSend(target), target)
+            close()
         }.also { it.arm() }
         // Focus may already be here by the time onResume runs.
         if (hasWindowFocus()) gate?.onWindowFocusChanged(true)
+    }
+
+    /** The device this tap sends to: the one it names, else the computer in use. */
+    private fun sendTo(): String? = (application as BridgeyApplication).pairing.copiedItemTarget(intent?.getStringExtra(EXTRA_DEVICE_ID)?.takeIf { it.isNotBlank() })
+
+    /** Android never let this window read the clipboard. Send nothing: what it says now is not what was copied. */
+    private fun withoutFocus() {
+        val app = application as BridgeyApplication
+        when {
+            // Its own check refuses without focus, and says so.
+            intent?.action == ACTION_OPEN_CONTEXT -> openClipboardContext(app)
+            intent?.getBooleanExtra(EXTRA_AUTOMATIC, false) == true -> Unit
+            else -> {
+                app.pairing.diagnosticsNoClipboardFocus()
+                Toast.makeText(applicationContext, R.string.ux_share_clipboard_unread, Toast.LENGTH_LONG).show()
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        close()
     }
 
     private fun openClipboardContext(app: BridgeyApplication) {
@@ -523,63 +629,13 @@ class ClipboardCaptureActivity : Activity() {
         // The fallback focus timer must not turn a background clipboard denial into an action.
         val expected = if (kind != null && fingerprint != null) ClipboardContextAction(kind, fingerprint) else null
         // User initiated local intent only. Call uses the dialler; this path never sends to a peer,
-        // asks for screenshot access, places a call, or sends an email automatically.
+        // places a call, or sends an email automatically.
         when (executeClipboardContext(app.clipboardContext, expected, hasWindowFocus(), app.isBridgeyEnabled,
             read = { readClipboardContext(this) }, open = ::startActivity)) {
             ClipboardContextOpenResult.OPENED -> Unit
             ClipboardContextOpenResult.CHANGED -> Toast.makeText(this, R.string.clipboard_action_changed, Toast.LENGTH_LONG).show()
             ClipboardContextOpenResult.NO_HANDLER -> Toast.makeText(this, R.string.clipboard_action_no_app, Toast.LENGTH_LONG).show()
         }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQUEST_PHOTOS) return
-        val (clip, timestamp) = waitingForPhotos ?: return close()
-        waitingForPhotos = null
-        when (PhotoPermissions.access(this)) {
-            PhotoAccess.FULL -> Unit
-            PhotoAccess.PARTIAL -> turnScreenshotsOff(R.string.screenshot_off_partial)
-            PhotoAccess.NONE -> turnScreenshotsOff(R.string.screenshot_off_denied)
-        }
-        send(clip, timestamp)
-    }
-
-    /** True when photo access should be asked for now. Selected photos only cannot see new screenshots: the setting goes off. */
-    private fun photoAccessNeeded(): Boolean {
-        val app = application as BridgeyApplication
-        if (!app.settings.state.value.screenshotSendEnabled || !app.pairing.clipboardOffersAvailable()) return false
-        return when (PhotoPermissions.access(this)) {
-            PhotoAccess.FULL -> false
-            PhotoAccess.PARTIAL -> {
-                turnScreenshotsOff(R.string.screenshot_off_partial)
-                false
-            }
-            PhotoAccess.NONE -> true
-        }
-    }
-
-    private fun turnScreenshotsOff(reason: Int) {
-        (application as BridgeyApplication).settings.setScreenshotSendEnabled(false)
-        Toast.makeText(applicationContext, reason, Toast.LENGTH_LONG).show()
-    }
-
-    private fun send(clip: LocalClip?, timestamp: Long) {
-        val pairing = (application as BridgeyApplication).pairing
-        val appContext = applicationContext
-        val main = Handler(Looper.getMainLooper())
-        val deviceId = intent?.getStringExtra(EXTRA_DEVICE_ID)?.takeIf { it.isNotBlank() }
-        pairing.sendCopiedItem(timestamp, deviceId = deviceId, sendClipboard = { sendClipboard(appContext, pairing, clip, deviceId) }) { result, peerName ->
-            main.post {
-                val message = if (result == ClipboardSendResult.DELIVERED) {
-                    appContext.getString(R.string.screenshot_sent, peerName)
-                } else {
-                    sendResultMessage(appContext, result)
-                }
-                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
-            }
-        }
-        close()
     }
 
     private fun sendClipboard(appContext: android.content.Context, pairing: PairingCoordinator, clip: LocalClip?, deviceId: String?) {
@@ -591,24 +647,25 @@ class ClipboardCaptureActivity : Activity() {
             ).show()
             return
         }
-        pairing.sendClip(clip, deviceId) { result ->
+        val peerName = if (deviceId == null) (pairing.state.value as? PairingState.Connected)?.peerName
+        else pairing.connections.value.firstOrNull { it.deviceId == deviceId }?.peerName
+        pairing.sendClip(clip, deviceId, fromClipboard = true) { result ->
             Handler(Looper.getMainLooper()).post {
-                Toast.makeText(appContext, sendResultMessage(appContext, result), Toast.LENGTH_SHORT).show()
+                Toast.makeText(appContext, sendResultMessage(appContext, result, peerName), Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun sendResultMessage(context: android.content.Context, result: ClipboardSendResult): String = context.getString(
-        when (result) {
-            ClipboardSendResult.DELIVERED -> R.string.clip_status_sent_to_mac
-            ClipboardSendResult.EMPTY -> R.string.clip_status_empty
-            ClipboardSendResult.DISABLED -> R.string.clip_status_off_somewhere
-            ClipboardSendResult.NOT_CONNECTED -> R.string.clip_status_clipboard_not_sent
-            ClipboardSendResult.CONNECTION_LOST -> R.string.clip_status_connection_lost
-            ClipboardSendResult.NO_ACKNOWLEDGEMENT -> R.string.clip_status_mac_no_ack
-            ClipboardSendResult.TOO_LARGE -> R.string.clip_status_too_large_short
-        },
-    )
+    private fun sendResultMessage(context: android.content.Context, result: ClipboardSendResult, peerName: String?): String = when (result) {
+        ClipboardSendResult.DELIVERED -> context.getString(R.string.notice_clip_sent, peerName ?: context.getString(R.string.share_device))
+        ClipboardSendResult.EMPTY -> context.getString(R.string.clip_status_empty)
+        ClipboardSendResult.DISABLED -> context.getString(R.string.clip_status_off_somewhere)
+        ClipboardSendResult.NOT_CONNECTED -> context.getString(R.string.clip_status_clipboard_not_sent)
+        ClipboardSendResult.CONNECTION_LOST -> context.getString(R.string.clip_status_connection_lost)
+        ClipboardSendResult.NO_ACKNOWLEDGEMENT ->
+            peerName?.let { context.getString(R.string.clip_status_mac_no_ack, it) } ?: context.getString(R.string.status_no_ack)
+        ClipboardSendResult.TOO_LARGE -> context.getString(R.string.clip_status_too_large_short)
+    }
 
     private fun close() {
         if (isFinishing) return

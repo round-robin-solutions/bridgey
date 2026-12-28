@@ -13,9 +13,12 @@ struct PhoneFilesWindowView: View {
     let promises: PhoneFilePromises
     var quickLook: ([PhoneFileEntry]) -> Void = { _ in }
     var showInFinder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+    /// Add: asks for the files.
+    var addFiles: () -> Void = {}
     @Environment(\.brand) private var c
 
     static let size = CGSize(width: 1000, height: 660)
+    static let minSize = CGSize(width: 840, height: 480)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -23,7 +26,7 @@ struct PhoneFilesWindowView: View {
                 .frame(width: 220)
             Rectangle().fill(c.ol).frame(width: 1)
             VStack(spacing: 0) {
-                PhoneFilesToolbar(model: model, quickLook: quickLook, showInFinder: showInFinder)
+                PhoneFilesToolbar(model: model, quickLook: quickLook, showInFinder: showInFinder, addFiles: addFiles)
                 Rectangle().fill(c.olv).frame(height: 1)
                 PhoneFilesContent(model: model, promises: promises, quickLook: quickLook, showInFinder: showInFinder)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -37,7 +40,7 @@ struct PhoneFilesWindowView: View {
                     .transition(.opacity)
             }
         }
-        .frame(minWidth: 760, minHeight: 480)
+        .frame(minWidth: Self.minSize.width, minHeight: Self.minSize.height)
     }
 }
 
@@ -51,9 +54,9 @@ private struct PhoneFilesSidebar: View {
         VStack(alignment: .leading, spacing: 4) {
             PopUpMenuButton(items: phoneItems) {
                 HStack(spacing: 10) {
-                    DeviceRingView(state: model.phone == nil ? .offline : .connected, platform: "android", size: 32)
+                    DeviceRingView(state: model.phone == nil || model.away ? .offline : .connected, platform: "android", size: 32)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(model.phone?.name ?? L10n.text("phonefiles.noPhone", fallback: "No phone connected"))
+                        Text(model.phoneID == nil ? L10n.text("phonefiles.noPhone", fallback: "No phone connected") : model.phoneName)
                             .font(BrandFont.body(13, .semibold))
                             .foregroundStyle(c.on)
                             .lineLimit(1)
@@ -63,7 +66,7 @@ private struct PhoneFilesSidebar: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    if model.phones.count > 1 {
+                    if model.phones.contains(where: { $0.id != model.phoneID }) {
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(c.on2)
@@ -80,7 +83,7 @@ private struct PhoneFilesSidebar: View {
                            selected: model.section == section && (section != .folders || model.placeID == nil)) {
                     if section == .folders { model.open(place: nil) } else { model.section = section }
                 }
-                .disabled(model.phone?.browsable != true)
+                .disabled(model.phone?.browsable != true && !model.away)
                 if section == .folders, let places = model.info?.places, !places.isEmpty {
                     ForEach(places) { place in
                         SidebarRow(symbol: place.available ? "folder" : "folder.badge.questionmark", title: place.label,
@@ -98,6 +101,7 @@ private struct PhoneFilesSidebar: View {
     }
 
     private var phoneDetail: String {
+        if model.away { return L10n.text("phonefiles.away.short", fallback: "Away") }
         guard let phone = model.phone else { return L10n.text("phonefiles.connectHint", fallback: "Connect a phone to browse it") }
         if !phone.browsable { return L10n.text("phonefiles.browseOff", fallback: "Browsing is off") }
         switch phone.route {
@@ -108,9 +112,11 @@ private struct PhoneFilesSidebar: View {
     }
 
     private func phoneItems() -> [PopUpMenuItem] {
-        model.phones.map { phone in
+        let connected = model.phones.map { phone in
             PopUpMenuItem(title: phone.name, checked: phone.id == model.phoneID) { model.select(phone: phone.id) }
         }
+        guard model.phoneID != nil, model.phone == nil else { return connected }
+        return [PopUpMenuItem(title: model.phoneName, checked: true, enabled: false, action: {})] + connected
     }
 }
 
@@ -154,12 +160,16 @@ private struct PhoneFilesToolbar: View {
     @ObservedObject var model: PhoneFilesModel
     let quickLook: ([PhoneFileEntry]) -> Void
     let showInFinder: (URL) -> Void
+    let addFiles: () -> Void
     @Environment(\.brand) private var c
+    @State private var addMenu = BridgeyMenuAnchor()
 
     var body: some View {
         HStack(spacing: 8) {
             title
             Spacer(minLength: 8)
+            PhoneFilesSearchField(query: $model.query)
+                .disabled(model.phoneID == nil || model.section == .folders && model.placeID == nil)
             if model.section == .folders, model.placeID != nil {
                 PopUpMenuButton(items: sortItems) {
                     HStack(spacing: 5) {
@@ -187,10 +197,20 @@ private struct PhoneFilesToolbar: View {
                     .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
             }
             PhoneDownloadButton(model: model) { model.downloadSelection($0) }
-                .disabled(model.selection.isEmpty)
+                .disabled(model.selection.isEmpty || !model.online)
+            Button {
+                if model.canCreateFolder { PopUpMenuPresenter.show(addItems(), from: addMenu) } else { addFiles() }
+            } label: { Image(systemName: "plus") }
+                .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                .menuAnchor(addMenu)
+                .disabled(!model.canAdd)
+                .accessibilityLabel(L10n.text("phonefiles.add", fallback: "Add files or folders"))
+                .help(model.online && !model.canAdd
+                      ? String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), model.phoneName)
+                      : L10n.text("phonefiles.add", fallback: "Add files or folders"))
             Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
-                .disabled(model.phone?.browsable != true)
+                .disabled(!model.online)
                 .help(L10n.text("phonefiles.refresh", fallback: "Refresh"))
                 .accessibilityLabel(L10n.text("phonefiles.refresh", fallback: "Refresh"))
         }
@@ -229,9 +249,63 @@ private struct PhoneFilesToolbar: View {
         .disabled(last)
     }
 
+    private func addItems() -> [PopUpMenuItem] {
+        [
+            PopUpMenuItem(title: L10n.text("phonefiles.add.choose", fallback: "Files or Folders\u{2026}"), symbol: "doc.badge.plus", action: addFiles),
+            PopUpMenuItem(title: L10n.text("folders.sheet.newFolder", fallback: "New Folder"), symbol: "folder.badge.plus") { model.newFolderName = model.newFolderName ?? "" },
+        ]
+    }
+
     private func sortItems() -> [PopUpMenuItem] {
         PhoneFileSort.allCases.map { sort in
             PopUpMenuItem(title: PhoneFilesText.sortTitle(sort), checked: sort == model.sort) { model.setSort(sort) }
+        }
+    }
+}
+
+/// Filters what is loaded; Command-F goes to it and Escape clears it.
+private struct PhoneFilesSearchField: View {
+    @Binding var query: String
+    @FocusState private var searching: Bool
+    @Environment(\.brand) private var c
+    @Environment(\.brandReduceMotion) private var reduce
+    @Environment(\.snapshotRendering) private var snapshot
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(c.on2)
+            if snapshot {
+                // ImageRenderer cannot draw AppKit text fields.
+                Text(query.isEmpty ? L10n.text("transfers.window.search", fallback: "Search") : query)
+                    .foregroundStyle(query.isEmpty ? c.on2 : c.on)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TextField(L10n.text("transfers.window.search", fallback: "Search"), text: $query)
+                    .textFieldStyle(.plain)
+                    .focused($searching)
+                    .onExitCommand { query = ""; searching = false }
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(c.on2)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.text("action.clear", fallback: "Clear"))
+                }
+            }
+        }
+        .font(BrandFont.body(12))
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(minWidth: 96, idealWidth: 160, maxWidth: 160)
+        .frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.s2))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(searching ? c.pri : c.ol, lineWidth: searching ? 1.5 : 1))
+        .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: searching)
+        .background {
+            Button("") { searching = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -247,27 +321,38 @@ private struct PhoneFilesContent: View {
     @Environment(\.snapshotRendering) private var snapshot
 
     var body: some View {
-        if model.phone == nil {
-            PhoneFilesMessage(symbol: "smartphone", title: L10n.text("phonefiles.noPhone", fallback: "No phone connected"),
+        if model.phoneID == nil {
+            PhoneFilesMessage(symbol: BrandSymbol.phone, title: L10n.text("phonefiles.noPhone", fallback: "No phone connected"),
                               detail: L10n.text("phonefiles.noPhone.detail", fallback: "Connect your phone to see its photos, documents and folders here."))
-        } else if model.phone?.browsable != true {
-            PhoneFilesMessage(symbol: "lock", title: L10n.text("phonefiles.browseOff.title", fallback: "Browsing is off on this phone"),
+        } else if model.away, !model.hasContent {
+            PhoneFilesMessage(symbol: BrandSymbol.phone, title: String(format: L10n.text("phonefiles.away", fallback: "%@ is away"), model.phoneName),
+                              detail: L10n.text("phonefiles.away.detail", fallback: "Its files come back when it reconnects."))
+        } else if !model.away, model.phone?.browsable != true {
+            PhoneFilesMessage(symbol: "lock", title: String(format: L10n.text("phonefiles.browseOff.title", fallback: "Browsing is off on %@"), model.phoneName),
                               detail: PhoneFilesText.notBrowsable(model.phoneName))
         } else {
+            // The same views while the phone is away, so the list keeps its place.
             VStack(spacing: 0) {
                 banners
                 main
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .modifier(PhoneFilesDrop(model: model))
             }
         }
     }
 
     @ViewBuilder private var banners: some View {
         let listing = model.currentListing
-        if model.section == .folders, model.placeID != nil, listing.loaded, !listing.writable {
-            PhoneFilesBanner(symbol: "lock", text: String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), model.phoneName))
+        if model.away {
+            PhoneFilesBanner(symbol: "wifi.slash", text: String(format: L10n.text("phonefiles.away.banner", fallback: "%@ is away. This is what was loaded, and it updates when the phone reconnects."), model.phoneName))
+        }
+        if model.newFolderName != nil { NewFolderRow(model: model) }
+        if model.section == .folders, model.placeID != nil, listing.loaded, !listing.writable, !model.away {
+            PhoneFilesBanner(symbol: "lock", text: String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), model.phoneName))
         }
         if model.section == .media || model.section == .recent, listing.loaded, listing.access == .partial {
-            PhoneFilesBanner(symbol: "photo.badge.checkmark", text: String(format: L10n.text("phonefiles.media.partial", fallback: "Showing the photos you chose on %@. Allow all photos there to see everything."), model.phoneName))
+            PhoneFilesBanner(symbol: BrandSymbol.newer("photo.badge.checkmark", before14: "photo.on.rectangle"), text: String(format: L10n.text("phonefiles.media.partial", fallback: "Showing the photos you chose on %@. Allow all photos there to see everything."), model.phoneName))
         }
         if model.section == .files || model.section == .recent, listing.indexing {
             PhoneFilesBanner(symbol: "arrow.triangle.2.circlepath", text: String(format: L10n.text("phonefiles.indexing", fallback: "%@ is updating its list of documents."), model.phoneName))
@@ -286,6 +371,11 @@ private struct PhoneFilesContent: View {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if listing.entries.isEmpty {
             emptyState
+        } else if model.currentEntries.isEmpty {
+            PhoneFilesMessage(symbol: "magnifyingglass", title: L10n.text("phonefiles.search.none", fallback: "No matches"),
+                              detail: listing.nextCursor == nil ? nil : L10n.text("phonefiles.search.none.detail", fallback: "Only what is loaded so far was searched."),
+                              button: model.online && listing.canLoadMore ? L10n.text("phonefiles.search.more", fallback: "Load more") : nil,
+                              action: model.loadMoreToSearch)
         } else {
             switch model.section {
             case .media:
@@ -312,7 +402,7 @@ private struct PhoneFilesContent: View {
         case .files:
             if model.info?.documents == false {
                 PhoneFilesMessage(symbol: "doc.text", title: L10n.text("phonefiles.files.none.title", fallback: "No document folders yet"),
-                                  detail: String(format: L10n.text("phonefiles.files.none", fallback: "On %@, open Bridgey and let it see your documents (Settings, Files, Places)."), model.phoneName))
+                                  detail: String(format: L10n.text("phonefiles.files.none", fallback: "On %@, open Bridgey and let it see your documents (Settings, Sharing, Files, Places)."), model.phoneName))
             } else {
                 PhoneFilesMessage(symbol: "doc.text", title: L10n.text("phonefiles.files.empty", fallback: "No recent documents"), detail: nil)
             }
@@ -322,6 +412,46 @@ private struct PhoneFilesContent: View {
         case .recent:
             PhoneFilesMessage(symbol: "clock", title: L10n.text("phonefiles.recent.empty", fallback: "Nothing recent"), detail: nil)
         }
+    }
+}
+
+/// The new folder's name, above the open folder.
+private struct NewFolderRow: View {
+    @ObservedObject var model: PhoneFilesModel
+    @FocusState private var typing: Bool
+    @Environment(\.brand) private var c
+    @Environment(\.snapshotRendering) private var snapshot
+
+    var body: some View {
+        let name = Binding(get: { model.newFolderName ?? "" }, set: { model.newFolderName = $0 })
+        HStack(spacing: 8) {
+            Group {
+                if snapshot {
+                    Text(name.wrappedValue.isEmpty ? L10n.text("folders.sheet.newFolderName", fallback: "Folder name") : name.wrappedValue)
+                        .foregroundStyle(name.wrappedValue.isEmpty ? c.on2 : c.on)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    TextField(L10n.text("folders.sheet.newFolderName", fallback: "Folder name"), text: name)
+                        .textFieldStyle(.plain)
+                        .focused($typing)
+                        .onSubmit { model.createFolder() }
+                        .onExitCommand { model.newFolderName = nil }
+                }
+            }
+            .font(BrandFont.body(13))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.s2))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(c.pri, lineWidth: 1.5))
+            Button(L10n.text("folders.sheet.create", fallback: "Create")) { model.createFolder() }
+                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                .disabled(model.creatingFolder || !model.canCreateFolder || name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button(L10n.text("action.cancel", fallback: "Cancel")) { model.newFolderName = nil }
+                .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .onAppear { DispatchQueue.main.async { typing = true } }
     }
 }
 
@@ -695,7 +825,6 @@ struct PhoneFileList: View {
             }
         }
         .background(PhoneFileListKeyboardScope())
-        .modifier(UploadDrop(model: model))
     }
 }
 
@@ -812,14 +941,11 @@ private struct FileRow: View {
     }
 }
 
-/// Files dropped from Finder on the open folder go to the phone (only while it allows changes).
-private struct UploadDrop: ViewModifier {
+/// Files dropped from Finder: into the open folder (while the phone allows changes), else to its default folder.
+private struct PhoneFilesDrop: ViewModifier {
     @ObservedObject var model: PhoneFilesModel
-    @Environment(\.brand) private var c
-    @Environment(\.snapshotRendering) private var snapshot
 
     func body(content: Content) -> some View {
-        let enabled = model.section == .folders && model.placeID != nil
         content
             .overlay {
                 if model.dropTargeted {
@@ -827,7 +953,7 @@ private struct UploadDrop: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .modifier(OptionalDrop(enabled: enabled && !snapshot, targeted: $model.dropTargeted) { urls in model.upload(urls) })
+            .modifier(FileURLDrop(enabled: model.online, targeted: $model.dropTargeted) { urls in model.add(urls) })
     }
 }
 
@@ -836,19 +962,17 @@ struct PhoneDropHighlight: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        let folder = model.path.last ?? model.place?.label ?? ""
+        let allowed = !model.addsToFolder || model.writable
         ZStack {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(c.tb.opacity(0.6))
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(model.writable ? c.pri : c.warn, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                .strokeBorder(allowed ? c.pri : c.warn, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
             VStack(spacing: 8) {
-                Image(systemName: model.writable ? "square.and.arrow.down.on.square" : "lock")
+                Image(systemName: allowed ? "square.and.arrow.down.on.square" : "lock")
                     .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(model.writable ? c.tbi : c.warn)
-                Text(model.writable
-                     ? String(format: L10n.text("phonefiles.drop.add", fallback: "Drop to add to %1$@ on %2$@"), folder, model.phoneName)
-                     : String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), model.phoneName))
+                    .foregroundStyle(allowed ? c.tbi : c.warn)
+                Text(text)
                     .font(BrandFont.body(14, .semibold))
                     .foregroundStyle(c.on)
                     .multilineTextAlignment(.center)
@@ -857,16 +981,31 @@ struct PhoneDropHighlight: View {
         }
         .padding(10)
     }
+
+    private var text: String {
+        guard model.addsToFolder else {
+            return String(format: L10n.text("phonefiles.drop.send", fallback: "Drop to send to %@"), model.phoneName)
+        }
+        guard model.writable else {
+            return String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), model.phoneName)
+        }
+        return String(format: L10n.text("phonefiles.drop.add", fallback: "Drop to add to %1$@ on %2$@"), model.path.last ?? model.place?.label ?? "", model.phoneName)
+    }
 }
 
-private struct OptionalDrop: ViewModifier {
+/// Files dropped from Finder. Turned off it takes nothing, and the content stays the same view, so a list under it
+/// keeps its place. Screenshots leave it out.
+struct FileURLDrop: ViewModifier {
     let enabled: Bool
     @Binding var targeted: Bool
     let perform: ([URL]) -> Bool
+    @Environment(\.snapshotRendering) private var snapshot
 
     func body(content: Content) -> some View {
-        if enabled {
-            content.onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+        if snapshot {
+            content
+        } else {
+            content.onDrop(of: enabled ? [UTType.fileURL] : [], isTargeted: $targeted) { providers in
                 let group = DispatchGroup()
                 var urls: [URL] = []
                 let lock = NSLock()
@@ -882,8 +1021,6 @@ private struct OptionalDrop: ViewModifier {
                 group.notify(queue: .main) { _ = perform(urls) }
                 return true
             }
-        } else {
-            content
         }
     }
 }
@@ -893,37 +1030,38 @@ private struct OptionalDrop: ViewModifier {
 @MainActor
 enum PhoneItemMenus {
     static func menu(for entry: PhoneFileEntry, model: PhoneFilesModel, quickLook: @escaping ([PhoneFileEntry]) -> Void,
-                     showInFinder: @escaping (URL) -> Void) -> NSMenu {
+                     showInFinder: @escaping (URL) -> Void) -> [PopUpMenuItem] {
         let targets = model.targets(for: entry)
-        var items: [PhoneMenuEntry] = []
+        var items: [PopUpMenuItem] = []
         if entry.isDirectory {
-            items.append(PhoneMenuEntry(title: L10n.text("phonefiles.open", fallback: "Open")) { model.enter(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.open", fallback: "Open"), symbol: "folder") { model.enter(entry) })
         } else {
-            items.append(PhoneMenuEntry(title: L10n.text("phonefiles.preview", fallback: "Preview")) { model.openPreview(entry) })
-            items.append(PhoneMenuEntry(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"),
-                                        enabled: targets.contains(where: PhoneFilesText.quickLookable)) {
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.preview", fallback: "Preview"), symbol: "photo") { model.openPreview(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.quickLook.short", fallback: "Quick Look"), symbol: "eye",
+                                       enabled: targets.contains(where: PhoneFilesText.quickLookable)) {
                 quickLook(targets.filter(PhoneFilesText.quickLookable))
             })
         }
-        items.append(.divider)
+        items.append(.separator)
         items += transfers(targets, model: model)
         if let url = model.savedURL(entry) {
-            items.append(.divider)
-            items.append(PhoneMenuEntry(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { showInFinder(url) })
+            items.append(.separator)
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.showInFinder", fallback: "Show in Finder"), symbol: "magnifyingglass") { showInFinder(url) })
         }
-        return PhoneItemMenu.make(items)
+        return items
     }
 
     /// Copy and Download, the preferred quality first with Command-C on it. Holding Option swaps each pair, as
     /// Option-Command-C picks the other quality. Nothing to optimise (documents, folders): plain Copy and Download.
-    static func transfers(_ targets: [PhoneFileEntry], model: PhoneFilesModel) -> [PhoneMenuEntry] {
+    static func transfers(_ targets: [PhoneFileEntry], model: PhoneFilesModel) -> [PopUpMenuItem] {
         func select() { model.selection = Set(targets.map(\.id)) }
+        let copySymbol = "doc.on.doc", downloadSymbol = "square.and.arrow.down"
         guard targets.contains(where: PhoneFilesOptimization.applies) else {
             return [
-                PhoneMenuEntry(title: L10n.text("phonefiles.copy", fallback: "Copy"), key: "c", modifiers: .command) {
+                PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), symbol: copySymbol, shortcut: PopUpMenuShortcut(key: "c")) {
                     select(); model.copy(targets, quality: .original)
                 },
-                PhoneMenuEntry(title: L10n.text("phonefiles.download", fallback: "Download")) {
+                PopUpMenuItem(title: L10n.text("phonefiles.download", fallback: "Download"), symbol: downloadSymbol) {
                     select(); model.download(targets, quality: .original)
                 },
             ]
@@ -933,15 +1071,17 @@ enum PhoneItemMenus {
         func copy(_ quality: PhoneFetchQuality) -> () -> Void { { select(); model.copy(targets, quality: quality) } }
         func download(_ quality: PhoneFetchQuality) -> () -> Void { { select(); model.download(targets, quality: quality) } }
         return [
-            PhoneMenuEntry(title: first.copyTitle, key: "c", modifiers: .command, action: copy(first)),
-            PhoneMenuEntry(title: second.copyTitle, key: "c", modifiers: [.command, .option], alternate: true, action: copy(second)),
-            PhoneMenuEntry(title: second.copyTitle, action: copy(second)),
-            PhoneMenuEntry(title: first.copyTitle, modifiers: .option, alternate: true, action: copy(first)),
-            .divider,
-            PhoneMenuEntry(title: first.downloadTitle, action: download(first)),
-            PhoneMenuEntry(title: second.downloadTitle, modifiers: .option, alternate: true, action: download(second)),
-            PhoneMenuEntry(title: second.downloadTitle, action: download(second)),
-            PhoneMenuEntry(title: first.downloadTitle, modifiers: .option, alternate: true, action: download(first)),
+            PopUpMenuItem(title: first.copyTitle, symbol: copySymbol, shortcut: PopUpMenuShortcut(key: "c"),
+                          alternate: PopUpMenuAlternate(title: second.copyTitle, shortcut: PopUpMenuShortcut(key: "c", modifiers: [.command, .option]),
+                                                        action: copy(second)),
+                          action: copy(first)),
+            PopUpMenuItem(title: second.copyTitle, symbol: copySymbol, alternate: PopUpMenuAlternate(title: first.copyTitle, action: copy(first)),
+                          action: copy(second)),
+            .separator,
+            PopUpMenuItem(title: first.downloadTitle, symbol: downloadSymbol,
+                          alternate: PopUpMenuAlternate(title: second.downloadTitle, action: download(second)), action: download(first)),
+            PopUpMenuItem(title: second.downloadTitle, symbol: downloadSymbol,
+                          alternate: PopUpMenuAlternate(title: first.downloadTitle, action: download(first)), action: download(second)),
         ]
     }
 }
@@ -984,7 +1124,7 @@ private struct PhoneFilesStatusStrip: View {
                             .foregroundStyle(c.on)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Text(activity.stage ?? PhoneFilesText.progress(activity.progress))
+                        Text(activity.stage ?? PhoneFilesText.progress(activity.progress, phone: model.phoneName))
                             .font(BrandFont.body(11).monospacedDigit())
                             .foregroundStyle(c.on2)
                             .lineLimit(1)
@@ -1015,6 +1155,10 @@ private struct PhoneFilesStatusStrip: View {
                     .font(BrandFont.body(12))
                     .foregroundStyle(c.on2)
                 Spacer(minLength: 0)
+                if model.searching, model.online, model.currentListing.canLoadMore {
+                    Button(L10n.text("phonefiles.search.more", fallback: "Load more")) { model.loadMoreToSearch() }
+                        .buttonStyle(PillButtonStyle(kind: .neutral, height: 24))
+                }
             }
         }
     }
@@ -1024,6 +1168,9 @@ private struct PhoneFilesStatusStrip: View {
         if !model.selection.isEmpty {
             let bytes = model.selectedEntries.reduce(Int64(0)) { $0 + ($1.size ?? 0) }
             return String(format: L10n.text("phonefiles.selected", fallback: "%1$d selected, %2$@"), model.selection.count, PhoneFilesText.size(bytes))
+        }
+        if model.searching {
+            return String(format: L10n.text("phonefiles.search.count", fallback: "Showing %1$d of %2$d loaded"), model.currentEntries.count, listing.entries.count)
         }
         if model.section == .folders, model.placeID != nil, listing.loaded {
             return L10n.plural("phonefiles.counts", fallback: "%1$d folders, %2$d files", listing.folderCount, listing.fileCount)
@@ -1060,7 +1207,7 @@ struct PhonePreviewOverlay: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let progress = state.originalProgress {
                     HStack(spacing: 10) {
-                        Text(PhoneFilesText.progress(progress))
+                        Text(PhoneFilesText.progress(progress, phone: model.phoneName))
                             .font(BrandFont.body(11).monospacedDigit())
                             .foregroundStyle(c.on2)
                         UpdateProgressBar(progress: progress.phase == .transferring ? progress.fraction : nil)

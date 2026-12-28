@@ -26,7 +26,7 @@ import org.json.JSONObject
  * - `clipboard-send` with `--es text <text>`: sends that text to the connected device, as Send clipboard does; the
  *   result lands in `clipboard-status`.
  * - `clipboard-status`: the sends' results, the newest text that came in and how many came in since these commands were
- *   first used in this process (counted where the activity stream hears of them).
+ *   first used in this process (counted on the event the coordinator reports).
  * - `proc` (`--ez gc true` collects garbage first): this process's resident memory, threads, open files, heaps, CPU time
  *   and how many notifications it shows (Android refuses an app's notifications past 50).
  * - `snapshot`: every SharedPreferences file (values of keys that may hold secrets as SHA-256), the private files the
@@ -43,7 +43,7 @@ internal object AcceptanceControl {
     @Volatile private var lastReceived: String? = null
     private val receivedCount = AtomicInteger(0)
 
-    /** Hears received texts beside the activity stream (which keeps a short preview only), once per process. */
+    /** Hears received texts beside the activity stream (which leaves them out), once per process. */
     private fun hook(app: BridgeyApplication) {
         val pairing = app.pairing
         if (hooked === pairing) return
@@ -65,7 +65,7 @@ internal object AcceptanceControl {
     private val PRIVATE_FILES = listOf(
         "activity-stream.json", "file-resume.json", "phone-control-grants.json", "document-index.json", "diagnostics.json",
     )
-    private val PRIVATE_FOLDERS = listOf("folder-transfers", "folder-sends", "clipboard-cache")
+    private val PRIVATE_FOLDERS = listOf("folder-transfers", "folder-sends", "clipboard-cache", "clipboard-history")
 
     /** Preference files whose string values may be credentials: compared by hash only. */
     private val SECRET_FILES = setOf("bridgey.connect", "bridgey.agents", "bridgey.agents.grants", "bridgey_codes")

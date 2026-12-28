@@ -26,14 +26,17 @@ final class SettingsWindow: NSWindow {
                      frameAutosaveName: String? = "BridgeySettingsWindowB") -> SettingsWindow {
         let window = SettingsWindow(contentViewController: content)
         window.title = title
-        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.setContentSize(NSSize(width: SettingsWindowView.size.width, height: SettingsWindowView.size.height))
+        window.contentMinSize = NSSize(width: SettingsWindowView.size.width, height: SettingsWindowView.minimumHeight)
+        window.contentMaxSize = NSSize(width: SettingsWindowView.size.width, height: .greatestFiniteMagnitude)
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
         window.level = .normal
-        window.collectionBehavior = [.managed]
+        // One width, so full screen would only add empty sides.
+        window.collectionBehavior = [.managed, .fullScreenNone]
         window.identifier = SettingsSearchKeys.windowID
         if let frameAutosaveName { window.setFrameAutosaveName(frameAutosaveName) }
         window.center()

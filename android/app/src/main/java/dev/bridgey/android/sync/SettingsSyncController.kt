@@ -11,13 +11,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** The two sync switches and "Choose what syncs", all on this device only. */
+/** The two sync switches, on this device only. */
 data class SyncSwitches(
     /** Settings > General > Sync settings with paired devices. On by default, fresh installs too (8.4). */
     val enabled: Boolean = true,
     /** Each device page's "Sync settings with this device"; absent means on. */
     val devices: Map<String, Boolean> = emptyMap(),
-    /** Settings this device keeps to itself. */
+    /** Settings the person kept on this phone while they could choose each one; until they turn sync on again. */
     val excluded: Set<SyncKey> = emptySet(),
 ) {
     fun on(deviceId: String): Boolean = enabled && devices[deviceId] != false
@@ -118,8 +118,9 @@ class SettingsSyncController(
     fun advertised(deviceId: String): Boolean = engine != null && mutableSwitches.value.on(deviceId)
 
     fun setEnabled(enabled: Boolean) {
-        preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
-        mutableSwitches.value = mutableSwitches.value.copy(enabled = enabled)
+        val afresh = enabled && !mutableSwitches.value.enabled
+        preferences.edit().putBoolean(KEY_ENABLED, enabled).apply { if (afresh) remove(KEY_EXCLUDED) }.apply()
+        mutableSwitches.value = mutableSwitches.value.copy(enabled = enabled, excluded = if (afresh) emptySet() else mutableSwitches.value.excluded)
         switchesChanged()
     }
 
@@ -127,16 +128,6 @@ class SettingsSyncController(
         preferences.edit().putBoolean(KEY_DEVICE_PREFIX + deviceId, enabled).apply()
         mutableSwitches.value = mutableSwitches.value.copy(devices = mutableSwitches.value.devices + (deviceId to enabled))
         switchesChanged()
-    }
-
-    /** Choose what syncs: [sync] false keeps [key] on this phone. */
-    fun setSyncs(key: SyncKey, sync: Boolean) {
-        val excluded = if (sync) mutableSwitches.value.excluded - key else mutableSwitches.value.excluded + key
-        preferences.edit().putStringSet(KEY_EXCLUDED, excluded.mapTo(HashSet()) { it.key }).apply()
-        mutableSwitches.value = mutableSwitches.value.copy(excluded = excluded)
-        // A setting that syncs again goes out as it is now; the peers decide by its stamp.
-        scheduleFlush(immediately = true)
-        publish()
     }
 
     /** Forget device: its switch, its first-connect answer and its session state go. */

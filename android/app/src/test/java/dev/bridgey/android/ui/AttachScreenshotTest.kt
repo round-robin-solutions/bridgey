@@ -154,8 +154,8 @@ class AttachScreenshotTest {
                             .setContentTitle("Bridgey")
                             .setContentText("Connected to Work Mac")
                             .setStyle(Notification.DecoratedCustomViewStyle())
-                            .setCustomContentView(clipboardNotificationContent(context, "Connected to Work Mac", pending, local, kind, expanded = false))
-                            .setCustomBigContentView(clipboardNotificationContent(context, "Connected to Work Mac", pending, local, kind))
+                            .setCustomContentView(clipboardNotificationContent(context, "Connected to Work Mac", pending, pending, local, kind, expanded = false))
+                            .setCustomBigContentView(clipboardNotificationContent(context, "Connected to Work Mac", pending, pending, local, kind))
                             .build()
                         val builder = Notification.Builder.recoverBuilder(appThemed, notification)
                         val content = if (expanded) builder.createBigContentView() else builder.createContentView()
@@ -179,13 +179,13 @@ class AttachScreenshotTest {
                         val local = cardView!!.findViewById<TextView>(R.id.notification_local_action)
                         assertTrue(send.width > 0)
                         assertTrue(send.height >= (48 * activity.resources.displayMetrics.density).toInt())
-                        if (kind != null) {
+                        assertTrue(send.height >= send.layout.height + send.paddingTop + send.paddingBottom)
+                        if (kind != null && expanded) {
+                            // A row of its own, as wide as the two sends together.
                             assertEquals(View.VISIBLE, local.visibility)
-                            val parent = local.parent as View
-                            assertTrue(local.left >= 0 && send.right <= parent.width)
+                            assertEquals((send.parent as View).width, local.width)
                             assertTrue(local.height >= local.layout.height + local.paddingTop + local.paddingBottom)
-                            assertTrue(send.height >= send.layout.height + send.paddingTop + send.paddingBottom)
-                        } else assertEquals(null, local)
+                        } else assertEquals(View.GONE, local.visibility)
                         val state = kind?.name?.lowercase() ?: "unknown"
                         val size = if (expanded) "expanded" else "collapsed"
                         activity.window.decorView.captureRoboImage("$directory/android-clipboard-context-$state-$size-${theme()}.png")
@@ -204,7 +204,7 @@ class AttachScreenshotTest {
     @Test @Config(qualifiers = "w390dp-h844dp-port-xxhdpi") fun smartScreenDestinations() {
         capture("smart-screen-devices-${theme()}") {
             ScreenDestinationSheet(listOf(
-                DeviceDestination("personal", "Personal Mac", true, "Active on this Mac", true),
+                DeviceDestination("personal", "Personal Mac", true, "In use", true),
                 DeviceDestination("work", "Work MacBook Pro", true, "Connected"),
                 DeviceDestination("offline", "MacBook Pro", false, "Offline · reconnect to send here"),
             ), "offline", true, {}, {}, {})
@@ -216,7 +216,6 @@ class AttachScreenshotTest {
             SettingsScreen(
                 state = sampleSettingsState(now).copy(smartRouting = SmartRoutingSettingsState(
                     preferredId = "work", devices = listOf(PreferredRoutingDevice("personal", "Personal Mac"), PreferredRoutingDevice("work", "Work MacBook Pro")),
-                    destinationId = "personal", reason = dev.bridgey.android.routing.RoutingReason.ACTIVE,
                 )), actions = SettingsActions(), section = SettingsSection.NOTIFICATIONS,
             )
         }
@@ -371,7 +370,6 @@ class AttachScreenshotTest {
                 notificationAppsTotal = 48,
                 appNotificationsEnabled = true,
                 notificationAccessEnabled = true,
-                reduceMotion = false,
                 showPreviews = true,
                 activityCount = 6,
                 update = UpdateUiState(channel = UpdateChannel.STABLE, lastCheckedAt = now - 10 * 60_000),
@@ -397,7 +395,7 @@ class AttachScreenshotTest {
         Box(Modifier.fillMaxSize().background(BridgeyTheme.colors.background)) {
             PairDialog(
                 peers = emptyList(), trustedIds = emptySet(), connectedIds = emptySet(),
-                onPair = {}, onDismiss = {}, onAddress = {},
+                onPair = {}, onDismiss = {}, onAddress = { true },
                 tailscale = TailscaleSetupState(installed = installed), tailscaleActions = TailscaleSetupActions(),
                 scrollState = androidx.compose.foundation.rememberScrollState(Int.MAX_VALUE),
             )
@@ -418,19 +416,6 @@ class AttachScreenshotTest {
 
     @Test @Config(qualifiers = "w844dp-h390dp-land-xxhdpi")
     fun tailscalePairLandscape() = tailscalePairing(true, "landscape")
-
-    private fun tailscaleSettings() = capture("android-tailscale-settings-${theme()}") {
-        SettingsScreen(
-            state = sampleSettingsState(now).copy(
-                connect = ConnectSettingsState(on = false, state = ConnectState.OFF),
-                tailscale = TailscaleSetupState(installed = true),
-            ),
-            actions = SettingsActions(), section = SettingsSection.AWAY,
-        )
-    }
-
-    @Test fun tailscaleSettingsLight() = tailscaleSettings()
-    @Test @Config(qualifiers = "+night") fun tailscaleSettingsDark() = tailscaleSettings()
 
     private fun outgoing(): List<LiveCard> {
         val sending = FolderSnapshot(

@@ -57,7 +57,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Allow pairing" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Lets a phone or Mac pair with this PC for two minutes." Style="{StaticResource BrandSecondary}" />
+                                <TextBlock Text="Lets another device pair with this PC for two minutes." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <Button Grid.Column="1" Content="Allow" Click="OnAllowPairing" />
                         </Grid>
@@ -122,7 +122,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Connect away from home" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Your phone and Mac reach this PC on other networks, directly or through Round Robin's relay. Everything stays end-to-end encrypted." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="Your devices reach this PC on other networks, directly or through Round Robin's relay. Everything stays end-to-end encrypted." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.ConnectAway, Mode=TwoWay}" AutomationProperties.Name="Connect away from home" AutomationProperties.AutomationId="ConnectAway" />
                         </Grid>
@@ -375,8 +375,8 @@
                     </Border>
                     <Border Style="{StaticResource Row}">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Phones" Style="{StaticResource BrandBody}" />
-                            <TextBlock Text="No paired phones yet." Style="{StaticResource BrandSecondary}" Visibility="{x:Bind Model.HasNoDevices, Mode=OneWay}" />
+                            <TextBlock Text="Allow calls through" Style="{StaticResource BrandBody}" />
+                            <TextBlock Text="No paired devices yet." Style="{StaticResource BrandSecondary}" Visibility="{x:Bind Model.HasNoDevices, Mode=OneWay}" />
                             <ItemsRepeater ItemsSource="{x:Bind Model.Devices}">
                                 <ItemsRepeater.ItemTemplate>
                                     <DataTemplate x:DataType="vm:DeviceItem">
@@ -482,7 +482,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Links" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Send links to your phone and open the ones it sends." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="Send links to your other devices and open the ones they send." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.Links, Mode=TwoWay}" AutomationProperties.Name="Links" AutomationProperties.AutomationId="LinksOn" />
                         </Grid>
@@ -495,7 +495,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Open links right away" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="A link your phone sends with Open on PC opens in your browser at once. Otherwise it waits on Home." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="A link another device sends to open on this PC opens in your browser at once. Otherwise it waits on Home." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.OpenLinksRightAway, Mode=TwoWay}" AutomationProperties.Name="Open links right away" AutomationProperties.AutomationId="OpenLinksRightAway" />
                         </Grid>
@@ -521,7 +521,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Media controls" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Your phone can play, pause, skip and seek what's playing on this PC, and shows what it is." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="Your phones and Macs can play, pause, skip and seek what's playing on this PC, and show what it is." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.Media, Mode=TwoWay}" AutomationProperties.Name="Media controls" AutomationProperties.AutomationId="MediaOn" />
                         </Grid>
@@ -577,7 +577,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Show phone screens" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="See your phone's screen in a window and control it. Your phone decides whether this PC may: turn on screen sharing there too." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="See your phone's screen in a window and control it. Your phone decides whether this PC may: turn on Share screen with other devices there too." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.ShowPhoneScreens, Mode=TwoWay}" AutomationProperties.Name="Show phone screens" AutomationProperties.AutomationId="ShowPhoneScreens" />
                         </Grid>
@@ -738,7 +738,7 @@
                 </StackPanel>
 
                 <!-- Sections that have not reached Windows yet -->
-                <TextBlock x:Name="LaterSection" Text="This comes to Windows in a later beta. The phone and Mac apps already have it."
+                <TextBlock x:Name="LaterSection" Text="This comes to Windows in a later beta. The Android and Mac apps already have it."
                            Style="{StaticResource BrandSecondary}" />
             </StackPanel>
         </ScrollViewer>

@@ -9,8 +9,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +31,7 @@ import dev.bridgey.android.setup.BundledNotes
 import dev.bridgey.android.setup.LocalDataReset
 import dev.bridgey.android.setup.OemBattery
 import dev.bridgey.android.setup.OemChecklist
+import dev.bridgey.android.setup.PermissionAsk
 import dev.bridgey.android.setup.PermissionCatalog
 import dev.bridgey.android.setup.PermissionEntry
 import dev.bridgey.android.setup.PermissionFacts
@@ -59,6 +58,8 @@ import dev.bridgey.android.setup.SetupState
 import dev.bridgey.android.setup.SetupStore
 import dev.bridgey.android.setup.WhatsNewDecision
 import dev.bridgey.android.setup.WhatsNewLogic
+import dev.bridgey.android.setup.openAppInfo
+import dev.bridgey.android.setup.openNotificationAccess
 import dev.bridgey.android.ui.PermissionExplainerDialog
 import dev.bridgey.android.ui.PermissionsScreen
 import dev.bridgey.android.ui.ResetScreen
@@ -129,13 +130,19 @@ internal fun BridgeyApplication.runResetHook(hook: ResetHook) {
             pairing.pause()
         }
         ResetHook.CLEAR_ACTIVITY -> activityLog.clear()
+        ResetHook.CLEAR_CLIPBOARD_HISTORY -> pairing.clipHistory.erase()
+        ResetHook.CLEAR_NOTIFICATION_HISTORY -> notificationHistory.clear()
         ResetHook.CLEAR_DIAGNOSTICS -> pairing.clearDiagnostics()
-        ResetHook.CLEAR_TRANSFER_HISTORY -> pairing.clearTransferHistory()
+        ResetHook.CLEAR_TRANSFER_HISTORY -> {
+            pairing.waitingFiles.erase()
+            pairing.clearTransferHistory()
+        }
         ResetHook.CLEAR_CLIPBOARD_CACHE -> pairing.clearClipboardCache()
         ResetHook.CLEAR_CONNECTION_HEALTH -> pairing.clearConnectionHealth()
         ResetHook.CLEAR_MAC_ACTION_CATALOGS -> pairing.macActions.clearCatalogs()
         ResetHook.RELEASE_FOCUS -> pairing.releaseFocus()
-        ResetHook.RELEASE_FOLDER_GRANTS -> contentResolver.persistedUriPermissions.forEach { permission ->
+        // Files that wait for a computer outlive Reset settings, so they keep their access.
+        ResetHook.RELEASE_FOLDER_GRANTS -> contentResolver.persistedUriPermissions.filterNot { pairing.waitingFiles.owns(it.uri) }.forEach { permission ->
             val flags = (if (permission.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
                 (if (permission.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
             runCatching { contentResolver.releasePersistableUriPermission(permission.uri, flags) }
@@ -163,14 +170,14 @@ internal fun setupFacts(context: Context, settings: SettingsState, paired: Boole
             SetupSetting.FEATURE_REMOTE_INPUT to BridgeyFeature.REMOTE_INPUT, SetupSetting.FEATURE_MAC_ACTIONS to BridgeyFeature.MAC_ACTIONS,
             SetupSetting.FEATURE_MEDIA to BridgeyFeature.MEDIA, SetupSetting.FEATURE_CAMERA to BridgeyFeature.CAMERA,
             SetupSetting.FEATURE_SCREEN to BridgeyFeature.SCREEN,
-            SetupSetting.FEATURE_LINKS to BridgeyFeature.LINKS, SetupSetting.FEATURE_FIND_DEVICE to BridgeyFeature.FIND_DEVICE,
-            SetupSetting.FEATURE_PING to BridgeyFeature.PING, SetupSetting.FEATURE_BATTERY to BridgeyFeature.BATTERY,
+            SetupSetting.FEATURE_LINKS to BridgeyFeature.LINKS,
+            SetupSetting.FEATURE_BATTERY to BridgeyFeature.BATTERY,
             SetupSetting.FEATURE_SMS to BridgeyFeature.SMS,
-        ).forEach { (setting, feature) -> put(setting, settings.featureOn(feature).toString()) }
+        ).forEach { (setting, feature) -> put(setting, settings.switchOn(feature).toString()) }
+        // The switch is on while Ping is; quick setup promises Find itself.
+        put(SetupSetting.FEATURE_FIND_DEVICE, settings.featureOn(BridgeyFeature.FIND_DEVICE).toString())
         put(SetupSetting.PAIRING, paired.toString())
         put(SetupSetting.AUTO_CLIPBOARD, settings.autoClipboardEnabled.toString())
-        put(SetupSetting.CLIPBOARD_FILES, settings.clipboardFilesEnabled.toString())
-        put(SetupSetting.SCREENSHOT_SEND, settings.screenshotSendEnabled.toString())
         put(SetupSetting.BACKGROUND_CLIPBOARD, settings.backgroundClipboardEnabled.toString())
         put(SetupSetting.NOTIFICATION_ACCESS, settings.notificationAccessEnabled.toString())
         put(SetupSetting.APP_NOTIFICATIONS, settings.appNotificationsEnabled.toString())
@@ -189,7 +196,6 @@ internal fun setupFacts(context: Context, settings: SettingsState, paired: Boole
         put(SetupSetting.AUTO_UPDATES, settings.updateAll.auto.on.toString())
         put(SetupSetting.BATTERY_EXEMPTION, settings.batteryExempt.toString())
         put(SetupSetting.KEEP_WIFI_AWAKE, settings.keepWifiAwake.toString())
-        put(SetupSetting.REDUCE_MOTION, settings.reduceMotion.toString())
         put(SetupSetting.SETTINGS_SYNC, settings.sync.switches.enabled.toString())
         put(SetupSetting.CONNECT_AWAY, settings.connect.on.toString())
     }
@@ -239,13 +245,10 @@ internal fun applySetupChange(
         SetupSetting.FEATURE_SCREEN -> setGlobal(BridgeyFeature.SCREEN, on)
         SetupSetting.FEATURE_LINKS -> setGlobal(BridgeyFeature.LINKS, on)
         SetupSetting.FEATURE_FIND_DEVICE -> setGlobal(BridgeyFeature.FIND_DEVICE, on)
-        SetupSetting.FEATURE_PING -> setGlobal(BridgeyFeature.PING, on)
         SetupSetting.FEATURE_BATTERY -> setGlobal(BridgeyFeature.BATTERY, on)
         SetupSetting.FEATURE_SMS -> setGlobal(BridgeyFeature.SMS, on)
         SetupSetting.SMS_REPLY_AS_SMS -> settings.setSmsReplyAsSms(on)
         SetupSetting.AUTO_CLIPBOARD -> settings.setAutoClipboardGlobal(on)
-        SetupSetting.CLIPBOARD_FILES -> settings.setClipboardFilesEnabled(on)
-        SetupSetting.SCREENSHOT_SEND -> settings.setScreenshotSendEnabled(on)
         SetupSetting.DIRECT_CALLS -> settings.setDirectCallsEnabled(on)
         SetupSetting.FOCUS_SHARE -> settings.setFocusShare(on)
         SetupSetting.FOCUS_FOLLOW -> settings.setFocusFollow(on)
@@ -254,7 +257,6 @@ internal fun applySetupChange(
         SetupSetting.ALLOW_REPLACE -> settings.setAllowReplaceFromOtherDevices(on)
         SetupSetting.REMOTE_VOLUME_KEYS -> remotePreferences.setVolumeKeysChangeSlides(on)
         SetupSetting.SHOW_PREVIEWS -> uiPreferences.setShowPreviews(on)
-        SetupSetting.REDUCE_MOTION -> uiPreferences.setReduceMotion(on)
         SetupSetting.LOGGING_CONNECTION -> settings.setLogging(settings.state.value.logging.copy(connection = on))
         SetupSetting.UPDATE_CHANNEL -> UpdateChannel.entries.firstOrNull { it.name == change.value }?.let(updater::setChannel)
         SetupSetting.AUTO_UPDATES -> settings.setUpdatesAutoAll(on)
@@ -274,8 +276,8 @@ internal fun applySetupChange(
         }
         // Set by their permission (asked right after the answer), by pairing, or on a Settings page.
         SetupSetting.PAIRING, SetupSetting.NOTIFICATION_ACCESS, SetupSetting.APP_NOTIFICATIONS, SetupSetting.CODES_LINK,
-        SetupSetting.BATTERY_EXEMPTION, SetupSetting.OEM_CHECKLIST, SetupSetting.CLIPBOARD_EAGER_LIMIT,
-        SetupSetting.BACKGROUND_CLIPBOARD, SetupSetting.FOLDER_DEFAULT_PLACE, SetupSetting.FOLDER_CONFLICT, SetupSetting.PLACES,
+        SetupSetting.BATTERY_EXEMPTION, SetupSetting.OEM_CHECKLIST,
+        SetupSetting.BACKGROUND_CLIPBOARD, SetupSetting.FOLDER_DEFAULT_PLACE, SetupSetting.PLACES,
         SetupSetting.REMOTE_POINTER_SPEED, SetupSetting.LOGGING_DETAIL -> Unit
     }
 }
@@ -327,7 +329,10 @@ internal fun SetupRoute(
     pairingReady: SetupPairing,
     onAddDevice: () -> Unit,
     onLookForDevices: () -> Unit,
+    onRequestAppNotifications: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    /** The battery question was answered in setup, so it is not asked again afterwards. */
+    onBatteryAnswered: () -> Unit,
     onOpenSection: (SettingsSection) -> Unit,
     onFinish: (openSettings: Boolean) -> Unit,
     onExit: () -> Unit,
@@ -348,6 +353,7 @@ internal fun SetupRoute(
     fun send(event: SetupEvent) {
         val current = flow
         val now = currentFacts()
+        if (SetupFlow.answersBattery(current, event)) onBatteryAnswered()
         when (event) {
             // Get started quickly: the Essentials, for the features that are off.
             SetupEvent.ChooseQuick -> SetupBundles.essentialChanges(SetupFlow.effective(current, now)).forEach(apply)
@@ -394,17 +400,24 @@ internal fun SetupRoute(
         }
     }
 
-    val runtimeRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+    fun phoneAllowed() {
+        if (granted(PermissionKind.PHONE_CALLS)) SetupFlow.changesOnceAllowed(flow, PermissionKind.PHONE_CALLS).forEach(apply)
+    }
+
+    val runtimeRequest = PermissionAsk.remembered { result, openedSettings ->
+        phoneAllowed()
         if (result.keys.any { it == Manifest.permission.CALL_PHONE } && granted(PermissionKind.PHONE_CALLS)) {
             BridgeyNotificationListenerService.callPermissionsChanged()
         }
         if (result.keys.any { it in SmsPermissionNames }) (context.applicationContext as BridgeyApplication).pairing.smsPermissionsChanged()
         if (result.keys.any { it in DialerPermissionNames }) (context.applicationContext as BridgeyApplication).pairing.dialerPermissionsChanged()
-        nextInQueue()
+        if (!openedSettings) nextInQueue()
     }
 
     // Back from a system screen: the page shows the new status; Allow all goes on to the next screen.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        // Phone may have been allowed in App info.
+        phoneAllowed()
         if (queue.isEmpty()) return@LifecycleEventEffect
         // Some answers (the companion link) arrive a moment after the app resumes.
         scope.launch {
@@ -413,7 +426,7 @@ internal fun SetupRoute(
         }
     }
 
-    fun runtimeNames(kinds: List<PermissionKind>): Array<String> = kinds.flatMap { kind ->
+    fun runtimeNames(kinds: List<PermissionKind>): List<String> = kinds.flatMap { kind ->
         when (kind) {
             PermissionKind.PHONE_CALLS -> listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS)
             PermissionKind.POST_NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
@@ -424,7 +437,7 @@ internal fun SetupRoute(
             PermissionKind.CALL_LOG -> listOf(Manifest.permission.READ_CALL_LOG)
             else -> emptyList()
         }
-    }.distinct().toTypedArray()
+    }.distinct()
 
     fun allow(kinds: List<SetupPermission>) {
         val open = kinds.filterNot { granted(it.kind) }
@@ -435,7 +448,8 @@ internal fun SetupRoute(
         val names = runtimeNames(runtime)
         if (names.isNotEmpty()) {
             send(SetupEvent.Asked(runtime.toSet()))
-            runtimeRequest.launch(names)
+            // Android shows nothing after a refusal for good: App info, or the next screen when Allow all has more.
+            runtimeRequest.ask(names) { if (queue.isEmpty()) context.openAppInfo() else nextInQueue() }
         } else {
             nextInQueue()
         }
@@ -462,7 +476,11 @@ internal fun SetupRoute(
             stopPairing = pairingReady.stop,
             addDevice = onAddDevice,
             lookForDevices = onLookForDevices,
-            // The quick step shows the explainer's why and without-it itself.
+            // The quick steps show the explainer's why and without-it themselves.
+            allowNotifications = {
+                hooks.store.markExplained(PermissionKind.POST_NOTIFICATIONS)
+                onRequestAppNotifications()
+            },
             allowNotificationAccess = {
                 hooks.store.markExplained(PermissionKind.NOTIFICATION_ACCESS)
                 onOpenNotificationAccess()
@@ -490,7 +508,10 @@ internal fun rememberPermissionEntries(settings: SettingsState): List<Permission
     val context = LocalContext.current
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
-    return remember(settings, resumes) { PermissionCatalog.entries(permissionFacts(context, settings)) }
+    return remember(settings, resumes) {
+        // Logs serves background clipboard only, which is in the developer menu.
+        PermissionCatalog.entries(permissionFacts(context, settings)).filter { it.kind != PermissionKind.LOGS || settings.developerMenu }
+    }
 }
 
 internal fun permissionFacts(context: Context, settings: SettingsState): PermissionFacts {
@@ -501,13 +522,8 @@ internal fun permissionFacts(context: Context, settings: SettingsState): Permiss
         if (listOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE, Manifest.permission.ANSWER_PHONE_CALLS).all(::granted)) {
             add(PermissionKind.PHONE_CALLS)
         }
-        // Files 2.0 needs photos and videos (attach sheet, Mac browsing); a fresh screenshot needs photos only.
-        val photosGranted = if (settings.featureOn(BridgeyFeature.FILES)) {
-            dev.bridgey.android.browse.MediaAccessRules.complete(Build.VERSION.SDK_INT, ::granted)
-        } else {
-            PhotoPermissions.access(context) == PhotoAccess.FULL
-        }
-        if (photosGranted) add(PermissionKind.PHOTOS)
+        // Files (attach sheet, browsing from other devices) and the last screenshot or recording need photos and videos.
+        if (dev.bridgey.android.browse.MediaAccessRules.complete(Build.VERSION.SDK_INT, ::granted)) add(PermissionKind.PHOTOS)
         if (granted(Manifest.permission.CAMERA)) add(PermissionKind.CAMERA)
         if (settings.focus.access) add(PermissionKind.DO_NOT_DISTURB)
         if (settings.codes.linked) add(PermissionKind.COMPANION_LINK)
@@ -524,7 +540,7 @@ internal fun permissionFacts(context: Context, settings: SettingsState): Permiss
         granted = granted,
         notificationsOn = settings.featureOn(BridgeyFeature.NOTIFICATIONS),
         callsOn = settings.featureOn(BridgeyFeature.CALLS),
-        screenshotOn = settings.featureOn(BridgeyFeature.CLIPBOARD) && settings.clipboardFilesEnabled && settings.screenshotSendEnabled,
+        lastShotOn = settings.featureOn(BridgeyFeature.CLIPBOARD),
         backgroundClipboardOn = settings.backgroundClipboardEnabled,
         mediaOn = settings.featureOn(BridgeyFeature.FILES),
         cameraOn = settings.featureOn(BridgeyFeature.CAMERA),
@@ -543,7 +559,7 @@ internal val DialerPermissionNames = setOf(
     Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG,
 )
 
-/** Route.Permissions: Manage opens the system screen, or the explainer then the request. */
+/** Route.Permissions: Manage opens the system screen (App info once allowed), or the explainer then the request. */
 @Composable
 internal fun PermissionsRoute(
     hooks: SetupHooks,
@@ -557,29 +573,29 @@ internal fun PermissionsRoute(
     var explaining by rememberSaveable { mutableStateOf<PermissionKind?>(null) }
     val entries = rememberPermissionEntries(settings)
     fun start(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    // The page reads the permissions again when Android's dialog closes.
+    val request = PermissionAsk.remembered { _, _ -> }
     fun open(kind: PermissionKind, allowed: Boolean) {
         when (kind) {
-            PermissionKind.NOTIFICATION_ACCESS -> start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            PermissionKind.NOTIFICATION_ACCESS -> context.openNotificationAccess()
             PermissionKind.POST_NOTIFICATIONS -> onRequestAppNotifications()
-            PermissionKind.PHONE_CALLS -> if (allowed) start(appDetails) else onRequestDirectCalls()
-            // Files 2.0 also needs videos, which the screenshot request does not ask for: App info allows both.
-            PermissionKind.PHOTOS -> if (allowed || settings.featureOn(BridgeyFeature.FILES)) start(appDetails) else actions.setScreenshotSend(true)
-            // Android asks for the camera the first time a Mac asks for a photo; App info allows or removes it.
-            PermissionKind.CAMERA -> start(appDetails)
+            PermissionKind.PHONE_CALLS -> if (allowed) context.openAppInfo() else onRequestDirectCalls()
+            PermissionKind.PHOTOS -> if (allowed) context.openAppInfo()
+            else request.ask(dev.bridgey.android.browse.MediaAccessRules.request(Build.VERSION.SDK_INT).toList())
+            PermissionKind.CAMERA -> request.ask(listOf(Manifest.permission.CAMERA))
             PermissionKind.COMPANION_LINK -> onOpenSection(SettingsSection.NOTIFICATIONS)
             PermissionKind.DO_NOT_DISTURB -> actions.focus.openAccess()
             PermissionKind.BATTERY -> if (allowed) start(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) else actions.requestBatteryExemption()
             PermissionKind.INSTALL_PACKAGES -> start(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
             // Text messages asks in its own page; once allowed, or refused for good, App info changes it.
-            PermissionKind.SMS -> if (allowed) start(appDetails) else onOpenSection(SettingsSection.MESSAGES)
+            PermissionKind.SMS -> if (allowed) context.openAppInfo() else onOpenSection(SettingsSection.MESSAGES)
             PermissionKind.CONTACTS -> when {
-                allowed -> start(appDetails)
+                allowed -> context.openAppInfo()
                 settings.featureOn(BridgeyFeature.SMS) || !settings.featureOn(BridgeyFeature.DIALER) -> onOpenSection(SettingsSection.MESSAGES)
                 else -> onOpenSection(SettingsSection.CALLS)
             }
-            PermissionKind.CALL_LOG -> if (allowed) start(appDetails) else onOpenSection(SettingsSection.CALLS)
-            PermissionKind.LOGS -> onOpenSection(SettingsSection.CLIPBOARD)
+            PermissionKind.CALL_LOG -> if (allowed) context.openAppInfo() else onOpenSection(SettingsSection.CALLS)
+            PermissionKind.LOGS -> onOpenSection(SettingsSection.DEVELOPER)
         }
     }
     PermissionsScreen(entries, onBack = actions.back, textMessages = settings.featureOn(BridgeyFeature.SMS) && settings.featureOn(BridgeyFeature.NOTIFICATIONS)) { entry ->
@@ -611,27 +627,23 @@ internal fun ExplainedPermission(hooks: SetupHooks, kind: PermissionKind, onCont
     }
 }
 
-/** Route.Reset: the four choices; Settings and Everything restart Bridgey. */
+/** Route.Reset: settings or everything; both restart Bridgey. */
 @Composable
 internal fun ResetRoute(hooks: SetupHooks, onBack: () -> Unit) {
     val context = LocalContext.current
     var confirming by rememberSaveable { mutableStateOf<ResetChoice?>(null) }
-    var done by rememberSaveable { mutableStateOf<ResetChoice?>(null) }
     var soundBlocked by rememberSaveable { mutableStateOf<ResetChoice?>(null) }
     val executeReset: (ResetChoice) -> Unit = { choice ->
         confirming = null
         if (!LocalDataReset(AndroidResetEnvironment(context.applicationContext, hooks.resetHook)).perform(choice)) {
             soundBlocked = choice
-        } else if (LocalDataReset.needsRestart(choice)) {
+        } else {
             android.widget.Toast.makeText(context, context.getString(resetDoneRes(choice)), android.widget.Toast.LENGTH_SHORT).show()
             hooks.restart()
-        } else {
-            done = choice
         }
     }
     ResetScreen(
         confirming = confirming,
-        done = done,
         onBack = onBack,
         onChoose = { confirming = it },
         onConfirm = executeReset,
@@ -656,8 +668,6 @@ internal fun ResetRoute(hooks: SetupHooks, onBack: () -> Unit) {
 }
 
 private fun resetDoneRes(choice: ResetChoice): Int = when (choice) {
-    ResetChoice.ACTIVITY_AND_LOGS -> R.string.reset_done_activity
-    ResetChoice.MODELS_AND_CACHES -> R.string.reset_done_caches
     ResetChoice.SETTINGS -> R.string.reset_done_settings
     ResetChoice.EVERYTHING -> R.string.reset_done_everything
 }

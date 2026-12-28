@@ -5,12 +5,9 @@
     <string name="share_change">Изменить</string>
     <string name="share_retry">Повторить</string>
     <string name="share_another">Отправить на другое устройство</string>
-    <string name="share_active">Сейчас используется</string>
     <string name="share_offline">Не в сети</string>
-    <string name="share_feature_off">Выключено для этого устройства</string>
     <string name="share_no_mac">Подключите устройство для отправки.</string>
     <string name="share_nothing">Нечего отправлять. Выберите текст, ссылку или файл.</string>
-    <string name="share_app_off">Включите Bridgey и повторите отправку.</string>
     <string name="share_sending_soon">Скоро отправится</string>
     <string name="share_sending">Отправка...</string>
     <string name="share_unavailable">%1$s отключился или отправка выключена.</string>

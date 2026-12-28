@@ -1,6 +1,7 @@
 package dev.bridgey.android
 
 import android.app.Application
+import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.bridgey.android.folders.ConflictPolicy
@@ -23,7 +24,6 @@ class FolderSettingsTest {
     fun defaultsAreSenderPicksAskAndNoReplaceFromOtherDevices() {
         val state = BridgeySettings(context, "Phone").state.value
         assertEquals(DestinationMode.SENDER_PICKS, state.folderMode)
-        assertEquals(ConflictPolicy.ASK, state.folderConflict)
         assertEquals(DEFAULT_PLACE_ID, state.folderDefaultPlace)
         assertFalse("Allow other devices to replace files here is off by default", state.allowReplaceFromOtherDevices)
         assertTrue(state.recentFolderDestinations.isEmpty())
@@ -34,33 +34,15 @@ class FolderSettingsTest {
     }
 
     @Test
-    fun hiddenAndSystemFilesAreOffByDefaultLikeTheMac() {
-        val state = BridgeySettings(context, "Phone").state.value
-        assertFalse(state.folderIncludeHidden)
-        assertFalse(state.folderIncludeSystem)
-        assertEquals(dev.bridgey.android.folders.FolderScanOptions(includeHidden = false, includeSystem = false), state.folderScanOptions)
-    }
-
-    @Test
-    fun hiddenAndSystemChoicesPersistAndReachTheScanOptions() {
-        val settings = BridgeySettings(context, "Phone")
-        settings.setFolderIncludeHidden(true)
-        assertEquals(dev.bridgey.android.folders.FolderScanOptions(includeHidden = true, includeSystem = false), settings.state.value.folderScanOptions)
-        settings.setFolderIncludeSystem(true)
-        val reloaded = BridgeySettings(context, "Phone").state.value
-        assertTrue(reloaded.folderIncludeHidden)
-        assertTrue(reloaded.folderIncludeSystem)
-        assertEquals(dev.bridgey.android.folders.FolderScanOptions(includeHidden = true, includeSystem = true), reloaded.folderScanOptions)
-        settings.setFolderIncludeHidden(false)
-        assertFalse(BridgeySettings(context, "Phone").state.value.folderIncludeHidden)
-        assertTrue(BridgeySettings(context, "Phone").state.value.folderIncludeSystem)
+    fun aFolderThatExistsAsksWhateverWasChosenBefore() {
+        context.getSharedPreferences("bridgey.settings", Context.MODE_PRIVATE).edit().putString("files.folder_conflict", "replace").commit()
+        assertEquals(ConflictPolicy.ASK, BridgeySettings(context, "Phone").state.value.folderReceiveSettings.policy)
     }
 
     @Test
     fun choicesPersistAndRecentDestinationsStayShortAndUnique() {
         val settings = BridgeySettings(context, "Phone")
         settings.setFolderMode(DestinationMode.FIXED)
-        settings.setFolderConflict(ConflictPolicy.REPLACE)
         settings.setFolderDefaultPlace("q3Jx0bVv1eG7tq8Wm2l5wA")
         settings.setAllowReplaceFromOtherDevices(true)
         val trip = FolderDestination("q3Jx0bVv1eG7tq8Wm2l5wA", "Trip")
@@ -69,7 +51,6 @@ class FolderSettingsTest {
         settings.addRecentFolderDestination(trip)
         val reloaded = BridgeySettings(context, "Phone").state.value
         assertEquals(DestinationMode.FIXED, reloaded.folderMode)
-        assertEquals(ConflictPolicy.REPLACE, reloaded.folderConflict)
         assertEquals("q3Jx0bVv1eG7tq8Wm2l5wA", reloaded.folderDefaultPlace)
         assertTrue(reloaded.allowReplaceFromOtherDevices)
         assertEquals(5, reloaded.recentFolderDestinations.size)

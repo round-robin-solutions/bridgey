@@ -6,14 +6,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,22 +30,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bridgey.android.R
 import dev.bridgey.android.control.PhoneControlGrantMode
+import dev.bridgey.android.ui.search.LocalSearchScope
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
 
-/** A paired Mac on the Remote control page: whether it may see and control this phone without asking. */
+/** A paired Mac on the Share screen with other devices card: whether it may see this phone, and control it. */
 data class PhoneControlMac(
     val id: String,
     val name: String,
     /** What it may do now: its own choice, else what Unattended access gives. */
     val mode: PhoneControlGrantMode,
-    /** Share screen with Macs is on for it: control happens inside a share, so without it nothing can start. */
+    /** Share screen with other devices is on, and on for it: control happens inside a share, so without it nothing can start. */
     val sharing: Boolean,
     /** Its own choice; null is Default (it follows Unattended access). */
     val choice: PhoneControlGrantMode? = mode,
 )
 
-/** Settings > Remote control > Let Macs control this phone. */
+/** Settings > Control > Share screen with other devices: Unattended access, Bridgey control and each Mac's choice. */
 data class PhoneControlSettingsState(
     /** This build has phone control (not the Play build). */
     val built: Boolean = true,
@@ -59,7 +63,7 @@ data class PhoneControlSettingsState(
     val unattended: Boolean = true,
     /** Screenshots need Android 11 or later (seeing this phone with nobody here). */
     val screenshots: Boolean = true,
-    /** Share screen with Macs was turned on by settings sync, not here: Macs are still asked. */
+    /** Share screen with other devices was turned on by settings sync, not here: Macs are still asked. */
     val screenOnBySync: Boolean = false,
 ) {
     /** What Default gives a Mac now. */
@@ -89,12 +93,28 @@ private fun modeLabel(mode: PhoneControlGrantMode): String = stringResource(
 private fun choiceLabel(choice: PhoneControlGrantMode?, defaultMode: PhoneControlGrantMode): String =
     choice?.let { modeLabel(it) } ?: stringResource(R.string.control_mode_default_value, modeLabel(defaultMode))
 
+/** What the dialog offers for one Mac: not shared, or shared with its control choice (null for Default). */
+private data class MacAccess(val share: Boolean, val mode: PhoneControlGrantMode? = null)
+
+private val MacAccessChoices = listOf(MacAccess(share = true), MacAccess(share = false)) + PhoneControlGrantMode.entries.map { MacAccess(share = true, it) }
+
 /**
- * The Remote control page's part: Unattended access, Bridgey control's status with Android's settings one tap away, then
- * each Mac's choice (Default, Off, Ask each time, Allow without asking), and why Android asks for an accessibility service.
+ * Share screen with other devices, in one card: its switch ([header]), Unattended access, Bridgey control's status with Android's
+ * settings one tap away, then one row per Mac (Default, Not shared, View only, Ask each time, Allow without asking), and
+ * why Android asks for an accessibility service. [share] turns sharing on or off for one Mac, as its Devices chip did;
+ * [offOn] are the Macs that turned it off on their side.
  */
 @Composable
-internal fun PhoneControlCard(state: PhoneControlSettingsState, actions: PhoneControlSettingsActions, modifier: Modifier = Modifier) {
+internal fun ShareScreenCard(
+    header: CardHeader,
+    state: PhoneControlSettingsState,
+    actions: PhoneControlSettingsActions,
+    share: (String, Boolean) -> Unit,
+    offOn: Set<String>,
+    modifier: Modifier = Modifier,
+    sync: GroupScope.() -> Unit = {},
+) {
+    val screenOn = header.switch?.checked == true
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var unattendedRefused by rememberSaveable { mutableStateOf(false) }
@@ -103,8 +123,9 @@ internal fun PhoneControlCard(state: PhoneControlSettingsState, actions: PhoneCo
         actions.openServiceSettings()
     }
     FeatureCard(
-        SettingsCard.PHONE_CONTROL, null, modifier,
+        SettingsCard.SHARE_SCREEN, header, modifier,
         rows = {
+            sync()
             row { shape ->
                 SwitchRow(
                     shape, stringResource(R.string.unattended_title),
@@ -121,7 +142,7 @@ internal fun PhoneControlCard(state: PhoneControlSettingsState, actions: PhoneCo
                     shape, stringResource(R.string.control_settings_title),
                     stringResource(if (state.serviceEnabled) R.string.control_service_on else R.string.control_service_off),
                     BridgeyIcons.AdsClick, if (state.serviceEnabled) Tint.GREEN else Tint.NEUTRAL,
-                    detailWarning = !state.serviceEnabled && state.macs.any { it.mode != PhoneControlGrantMode.OFF },
+                    detailWarning = !state.serviceEnabled && state.macs.any { it.sharing && it.mode != PhoneControlGrantMode.OFF },
                     onClick = openSettings,
                 ) {
                     if (state.serviceEnabled) {
@@ -131,20 +152,28 @@ internal fun PhoneControlCard(state: PhoneControlSettingsState, actions: PhoneCo
                     }
                 }
             }
-            state.macs.forEach { mac ->
-                // A Mac on Default is not flagged: without screen sharing the switch simply has nothing to do for it.
-                val needsShare = mac.choice != null && mac.choice != PhoneControlGrantMode.OFF && !mac.sharing
+            // With sharing off no Mac's choice does anything: the switch above comes first.
+            if (screenOn) state.macs.forEach { mac ->
                 row { shape ->
-                    ListRow(
-                        shape, mac.name,
-                        if (needsShare) stringResource(R.string.control_mac_needs_share) else choiceLabel(mac.choice, state.defaultMode),
-                        BridgeyIcons.LaptopMac, if (mac.mode == PhoneControlGrantMode.OFF) Tint.NEUTRAL else Tint.PURPLE,
-                        compact = true,
-                        detailWarning = needsShare,
-                        onClick = { choosing = mac.id },
-                        role = Role.Button,
-                    ) {
-                        Icon(BridgeyIcons.ChevronRight, null, tint = BridgeyTheme.colors.onSurfaceVariant)
+                    val offThere = mac.sharing && mac.id in offOn
+                    // The row stands for this Mac's Share screen choice, as its chip did: search finds it by that name.
+                    CompositionLocalProvider(LocalSearchScope provides mac.id) {
+                        ListRow(
+                            shape, mac.name,
+                            when {
+                                offThere -> stringResource(R.string.permission_off_remote, mac.name)
+                                !mac.sharing -> stringResource(R.string.control_mode_not_shared)
+                                else -> choiceLabel(mac.choice, state.defaultMode)
+                            },
+                            namedDeviceIcon(mac.name), if (!mac.sharing || offThere) Tint.NEUTRAL else Tint.PURPLE,
+                            compact = true,
+                            detailWarning = offThere,
+                            onClick = { choosing = mac.id },
+                            role = Role.Button,
+                            searchTitle = stringResource(R.string.feature_screen),
+                        ) {
+                            Icon(BridgeyIcons.ChevronRight, null, tint = BridgeyTheme.colors.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -155,6 +184,7 @@ internal fun PhoneControlCard(state: PhoneControlSettingsState, actions: PhoneCo
             }
             // Unattended access needs Bridgey's screenshots: say what is missing rather than fail quietly.
             val unattendedNeeds = when {
+                !screenOn -> null
                 !state.unattended && state.macs.none { it.choice == PhoneControlGrantMode.ALWAYS } -> null
                 !state.screenshots -> R.string.unattended_needs_android
                 !state.serviceEnabled -> R.string.unattended_needs_service
@@ -169,21 +199,25 @@ internal fun PhoneControlCard(state: PhoneControlSettingsState, actions: PhoneCo
         },
     )
     state.macs.firstOrNull { it.id == choosing }?.let { mac ->
-        PhoneControlModeDialog(mac, state.defaultMode, state.controlledBy, onDismiss = { choosing = null }) { mode -> actions.setMode(mac.id, mode) }
+        PhoneControlModeDialog(mac, state.defaultMode, state.controlledBy, onDismiss = { choosing = null }) { access ->
+            when {
+                !access.share -> { share(mac.id, false); true }
+                // Sharing cannot start for a Mac while one controls this phone, as its control choice cannot be raised.
+                !mac.sharing && state.controlledBy != null -> false
+                else -> actions.setMode(mac.id, access.mode).also { done -> if (done && !mac.sharing) share(mac.id, true) }
+            }
+        }
     }
 }
 
-/**
- * Default, Off, Ask each time or Allow without asking for one Mac. Raising what it may do is refused while a Mac controls
- * this phone.
- */
+/** One Mac's access ([MacAccessChoices]). Raising it is refused while a Mac controls this phone. */
 @Composable
 private fun PhoneControlModeDialog(
     mac: PhoneControlMac,
     defaultMode: PhoneControlGrantMode,
     controlledBy: String?,
     onDismiss: () -> Unit,
-    choose: (PhoneControlGrantMode?) -> Boolean,
+    choose: (MacAccess) -> Boolean,
 ) {
     var refused by rememberSaveable { mutableStateOf(false) }
     val colors = BridgeyTheme.colors
@@ -191,13 +225,13 @@ private fun PhoneControlModeDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.control_mode_title, mac.name)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                (listOf<PhoneControlGrantMode?>(null) + PhoneControlGrantMode.entries).forEach { mode ->
-                    val selected = mode == mac.choice
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MacAccessChoices.forEach { access ->
+                    val selected = if (mac.sharing) access.share && access.mode == mac.choice else !access.share
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
                             .selectable(selected = selected, role = Role.RadioButton) {
-                                if (choose(mode)) onDismiss() else refused = true
+                                if (choose(access)) onDismiss() else refused = true
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -205,10 +239,13 @@ private fun PhoneControlModeDialog(
                     ) {
                         RadioButton(selected = selected, onClick = null)
                         Column(Modifier.weight(1f)) {
-                            Text(choiceLabel(mode, defaultMode), style = BridgeyType.itemTitle, color = colors.onSurface)
+                            Text(
+                                if (access.share) choiceLabel(access.mode, defaultMode) else stringResource(R.string.control_mode_not_shared),
+                                style = BridgeyType.itemTitle, color = colors.onSurface,
+                            )
                             Text(
                                 stringResource(
-                                    when (mode) {
+                                    if (!access.share) R.string.control_mode_not_shared_detail else when (access.mode) {
                                         null -> R.string.control_mode_default_detail
                                         PhoneControlGrantMode.OFF -> R.string.control_mode_off_detail
                                         PhoneControlGrantMode.ASK -> R.string.control_mode_ask_detail
@@ -231,7 +268,7 @@ private fun PhoneControlModeDialog(
 
 private val idleControl = kotlinx.coroutines.flow.MutableStateFlow(dev.bridgey.android.control.PhoneControlViewState())
 
-/** The Remote control page's phone control state and actions, read again when the app comes back from Android settings. */
+/** The Share screen card's phone control state and actions, read again when the app comes back from Android settings. */
 class PhoneControlSettingsUi(val state: PhoneControlSettingsState, val actions: PhoneControlSettingsActions)
 
 @Composable

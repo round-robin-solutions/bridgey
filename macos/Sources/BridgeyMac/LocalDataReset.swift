@@ -1,7 +1,7 @@
 import Foundation
 
 /*
- * Settings > Privacy > Reset Bridgey on this device. Names every place Bridgey keeps data on
+ * Settings > Privacy > Reset Bridgey on this Mac. Names every place Bridgey keeps data on
  * this Mac and deletes exactly one choice's share of it. Pure apart from the file system and the
  * UserDefaults it is given, so tests run it on a temporary folder and an isolated suite. The
  * Keychain is never touched: since trust-v3.json the Mac keeps nothing there.
@@ -26,7 +26,7 @@ enum ResetChoice: String, CaseIterable, Identifiable {
         case .activity: L10n.setup("reset.activity.summary", fallback: "Activity, notification history, text messages kept here, diagnostics and the remote control and Mac actions logs. Keeps settings and pairings.")
         case .caches: L10n.setup("reset.caches.summary", fallback: "The code model, clipboard cache and folder transfer journals. Keeps settings, pairings and history.")
         case .settings: L10n.setup("reset.settings.summary", fallback: "Every setting back to its default; setup runs again. Keeps pairings, history and caches.")
-        case .everything: L10n.setup("reset.everything.summary", fallback: "All of the above, plus trusted devices and this Mac\u{2019}s identity. Phones need pairing again.")
+        case .everything: L10n.setup("reset.everything.summary", fallback: "All of the above, plus trusted devices and this Mac\u{2019}s identity. Your devices need pairing again.")
         }
     }
 
@@ -87,7 +87,7 @@ enum ResetItem: String, CaseIterable {
         case .notificationHistory: L10n.setup("reset.item.history", fallback: "Notification history")
         case .diagnostics: L10n.setup("reset.item.diagnostics", fallback: "Diagnostics events, connection health and the log on this Mac")
         case .remoteAudit: L10n.setup("reset.item.remoteAudit", fallback: "Remote control audit log")
-        case .transferHistory: L10n.setup("reset.item.transfers", fallback: "Transfer history")
+        case .transferHistory: L10n.setup("reset.item.transfers", fallback: "Transfer history, and sends that wait for a device")
         case .macActionsAudit: L10n.setup("reset.item.macActionsAudit", fallback: "Mac actions log")
         case .textMessages: L10n.setup("reset.item.textMessages", fallback: "Text messages kept on this Mac (your phone keeps them)")
         case .codeModel: L10n.setup("reset.item.codeModel", fallback: "Code model (Codes from messages, On this Mac)")
@@ -225,7 +225,7 @@ struct LocalDataReset {
     static let settingsPrefixes = ["settings.", "media.", "shortcuts.", "folders.lastDestination.", "setup.", "send.", "phoneFiles."]
     static let settingsKeys = [UpdateChannel.defaultsKey, "SUEnableAutomaticChecks", "SUAutomaticallyUpdate",
                                "SUScheduledCheckInterval", "SUSkippedVersion", "SUSkippedMajorVersion",
-                               UpdateAllCoordinator.remoteStartKey, AutoUpdateCoordinator.choiceKey]
+                               UpdateAllCoordinator.remoteStartKey, AutoUpdateCoordinator.choiceKey, PanelLayout.defaultsKey]
     /// Not settings: the relay's random install ID (identity) and the record of accepted model terms.
     static let notSettingsKeys = ["settings.codes.installId", "settings.codes.model.acceptance"]
     static let identityKeys = ["deviceID", "settings.codes.installId"]
@@ -237,7 +237,7 @@ struct LocalDataReset {
     /// Update all keeps its last run and the version that did not apply (UpdateAllProtocol.swift) as records,
     /// and automatic updates their waits and Laters, their last run and an accepted automatic start.
     static let recordKeys = ["settings.codes.model.acceptance", "legacyPreferencesMigrated", pendingKey,
-                             UpdateAllCoordinator.runKey, UpdateAttemptStore.pendingKey, UpdateAttemptStore.notAppliedKey,
+                             UpdateAllCoordinator.runKey, UpdateAllPostponement.defaultsKey, UpdateAttemptStore.pendingKey, UpdateAttemptStore.notAppliedKey,
                              AutoUpdateCoordinator.memoryKey, AutoUpdateCoordinator.lastRunKey, AutoUpdateCoordinator.markerKey]
     static let recordPrefixes = ["whatsNew.", "SU"]
 

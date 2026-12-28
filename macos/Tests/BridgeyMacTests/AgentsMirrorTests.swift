@@ -198,6 +198,15 @@ final class AgentsMirrorTests: XCTestCase {
         XCTAssertEqual(pendingTimeout, 5)
     }
 
+    func testWaitingListsWhatAgentsOnConnectedPhonesAskedFor() {
+        let mirror = AgentsMirror(stateStore: nil, logStore: nil)
+        mirror.received([agent(AgentGrant(key: .codes, state: .waiting))], from: "phone")
+        mirror.received([agent(AgentGrant(key: .codes, state: .waiting))], from: "away")
+        XCTAssertEqual(mirror.waiting(on: ["phone"]).map(\.id), ["phone|a|codes"])
+        mirror.received([agent(AgentGrant(key: .codes, state: .on, window: .forever))], from: "phone")
+        XCTAssertTrue(mirror.waiting(on: ["phone"]).isEmpty)
+    }
+
     // MARK: The codes.read log
 
     private func read(_ at: Date, phone: String = "phone", agent: String = "a") -> AgentCodesReadEntry {
@@ -286,8 +295,12 @@ final class AgentsMirrorTests: XCTestCase {
         XCTAssertEqual(AgentsText.state(AgentGrant(key: .codes, state: .on, window: .oneHour, expiresAt: ms - 1), now: now), "Off")
         XCTAssertEqual(AgentGrantKey.allCases.map(AgentsText.grantTitle), [
             "Send you files", "Set your clipboard", "Ask for your clipboard", "Send you notifications", "Ask you questions",
-            "Ring this phone", "See battery", "Read codes", "Detect codes", "Read your notifications",
+            "Ring your phone", "See battery", "Read codes", "Detect codes", "Read your notifications",
         ], "rows in the wording table's order")
+        let files = AgentWaiting(phoneID: "p", agentID: "a", agentName: "build-server", key: .files)
+        let codes = AgentWaiting(phoneID: "p", agentID: "a", agentName: "build-server", key: .codes)
+        XCTAssertEqual(AgentsText.waitingLine([files, codes]), "build-server is waiting for you")
+        XCTAssertEqual(AgentsText.waitingLine([files, AgentWaiting(phoneID: "p", agentID: "b", agentName: "nas", key: .ask)]), "2 servers are waiting for you")
     }
 
     /// Detect codes is shown, never changed from the Mac; a current Mac keeps the grant and its activity rows.

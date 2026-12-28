@@ -77,6 +77,25 @@ enum MenuBarHost {
     private static var status: MenuBarStatusController?
     private static var subscriptions: [AnyCancellable] = []
 
+    static var isPanelOpen: Bool { status?.isOpen ?? false }
+
+    private static var opening: AnyCancellable?
+
+    /// Opens the panel from a notification: once the click that opened it is over, so that click does not close it. The
+    /// click also brings Bridgey forward, and with it a window that takes the keyboard and would close the panel, so the
+    /// panel waits for that, but not for ever.
+    static func openPanel() {
+        guard !NSApp.isActive else {
+            DispatchQueue.main.async { status?.open(byDrag: false) }
+            return
+        }
+        opening = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).map { _ in () }
+            .merge(with: Just(()).delay(for: .milliseconds(400), scheduler: DispatchQueue.main))
+            .first()
+            .receive(on: DispatchQueue.main)
+            .sink { _ in status?.open(byDrag: false) }
+    }
+
     static func start(discovery: BonjourDiscovery, pairing: PairingCoordinator, settings: BridgeySettings, updater: AppUpdater,
                       openSettings: @escaping () -> Void) {
         guard status == nil else { return }
@@ -90,13 +109,34 @@ enum MenuBarHost {
         Task { @MainActor [weak controller] in controller?.prepareContent() }
         controller.reduceMotion = { settings.reduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         controller.panelMotion = { settings.panelMotion }
+        controller.panelLayout = {
+            PanelLayout.shown(settings.panelLayout, onboardingDone: settings.hasCompletedOnboarding,
+                              hasPairedDevice: !pairing.trustedDeviceIDs.isEmpty)
+        }
+        // Right-click: the short menu Mac users expect from a menu bar icon.
+        controller.iconMenu = {
+            [
+                PopUpMenuItem(title: L10n.text("transfers.window.title", fallback: "Transfers")) { pairing.showFileTransferWindow() },
+                PopUpMenuItem(title: L10n.text("panel.settings", fallback: "Settings\u{2026}"), action: openSettings),
+                .separator,
+                PopUpMenuItem(title: L10n.text("panel.quit", fallback: "Quit Bridgey")) { NSApp.terminate(nil) },
+            ]
+        }
+        QuitConfirmation.filesAreMoving = { pairing.fileTransfers.values.contains { $0.isBusy(now: Date()) } }
+        QuitConfirmation.isUpdating = { if case .installing = updater.flow { return true } else { return false } }
         controller.onWillOpen = { pairing.activity.prune() }
         controller.onDidOpen = { [weak controller] in
             pairing.refreshNotificationAuthorization()
             controller?.presentation.refreshClipboard()
+            // Conversations kept for a phone that is away keep the Messages button.
+            pairing.loadKeptMessages()
         }
         status = controller
         MenuBarDropController.shared.attach(pairing: pairing, status: controller)
+        Publishers.CombineLatest3(settings.$panelLayout, settings.$hasCompletedOnboarding, pairing.$trustedDeviceIDs)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in controller.refreshLayout() }
+            .store(in: &subscriptions)
         Publishers.CombineLatest3(pairing.$state, pairing.remoteInput.$active, pairing.macScreen.$active)
             .receive(on: DispatchQueue.main)
             .sink { state, active, screen in

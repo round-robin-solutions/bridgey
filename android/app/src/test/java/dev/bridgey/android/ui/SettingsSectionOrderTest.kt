@@ -67,6 +67,8 @@ class SettingsSectionOrderTest {
             val route = settingsRoute(group)
             assertEquals(route, Route.fromKey(route.key))
         }
+        assertEquals(Route.ClipboardHistory, Route.fromKey(Route.ClipboardHistory.key))
+        assertEquals(Route.NotificationHistory, Route.fromKey(Route.NotificationHistory.key))
         // Keys saved before the groups open the group that took the page over.
         assertEquals(Route.SettingsGroupPage(SettingsGroup.APP), Route.fromKey("settings:updates"))
         assertEquals(Route.SettingsGroupPage(SettingsGroup.SHARING), Route.fromKey("settings:clipboard"))
@@ -100,11 +102,12 @@ class SettingsSectionOrderTest {
     @Test
     fun everyPerDeviceSwitchIsAChipRow() {
         assertEquals(SettingsSearchRegistry.devicePermissionRows, DeviceChoices.map { it.titleRes to it.features })
-        val chipFeatures = DeviceChoices.filter { it.features.isNotEmpty() && !it.more }.map { it.features }.toSet()
+        val chipFeatures = DeviceChoices.filter { it.features.isNotEmpty() }.map { it.features }.toSet()
         assertEquals(PermissionOrder.toSet(), chipFeatures)
-        // Automatic clipboard per device sits in Clipboard's More options; sync per device in Sync settings.
-        assertEquals(SettingsCard.CLIPBOARD, DeviceChoices.single { it.more }.card)
         assertEquals(SettingsCard.SYNC, DeviceChoices.single { it.features.isEmpty() }.card)
-        assertEquals(SettingsCard.CALLS_WINDOW, DeviceChoices.single { it.features == listOf(BridgeyFeature.DIALER) }.card)
+        // One card for calls: the Calls window and Quiet media keep their own switches and devices in it.
+        listOf(BridgeyFeature.CALLS, BridgeyFeature.DIALER, BridgeyFeature.CALL_QUIET).forEach { feature ->
+            assertEquals(SettingsCard.CALLS, DeviceChoices.single { it.features == listOf(feature) }.card)
+        }
     }
 }

@@ -36,7 +36,7 @@ final class ScreenStreamReceiver: @unchecked Sendable {
 
     private let lock = NSLock()
     private var activity = Date()
-    /// The last decoded picture, for the test instance's window snapshot only.
+    /// The last decoded picture, for Save screenshot. In memory only, and dropped when the stream ends.
     private var lastImage: CVPixelBuffer?
 
     // Counters for the once-a-second log line.
@@ -62,7 +62,7 @@ final class ScreenStreamReceiver: @unchecked Sendable {
     /// The last frame part or stats accepted.
     var lastActivity: Date { lock.withLock { activity } }
 
-    /// The last decoded picture as an image (test instances only; nil elsewhere).
+    /// The last decoded picture as an image; nil before the first frame and after the stream ended.
     func snapshotImage() -> CGImage? {
         guard let buffer = lock.withLock({ lastImage }) else { return nil }
         var image: CGImage?
@@ -78,6 +78,7 @@ final class ScreenStreamReceiver: @unchecked Sendable {
             self.finished = true
             self.decoder.invalidate()
             self.sink = nil
+            self.lock.withLock { self.lastImage = nil }
         }
     }
 
@@ -162,7 +163,7 @@ final class ScreenStreamReceiver: @unchecked Sendable {
                 decodeTotalMs += decodeMs
                 decodeMaxMs = max(decodeMaxMs, decodeMs)
                 sink?.show(image)
-                if TestInstance.enabled { lock.withLock { lastImage = image } }
+                lock.withLock { lastImage = image }
                 let width = CVPixelBufferGetWidth(image), height = CVPixelBufferGetHeight(image)
                 if size.map({ $0 != (width, height) }) ?? true {
                     size = (width, height)

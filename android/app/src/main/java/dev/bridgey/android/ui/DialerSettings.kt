@@ -1,14 +1,7 @@
 package dev.bridgey.android.ui
 
 import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,12 +16,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.bridgey.android.BuildGates
 import dev.bridgey.android.R
+import dev.bridgey.android.setup.PermissionAsk
 import dev.bridgey.android.ui.theme.BridgeyTheme
 
-/** A paired Mac on the Calls page: whether it may use this phone for calls. */
-data class DialerMac(val id: String, val name: String, val allowed: Boolean)
-
-/** Settings > Calls > Calls window: what Android allows, Ask on this phone first, and the Macs allowed. */
+/** Settings > Calls > Calls window: what Android allows, and Ask on this phone first. */
 data class DialerSettingsState(
     /** CALL_PHONE (with READ_PHONE_STATE for the SIMs): calls start without a tap. */
     val placeAllowed: Boolean = false,
@@ -38,9 +29,10 @@ data class DialerSettingsState(
     val contactsBuilt: Boolean = true,
     val callLogBuilt: Boolean = true,
     val askFirst: Boolean = false,
+    /** Start calls on speaker: for the Calls window and for a number sent to this phone. */
+    val speaker: Boolean = false,
     /** Ask on this phone first posts a notification for each call: without them every call is refused. */
     val notificationsAllowed: Boolean = true,
-    val macs: List<DialerMac> = emptyList(),
 )
 
 class DialerSettingsActions(
@@ -48,15 +40,9 @@ class DialerSettingsActions(
     val allowContacts: () -> Unit = {},
     val allowCallLog: () -> Unit = {},
     val setAskFirst: (Boolean) -> Unit = {},
+    val setSpeaker: (Boolean) -> Unit = {},
     val allowNotifications: () -> Unit = {},
-    val setMacAllowed: (String, Boolean) -> Unit = { _, _ -> },
 )
-
-/** The rows under the Calls window switch: permissions and Ask on this phone first. */
-internal fun GroupScope.dialerRows(state: DialerSettingsState, actions: DialerSettingsActions) {
-    dialerMainRows(state, actions)
-    dialerMoreRows(state, actions)
-}
 
 /** The Calls window card's main rows: Place calls, Ask on this phone first (and the notifications it needs). */
 internal fun GroupScope.dialerMainRows(state: DialerSettingsState, actions: DialerSettingsActions) {
@@ -84,6 +70,15 @@ internal fun GroupScope.dialerMainRows(state: DialerSettingsState, actions: Dial
     }
 }
 
+internal fun GroupScope.callSpeakerRow(state: DialerSettingsState, actions: DialerSettingsActions) {
+    row { shape ->
+        SwitchRow(
+            shape, stringResource(R.string.calls_speaker), stringResource(R.string.calls_speaker_detail),
+            BridgeyIcons.VolumeUp, if (state.speaker) Tint.GREEN else Tint.NEUTRAL, state.speaker, actions.setSpeaker,
+        )
+    }
+}
+
 /** The Calls window card's More options: contacts and call history. */
 internal fun GroupScope.dialerMoreRows(state: DialerSettingsState, actions: DialerSettingsActions) {
     if (state.contactsBuilt) {
@@ -106,20 +101,6 @@ internal fun GroupScope.dialerMoreRows(state: DialerSettingsState, actions: Dial
     }
 }
 
-/** One switch per paired Mac: off until allowed. */
-internal fun GroupScope.dialerMacRows(state: DialerSettingsState, actions: DialerSettingsActions) {
-    state.macs.forEach { mac ->
-        row { shape ->
-            SwitchRow(
-                shape, mac.name,
-                stringResource(if (mac.allowed) R.string.dialer_mac_allowed else R.string.dialer_mac_not_allowed),
-                BridgeyIcons.LaptopMac, if (mac.allowed) Tint.GREEN else Tint.NEUTRAL, mac.allowed,
-                { actions.setMacAllowed(mac.id, it) }, compact = true,
-            )
-        }
-    }
-}
-
 @Composable
 private fun DialerAccessRow(shape: Shape, title: String, detail: String, allowed: Boolean, icon: ImageVector, onAllow: () -> Unit) {
     ListRow(
@@ -137,8 +118,8 @@ private fun DialerAccessRow(shape: Shape, title: String, detail: String, allowed
 
 /**
  * Asks Android only when the Calls window is turned on or Allow is tapped: Phone (CALL_PHONE and, for
- * the SIM list, READ_PHONE_STATE), contacts and call history, each on its own row. A permission
- * refused for good opens App info instead of a dialog that would not show.
+ * the SIM list, READ_PHONE_STATE), contacts and call history, each on its own row. A row that is already
+ * allowed, or refused for good, opens App info ([PermissionAsk]).
  */
 class DialerPermissions(
     val placeAllowed: Boolean,
@@ -155,7 +136,7 @@ fun rememberDialerPermissions(onChanged: () -> Unit): DialerPermissions {
     val context = LocalContext.current
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    val request = PermissionAsk.remembered { _, _ ->
         resumes++
         onChanged()
     }
@@ -166,33 +147,13 @@ fun rememberDialerPermissions(onChanged: () -> Unit): DialerPermissions {
     val states = remember(resumes) {
         Triple(granted(Manifest.permission.CALL_PHONE), contacts.isNotEmpty() && contacts.all(::granted), callLog.isNotEmpty() && callLog.all(::granted))
     }
-    fun ask(permissions: List<String>) {
-        val missing = permissions.filterNot(::granted)
-        if (missing.isEmpty()) return
-        val activity = context as? Activity
-        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        val refusedForGood = activity != null && missing.all { preferences.getBoolean(it, false) && !activity.shouldShowRequestPermissionRationale(it) }
-        if (refusedForGood) {
-            runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-            return
-        }
-        preferences.edit().apply { missing.forEach { putBoolean(it, true) } }.apply()
-        launcher.launch(missing.toTypedArray())
-    }
     return DialerPermissions(
         placeAllowed = states.first,
         contactsAllowed = states.second,
         callLogAllowed = states.third,
-        askAll = { ask(place + contacts + callLog) },
-        askPlace = { ask(place) },
-        askContacts = { ask(contacts) },
-        askCallLog = { ask(callLog) },
+        askAll = { (place + contacts + callLog).let { if (!request.allowed(it)) request.ask(it) } },
+        askPlace = { request.ask(place) },
+        askContacts = { request.ask(contacts) },
+        askCallLog = { request.ask(callLog) },
     )
 }
-
-/** Which permissions the Calls window has asked for before (so a refusal for good is told apart from never asked). */
-private const val PREFERENCES = "bridgey.dialer.asked"

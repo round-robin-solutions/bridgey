@@ -8,15 +8,15 @@ use toml::{Table, Value};
 pub const DEFAULT_CONTROL_URL: &str = "wss://connect.roundrobin.in/v1/ws";
 
 pub const KEYS: &[(&str, &str)] = &[
-    ("device_name", "the name the phone shows for this install"),
+    ("device_name", "the name your other devices show for this install"),
     ("default_device", "the device commands use without -d"),
     ("control_url", "the Connect anywhere control service"),
-    ("udp_port", "0 = any free port; 42458 lets phones reach this host directly when the firewall allows it"),
+    ("udp_port", "0 = any free port; 42458 lets your devices reach this host directly when the firewall allows it"),
     ("output", "text or json"),
     ("timeouts.connect", "how long a command waits for a route (10s)"),
     ("timeouts.ask", "how long ask waits by default (30m)"),
     ("tcp_port", "the port bridgey pair --allow listens on (42458)"),
-    ("daemon.idle_exit", "how long a background agent started by a command stays after its last use (10m); the service never exits"),
+    ("daemon.idle_exit", "how long a background process started by a command stays after its last use (10m); the service never exits"),
     ("inbox.receive", "on: take files paired devices send this install; off refuses them"),
     ("inbox.dir", "where received files land (~/bridgey-inbox)"),
     ("inbox.min_free", "free space a received file must leave on the inbox's volume: a size (2G, 500M) or a share (10%); unset: 2G or 5%, whichever is more"),
@@ -157,7 +157,7 @@ pub fn default_device_name() -> String {
                 .filter(|s| !s.is_empty())
         })
         .or_else(|| run("hostname", &[]))
-        .unwrap_or_else(|| "bridgey agent".into());
+        .unwrap_or_else(|| "bridgey server".into());
     name.chars().take(64).collect()
 }
 

@@ -22,6 +22,7 @@ public sealed partial class MessagesPage : UserControl
     {
         InitializeComponent();
         Motion.ShowHide(NoticeBar);
+        Messages.Confirm = (title, text, action) => App.Instance.Window is { } w ? w.Confirm(title, text, action) : Task.FromResult(false);
         Messages.PropertyChanged += (_, e) =>
         {
             // The conversation opening or closing fades and rises in.

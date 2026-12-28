@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import dev.bridgey.android.BridgeyFeature
 import dev.bridgey.android.BridgeySettings
 import dev.bridgey.android.NotificationAccess
-import dev.bridgey.android.folders.ConflictPolicy
 import dev.bridgey.android.folders.DestinationMode
 import dev.bridgey.android.ui.UiPreferences
 
@@ -28,6 +27,21 @@ internal val SyncFeatureKeys: Map<SyncKey, BridgeyFeature> = mapOf(
     SyncKey.SCREEN to BridgeyFeature.SCREEN,
     SyncKey.SMS to BridgeyFeature.SMS,
 )
+
+/** Settings the phone fixed (27 Dec 2026): it asks when a folder exists, skips hidden and system files, follows Android's motion. */
+internal val FixedSyncKeys: Set<SyncKey> =
+    setOf(SyncKey.FOLDER_CONFLICT, SyncKey.FOLDER_INCLUDE_HIDDEN, SyncKey.FOLDER_INCLUDE_SYSTEM, SyncKey.REDUCE_MOTION)
+
+/**
+ * A setting other devices still have and this phone does not. Its record is kept and passed on between them; a value that
+ * arrives changes nothing here, is never sent back as an edit, and is not a difference to ask about or show.
+ */
+internal class RelayedSetting(private val key: SyncKey) : SyncedSetting {
+    override fun read(): Any = key.default
+    override fun matches(value: Any): Boolean = true
+    override fun write(value: Any) = Unit
+    override fun stored(): Boolean = false
+}
 
 /** What only this phone can allow, per key. Read fresh each time; never synced. */
 interface SyncPermissions {
@@ -61,7 +75,7 @@ class AndroidSyncPermissions(private val context: Context) : SyncPermissions {
  * Macs share it. `updates.auto_all` is Update all devices automatically: it follows the release channel
  * ([autoUpdateDefault]) until the person, or a synced value, chooses; `connect.away` and `codes.email` are on until then. Messages' pinned, muted, archived and read state is
  * per Mac and never syncs. Per-device overrides, grants, paths and the file access guards are not here, so they never
- * sync.
+ * sync. Settings this phone has no choice for any more are a [RelayedSetting] each.
  */
 fun phoneSyncedSettings(
     settings: BridgeySettings,
@@ -83,25 +97,10 @@ fun phoneSyncedSettings(
         override fun write(value: Any) { DestinationMode.fromWire(value as? String)?.let(settings::setFolderMode) }
         override fun stored(): Boolean = settings.hasStored(BridgeySettings.KEY_FOLDER_MODE)
     }
-    result[SyncKey.FOLDER_CONFLICT] = object : SyncedSetting {
-        override fun read(): Any = state().folderConflict.wire
-        override fun write(value: Any) { ConflictPolicy.fromWire(value as? String)?.let(settings::setFolderConflict) }
-        override fun stored(): Boolean = settings.hasStored(BridgeySettings.KEY_FOLDER_CONFLICT)
-    }
     result[SyncKey.ACTIVITY_PREVIEWS] = switch(
         "previews", { ui.showPreviews.value }, ui::setShowPreviews, stored = { ui.hasStored(UiPreferences.KEY_SHOW_PREVIEWS) },
     )
-    result[SyncKey.REDUCE_MOTION] = switch(
-        "reduce_motion", { ui.reduceMotion.value }, ui::setReduceMotion, stored = { ui.hasStored(UiPreferences.KEY_REDUCE_MOTION) },
-    )
-    result[SyncKey.FOLDER_INCLUDE_HIDDEN] = switch(
-        "folder_include_hidden", { state().folderIncludeHidden }, settings::setFolderIncludeHidden,
-        stored = { settings.hasStored(BridgeySettings.KEY_FOLDER_INCLUDE_HIDDEN) },
-    )
-    result[SyncKey.FOLDER_INCLUDE_SYSTEM] = switch(
-        "folder_include_system", { state().folderIncludeSystem }, settings::setFolderIncludeSystem,
-        stored = { settings.hasStored(BridgeySettings.KEY_FOLDER_INCLUDE_SYSTEM) },
-    )
+    FixedSyncKeys.forEach { result[it] = RelayedSetting(it) }
     SyncFeatureKeys.forEach { (key, feature) ->
         val waiting: () -> Boolean = when (key) {
             SyncKey.NOTIFICATIONS -> { { !permissions.notificationAccess() } }
@@ -116,7 +115,7 @@ fun phoneSyncedSettings(
         )
     }
     result[SyncKey.AUTO_CLIPBOARD] = switch(
-        "auto_clipboard", { state().autoClipboardGlobal }, settings::setAutoClipboardGlobal,
+        "auto_clipboard", { state().autoClipboardGlobal }, settings::setAutoClipboardGlobalFromSync,
         stored = { settings.hasStored(BridgeySettings.KEY_AUTO_CLIPBOARD_GLOBAL) },
     )
     result[SyncKey.CLIPBOARD_FILES] = switch(

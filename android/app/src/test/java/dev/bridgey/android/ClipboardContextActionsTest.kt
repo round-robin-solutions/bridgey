@@ -168,14 +168,20 @@ class ClipboardContextActionsTest {
     @Test fun knownAndUnknownNotificationViewsContainLabelsOnly() {
         val pending = PendingIntent.getActivity(context, 42, Intent("fixture"), PendingIntent.FLAG_IMMUTABLE)
         val parent = FrameLayout(context)
-        val plain = clipboardNotificationContent(context, "Connected", pending).apply(context, parent)
-        assertNull(plain.findViewById<TextView>(R.id.notification_local_action))
-        val known = clipboardNotificationContent(context, "Connected", pending, pending, ClipboardContextKind.EMAIL).apply(context, parent)
+        val plain = clipboardNotificationContent(context, "Connected", pending, pending).apply(context, parent)
+        assertEquals(View.GONE, plain.findViewById<TextView>(R.id.notification_local_action).visibility)
+        assertEquals(View.VISIBLE, plain.findViewById<TextView>(R.id.notification_status).visibility)
+        assertEquals(context.getString(R.string.ux_shot_action), plain.findViewById<View>(R.id.notification_shot).contentDescription)
+        val known = clipboardNotificationContent(context, "Connected", pending, pending, pending, ClipboardContextKind.EMAIL).apply(context, parent)
+        assertEquals(View.VISIBLE, known.findViewById<TextView>(R.id.notification_local_action).visibility)
         assertEquals(context.getString(R.string.notification_email), known.findViewById<TextView>(R.id.notification_local_action).text)
         assertEquals(context.getString(R.string.notification_send_copied_text), known.findViewById<TextView>(R.id.notification_send).text)
-        val collapsed = clipboardNotificationContent(context, "Connected", pending, pending, ClipboardContextKind.LINK, expanded = false).apply(context, parent)
+        // Collapsed there is room for one row: the two sends.
+        val collapsed = clipboardNotificationContent(context, "Connected", pending, pending, pending, ClipboardContextKind.LINK, expanded = false).apply(context, parent)
         assertEquals(View.GONE, collapsed.findViewById<TextView>(R.id.notification_status).visibility)
-        assertEquals(View.VISIBLE, collapsed.findViewById<TextView>(R.id.notification_local_action).visibility)
+        assertEquals(View.GONE, collapsed.findViewById<TextView>(R.id.notification_local_action).visibility)
+        assertEquals(View.VISIBLE, collapsed.findViewById<View>(R.id.notification_send).visibility)
+        assertEquals(View.VISIBLE, collapsed.findViewById<View>(R.id.notification_shot).visibility)
     }
 
     /**
@@ -194,19 +200,21 @@ class ClipboardContextActionsTest {
         val pending = PendingIntent.getActivity(context, 42, Intent("fixture"), PendingIntent.FLAG_IMMUTABLE)
         fun build(customLayouts: Boolean, kind: ClipboardContextKind?) = Notification.Builder(context, "fixture")
             .setSmallIcon(R.drawable.ic_bridgey_notification)
-            .clipboardControls(context, "Connected", pending, kind?.let { pending }, kind, customLayouts)
+            .clipboardControls(context, "Connected", pending, pending, kind?.let { pending }, kind, customLayouts)
             .build()
         val send = context.getString(R.string.notification_send_copied_text)
 
         val settling = build(customLayouts = false, ClipboardContextKind.LINK)
         assertNull(settling.contentView)
         assertNull(settling.bigContentView)
-        assertEquals(listOf(context.getString(R.string.notification_open_link), send), settling.actions.map { it.title.toString() })
-        assertEquals(listOf(send), build(customLayouts = false, kind = null).actions.map { it.title.toString() })
+        // Android shows three actions and the service adds Turn off, so Open link gives way.
+        val shot = context.getString(R.string.ux_shot_action_short)
+        assertEquals(listOf(send, shot), settling.actions.map { it.title.toString() })
+        assertEquals(listOf(send, shot), build(customLayouts = false, kind = null).actions.map { it.title.toString() })
 
         val settled = build(customLayouts = true, ClipboardContextKind.LINK)
-        assertEquals(R.layout.notification_clipboard_actions, settled.contentView.layoutId)
-        assertEquals(R.layout.notification_clipboard_actions, settled.bigContentView.layoutId)
+        assertEquals(R.layout.notification_clipboard, settled.contentView.layoutId)
+        assertEquals(R.layout.notification_clipboard, settled.bigContentView.layoutId)
         assertNull(settled.actions)
     }
 }

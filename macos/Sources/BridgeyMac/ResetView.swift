@@ -1,7 +1,7 @@
 import SwiftUI
 
 /*
- * Settings > Privacy > Reset Bridgey on this device: four choices, each with a confirm dialog
+ * Settings > Privacy > Reset Bridgey on this Mac: four choices, each with a confirm dialog
  * that lists exactly what goes and what stays (LocalDataReset.items and .kept).
  */
 
@@ -18,7 +18,7 @@ struct ResetPane: View {
 
     private var card: some View {
         FeatureCard(card: .reset, headerAnchor: SettingsCardID.reset.title,
-                    footnote: L10n.setup("reset.note", fallback: "Only this Mac changes. Your phones keep their own data. Each choice asks before it deletes anything.")) {
+                    footnote: L10n.setup("reset.note", fallback: "Only this Mac changes. Your other devices keep their own data. Each choice asks before it deletes anything.")) {
             if let message = model.setup.resetMessage {
                 HStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill")

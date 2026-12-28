@@ -63,10 +63,10 @@ interface PhoneControlEnvironment {
     fun identityKey(deviceId: String): String?
     fun isAgent(deviceId: String): Boolean
     fun trusted(deviceId: String): Boolean
-    /** Share screen with Macs is on here for that Mac. */
+    /** Share screen with other devices is on here for that Mac. */
     fun viewGrant(deviceId: String): Boolean
     /**
-     * Share screen with Macs is on for that Mac by this phone's own choice, so it may be seen without asking. Not when the
+     * Share screen with other devices is on for that Mac by this phone's own choice, so it may be seen without asking. Not when the
      * switch was only turned on by settings sync from another device.
      */
     fun unattendedViewGrant(deviceId: String): Boolean = viewGrant(deviceId)
@@ -394,7 +394,7 @@ class PhoneControlHub(
     }
 
     /**
-     * Anything control depends on changed: a grant, Share screen with Macs, the accessibility service, the lock, the
+     * Anything control depends on changed: a grant, Share screen with other devices, the accessibility service, the lock, the
      * displays. Control re-checks its authority at once, and the Mac hears whether it may ask.
      */
     fun policyChanged() = executor.execute {

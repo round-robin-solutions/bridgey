@@ -2,7 +2,6 @@ package dev.bridgey.android.ui
 
 import android.text.format.DateFormat
 import android.text.format.DateUtils
-import android.text.format.Formatter
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.Image
@@ -13,10 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -35,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -54,13 +50,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.bridgey.android.FileTransferState
 import dev.bridgey.android.MacMediaState
 import dev.bridgey.android.R
+import dev.bridgey.android.TransferBatch
 import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.activity.ActivityKind
-import dev.bridgey.android.activity.ActivityPeerState
-import dev.bridgey.android.activity.joinDeviceNames
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.MotionMode
 import dev.bridgey.android.ui.theme.BridgeyTheme
@@ -77,7 +73,32 @@ sealed interface LiveCard {
 
     /** [expanded] opens a folder card on its file list at first (screenshots); the user toggles it by tapping. */
     data class Transfer(val transfer: FileTransferState, val cancelAll: Boolean = false, val expanded: Boolean = false) : LiveCard {
-        override val key get() = "transfer:${transfer.id}"
+        override val key get() = "transfer:${transfer.batch?.id ?: transfer.id}"
+    }
+
+    /** Files that move together (TransferBatches.kt). [rows] still run, wait or can be retried; the rest have arrived. */
+    data class Batch(val batch: TransferBatch, val rows: List<FileTransferState>, val cancelAll: Boolean = false, val expanded: Boolean = false) : LiveCard {
+        override val key get() = "transfer:${batch.id}"
+        val active: Boolean get() = rows.any { it.active }
+
+        /** Every file left waits for its computer to come back (sharing/WaitingFiles.kt). */
+        val waiting: Boolean get() = rows.all { it.waiting }
+        val outgoing: Boolean get() = rows.first().outgoing != false
+        val deviceId: String? get() = rows.first().deviceId
+        val deviceName: String get() = rows.first().deviceName
+        val failed: Int get() = rows.count { !it.active }
+        val done: Int get() = (batch.total - rows.size).coerceAtLeast(0)
+
+        /** The file that moves now; with several at once, the one that started first. */
+        val current: FileTransferState? get() = rows.filter { it.active && !it.queued }.minByOrNull { it.startedAtMillis }
+
+        /** Sending: how much of the whole batch is there. Receiving, where nobody knows the total: the current file's own. */
+        val progress: Float?
+            get() = if (outgoing) {
+                ((done + rows.sumOf { it.progressPercent ?: 0 } / 100f) / batch.total.coerceAtLeast(1)).coerceIn(0f, 1f)
+            } else {
+                current?.progressPercent?.let { it / 100f }
+            }
     }
 
     data class Link(val url: String, val deviceName: String) : LiveCard {
@@ -116,8 +137,11 @@ sealed interface LiveCard {
 class LiveActions(
     val cancelTransfer: (String) -> Unit = {},
     val cancelAllTransfers: () -> Unit = {},
+    /** Every running or waiting file of one card. */
+    val cancelTransfers: (List<String>) -> Unit = {},
     val retryTransfer: (String) -> Unit = {},
-    val dismissTransfers: () -> Unit = {},
+    /** One ended transfer leaves its card; the others keep theirs. */
+    val dismissTransfer: (String) -> Unit = {},
     val openLink: () -> Unit = {},
     val dismissLink: () -> Unit = {},
     val stopRinging: () -> Unit = {},
@@ -159,125 +183,35 @@ fun ActivityKind.visual(): Pair<ImageVector, Tint> = when (this) {
     ActivityKind.CODE_CLOUD_READ -> BridgeyIcons.Shield to Tint.PURPLE
 }
 
-/** Clipboard offers show what they carried: an image or a file, else the clipboard. */
-fun ActivityItem.visual(): Pair<ImageVector, Tint> = when {
-    kind == ActivityKind.CLIP_PASTE_FAILED || !kind.isClipOffer -> kind.visual()
-    content == "image" -> BridgeyIcons.Image to Tint.BLUE
-    content == "file" -> BridgeyIcons.Description to Tint.GREEN
-    else -> kind.visual()
-}
-
 @Composable
 fun itemTitle(item: ActivityItem, device: String): String {
     val show = LocalShowPreviews.current
+    if (show && item.url != null) return linkTitle(item.url)
     if (show && item.kind == ActivityKind.NOTIFICATIONS_SHOWN && item.appName != null) {
+        if (item.count == 1) return stringResource(R.string.timeline_app_alert, item.appName)
         return pluralStringResource(R.plurals.stream_app_alerts_title, item.count, item.count, item.appName)
     }
     if (show && item.kind == ActivityKind.CALL_SHOWN && item.preview != null) {
         return stringResource(R.string.stream_call_from_title, item.preview)
     }
-    if (item.kind.isClipOffer) return clipTitle(item, device, if (show) item.fileName else null)
     if (item.kind.isFolder) return FolderText.itemTitle(LocalContext.current, item, device)
     return itemTitleWithoutPreview(item, device)
 }
 
-/** "Copied image from Personal Mac (2.1 MB)", "Pasted video.mp4 from OnePlus 11 (340 MB)", "Copied 3 files". */
-@Composable
-private fun clipTitle(item: ActivityItem, device: String, name: String?): String {
-    if (item.kind == ActivityKind.CLIP_PASTE_FAILED) return stringResource(R.string.stream_clip_failed_title, device)
-    val size = Formatter.formatShortFileSize(LocalContext.current, item.bytes ?: 0L)
-    val image = item.content == "image"
-    if (item.count > 1) {
-        val res = when (item.kind) {
-            ActivityKind.CLIP_OFFER_SENT -> if (image) R.plurals.stream_clip_sent_images else R.plurals.stream_clip_sent_files
-            ActivityKind.CLIP_OFFER_RECEIVED -> if (image) R.plurals.stream_clip_received_images else R.plurals.stream_clip_received_files
-            else -> if (image) R.plurals.stream_clip_pasted_images else R.plurals.stream_clip_pasted_files
-        }
-        return if (item.kind == ActivityKind.CLIP_OFFER_SENT) {
-            pluralStringResource(res, item.count, item.count)
-        } else {
-            pluralStringResource(res, item.count, item.count, device)
-        }
-    }
-    return when (item.kind) {
-        ActivityKind.CLIP_OFFER_SENT -> when {
-            image -> stringResource(R.string.stream_clip_sent_image, size)
-            item.content == "text" -> stringResource(R.string.stream_clip_sent_text, size)
-            name != null -> stringResource(R.string.stream_clip_sent_file, name, size)
-            else -> stringResource(R.string.stream_clip_sent_file_unnamed, size)
-        }
-        ActivityKind.CLIP_OFFER_RECEIVED -> when {
-            image -> stringResource(R.string.stream_clip_received_image, device, size)
-            item.content == "text" -> stringResource(R.string.stream_clip_received_text, device, size)
-            name != null -> stringResource(R.string.stream_clip_received_file, name, device, size)
-            else -> stringResource(R.string.stream_clip_received_file_unnamed, device, size)
-        }
-        else -> when {
-            image -> stringResource(R.string.stream_clip_pasted_image, device, size)
-            item.content == "text" -> stringResource(R.string.stream_clip_pasted_text, device, size)
-            name != null -> stringResource(R.string.stream_clip_pasted_file, name, device, size)
-            else -> stringResource(R.string.stream_clip_pasted_file_unnamed, device, size)
-        }
-    }
-}
-
-/** A clipboard item's quoted preview, "Hidden" for sensitive clips, or null to use the plain detail. */
-@Composable
-fun itemQuote(item: ActivityItem): String? {
-    if (item.kind != ActivityKind.CLIPBOARD_SENT && item.kind != ActivityKind.CLIPBOARD_RECEIVED) return null
-    if (item.sensitive) return stringResource(R.string.stream_clipboard_hidden)
-    val preview = item.preview?.takeIf { LocalShowPreviews.current } ?: return null
-    return "\u201C$preview\u201D"
-}
-
-/**
- * One copy names the devices it reached ("OnePlus 11 5G and MacBook Pro"); other items, older items
- * without devices, and arrivals (named by the first device) keep [device].
- */
-@Composable
-fun deliveredNames(item: ActivityItem, device: String): String {
-    val peers = item.peers?.takeIf { it.isNotEmpty() } ?: return device
-    if (item.kind != ActivityKind.CLIPBOARD_SENT && item.kind != ActivityKind.CLIP_OFFER_SENT) return device
-    val names = peers.filter { it.state == ActivityPeerState.DELIVERED }.map { it.deviceName }
-    return if (names.isEmpty()) device else joinDeviceNames(names, stringResource(R.string.stream_list_and))
-}
-
-/** "Waiting for Work Mac · Not delivered to Pixel" for a copy to several devices, "Also came through MacBook Pro" for an arrival; null when there is nothing to add. */
-@Composable
-fun peerStatesText(item: ActivityItem): String? {
-    val peers = item.peers?.takeIf { it.isNotEmpty() } ?: return null
-    val and = stringResource(R.string.stream_list_and)
-    fun names(state: ActivityPeerState) = peers.filter { it.state == state }.map { it.deviceName }.takeIf { it.isNotEmpty() }?.let { joinDeviceNames(it, and) }
-    val parts = if (item.kind == ActivityKind.CLIPBOARD_RECEIVED || item.kind == ActivityKind.CLIP_OFFER_RECEIVED) {
-        val others = peers.drop(1).map { it.deviceName }
-        listOfNotNull(others.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.stream_clip_also_from, joinDeviceNames(it, and)) })
-    } else {
-        listOfNotNull(
-            names(ActivityPeerState.PENDING)?.let { stringResource(R.string.stream_clip_waiting, it) },
-            names(ActivityPeerState.FAILED)?.let { stringResource(R.string.stream_clip_missed, it) },
-            names(ActivityPeerState.OFF)?.let {
-                stringResource(if (item.kind == ActivityKind.CLIP_OFFER_SENT) R.string.stream_clip_offers_off else R.string.stream_clip_off, it)
-            },
-        )
-    }
-    return parts.joinToString(" \u00B7 ").ifEmpty { null }
-}
-
 @Composable
 private fun itemTitleWithoutPreview(item: ActivityItem, device: String): String = when (item.kind) {
-    // Same as the Mac: an item that follows its devices is "Copied to", older items keep "Sent to".
-    ActivityKind.CLIPBOARD_SENT -> if (!item.peers.isNullOrEmpty()) {
-        stringResource(R.string.stream_clipboard_copied_to, device)
-    } else {
-        stringResource(R.string.stream_clipboard_sent_title, device)
-    }
-    ActivityKind.CLIPBOARD_RECEIVED -> stringResource(R.string.stream_clipboard_received_title, device)
-    ActivityKind.CLIPBOARD_RECEIVE_FAILED -> stringResource(R.string.stream_clipboard_failed_title)
+    // Clips are in the clipboard history: streamRows leaves out those an older version recorded.
+    ActivityKind.CLIPBOARD_SENT, ActivityKind.CLIPBOARD_RECEIVED, ActivityKind.CLIPBOARD_RECEIVE_FAILED,
+    ActivityKind.CLIP_OFFER_SENT, ActivityKind.CLIP_OFFER_RECEIVED, ActivityKind.CLIP_PASTED, ActivityKind.CLIP_PASTE_FAILED -> ""
     ActivityKind.FILE_SENT, ActivityKind.FILE_RECEIVED, ActivityKind.FILE_FAILED ->
         item.fileName ?: stringResource(R.string.stream_file_unnamed)
     ActivityKind.LINK_SENT -> stringResource(R.string.stream_link_sent_title, device)
     ActivityKind.LINK_RECEIVED -> stringResource(R.string.stream_link_received_title, device)
-    ActivityKind.NOTIFICATIONS_SHOWN -> pluralStringResource(R.plurals.stream_alerts_title, item.count, item.count)
+    ActivityKind.NOTIFICATIONS_SHOWN -> if (item.count == 1) {
+        stringResource(R.string.timeline_alert)
+    } else {
+        pluralStringResource(R.plurals.stream_alerts_title, item.count, item.count)
+    }
     ActivityKind.CALL_SHOWN -> if (item.count == 1) {
         stringResource(R.string.stream_call_title)
     } else {
@@ -291,8 +225,6 @@ private fun itemTitleWithoutPreview(item: ActivityItem, device: String): String 
     ActivityKind.FIND_MAC -> stringResource(R.string.stream_find_mac_title, device)
     ActivityKind.FIND_PHONE -> stringResource(R.string.stream_find_phone_title, device)
     ActivityKind.PAIRED -> stringResource(R.string.stream_paired_title, device)
-    ActivityKind.CLIP_OFFER_SENT, ActivityKind.CLIP_OFFER_RECEIVED, ActivityKind.CLIP_PASTED, ActivityKind.CLIP_PASTE_FAILED ->
-        clipTitle(item, device, null)
     ActivityKind.FOLDER_SENT, ActivityKind.FOLDER_RECEIVED, ActivityKind.FOLDER_INCOMPLETE -> FolderText.itemTitle(LocalContext.current, item, device)
     ActivityKind.UPDATE_AUTO_DONE, ActivityKind.UPDATE_AUTO_WAITING, ActivityKind.UPDATE_AUTO_SKIPPED,
     ActivityKind.UPDATE_AUTO_STARTED_BY, ActivityKind.UPDATE_AUTO_FAILED -> autoUpdateItemTitle(item, device)
@@ -302,23 +234,15 @@ private fun itemTitleWithoutPreview(item: ActivityItem, device: String): String 
 
 @Composable
 fun itemDetail(item: ActivityItem, device: String): String = when (item.kind) {
-    ActivityKind.CLIP_OFFER_SENT ->
-        stringResource(if (item.automatic) R.string.stream_clip_sent_auto else R.string.stream_clip_sent_detail, device)
-    ActivityKind.CLIP_OFFER_RECEIVED ->
-        stringResource(if (item.automatic) R.string.stream_clipboard_received_auto else R.string.stream_clipboard_received_detail)
-    ActivityKind.CLIP_PASTED -> stringResource(R.string.stream_clip_pasted_detail)
-    ActivityKind.CLIP_PASTE_FAILED -> stringResource(R.string.stream_clip_failed_detail)
-    ActivityKind.CLIPBOARD_SENT ->
-        stringResource(if (item.automatic) R.string.stream_clipboard_auto else R.string.stream_clipboard_sent_detail)
-    ActivityKind.CLIPBOARD_RECEIVED ->
-        stringResource(if (item.automatic) R.string.stream_clipboard_received_auto else R.string.stream_clipboard_received_detail)
-    ActivityKind.CLIPBOARD_RECEIVE_FAILED -> stringResource(R.string.stream_clipboard_failed_detail)
+    ActivityKind.CLIPBOARD_SENT, ActivityKind.CLIPBOARD_RECEIVED, ActivityKind.CLIPBOARD_RECEIVE_FAILED,
+    ActivityKind.CLIP_OFFER_SENT, ActivityKind.CLIP_OFFER_RECEIVED, ActivityKind.CLIP_PASTED, ActivityKind.CLIP_PASTE_FAILED -> ""
     ActivityKind.FILE_SENT -> stringResource(R.string.stream_file_sent_detail, device)
     ActivityKind.FILE_RECEIVED -> stringResource(R.string.stream_file_received_detail, device)
     ActivityKind.FILE_FAILED -> stringResource(R.string.stream_file_failed_detail, device)
-    ActivityKind.LINK_SENT -> stringResource(R.string.stream_link_sent_detail)
-    ActivityKind.LINK_RECEIVED -> stringResource(R.string.stream_link_received_detail)
-    ActivityKind.NOTIFICATIONS_SHOWN, ActivityKind.CALL_SHOWN -> stringResource(R.string.stream_shown_on, device)
+    // Without the address the title already names the device.
+    ActivityKind.LINK_SENT -> if (item.url != null && LocalShowPreviews.current) stringResource(R.string.timeline_link_sent_to, device) else ""
+    ActivityKind.LINK_RECEIVED -> if (item.url != null && LocalShowPreviews.current) stringResource(R.string.timeline_link_from, device) else ""
+    ActivityKind.NOTIFICATIONS_SHOWN, ActivityKind.CALL_SHOWN -> shownOnText(item, device)
     ActivityKind.CALL_STARTED -> stringResource(R.string.stream_call_started_detail)
     ActivityKind.WHATSAPP_CALL_STARTED -> stringResource(R.string.stream_whatsapp_call_detail)
     ActivityKind.CALL_WAITING -> stringResource(R.string.stream_call_waiting_detail)
@@ -379,8 +303,15 @@ fun StreamList(
     empty: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     leading: (LazyListScope.() -> Unit)? = null,
+    timeline: TimelineActions = TimelineActions(),
 ) {
     val tracker = remember { ArrivalTracker() }
+    // Back from another app: a received file may be gone, or an app uninstalled.
+    var visit by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        visit++
+        onPauseOrDispose {}
+    }
     val hasToday = rows.any { it is StreamRow.Header && it.section == DaySection.TODAY }
     val keys = buildList {
         live.forEach { add(it.key) }
@@ -417,7 +348,7 @@ fun StreamList(
                 is StreamRow.Item -> item(key = row.key, contentType = "item") {
                     val firstInRail = row.first && !(row.section == DaySection.TODAY && live.isNotEmpty())
                     ArrivingItem(row.key, tracker) {
-                        StreamItemRow(row, deviceName(row.item), now, firstInRail)
+                        TimelineRow(row, deviceName(row.item), now, firstInRail, visit, timeline)
                     }
                 }
             }
@@ -437,7 +368,7 @@ private fun LazyListScope.liveItems(live: List<LiveCard>, actions: LiveActions, 
 
 @Composable
 private fun StreamHeader(section: DaySection, first: Boolean) {
-    SectionLabel(sectionTitle(section), Modifier.padding(top = if (first) 20.dp else 24.dp, bottom = 8.dp))
+    SectionLabel(sectionTitle(section), Modifier.padding(top = if (first) 12.dp else 24.dp, bottom = 8.dp))
 }
 
 /** A new row drops from 24 dp above and grows from 0.7 on the pop spring; opacity on the effects spring. */
@@ -477,66 +408,16 @@ private fun Modifier.rail(first: Boolean, last: Boolean, color: androidx.compose
 }
 
 @Composable
-private fun StreamItemRow(row: StreamRow.Item, device: String, now: Long, first: Boolean) {
-    val colors = BridgeyTheme.colors
-    val item = row.item
-    val (icon, tint) = item.visual()
-    val names = deliveredNames(item, device)
-    val title = itemTitle(item, names)
-    val quote = itemQuote(item)
-    // One copy to several devices: how it went on the others comes first.
-    val states = peerStatesText(item)
-    val detail = listOfNotNull(states, quote ?: itemDetail(item, names)).joinToString(" \u00B7 ")
-    val time = timeLabel(item.atMillis, now, row.section)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = if (row.last) 0.dp else 8.dp)
-            // 80 dp, taller when large text wraps; the rail and the card stretch to the row.
-            .height(IntrinsicSize.Min)
-            .heightIn(min = 80.dp)
-            .semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.width(40.dp).fillMaxHeight().rail(first, row.last, colors.outlineVariant),
-            contentAlignment = Alignment.Center,
-        ) { IconTile(icon, tint, corner = 20.dp) }
-        Row(
-            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(colors.surface1).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val large = largeText()
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(title, style = BridgeyType.itemTitle, maxLines = if (large) 3 else if (item.kind.isClipOffer || item.kind.isFolder) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(time, style = BridgeyType.small, color = colors.onSurfaceVariant, maxLines = 1)
-                }
-                Text(
-                    detail,
-                    style = BridgeyType.itemBody,
-                    color = if (quote != null && states == null && !item.sensitive) colors.onSurface else colors.onSurfaceVariant,
-                    maxLines = if (large) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, last: Boolean) {
+internal fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, last: Boolean) {
     val colors = BridgeyTheme.colors
     val (icon, tint) = when (card) {
         is LiveCard.Transfer -> (if (card.transfer.kind == dev.bridgey.android.TransferKind.FOLDER) BridgeyIcons.Folder else BridgeyIcons.Description) to Tint.GREEN
+        is LiveCard.Batch -> (if (card.batch.photos) BridgeyIcons.Image else BridgeyIcons.Description) to Tint.GREEN
         is LiveCard.Link -> BridgeyIcons.Link to Tint.BLUE
         is LiveCard.Ringing -> BridgeyIcons.MyLocation to Tint.PURPLE
         is LiveCard.Media -> BridgeyIcons.MusicNote to Tint.BLUE
         is LiveCard.Reconnecting -> (if (card.struggling) BridgeyIcons.WifiOff else BridgeyIcons.Sync) to (if (card.struggling) Tint.NEUTRAL else Tint.BLUE)
-        is LiveCard.PairingRequest -> BridgeyIcons.LaptopMac to (if (card.request.oldVersion) Tint.NEUTRAL else Tint.PURPLE)
+        is LiveCard.PairingRequest -> namedDeviceIcon(card.request.peerName) to (if (card.request.oldVersion) Tint.NEUTRAL else Tint.PURPLE)
         is LiveCard.PairingReady -> BridgeyIcons.Timer to Tint.PURPLE
         is LiveCard.UpdateAll -> BridgeyIcons.Update to Tint.PURPLE
     }
@@ -557,6 +438,7 @@ private fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, la
                 } else {
                     TransferCardContent(card.transfer, card.cancelAll, actions)
                 }
+                is LiveCard.Batch -> BatchCardContent(card, actions)
                 is LiveCard.Link -> {
                     CardText(stringResource(R.string.live_link_title, card.deviceName), card.url, singleLineDetail = false)
                     CardActions {
@@ -621,54 +503,6 @@ internal fun CardText(title: String, detail: String?, singleLineDetail: Boolean 
 internal fun CardActions(content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) { content() }
 }
-
-@Composable
-private fun TransferCardContent(transfer: FileTransferState, cancelAll: Boolean, actions: LiveActions) {
-    CardText(transfer.name, compactTransferStatus(transfer, stringResource(R.string.file_status_preparing)))
-    val percent = transfer.progressPercent
-    if (transfer.active && transfer.queued) {
-        CardActions {
-            if (cancelAll) TonalPillButton(stringResource(R.string.transfers_cancel_all), actions.cancelAllTransfers, tint = Tint.NEUTRAL)
-            TonalPillButton(stringResource(R.string.action_cancel), { actions.cancelTransfer(transfer.id) }, tint = Tint.NEUTRAL)
-        }
-    } else if (transfer.active) {
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (percent != null) {
-                LinearProgressIndicator(
-                    progress = { percent / 100f },
-                    modifier = Modifier.weight(1f).height(6.dp),
-                    color = BridgeyTheme.colors.primary,
-                    trackColor = BridgeyTheme.colors.surface3,
-                    strokeCap = StrokeCap.Round,
-                    drawStopIndicator = {},
-                )
-                Text("$percent%", style = BridgeyType.smallStrong)
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier.weight(1f).height(6.dp),
-                    color = BridgeyTheme.colors.primary,
-                    trackColor = BridgeyTheme.colors.surface3,
-                    strokeCap = StrokeCap.Round,
-                )
-            }
-        }
-        CardActions {
-            if (cancelAll) TonalPillButton(stringResource(R.string.transfers_cancel_all), actions.cancelAllTransfers, tint = Tint.NEUTRAL)
-            TonalPillButton(stringResource(R.string.action_cancel), { actions.cancelTransfer(transfer.id) }, tint = Tint.NEUTRAL)
-        }
-    } else {
-        CardActions {
-            TonalPillButton(stringResource(R.string.action_dismiss), actions.dismissTransfers, tint = Tint.NEUTRAL)
-            TonalPillButton(stringResource(R.string.action_retry), { actions.retryTransfer(transfer.id) })
-        }
-    }
-}
-
-/** Status line without the file name the card already shows. */
-internal fun compactTransferStatus(transfer: FileTransferState, preparing: String): String = transfer.status
-    .substringAfter(": ", transfer.status)
-    .replace(Regex("^(Sending|Receiving)\\s+${Regex.escape(transfer.name)}:?\\s*"), "")
-    .ifBlank { if (transfer.active) preparing else transfer.status }
 
 @Composable
 private fun MediaCardContent(card: LiveCard.Media, actions: LiveActions) {

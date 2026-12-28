@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The connection notification's small button: the newest screenshot or screen recording on this phone. -->
+<resources>
+    <!-- Spoken; the button shows an icon. -->
+    <string name="ux_shot_action">Отправить последний скриншот или запись экрана</string>
+    <!-- A standard notification action, where three share one row. -->
+    <string name="ux_shot_action_short">Последний скриншот</string>
+    <string name="ux_shot_sent_screenshot">Скриншот отправлен на %1$s</string>
+    <string name="ux_shot_sending_screenshot">Скриншот отправляется на %1$s</string>
+    <string name="ux_shot_sending_recording">Запись экрана отправляется на %1$s</string>
+    <string name="ux_shot_failed_screenshot">Не удалось отправить скриншот на %1$s</string>
+    <string name="ux_shot_none">Скриншотов и записей экрана пока нет</string>
+    <string name="ux_shot_no_computer">Нет подключённых компьютеров</string>
+    <string name="ux_shot_waiting">Ждём, пока сохранится запись экрана</string>
+    <string name="ux_shot_unfinished_screenshot">Скриншот ещё сохраняется. Попробуйте чуть позже.</string>
+    <string name="ux_shot_unfinished_recording">Запись экрана ещё сохраняется. Попробуйте чуть позже.</string>
+    <string name="ux_shot_needs_access">Разрешите доступ к фото и видео, чтобы отправить последний скриншот или запись экрана</string>
+    <string name="ux_shot_access_title">Разрешите доступ ко всем фото и видео</string>
+    <string name="ux_shot_access_chosen">Bridgey видит только выбранные вами фото и видео и не видит новые скриншоты и записи экрана. В настройках откройте «Разрешения», затем «Фото и видео» и разрешите доступ ко всем.</string>
+</resources>

@@ -1,5 +1,14 @@
 package dev.bridgey.android
 
+import dev.bridgey.android.clipboard.ClipContent
+import dev.bridgey.android.clipboard.ClipDirection
+import dev.bridgey.android.clipboard.ClipEntry
+import dev.bridgey.android.clipboard.ClipHistorySends
+import dev.bridgey.android.clipboard.ClipHistoryStore
+import dev.bridgey.android.clipboard.ClipKind
+import dev.bridgey.android.clipboard.ClipProblemNotifier
+import dev.bridgey.android.clipboard.historyContents
+import dev.bridgey.android.clipboard.keepReceived
 import dev.bridgey.android.ui.FolderText
 import dev.bridgey.android.routing.*
 
@@ -128,24 +137,6 @@ enum class ClipboardSendResult {
     TOO_LARGE,
 }
 
-/**
- * What a received offer carried, for the stream's "same clip through two devices": the items' SHA-256 when
- * the sender gave every one, else the offer id (which never matches another device's offer).
- */
-internal fun clipOfferHash(offer: ClipOffer): String {
-    val hashes = offer.items.map { it.sha256 }
-    return if (hashes.isNotEmpty() && hashes.all { it != null }) hashes.joinToString(",") else "offer:${offer.offerId}"
-}
-
-/** A screenshot whose send ended like this did not reach the Mac, so a later tap may send it again. */
-internal val SCREENSHOT_NOT_SENT = setOf(
-    ClipboardSendResult.EMPTY,
-    ClipboardSendResult.DISABLED,
-    ClipboardSendResult.NOT_CONNECTED,
-    ClipboardSendResult.CONNECTION_LOST,
-    ClipboardSendResult.TOO_LARGE,
-)
-
 data class FileTransferState(
     val id: String,
     val name: String,
@@ -159,6 +150,12 @@ data class FileTransferState(
     val deviceName: String = "",
     /** Waiting in the send queue; not offered to the device yet. */
     val queued: Boolean = false,
+    /** This phone sends it; false: it arrives here; null: not known. */
+    val outgoing: Boolean? = null,
+    /** The files it moves with, on one card (TransferBatches.kt). */
+    val batch: TransferBatch? = null,
+    /** Also [queued]: its computer is away, and it goes when that reconnects (sharing/WaitingFiles.kt). */
+    val waiting: Boolean = false,
     /** A file, or a whole folder in one row (6.5). */
     val kind: TransferKind = TransferKind.FILE,
     /** Folders: files and bytes, destination, waiting state, current file, failures and the last names. */
@@ -167,6 +164,8 @@ data class FileTransferState(
     val outcome: TransferEnd? = null,
     /** When this row last showed progress; a transfer silent for [TransferStall.TIMEOUT_MILLIS] is failed. */
     val lastProgressAtMillis: Long = System.currentTimeMillis(),
+    /** Received files and folders: where this one was saved, once it is. */
+    val savedUri: Uri? = null,
 )
 
 enum class TransferKind { FILE, FOLDER }
@@ -185,12 +184,13 @@ sealed interface RediscoverState {
     data class Done(val found: List<String>, val stillMissing: List<String>) : RediscoverState
 }
 
-/** Events reported to the activity stream. Only clipboard events carry text, for the stream's preview. */
+/** Events reported to the activity stream. Clips are not its business: they are in the clipboard history. */
 enum class PeerActivity {
-    CLIPBOARD_SENT, CLIPBOARD_RECEIVED, CLIPBOARD_RECEIVE_FAILED, PING_RECEIVED, CALL_STARTED,
+    /** Text arrived. The stream leaves it out; the acceptance commands (stress builds) count it. */
+    CLIPBOARD_RECEIVED,
+    PING_RECEIVED, CALL_STARTED,
     /** Calls window: a WhatsApp call started, or a call waiting for a tap here. */
     WHATSAPP_CALL_STARTED, CALL_WAITING,
-    CLIP_OFFER_SENT, CLIP_OFFER_RECEIVED, CLIP_PASTED, CLIP_PASTE_FAILED,
     PING_SENT, FIND_REMOTE_STARTED, FIND_PHONE_STARTED,
 }
 
@@ -198,26 +198,8 @@ data class PeerEvent(
     val activity: PeerActivity,
     val deviceId: String,
     val deviceName: String,
-    /** Clipboard text (plain text of rich clips); the stream keeps a short preview only. */
+    /** The text of [PeerActivity.CLIPBOARD_RECEIVED]. */
     val clipboardText: String? = null,
-    /** The clip was marked sensitive (ClipDescription.EXTRA_IS_SENSITIVE). */
-    val sensitive: Boolean = false,
-    /** Automatic clipboard moved this, rather than a manual Send. */
-    val automatic: Boolean = false,
-    /** Clipboard offers: "text", "image" or "file", how many items, total bytes, a single file's name. */
-    val clipContent: String? = null,
-    val clipCount: Int = 1,
-    val clipBytes: Long? = null,
-    val clipName: String? = null,
-    /**
-     * Sends: one copy to several devices shares one id and lists every target (id to name), so the stream
-     * shows one item that follows each device's [result].
-     */
-    val groupId: String? = null,
-    val groupTargets: List<Pair<String, String>> = emptyList(),
-    val result: ClipboardSendResult = ClipboardSendResult.DELIVERED,
-    /** Arrivals: what the clip was (in memory only), so the same clip through a second device joins the first item. */
-    val clipHash: String? = null,
 )
 
 data class RemoteBatteryStatus(val level: Int, val isCharging: Boolean)
@@ -244,6 +226,9 @@ class PairingCoordinator(
         sendTo = { id, kind, payload -> sendQuickPayloadTo(sessionFor(id), kind, payload) },
         linksOpenFor = { id -> linksOpenSupported(id) },
         sessionIdFor = { id -> shareSessionId(id) },
+        allowedHere = { feature, id -> settings.isEnabled(feature, id) },
+        nameFor = { id -> knownName(id) },
+        selectedDevice = { sessionFor(null)?.remoteDeviceId },
     )
     private val registry = SessionRegistry<Session>(localDeviceId)
     private val devicePresence = DevicePresenceStore()
@@ -262,6 +247,10 @@ class PairingCoordinator(
     }
 
     fun shareSessionId(deviceId: String): String? = registry.session(deviceId)?.id
+
+    /** What [deviceId] is called: its name in this session, else the one it was paired with. */
+    private fun knownName(deviceId: String): String? =
+        registry.session(deviceId)?.peerName ?: trust.trustedDevices.value.firstOrNull { it.id == deviceId }?.name
     private val notificationAlertRoutes = NotificationAlertRoutes()
 
     /** One recommendation for notifications and the in-app sending surfaces, built on the share presence state. */
@@ -273,29 +262,41 @@ class PairingCoordinator(
         return chooseRoutingTarget(candidates, settings.state.value.preferredNotificationDeviceId, SystemClock.elapsedRealtime())
     }
 
-    fun deviceActivityLabel(deviceId: String): String? {
+    /**
+     * Where Send copied item goes: [deviceId] when the tap names one, else the computer in use, else the device picked
+     * in Bridgey, else the latest one connected. Never a server. Null when nothing can take the clipboard. The device
+     * picked in Bridgey alone would be whichever one the app last showed, hours ago.
+     */
+    fun copiedItemTarget(deviceId: String? = null): String? = deviceId ?: dev.bridgey.android.routing.copiedItemTarget(
+        suggestedDevice(BridgeyFeature.CLIPBOARD).deviceId, selectedDeviceId,
+        registry.connectedIds().filter { !isAgent(it) && it in trust.trustedDeviceIds.value && isFeatureAvailable(BridgeyFeature.CLIPBOARD, it) },
+    )
+
+    /** A capture window that Android never gave focus: says why Send copied item did nothing on a phone. */
+    fun diagnosticsNoClipboardFocus() = diagnostics.record("clipboard", "capture_no_focus")
+
+    fun deviceActivityLabel(deviceId: String): String? = deviceActivityRes(deviceId)?.let { appContext.getString(it) }
+
+    /** The same for Home's send bar; null when there is nothing worth the room. */
+    fun deviceActivityShort(deviceId: String): String? =
+        deviceActivityRes(deviceId)?.takeIf { it != R.string.destination_activity_unavailable }?.let { appContext.getString(it) }
+
+    private fun deviceActivityRes(deviceId: String): Int? {
         if (registry.session(deviceId) == null) return null
-        val unavailable = appContext.getString(R.string.destination_activity_unavailable)
-        val presence = sharePresence(deviceId) ?: return unavailable
+        val presence = sharePresence(deviceId) ?: return R.string.destination_activity_unavailable
         val now = SystemClock.elapsedRealtime()
-        if (!presence.fresh(now)) return unavailable
-        return appContext.getString(when (presence.packet.state) {
+        if (!presence.fresh(now)) return R.string.destination_activity_unavailable
+        return when (presence.packet.state) {
             PresenceState.ACTIVE -> if (presence.activeAge(now) != null) R.string.destination_active else R.string.destination_idle
             PresenceState.IDLE -> R.string.destination_idle
             PresenceState.LOCKED -> R.string.destination_locked
             PresenceState.UNKNOWN -> R.string.destination_activity_unavailable
-        })
+        }
     }
 
-    private fun notificationTargets(): List<Session> = notificationTargets(
-        suggestedDevice(BridgeyFeature.NOTIFICATIONS).deviceId, settings.state.value.smartNotificationRouting)
-
-    private fun notificationTargets(owner: String?, routed: Boolean): List<Session> {
-        val eligible = broadcastTargets(BridgeyFeature.NOTIFICATIONS)
-        if (!routed) return eligible
-        return eligible.filter { it.remoteDeviceId == owner ||
+    private fun notificationTargets(owner: String? = suggestedDevice(BridgeyFeature.NOTIFICATIONS).deviceId): List<Session> =
+        broadcastTargets(BridgeyFeature.NOTIFICATIONS).filter { it.remoteDeviceId == owner ||
             it.envelopeKey != null && registry.state(it.remoteDeviceId)?.remoteNotificationRouting == true }
-    }
 
     /** Actual successful recipients, revalidated at candidate processing time, never an earlier snapshot. */
     private fun notificationReaderLinks(delivered: List<Session>): List<dev.bridgey.android.agents.ReaderLink> =
@@ -409,28 +410,27 @@ class PairingCoordinator(
 
     // Call quieting is independent of notification mirroring and selected-device media controls.
     @Volatile private var callQuietRunning = false
-    private val mutableCallMediaResult = MutableStateFlow(dev.bridgey.android.media.CallMediaResult())
-    val callMediaResult = mutableCallMediaResult.asStateFlow()
-    private val mutableCallQuietPeerResults = MutableStateFlow<Map<String, dev.bridgey.android.media.CallQuietResult>>(emptyMap())
-    val callQuietPeerResults = mutableCallQuietPeerResults.asStateFlow()
     private val callQuietScheduler = dev.bridgey.android.media.AndroidCallMediaScheduler()
     private val callMediaPlatform = dev.bridgey.android.media.AndroidCallMediaPlatform(appContext)
     private val callMediaController: dev.bridgey.android.media.CallMediaController = dev.bridgey.android.media.CallMediaController(
         callMediaPlatform, callQuietScheduler,
-        onResult = { result -> mutableCallMediaResult.value = result; callQuietHub.effectsChanged(result) },
+        onResult = { result -> callQuietHub.effectsChanged(result) },
     )
     private val callQuietHub: dev.bridgey.android.media.CallQuietHub = dev.bridgey.android.media.CallQuietHub(
         effects = callMediaController,
         scheduler = callQuietScheduler,
         now = SystemClock::elapsedRealtime,
         enabled = ::callQuietEnabled,
-        policy = { settings.state.value.callMediaPolicy },
+        // Pause what plays (mute what cannot pause), then restore and resume it: the policy's defaults, for everyone.
+        policy = { dev.bridgey.android.media.CallMediaPolicy() },
         peers = ::callQuietPeers,
         send = ::sendCallQuiet,
         connectedSession = { registry.session(it)?.id },
-        resultsChanged = { mutableCallQuietPeerResults.value = it },
     )
     private val callQuietSources = dev.bridgey.android.media.CallQuietSources(appContext, callQuietHub::localCallsChanged)
+
+    /** What plays on this phone, for the devices that show it (draft media_peers_draft1). Main thread only. */
+    private val phoneMedia = dev.bridgey.android.media.PhoneMediaSource(appContext, scope, peers = ::phoneMediaPeers, send = ::sendPhoneMedia, allowed = ::mediaMayLeave)
 
     /** Set by the application: a Mac's photo request was accepted; show the camera or its notification. */
     @Volatile var cameraRequested: (dev.bridgey.android.camera.CameraRequest) -> Unit = {}
@@ -607,6 +607,12 @@ class PairingCoordinator(
     private val mutablePhoneRinging = MutableStateFlow(false)
     val phoneRinging: StateFlow<Boolean> = mutablePhoneRinging.asStateFlow()
     @Volatile private var phoneRingingFrom: String? = null
+
+    /** The device that makes this phone ring, for the notification. */
+    val phoneRingingName: String? get() = phoneRingingFrom?.let(::knownName)
+
+    /** The device that rings this phone, while [phoneRinging]. */
+    val phoneRingingDeviceId: String? get() = phoneRingingFrom
     private val mutableMacRinging = MutableStateFlow(false)
 
     /** Any connected device is ringing. Per device: [connections]. */
@@ -661,8 +667,20 @@ class PairingCoordinator(
     private val outgoingResumes = ConcurrentHashMap<String, OutgoingResume>()
     /** Single files to a device that a disconnect interrupted: sent again when it reconnects, if the setting is on. */
     private val interruptedFiles = ConcurrentHashMap<String, InterruptedFile>()
+    /** Files whose every byte went, until the other end answers: from here they may have arrived. */
+    private val confirmingFiles = ConcurrentHashMap.newKeySet<String>()
     /** Devices whose latest map showed files_resume_draft1 on a protocol 2 session. */
     private val resumePeers = ConcurrentHashMap.newKeySet<String>()
+
+    /** Send when it reconnects: files for a computer that is away. */
+    internal val waitingFiles = dev.bridgey.android.sharing.WaitingFiles(appContext, scope, mutableFileTransfers, object : dev.bridgey.android.sharing.WaitingFiles.Host {
+        override fun ready(deviceId: String) =
+            registry.session(deviceId) != null && !isAgent(deviceId) && isFeatureAvailable(BridgeyFeature.FILES, deviceId)
+        override fun start(deviceId: String, files: List<Pair<String, Uri>>) = startWaitingFiles(deviceId, files)
+        override fun sends(uri: Uri) = outgoingFileSources.containsValue(uri)
+        override fun releaseRead(uri: Uri) { scope.launch(Dispatchers.Main) { releaseCompletedFolderRead(uri.toString()) } }
+        override fun ownersChanged() = outgoingOwnershipChanged()
+    })
     /** Tests only: the answer window, the files.resume.wait interval, and a hold before each re-read. */
     internal var resumeAnswerWindowMillis = FileResume.ANSWER_WINDOW_MILLIS
     internal var resumeWaitEveryMillis = FileResume.WAIT_EVERY_MILLIS
@@ -685,11 +703,23 @@ class PairingCoordinator(
     internal val clipboardInbox = ClipboardInbox(
         clipboardCache, AndroidClipWriter(appContext), eagerLimit = { settings.state.value.clipboardEagerLimit },
     )
-    private val clipboardOutbox = ClipboardOutbox(scope, ContentClipSourceOpener(appContext.contentResolver))
+    private val clipSources = ContentClipSourceOpener(appContext.contentResolver)
+    private val clipboardOutbox = ClipboardOutbox(scope, clipSources)
+
+    /** The Clipboard history screen: text and images moved to or from this phone. Never synced, logged or in diagnostics. */
+    val clipHistory = ClipHistoryStore(
+        java.io.File(appContext.noBackupFilesDir, ClipHistoryStore.DIRECTORY),
+        java.io.File(appContext.cacheDir, ClipHistoryStore.EXPORTS),
+        appContext.getSharedPreferences("bridgey.ui", Context.MODE_PRIVATE),
+    )
+    private val clipSends = ClipHistorySends(clipHistory, { appContext.getString(R.string.stream_list_and) }) { work -> scope.launch { work() } }
     private val mutableRemoteClipboardFiles = MutableStateFlow(false)
 
     /** The selected device takes clipboard offers (it advertised clipboard_files_draft1). */
     val remoteClipboardFiles: StateFlow<Boolean> = mutableRemoteClipboardFiles.asStateFlow()
+
+    /** Set by the application: a file (transfer ID, name, device ID, device name) was refused because this phone is full. */
+    @Volatile var fileRefusedForSpace: (String, String, String, String) -> Unit = { _, _, _, _ -> }
 
     /** Activity stream hook. Never logged or added to diagnostics. */
     @Volatile
@@ -776,7 +806,6 @@ class PairingCoordinator(
         prepare = { task -> scope.launch { task() } },
         openUri = { uri -> appContext.contentResolver.openInputStream(Uri.parse(uri)) ?: throw java.io.IOException("open failed") },
         log = { BridgeyLogging.i(LogCategory.FILES, it) },
-        scanOptions = { settings.state.value.folderScanOptions },
     )
 
     /** Files 2.0: browse servers, one per device session; thumbnails and previews on a small pool. */
@@ -814,6 +843,9 @@ class PairingCoordinator(
         lanUpgrade.dial = ::dialLanUpgrade
         lanUpgrade.onEvent = ::recordLanUpgrade
         clipboardInbox.listener = ::onClipboardInboxEvent
+        clipboardInbox.onItem = { received, item ->
+            clipHistory.keepReceived(received, item) { item.inline ?: clipboardCache.dataFile(received.offer.offerId, item.index).readBytes() }
+        }
         // Wi-Fi out of power saving while any transfer runs (TransferPower.kt).
         scope.launch {
             var active = false
@@ -839,6 +871,13 @@ class PairingCoordinator(
             runCatching {
                 clipboardCache.removePartials()
                 clipboardCache.evict()
+            }
+        }
+        // The process can live for weeks: clips past 7 days go without waiting for a restart.
+        scope.launch {
+            while (isActive) {
+                delay(CLIP_HISTORY_PRUNE_MILLIS)
+                clipHistory.prune()
             }
         }
         // Folder journals (6.6): drop the stale ones, delete part files, finish interrupted replaces.
@@ -891,13 +930,16 @@ class PairingCoordinator(
                 phoneControlPolicy()
                 smsAvailabilityChanged()
                 dialerAvailabilityChanged()
-                scope.launch(Dispatchers.Main.immediate) { callQuietPolicyChanged() }
+                // Files turned on while the computer is connected: what waits for it can go.
+                registry.connectedIds().forEach { id -> scope.launch { waitingFiles.deviceReady(id) } }
+                scope.launch(Dispatchers.Main.immediate) { callQuietPolicyChanged(); phoneMedia.peersChanged() }
             }
         }
     }
 
     fun start() {
         observeAttachDraftOwnership()
+        waitingFiles.start()
         if (!partialsSwept) {
             partialsSwept = true
             scope.launch(Dispatchers.IO) { runCatching { sweepPartials() } }
@@ -1535,6 +1577,7 @@ class PairingCoordinator(
         }
         synchronized(resumeLock) { partialsChanged(resumeStore.forget(deviceId)) }
         interruptedFiles.entries.removeIf { it.value.deviceId == deviceId }
+        waitingFiles.forget(deviceId)
         resumePeers -= deviceId
         held.release(deviceId)
         folderJournals.deleteForPeer(deviceId).forEach { record -> record.header.oneOffTree?.let(placesStore::releaseOneOff) }
@@ -1568,7 +1611,7 @@ class PairingCoordinator(
 
     /**
      * This phone allows [feature] with [current]'s device. For an agent device the grants decide (Set your clipboard,
-     * Send you files, Ring this phone, See battery); nothing else is ever on for an agent.
+     * Send you files, Ring your phone, See battery); nothing else is ever on for an agent.
      */
     private fun featureEnabled(feature: BridgeyFeature, current: Session? = sessionFor(null)): Boolean {
         val id = current?.remoteDeviceId?.takeIf(String::isNotEmpty)
@@ -1589,7 +1632,8 @@ class PairingCoordinator(
 
     /**
      * Local setting and the device's own setting both allow [feature]; [deviceId] null means the selected device.
-     * Never for an agent: this phone starts nothing towards an agent (it only answers it, and sends battery).
+     * Never for an agent: this phone starts nothing towards an agent (it only answers it, and sends battery). Files the
+     * person sends to a server are the one exception, and ask [canSendFilesTo].
      */
     fun isFeatureAvailable(feature: BridgeyFeature, deviceId: String? = null): Boolean {
         val current = sessionFor(deviceId)
@@ -1600,70 +1644,46 @@ class PairingCoordinator(
     }
 
     /**
-     * Send clipboard (Home, a device page): the whole clip, images and files included when the Mac
-     * takes them, or a screenshot from the last minute when Send a fresh screenshot is on.
+     * A file the person picked may go to [deviceId]: a computer as [isFeatureAvailable] says, or a server that saves
+     * files. Files only, and only from an explicit send: never a default, suggested or automatic target.
      */
-    fun sendClipboard(deviceId: String? = null) {
-        val clip = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
-        sendCopiedItem(readClipTimestamp(appContext), deviceId, sendClipboard = {
-            if (clip == null || clip == LocalClip.Own) {
-                mutableClipboardStatus.value = if (clip == LocalClip.Own) {
-                    appContext.getString(R.string.clip_status_own)
-                } else {
-                    appContext.getString(R.string.clip_status_unavailable)
-                }
-            } else {
-                sendClip(clip, deviceId = deviceId)
-            }
-        }) { result, peerName ->
-            if (result == ClipboardSendResult.DELIVERED) {
-                mutableClipboardStatus.value = appContext.getString(R.string.screenshot_sent, peerName)
-            }
-        }
-    }
+    fun canSendFilesTo(deviceId: String): Boolean =
+        if (isAgent(deviceId)) serverFilesBlock(deviceId) == null else isFeatureAvailable(BridgeyFeature.FILES, deviceId)
 
-    private val freshScreenshots = FreshScreenshots(appContext, { settings.state.value.screenshotSendEnabled })
+    /** Why the server [deviceId] cannot take a file now, or null when it can. */
+    fun serverFilesBlock(deviceId: String): dev.bridgey.android.agents.ServerFilesBlock? = dev.bridgey.android.agents.serverFilesBlock(
+        connected = registry.session(deviceId) != null,
+        filesOnHere = settings.isEnabled(BridgeyFeature.FILES, deviceId),
+        inbox = registry.state(deviceId)?.remoteInbox == true,
+    )
+
+    private val mutableDeviceMedia = MutableStateFlow<Map<String, MacMediaState>>(emptyMap())
+    /** Each connected computer's own player, for its device page; [QuickActions.media] is the send target's. */
+    val deviceMedia: StateFlow<Map<String, MacMediaState>> = mutableDeviceMedia.asStateFlow()
 
     /**
-     * Send copied item (notification button, Quick Settings tile, in-app send). With Clipboard > Send
-     * a fresh screenshot on and access to all photos, a screenshot taken in the last minute, after
-     * the clip on the clipboard ([clipTimestamp]), goes as an image offer and [onScreenshot] gets the
-     * result and the device's name. Otherwise [sendClipboard] runs as before, on the main thread. The
-     * device follows the usual rules: [deviceId], else the selected device.
+     * Send clipboard (Home, a device page): the whole clip, images and files included when the other device
+     * takes them. [onResult] may come on any thread.
      */
-    fun sendCopiedItem(
-        clipTimestamp: Long,
-        deviceId: String?,
-        sendClipboard: () -> Unit,
-        onScreenshot: (ClipboardSendResult, String) -> Unit,
-    ) {
-        val target = sessionFor(deviceId)
-        if (target == null || !freshScreenshots.active() || !clipboardOffersAvailable(target.remoteDeviceId)) {
-            sendClipboard()
-            return
-        }
-        scope.launch {
-            val shot = runCatching { freshScreenshots.find(clipTimestamp) }.getOrNull()
-            withContext(Dispatchers.Main) {
-                if (shot == null) {
-                    sendClipboard()
-                    return@withContext
-                }
-                freshScreenshots.markSent(shot.id)
-                diagnostics.record("clipboard", "screenshot_sent")
-                sendClip(shot.asClip(), target.remoteDeviceId) { result ->
-                    if (result in SCREENSHOT_NOT_SENT) freshScreenshots.unmarkSent(shot.id)
-                    onScreenshot(result, target.peerName)
-                }
-            }
+    fun sendClipboard(deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) {
+        val clip = readClipForManualSend(deviceId)
+        if (clip == null || clip == LocalClip.Own) {
+            mutableClipboardStatus.value = appContext.getString(if (clip == null) R.string.clip_status_unavailable else R.string.clip_status_own)
+            onResult(ClipboardSendResult.EMPTY)
+        } else {
+            sendClip(clip, deviceId = deviceId, fromClipboard = true, onResult = onResult)
         }
     }
 
     fun sendText(text: String, sensitive: Boolean = false, deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) =
-        sendClip(LocalClip.Text(text, null, sensitive), deviceId, onResult)
+        sendClip(LocalClip.Text(text, null, sensitive), deviceId, onResult = onResult)
 
-    /** A manual send of [clip] to one device: text as before, or an offer for images, files and long text. */
-    fun sendClip(clip: LocalClip, deviceId: String? = null, onResult: (ClipboardSendResult) -> Unit = {}) {
+    /**
+     * A manual send of [clip] to one device: text as before, or an offer for images, files and long text, and for text
+     * marked sensitive, because only an offer carries the mark that keeps it out of the other device's history.
+     * [fromClipboard]: it is what this phone's clipboard holds now.
+     */
+    fun sendClip(clip: LocalClip, deviceId: String? = null, fromClipboard: Boolean = false, onResult: (ClipboardSendResult) -> Unit = {}) {
         val target = sessionFor(deviceId)
         if (target == null) {
             mutableClipboardStatus.value = appContext.getString(R.string.clip_status_not_sent)
@@ -1673,15 +1693,15 @@ class PairingCoordinator(
         val id = target.remoteDeviceId
         when (clip) {
             LocalClip.Own -> onResult(ClipboardSendResult.EMPTY)
-            is LocalClip.Text -> if (clipboardOffersAvailable(id) && clip.text.isNotEmpty() && !textFitsLegacy(clip.text, clip.html)) {
-                sendClipOffer(clip, automatic = false, targets = listOf(target), onResult = onResult)
+            is LocalClip.Text -> if (clipboardOffersAvailable(id) && clip.text.isNotEmpty() && (clip.sensitive || !textFitsLegacy(clip.text, clip.html))) {
+                sendClipOffer(clip, automatic = false, targets = listOf(target), fromClipboard = fromClipboard, onResult = onResult)
             } else {
-                sendClipboardContent(clip.text, clip.html, sensitive = clip.sensitive, target = target, onResult = onResult)
+                sendClipboardContent(clip.text, clip.html, sensitive = clip.sensitive, target = target, fromClipboard = fromClipboard, onResult = onResult)
             }
             is LocalClip.Items -> if (clipboardOffersAvailable(id)) {
-                sendClipOffer(clip, automatic = false, targets = listOf(target), onResult = onResult)
+                sendClipOffer(clip, automatic = false, targets = listOf(target), fromClipboard = fromClipboard, onResult = onResult)
             } else {
-                mutableClipboardStatus.value = appContext.getString(R.string.clip_status_needs_mac)
+                mutableClipboardStatus.value = appContext.getString(R.string.clip_status_needs_mac, target.peerName)
                 onResult(ClipboardSendResult.DISABLED)
             }
         }
@@ -1689,10 +1709,23 @@ class PairingCoordinator(
 
     /** Reads the clipboard for an automatic send; call only while Bridgey may read it. */
     fun readClipForAutomaticSend(): LocalClip? =
-        readLocalClip(appContext, registry.connectedIds().any(::clipboardOffersAvailable), includeHtml = false)
+        if (clipDescription().isOwnCopy()) LocalClip.Own
+        else readLocalClip(appContext, registry.connectedIds().any(::clipboardOffersAvailable), includeHtml = false)
 
-    /** Reads the clipboard for a manual send; call only while Bridgey may read it. */
-    fun readClipForManualSend(): LocalClip? = readLocalClip(appContext, clipboardOffersAvailable(), includeHtml = true)
+    /** Reads the clipboard for a manual send; call only while Bridgey may read it. Text does not go back to the device it came from. */
+    fun readClipForManualSend(deviceId: String?): LocalClip? {
+        val clip = readLocalClip(appContext, clipboardOffersAvailable(deviceId), includeHtml = true)
+        val target = sessionFor(deviceId)?.remoteDeviceId
+        if (clip is LocalClip.Text && target != null && lastIncomingText == target to clipboardHash(clip.text) &&
+            clipDescription()?.label?.toString() == "Bridgey"
+        ) return LocalClip.Own
+        return clip
+    }
+
+    private fun clipDescription(): ClipDescription? = appContext.getSystemService(ClipboardManager::class.java).primaryClipDescription
+
+    /** The last text a device put on this phone's clipboard: the device and the text's fingerprint. */
+    @Volatile private var lastIncomingText: Pair<String, String>? = null
 
     /** Copy images and files is on here and Clipboard is on for the device. */
     private fun clipboardOffersEnabledLocally(current: Session? = sessionFor(null)): Boolean =
@@ -1745,15 +1778,14 @@ class PairingCoordinator(
         // Something else is on the clipboard now: the last offer no longer matches it.
         if (invalidate) clipboardOutbox.invalidate(currentClipLink())
         if (textTargets.isNotEmpty()) {
-            // One copy, one stream item: every device's send shares the group.
+            // One copy, one history entry: every device's send shares the group.
             val text = clip as LocalClip.Text
             val groupId = UUID.randomUUID().toString()
-            val targets = textTargets.map { it.remoteDeviceId to it.peerName }
             textTargets.forEach { current ->
-                sendClipboardContent(text.text, html = null, sensitive = text.sensitive, automatic = true, target = current, groupId = groupId, groupTargets = targets)
+                sendClipboardContent(text.text, html = null, sensitive = text.sensitive, target = current, fromClipboard = true, groupId = groupId)
             }
         }
-        if (offerTargets.isNotEmpty()) sendClipOffer(clip!!, automatic = true, targets = offerTargets)
+        if (offerTargets.isNotEmpty()) sendClipOffer(clip!!, automatic = true, targets = offerTargets, fromClipboard = true)
     }
 
     /** Resume path: only offer a clip that is fresh (copied within the last 10 minutes). */
@@ -1773,7 +1805,9 @@ class PairingCoordinator(
     }
 
     /** Offers [clip] to [targets] (one offer, the same id for each), then pushes small items straight away. */
-    private fun sendClipOffer(clip: LocalClip, automatic: Boolean, targets: List<Session>, onResult: (ClipboardSendResult) -> Unit = {}) {
+    private fun sendClipOffer(
+        clip: LocalClip, automatic: Boolean, targets: List<Session>, fromClipboard: Boolean, onResult: (ClipboardSendResult) -> Unit = {},
+    ) {
         if (targets.none(registry::isActive)) {
             mutableClipboardStatus.value = appContext.getString(R.string.clip_status_not_sent)
             onResult(ClipboardSendResult.NOT_CONNECTED)
@@ -1790,30 +1824,18 @@ class PairingCoordinator(
                 onResult(ClipboardSendResult.EMPTY)
                 return@launch
             }
-            val summary = offer.summary()
-            // This phone's clipboard now holds a local copy: what came from the Mac is superseded.
-            clipboardInbox.supersede()
+            // This phone's clipboard now holds a local copy: what came from the Mac is superseded. A screenshot or a history
+            // item is not on it, so what the Mac put there can still be pasted.
+            if (fromClipboard) clipboardInbox.supersede()
             val sent = mutableListOf<SessionClipLink>()
             val messageIds = mutableListOf<String>()
             val reported = AtomicBoolean(false)
-            val groupId = offer.offerId
-            val groupTargets = live.map { it.remoteDeviceId to it.peerName }
+            clipSends.hold(offer.offerId, offer.sensitive, historyContents(clip, offer, sources, clipSources))
             live.forEach { current ->
                 val link = SessionClipLink(current)
                 val messageId = UUID.randomUUID().toString()
-                // Every device's answer, so the one item shows each device's state.
-                val record: (ClipboardSendResult) -> Unit = { result ->
-                    activityListener?.invoke(
-                        PeerEvent(
-                            PeerActivity.CLIP_OFFER_SENT, current.remoteDeviceId, current.peerName,
-                            sensitive = offer.sensitive, automatic = automatic,
-                            clipContent = summary.content, clipCount = summary.count, clipBytes = summary.bytes, clipName = summary.name,
-                            groupId = groupId, groupTargets = groupTargets, result = result,
-                        ),
-                    )
-                }
                 pendingClipboardSends[messageId] = PendingClipSend(current.remoteDeviceId) { result ->
-                    record(result)
+                    if (result == ClipboardSendResult.DELIVERED) clipSends.delivered(offer.offerId, current.remoteDeviceId, current.peerName)
                     // One result per send: the first device's answer (manual sends have one device).
                     if (reported.compareAndSet(false, true)) onResult(result)
                 }
@@ -1821,8 +1843,8 @@ class PairingCoordinator(
                     sent += link
                     messageIds += messageId
                 } else {
-                    // Only this device's state: the send as a whole goes on if another device took it.
-                    if (takePendingClip(messageId) != null) record(ClipboardSendResult.CONNECTION_LOST)
+                    // The send as a whole goes on if another device took it.
+                    takePendingClip(messageId)
                 }
             }
             if (sent.isEmpty()) {
@@ -1902,38 +1924,14 @@ class PairingCoordinator(
         }
     }
 
-    /** Clips from the Mac reach the stream, loop prevention and diagnostics (event names only). */
+    /** Clips from the Mac reach loop prevention and diagnostics (event names only); the person hears of one that failed. */
     private fun onClipboardInboxEvent(event: ClipInboxEvent) {
         when (event) {
-            is ClipInboxEvent.Received -> {
-                val summary = event.received.offer.summary()
-                diagnostics.record("clipboard", "offer_received")
-                activityListener?.invoke(
-                    PeerEvent(
-                        PeerActivity.CLIP_OFFER_RECEIVED, event.received.deviceId, event.received.peerName,
-                        sensitive = event.received.offer.sensitive, automatic = true,
-                        clipContent = summary.content, clipCount = summary.count, clipBytes = summary.bytes, clipName = summary.name,
-                        clipHash = clipOfferHash(event.received.offer),
-                    ),
-                )
-            }
-            is ClipInboxEvent.Pasted -> {
-                diagnostics.record("clipboard", "item_pasted")
-                val content = when (event.item.kind) {
-                    ClipItemKind.IMAGE -> "image"
-                    ClipItemKind.FILE -> "file"
-                    else -> "text"
-                }
-                activityListener?.invoke(
-                    PeerEvent(
-                        PeerActivity.CLIP_PASTED, event.deviceId, event.peerName,
-                        clipContent = content, clipBytes = event.item.size, clipName = event.item.name,
-                    ),
-                )
-            }
+            is ClipInboxEvent.Received -> diagnostics.record("clipboard", "offer_received")
+            is ClipInboxEvent.Pasted -> diagnostics.record("clipboard", "item_pasted")
             is ClipInboxEvent.PasteFailed -> {
                 diagnostics.record("clipboard", "paste_failed", event.code)
-                activityListener?.invoke(PeerEvent(PeerActivity.CLIP_PASTE_FAILED, event.deviceId, event.peerName))
+                clipProblem(appContext.getString(R.string.stream_clip_failed_title, event.peerName), R.string.stream_clip_failed_detail)
             }
             is ClipInboxEvent.TextWritten -> {
                 // Our own clip-change event and the next resume read must not bounce it back.
@@ -1942,7 +1940,33 @@ class PairingCoordinator(
             }
             is ClipInboxEvent.WriteFailed -> {
                 diagnostics.record("clipboard", "offer_received", "write_failed")
-                activityListener?.invoke(PeerEvent(PeerActivity.CLIPBOARD_RECEIVE_FAILED, event.deviceId, event.peerName, automatic = true))
+                clipProblem(appContext.getString(R.string.stream_clipboard_failed_title), R.string.stream_clipboard_failed_detail)
+            }
+        }
+    }
+
+    /** A notification, since the person is in another app; without notifications, the line Bridgey shows next time it is open. */
+    private fun clipProblem(title: String, detail: Int) {
+        val words = appContext.getString(detail)
+        if (!ClipProblemNotifier.show(appContext, title, words)) mutableClipboardStatus.value = "$title. $words"
+    }
+
+    /** Puts a history item back on this phone's clipboard. Automatic clipboard does not send it on. False when its content is gone. */
+    suspend fun copyFromHistory(entry: ClipEntry): Boolean {
+        val data = clipHistory.read(entry) ?: return false
+        return withContext(Dispatchers.IO) {
+            // What this phone offered is no longer what it holds.
+            clipboardOutbox.invalidate(currentClipLink())
+            if (entry.kind == ClipKind.TEXT && data.size <= ClipLimits.TEXT_IN_MEMORY_BYTES) {
+                val text = data.toString(Charsets.UTF_8)
+                // Before the write: the clip-change event comes right after it.
+                recordOwnCopy(text)
+                clipboardInbox.supersede()
+                AndroidClipWriter(appContext).write(IncomingClip.Text(entry.id, text, null, sensitive = false))
+            } else {
+                val kind = if (entry.kind == ClipKind.TEXT) ClipItemKind.TEXT else ClipItemKind.IMAGE
+                val item = ClipOfferItem(0, kind, entry.mime ?: "text/plain", null, data.size.toLong(), null, null)
+                runCatching { clipboardInbox.putBack(item, data, entry.deviceId.orEmpty(), entry.deviceName) }.getOrDefault(false)
             }
         }
     }
@@ -1954,28 +1978,35 @@ class PairingCoordinator(
      */
     private fun recordIncomingClip(deviceId: String, text: String) {
         val hash = clipboardHash(text)
+        lastIncomingText = deviceId to hash
         (registry.connectedIds() + deviceId).toSet().forEach { autoClipboardTracker.record(it, hash) }
+    }
+
+    /**
+     * Copied inside Bridgey: a link in its notification or the timeline, or text from the notification history. Automatic
+     * clipboard sends it to nobody. Call before the copy, which should be an [ownCopy] so that this survives a restart.
+     */
+    fun linkCopied(text: String) = recordOwnCopy(text)
+
+    /** Every paired device, not only the connected ones: one that connects in the next minutes is offered the current clip. */
+    private fun recordOwnCopy(text: String) {
+        val hash = clipboardHash(text)
+        lastIncomingText = null
+        (registry.connectedIds() + trust.trustedDevices.value.map { it.id }).toSet().forEach { autoClipboardTracker.record(it, hash) }
     }
 
     private fun sendClipboardContent(
         text: String,
         html: String?,
         sensitive: Boolean = false,
-        automatic: Boolean = false,
         target: Session,
         explicitShare: Boolean = false,
+        fromClipboard: Boolean = false,
         onResult: (ClipboardSendResult) -> Unit = {},
         groupId: String = UUID.randomUUID().toString(),
-        groupTargets: List<Pair<String, String>> = listOf(target.remoteDeviceId to target.peerName),
     ) {
-        // Every ending reaches the stream, so one copy's item shows each device's state.
         val finish: (ClipboardSendResult) -> Unit = { result ->
-            activityListener?.invoke(
-                PeerEvent(
-                    PeerActivity.CLIPBOARD_SENT, target.remoteDeviceId, target.peerName, text, sensitive, automatic,
-                    groupId = groupId, groupTargets = groupTargets, result = result,
-                ),
-            )
+            if (result == ClipboardSendResult.DELIVERED) clipSends.delivered(groupId, target.remoteDeviceId, target.peerName)
             onResult(result)
         }
         if (!isFeatureAvailable(BridgeyFeature.CLIPBOARD, target.remoteDeviceId)) {
@@ -2010,9 +2041,10 @@ class PairingCoordinator(
                 return@launch
             }
             val messageId = UUID.randomUUID().toString()
+            clipSends.hold(groupId, sensitive, listOf({ ClipContent.Text(text) }))
             pendingClipboardSends[messageId] = PendingClipSend(current.remoteDeviceId, finish)
             clipboardOutbox.supersede(SessionClipLink(current))
-            clipboardInbox.supersede()
+            if (fromClipboard) clipboardInbox.supersede()
             val richContent = RichClipboardContent.create(text, html)
             val plaintext = richContent?.encode() ?: text.toByteArray(Charsets.UTF_8)
             val encrypted = Crypto.encrypt(current.pairingKey!!, plaintext)
@@ -2316,6 +2348,7 @@ class PairingCoordinator(
                 retryable = folder.end == dev.bridgey.android.folders.FolderEnd.INTERRUPTED && folder.resumable,
                 deviceId = folder.deviceId,
                 deviceName = folder.deviceName,
+                outgoing = folder.outgoing,
                 kind = TransferKind.FOLDER,
                 folder = folder,
                 outcome = when (folder.end) {
@@ -2325,6 +2358,7 @@ class PairingCoordinator(
                     dev.bridgey.android.folders.FolderEnd.INTERRUPTED -> TransferEnd.INTERRUPTED
                     null -> null
                 },
+                savedUri = folder.rootUri?.takeIf { !folder.outgoing && !folder.active }?.let(Uri::parse),
             ))
         }
         pruneTransferHistory()
@@ -2436,6 +2470,9 @@ class PairingCoordinator(
      */
     fun sendRemoteInput(deviceId: String, kind: String, payload: ByteArray): Boolean =
         registry.session(deviceId)?.let { sendEncrypted(it, kind, payload) } == true
+
+    /** The device's latest map shows remote_edit_draft1: it takes Copy and Paste from remote control. */
+    fun remoteEditAvailable(deviceId: String): Boolean = registry.state(deviceId)?.remoteEdit == true
 
     /** Input messages skip the shared message-ID window: their encrypted sequence guards replays. */
     private fun receiveRemoteInput(current: Session, message: Message) {
@@ -2916,9 +2953,14 @@ class PairingCoordinator(
             val sequence = (raw as Number).toLong()
             if (!current.quickSequence.accept(payload.optString("feature"), sequence)) return
         }
+        if (message.kind == "quick.request" && payload.optString("feature") == BridgeyFeature.MEDIA.key) {
+            receivePhoneMediaCommand(current, payload)
+            return
+        }
         if (message.kind == "media.state") {
             // Each Mac has its own player: keep its state, show the selected device's.
             current.media = payload
+            MacMediaState.parse(payload)?.let { state -> mutableDeviceMedia.update { it + (current.remoteDeviceId to state) } }
             if (registry.target(selectedDeviceId) != current.remoteDeviceId) return
         }
         quickActions.receive(message.kind, payload, current.remoteDeviceId) { kind, reply -> sendQuickPayloadTo(current, kind, reply) }
@@ -2926,7 +2968,8 @@ class PairingCoordinator(
 
     /**
      * Forwards permitted notification/call state, with one chosen alert presenter when smart routing
-     * is on and quiet history on compatible other Macs. Returns planned recipients for the activity stream.
+     * is on and quiet history on compatible other Macs. [onDelivered] runs after sending, with the devices that
+     * received it, and only when one did.
      */
     fun sendNotification(
         packageName: String,
@@ -2946,12 +2989,12 @@ class PairingCoordinator(
         preview: String? = null,
         detectSmsCodeCandidate: Boolean = false,
         alertEventId: String? = null,
-    ): List<DeviceConnection> = synchronized(notificationDispatchLock) {
-        val routed = settings.state.value.smartNotificationRouting
-        val ticket = notificationAlertRoutes.plan(notificationId, pinOwner = routed, eventId = alertEventId.takeIf { callType == null }) {
+        onDelivered: ((List<dev.bridgey.android.routing.NotificationRecipient>) -> Unit)? = null,
+    ): Unit = synchronized(notificationDispatchLock) {
+        val ticket = notificationAlertRoutes.plan(notificationId, eventId = alertEventId.takeIf { callType == null }) {
             suggestedDevice(BridgeyFeature.NOTIFICATIONS).deviceId
-        } ?: return@synchronized emptyList()
-        val targets = notificationTargets(ticket.owner, routed)
+        } ?: return@synchronized
+        val targets = notificationTargets(ticket.owner)
         // A Mac with Calls off still sees the call, but gets no Answer, Decline or Hang Up.
         fun payload(callsEnabled: Boolean) = JSONObject()
             .put("packageName", packageName.take(256))
@@ -2992,8 +3035,8 @@ class PairingCoordinator(
         }.toString().toByteArray()
         val smsCapable = smsDefaultApp && smsReply
         scope.launch(notificationLane) {
-            val delivered = dispatchNotification(ticket, targets, allDevices = !routed,
-                current = { notificationAlertRoutes.current(ticket) && settings.state.value.smartNotificationRouting == routed },
+            val delivered = dispatchNotification(ticket, targets, allDevices = false,
+                current = { notificationAlertRoutes.current(ticket) },
                 deviceId = { it.remoteDeviceId }, send = send@{ current, alert ->
                     if (!registry.isActive(current) || !isFeatureAvailable(BridgeyFeature.NOTIFICATIONS, current.remoteDeviceId)) return@send false
                     val supportsRouting = current.envelopeKey != null && registry.state(current.remoteDeviceId)?.remoteNotificationRouting == true
@@ -3008,14 +3051,17 @@ class PairingCoordinator(
                         BridgeyLogging.policy, applicationName, packageName, smsDefaultApp, title, text))
                     sent
                 })
+            if (delivered.isNotEmpty()) {
+                onDelivered?.invoke(dev.bridgey.android.routing.notificationRecipients(
+                    ticket, delivered, allDevices = false, deviceId = { it.remoteDeviceId }, deviceName = { it.peerName },
+                ))
+            }
             // No receiver and revoked/dead receivers must not suppress permitted detector/cloud fallback.
             // This executes after notification dispatch on the same lane and uses its exact recipients.
             if (detectSmsCodeCandidate && notificationAlertRoutes.current(ticket)) {
                 agents.smsCandidate(notificationId, title, applicationName, text, timestamp) { notificationReaderLinks(delivered) }
             }
         }
-        val ids = targets.mapTo(HashSet()) { it.remoteDeviceId }
-        registry.connections().filter { it.deviceId in ids }
     }
 
     /**
@@ -3094,7 +3140,7 @@ class PairingCoordinator(
     }
 
     private fun receiveFindCommand(current: Session, message: Message, start: Boolean) {
-        // An agent's ring was admitted by its Ring this phone grant (receive).
+        // An agent's ring was admitted by its Ring your phone grant (receive).
         if (start && !current.agent && !settings.isEnabled(BridgeyFeature.FIND_DEVICE, current.remoteDeviceId)) return
         if (!registry.isActive(current) || message.sessionId != current.id) return
         val messageId = message.messageId ?: return
@@ -3289,11 +3335,39 @@ class PairingCoordinator(
         return accepted
     }
 
-    fun hasOutgoingFileSource(uri: Uri): Boolean = outgoingFileSources.values.contains(uri)
+    fun hasOutgoingFileSource(uri: Uri): Boolean = outgoingFileSources.values.contains(uri) || waitingFiles.owns(uri)
+
+    /** A paired computer that is away: files for it can wait on this phone. Never a server. */
+    fun filesCanWaitFor(deviceId: String): Boolean = registry.session(deviceId) == null && !isAgent(deviceId) &&
+        deviceId in trust.trustedDeviceIds.value && settings.isEnabled(BridgeyFeature.FILES, deviceId)
+
+    /** A dropped connection ended this file, and it goes again without a tap when the device is back. */
+    fun resumesByItself(transferId: String): Boolean = settings.state.value.autoResumeFiles && interruptedFiles.containsKey(transferId)
+
+    /** The computer is back: its waiting files join its queue under the same IDs. Returns those it could not queue. */
+    private fun startWaitingFiles(deviceId: String, files: List<Pair<String, Uri>>): Set<String> {
+        files.forEach { (id, uri) -> outgoingFileSources[id] = uri; transferDevices[id] = deviceId }
+        val status = appContext.getString(R.string.file_queued)
+        mutableFileTransfers.update { rows ->
+            rows + files.mapNotNull { (id, _) -> rows[id]?.takeIf { it.active }?.let { id to it.copy(status = status, waiting = false) } }
+        }
+        val queue = fileSendQueues.getOrPut(deviceId) { FileSendQueue() }
+        files.forEach { (id, uri) -> queue.enqueue(id, uri) }
+        // Cancelled a moment ago, or the computer left again: neither may stay in the queue.
+        val gone = registry.session(deviceId) == null
+        val back = files.map { it.first }.filter { id -> (gone || mutableFileTransfers.value[id]?.active != true) && queue.removePending(id) }.toSet()
+        back.forEach { outgoingFileSources.remove(it); transferDevices.remove(it) }
+        refreshFileTransferSummary()
+        startNextQueuedFile(deviceId)
+        return back
+    }
     fun hasOutgoingFolderSource(treeUri: String): Boolean = folderSender.ownsTree(treeUri)
 
-    /** Queues [uris]; [admit] may refuse the batch, then [beforeBatch] sees every ID and [beforeStart] the first before any transfer can start. Returns the first ID, or null. */
-    private fun queueFiles(uris: List<Uri>, deviceId: String?, beforeBatch: ((List<String>) -> Unit)? = null,
+    /**
+     * Queues [uris]; [admit] may refuse the batch, then [beforeBatch] sees every ID and [beforeStart] the first before any transfer can start.
+     * [retryOf] is the row this send replaces: the file keeps its name and its batch. Returns the first ID, or null.
+     */
+    private fun queueFiles(uris: List<Uri>, deviceId: String?, beforeBatch: ((List<String>) -> Unit)? = null, retryOf: FileTransferState? = null,
                            admit: ((List<Pair<String, Uri>>) -> Boolean)? = null, beforeStart: ((String) -> Unit)? = null): String? {
         if (uris.isEmpty()) return null
         val connectedSession = sessionFor(deviceId)
@@ -3302,17 +3376,20 @@ class PairingCoordinator(
             return null
         }
         val target = connectedSession.remoteDeviceId
-        if (!isFeatureAvailable(BridgeyFeature.FILES, target)) {
+        // A server only when the person chose it: without a device named, the selected one is never an agent.
+        if (if (deviceId == null) !isFeatureAvailable(BridgeyFeature.FILES, target) else !canSendFilesTo(target)) {
             mutableFileTransferStatus.value = appContext.getString(R.string.file_status_off_somewhere)
             return null
         }
         val queuedAt = System.currentTimeMillis()
         val status = appContext.getString(R.string.file_queued)
-        val queued = uris.distinct().mapIndexed { index, uri ->
-            val transferId = UUID.randomUUID().toString()
+        val sources = uris.distinct()
+        val transferIds = sources.map { UUID.randomUUID().toString() }
+        val batch = if (retryOf != null) retryOf.batch else outgoingBatch(transferIds)
+        val queued = sources.mapIndexed { index, uri ->
             FileTransferState(
-                id = transferId,
-                name = "Selected file",
+                id = transferIds[index],
+                name = retryOf?.name ?: appContext.getString(R.string.file_selected_name),
                 status = status,
                 active = true,
                 progressPercent = null,
@@ -3320,6 +3397,8 @@ class PairingCoordinator(
                 deviceId = target,
                 deviceName = connectedSession.peerName,
                 queued = true,
+                outgoing = true,
+                batch = batch,
             ) to uri
         }
         if (admit?.invoke(queued.map { it.first.id to it.second }) == false) {
@@ -3335,13 +3414,16 @@ class PairingCoordinator(
         pruneTransferHistory()
         refreshFileTransferSummary(status)
         scope.launch {
+            var photos = 0
             queued.forEach { (transfer, uri) ->
                 val name = runCatching { displayName(uri) }.getOrNull() ?: return@forEach
+                if (isPhotoName(name)) photos++
                 mutableFileTransfers.update { transfers ->
                     val current = transfers[transfer.id]?.takeIf(FileTransferState::queued) ?: return@update transfers
                     transfers + (transfer.id to current.copy(name = name))
                 }
             }
+            if (batch != null && retryOf == null && photos == queued.size) mutableFileTransfers.update { markPhotos(it, batch.id) }
         }
         startNextQueuedFile(target)
         return queued.firstOrNull()?.first?.id
@@ -3356,7 +3438,7 @@ class PairingCoordinator(
     private fun startNextQueuedFile(deviceId: String) {
         val queue = fileSendQueues[deviceId] ?: return
         if (registry.session(deviceId) == null) return
-        if (!isFeatureAvailable(BridgeyFeature.FILES, deviceId)) {
+        if (!canSendFilesTo(deviceId)) {
             stopFileQueue(deviceId, appContext.getString(R.string.file_status_off_somewhere))
             return
         }
@@ -3374,8 +3456,8 @@ class PairingCoordinator(
     }
 
     /** Ends every file of [deviceId] that has not started yet with the given status. They remain retryable. */
-    private fun stopFileQueue(deviceId: String, status: String, outcome: TransferEnd = TransferEnd.FAILED) {
-        fileSendQueues[deviceId]?.removeAllPending()?.forEach { removeFileTransfer(it, status, outcome) }
+    private fun stopFileQueue(deviceId: String, status: String) {
+        fileSendQueues[deviceId]?.removeAllPending()?.forEach { removeFileTransfer(it, status, TransferEnd.FAILED) }
     }
 
     private fun startFile(transferId: String, uri: Uri, deviceId: String) {
@@ -3448,6 +3530,7 @@ class PairingCoordinator(
             // The row says "waiting" before the offer leaves: an answer can arrive (and end the file) at once, and a
             // later "waiting" would leave the row active after the file had already ended.
             offeredFiles += transferId
+            connectedSession.personsFiles += transferId
             updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_waiting, peer))
             if (!registry.isActive(connectedSession) || !connectedSession.send(Message(
                     kind = "files.offer",
@@ -3554,6 +3637,8 @@ class PairingCoordinator(
                     }
                     updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_verifying, metadata.first, peer))
                 }
+                confirmingFiles += transferId
+                waitingFiles.confirming(transferId)
                 val completionPayload = Crypto.encrypt(
                     connectedSession.pairingKey!!,
                     JSONObject().put("transferId", transferId).put("sha256", hash).toString().toByteArray(),
@@ -3577,7 +3662,7 @@ class PairingCoordinator(
                     // interrupted, not refused: the receiver keeps what it has until its own timeout or the end of the
                     // session, so no files.cancel, which would delete it. It goes again on reconnect, or with Retry.
                     markTransferCancelled(transferId)
-                    if (deviceId in resumePeers) interruptedFiles[transferId] = InterruptedFile(deviceId, System.currentTimeMillis())
+                    if (deviceId in resumePeers) keepInterrupted(listOfNotNull(mutableFileTransfers.value[transferId]))
                     removeFileTransfer(transferId, appContext.getString(R.string.file_status_interrupted_retry), TransferEnd.INTERRUPTED)
                     return@launch
                 }
@@ -3602,6 +3687,8 @@ class PairingCoordinator(
         job.invokeOnCompletion {
             outgoingFileJobs.remove(transferId, job)
             offeredFiles.remove(transferId)
+            confirmingFiles.remove(transferId)
+            connectedSession.personsFiles -= transferId
             outgoingResumes.remove(transferId)
             cameraTransferEnded(transferId)
             finishQueuedFile(transferId)
@@ -3700,8 +3787,7 @@ class PairingCoordinator(
         }
         val queueDevice = transferDevices[transferId]
         if (queueDevice != null && fileSendQueues[queueDevice]?.removePending(transferId) == true) {
-            removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled))
-            diagnostics.record("transfer", "cancelled")
+            endCancelled(transferId)
             return
         }
         val current = transferDevices[transferId]?.let(registry::session)
@@ -3719,36 +3805,59 @@ class PairingCoordinator(
         pendingFileAccepts.remove(transferId)?.complete(false)
         pendingFileCompletions.remove(transferId)?.complete(false)
         interruptedFiles.remove(transferId)
+        endCancelled(transferId)
+    }
+
+    /**
+     * Cancelled here on purpose: nothing to retry, so the source and its read grant go. Last, after the send's own work
+     * was stopped: a failure that work still reports must find the source, or the stream would list it as failed.
+     */
+    private fun endCancelled(transferId: String) {
+        if (outgoingFileSources.remove(transferId) != null) outgoingOwnershipChanged()
         removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled))
         diagnostics.record("transfer", "cancelled")
     }
 
-    fun cancelFileTransfer() {
-        fileSendQueues.keys.forEach { stopFileQueue(it, appContext.getString(R.string.file_status_cancelled), TransferEnd.CANCELLED) }
-        mutableFileTransfers.value.values.filter { it.active }.forEach { cancelFileTransfer(it.id) }
+    fun cancelFileTransfer() = cancelFileTransfers(mutableFileTransfers.value.values.filter { it.active }.map { it.id })
+
+    /** Waiting files first: cancelling the one that runs would start the next. */
+    fun cancelFileTransfers(transferIds: List<String>) {
+        val rows = mutableFileTransfers.value
+        transferIds.sortedBy { rows[it]?.queued != true }.forEach { cancelFileTransfer(it) }
     }
 
     /** Retries to the same device the file first went to. */
     fun retryFileTransfer(transferId: String) {
         scope.launch(Dispatchers.Main.immediate) {
+            val row = mutableFileTransfers.value[transferId]
             if (folderSender.owns(transferId)) {
-                mutableFileTransfers.value[transferId]?.deviceId?.takeIf(::sendsFoldersTo)?.let(folderSender::deviceReady)
+                val folderDevice = row?.deviceId ?: return@launch
+                // Offline, the folder resumes as soon as its device is back: Retry brings it back now.
+                if (registry.session(folderDevice) == null) retryNow(folderDevice)
+                else if (sendsFoldersTo(folderDevice)) folderSender.deviceReady(folderDevice)
                 return@launch
             }
             val uri = outgoingFileSources[transferId] ?: return@launch
-            val deviceId = transferDevices[transferId] ?: mutableFileTransfers.value[transferId]?.deviceId
+            val deviceId = transferDevices[transferId] ?: row?.deviceId
             if (deviceId == null || registry.session(deviceId) == null) {
-                removeFileTransfer(transferId, appContext.getString(R.string.file_status_reconnect), TransferEnd.FAILED)
+                // An interrupted file stays interrupted, so it still goes by itself on reconnect, also when the device came
+                // back and left again before this ran.
+                if (row?.outcome == TransferEnd.INTERRUPTED && row.deviceId in resumePeers) {
+                    interruptedFiles.putIfAbsent(transferId, InterruptedFile(row.deviceId!!, System.currentTimeMillis()))
+                }
+                removeFileTransfer(transferId, appContext.getString(R.string.file_status_reconnect),
+                    if (row?.outcome == TransferEnd.INTERRUPTED) TransferEnd.INTERRUPTED else TransferEnd.FAILED)
                 return@launch
             }
-            if (!isFeatureAvailable(BridgeyFeature.FILES, deviceId)) {
+            if (!canSendFilesTo(deviceId)) {
                 removeFileTransfer(transferId, appContext.getString(R.string.file_status_off_somewhere), TransferEnd.FAILED)
                 return@launch
             }
             // Keep F1's source until its read lease has moved to F2, before F2 can start.
-            val replacement = queueFiles(listOf(uri), deviceId,
+            val replacement = queueFiles(listOf(uri), deviceId, retryOf = row,
                 admit = { files -> attachDraftStore.replaceFileTransfer(transferId, files.single().first) }) ?: return@launch
             check(replacement != transferId)
+            waitingFiles.replaced(transferId, replacement)
             mutableFileTransfers.update { it - transferId }
             outgoingFileSources.remove(transferId)
             transferDevices.remove(transferId)
@@ -3776,6 +3885,19 @@ class PairingCoordinator(
         )
     }
 
+    /** Dismiss on one card: that transfer goes, every other keeps its Retry and its automatic resume. */
+    fun dismissTransfer(id: String) {
+        scope.launch(Dispatchers.Main.immediate) {
+            if (mutableFileTransfers.value[id]?.active != false) return@launch
+            outgoingFileSources.remove(id)
+            transferDevices.remove(id)
+            interruptedFiles.remove(id)
+            mutableFileTransfers.update { leaveBatch(it, id) - id }
+            reconcileAttachDraftOwnership()
+            refreshFileTransferSummary()
+        }
+    }
+
     fun clearTransferHistory() {
         scope.launch(Dispatchers.Main.immediate) {
             val inactiveIds = mutableFileTransfers.value.values.filterNot(FileTransferState::active).map(FileTransferState::id)
@@ -3800,6 +3922,7 @@ class PairingCoordinator(
         scope.launch(Dispatchers.Main.immediate) {
             callQuietHub.stop()
             callQuietSources.update(false)
+            phoneMedia.stop()
         }
         reconnecting = false
         synchronized(discoveryLock) {
@@ -3827,6 +3950,7 @@ class PairingCoordinator(
         presenceExpiry.clear()
         presenceChanged()
         quickActions.reset()
+        mutableDeviceMedia.value = emptyMap()
         macActions.reset()
         clipboardSessionEnded(null)
         server?.close()
@@ -3873,7 +3997,7 @@ class PairingCoordinator(
 
     /** One device's session ended: only its state, transfers and clipboard fetches go, and its reconnect starts. */
     private fun deviceDisconnected(deviceId: String, reason: String, agentSessionToken: String) {
-        scope.launch(Dispatchers.Main.immediate) { callQuietHub.disconnected(deviceId) }
+        scope.launch(Dispatchers.Main.immediate) { callQuietHub.disconnected(deviceId); phoneMedia.peersChanged() }
         dev.bridgey.android.connect.ConnectTiming.mark("app.disconnected", deviceId, reason)
         cancelTransfers(deviceId)
         clipboardSessionEnded(deviceId)
@@ -3883,6 +4007,7 @@ class PairingCoordinator(
         if (pendingPing?.first == deviceId) clearPingStatus()
         if (isAgent(deviceId)) agents.sessionEnded(deviceId, agentSessionToken)
         macActions.sessionEnded(deviceId)
+        mutableDeviceMedia.update { it - deviceId }
         devicePresence.remove(deviceId)
         presenceExpiry.remove(deviceId)?.cancel()
         presenceChanged()
@@ -4247,8 +4372,11 @@ class PairingCoordinator(
     }
 
     private fun receive(current: Session, message: Message) {
-        // An agent device speaks the agent kinds and what its grants cover; anything else from it is dropped.
-        if (current.agent && !dev.bridgey.android.agents.agentMaySend(message.kind)) {
+        // An agent device speaks the agent kinds, what its grants cover and answers to a file the person sent it;
+        // anything else from it is dropped.
+        if (current.agent && message.kind in dev.bridgey.android.agents.AGENT_FILE_ANSWER_KINDS) {
+            if (message.transferId?.let(current.personsFiles::contains) != true) return
+        } else if (current.agent && !dev.bridgey.android.agents.agentMaySend(message.kind)) {
             if (current.agentDropped++ == 0) BridgeyLogging.w(LogCategory.CONNECTION, "AGENT frame dropped kind=${message.kind.take(32)}")
             val ref = message.messageId
             if (ref != null && registry.isActive(current) && message.sessionId == current.id && current.acceptMessageId(ref)) {
@@ -4263,6 +4391,7 @@ class PairingCoordinator(
                 if (message.sessionId != current.id || !registry.isActive(current)) return
                 current.heartbeatSupported = true
                 current.send(Message(kind = "heartbeat.pong", sessionId = current.id, messageId = message.messageId))
+                if (phoneMediaAvailable(current)) scope.launch(Dispatchers.Main) { phoneMedia.heartbeat() }
             }
             "heartbeat.pong" -> {
                 if (message.sessionId == current.id && registry.isActive(current)) {
@@ -4624,7 +4753,7 @@ class PairingCoordinator(
                     clipboardOutbox.onCancelled(transferId)
                     current.send(Message(kind = "files.cancel.ack", sessionId = current.id, transferId = transferId))
                 }
-                else -> receiveFileCancel(current, message.transferId)
+                else -> receiveFileCancel(current, message)
             }
             "files.cancel.ack" -> message.transferId?.let {
                 if (folderSender.ownsFile(it)) return@let
@@ -4689,7 +4818,7 @@ class PairingCoordinator(
     }
 
     fun speedTestDevices(): List<Pair<String, String>> =
-        registry.connections().filter { registry.state(it.deviceId)?.remoteFastTransfers == true }.map { it.deviceId to it.peerName }
+        registry.connections().filter { !isAgent(it.deviceId) && it.state.remoteFastTransfers }.map { it.deviceId to it.peerName }
 
     /**
      * A binary frame (draft files_fast_draft1) from an authenticated session. A file chunk goes where the same chunk as
@@ -4823,7 +4952,7 @@ class PairingCoordinator(
             return
         }
         lastRemoteCallRequestAt = now
-        val result = remoteCallRequest.execute(number, settings.state.value.directCallsEnabled)
+        val result = remoteCallRequest.execute(number, settings.state.value.directCallsEnabled, current.peerName)
         current.send(Message(kind = result.wireKind, sessionId = current.id, messageId = messageId))
         diagnostics.record("calls", "request", outcome = result.name.lowercase())
         if (result == RemoteCallResult.STARTED) {
@@ -4900,7 +5029,7 @@ class PairingCoordinator(
         if (!written) {
             diagnostics.record("clipboard", if (rich) "rich_received" else "text_received", "write_failed")
             BridgeyLogging.w(LogCategory.CLIPBOARD, "CLIPBOARD write failed")
-            activityListener?.invoke(PeerEvent(PeerActivity.CLIPBOARD_RECEIVE_FAILED, current.remoteDeviceId, current.peerName, automatic = true))
+            clipProblem(appContext.getString(R.string.stream_clipboard_failed_title), R.string.stream_clipboard_failed_detail)
             current.send(Message(kind = "clipboard.ack", sessionId = current.id, messageId = messageId))
             return
         }
@@ -4913,9 +5042,8 @@ class PairingCoordinator(
         // Never the clip itself in an agent's activity.
         if (current.agent) agents.record(current.remoteDeviceId, dev.bridgey.android.agents.AuditAction.CLIPBOARD_SET, dev.bridgey.android.agents.AuditOutcome.DELIVERED)
         BridgeyLogging.line(LogLines.clipboard(BridgeyLogging.policy, "received", text.takeUnless { sensitive }))
-        activityListener?.invoke(
-            PeerEvent(PeerActivity.CLIPBOARD_RECEIVED, current.remoteDeviceId, current.peerName, text, sensitive, automatic = true),
-        )
+        clipHistory.record(ClipContent.Text(text), ClipDirection.RECEIVED, current.remoteDeviceId, current.peerName, sensitive)
+        activityListener?.invoke(PeerEvent(PeerActivity.CLIPBOARD_RECEIVED, current.remoteDeviceId, current.peerName, text))
         current.send(Message(kind = "clipboard.ack", sessionId = current.id, messageId = messageId))
     }
 
@@ -5109,7 +5237,10 @@ class PairingCoordinator(
             current.send(Message(kind = "files.cancel", sessionId = current.id, messageId = UUID.randomUUID().toString(), transferId = transferId,
                 nonce = encrypted.nonce, ciphertext = encrypted.ciphertext))
             markTransferCancelled(transferId)
-            if (admission is IncomingFileAdmission.NoSpace) mutableFileTransferStatus.value = appContext.getString(R.string.file_receive_no_space)
+            if (admission is IncomingFileAdmission.NoSpace) {
+                mutableFileTransferStatus.value = appContext.getString(R.string.file_receive_no_space)
+                fileRefusedForSpace(transferId, IncomingFileTransfer.sanitize(name), deviceId, current.peerName)
+            }
             diagnostics.record("transfer", "receive_refused", code)
             BridgeyLogging.i(LogCategory.FILES, "FILE refused code=$code transfer=${transferId.take(8)}")
             return
@@ -5409,29 +5540,50 @@ class PairingCoordinator(
             mutableFileTransferStatus.value = appContext.getString(R.string.file_status_verify_failed)
             return fail(current, "File verification failed")
         }
-        updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_saved, transfer.displayName), false, TransferEnd.RECEIVED)
+        updateFileTransfer(transferId, transfer.displayName, appContext.getString(R.string.file_status_saved, transfer.displayName), false, TransferEnd.RECEIVED, savedUri = savedUri)
         if (current.agent) {
             agents.record(
                 current.remoteDeviceId, dev.bridgey.android.agents.AuditAction.FILES_RECEIVE, dev.bridgey.android.agents.AuditOutcome.DELIVERED,
                 "${transfer.displayName}, ${transfer.expectedSize} bytes",
             )
         }
-        ReceivedFileNotifier.show(appContext, transfer.displayName, savedUri)
+        ReceivedFileNotifier.show(appContext, transfer.displayName, savedUri, current.peerName)
         current.send(Message(kind = "files.complete.ack", sessionId = current.id, transferId = transferId))
         BridgeyLogging.i(LogCategory.FILES, LogLines.file(BridgeyLogging.policy, "received", transferId, transfer.displayName))
     }
 
-    private fun receiveFileCancel(current: Session, transferId: String?) {
+    private fun receiveFileCancel(current: Session, message: Message) {
+        val transferId = message.transferId
         if (transferId == null || !ownsTransfer(current, transferId)) return
+        // A file this phone was sending did not arrive, whether the other end refused it or someone cancelled it there: it
+        // ends as failed, with Retry. A cancel that comes after the end changes nothing.
+        val row = mutableFileTransfers.value[transferId]
+        val sending = row?.outgoing ?: outgoingFileSources.containsKey(transferId)
         markTransferCancelled(transferId)
         // A cancel is someone saying they do not want the file: a kept partial goes too.
         incomingFiles.remove(transferId)?.let { endIncoming(it, keep = false) }
         outgoingFileJobs.remove(transferId)?.cancel()
         pendingFileAccepts.remove(transferId)?.complete(false)
         pendingFileCompletions.remove(transferId)?.complete(false)
-        removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled_by, current.peerName))
+        if (!sending) removeFileTransfer(transferId, appContext.getString(R.string.file_status_cancelled_by, current.peerName))
+        else if (row?.active == true) {
+            val reason = when (cancelCode(current, message)) {
+                dev.bridgey.android.folders.FolderCodes.INSUFFICIENT_SPACE -> R.string.ux_file_no_space_there
+                dev.bridgey.android.folders.FolderCodes.BUSY -> R.string.ux_file_busy_there
+                else -> R.string.file_status_refused
+            }
+            removeFileTransfer(transferId, appContext.getString(reason, current.peerName), TransferEnd.FAILED)
+        }
         current.send(Message(kind = "files.cancel.ack", sessionId = current.id, transferId = transferId))
         BridgeyLogging.i(LogCategory.FILES, LogLines.file(BridgeyLogging.policy, "cancellation received", transferId))
+    }
+
+    /** Why the other end refused a file, from the encrypted detail of its files.cancel; null when it does not say. */
+    private fun cancelCode(current: Session, message: Message): String? {
+        val key = current.pairingKey ?: return null
+        val plaintext = Crypto.decrypt(key, message.nonce ?: return null, message.ciphertext ?: return null) ?: return null
+        return runCatching { JSONObject(plaintext.toString(Charsets.UTF_8)) }.getOrNull()
+            ?.takeIf { it.optString("transferId") == message.transferId }?.optString("code")
     }
 
     /**
@@ -5439,17 +5591,28 @@ class PairingCoordinator(
      * device) that can resume there, to send again when it reconnects (Settings > Files > Resume interrupted files
      * automatically).
      */
-    private fun rememberInterrupted(deviceId: String?) {
-        val now = System.currentTimeMillis()
+    private fun rememberInterrupted(deviceId: String?) = keepInterrupted(
         mutableFileTransfers.value.values.filter {
             it.active && it.kind == TransferKind.FILE && outgoingFileSources.containsKey(it.id) && !incomingFiles.containsKey(it.id) &&
                 (deviceId == null || it.deviceId == deviceId) && it.deviceId in resumePeers
-        }.forEach { interruptedFiles[it.id] = InterruptedFile(it.deviceId!!, now) }
+        },
+    )
+
+    /** These go again on reconnect; where that needs no tap, a restart of Bridgey does not lose them either. */
+    private fun keepInterrupted(rows: List<FileTransferState>) {
+        val now = System.currentTimeMillis()
+        rows.forEach { row -> row.deviceId?.let { interruptedFiles[row.id] = InterruptedFile(it, now) } }
+        if (!settings.state.value.autoResumeFiles) return
+        waitingFiles.interrupted(
+            rows.filter { row -> row.deviceId?.let(::isAgent) == false }.sortedBy { it.startedAtMillis }
+                .mapNotNull { row -> outgoingFileSources[row.id]?.let { row to it } },
+            confirmingFiles::contains,
+        )
     }
 
     /**
      * [deviceId] is back with Files on and the resume key: the single files a disconnect interrupted within the last 24
-     * hours go again, in the order they were queued, unless Resume interrupted files automatically is off.
+     * hours go again, in the order they were queued, unless the person turned that off while it was a setting.
      */
     private fun resendInterrupted(deviceId: String) {
         if (interruptedFiles.values.none { it.deviceId == deviceId }) return
@@ -5463,6 +5626,14 @@ class PairingCoordinator(
         }.sortedBy { it.startedAtMillis }
         if (due.isNotEmpty()) BridgeyLogging.i(LogCategory.FILES, "FILE resending interrupted count=${due.size} peer=${deviceId.take(8)}")
         due.forEach { retryFileTransfer(it.id) }
+    }
+
+    /** An interrupted transfer that goes on without anyone here, once its device is back. */
+    fun resumesByItself(transfer: FileTransferState): Boolean = when {
+        transfer.folder != null -> transfer.folder.resumable
+        outgoingFileSources.containsKey(transfer.id) -> resumesByItself(transfer.id)
+        // The sender sends it again when both ends can resume.
+        else -> transfer.deviceId?.let(resumePeers::contains) == true
     }
 
     /**
@@ -5492,6 +5663,7 @@ class PairingCoordinator(
         active: Boolean,
         outcome: TransferEnd? = if (active) null else TransferEnd.FAILED,
         running: Boolean = false,
+        savedUri: Uri? = null,
     ) {
         val deviceId = transferDevices[id]
         val deviceName = deviceId?.let { device ->
@@ -5506,8 +5678,13 @@ class PairingCoordinator(
                 changed = false
                 return@update transfers
             }
+            // A file cancelled here stays cancelled: its own work, winding down, must not turn it into a failure.
+            if (outcome == TransferEnd.FAILED && previous?.active == false && previous.outcome == TransferEnd.CANCELLED) {
+                changed = false
+                return@update transfers
+            }
             changed = true
-            transfers + (id to FileTransferState(
+            batched(transfers + (id to FileTransferState(
                 id = id,
                 name = name,
                 status = status,
@@ -5517,8 +5694,11 @@ class PairingCoordinator(
                 retryable = !active && outgoingFileSources.containsKey(id),
                 deviceId = deviceId ?: previous?.deviceId,
                 deviceName = deviceName ?: previous?.deviceName.orEmpty(),
+                outgoing = previous?.outgoing ?: outgoingFileSources.containsKey(id),
+                batch = previous?.batch,
                 outcome = outcome,
-            ))
+                savedUri = savedUri ?: previous?.savedUri,
+            )), id, System.currentTimeMillis())
         }
         if (!changed) return
         pruneTransferHistory()
@@ -5540,14 +5720,14 @@ class PairingCoordinator(
         if (outgoingFileJobs[id] == null) cameraTransferEnded(id)
         mutableFileTransfers.update { transfers ->
             val previous = transfers[id] ?: return@update transfers
-            transfers + (id to previous.copy(
+            batched(transfers + (id to previous.copy(
                 status = status,
                 active = false,
                 progressPercent = null,
                 retryable = outgoingFileSources.containsKey(id),
                 queued = false,
                 outcome = outcome,
-            ))
+            )), id, System.currentTimeMillis())
         }
         pruneTransferHistory()
         refreshFileTransferSummary(status)
@@ -5556,11 +5736,7 @@ class PairingCoordinator(
     private fun pruneTransferHistory() {
         var discarded: Set<String> = emptySet()
         mutableFileTransfers.update { transfers ->
-            val active = transfers.values.filter(FileTransferState::active)
-            val history = transfers.values.filterNot(FileTransferState::active)
-                .sortedByDescending(FileTransferState::startedAtMillis)
-                .take(MAX_TRANSFER_HISTORY)
-            val retained = (active + history).associateBy(FileTransferState::id)
+            val retained = retainedTransfers(transfers)
             discarded = transfers.keys - retained.keys
             retained
         }
@@ -5918,6 +6094,9 @@ class PairingCoordinator(
         featureValues.put(LAN_FIRST_DRAFT2_FEATURE_KEY, true)
         // Draft, edition only: a Mac may control this phone inside a screen share, only while it has a grant here.
         featureValues.put(dev.bridgey.android.control.PHONE_CONTROL_FEATURE_KEY, phoneControlAdvertised(current.remoteDeviceId))
+        // Draft, edition only: this phone's player shows on that device too (media/PhoneMediaSource.kt), while Media is on.
+        featureValues.put(dev.bridgey.android.media.MEDIA_PEERS_FEATURE_KEY,
+            settings.isEnabled(BridgeyFeature.MEDIA, current.remoteDeviceId) && current.envelopeKey != null)
         val payload = JSONObject()
             .put("version", 1)
             .put("features", featureValues)
@@ -5988,7 +6167,11 @@ class PairingCoordinator(
                 remoteConnect = drafts[dev.bridgey.android.connect.CONNECT_FEATURE_KEY] == true,
                 remoteLanFirst = lanFirst,
                 remotePhoneControl = phoneControl,
+                remoteEdit = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.remote.REMOTE_EDIT_FEATURE_KEY),
+                remoteMediaPeers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MEDIA_PEERS_FEATURE_KEY),
+                remoteShowsPlayers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MAC_ONLY_FEATURE_KEY),
                 remoteAgentsMirror = !current.agent && drafts[dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY] == true,
+                remoteInbox = current.agent && current.envelopeKey != null && current.peerLarge && received[BridgeyFeature.FILES] != false,
                 remoteCodesDetect = current.agent && drafts[dev.bridgey.android.agents.CODES_DETECT_FEATURE_KEY] == true,
                 battery = state.battery.takeIf { received[BridgeyFeature.BATTERY] != false },
                 ringing = state.ringing && received[BridgeyFeature.FIND_DEVICE] != false,
@@ -6001,7 +6184,7 @@ class PairingCoordinator(
         if (current.agent) {
             // An agent's map lists what it can do; this phone starts nothing towards it. Once per session, the endings
             // of its questions go now, and Connect anywhere sets up the pair secret.
-            scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged() }
+            scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged(); phoneMedia.peersChanged() }
             publish()
             if (!current.agentStarted) {
                 current.agentStarted = true
@@ -6023,7 +6206,7 @@ class PairingCoordinator(
         if (received[BridgeyFeature.FILES] == false) stopFileQueue(deviceId, appContext.getString(R.string.file_status_off_on, current.peerName))
         if (received[BridgeyFeature.FIND_DEVICE] == false && phoneRingingFrom == deviceId) stopPhoneRinging()
         val isTarget = registry.target(selectedDeviceId) == deviceId
-        scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged() }
+        scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged(); phoneMedia.peersChanged() }
         if (isTarget && received[BridgeyFeature.CLIPBOARD] == false) mutableClipboardStatus.value = null
         if (received[BridgeyFeature.PING] == false && pendingPing?.first == deviceId) clearPingStatus()
         publish()
@@ -6035,6 +6218,8 @@ class PairingCoordinator(
         if (sendsFoldersTo(deviceId)) folderSender.deviceReady(deviceId)
         // Single files a disconnect interrupted go again and resume from what it kept (files_resume_draft1).
         resendInterrupted(deviceId)
+        // Files sent while this computer was away go now.
+        scope.launch { waitingFiles.deviceReady(deviceId) }
         // Focus sync: a Mac that understands it hears this phone's Do Not Disturb once per map.
         if (drafts[dev.bridgey.android.focus.FOCUS_SYNC_FEATURE_KEY] == true && focusSync.advertised()) focusSync.peerReady(deviceId)
         if (!isFeatureAvailable(BridgeyFeature.CAMERA, deviceId)) endCameraRequest(deviceId)
@@ -6129,6 +6314,54 @@ class PairingCoordinator(
 
     /** The reset UI calls this before any hooks or data deletion; no player is resumed. */
     fun prepareCallMediaReset(): Boolean = callMediaPlatform.prepareForReset()
+
+    // MARK: This phone's player on other devices (draft media_peers_draft1)
+
+    private fun phoneMediaAvailable(current: Session): Boolean {
+        val remote = registry.state(current.remoteDeviceId) ?: return false
+        return registry.isActive(current) && dev.bridgey.android.media.phoneMediaAllowed(
+            mediaHere = settings.isEnabled(BridgeyFeature.MEDIA, current.remoteDeviceId),
+            mediaThere = remote.remoteFeatures[BridgeyFeature.MEDIA] == true,
+            peersThere = remote.remoteMediaPeers,
+            showsPlayers = remote.remoteShowsPlayers,
+            protocol2 = current.envelopeKey != null,
+            restricted = current.agent || isAgent(current.remoteDeviceId),
+        )
+    }
+
+    /** Set by the application: this app is left out of the notification history. */
+    @Volatile var keptOutOfHistory: (packageName: String) -> Boolean = { false }
+
+    /** An app the person turned off in Notification apps, or left out of the history, does not show what it plays either. */
+    private fun mediaMayLeave(packageName: String): Boolean =
+        packageName !in settings.state.value.disabledNotificationPackages && !keptOutOfHistory(packageName)
+
+    private fun phoneMediaPeers(): Map<String, String> = registry.connectedIds().mapNotNull { id ->
+        registry.session(id)?.takeIf(::phoneMediaAvailable)?.let { id to it.id }
+    }.toMap()
+
+    private fun sendPhoneMedia(deviceId: String, sessionId: String, payload: JSONObject) {
+        val current = registry.session(deviceId)?.takeIf { it.id == sessionId } ?: return
+        scope.launch(settingsLane) {
+            if (phoneMediaAvailable(current)) sendEncrypted(current, "media.state", payload.toString().toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    /** A command from a device that shows this phone's player; its sequence was checked already. */
+    private fun receivePhoneMediaCommand(current: Session, payload: JSONObject) {
+        val id = payload.optString("requestId")
+        if (payload.opt("version") != 1 || runCatching { UUID.fromString(id) }.isFailure) return
+        scope.launch(Dispatchers.Main) {
+            val accepted = phoneMediaAvailable(current) && phoneMedia.command(payload.opt("action") as? String, payload.opt("value") as? String)
+            sendQuickPayloadTo(current, "quick.result", JSONObject().put("version", 1).put("requestId", id)
+                .put("feature", BridgeyFeature.MEDIA.key).put("accepted", accepted))
+        }
+    }
+
+    /** Notification access came or went: it is what lets Bridgey see the media sessions. */
+    fun phoneMediaAccessChanged() {
+        scope.launch(Dispatchers.Main.immediate) { phoneMedia.accessChanged() }
+    }
 
     // MARK: Update all (draft updates_draft1)
 
@@ -6652,7 +6885,7 @@ class PairingCoordinator(
     }
 
     /**
-     * An existing kind from an agent (Set your clipboard, Ring this phone, Send you files): its grant and rate limit
+     * An existing kind from an agent (Set your clipboard, Ring your phone, Send you files): its grant and rate limit
      * first. A refusal answers agent.request_result and is recorded as [action].
      */
     private fun admitAgentRequest(
@@ -6899,6 +7132,7 @@ class PairingCoordinator(
         /** An agent's ring stops by itself after this long. */
         const val AGENT_RING_MILLIS = 60_000L
         const val CLIPBOARD_CACHE_DIRECTORY = "clipboard-cache"
+        private const val CLIP_HISTORY_PRUNE_MILLIS = 6L * 60 * 60 * 1000
         const val FOLDER_JOURNAL_DIRECTORY = "folder-transfers"
         const val FOLDER_SEND_JOURNAL_DIRECTORY = "folder-sends"
 
@@ -6970,8 +7204,14 @@ class PairingCoordinator(
         /** The peer's latest features.update shows files_large_draft1. */
         @Volatile var peerLarge = false
 
-        /** Single files up to 256 GiB with this peer (FileLimits.kt): both show the key, on protocol 2. */
-        val largeFiles: Boolean get() = peerLarge && envelopeKey != null
+        /**
+         * Single files up to 256 GiB with this peer (FileLimits.kt): both show the key, on protocol 2. This phone does
+         * not show it to an agent, whose limit for a file from here is 10 GiB.
+         */
+        val largeFiles: Boolean get() = peerLarge && envelopeKey != null && !agent
+
+        /** Files the person is sending on this session: the only ones an agent's session carries (AgentFiles.kt). */
+        val personsFiles: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
         /** The peer's latest features.update shows files_parallel_draft1. */
         @Volatile var peerParallel = false
@@ -7062,7 +7302,8 @@ class PairingCoordinator(
 
         /**
          * An agent device (platform `cli`): set once the session authenticated. From then on only the kinds
-         * [dev.bridgey.android.agents.phoneMaySendToAgent] allows leave this phone on it.
+         * [dev.bridgey.android.agents.phoneMaySendToAgent] allows leave this phone on it, and the files the person
+         * sends ([personsFiles]).
          */
         @Volatile var agent = false
 
@@ -7133,8 +7374,8 @@ class PairingCoordinator(
          * Counts as a file chunk for the media lane, like a files.chunk message.
          */
         fun sendFast(kind: Int, id: String, sequence: Long, plaintext: ByteArray, length: Int = plaintext.size): Boolean {
-            // Binary frames carry this phone's files and speed tests: never to an agent.
-            if (agent) return false
+            // Binary frames carry this phone's files and speed tests: to an agent only a file the person sent it.
+            if (agent && (kind != FastFrame.CHUNK_KIND || id !in personsFiles)) return false
             val context = binaryContext ?: return false
             // One frame buffer per sending thread, reused for every chunk (no 256 KiB garbage per chunk).
             val needed = runCatching { fastFrameSize(id, length) }.getOrElse { return false }
@@ -7158,8 +7399,11 @@ class PairingCoordinator(
 
         private fun write(message: Message): Boolean = synchronized(writeLock) {
             if (closed) return@synchronized false
-            // The phone never pushes its own clipboard, notifications, files, texts or settings to an agent.
-            if (agent && !dev.bridgey.android.agents.phoneMaySendToAgent(message.kind)) {
+            // The phone never pushes its own clipboard, notifications, texts or settings to an agent, and files only
+            // when the person sent them.
+            if (agent && !dev.bridgey.android.agents.phoneMaySendToAgent(message.kind) &&
+                !dev.bridgey.android.agents.personsFileToAgent(message.kind, message.transferId, personsFiles)
+            ) {
                 BridgeyLogging.w(LogCategory.CONNECTION, "AGENT send refused kind=${message.kind.take(32)}")
                 return false
             }

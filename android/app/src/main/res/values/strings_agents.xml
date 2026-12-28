@@ -5,12 +5,11 @@
 -->
 <resources>
     <!-- wording: page and tabs -->
-    <string name="agent_page">Devices and permissions</string>
-    <string name="agent_section">What this agent can do</string>
+    <string name="agent_section">What this server can do</string>
     <string name="agent_tab_permissions">Permissions</string>
     <string name="agent_tab_activity">Activity</string>
-    <string name="agent_badge">Agent</string>
-    <string name="agent_subtitle">Command-line agent on %1$s</string>
+    <string name="agent_badge">Server</string>
+    <string name="agent_subtitle">bridgey command on %1$s</string>
     <string name="agent_export">Export activity</string>
     <string name="agent_clear">Clear activity</string>
     <string name="agent_empty">Nothing yet</string>
@@ -19,31 +18,30 @@
     <string name="agent_grant_files">Send you files</string>
     <string name="agent_grant_files_detail">To Download/Bridgey/%1$s</string>
     <string name="agent_grant_clipboard">Set your clipboard</string>
-    <string name="agent_grant_clipboard_detail">Text it copies lands on this phone</string>
+    <string name="agent_grant_clipboard_detail">Text it copies lands on your phone</string>
     <string name="agent_grant_clipboard_request">Ask for your clipboard</string>
     <string name="agent_grant_clipboard_request_detail">You tap Send each time</string>
     <string name="agent_grant_notify">Send you notifications</string>
     <string name="agent_grant_notify_detail">In Agent messages</string>
     <string name="agent_grant_ask">Ask you questions</string>
     <string name="agent_grant_ask_detail">In Agent questions, with answer buttons</string>
-    <string name="agent_grant_ring">Ring this phone</string>
+    <string name="agent_grant_ring">Ring your phone</string>
     <string name="agent_grant_ring_detail">Stops by itself after 60 seconds</string>
     <string name="agent_grant_battery">See battery</string>
     <string name="agent_grant_battery_detail">Level and charging</string>
     <string name="agent_grant_codes">Read codes</string>
     <string name="agent_grant_codes_detail">One-time codes your Mac finds in messages and mail</string>
     <string name="agent_trust_row">Trust as my device</string>
-    <string name="agent_trust_row_detail">Paired over your tailnet, so it gets nothing until you trust it. Do this only for your own Mac or phone.</string>
+    <string name="agent_trust_row_detail">Paired over your tailnet, so it gets nothing until you trust it. Do this only for your own device.</string>
     <string name="agent_trust_title">Trust %1$s as your device?</string>
-    <string name="agent_trust_body">It then gets what your other Macs get here (notifications, clipboard, files), as set in its permissions. A device that says it is a server stays restricted.</string>
+    <string name="agent_trust_body">It then gets what your other devices get here (notifications, clipboard, files), as set in its permissions. A device that says it is a server stays restricted.</string>
     <string name="agent_trust_confirm">Trust</string>
     <string name="agent_grant_codes_detect">Detect codes</string>
-    <string name="agent_grant_codes_detect_detail">Reads your code messages when no Mac is reading</string>
+    <string name="agent_grant_codes_detect_detail">Reads your code messages when no other device is reading</string>
     <string name="agent_grant_notifications">Read your notifications</string>
     <string name="agent_grant_notifications_detail">Current notifications allowed by the phone; read only</string>
 
     <!-- wording: states and windows -->
-    <string name="agent_state_on">On</string>
     <string name="agent_state_off">Off</string>
     <string name="agent_state_waiting">Waiting for you</string>
     <string name="agent_until_time">On until %1$s</string>
@@ -97,7 +95,7 @@
     <string name="agent_audit_notify">Sent a notification</string>
     <string name="agent_audit_ask">Asked a question</string>
     <string name="agent_audit_answer">Got your answer</string>
-    <string name="agent_audit_ring">Rang this phone</string>
+    <string name="agent_audit_ring">Rang your phone</string>
     <string name="agent_audit_ping">Checked the connection</string>
     <string name="agent_audit_battery">Saw battery</string>
     <string name="agent_audit_clipboard_set">Set your clipboard</string>

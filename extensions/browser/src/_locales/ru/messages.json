@@ -76,7 +76,7 @@
     "description": "Heading when the native messaging host is not installed"
   },
   "errorNotInstalledDetail": {
-    "message": "В настройках Bridgey нажмите «Установить» рядом с пунктом «Расширения для браузеров». Bridgey должен быть установлен на этом компьютере.",
+    "message": "В настройках Bridgey найдите «Расширения для браузеров» и нажмите «Установить» или включите переключатель. Bridgey должен быть установлен на этом компьютере.",
     "description": "Detail"
   },
   "errorAppNotRunning": {

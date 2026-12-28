@@ -6,7 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bridgey.android.folders.DEFAULT_PLACE_ID
 import dev.bridgey.android.folders.DestinationAnswer
+import dev.bridgey.android.folders.DestinationMode
 import dev.bridgey.android.folders.FolderQuestion
 import dev.bridgey.android.folders.PlacesStore
 import dev.bridgey.android.folders.destinationLabel
@@ -36,6 +39,10 @@ import dev.bridgey.android.ui.theme.BridgeyTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** A removed place's grant is released by then at the latest, even when its notice waits on a page that shows none. */
+private const val REMOVED_PLACE_UNDO_MILLIS = 60_000L
 
 /** What the folder tree picker is open for. */
 private sealed interface TreePurpose {
@@ -156,14 +163,10 @@ fun rememberFolderUi(
             ?: if (state.folderDefaultPlace == DEFAULT_PLACE_ID) "Download/Bridgey" else context.getString(R.string.place_not_available)
         FolderSettingsState(
             mode = state.folderMode,
-            policy = state.folderConflict,
             defaultPlaceId = state.folderDefaultPlace,
             places = sheetPlaces.ifEmpty { FolderSettingsState().places },
             allowReplace = state.allowReplaceFromOtherDevices,
-            includeHidden = state.folderIncludeHidden,
-            includeSystem = state.folderIncludeSystem,
             allowBrowse = state.allowBrowseFromOtherDevices,
-            autoResume = state.autoResumeFiles,
             supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
             defaultLabelOverride = defaultLabel,
         )
@@ -172,13 +175,9 @@ fun rememberFolderUi(
         settingsState = folderSettings,
         settingsActions = FolderSettingsActions(
             setMode = settings::setFolderMode,
-            setPolicy = settings::setFolderConflict,
             setDefaultPlace = settings::setFolderDefaultPlace,
             setAllowReplace = settings::setAllowReplaceFromOtherDevices,
-            setIncludeHidden = settings::setFolderIncludeHidden,
-            setIncludeSystem = settings::setFolderIncludeSystem,
             setAllowBrowse = settings::setAllowBrowseFromOtherDevices,
-            setAutoResume = settings::setAutoResumeFiles,
             openPlaces = openPlaces,
         ),
         placesState = PlacesScreenState(placeRows, defaultFullAccess, browsable = settingsState.allowBrowseFromOtherDevices),
@@ -199,11 +198,27 @@ fun rememberFolderUi(
                 picker.launch(places.firstOrNull { it.placeId == placeId }?.treeUri?.let(Uri::parse))
             },
             remove = { placeId ->
-                val label = places.firstOrNull { it.placeId == placeId }?.label
-                pairing.placesStore.remove(placeId)
-                settings.forgetPlace(placeId)
-                // Mode (c) whose default went asks on the phone from now on (D15); it never falls back silently.
-                if (settingsState.folderDefaultPlace == placeId && label != null) say(context.getString(R.string.places_removed_default, label))
+                pairing.placesStore.remove(placeId)?.let { place ->
+                    // Mode (c) whose default went asks on the phone from now on (D15); it never falls back silently.
+                    val wasDefault = settingsState.folderMode == DestinationMode.FIXED && settingsState.folderDefaultPlace == placeId
+                    val message = context.getString(if (wasDefault) R.string.places_removed_default else R.string.places_removed, place.label)
+                    scope.launch {
+                        var undone = false
+                        try {
+                            snackbar.currentSnackbarData?.dismiss()
+                            val answer = withTimeoutOrNull(REMOVED_PLACE_UNDO_MILLIS) {
+                                snackbar.showSnackbar(message, actionLabel = context.getString(R.string.places_undo), duration = SnackbarDuration.Long)
+                            }
+                            undone = answer == SnackbarResult.ActionPerformed && pairing.placesStore.undoRemoval(place)
+                        } finally {
+                            // Also when the screen goes away: nothing is left waiting.
+                            if (!undone) {
+                                pairing.placesStore.finishRemoval(place)
+                                settings.forgetPlace(placeId)
+                            }
+                        }
+                    }
+                }
             },
             rename = { placeId, label -> pairing.placesStore.rename(placeId, label) },
         ),

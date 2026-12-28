@@ -41,6 +41,10 @@ LOGS="$OUT/logs"
 SHOTS="$OUT/screenshots"
 RESULTS="$OUT/test-results"
 BUILD="$IOS/build"
+# After an Xcode update every simctl call waits, without end, for a setup that needs an administrator.
+if [ "$CORE_ONLY" = 0 ] && ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
+  die "Xcode on this Mac is not set up yet. Run once: sudo xcodebuild -runFirstLaunch"
+fi
 rm -rf "$OUT"
 mkdir -p "$LOGS" "$SHOTS" "$RESULTS"
 

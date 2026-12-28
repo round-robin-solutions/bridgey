@@ -94,7 +94,7 @@ final class PhoneFilesModelTests: XCTestCase {
         let gone = answering("list")
         files.load(trip)
         event("list", ["requestId": gone, "error": "not_found"])
-        XCTAssertEqual(files.listings[trip]?.error, "This item is no longer on the phone.")
+        XCTAssertEqual(files.listings[trip]?.error, "This item is no longer on Pixel 9.")
     }
 
     func testPhotosAreAMediaList() {
@@ -169,7 +169,7 @@ final class PhoneFilesModelTests: XCTestCase {
     func testWhyNothingShows() {
         client.phoneAnswers["status"] = ["ok": true, "available": false, "files": true]
         files.show(Self.phone)
-        XCTAssertEqual(files.statusText, "Turn on Let other devices browse this phone in Bridgey on Pixel 9.")
+        XCTAssertEqual(files.statusText, "Turn on “Let other devices browse this phone” in Bridgey on Pixel 9.")
         XCTAssertNil(last("places"))
         XCTAssertEqual(files.problem("interrupted"), "It stopped: Pixel 9 disconnected.")
         XCTAssertEqual(files.problem("whatever"), "Something went wrong on Pixel 9.")

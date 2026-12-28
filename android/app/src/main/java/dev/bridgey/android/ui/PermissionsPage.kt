@@ -175,6 +175,14 @@ private fun PermissionRowItem(shape: Shape, entry: PermissionEntry, textMessages
     }
 }
 
+/** Notifications card, while Android shows none of Bridgey's own: in the open, as the Settings home warns about it. */
+internal fun GroupScope.appNotificationsOffRow(actions: SettingsActions) = row { shape ->
+    ListRow(
+        shape, stringResource(R.string.settings_app_notifications), stringResource(R.string.settings_app_notifications_off),
+        BridgeyIcons.Notifications, Tint.NEUTRAL, detailWarning = true, onClick = actions.appNotifications,
+    ) { ManageLabel(false) }
+}
+
 @Composable
 fun PermissionStateChip(state: PermissionState) {
     when (state) {

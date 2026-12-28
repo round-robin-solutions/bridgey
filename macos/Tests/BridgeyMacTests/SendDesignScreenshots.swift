@@ -205,7 +205,7 @@ final class SendDesignScreenshots: XCTestCase {
                                   peers: [DiscoveredPeer(serviceName: "OnePlus 11", deviceIDHint: phoneID, deviceNameHint: "OnePlus 11",
                                                          platformHint: "android", protocolVersionHint: 1, host: "10.0.0.2", port: 4000)],
                                   state: model.state)
-        model.battery = RemoteBatteryStatus(level: 76, isCharging: true)
+        model.batteries = [phoneID: RemoteBatteryStatus(level: 76, isCharging: true)]
         model.now = now
         model.available = Set(BridgeyFeature.allCases)
         model.clipboardLine = "Room 2 at 4, bring the deck"
@@ -256,7 +256,7 @@ final class SendDesignScreenshots: XCTestCase {
         var sent = TrayViewState()
         sent.targets = state.targets
         sent.targetID = phoneID
-        sent.banner = "Sent 5 items to OnePlus 11"
+        sent.banner = .of(.sent, count: 5, device: "OnePlus 11")
         try write(TrayView(state: sent, actions: TrayActions()).frame(height: 360), scheme: .light, name: "mac-tray-sent-light")
     }
 

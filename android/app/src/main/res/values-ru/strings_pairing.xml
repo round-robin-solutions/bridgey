@@ -13,11 +13,10 @@
     <string name="pairing_allow_wait_title">Разрешите сопряжение на %1$s</string>
     <string name="pairing_allow_wait_body">Откройте Bridgey на %1$s и нажмите «Разрешить сопряжение».</string>
     <string name="pairing_paired_title">Связано с %1$s</string>
-    <string name="pairing_paired_body">Теперь устройства подключаются сами в одной сети Wi-Fi. Дальше выберите, чем делиться.</string>
+    <string name="pairing_paired_body">Теперь устройства подключаются сами в одной сети Wi-Fi.</string>
     <string name="pairing_done">Готово</string>
     <string name="pairing_failed_title">Сопряжение не завершено</string>
     <string name="pairing_try_again">Попробовать снова</string>
-    <string name="pairing_code_label">Код</string>
 
     <string name="pairing_failed_mismatch_remote">На %1$s ответили, что коды не совпадают. Ничего не сопряжено. Попробуйте снова и проверьте, что на обоих экранах один и тот же код.</string>
     <string name="pairing_failed_mismatch_local">Ничего не сопряжено. Если коды правда различались, другое устройство может выдавать себя за %1$s. Попробуйте снова.</string>
@@ -41,6 +40,6 @@
     <string name="pairing_request_body">Разрешайте, только если сопрягаете его сейчас.</string>
     <string name="pairing_allow">Разрешить сопряжение</string>
     <string name="pairing_ready_title">Готов к сопряжению · %1$s</string>
-    <string name="pairing_ready_body">Выберите этот телефон на Mac, чтобы выполнить сопряжение.</string>
+    <string name="pairing_ready_body">Выберите этот телефон на другом устройстве, чтобы выполнить сопряжение.</string>
     <string name="pairing_ready_held">Готов к сопряжению, пока открыт этот экран</string>
 </resources>

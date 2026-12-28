@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home: the send bar and the live cards. -->
+    <string name="composer_send">Отправить</string>
+    <string name="composer_clipboard_off">Буфер выключен</string>
+    <string name="composer_blocked_no_device">Сначала добавьте устройство</string>
+    <string name="composer_blocked_clipboard_here">Буфер обмена для %1$s выключен на этом телефоне</string>
+    <string name="composer_blocked_files_here">Передача файлов для %1$s выключена на этом телефоне</string>
+    <string name="live_transfer_to">На %1$s</string>
+    <string name="live_transfer_from">С %1$s</string>
+    <plurals name="live_batch_sending_files">
+        <item quantity="one">Отправка %1$d файла на %2$s</item>
+        <item quantity="few">Отправка %1$d файлов на %2$s</item>
+        <item quantity="many">Отправка %1$d файлов на %2$s</item>
+        <item quantity="other">Отправка %1$d файла на %2$s</item>
+    </plurals>
+    <plurals name="live_batch_sending_photos">
+        <item quantity="one">Отправка %1$d фото на %2$s</item>
+        <item quantity="few">Отправка %1$d фото на %2$s</item>
+        <item quantity="many">Отправка %1$d фото на %2$s</item>
+        <item quantity="other">Отправка %1$d фото на %2$s</item>
+    </plurals>
+    <plurals name="live_batch_waiting_files">
+        <item quantity="one">%1$d файл для %2$s</item>
+        <item quantity="few">%1$d файла для %2$s</item>
+        <item quantity="many">%1$d файлов для %2$s</item>
+        <item quantity="other">%1$d файла для %2$s</item>
+    </plurals>
+    <plurals name="live_batch_waiting_photos">
+        <item quantity="one">%1$d фото для %2$s</item>
+        <item quantity="few">%1$d фото для %2$s</item>
+        <item quantity="many">%1$d фото для %2$s</item>
+        <item quantity="other">%1$d фото для %2$s</item>
+    </plurals>
+    <plurals name="live_batch_not_sent">
+        <item quantity="one">%1$d файл не отправлен на %2$s</item>
+        <item quantity="few">%1$d файла не отправлены на %2$s</item>
+        <item quantity="many">%1$d файлов не отправлено на %2$s</item>
+        <item quantity="other">%1$d файла не отправлено на %2$s</item>
+    </plurals>
+    <string name="live_batch_receiving_files">Получение файлов с %1$s</string>
+    <string name="live_batch_receiving_photos">Получение фото с %1$s</string>
+    <string name="live_batch_sent_count">Отправлено %1$d из %2$d</string>
+    <string name="live_batch_received_count">Получено: %1$d</string>
+    <string name="live_batch_failed_count">Не отправлено: %1$d</string>
+    <string name="live_batch_more">и ещё %1$d</string>
+    <string name="live_batch_cancel_file">Отменить %1$s</string>
+    <string name="live_batch_retry_file">Повторить %1$s</string>
+</resources>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Send to device: progress, files that wait for a computer, switches turned on from the sheet, launcher shortcuts. -->
+<resources>
+    <string name="ux_share_bridgey_off">Bridgey is turned off.</string>
+    <string name="ux_share_turn_on_bridgey">Turn on Bridgey</string>
+    <string name="ux_share_turn_on_files">Turn on Files</string>
+    <string name="ux_share_turn_on_links">Turn on Links</string>
+    <string name="ux_share_turn_on_clipboard">Turn on Clipboard</string>
+    <string name="ux_share_off_here">Turned off on this phone</string>
+    <string name="ux_share_off_there">Turned off on %1$s</string>
+    <string name="ux_share_server">Server</string>
+
+    <string name="ux_share_progress">%1$d of %2$d sent</string>
+    <string name="ux_share_continue">Continue in background</string>
+    <string name="ux_share_keep_open">Keep this open until everything is sent.</string>
+    <string name="ux_share_resumes">The connection dropped. The rest goes when %1$s reconnects.</string>
+
+    <string name="ux_share_offline">%1$s is offline.</string>
+    <string name="ux_share_offline_waits">Offline. Files go when it reconnects.</string>
+    <string name="ux_share_send_later">Send when it reconnects</string>
+    <string name="ux_share_will_send">It goes when %1$s reconnects, within 24 hours.</string>
+    <string name="ux_share_waiting">Waiting for %1$s to reconnect</string>
+    <string name="ux_share_too_many">Too many files are waiting already. Cancel some in Bridgey first.</string>
+    <string name="ux_share_no_space">There is not enough free space on this phone to keep a copy until then.</string>
+    <string name="ux_share_folders_need_connection">Folders can only be sent while %1$s is connected.</string>
+    <string name="ux_share_server_files_only">%1$s takes files, not folders.</string>
+
+    <string name="ux_share_not_sent_one">%1$s was not sent</string>
+    <plurals name="ux_share_not_sent">
+        <item quantity="one">%1$d file was not sent</item>
+        <item quantity="other">%1$d files were not sent</item>
+    </plurals>
+    <string name="ux_share_unsure_one">%1$s may not have been sent</string>
+    <plurals name="ux_share_unsure">
+        <item quantity="one">%1$d file may not have been sent</item>
+        <item quantity="other">%1$d files may not have been sent</item>
+    </plurals>
+    <string name="ux_share_expired">%1$s did not reconnect within 24 hours. Share again to send.</string>
+    <string name="ux_share_source_gone">Bridgey can no longer read what you shared. Share again to send.</string>
+    <string name="ux_share_unsure_body">The connection ended while %1$s was saving. Check there before you send again.</string>
+
+    <string name="ux_share_shortcut_copied">Send copied item</string>
+    <string name="ux_share_shortcut_files">Send files</string>
+    <string name="ux_share_shortcut_remote">%1$s remote</string>
+    <string name="ux_share_clipboard_unread">Bridgey could not read what you copied. Tap Send in Bridgey.</string>
+</resources>

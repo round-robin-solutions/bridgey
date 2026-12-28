@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings with fewer switches (27 Dec 2026). -->
+    <string name="clipboard_text_only">Text only. Turn Clipboard off and on to include images and files.</string>
+    <string name="auto_clipboard_left_out">Not with %1$s. Turn this off and on to use it with every device.</string>
+    <string name="find_ping_detail">Ring this phone from another device, or check that a device answers</string>
+    <string name="calls_access_missing">Needed to answer and end calls from your computer</string>
+    <string name="call_quiet_devices">Devices for quiet media</string>
+    <string name="control_mode_not_shared">Not shared</string>
+    <string name="control_mode_not_shared_detail">Cannot see or control this phone.</string>
+    <string name="connect_reset_needs_on">Turn on Connect away from home first</string>
+    <string name="places_removed">%1$s removed</string>
+    <string name="places_undo">Undo</string>
+    <plurals name="settings_sync_kept_here">
+        <item quantity="one">%d setting stays on this phone. Turn sync off and on to include it.</item>
+        <item quantity="other">%d settings stay on this phone. Turn sync off and on to include them.</item>
+    </plurals>
+</resources>

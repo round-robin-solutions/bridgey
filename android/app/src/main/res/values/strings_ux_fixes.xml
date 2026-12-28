@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_setup_quick_browse">With Files on, paired devices can browse this phone. Turn that off in Settings › Sharing › Files.</string>
+    <string name="ux_file_no_space_there">Not enough space on %1$s for that file</string>
+    <string name="ux_file_busy_there">%1$s is busy with other files. Try again in a moment.</string>
+    <string name="ux_agent_clipboard_unread">Bridgey could not read what you copied. Tap Send again.</string>
+</resources>

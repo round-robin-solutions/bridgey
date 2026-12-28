@@ -7,4 +7,12 @@
     <cache-path
         name="camera"
         path="camera/" />
+    <!-- Clipboard history items being shared or sent (ClipHistoryStore.EXPORTS), gone after a day. -->
+    <cache-path
+        name="clips"
+        path="clips/" />
+    <!-- Copies of shared files another app would let Bridgey read only while the share sheet is open. -->
+    <files-path
+        name="shared"
+        path="shared-files/" />
 </paths>

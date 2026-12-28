@@ -1,16 +1,17 @@
 package dev.bridgey.android
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import java.net.URI
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
@@ -81,6 +82,12 @@ data class LinkSendResult(val outcome: Outcome, val serial: Long) {
     enum class Outcome { OPENED, QUEUED, DECLINED, NOT_CONFIRMED, NOT_SENT }
 }
 
+/** A link another device sent here. */
+data class ReceivedLink(val url: String, val deviceId: String?, val deviceName: String, val atMillis: Long)
+
+/** A link this phone sent that reached [deviceId], opened there or waiting to be. */
+data class SentLink(val url: String, val deviceId: String, val deviceName: String)
+
 class QuickActions(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -93,8 +100,16 @@ class QuickActions(
     private val sendTo: (String, String, JSONObject) -> Boolean = { _, kind, payload -> send(kind, payload) },
     private val linksOpenFor: (String) -> Boolean = { linksOpenSupported() },
     private val sessionIdFor: (String) -> String? = { null },
+    /** This phone allows [BridgeyFeature] for a device, connected or not: a link stays when its sender goes away. */
+    private val allowedHere: (BridgeyFeature, String) -> Boolean = availableFor,
+    private val nameFor: (String) -> String? = { null },
+    /** The device [send] goes to. */
+    private val selectedDevice: () -> String? = { null },
 ) {
-    data class DirectedLink(val id: String, val deviceId: String, val sessionId: String?, val result: kotlinx.coroutines.CompletableDeferred<LinkSendResult.Outcome>)
+    data class DirectedLink(
+        val id: String, val deviceId: String, val sessionId: String?, val result: kotlinx.coroutines.CompletableDeferred<LinkSendResult.Outcome>,
+        val url: String = "",
+    )
     private val directedLinks = mutableMapOf<String, DirectedLink>()
 
     /** Each share owns its request and cannot consume another share's reply. */
@@ -105,7 +120,7 @@ class QuickActions(
         synchronized(this) {
             if (!availableFor(BridgeyFeature.LINKS, deviceId) || sessionIdFor(deviceId) != sessionId)
                 return LinkSendResult.Outcome.NOT_SENT to "unavailable"
-            directedLinks[id] = DirectedLink(id, deviceId, sessionId, deferred)
+            directedLinks[id] = DirectedLink(id, deviceId, sessionId, deferred, url)
             sequence += 1
             if (!sendTo(deviceId, "quick.request", JSONObject().put("version", 1).put("requestId", id)
                     .put("feature", "links").put("action", if (linksOpenFor(deviceId)) "open" else "offer")
@@ -129,43 +144,59 @@ class QuickActions(
         linkSerial += 1
         mutableLinkResult.value = LinkSendResult(outcome, linkSerial)
     }
-    private val mutableLink = MutableStateFlow<String?>(null)
-    val receivedLink = mutableLink.asStateFlow()
+    private val mutableLink = MutableStateFlow<ReceivedLink?>(null)
 
-    /** The device the received link came from, when known: Web links must stay on for it. */
-    @Volatile private var linkSender: String? = null
-    private fun linkAllowed(): Boolean = linkSender?.let { availableFor(BridgeyFeature.LINKS, it) } ?: available(BridgeyFeature.LINKS)
+    /** The newest link received, for the card on Home; a newer one replaces it. */
+    val receivedLink: StateFlow<ReceivedLink?> = mutableLink.asStateFlow()
+    private val mutableReceivedLinks = MutableSharedFlow<ReceivedLink>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Every link received, once. */
+    val receivedLinks: SharedFlow<ReceivedLink> = mutableReceivedLinks.asSharedFlow()
+    private val mutableSentLinks = MutableSharedFlow<SentLink>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Every link this phone sent that was delivered or opened, by any route. */
+    val sentLinks: SharedFlow<SentLink> = mutableSentLinks.asSharedFlow()
+
+    /** Web links must stay on for the device a waiting link came from. */
+    private fun linkAllowed(): Boolean =
+        mutableLink.value?.deviceId?.let { allowedHere(BridgeyFeature.LINKS, it) } ?: available(BridgeyFeature.LINKS)
     private val mutableStatus = MutableStateFlow<String?>(null)
     /** The last request's result, as the snackbar says it (in the phone's language). */
     val status = mutableStatus.asStateFlow()
-    private val mutableLinkDelivered = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
-    /** A link reached the selected device and waits there (Activity records it; the snackbar stays quiet). */
-    val linkDelivered = mutableLinkDelivered.asSharedFlow()
     private val mutableMedia = MutableStateFlow(MacMediaState())
     val media = mutableMedia.asStateFlow()
+    /** Requests without an answer, one per feature and device ([pendingKey]). */
     private val pending = mutableMapOf<String, Pair<String, Job>>()
+    private fun pendingKey(feature: BridgeyFeature, deviceId: String?) = "${feature.key} ${(deviceId ?: selectedDevice()).orEmpty()}"
     private var sequence = 0L
 
-    @Synchronized fun request(feature: BridgeyFeature, action: String, value: String = "") {
-        if (!available(feature)) { mutableStatus.value = context.getString(R.string.quick_unavailable); return }
-        if (feature.key in pending) return
+    /** The link of the pending `links` request, and the device it went to: the selected one may change before the answer. */
+    private var pendingLink: SentLink? = null
+
+    /** [deviceId] null: the selected device. */
+    @Synchronized fun request(feature: BridgeyFeature, action: String, value: String = "", deviceId: String? = null) {
+        if (!(if (deviceId == null) available(feature) else availableFor(feature, deviceId))) { mutableStatus.value = context.getString(R.string.quick_unavailable); return }
+        val key = pendingKey(feature, deviceId)
+        if (key in pending) return
         val id = UUID.randomUUID().toString()
         val expiry = scope.launch {
             delay(8000)
             synchronized(this@QuickActions) {
-                if (pending[feature.key]?.first == id) {
-                    pending.remove(feature.key)
+                if (pending[key]?.first == id) {
+                    pending.remove(key)
                     mutableStatus.value = context.getString(R.string.quick_not_confirmed)
                     if (feature == BridgeyFeature.LINKS) linkResult(LinkSendResult.Outcome.NOT_CONFIRMED)
                 }
             }
         }
-        pending[feature.key] = id to expiry
+        pending[key] = id to expiry
+        if (feature == BridgeyFeature.LINKS) pendingLink = (deviceId ?: selectedDevice())?.let { SentLink(value, it, nameFor(it).orEmpty()) }
         sequence += 1
         mutableStatus.value = context.getString(R.string.status_sending)
-        if (!send("quick.request", JSONObject().put("version", 1).put("requestId", id)
-                .put("feature", feature.key).put("action", action).put("value", value).put("sequence", sequence))) {
-            pending.remove(feature.key)?.second?.cancel()
+        val payload = JSONObject().put("version", 1).put("requestId", id)
+            .put("feature", feature.key).put("action", action).put("value", value).put("sequence", sequence)
+        if (!(if (deviceId == null) send("quick.request", payload) else sendTo(deviceId, "quick.request", payload))) {
+            pending.remove(key)?.second?.cancel()
             mutableStatus.value = context.getString(R.string.quick_not_sent)
             if (feature == BridgeyFeature.LINKS) linkResult(LinkSendResult.Outcome.NOT_SENT)
         }
@@ -183,7 +214,7 @@ class QuickActions(
             if (open) linkResult(LinkSendResult.Outcome.NOT_SENT)
             return
         }
-        if (open && (!available(BridgeyFeature.LINKS) || BridgeyFeature.LINKS.key in pending)) linkResult(LinkSendResult.Outcome.NOT_SENT)
+        if (open && (!available(BridgeyFeature.LINKS) || pendingKey(BridgeyFeature.LINKS, null) in pending)) linkResult(LinkSendResult.Outcome.NOT_SENT)
         request(BridgeyFeature.LINKS, if (open && linksOpenSupported()) "open" else "offer", url)
     }
 
@@ -199,11 +230,12 @@ class QuickActions(
                 if (runCatching { UUID.fromString(id) }.isFailure) return
                 val link = validatedWebLink(payload.optString("value"))
                 val linksOn = if (sender != null) availableFor(BridgeyFeature.LINKS, sender) else available(BridgeyFeature.LINKS)
-                val accepted = linksOn && payload.optString("feature") == "links" &&
-                    payload.optString("action") == "offer" && link != null && mutableLink.value == null
-                if (accepted) {
-                    mutableLink.value = link
-                    linkSender = sender
+                val accepted = link != null && linksOn && payload.optString("feature") == "links" &&
+                    payload.optString("action") == "offer"
+                if (accepted && link != null) {
+                    val received = ReceivedLink(link, sender, sender?.let(nameFor).orEmpty(), System.currentTimeMillis())
+                    mutableLink.value = received
+                    mutableReceivedLinks.tryEmit(received)
                 }
                 reply("quick.result", JSONObject().put("version", 1).put("requestId", id).put("feature", "links")
                     .put("accepted", accepted))
@@ -214,6 +246,7 @@ class QuickActions(
                     if (sender != directed.deviceId || sessionIdFor(directed.deviceId) != directed.sessionId || payload.optString("feature") != "links") return
                     val accepted = payload.opt("accepted") == true
                     directedReasons[directed.id] = payload.optString("reason")
+                    if (accepted) mutableSentLinks.tryEmit(SentLink(directed.url, directed.deviceId, nameFor(directed.deviceId).orEmpty()))
                     directed.result.complete(when {
                         accepted && payload.opt("opened") == true -> LinkSendResult.Outcome.OPENED
                         accepted -> LinkSendResult.Outcome.QUEUED
@@ -222,8 +255,10 @@ class QuickActions(
                     return
                 }
                 val feature = payload.optString("feature")
-                if (pending[feature]?.first != payload.optString("requestId")) return
-                pending.remove(feature)?.second?.cancel()
+                val key = pending.entries.firstOrNull { (key, operation) ->
+                    key.substringBefore(' ') == feature && operation.first == payload.optString("requestId")
+                }?.key ?: return
+                pending.remove(key)?.second?.cancel()
                 val accepted = payload.opt("accepted") == true
                 val opened = feature == "links" && accepted && payload.opt("opened") == true
                 if (feature == "links") {
@@ -235,7 +270,7 @@ class QuickActions(
                         },
                     )
                 }
-                if (accepted && !opened && feature == "links") mutableLinkDelivered.tryEmit(Unit)
+                if (accepted && feature == "links") pendingLink?.let(mutableSentLinks::tryEmit)
                 mutableStatus.value = context.getString(
                     if (accepted) {
                         if (opened) R.string.quick_link_opened
@@ -252,18 +287,27 @@ class QuickActions(
     }
 
     fun openLink() {
-        val link = mutableLink.value?.let(::validatedWebLink) ?: return
+        val link = mutableLink.value ?: return
         if (!linkAllowed()) { dismissLink(); return }
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onSuccess { mutableLink.value = null }
+        runCatching { context.startActivity(webLinkIntent(link.url)) }
+            .onSuccess { linkDone(link) }
             .onFailure { mutableStatus.value = context.getString(R.string.quick_no_browser) }
     }
-    fun dismissLink() { mutableLink.value = null }
+    fun dismissLink() { mutableLink.value?.let(::linkDone) }
+
+    /** Its notification opened [url]: the card for it goes. */
+    fun linkOpened(url: String) { mutableLink.value?.takeIf { it.url == url }?.let(::linkDone) }
+
+    /** Opened or dismissed, on the card or on the notification: both go. A newer link stays. */
+    private fun linkDone(link: ReceivedLink) {
+        mutableLink.compareAndSet(link, null)
+        LinkNotifier.cancel(context, link)
+    }
     @Synchronized fun policyChanged() {
-        if (!linkAllowed()) mutableLink.value = null
+        if (!linkAllowed()) mutableLink.value?.let(::linkDone)
         if (!available(BridgeyFeature.MEDIA)) mutableMedia.value = MacMediaState()
-        pending.entries.removeAll { (feature, operation) ->
-            val disabled = BridgeyFeature.entries.find { it.key == feature }?.let { !available(it) } ?: true
+        pending.entries.removeAll { (key, operation) ->
+            val disabled = BridgeyFeature.entries.find { it.key == key.substringBefore(' ') }?.let { !available(it) } ?: true
             if (disabled) { operation.second.cancel(); mutableStatus.value = null }
             disabled
         }

@@ -20,7 +20,7 @@ class MediaStoreLibraryTest {
         assertEquals(MediaAccess.FULL, access(32, Manifest.permission.READ_EXTERNAL_STORAGE))
         assertEquals(MediaAccess.NONE, access(32))
         assertEquals(MediaAccess.FULL, access(33, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO))
-        // All photos without videos (what Send a fresh screenshot asks for) is not "the photos you chose".
+        // All photos without videos (what Bridgey once asked for) is not "the photos you chose".
         assertEquals(MediaAccess.FULL, access(33, Manifest.permission.READ_MEDIA_IMAGES))
         assertEquals(MediaAccess.FULL, access(34, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
         assertEquals(MediaAccess.FULL, access(34, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,

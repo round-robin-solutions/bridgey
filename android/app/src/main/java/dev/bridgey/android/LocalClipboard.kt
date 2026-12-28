@@ -32,6 +32,16 @@ sealed interface LocalClip {
 
 data class LocalClipItem(val uri: String, val mime: String, val name: String?, val size: Long)
 
+/** On a clip copied inside Bridgey: automatic clipboard leaves it here, also after a restart. */
+private const val EXTRA_OWN_COPY = "dev.bridgey.android.OWN_COPY"
+
+/** [text] for the clipboard, copied inside Bridgey. */
+internal fun ownCopy(text: String): ClipData = ClipData.newPlainText("", text).apply {
+    description.extras = PersistableBundle().apply { putBoolean(EXTRA_OWN_COPY, true) }
+}
+
+internal fun ClipDescription?.isOwnCopy(): Boolean = this?.extras?.getBoolean(EXTRA_OWN_COPY) == true
+
 /** The authority of the clipboard content provider ([ClipboardContentProvider]). */
 internal fun clipboardAuthority(packageName: String) = "$packageName.clipboard"
 
@@ -193,8 +203,9 @@ internal class AndroidClipWriter(private val context: Context) : ClipWriter {
                 }
             }
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            data.description.extras = PersistableBundle().apply {
+        data.description.extras = PersistableBundle().apply {
+            putBoolean(EXTRA_OWN_COPY, true)
+            if (Build.VERSION.SDK_INT >= 33) {
                 if (clip.sensitive) putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
                 putBoolean(ClipDescription.EXTRA_IS_REMOTE_DEVICE, true)
             }

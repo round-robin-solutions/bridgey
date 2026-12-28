@@ -4,7 +4,7 @@ import SwiftUI
 
 // The Clipboard History window: the text and images Bridgey sent or received in the last 7 days (ClipboardHistory.swift),
 // set up and drawn like the Transfers window. Typing searches, Up and Down move, Return pastes into the app that was in
-// front, Command-Return copies. Opened from the panel's File menu and from Settings > Clipboard.
+// front, Command-C or Command-Return copies, Delete removes and Command-Z brings back. Opened from the panel's File menu and from Settings > Clipboard.
 
 /// The app in front before Bridgey: where Return pastes.
 @MainActor
@@ -74,6 +74,9 @@ final class ClipboardHistoryWindowController: NSWindowController {
         window.onArrow = { [weak model] step in model?.moveSelection(by: step) ?? false }
         window.onReturn = { [weak model] copyOnly in model?.activateSelection(copyOnly: copyOnly) ?? false }
         window.onEscape = { [weak model] in model?.escape() ?? false }
+        window.onCopy = { [weak model] in model?.activateSelection(copyOnly: true) ?? false }
+        window.onDelete = { [weak model] in model?.deleteSelection() ?? false }
+        window.onUndo = { [weak model] in model?.undoDelete() ?? false }
         window.onBecomeKey = { [weak model] in model?.focusToken += 1 }
         model.window = window
         super.init(window: window)
@@ -93,6 +96,16 @@ enum ClipboardHistoryNotice: Equatable {
     case copied
     /// Copied, but pasting needs Accessibility.
     case needsAccessibility
+    /// Removed; Undo brings it back while this shows.
+    case deleted
+    case sending(String)
+    case failed(String)
+}
+
+/// A device a clip can be sent to.
+struct ClipboardHistoryTarget: Identifiable, Equatable {
+    let id: String
+    let name: String
 }
 
 /// The selected item's whole text or full-size image.
@@ -121,13 +134,36 @@ final class ClipboardHistoryWindowModel: ObservableObject {
     private weak var pairing: PairingCoordinator?
     private var loadingThumbnails: Set<String> = []
     private var noticeWork: DispatchWorkItem?
+    /// The last deleted item, for Undo. In memory only, and only while the window says Deleted.
+    private var deleted: (entry: ClipboardHistoryEntry, data: Data)?
 
     /// The longest text the preview draws.
     static let previewLength = 100_000
 
+    /// The connected devices that take clips.
+    @Published private(set) var targets: [ClipboardHistoryTarget] = []
+    private var subscription: AnyCancellable?
+
     init(pairing: PairingCoordinator) {
         self.pairing = pairing
         history = pairing.clipboardHistory
+        subscription = pairing.$connectedPhones.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refreshTargets() }
+        }
+        refreshTargets()
+    }
+
+    private func refreshTargets() {
+        guard let pairing else { return }
+        let next = pairing.connectedPhones.filter { pairing.isFeatureAvailable(.clipboard, for: $0.id) }
+            .map { ClipboardHistoryTarget(id: $0.id, name: $0.name) }
+        if next != targets { targets = next }
+    }
+
+    /// A click on an item. The keyboard goes back to the search field, from selected text in the preview too.
+    func select(_ entry: ClipboardHistoryEntry) {
+        selection = entry.id
+        focusToken += 1
     }
 
     var shown: [ClipboardHistoryEntry] { ClipboardHistoryRules.ordered(history.entries, query: query) }
@@ -140,7 +176,7 @@ final class ClipboardHistoryWindowModel: ObservableObject {
     /// The window came forward: expired items go and the search field takes the keyboard.
     func didShow() {
         history.prune()
-        notice = nil
+        dismissNotice()
         focusToken += 1
     }
 
@@ -178,7 +214,10 @@ final class ClipboardHistoryWindowModel: ObservableObject {
     /// Back to the app that was in front, the item on the pasteboard, then Command-V. Without Accessibility it is
     /// copied and the window says so.
     func paste(_ entry: ClipboardHistoryEntry) {
-        guard pairing?.copyFromClipboardHistory(entry) == true else { return }
+        guard pairing?.copyFromClipboardHistory(entry) == true else {
+            show(.failed(StatusText.localized("Could not prepare the clipboard")))
+            return
+        }
         guard AccessibilityAccess.isTrusted() else {
             show(.needsAccessibility)
             return
@@ -202,12 +241,106 @@ final class ClipboardHistoryWindowModel: ObservableObject {
     }
 
     func copy(_ entry: ClipboardHistoryEntry) {
-        guard pairing?.copyFromClipboardHistory(entry) == true else { return }
+        guard pairing?.copyFromClipboardHistory(entry) == true else {
+            show(.failed(StatusText.localized("Could not prepare the clipboard")))
+            return
+        }
         show(.copied)
+    }
+
+    func send(_ entry: ClipboardHistoryEntry, to target: ClipboardHistoryTarget) {
+        guard let pairing else { return }
+        if let problem = pairing.sendClipboardHistory(entry, to: target.id) { show(.failed(problem)) } else { show(.sending(target.name)) }
+    }
+
+    func openLink(_ entry: ClipboardHistoryEntry) {
+        if let url = history.link(of: entry) { NSWorkspace.shared.open(url) }
+    }
+
+    /// "Image 2026-12-27 at 10.42.07.png", from when it was sent or received.
+    static func fileName(_ entry: ClipboardHistoryEntry) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return "Image \(formatter.string(from: entry.at)).\((entry.file as NSString).pathExtension)"
+    }
+
+    func saveImage(_ entry: ClipboardHistoryEntry) {
+        guard entry.kind == .image else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = Self.fileName(entry)
+        panel.canCreateDirectories = true
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            guard let data = self.history.data(of: entry), (try? data.write(to: url, options: .atomic)) != nil else {
+                self.show(.failed(L10n.text("cliphistory.save.failed", fallback: "Could not save the image")))
+                return
+            }
+        }
+        if let window { panel.beginSheetModal(for: window, completionHandler: finish) } else { finish(panel.runModal()) }
+    }
+
+    /// What a drag carries: the text, a link as a link, or the image as a file with a readable name. The copy goes to
+    /// the folder for dropped images, which is owner-only and emptied after a day.
+    func dragItem(_ entry: ClipboardHistoryEntry) -> FileDragItem? {
+        switch entry.kind {
+        case .text:
+            if let link = history.link(of: entry) { return .link(link) }
+            return history.text(of: entry).map { .text($0) }
+        case .image:
+            guard let data = history.data(of: entry),
+                  let url = DroppedData.write(data, ext: (entry.file as NSString).pathExtension, name: Self.fileName(entry)) else { return nil }
+            return .file(url)
+        }
+    }
+
+    /// Everything that can be done with an item: the context menu, and More where the buttons do not fit.
+    func menu(_ entry: ClipboardHistoryEntry, copyAndPaste: Bool = true) -> [PopUpMenuItem] {
+        var items: [PopUpMenuItem] = []
+        if copyAndPaste {
+            items.append(PopUpMenuItem(title: L10n.text("cliphistory.paste", fallback: "Paste"), symbol: "doc.on.clipboard") { [weak self] in self?.paste(entry) })
+            items.append(PopUpMenuItem(title: L10n.text("phonefiles.copy", fallback: "Copy"), symbol: "doc.on.doc") { [weak self] in self?.copy(entry) })
+        }
+        if history.link(of: entry) != nil {
+            items.append(PopUpMenuItem(title: L10n.text("cliphistory.openLink", fallback: "Open Link"), symbol: "safari") { [weak self] in self?.openLink(entry) })
+        }
+        if entry.kind == .image {
+            items.append(PopUpMenuItem(title: L10n.text("cliphistory.saveImage", fallback: "Save Image\u{2026}"), symbol: "square.and.arrow.down") { [weak self] in self?.saveImage(entry) })
+        }
+        let devices = sendItems(entry)
+        items.append(PopUpMenuItem(title: L10n.text("transfers.window.sendTo", fallback: "Send to"), symbol: "paperplane", enabled: !devices.isEmpty, submenu: devices) {})
+        items.append(.separator)
+        items.append(PopUpMenuItem(title: entry.pinned ? L10n.text("cliphistory.unpin", fallback: "Unpin") : L10n.text("cliphistory.pin", fallback: "Pin"),
+                                   symbol: entry.pinned ? "pin.slash" : "pin") { [weak self] in
+            self?.togglePin(entry)
+        })
+        items.append(PopUpMenuItem(title: L10n.text("cliphistory.delete", fallback: "Delete"), symbol: "trash", destructive: true) { [weak self] in self?.delete(entry) })
+        items.append(PopUpMenuItem(title: L10n.text("transfers.window.clear", fallback: "Clear History\u{2026}"), symbol: "trash", destructive: true) { [weak self] in self?.confirmClear = true })
+        return items
+    }
+
+    func sendItems(_ entry: ClipboardHistoryEntry) -> [PopUpMenuItem] {
+        targets.map { target in PopUpMenuItem(title: target.name) { [weak self] in self?.send(entry, to: target) } }
     }
 
     func togglePin(_ entry: ClipboardHistoryEntry) {
         history.setPinned(entry.id, !entry.pinned)
+    }
+
+    /// The Delete key, while nothing is typed in the search field.
+    func deleteSelection() -> Bool {
+        guard !confirmClear, let entry = selected else { return false }
+        delete(entry)
+        return true
+    }
+
+    /// Command-Z, or Undo beside Deleted. False when there is nothing to bring back.
+    func undoDelete() -> Bool {
+        guard let deleted else { return false }
+        history.restore(deleted.entry, data: deleted.data)
+        selection = deleted.entry.id
+        dismissNotice()
+        return true
     }
 
     /// The selection moves to the next item.
@@ -217,10 +350,15 @@ final class ClipboardHistoryWindowModel: ObservableObject {
             let rest = ids.filter { $0 != entry.id }
             selection = rest.isEmpty ? nil : rest[min(index, rest.count - 1)]
         }
+        let data = history.data(of: entry)
         history.delete(entry.id)
+        guard let data else { return }
+        show(.deleted)
+        deleted = (entry, data)
     }
 
     func clear() {
+        dismissNotice()
         history.clear(keepPinned: !removePinned)
         confirmClear = false
         removePinned = false
@@ -228,12 +366,20 @@ final class ClipboardHistoryWindowModel: ObservableObject {
     }
 
     private func show(_ notice: ClipboardHistoryNotice) {
-        noticeWork?.cancel()
+        dismissNotice()
         self.notice = notice
-        guard notice == .copied else { return }
-        let work = DispatchWorkItem { [weak self] in self?.notice = nil }
+        // Accessibility has a button to press, so that one stays.
+        guard notice != .needsAccessibility else { return }
+        let work = DispatchWorkItem { [weak self] in self?.dismissNotice() }
         noticeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (notice == .deleted ? 8 : 3), execute: work)
+    }
+
+    /// Undo goes with the line that offers it.
+    private func dismissNotice() {
+        noticeWork?.cancel()
+        notice = nil
+        deleted = nil
     }
 
     // MARK: Pictures and text
@@ -267,12 +413,26 @@ final class ClipboardHistoryNSWindow: NSWindow {
     /// Return pastes; Command-Return (true) copies.
     var onReturn: ((Bool) -> Bool)?
     var onEscape: (() -> Bool)?
+    /// Command-C, unless text is selected in the search field or the preview.
+    var onCopy: (() -> Bool)?
+    /// Delete, while the search field is empty.
+    var onDelete: (() -> Bool)?
+    /// Command-Z, while the search field is empty.
+    var onUndo: (() -> Bool)?
     var onBecomeKey: (() -> Void)?
     private var placingButtons = false
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, !((firstResponder as? NSTextView)?.hasMarkedText() ?? false) {
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            let editor = firstResponder as? NSTextView
+            let textSelected = editor.map { $0.selectedRange().length > 0 } ?? (firstResponder?.responds(to: #selector(NSText.copy(_:))) == true)
+            if flags == .command, event.types("c"), !textSelected, onCopy?() == true { return }
+            if editor?.string.isEmpty ?? true {
+                if flags == .command, event.types("z"), onUndo?() == true { return }
+                // Held down from clearing the search, Delete does not go on to the items.
+                if [51, 117].contains(event.keyCode), flags.isEmpty || flags == .command, event.isARepeat || onDelete?() == true { return }
+            }
             switch event.keyCode {
             case 125 where flags.isEmpty:
                 if onArrow?(1) == true { return }
@@ -348,6 +508,7 @@ struct ClipboardHistoryView: View {
     @ObservedObject var model: ClipboardHistoryWindowModel
     @ObservedObject var history: ClipboardHistory
     @Environment(\.brand) private var c
+    @Environment(\.snapshotRendering) private var snapshot
     @Environment(\.brandReduceMotion) private var reduce
 
     static let size = CGSize(width: 780, height: 560)
@@ -403,9 +564,8 @@ struct ClipboardHistoryView: View {
                         ForEach(section.entries) { entry in
                             ClipboardHistoryRow(entry: entry, selected: entry.id == selected, thumbnail: model.thumbnails[entry.id],
                                                 time: ActivityText.time(entry.at, now: now, section: daySection(entry.at, now: now, calendar: .current)),
-                                                select: { model.selection = entry.id }, paste: { model.paste(entry) },
-                                                copy: { model.copy(entry) }, togglePin: { model.togglePin(entry) },
-                                                delete: { model.delete(entry) }, clear: { model.confirmClear = true })
+                                                select: { model.select(entry) }, paste: { model.paste(entry) },
+                                                dragItem: { model.dragItem(entry) }, menu: { model.menu(entry) })
                                 .id(entry.id)
                                 .onAppear { model.loadThumbnail(entry) }
                         }
@@ -442,6 +602,12 @@ struct ClipboardHistoryView: View {
                         Image(nsImage: image)
                             .resizable()
                             .scaledToFit()
+                            .overlay {
+                                if !snapshot {
+                                    FileItemLayer(actions: FileItemActions(dragItems: { model.dragItem(entry).map { [$0] } ?? [] }, menu: { model.menu(entry) }))
+                                        .accessibilityHidden(true)
+                                }
+                            }
                             .padding(12)
                             .accessibilityLabel(ClipboardHistoryText.title(entry))
                     } else {
@@ -480,57 +646,84 @@ struct ClipboardHistoryView: View {
         .foregroundStyle(c.on2)
     }
 
+    /// A narrow window folds the icons into More.
     private func actionRow(_ entry: ClipboardHistoryEntry) -> some View {
-        let pinTitle = entry.pinned ? L10n.text("cliphistory.unpin", fallback: "Unpin") : L10n.text("cliphistory.pin", fallback: "Pin")
-        let deleteTitle = L10n.text("cliphistory.delete", fallback: "Delete")
-        return HStack(spacing: 8) {
-            Button { model.paste(entry) } label: {
-                HStack(spacing: 7) {
-                    Text(L10n.text("cliphistory.paste", fallback: "Paste")).font(BrandFont.body(13, .semibold))
-                    Text("\u{21A9}").font(BrandFont.body(12)).opacity(0.7)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                pasteAndCopy(entry)
+                Spacer(minLength: 8)
+                if history.link(of: entry) != nil {
+                    iconButton("safari", L10n.text("cliphistory.openLink", fallback: "Open Link")) { model.openLink(entry) }
                 }
-                .foregroundStyle(c.onpri)
-                .padding(.horizontal, 14)
-                .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.pri))
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .buttonStyle(TransfersPressStyle())
-            Button { model.copy(entry) } label: {
-                HStack(spacing: 7) {
-                    Text(L10n.text("phonefiles.copy", fallback: "Copy")).font(BrandFont.body(13, .medium))
-                    Text("\u{2318}\u{21A9}").font(BrandFont.body(12)).opacity(0.6)
+                if entry.kind == .image {
+                    iconButton("square.and.arrow.down", L10n.text("cliphistory.saveImage", fallback: "Save Image\u{2026}")) { model.saveImage(entry) }
                 }
-                .foregroundStyle(c.on)
-                .padding(.horizontal, 13)
-                .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.s2))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(c.ol, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                sendButton(entry)
+                iconButton(entry.pinned ? "pin.slash" : "pin",
+                           entry.pinned ? L10n.text("cliphistory.unpin", fallback: "Unpin") : L10n.text("cliphistory.pin", fallback: "Pin")) { model.togglePin(entry) }
+                iconButton("trash", L10n.text("cliphistory.delete", fallback: "Delete")) { model.delete(entry) }
             }
-            .buttonStyle(TransfersPressStyle())
-            Spacer(minLength: 8)
-            Button { model.togglePin(entry) } label: {
-                Image(systemName: entry.pinned ? "pin.slash" : "pin")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(c.on2)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
+            HStack(spacing: 8) {
+                pasteAndCopy(entry)
+                Spacer(minLength: 0)
+                PopUpMenuButton(items: { model.menu(entry, copyAndPaste: false) }) { icon("ellipsis") }
+                    .help(L10n.text("action.more", fallback: "More"))
+                    .accessibilityLabel(L10n.text("action.more", fallback: "More"))
             }
-            .buttonStyle(TransfersPressStyle(hover: true))
-            .help(pinTitle)
-            .accessibilityLabel(pinTitle)
-            Button { model.delete(entry) } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(c.on2)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(TransfersPressStyle(hover: true))
-            .help(deleteTitle)
-            .accessibilityLabel(deleteTitle)
         }
+    }
+
+    private func sendButton(_ entry: ClipboardHistoryEntry) -> some View {
+        let none = model.targets.isEmpty
+        let title = none ? L10n.text("cliphistory.noDevice", fallback: "Connect a device to send this") : L10n.text("transfers.window.sendTo", fallback: "Send to")
+        return PopUpMenuButton(items: { model.sendItems(entry) }) { icon("paperplane") }
+            .disabled(none)
+            .opacity(none ? 0.45 : 1)
+            .help(title)
+            .accessibilityLabel(title)
+    }
+
+    private func iconButton(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { icon(symbol) }
+            .buttonStyle(TransfersPressStyle(hover: true))
+            .help(title)
+            .accessibilityLabel(title)
+    }
+
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(c.on2)
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func pasteAndCopy(_ entry: ClipboardHistoryEntry) -> some View {
+        Button { model.paste(entry) } label: {
+            HStack(spacing: 7) {
+                Text(L10n.text("cliphistory.paste", fallback: "Paste")).font(BrandFont.body(13, .semibold))
+                Text("\u{21A9}").font(BrandFont.body(12)).opacity(0.7)
+            }
+            .foregroundStyle(c.onpri)
+            .padding(.horizontal, 14)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.pri))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(TransfersPressStyle())
+        Button { model.copy(entry) } label: {
+            HStack(spacing: 7) {
+                Text(L10n.text("phonefiles.copy", fallback: "Copy")).font(BrandFont.body(13, .medium))
+                Text("\u{2318}C").font(BrandFont.body(12)).opacity(0.6)
+            }
+            .foregroundStyle(c.on)
+            .padding(.horizontal, 13)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(c.s2))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(c.ol, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(TransfersPressStyle())
     }
 
     // MARK: Empty, footer and dialog
@@ -538,7 +731,9 @@ struct ClipboardHistoryView: View {
     private var empty: some View {
         VStack(spacing: 14) {
             Image(systemName: "doc.on.clipboard").font(.system(size: 24, weight: .medium)).foregroundStyle(c.on2)
-            Text(L10n.text("cliphistory.empty", fallback: "Text and images you send or receive with Bridgey show here for 7 days."))
+            Text(history.paused
+                 ? L10n.text("cliphistory.empty.paused", fallback: "New clips are not kept. Turn on Keep new clips to see text and images here for 7 days.")
+                 : L10n.text("cliphistory.empty", fallback: "Text and images you send or receive with Bridgey show here for 7 days."))
                 .font(BrandFont.body(13, .medium))
                 .foregroundStyle(c.on2)
                 .multilineTextAlignment(.center)
@@ -593,6 +788,27 @@ struct ClipboardHistoryView: View {
                 .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
             }
             .transition(.opacity)
+        case .deleted:
+            HStack(spacing: 10) {
+                Text(L10n.text("cliphistory.deleted", fallback: "Deleted"))
+                    .font(BrandFont.body(12))
+                    .foregroundStyle(c.on2)
+                Button(L10n.text("drop.toast.undo", fallback: "Undo")) { _ = model.undoDelete() }
+                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+            }
+            .transition(.opacity)
+        case let .sending(device):
+            Text(String(format: L10n.text("cliphistory.sending", fallback: "Sending to %@"), device))
+                .font(BrandFont.body(12))
+                .foregroundStyle(c.on2)
+                .lineLimit(1)
+                .transition(.opacity)
+        case let .failed(problem):
+            Text(problem)
+                .font(BrandFont.body(12))
+                .foregroundStyle(c.warn)
+                .lineLimit(2)
+                .transition(.opacity)
         case nil:
             EmptyView()
         }
@@ -734,12 +950,11 @@ private struct ClipboardHistoryRow: View {
     let time: String
     let select: () -> Void
     let paste: () -> Void
-    let copy: () -> Void
-    let togglePin: () -> Void
-    let delete: () -> Void
-    let clear: () -> Void
+    let dragItem: () -> FileDragItem?
+    let menu: () -> [PopUpMenuItem]
     @State private var hovering = false
     @Environment(\.brand) private var c
+    @Environment(\.snapshotRendering) private var snapshot
     @Environment(\.brandReduceMotion) private var reduce
 
     var body: some View {
@@ -776,16 +991,15 @@ private struct ClipboardHistoryRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
         .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: hovering)
-        .simultaneousGesture(TapGesture(count: 2).onEnded { paste() })
-        .contextMenu {
-            Button(L10n.text("cliphistory.paste", fallback: "Paste"), action: paste)
-            Button(L10n.text("phonefiles.copy", fallback: "Copy"), action: copy)
-            Button(entry.pinned ? L10n.text("cliphistory.unpin", fallback: "Unpin") : L10n.text("cliphistory.pin", fallback: "Pin"), action: togglePin)
-            Button(L10n.text("cliphistory.delete", fallback: "Delete"), action: delete)
-            Divider()
-            Button(L10n.text("transfers.window.clear", fallback: "Clear History…"), action: clear)
+        // The search field keeps the keyboard, so typing still searches after a click. Not marked selected, so a click
+        // always counts and the menu is this item's.
+        .overlay {
+            if !snapshot {
+                FileItemLayer(actions: FileItemActions(click: { _, _ in select() }, activate: paste, hover: { hovering = $0 },
+                                                       dragItems: { dragItem().map { [$0] } ?? [] }, menu: menu))
+                    .accessibilityHidden(true)
+            }
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

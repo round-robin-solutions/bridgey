@@ -70,7 +70,9 @@ internal fun recoverInterruptedTransfers(
     transfers: Map<String, FileTransferState>,
     /** The line the card shows, in the phone's language (R.string.file_status_interrupted_retry). */
     status: String = TRANSFER_INTERRUPTED_STATUS,
-): Map<String, FileTransferState> = transfers
+): Map<String, FileTransferState> = transfers.filterValues { it.waiting } + transfers
+    // Files that wait for a computer were not on their way, so nothing interrupted them.
+    .filterValues { !it.waiting }
     .mapValues { (_, transfer) ->
         // Folders report their own interruption (their journal decides whether they resume).
         if (transfer.active && transfer.kind == TransferKind.FILE) transfer.copy(
@@ -81,10 +83,11 @@ internal fun recoverInterruptedTransfers(
             outcome = TransferEnd.INTERRUPTED,
         ) else transfer
     }
-    .values
-    .sortedByDescending(FileTransferState::startedAtMillis)
-    .take(MAX_TRANSFER_HISTORY)
-    .associateBy(FileTransferState::id)
+    .let { rows ->
+        // A file that was arriving cannot be retried from here: it leaves its batch, so the count stays true.
+        rows.filterValues { it.outcome == TransferEnd.INTERRUPTED && !it.retryable }.keys.fold(rows) { left, id -> leaveBatch(left, id) }
+    }
+    .let(::retainedTransfers)
 
 /** A short reason token for a socket failure, for logs and diagnostics. */
 internal fun socketDropReason(error: Throwable): String {

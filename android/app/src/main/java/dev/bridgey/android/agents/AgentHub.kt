@@ -133,8 +133,9 @@ class AgentHub(
 
     // MARK: pairing and sessions
 
-    /** A first pairing by invite finished: everything off, recorded. */
+    /** A first pairing by invite finished: everything off, whatever this server was allowed before, and recorded. */
     fun paired(deviceId: String) {
+        grants.forget(deviceId)
         preferences.edit().putLong("$deviceId.pairedAt", clock()).apply()
         audit.record(deviceId, AuditAction.PAIR, AuditOutcome.OK)
         changed()

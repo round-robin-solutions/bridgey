@@ -1,9 +1,6 @@
 package dev.bridgey.android
 
 import android.content.Context
-import dev.bridgey.android.media.CallMediaMode
-import dev.bridgey.android.media.CallMediaPolicy
-import dev.bridgey.android.media.CallMediaRestoration
 import dev.bridgey.android.folders.ConflictPolicy
 import dev.bridgey.android.folders.DEFAULT_PLACE_ID
 import dev.bridgey.android.folders.DestinationMode
@@ -42,7 +39,7 @@ enum class BridgeyFeature(val key: String, val title: String) {
      * Draft, edition only (v0.9 prototype, view only): a Mac may see this phone's screen. The person confirms in
      * Android's dialog every time; off by default on every install.
      */
-    SCREEN("screen_draft1", "Share screen with Macs"),
+    SCREEN("screen_draft1", "Share screen with other devices"),
 
     /**
      * Draft, edition only: the Mac shows this phone's SMS conversations, sends texts and answers SMS
@@ -96,19 +93,21 @@ data class BridgeySettingsState(
     val autoClipboardDevices: Map<String, Boolean>,
     /** Optional background clipboard via READ_LOGS (off by default; advanced, needs ADB setup). */
     val backgroundClipboardEnabled: Boolean,
-    /** Clipboard > Copy images and files: offers for images, files and long text. On by default. */
+    /**
+     * Images, files and long text go with Clipboard. Off only where the person turned them off while that was its own
+     * switch, here or on a synced device; turning Clipboard on here turns them on ([BridgeySettings.setGlobal]).
+     */
     val clipboardFilesEnabled: Boolean = true,
-    /** Clipboard > Send right away up to, in bytes; 0 is "Always ask when pasting". */
+    /**
+     * Copies up to this many bytes move at once, larger ones when pasted. 25 MB, or the smaller limit (0: nothing at
+     * once) someone chose while this was a setting, until they turn Clipboard on again.
+     */
     val clipboardEagerLimit: Long = ClipLimits.DEFAULT_EAGER_LIMIT,
-    /** Clipboard > Send a fresh screenshot: Send copied item sends a screenshot from the last minute. On by default. */
-    val screenshotSendEnabled: Boolean = true,
     /** This phone > Keep Wi-Fi awake: a Wi-Fi lock while connected (Android 13 and older; off by default). */
     val keepWifiAwake: Boolean = false,
     /** Files > Folders sent to this phone (3.2). Synced later with settings sync; per phone for now. */
     val folderMode: DestinationMode = DestinationMode.SENDER_PICKS,
-    /** Files > When a folder already exists (3.3). */
-    val folderConflict: ConflictPolicy = ConflictPolicy.ASK,
-    /** Files > Default folder: a place ID, `default` for Download/Bridgey. Never synced. */
+    /** Where [DestinationMode.FIXED] saves: a place ID, `default` for Download/Bridgey. Never synced. */
     val folderDefaultPlace: String = DEFAULT_PLACE_ID,
     /**
      * Files > Allow other devices to change files here: phone only, off by default (Rahul, 2026-10-25; widened
@@ -125,28 +124,16 @@ data class BridgeySettingsState(
      */
     val allowBrowseFromOtherDevices: Boolean = true,
     /**
-     * Files > Resume interrupted files automatically: single files a disconnect interrupted go again when their
-     * device reconnects within 24 hours, from what it kept (files_resume_draft1), as folders resume. On by default
-     * (the coordinator's call under Rahul's "sensible default with customisation" rule). On this phone only.
+     * Single files a disconnect interrupted go again when their device reconnects within 24 hours, from what it kept
+     * (files_resume_draft1), as folders resume. Off only where the person turned it off while it was a setting, until
+     * they turn Files on again.
      */
     val autoResumeFiles: Boolean = true,
-    /**
-     * Files > Include hidden files when sending folders: dotfiles and dot-folders that are not system files. Off by
-     * default, as on the Mac (`settings.folders.includeHidden`). Applies to folders this phone sends and to folders a
-     * Mac downloads from it.
-     */
-    val folderIncludeHidden: Boolean = false,
-    /**
-     * Files > Include system files when sending folders: `.DS_Store`, `._*`, `Thumbs.db` and the rest of
-     * [dev.bridgey.android.folders.SystemFiles]. Off by default, as on the Mac (`settings.folders.includeSystem`).
-     */
-    val folderIncludeSystem: Boolean = false,
     /** The Save to… sheet's recent destinations, newest first. On this phone only. */
     val recentFolderDestinations: List<FolderDestination> = emptyList(),
     /** Privacy > Logging: what reaches Logcat and exported diagnostics. On this phone only. */
     val logging: LoggingPolicy = LoggingPolicy(),
-    /** Local notification routing preference; never synced as another device's identity. */
-    val smartNotificationRouting: Boolean = true,
+    /** Where alerts go when no Mac is in use; never synced as another device's identity. */
     val preferredNotificationDeviceId: String? = null,
     /** Notifications > Share Do Not Disturb with Macs (focus_sync_draft1). Off by default. */
     val focusShare: Boolean = false,
@@ -167,6 +154,8 @@ data class BridgeySettingsState(
     val smsReplyAsSms: Boolean = false,
     /** Calls > Calls window > Ask on this phone first: every call from a Mac waits for a tap here. Off by default. */
     val dialerAskFirst: Boolean = false,
+    /** Calls > Start calls on speaker: calls started from a computer, unless a headset is connected. Off by default. */
+    val callsOnSpeaker: Boolean = false,
     /**
      * Connect away from home (draft connect_draft1): reach paired devices off the local network
      * through the QUIC tunnel, directly or through a Round Robin relay. The person's choice (or a
@@ -181,12 +170,10 @@ data class BridgeySettingsState(
      */
     val emailCodesChoice: Boolean? = null,
     /**
-     * Notifications > Codes > Use cloud when no Mac is reading (docs/mesh-and-codes.md, phase 2): off until chosen, never
+     * Notifications > Codes > Use cloud when no device is reading (docs/mesh-and-codes.md, phase 2): off until chosen, never
      * synced. Text messages only; email previews never go to the cloud.
      */
     val cloudCodes: Boolean = false,
-    /** Local call/media behavior; the feature and every peer still need explicit permission. */
-    val callMediaPolicy: CallMediaPolicy = CallMediaPolicy(),
     val shareAlwaysAsk: Boolean = false,
     val lastSharedMac: String? = null,
 ) {
@@ -198,11 +185,7 @@ data class BridgeySettingsState(
 
     /** What a folder transfer to this phone reads when it decides. */
     val folderReceiveSettings: FolderReceiveSettings
-        get() = FolderReceiveSettings(folderMode, folderConflict, folderDefaultPlace, allowReplaceFromOtherDevices)
-
-    /** What a folder this phone sends (or a Mac downloads) skips. */
-    val folderScanOptions: dev.bridgey.android.folders.FolderScanOptions
-        get() = dev.bridgey.android.folders.FolderScanOptions(folderIncludeHidden, folderIncludeSystem)
+        get() = FolderReceiveSettings(folderMode, ConflictPolicy.ASK, folderDefaultPlace, allowReplaceFromOtherDevices)
 }
 
 /** Automatic clipboard is on for a device when global and the per-device switch both allow it. */
@@ -247,16 +230,18 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
     }
 
     /**
-     * A switch turned on or off here. Share screen with Macs cannot be turned on while a Mac controls this phone: with
+     * A switch turned on or off here. Share screen with other devices cannot be turned on while a Mac controls this phone: with
      * Unattended access it would let a Mac on Default see the phone without asking (raisingBlocked).
      */
     fun setGlobal(feature: BridgeyFeature, enabled: Boolean) {
+        val wasOn = mutableState.value.globalFeatures[feature] == true
         if (!applyGlobal(feature, enabled)) return
+        if (enabled && !wasOn) startAfresh(feature)
         if (feature == BridgeyFeature.SCREEN) preferences.edit().remove(KEY_SCREEN_ON_BY_SYNC).apply()
     }
 
     /**
-     * The same switch, set by settings sync from another device. Share screen with Macs turned on this way never allows
+     * The same switch, set by settings sync from another device. Share screen with other devices turned on this way never allows
      * unattended viewing ([screenOnBySync]): a Mac's Show phone screens is not this phone's consent.
      */
     fun setGlobalFromSync(feature: BridgeyFeature, enabled: Boolean) {
@@ -269,7 +254,23 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         }
     }
 
-    /** Share screen with Macs is on because another device turned it on, not this phone's own choice. */
+    /**
+     * Turning a feature on here is a new choice, so what this phone held back through options that are now fixed goes:
+     * text only and a smaller limit for Clipboard, no automatic resend for Files. An update never does this, nor does
+     * settings sync ([setGlobalFromSync]).
+     */
+    private fun startAfresh(feature: BridgeyFeature) {
+        if (feature == BridgeyFeature.CLIPBOARD) {
+            preferences.edit().remove(KEY_CLIPBOARD_EAGER_LIMIT).apply()
+            mutableState.value = mutableState.value.copy(clipboardEagerLimit = ClipLimits.DEFAULT_EAGER_LIMIT)
+            if (!mutableState.value.clipboardFilesEnabled) setClipboardFilesEnabled(true)
+        } else if (feature == BridgeyFeature.FILES) {
+            preferences.edit().remove(KEY_FILES_AUTO_RESUME).apply()
+            mutableState.value = mutableState.value.copy(autoResumeFiles = true)
+        }
+    }
+
+    /** Share screen with other devices is on because another device turned it on, not this phone's own choice. */
     val screenOnBySync: Boolean get() = preferences.getBoolean(KEY_SCREEN_ON_BY_SYNC, false)
 
     private fun applyGlobal(feature: BridgeyFeature, enabled: Boolean): Boolean {
@@ -284,7 +285,10 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
 
     fun setForDevice(deviceId: String, feature: BridgeyFeature, enabled: Boolean) {
         if (enabled && feature == BridgeyFeature.SCREEN && mutableState.value.deviceFeatures[deviceId]?.get(feature) != true && raisingBlocked()) return
+        val wasOff = mutableState.value.deviceFeatures[deviceId]?.get(feature) == false
         preferences.edit().putBoolean("device.$deviceId.${feature.key}", enabled).apply()
+        // Clipboard turned on for a device includes Automatic clipboard, which had a switch per device before.
+        if (enabled && wasOff && feature == BridgeyFeature.CLIPBOARD) forgetAutoClipboardChoices(setOf(deviceId))
         val current = mutableState.value.deviceFeatures[deviceId].orEmpty() + (feature to enabled)
         mutableState.value = mutableState.value.copy(
             deviceFeatures = mutableState.value.deviceFeatures + (deviceId to current),
@@ -301,6 +305,21 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
             globalEnabled = snapshot.globalFeatures[feature] != false,
             deviceEnabled = deviceId?.let { snapshot.deviceFeatures[it]?.get(feature) },
         )
+    }
+
+    /** When each app last posted, for the order of the Notification apps page. */
+    internal val notificationAppTimes = NotificationAppTimes(preferences)
+
+    /**
+     * Drops uninstalled apps from the Notification apps page. An app that was off stays off should it return: only its
+     * name goes, never the choice to keep its notifications on this phone.
+     */
+    @Synchronized
+    fun forgetNotificationApplications(packages: Set<String>) {
+        if (packages.isEmpty()) return
+        preferences.edit().apply { packages.forEach { remove("$KEY_NOTIFICATION_APPLICATION_PREFIX$it") } }.apply()
+        notificationAppTimes.forget(packages)
+        mutableState.value = mutableState.value.copy(notificationApplications = mutableState.value.notificationApplications - packages)
     }
 
     @Synchronized
@@ -335,26 +354,24 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(directCallsEnabled = enabled)
     }
 
-    fun setCallMediaMode(mode: CallMediaMode) {
-        preferences.edit().putString(KEY_CALL_MEDIA_MODE, mode.key).apply()
-        mutableState.value = mutableState.value.copy(callMediaPolicy = mutableState.value.callMediaPolicy.copy(mode = mode))
-    }
-
-    fun setCallMediaRestoration(restoration: CallMediaRestoration) {
-        preferences.edit().putString(KEY_CALL_MEDIA_RESTORATION, restoration.key).apply()
-        mutableState.value = mutableState.value.copy(callMediaPolicy = mutableState.value.callMediaPolicy.copy(restoration = restoration))
-    }
-
+    /**
+     * Automatic clipboard turned on or off here. Turning it on covers every device: the ones it was off for, when each
+     * device had its own switch, are included again.
+     */
     fun setAutoClipboardGlobal(enabled: Boolean) {
+        if (enabled && !mutableState.value.autoClipboardGlobal) forgetAutoClipboardChoices(mutableState.value.autoClipboardDevices.keys)
+        setAutoClipboardGlobalFromSync(enabled)
+    }
+
+    /** The same switch, set by settings sync: a device it is off for here stays off. */
+    fun setAutoClipboardGlobalFromSync(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_AUTO_CLIPBOARD_GLOBAL, enabled).apply()
         mutableState.value = mutableState.value.copy(autoClipboardGlobal = enabled)
     }
 
-    fun setAutoClipboardForDevice(deviceId: String, enabled: Boolean) {
-        preferences.edit().putBoolean("$KEY_AUTO_CLIPBOARD_DEVICE_PREFIX$deviceId", enabled).apply()
-        mutableState.value = mutableState.value.copy(
-            autoClipboardDevices = mutableState.value.autoClipboardDevices + (deviceId to enabled),
-        )
+    private fun forgetAutoClipboardChoices(deviceIds: Set<String>) {
+        preferences.edit().apply { deviceIds.forEach { remove("$KEY_AUTO_CLIPBOARD_DEVICE_PREFIX$it") } }.apply()
+        mutableState.value = mutableState.value.copy(autoClipboardDevices = mutableState.value.autoClipboardDevices - deviceIds)
     }
 
     fun setBackgroundClipboardEnabled(enabled: Boolean) {
@@ -367,12 +384,6 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(clipboardFilesEnabled = enabled)
     }
 
-    fun setClipboardEagerLimit(bytes: Long) {
-        val value = bytes.takeIf { it in ClipLimits.EAGER_LIMIT_CHOICES } ?: ClipLimits.DEFAULT_EAGER_LIMIT
-        preferences.edit().putLong(KEY_CLIPBOARD_EAGER_LIMIT, value).apply()
-        mutableState.value = mutableState.value.copy(clipboardEagerLimit = value)
-    }
-
     fun setShareAlwaysAsk(enabled: Boolean) {
         preferences.edit().putBoolean("share.alwaysAsk", enabled).apply()
         mutableState.value = mutableState.value.copy(shareAlwaysAsk = enabled)
@@ -383,19 +394,9 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(lastSharedMac = deviceId)
     }
 
-    fun setScreenshotSendEnabled(enabled: Boolean) {
-        preferences.edit().putBoolean(KEY_SCREENSHOT_SEND, enabled).apply()
-        mutableState.value = mutableState.value.copy(screenshotSendEnabled = enabled)
-    }
-
     fun setKeepWifiAwake(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_KEEP_WIFI_AWAKE, enabled).apply()
         mutableState.value = mutableState.value.copy(keepWifiAwake = enabled)
-    }
-
-    fun setSmartNotificationRouting(enabled: Boolean) {
-        preferences.edit().putBoolean(KEY_SMART_NOTIFICATIONS, enabled).apply()
-        mutableState.value = mutableState.value.copy(smartNotificationRouting = enabled)
     }
 
     fun setPreferredNotificationDeviceId(deviceId: String?) {
@@ -433,6 +434,11 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(focusFollow = enabled)
     }
 
+    fun setCallsOnSpeaker(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_CALLS_ON_SPEAKER, enabled).apply()
+        mutableState.value = mutableState.value.copy(callsOnSpeaker = enabled)
+    }
+
     fun setDialerAskFirst(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_DIALER_ASK_FIRST, enabled).apply()
         mutableState.value = mutableState.value.copy(dialerAskFirst = enabled)
@@ -452,7 +458,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(connectAwayChoice = enabled)
     }
 
-    /** Use cloud when no Mac is reading: only ever switched by the person on this phone, after the consent dialog. */
+    /** Use cloud when no device is reading: only ever switched by the person on this phone, after the consent dialog. */
     fun setCloudCodes(enabled: Boolean) {
         // Turning it off also forgets the install id, so a later opt-in starts as a new install at the relay.
         preferences.edit().putBoolean(KEY_CLOUD_CODES, enabled).apply { if (!enabled) remove(KEY_CLOUD_INSTALL_ID) }.apply()
@@ -501,25 +507,10 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(folderMode = mode)
     }
 
-    fun setFolderConflict(policy: ConflictPolicy) {
-        preferences.edit().putString(KEY_FOLDER_CONFLICT, policy.wire).apply()
-        mutableState.value = mutableState.value.copy(folderConflict = policy)
-    }
-
     fun setFolderDefaultPlace(placeId: String) {
         val value = placeId.takeIf(::isPlaceId) ?: DEFAULT_PLACE_ID
         preferences.edit().putString(KEY_FOLDER_DEFAULT_PLACE, value).apply()
         mutableState.value = mutableState.value.copy(folderDefaultPlace = value)
-    }
-
-    fun setFolderIncludeHidden(enabled: Boolean) {
-        preferences.edit().putBoolean(KEY_FOLDER_INCLUDE_HIDDEN, enabled).apply()
-        mutableState.value = mutableState.value.copy(folderIncludeHidden = enabled)
-    }
-
-    fun setFolderIncludeSystem(enabled: Boolean) {
-        preferences.edit().putBoolean(KEY_FOLDER_INCLUDE_SYSTEM, enabled).apply()
-        mutableState.value = mutableState.value.copy(folderIncludeSystem = enabled)
     }
 
     fun setAllowReplaceFromOtherDevices(enabled: Boolean) {
@@ -532,11 +523,6 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         if (enabled && raisingBlocked()) return
         preferences.edit().putBoolean(KEY_FILES_ALLOW_BROWSE, enabled).apply()
         mutableState.value = mutableState.value.copy(allowBrowseFromOtherDevices = enabled)
-    }
-
-    fun setAutoResumeFiles(enabled: Boolean) {
-        preferences.edit().putBoolean(KEY_FILES_AUTO_RESUME, enabled).apply()
-        mutableState.value = mutableState.value.copy(autoResumeFiles = enabled)
     }
 
     @Synchronized
@@ -613,20 +599,15 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
             backgroundClipboardEnabled = preferences.getBoolean(KEY_BACKGROUND_CLIPBOARD, false),
             clipboardFilesEnabled = preferences.getBoolean(KEY_CLIPBOARD_FILES, true),
             clipboardEagerLimit = preferences.getLong(KEY_CLIPBOARD_EAGER_LIMIT, ClipLimits.DEFAULT_EAGER_LIMIT)
-                .takeIf { it in ClipLimits.EAGER_LIMIT_CHOICES } ?: ClipLimits.DEFAULT_EAGER_LIMIT,
-            screenshotSendEnabled = preferences.getBoolean(KEY_SCREENSHOT_SEND, true),
+                .takeIf { it in ClipLimits.SMALLER_EAGER_LIMITS } ?: ClipLimits.DEFAULT_EAGER_LIMIT,
             keepWifiAwake = preferences.getBoolean(KEY_KEEP_WIFI_AWAKE, false),
             folderMode = DestinationMode.fromWire(preferences.getString(KEY_FOLDER_MODE, null)) ?: DestinationMode.SENDER_PICKS,
-            folderConflict = ConflictPolicy.fromWire(preferences.getString(KEY_FOLDER_CONFLICT, null)) ?: ConflictPolicy.ASK,
             folderDefaultPlace = preferences.getString(KEY_FOLDER_DEFAULT_PLACE, null)?.takeIf(::isPlaceId) ?: DEFAULT_PLACE_ID,
             allowReplaceFromOtherDevices = preferences.getBoolean(KEY_FOLDER_ALLOW_REPLACE, false),
-            folderIncludeHidden = preferences.getBoolean(KEY_FOLDER_INCLUDE_HIDDEN, false),
-            folderIncludeSystem = preferences.getBoolean(KEY_FOLDER_INCLUDE_SYSTEM, false),
             allowBrowseFromOtherDevices = preferences.getBoolean(KEY_FILES_ALLOW_BROWSE, true),
             autoResumeFiles = preferences.getBoolean(KEY_FILES_AUTO_RESUME, true),
             recentFolderDestinations = decodeDestinations(preferences.getString(KEY_FOLDER_RECENT, null)),
             logging = loggingPolicyFrom { key, default -> preferences.getBoolean(key, default) },
-            smartNotificationRouting = preferences.getBoolean(KEY_SMART_NOTIFICATIONS, true),
             preferredNotificationDeviceId = preferences.getString(KEY_PREFERRED_NOTIFICATION_DEVICE, null)?.takeIf { it.isNotBlank() && it.length <= 128 },
             focusShare = preferences.getBoolean(KEY_FOCUS_SHARE, false),
             focusFollow = preferences.getBoolean(KEY_FOCUS_FOLLOW, false),
@@ -634,13 +615,10 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
             updatesAutoAll = if (preferences.contains(KEY_UPDATES_AUTO_ALL)) preferences.getBoolean(KEY_UPDATES_AUTO_ALL, false) else null,
             smsReplyAsSms = preferences.getBoolean(KEY_SMS_REPLY_AS_SMS, false),
             dialerAskFirst = preferences.getBoolean(KEY_DIALER_ASK_FIRST, false),
+            callsOnSpeaker = preferences.getBoolean(KEY_CALLS_ON_SPEAKER, false),
             connectAwayChoice = if (preferences.contains(KEY_CONNECT_AWAY)) preferences.getBoolean(KEY_CONNECT_AWAY, true) else null,
             emailCodesChoice = if (preferences.contains(KEY_EMAIL_CODES)) preferences.getBoolean(KEY_EMAIL_CODES, true) else null,
             cloudCodes = preferences.getBoolean(KEY_CLOUD_CODES, false),
-            callMediaPolicy = CallMediaPolicy(
-                mode = CallMediaMode.entries.firstOrNull { it.key == preferences.getString(KEY_CALL_MEDIA_MODE, null) } ?: CallMediaMode.PAUSE_THEN_MUTE,
-                restoration = CallMediaRestoration.entries.firstOrNull { it.key == preferences.getString(KEY_CALL_MEDIA_RESTORATION, null) } ?: CallMediaRestoration.RESTORE_AND_RESUME,
-            ),
             shareAlwaysAsk = preferences.getBoolean("share.alwaysAsk", false),
             lastSharedMac = preferences.getString("share.lastMac", null),
         )
@@ -651,26 +629,18 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         private const val KEY_NOTIFICATION_APPLICATION_PREFIX = "notification.application."
         private const val KEY_DISABLED_NOTIFICATION_PACKAGES = "notification.disabled_packages"
         private const val KEY_DIRECT_CALLS_ENABLED = "calls.direct_enabled"
-        private const val KEY_CALL_MEDIA_MODE = "calls.quiet.mode"
-        private const val KEY_CALL_MEDIA_RESTORATION = "calls.quiet.restoration"
         internal const val KEY_AUTO_CLIPBOARD_GLOBAL = "clipboard.auto.global"
         private const val KEY_AUTO_CLIPBOARD_DEVICE_PREFIX = "clipboard.auto.device."
         private const val KEY_BACKGROUND_CLIPBOARD = "clipboard.background.enabled"
         internal const val KEY_CLIPBOARD_FILES = "clipboard.files.enabled"
         private const val KEY_CLIPBOARD_EAGER_LIMIT = "clipboard.files.eager_limit"
-        private const val KEY_SCREENSHOT_SEND = "clipboard.screenshot.enabled"
         private const val KEY_KEEP_WIFI_AWAKE = "connection.keep_wifi_awake"
         internal const val KEY_FOLDER_MODE = "files.folder_destination"
-        internal const val KEY_FOLDER_CONFLICT = "files.folder_conflict"
         private const val KEY_FOLDER_DEFAULT_PLACE = "files.folder_default_place"
         private const val KEY_FOLDER_ALLOW_REPLACE = "files.folder_allow_replace"
-        // Same meaning and defaults as the Mac's `settings.folders.includeHidden` and `.includeSystem`.
-        internal const val KEY_FOLDER_INCLUDE_HIDDEN = "files.folder_include_hidden"
-        internal const val KEY_FOLDER_INCLUDE_SYSTEM = "files.folder_include_system"
         private const val KEY_FILES_ALLOW_BROWSE = "files.allow_browse"
         private const val KEY_FILES_AUTO_RESUME = "files.auto_resume"
         private const val KEY_FOLDER_RECENT = "files.folder_recent"
-        private const val KEY_SMART_NOTIFICATIONS = "notifications.smart_routing"
         private const val KEY_PREFERRED_NOTIFICATION_DEVICE = "notifications.preferred_device"
         internal const val KEY_FOCUS_SHARE = "focus.share"
         internal const val KEY_FOCUS_FOLLOW = "focus.follow"
@@ -679,6 +649,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         private const val KEY_UPDATES_AUTO_ALL = "updates.auto_all"
         private const val KEY_SMS_REPLY_AS_SMS = "sms.reply_as_sms"
         private const val KEY_DIALER_ASK_FIRST = "dialer.ask_first"
+        private const val KEY_CALLS_ON_SPEAKER = "calls.start_on_speaker"
         internal const val KEY_CONNECT_AWAY = "connect.away"
         internal const val KEY_EMAIL_CODES = "codes.email"
         private const val KEY_CLOUD_CODES = "codes.cloud_when_no_mac"

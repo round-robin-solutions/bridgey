@@ -24,7 +24,6 @@
     <string name="action_share">Share</string>
     <string name="action_stop">Stop</string>
     <string name="action_file">File</string>
-    <string name="action_link">Link</string>
     <string name="action_ping">Ping</string>
     <string name="action_find">Find</string>
     <string name="action_forget">Forget</string>
@@ -42,7 +41,6 @@
     <string name="ring_pair_action">Pair with this device</string>
 
     <string name="filter_all">All</string>
-    <string name="filter_clipboard">Clipboard</string>
     <string name="filter_files">Files</string>
     <string name="filter_alerts">Alerts</string>
     <string name="filter_calls">Calls</string>
@@ -52,26 +50,18 @@
     <string name="stream_earlier">Earlier this week</string>
     <string name="stream_now">Now</string>
     <string name="stream_empty_title">Nothing has moved yet</string>
-    <string name="stream_empty_body">Send your clipboard below, or share a file to Bridgey. What moves between your devices shows here for 7 days.</string>
+    <string name="stream_empty_body">Share a file to Bridgey to start. What happens between your devices shows here for 7 days.</string>
     <string name="stream_empty_unpaired">Keep Bridgey open on both devices, on the same Wi-Fi, then tap Add to pair.</string>
     <string name="stream_empty_filter_title">Nothing here yet</string>
     <string name="stream_empty_filter_body">Try All to see everything from the last 7 days.</string>
-    <string name="stream_clipboard_sent_title">Sent to %1$s</string>
-    <string name="stream_clipboard_sent_detail">Clipboard</string>
-    <string name="stream_clipboard_received_title">Clipboard from %1$s</string>
-    <string name="stream_clipboard_received_detail">Ready to paste here</string>
-    <string name="stream_clipboard_auto">Automatic</string>
-    <string name="stream_clipboard_received_auto">Automatic, ready to paste</string>
     <string name="stream_clipboard_failed_title">Clipboard not saved</string>
     <string name="stream_clipboard_failed_detail">Could not write it on this phone</string>
     <string name="stream_file_unnamed">File</string>
     <string name="stream_file_sent_detail">Sent to %1$s</string>
-    <string name="stream_file_received_detail">From %1$s, in Download/Bridgey</string>
+    <string name="stream_file_received_detail">From %1$s</string>
     <string name="stream_file_failed_detail">Not delivered, %1$s</string>
     <string name="stream_link_sent_title">Link sent to %1$s</string>
-    <string name="stream_link_sent_detail">Opens when you tap it there</string>
     <string name="stream_link_received_title">Link from %1$s</string>
-    <string name="stream_link_received_detail">Link</string>
     <plurals name="stream_alerts_title">
         <item quantity="one">%1$d alert</item>
         <item quantity="other">%1$d alerts</item>
@@ -81,21 +71,14 @@
         <item quantity="other">%1$d incoming calls</item>
     </plurals>
     <string name="stream_call_title">Incoming call</string>
-    <string name="stream_clipboard_hidden">Hidden</string>
-    <string name="stream_clipboard_copied_to">Copied to %1$s</string>
     <string name="stream_list_and">" and "</string>
-    <string name="stream_clip_waiting">Waiting for %1$s</string>
-    <string name="stream_clip_missed">Not delivered to %1$s</string>
-    <string name="stream_clip_off">Clipboard is off on %1$s</string>
-    <string name="stream_clip_offers_off">Copy images and files is off on %1$s</string>
-    <string name="stream_clip_also_from">Also came through %1$s</string>
     <string name="stream_call_from_title">Call from %1$s</string>
     <plurals name="stream_app_alerts_title">
         <item quantity="one">%1$d %2$s alert</item>
         <item quantity="other">%1$d %2$s alerts</item>
     </plurals>
     <string name="settings_show_previews">Show previews in activity</string>
-    <string name="settings_show_previews_detail">Clipboard text, app names and callers. Off keeps only what happened.</string>
+    <string name="settings_show_previews_detail">Links, app names and callers. Off keeps only what happened.</string>
     <string name="stream_shown_on">Shown on %1$s</string>
     <string name="stream_call_started_title">Call started from %1$s</string>
     <string name="stream_call_started_detail">Placed on this phone</string>
@@ -154,23 +137,12 @@
     <string name="feature_files">Files</string>
     <string name="feature_files_detail">Send and receive files</string>
     <string name="feature_notifications">Notifications</string>
-    <plurals name="feature_notifications_detail">
-        <item quantity="one">%1$d app shows on %2$s</item>
-        <item quantity="other">%1$d apps show on %2$s</item>
-    </plurals>
-    <string name="feature_notifications_detail_none">Apps appear after they post a notification</string>
     <string name="feature_calls">Calls</string>
-    <string name="feature_calls_detail">Answer and hang up on %1$s</string>
     <string name="feature_media">Media controls</string>
-    <string name="feature_media_detail">Control music on %1$s from here</string>
     <string name="feature_find_ping">Find and Ping</string>
-    <string name="feature_find_ping_detail">Ring this phone from %1$s, and back</string>
-    <string name="feature_find">Find device</string>
-    <string name="feature_ping">Ping</string>
     <string name="feature_links">Links</string>
     <string name="feature_links_detail">Open links in either direction</string>
     <string name="feature_battery">Battery</string>
-    <string name="feature_battery_detail">Show this phone\'s battery on %1$s</string>
     <string name="permission_off_everywhere">Off for every device, in Settings</string>
     <string name="permission_off_remote">Turned off on %1$s</string>
     <string name="permission_needs_notification_access">Needs notification access, tap to allow</string>
@@ -180,7 +152,6 @@
     <string name="settings_media">Media and quick actions</string>
     <string name="settings_general">General</string>
     <string name="settings_about">About</string>
-    <string name="settings_connection">Connection</string>
     <string name="settings_status_connected">Connected to %1$s</string>
     <string name="settings_status_connected_many">Connected to %1$d devices</string>
     <string name="settings_status_connecting">Connecting to %1$s</string>
@@ -188,9 +159,7 @@
     <string name="settings_forwarding_title">Notification forwarding</string>
     <string name="settings_notifications_detail">Show this phone\'s notifications on your other devices</string>
     <string name="settings_calls_detail">Let a paired device start, answer and end calls</string>
-    <string name="settings_media_detail">Control music on your other devices from here</string>
-    <string name="settings_find_detail">Ring this phone from another device</string>
-    <string name="settings_ping_detail">Ring another device to check the link</string>
+    <string name="settings_media_detail">Control what plays on your other devices, and let them control this phone</string>
     <string name="settings_battery_detail">Show this phone\'s battery on your other devices</string>
     <string name="settings_turn_off_detail">Stop sharing and close Bridgey on this phone</string>
     <string name="settings_version">Version</string>
@@ -198,18 +167,13 @@
     <string name="settings_licences_detail">Bridgey and the libraries it uses</string>
     <string name="licences_body">Bridgey by Round Robin is open source under the MIT License.\n\nBuilt on Bridgey by Semyon Mikhailov (MIT).\n\nIcons: Material Symbols (Apache License 2.0).\nFonts: Inter and Space Grotesk (SIL Open Font License 1.1).\nLibraries: AndroidX and Jetpack Compose (Apache License 2.0), Kotlin (Apache License 2.0).</string>
     <string name="settings_devices">Devices and permissions</string>
-    <plurals name="settings_devices_count">
-        <item quantity="one">%1$d device</item>
-        <item quantity="other">%1$d devices</item>
-    </plurals>
     <string name="settings_notification_apps">Notification apps</string>
     <!-- Counted by the total: "1 of 1 app", "12 of 48 apps". -->
     <plurals name="settings_notification_apps_count">
         <item quantity="one">%1$d of %2$d app</item>
         <item quantity="other">%1$d of %2$d apps</item>
     </plurals>
-    <string name="settings_forwarding">Notification forwarding</string>
-    <string name="settings_forwarding_on">Android notifications appear on your other devices</string>
+    <string name="settings_forwarding_on">This phone\'s notifications appear on your other devices</string>
     <string name="settings_forwarding_off">Needs notification access</string>
     <string name="settings_app_notifications">Bridgey notifications</string>
     <string name="settings_app_notifications_on">Connection, transfers and Find device</string>
@@ -234,15 +198,13 @@
     <string name="settings_tile_one_tap">Send what you copied in one tap</string>
     <string name="settings_tile_added">On your Quick Settings</string>
     <string name="settings_tile_add">Add</string>
-    <string name="settings_reduce_motion">Reduce motion</string>
-    <string name="settings_reduce_motion_detail">Fade between screens; nothing moves or bounces</string>
     <string name="settings_this_phone">This phone</string>
     <string name="settings_device_name">Device name</string>
     <string name="rename_body">Your other devices show this name.</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_activity">Activity</string>
     <string name="settings_activity_detail">Kept only on this phone, for 7 days. Never in diagnostics.</string>
-    <string name="logging_note">Logs stay on this device; you choose what goes into exported diagnostics. Names and text only reach the local log.</string>
+    <string name="logging_note">Logs stay on this phone until you share them.</string>
     <string name="logging_connection">Connection events</string>
     <string name="logging_connection_detail">Discovery, pairing, connects and reconnects</string>
     <string name="logging_calls">Call events</string>
@@ -315,8 +277,6 @@
     <string name="devices_pair_new">Pair a new device</string>
     <string name="devices_pair_new_detail">Find a device on this Wi-Fi and compare the code</string>
     <string name="devices_per_device_note">Open a device to see its activity or forget it. Each feature\'s card chooses which devices get it.</string>
-    <string name="devices_direct_calls">Call status and controls</string>
-    <string name="devices_direct_calls_detail">Lets your paired device start, answer, decline and end calls</string>
     <string name="notification_apps_intro">Choose which apps may show their notifications on your paired devices.</string>
     <string name="notification_apps_empty">Apps appear here after they post a notification.</string>
 
@@ -327,64 +287,6 @@
     <string name="pair_new_suffix">New device, tap to pair</string>
     <string name="action_close">Close</string>
     <!-- Clipboard offers: images, files and long text (draft protocol clipboard_files_draft1) -->
-    <string name="clipboard_files_title">Copy images and files</string>
-    <string name="clipboard_files_detail">Images, videos, files and long text. Big items move when you paste.</string>
-    <!-- Clipboard > Send a fresh screenshot: Send copied item sends a screenshot from the last minute -->
-    <string name="screenshot_send_title">Send a fresh screenshot</string>
-    <string name="screenshot_send_detail">If you took a screenshot in the last minute, Send copied item sends it</string>
-    <string name="screenshot_sent">Sent screenshot to %1$s</string>
-    <string name="screenshot_off_denied">Send a fresh screenshot is off. Bridgey needs photo access to find your screenshots.</string>
-    <string name="screenshot_off_partial">Send a fresh screenshot is off. It needs access to all photos, not only selected ones.</string>
-    <string name="screenshot_access_title">Allow access to all photos</string>
-    <string name="screenshot_access_partial">Bridgey can see only the photos you selected, so it can\'t see a new screenshot. To send fresh screenshots, open Settings, then Permissions, then Photos and videos, and choose Allow all.</string>
-    <string name="screenshot_access_blocked">Photo access is off for Bridgey. To send fresh screenshots, open Settings, then Permissions, then Photos and videos, and allow it.</string>
-    <string name="screenshot_access_open_settings">Open Settings</string>
-    <string name="screenshot_access_not_now">Not now</string>
-    <string name="clipboard_eager_title">Send right away up to</string>
-    <string name="clipboard_eager_detail">Smaller copies move as soon as you copy, so pasting is instant.</string>
-    <string name="clipboard_eager_5">5 MB</string>
-    <string name="clipboard_eager_25">25 MB</string>
-    <string name="clipboard_eager_100">100 MB</string>
-    <string name="clipboard_eager_ask">Always ask when pasting</string>
-    <string name="stream_clip_sent_image">Copied image (%1$s)</string>
-    <string name="stream_clip_sent_file">Copied %1$s (%2$s)</string>
-    <string name="stream_clip_sent_file_unnamed">Copied a file (%1$s)</string>
-    <string name="stream_clip_sent_text">Copied text (%1$s)</string>
-    <plurals name="stream_clip_sent_images">
-        <item quantity="one">Copied %1$d image</item>
-        <item quantity="other">Copied %1$d images</item>
-    </plurals>
-    <plurals name="stream_clip_sent_files">
-        <item quantity="one">Copied %1$d file</item>
-        <item quantity="other">Copied %1$d files</item>
-    </plurals>
-    <string name="stream_clip_sent_detail">Ready to paste on %1$s</string>
-    <string name="stream_clip_sent_auto">Automatic, ready to paste on %1$s</string>
-    <string name="stream_clip_received_image">Copied image from %1$s (%2$s)</string>
-    <string name="stream_clip_received_file">Copied %1$s from %2$s (%3$s)</string>
-    <string name="stream_clip_received_file_unnamed">Copied a file from %1$s (%2$s)</string>
-    <string name="stream_clip_received_text">Copied text from %1$s (%2$s)</string>
-    <plurals name="stream_clip_received_images">
-        <item quantity="one">Copied %1$d image from %2$s</item>
-        <item quantity="other">Copied %1$d images from %2$s</item>
-    </plurals>
-    <plurals name="stream_clip_received_files">
-        <item quantity="one">Copied %1$d file from %2$s</item>
-        <item quantity="other">Copied %1$d files from %2$s</item>
-    </plurals>
-    <string name="stream_clip_pasted_image">Pasted image from %1$s (%2$s)</string>
-    <string name="stream_clip_pasted_file">Pasted %1$s from %2$s (%3$s)</string>
-    <string name="stream_clip_pasted_file_unnamed">Pasted a file from %1$s (%2$s)</string>
-    <string name="stream_clip_pasted_text">Pasted text from %1$s (%2$s)</string>
-    <plurals name="stream_clip_pasted_images">
-        <item quantity="one">Pasted %1$d image from %2$s</item>
-        <item quantity="other">Pasted %1$d images from %2$s</item>
-    </plurals>
-    <plurals name="stream_clip_pasted_files">
-        <item quantity="one">Pasted %1$d file from %2$s</item>
-        <item quantity="other">Pasted %1$d files from %2$s</item>
-    </plurals>
-    <string name="stream_clip_pasted_detail">Moved when you pasted</string>
     <string name="stream_clip_failed_title">Couldn\'t paste from %1$s</string>
     <string name="stream_clip_failed_detail">Copy it again and paste</string>
     <string name="paste_progress_title">Pasting from %1$s</string>
@@ -460,21 +362,8 @@
     <!-- Settings home: the live one-line summary under each section row. -->
     <string name="settings_summary_off">Off</string>
     <string name="settings_summary_on">On</string>
-    <string name="settings_summary_all_on">All on</string>
-    <string name="settings_summary_some_on">%1$d of %2$d on</string>
-    <string name="settings_summary_pair">%1$s, %2$s</string>
     <string name="settings_summary_dot">%1$s · %2$s</string>
-    <string name="settings_summary_clipboard_auto">Automatic</string>
-    <string name="settings_summary_clipboard_manual">Manual</string>
-    <string name="settings_summary_clipboard_images">images up to %1$s</string>
-    <string name="settings_summary_clipboard_images_on_paste">images when you paste</string>
-    <string name="settings_summary_clipboard_text_only">text only</string>
     <string name="settings_summary_notifications_access">Needs notification access</string>
-    <string name="settings_summary_calls_ring">Ring on other devices</string>
-    <string name="settings_summary_calls_controls">Ring and call controls on other devices</string>
-    <string name="settings_summary_remote_volume_keys">On, volume keys change slides</string>
-    <string name="settings_summary_previews_shown">Previews shown in activity</string>
-    <string name="settings_summary_previews_hidden">Previews hidden in activity</string>
     <string name="settings_summary_updates_current">up to date</string>
     <string name="settings_summary_updates_not_checked">not checked yet</string>
     <string name="settings_summary_updates_checking">checking</string>
@@ -482,10 +371,7 @@
     <string name="settings_summary_updates_downloading">downloading</string>
     <string name="settings_summary_updates_failed">could not update</string>
     <string name="settings_summary_update_dot">Update ready</string>
-    <string name="settings_summary_general_background">Runs in the background</string>
-    <string name="settings_summary_general_reduced">Runs in the background, reduce motion on</string>
     <string name="settings_summary_general_battery">Battery optimisation can pause Bridgey</string>
-    <string name="settings_summary_version">Version %1$s</string>
     <string name="settings_remote_detail">Use this phone as a touchpad, keyboard and presentation remote for a Mac that allows it</string>
     <string name="remote_settings_note">The Mac must allow this phone in Bridgey Settings › Control › Remote control. While you are in control the Mac shows it, and can stop you at any time.</string>
     <string name="remote_speed_title">Pointer speed</string>
@@ -497,11 +383,8 @@
     <string name="remote_volume_keys_title">Volume keys change slides</string>
     <string name="remote_volume_keys_detail">In the slides remote, volume down goes to the next slide and volume up to the previous one</string>
     <string name="feature_remote_input">Remote control</string>
-    <string name="feature_remote_input_detail">Use this phone as a touchpad and slides remote for %1$s</string>
     <string name="remote_entry_title">Remote control</string>
-    <string name="remote_entry_detail">Touchpad, keyboard and slides</string>
     <string name="remote_default_name">Mac</string>
-    <string name="remote_shortcut_short">Remote</string>
     <string name="remote_shortcut_long">Control %1$s</string>
     <string name="remote_status_active">You are in control</string>
     <string name="remote_status_starting">Connecting…</string>
@@ -668,7 +551,6 @@
     </plurals>
     <string name="notification_folder_from">From %1$s</string>
     <string name="notification_lost_access">Bridgey lost access to %1$s</string>
-    <string name="notification_lost_access_detail">Grant it again in Settings, Sharing, Files, Places.</string>
     <string name="notification_channel_folder_questions">Folder questions</string>
     <string name="notification_channel_folder_questions_detail">Where to save folders sent to this phone, and what to do when a folder already exists</string>
     <string name="notification_channel_received_folders">Received folders</string>
@@ -710,26 +592,20 @@
 
     <!-- Folders: Settings, Files -->
     <string name="settings_folders_mode">Folders sent to this phone</string>
-    <string name="folder_mode_sender">Choose on the Mac while sending</string>
+    <string name="folder_mode_sender">Choose on the sending device</string>
     <string name="folder_mode_receiver">Ask on this phone each time</string>
     <string name="folder_mode_fixed">Always save to: %1$s</string>
-    <string name="settings_default_folder">Default folder</string>
-    <string name="settings_folder_conflict">When a folder already exists</string>
-    <string name="conflict_policy_ask">Ask each time</string>
-    <string name="conflict_policy_merge">Merge</string>
-    <string name="conflict_policy_replace">Replace files</string>
-    <string name="conflict_policy_new_folder">Save as new folder</string>
     <string name="settings_allow_replace">Allow other devices to change files here</string>
-    <string name="settings_allow_replace_detail">Lets the Mac upload into your places. While off, uploads are refused and a Replace chosen on the Mac asks on this phone first</string>
+    <string name="settings_allow_replace_detail">Lets other devices upload into your places. While off, uploads are refused and a Replace chosen on the other device asks on this phone first</string>
     <string name="settings_places">Places</string>
     <plurals name="settings_places_detail">
         <item quantity="one">Download/Bridgey and %1$d folder you added</item>
         <item quantity="other">Download/Bridgey and %1$d folders you added</item>
     </plurals>
-    <string name="settings_places_detail_none">Download/Bridgey; add folders the Mac can save into</string>
-    <string name="settings_folders_note">Folders need Android 10 or newer. The Mac sees only the names of your places and the folders inside them, never your files.</string>
-    <string name="places_intro">Folders Bridgey may save into. The Mac sees their names and the folders inside them, never your files.</string>
-    <string name="places_default_fallback">Without full access Bridgey sees only its own folders here, the Mac cannot make new folders, and empty folders may be skipped.</string>
+    <string name="settings_places_detail_none">Download/Bridgey; add folders other devices can save into</string>
+    <string name="settings_folders_note">Folders need Android 10 or newer. Other devices see only the names of your places and the folders inside them, never your files.</string>
+    <string name="places_intro">Folders Bridgey may save into. Other devices see their names and the folders inside them, never your files.</string>
+    <string name="places_default_fallback">Without full access Bridgey sees only its own folders here, other devices cannot make new folders, and empty folders may be skipped.</string>
     <string name="places_default_full">Full access</string>
     <string name="places_default_limited">Limited access</string>
     <string name="places_allow_full_access">Allow full access</string>
@@ -743,7 +619,7 @@
     <string name="places_rename">Rename</string>
     <string name="places_name">Name</string>
     <string name="places_may_be_slow">May be slow</string>
-    <string name="places_removed_default">%1$s was the default folder. Folders now ask on this phone until you choose another.</string>
+    <string name="places_removed_default">%1$s removed. Folders now ask on this phone until you choose another place.</string>
     <string name="places_added">%1$s added</string>
 
     <!-- Codes from messages and the Code reader test (edition) -->
@@ -751,28 +627,28 @@
     <string name="codes_access_allowed">Code access: allowed</string>
     <string name="codes_access_hidden">Code access: hidden by Android</string>
     <string name="codes_access_not_linked">Code access: not linked</string>
-    <string name="codes_link">Link this phone to the Mac</string>
+    <string name="codes_link">Link this phone to a nearby device</string>
     <string name="codes_link_detail">One Android dialog, once. Nothing connects over Bluetooth.</string>
-    <string name="codes_link_asking">Asking the Mac…</string>
-    <string name="codes_link_searching">Choose the Mac in Android\'s dialog, then tap Allow</string>
+    <string name="codes_link_asking">Asking the other device…</string>
+    <string name="codes_link_searching">Choose the device in Android\'s dialog, then tap Allow</string>
     <string name="codes_link_done">Linked. Bridgey reconnected its notification access.</string>
-    <string name="codes_link_failed_no_mac">Connect to the Mac first</string>
-    <string name="codes_link_failed_mac_old">Update Bridgey on the Mac to link</string>
-    <string name="codes_link_failed_no_answer">The Mac did not answer. Open Bridgey on the Mac and try again.</string>
-    <string name="codes_link_failed_bluetooth_off">Turn on Bluetooth on the Mac, then try again</string>
-    <string name="codes_link_failed_bluetooth_denied">Allow Bluetooth for Bridgey on the Mac in System Settings, Privacy and Security, Bluetooth</string>
-    <string name="codes_link_failed_mac_unsupported">The Mac cannot advertise over Bluetooth. Use the ADB command below.</string>
+    <string name="codes_link_failed_no_mac">Connect a device that reads codes first</string>
+    <string name="codes_link_failed_mac_old">Update Bridgey on the other device to link</string>
+    <string name="codes_link_failed_no_answer">The other device did not answer. Open Bridgey there and try again.</string>
+    <string name="codes_link_failed_bluetooth_off">Turn on Bluetooth on the other device, then try again</string>
+    <string name="codes_link_failed_bluetooth_denied">Allow Bluetooth for Bridgey in the privacy settings of the other device</string>
+    <string name="codes_link_failed_mac_unsupported">The other device cannot advertise over Bluetooth. Use the ADB command below.</string>
     <string name="codes_link_failed_phone">This phone cannot make companion links. Use the ADB command below.</string>
-    <string name="codes_link_failed_cancelled">Not linked. If Android found no Mac, turn on Bluetooth and Location on the phone and try again.</string>
+    <string name="codes_link_failed_cancelled">Not linked. If Android found no device, turn on Bluetooth and Location on this phone and try again.</string>
     <string name="codes_link_failed">Linking did not work. Try again, or use the ADB command below.</string>
-    <string name="codes_note">Codes are read on the Mac: turn on Codes from messages in Bridgey on the Mac. Since Android 15, Android hides the text of code messages from apps like Bridgey unless this phone is linked to the Mac. Removing the link in Android settings may also turn off Bridgey\'s notification access.</string>
+    <string name="codes_note">Codes are read on your other devices: turn on Codes from messages in Bridgey there. Since Android 15, Android hides the text of code messages from apps like Bridgey unless this phone is linked to a nearby device. Removing the link in Android settings may also turn off Bridgey\'s notification access.</string>
     <string name="codes_adb_title">If linking does not work</string>
     <string name="codes_adb_step1">Turn on USB debugging and connect this phone to a computer with ADB.</string>
     <string name="codes_adb_step2">Run this command once:</string>
     <string name="codes_adb_step3">Open Bridgey again. Code access should say allowed after the next code message.</string>
     <string name="codes_adb_copied">Command copied</string>
     <string name="codes_channel">Linking for codes</string>
-    <string name="codes_channel_detail">Asks you to link this phone when you start it from the Mac</string>
+    <string name="codes_channel_detail">Asks you to link this phone when you start it from another device</string>
     <string name="codes_link_notification_title">Link this phone to %1$s</string>
     <string name="codes_link_notification_text">Tap to let Android show Bridgey the codes in your text messages. Android asks once.</string>
     <string name="pair_tailnet_title">Pair by tailnet name or address</string>
@@ -780,10 +656,10 @@
     <string name="pair_tailnet_hint">work or 100.64.0.10</string>
     <string name="pair_tailnet_pair">Pair</string>
     <string name="pair_tailnet_not_found">That name or address is not on your tailnet. Check that Tailscale is on.</string>
-    <string name="codes_cloud">Use cloud when no Mac is reading</string>
+    <string name="codes_cloud">Use cloud when no device is reading</string>
     <string name="codes_cloud_detail">Text messages only, for your servers. Sends the message through Round Robin’s relay to Cloudflare. Email previews never go to the cloud.</string>
     <string name="codes_cloud_confirm_title">Send code messages to Cloudflare?</string>
-    <string name="codes_cloud_confirm_body">When no Mac is reading codes and no server can, Bridgey sends the text of each text message that looks like it has a code, code included, to Cloudflare Workers AI through Round Robin’s relay, so your servers can read the code. Nothing is stored there. Email previews never go to the cloud. You can turn this off at any time.</string>
+    <string name="codes_cloud_confirm_body">When none of your devices is reading codes and no server can, Bridgey sends the text of each text message that looks like it has a code, code included, to Cloudflare Workers AI through Round Robin’s relay, so your servers can read the code. Nothing is stored there. Email previews never go to the cloud. You can turn this off at any time.</string>
     <string name="codes_cloud_turn_on">Turn On</string>
     <string name="stream_code_cloud_title">Read a code message over cloud · %1$s</string>
     <string name="stream_code_cloud_found">Code found and kept for your servers</string>
@@ -791,7 +667,7 @@
     <string name="stream_code_cloud_limited">Skipped: too many in an hour</string>
     <string name="stream_code_cloud_failed">The cloud did not answer; nothing was sent anywhere else</string>
     <string name="codes_email">Also read codes in email</string>
-    <string name="codes_email_detail">Gmail, Outlook, Proton Mail and Spark. Bridgey sends the preview your phone already shows to your Mac, where codes are read.</string>
+    <string name="codes_email_detail">Gmail, Outlook, Proton Mail and Spark. Bridgey sends the preview this phone already shows to your other devices, where codes are read.</string>
     <string name="codetest_title">Code reader test</string>
     <string name="codetest_open_detail">How well Bridgey finds codes in your text messages</string>
     <string name="codetest_intro">This test reads your recent text messages on this phone to see how well Bridgey finds codes. Nothing leaves the phone unless you tick the box below. Only totals are kept: no message, code or sender. Android will ask for SMS access; you can remove it when the test ends.</string>
@@ -832,7 +708,6 @@
     <string name="codetest_failed_empty">No text messages found.</string>
     <!-- Mac actions (draft mac_actions_draft1), connection health, Open on Mac, controls, widget, tile. -->
     <string name="feature_mac_actions">Mac actions</string>
-    <string name="feature_mac_actions_detail">Lock, sleep, volume and apps that %1$s allows</string>
     <string name="settings_mac_actions_detail">Lock, sleep, volume, apps and Shortcuts that a Mac allows this phone</string>
     <string name="action_mac_lock">Lock</string>
     <string name="action_mac_sleep">Sleep</string>
@@ -852,7 +727,7 @@
     <string name="mac_action_refused_invalid">%1$s could not read that request</string>
     <string name="mac_action_refused_rate_limited">Too many at once. Wait a moment and try again.</string>
     <string name="mac_action_refused_busy">A Shortcut is still running on %1$s</string>
-    <string name="mac_action_refused_permission">%1$s needs a permission first. Open Bridgey on the Mac.</string>
+    <string name="mac_action_refused_permission">%1$s needs a permission first. Open Bridgey there.</string>
     <string name="mac_action_refused_unavailable">Not available on %1$s right now: the app or Shortcut is gone, or there is no sound output</string>
     <string name="mac_action_refused_failed">%1$s could not do it</string>
     <string name="mac_action_not_confirmed">%1$s did not confirm</string>
@@ -871,7 +746,6 @@
     <string name="health_latency_value">%1$d ms now, %2$d ms typical</string>
     <string name="health_latency_measuring">Measured every 10 seconds while connected</string>
     <string name="health_last_drop">Last disconnect</string>
-    <string name="health_last_drop_value">%1$s at %2$s</string>
     <string name="health_last_drop_none">None since Bridgey started</string>
     <string name="health_reconnects">Reconnect attempts today</string>
     <string name="health_discovery">Discovery</string>
@@ -893,25 +767,20 @@
     <string name="open_on_mac_title">Open on %1$s?</string>
     <string name="open_on_mac_pick">Open on which device?</string>
     <string name="open_on_mac_body">If the device allows links right away, it opens this in its browser. Otherwise the link waits there for a click.</string>
-    <string name="open_on_mac_no_link">There is no web link in what you shared</string>
-    <string name="open_on_mac_no_mac">No connected device has Web links on</string>
     <string name="open_on_mac_sending">Sending to %1$s</string>
     <string name="open_on_mac_opened">Opened on %1$s</string>
-    <string name="open_on_mac_queued">Sent. Open it on %1$s.</string>
-    <string name="open_on_mac_declined">%1$s declined it. Another link may be waiting there.</string>
-    <string name="open_on_mac_not_sent">Not sent. Check that %1$s is connected.</string>
     <string name="control_send">Send copied item</string>
     <string name="control_status_ready">Ready</string>
     <string name="control_status_offline">Offline</string>
     <string name="control_status_unavailable">Off</string>
     <string name="control_status_blocked">Needs permission on the Mac</string>
     <string name="control_status_ringing">Ringing</string>
-    <string name="widget_name">Bridgey Mac</string>
-    <string name="widget_description">Lock, sleep, volume, ping and send to a Mac</string>
-    <string name="widget_choose_title">Choose a Mac for this widget</string>
-    <string name="widget_follow_selected">The Mac selected in Bridgey</string>
-    <string name="widget_follow_selected_detail">Changes when you pick another Mac in the app</string>
-    <string name="widget_no_mac">Pair a Mac in Bridgey first</string>
+    <string name="widget_name">Bridgey device</string>
+    <string name="widget_description">Ping a device, send what you copied, and lock, sleep or change the volume of a Mac</string>
+    <string name="widget_choose_title">Choose a device for this widget</string>
+    <string name="widget_follow_selected">The device selected in Bridgey</string>
+    <string name="widget_follow_selected_detail">Changes when you pick another device in the app</string>
+    <string name="widget_no_mac">Pair a device in Bridgey first</string>
     <string name="tile_lock_label">Lock Mac</string>
     <string name="tile_lock_unavailable">Not allowed</string>
     <!-- Focus sync (focus_sync_draft1) -->
@@ -926,10 +795,8 @@
     <string name="focus_note">Each direction is its own switch, and the Mac needs the matching one in its Settings. If you turned Do Not Disturb on yourself, a Mac\'s Focus ending leaves it on.</string>
     <!-- Phone camera to Mac (camera_draft1) -->
     <string name="feature_camera">Take photos for another device</string>
-    <string name="feature_camera_detail">%1$s can ask for a photo; you take it here</string>
     <string name="settings_camera_detail">Another device can ask for a photo, and you take it on this phone</string>
     <string name="camera_title">Photo for %1$s</string>
-    <string name="camera_hint">The photo goes to the requesting device as soon as you take it</string>
     <string name="camera_shutter">Take photo</string>
     <string name="camera_take_photo">Take photo</string>
     <string name="camera_sending">Sending the photo to %1$s</string>
@@ -945,14 +812,13 @@
     <string name="camera_open_settings">Open app settings</string>
     <string name="camera_channel">Photos for other devices</string>
     <string name="camera_channel_detail">When another device asks this phone for a photo</string>
-    <string name="camera_unlock_title">Unlock your phone to take the photo</string>
+    <string name="camera_unlock_title">Unlock this phone to take the photo</string>
     <string name="camera_unlock_text">%1$s asked for a photo</string>
     <string name="camera_ask_title">%1$s wants a photo</string>
     <string name="camera_ask_text">Tap to open the camera</string>
     <!-- Connect anywhere (Connect away from home) -->
     <string name="settings_connect_away">Connect away from home</string>
     <string name="connect_away_detail">Reach your devices from any network, with no VPN on the phone</string>
-    <string name="connect_how">Devices connect directly when they can, or through a Round Robin relay that only sees encrypted data. Relays and the Round Robin service never see names, files or messages. No Bridgey account is needed. Turning this off stops routes through the Bridgey service. Connections over the same Wi-Fi or Tailscale keep working.</string>
     <string name="connect_status">Status</string>
     <string name="connect_status_online">On. Your devices can reach this phone from other networks.</string>
     <plurals name="connect_status_online_devices">
@@ -963,8 +829,6 @@
     <string name="connect_status_local">On, for the same Wi-Fi and private networks only. This build has no Round Robin service.</string>
     <string name="connect_status_unavailable">Not available in this build</string>
     <string name="connect_status_off">Off</string>
-    <string name="connect_summary_off">Off</string>
-    <string name="connect_summary_on">On, reachable from any network</string>
     <string name="connect_reset">Reset away-from-home identity</string>
     <string name="connect_reset_detail">A new key for the Round Robin service, and new secrets with your devices. Pairings stay.</string>
     <string name="connect_reset_confirm_title">Reset away-from-home identity?</string>
@@ -973,7 +837,6 @@
     <string name="route_private_network">Private network</string>
     <string name="route_tailscale">Tailscale</string>
     <string name="connect_status_unreachable">On, but the Round Robin service can\'t be reached. Same Wi-Fi and private networks still work; Bridgey keeps trying.</string>
-    <string name="connect_summary_unreachable">Can\'t reach the Round Robin service</string>
     <string name="route_direct">Direct</string>
     <string name="route_relay">Relay</string>
     <string name="route_relay_named">Relay (%1$s)</string>
@@ -990,12 +853,12 @@
         <item quantity="other">Updates for %1$d devices</item>
     </plurals>
     <plurals name="update_all_summary_phone_and_macs">
-        <item quantity="one">Updates this phone and %1$d connected Mac</item>
-        <item quantity="other">Updates this phone and %1$d connected Macs</item>
+        <item quantity="one">Updates this phone and %1$d connected device</item>
+        <item quantity="other">Updates this phone and %1$d connected devices</item>
     </plurals>
     <plurals name="update_all_summary_macs">
-        <item quantity="one">Updates %1$d connected Mac</item>
-        <item quantity="other">Updates %1$d connected Macs</item>
+        <item quantity="one">Updates %1$d connected device</item>
+        <item quantity="other">Updates %1$d connected devices</item>
     </plurals>
     <string name="update_all_summary_phone">Updates this phone</string>
     <string name="update_all_order">%1$s, then this phone</string>
@@ -1084,8 +947,8 @@
     <string name="updates_not_applied_title">Update didn\'t apply</string>
     <string name="updates_not_applied_detail">%1$s was installed, but Bridgey started again on %2$s. It won\'t try again on its own.</string>
     <!-- Text messages: Block on phone, from the Mac's Messages window -->
-    <string name="sms_block_channel">Blocking numbers from the Mac</string>
-    <string name="sms_block_channel_detail">When a Mac asks to open Blocked numbers on this phone</string>
+    <string name="sms_block_channel">Blocking numbers from another device</string>
+    <string name="sms_block_channel_detail">When another device asks to open Blocked numbers on this phone</string>
     <string name="sms_block_notification_title">Open Blocked numbers</string>
     <string name="sms_block_notification_text">Tap to open Android\'s Blocked numbers, then add %1$s there.</string>
     <string name="sms_block_notification_text_plain">Tap to open Android\'s Blocked numbers, then add the number there.</string>
@@ -1166,7 +1029,7 @@
     <string name="speed_failed_cancelled">Stopped.</string>
     <string name="speed_failed_busy">The Mac is already running a speed test.</string>
     <string name="speed_failed_disconnected">The Mac disconnected during the test.</string>
-    <string name="speed_failed_no_answer">The Mac did not answer. Make sure Bridgey is running there and try again.</string>
+    <string name="speed_failed_no_answer">The other device did not answer. The test needs a Mac with Bridgey open; try again.</string>
     <string name="speed_failed_unavailable">Could not reach the Mac. Check that it is connected and try again.</string>
     <string name="speed_failed">The test stopped because data stopped arriving. Try again; on Wi-Fi, move closer to the router.</string>
     <string name="speed_round_trip_both">%1$.0f ms idle, %2$.0f ms during the test</string>
@@ -1197,7 +1060,6 @@
 
     <!-- Developer and experimental menu (DeveloperMenu.kt) -->
     <string name="settings_developer">Developer and experimental</string>
-    <string name="settings_summary_developer">Speed and performance tests, experiments</string>
     <string name="developer_on">Developer and experimental menu is on</string>
     <string name="developer_tools">Tests</string>
     <string name="developer_perf_detail">How much checking received files costs this phone</string>
@@ -1208,8 +1070,6 @@
     <string name="developer_route_local">Local network</string>
     <string name="developer_route_direct">Away from home, direct</string>
     <string name="developer_route_relay">Away from home, through a relay</string>
-    <string name="developer_experimental">Experimental features</string>
-    <string name="developer_experimental_empty">Nothing to try right now. New experiments show up here before everyone gets them.</string>
     <string name="developer_turn_off">Hide this menu</string>
     <string name="developer_turn_off_detail">Tap the version in About five times to bring it back</string>
     <string name="developer_turn_off_action">Hide</string>
@@ -1219,25 +1079,18 @@
     </plurals>
     <string name="destination_choose">Send to</string>
     <string name="destination_suggested">Suggested</string>
-    <string name="destination_active">Active on this Mac</string>
-    <string name="destination_preferred">Your preferred Mac</string>
+    <string name="destination_active">In use</string>
+    <string name="destination_preferred">Your preferred device</string>
     <string name="destination_connected">Connected</string>
     <string name="destination_offline">Offline · reconnect to send here</string>
     <string name="destination_feature_off">This feature is turned off on one of your devices</string>
-    <string name="destination_none">No paired devices yet. Pair a Mac in Bridgey to share with it.</string>
+    <string name="destination_none">No paired devices yet. Pair a device in Bridgey to share with it.</string>
     <string name="destination_unavailable">This device is no longer available. Your items are still here; choose another device or reconnect it.</string>
-    <string name="smart_routing_title">Smart notification routing</string>
-    <string name="smart_routing_detail">Alert on the Mac you are using, then your preferred Mac. Other Macs keep a quiet copy.</string>
-    <string name="smart_routing_preferred">Preferred Mac</string>
-    <string name="smart_routing_none">None · keep alerts on the phone when activity is unclear</string>
-    <string name="smart_routing_status">Notifications now</string>
-    <string name="smart_routing_active_status">%1$s · currently active</string>
-    <string name="smart_routing_preferred_status">%1$s · preferred fallback</string>
-    <string name="smart_routing_phone_status">Phone only · no active or available preferred Mac</string>
-    <string name="smart_routing_all_status">All allowed devices · smart routing is off</string>
-    <string name="smart_routing_note">Only activity age and lock state are shared with trusted devices. No app names, window titles or keystrokes.</string>
+    <string name="smart_routing_preferred">Preferred device</string>
+    <string name="smart_routing_none">None · keep alerts on this phone when activity is unclear</string>
+    <string name="smart_routing_note">Alerts show on the device you are using, then on your preferred device. Other devices keep a quiet copy. Devices share only how recently they were used and whether they are locked.</string>
     <string name="screen_destination_title">Share screen</string>
-    <string name="screen_destination_note">Choose a Mac. Android will ask for screen capture permission next.</string>
+    <string name="screen_destination_note">Choose a device. Android will ask for screen capture permission next.</string>
     <string name="screen_destination_continue">Continue</string>
     <string name="smart_routing_change">Change</string>
     <plurals name="attach_browsed_count">
@@ -1252,5 +1105,5 @@
     <string name="attach_draft_access_lost">Access to a selected item changed. Choose it again in Browse before sending; your other selections are still here.</string>
     <string name="attach_draft_preparing">Preparing…</string>
     <string name="attach_draft_not_queued">Some items could not be queued. They are still selected. Check the device connection and file access, then try again.</string>
-    <string name="screen_destination_unavailable">This Mac is unavailable. Choose another Mac or reconnect it before sharing your screen.</string>
+    <string name="screen_destination_unavailable">This device is unavailable. Choose another device or reconnect it before sharing your screen.</string>
 </resources>

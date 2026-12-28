@@ -160,7 +160,7 @@ enum FolderText {
         case let .rejected(code, needed, free):
             return rejection(code: code, phone: phone, needed: needed, free: free)
         case .filesOff:
-            return format("folders.end.filesOff", "File transfer is turned off on %@", phone)
+            return format("folders.end.filesOff", "Files is turned off on %@", phone)
         case .cancelledHere:
             return L10n.text("folders.end.cancelled", fallback: "Cancelled")
         case let .cancelledByPhone(reason):
@@ -202,9 +202,9 @@ enum FolderText {
         case FolderCode.resumeUnavailable:
             return format("folders.rejected.resume", "%@ can\u{2019}t resume this folder. Send it again.", phone)
         case FolderCode.readOnly:
-            return format("folders.rejected.readOnly", "%@ doesn\u{2019}t allow changes. Turn on Allow other devices to change files here on the phone.", phone)
+            return format("folders.rejected.readOnly", "%@ doesn\u{2019}t allow changes. Turn on \u{201C}Allow other devices to change files here\u{201D} on the phone.", phone)
         case FolderCode.policy:
-            return format("folders.end.filesOff", "File transfer is turned off on %@", phone)
+            return format("folders.end.filesOff", "Files is turned off on %@", phone)
         case FolderCode.limitExceeded:
             return format("folders.rejected.limit", "The folder is too big for %@", phone)
         case FolderCode.declined:
@@ -266,16 +266,16 @@ enum FolderText {
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 
-    /// "Xcode.app is an app bundle. On the phone it is an ordinary folder."
+    /// "Xcode.app is an app bundle. Outside macOS it is an ordinary folder."
     static func packageNotice(_ packages: [String]) -> String? {
         guard let first = packages.first else { return nil }
-        if packages.count == 1 { return format("folders.package", "%@ is an app bundle. On the phone it is an ordinary folder.", first) }
-        return format("folders.packages", "%1$@ and %2$@ more are bundles. On the phone they are ordinary folders.", first, number(packages.count - 1))
+        if packages.count == 1 { return format("folders.package", "%@ is an app bundle. Outside macOS it is an ordinary folder.", first) }
+        return format("folders.packages", "%1$@ and %2$@ more are bundles. Outside macOS they are ordinary folders.", first, number(packages.count - 1))
     }
 
     static func renamed(_ count: Int) -> String? {
         guard count > 0 else { return nil }
-        return count == 1 ? L10n.text("folders.renamedOne", fallback: "1 name changed to fit the phone") : format("folders.renamed", "%@ names changed to fit the phone", number(count))
+        return count == 1 ? L10n.text("folders.renamedOne", fallback: "1 name changed to fit the other device") : format("folders.renamed", "%@ names changed to fit the other device", number(count))
     }
 
     /// "Saves to Pictures/Trip/Photos".
@@ -300,7 +300,7 @@ enum FolderText {
     static func saveAs(_ newName: String) -> String { format("folders.conflict.saveAs", "Save as \u{201C}%@\u{201D}", newName) }
 
     static func cannotReceive(_ phone: String) -> String {
-        format("folders.unsupported", "%@ can\u{2019}t receive folders yet. Update Bridgey on the phone.", phone)
+        format("folders.unsupported", "%@ can\u{2019}t receive folders yet. Update Bridgey there.", phone)
     }
 
     static func noAnswer(_ phone: String) -> String { format("folders.end.noAnswer", "%@ did not answer", phone) }

@@ -94,7 +94,7 @@ internal static unsafe partial class SendTo
                 return;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(shortcut)!);
-            Create(shortcut, exe, "--send", "Send to a phone or Mac with Bridgey");
+            Create(shortcut, exe, "--send", "Send to another device with Bridgey");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException or InvalidCastException)
         {

@@ -225,4 +225,28 @@ final class MediaCallPauseTests: XCTestCase {
         XCTAssertEqual(operations.requests.count, 1)
         XCTAssertEqual(operations.pendingCount, 0)
     }
+
+    /// The bug: Next pressed during a read, then a change to a player that is not open: a track was skipped minutes later.
+    func testAWaitingCommandIsRefusedWhenNoReadFollows() {
+        makeController(pause: false)
+        controller.refresh()
+        var answers: [Bool] = []
+        controller.commandWhenReady(action: "next", value: "") { answers.append($0) }
+        controller.player = .off
+        operations.finish()
+        XCTAssertEqual(answers, [false])
+    }
+
+    func testThisMacsOwnCommandWaitsForAReadInsteadOfBeingRefused() {
+        makeController(pause: false)
+        controller.refresh()
+        var answers: [Bool] = []
+        controller.commandWhenReady(action: "toggle", value: "") { answers.append($0) }
+        XCTAssertEqual(operations.requests.map(\.action), [nil])
+
+        operations.finish()
+        XCTAssertEqual(operations.requests.map(\.action), [nil, "toggle"])
+        operations.finish()
+        XCTAssertEqual(answers, [true])
+    }
 }

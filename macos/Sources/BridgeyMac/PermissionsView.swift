@@ -60,7 +60,7 @@ private struct ExplainerLine: View {
     }
 }
 
-/// The state chip: Allowed, Not allowed, Not needed yet, Not on this device.
+/// The state chip: Allowed, Not allowed, Not needed yet, Not on this Mac.
 struct PermissionChipView: View {
     let chip: PermissionChip
     @Environment(\.brand) private var c

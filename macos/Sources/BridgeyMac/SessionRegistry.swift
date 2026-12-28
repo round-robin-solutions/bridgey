@@ -39,6 +39,8 @@ struct PhoneLinkState: Equatable {
     var remotePhoneControl = false
     /// The phone advertised `notification_app_off_draft1`: it turns an app off for forwarding when this Mac asks.
     var remoteNotificationAppOff = false
+    /// The peer advertised `media_peers_draft1`: media controls go in every direction between it and this Mac.
+    var remoteMediaPeers = false
     /// The phone advertised `sms_draft1`: Text messages is on there for this Mac.
     var remoteSms = false
     /// This session supplied a validated sms.status, including older Android peers without platform metadata.
@@ -98,7 +100,7 @@ enum PairingFailure: String, Equatable, CaseIterable {
         case .codeRejected:
             L10n.text("pairing.failure.rejected", fallback: "The devices could not verify each other. Check that the codes match and try again.")
         case .identityChanged:
-            L10n.text("pairing.failure.identity", fallback: "This device\u{2019}s identity changed. Forget it on both devices, then pair again.")
+            String(format: L10n.text("pairing.failure.identity", fallback: "%@\u{2019}s identity changed. Forget it on both devices, then pair again."), name)
         case .connectionLost:
             String(format: L10n.text("pairing.failure.lostWith", fallback: "The connection to %@ was lost. Check both are on the same Wi-Fi, then try again."), name)
         case .busy:
@@ -272,6 +274,9 @@ final class SessionRegistry<S: AnyObject> {
     var connections: [PhoneConnection] {
         active.map { PhoneConnection(id: $0.deviceID ?? "", name: $0.peerName, state: $0.state) }
     }
+
+    /// This Mac's own name for a connected device.
+    func rename(_ deviceID: String, to name: String) { active.first { $0.deviceID == deviceID }?.peerName = name }
 
     func state(for deviceID: String) -> PhoneLinkState? { active.first { $0.deviceID == deviceID }?.state }
 

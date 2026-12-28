@@ -351,6 +351,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_target is null || !Devices.Contains(_target) || !_target.IsConnected) Target = Devices.FirstOrDefault(d => d.IsConnected) ?? Devices.FirstOrDefault();
     }
 
+    private string? PlatformOf(string deviceId)
+    {
+        try { return _client.Snapshot().Devices.FirstOrDefault(d => d.DeviceId == deviceId)?.Platform; }
+        catch (BridgeyException) { return null; }
+    }
+
     /// <summary>Reads everything from bridgey_core again (at start and after dropped events).</summary>
     public void Refresh()
     {
@@ -411,18 +417,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         item.FilesReady = item.IsConnected && On(local, "files") && On(remote, "files");
         item.FindReady = item.IsConnected && On(local, "find_device") && On(remote, "find_device");
         item.LinksReady = item.IsConnected && On(local, "links") && On(remote, "links");
-        item.MessagesReady = item.IsConnected && On(local, "sms_draft1") && On(remote, "sms_draft1");
+        item.MessagesReady = item.IsConnected && item.MayBePhone && On(local, "sms_draft1") && On(remote, "sms_draft1");
         Messages.Readiness(item, item.MessagesReady);
         // Calls: Settings > Calls and this phone allowed; never an agent.
         var calls = Settings.CallsWindow && Settings.IsCallsAllowed(item.Id);
         if (local is not null)
             foreach (var key in new[] { "dialer_draft1", "calls" })
                 if (On(local, key) != calls) Try(() => _client.SetFeature(item.Id, key, calls));
-        item.CallsReady = item.IsConnected && calls && !On(remote, "agent_draft1") && (On(remote, "dialer_draft1") || On(remote, "calls"));
+        item.CallsReady = item.IsConnected && item.MayBePhone && calls && !On(remote, "agent_draft1") && (On(remote, "dialer_draft1") || On(remote, "calls"));
         Calls.Readiness(item, item.CallsReady);
         item.PhoneFilesReady = item.IsConnected && On(local, "files") && On(remote, "files") && On(remote, "files_browse_draft1");
         PhoneFiles.Readiness(item, item.PhoneFilesReady);
-        item.ScreenReady = item.IsConnected && On(local, "screen_draft1") && On(remote, "screen_draft1");
+        item.ScreenReady = item.IsConnected && item.MayBePhone && On(local, "screen_draft1") && On(remote, "screen_draft1");
         Screen.Readiness(item, item.ScreenReady);
         if (!(On(local, "battery") && On(remote, "battery"))) item.BatteryLevel = null;
         Raise(nameof(CanSendDraft));
@@ -472,6 +478,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 var item = Find(e.DeviceId) ?? Add(e.DeviceId);
                 if (e.Name is not null) item.Name = e.Name;
+                // A device paired by address can say what it is only now; until then it is listed as a possible phone.
+                if (string.IsNullOrEmpty(item.Platform)) item.Platform = PlatformOf(e.DeviceId);
                 item.IsConnected = true;
                 foreach (var n in Nearby.Where(n => n.DeviceId == e.DeviceId).ToList()) Nearby.Remove(n);
                 UpdateReadiness(item);
@@ -715,7 +723,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         switch (ready.Count)
         {
             case 0:
-                Notice = Devices.Count == 0 ? "Pair a phone or Mac first, then send files to it." : "Connect a device with Files on to send files.";
+                Notice = Devices.Count == 0 ? "Pair a device first, then send files to it." : "Connect a device with Files on to send files.";
                 break;
             case 1:
                 SendFiles(ready[0], paths);

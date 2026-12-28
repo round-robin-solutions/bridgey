@@ -28,7 +28,6 @@ final class StreamModelTests: XCTestCase {
         XCTAssertEqual(ringStatusText(rings[3]), "New device")
         XCTAssertEqual(ringStatusText(rings[1]), "Nearby")
         XCTAssertEqual(ringStatusText(rings[2]), "Offline")
-        XCTAssertFalse(rings.contains { $0.state == .relay || $0.state == .privateNetwork }, "no relay or private network states without those routes")
     }
 
     func testRingsShowConnectingAndAnUntrustedConnectedPeer() {
@@ -48,12 +47,28 @@ final class StreamModelTests: XCTestCase {
         XCTAssertFalse(rings[0].canConnect)
     }
 
+    @MainActor func testOnlyAPhoneIsDrawnAsAPhone() {
+        func symbol(_ platform: String?) -> String { DeviceRingView(state: .offline, platform: platform).symbol }
+        XCTAssertEqual(symbol("android"), "smartphone")
+        for platform in [nil, "macos", "windows", "linux"] as [String?] { XCTAssertNotEqual(symbol(platform), "smartphone") }
+        // Away, nothing says what a device is: what it was last seen as does.
+        let rings = deviceRings(trusted: [TrustedDeviceInfo(id: phoneID, name: "OnePlus 11"), TrustedDeviceInfo(id: tabletID, name: "Server")],
+                                peers: [], connected: [], pairing: .idle, known: [phoneID: "android"])
+        XCTAssertEqual(rings.map(\.platform), ["android", nil])
+        // A Mac that discovery does not see (over a relay) says it is one itself.
+        var link = PhoneLinkState()
+        link.remoteHandoffTakeover = true
+        let mac = deviceRings(trusted: [TrustedDeviceInfo(id: newID, name: "Personal Mac")], peers: [],
+                              connected: [PhoneConnection(id: newID, name: "Personal Mac", state: link)], pairing: .idle)
+        XCTAssertEqual(mac.map { symbol($0.platform) }, ["laptopcomputer"])
+    }
+
     func testLiveTransfersAreRunningOrRetryableNewestFirst() {
         let base = Date(timeIntervalSince1970: 1_000)
         let transfers = [
             "a": FileTransferRow(id: "a", name: "a.pdf", status: "Sending", active: true, startedAt: base),
             "b": FileTransferRow(id: "b", name: "b.pdf", status: "File transfer failed", active: false, startedAt: base.addingTimeInterval(5), retryable: true),
-            "c": FileTransferRow(id: "c", name: "c.pdf", status: "c.pdf saved on Android", active: false, startedAt: base.addingTimeInterval(9)),
+            "c": FileTransferRow(id: "c", name: "c.pdf", status: "c.pdf saved on OnePlus 11", active: false, startedAt: base.addingTimeInterval(9)),
         ]
         XCTAssertEqual(liveTransfers(transfers).map(\.id), ["b", "a"])
     }
@@ -63,7 +78,7 @@ final class StreamModelTests: XCTestCase {
         XCTAssertEqual(transferDetail(row("Sending a.zip: 42% (1 MB of 2 MB)")), "Sending, 42% (1 MB of 2 MB)")
         XCTAssertEqual(transferDetail(row("Receiving a.zip: 10%")), "Receiving, 10%")
         XCTAssertEqual(transferDetail(row("Sending a.zip\u{2026}")), "Sending\u{2026}")
-        XCTAssertEqual(transferDetail(row("Waiting for Android\u{2026}")), "Waiting for Android\u{2026}")
+        XCTAssertEqual(transferDetail(row("Waiting for OnePlus 11\u{2026}")), "Waiting for OnePlus 11\u{2026}")
     }
 
     func testTitlesMatchTheDesignCopy() {
@@ -79,6 +94,10 @@ final class StreamModelTests: XCTestCase {
         XCTAssertNil(ActivityText.detail(item(.clipboardSent, preview: "Hi"), showPreviews: false))
         XCTAssertEqual(ActivityText.title(item(.callShown, preview: "Mum"), showPreviews: true), "Call from Mum")
         XCTAssertEqual(ActivityText.title(item(.callShown, count: 3), showPreviews: true), "3 calls")
+        var missed = item(.callShown, preview: "Mum")
+        missed.content = ActivityCallOutcome.missed.rawValue
+        XCTAssertEqual(ActivityText.title(missed, showPreviews: true), "Missed call from Mum")
+        XCTAssertEqual(ActivityText.title(missed, showPreviews: false), "Missed call")
         XCTAssertEqual(ActivityText.title(item(.fileSent, file: "invoice-oct.pdf"), showPreviews: true), "invoice-oct.pdf sent")
         XCTAssertEqual(ActivityText.title(item(.notificationsShown, app: "WhatsApp", count: 4), showPreviews: true), "4 WhatsApp alerts")
         XCTAssertEqual(ActivityText.title(item(.notificationsShown, app: "WhatsApp", count: 4), showPreviews: false), "4 alerts")

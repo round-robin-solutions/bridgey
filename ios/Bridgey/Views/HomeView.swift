@@ -248,7 +248,7 @@ private struct DeviceChip: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(device.name)
         .accessibilityValue(device.statusLabel(selected: selected))
-        .accessibilityHint("Sends go to this device. Touch and hold for more.")
+        .accessibilityHint("Sends go to \(device.name). Touch and hold for more.")
         .accessibilityIdentifier("device.chip")
     }
 }
@@ -365,7 +365,7 @@ private struct EmptyDevicesCard: View {
                 IconTile(symbol: "dot.radiowaves.left.and.right", tint: .blue, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("No devices yet").font(BrandFont.heading(19, relativeTo: .headline)).foregroundStyle(c.on)
-                    Text("Open Bridgey on your Mac, PC or Android phone, on the same Wi-Fi.")
+                    Text("Open Bridgey on the other device, on the same Wi-Fi.")
                         .font(.subheadline).foregroundStyle(c.on2)
                         .fixedSize(horizontal: false, vertical: true)
                 }

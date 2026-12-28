@@ -139,7 +139,19 @@ public sealed class PhoneFilesViewModelTests
         Event("list", """{"requestId":"r-list","error":"not_found"}""");
         files.Reload();
         Event("list", """{"requestId":"r-list","error":"not_found"}""");
-        Assert.Equal("This item is no longer on the phone.", files.Notice);
+        Assert.Equal("This item is no longer on Pixel 9.", files.Notice);
+    }
+
+    [Fact]
+    public void A_failed_transfer_names_the_device_it_came_from_not_the_one_on_the_page()
+    {
+        var (_, files) = Connected();
+        const string other = "22222222-2222-4222-8222-222222222222";
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Connected, 0, 0, other, "OnePlus 11", null, null));
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.PhoneFiles, 0, 0, other, "download", """{"requestId":"f-1","pushed":true,"state":"receiving","rootName":"Trip"}""", null));
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.PhoneFiles, 0, 0, other, "download", """{"requestId":"f-1","pushed":true,"state":"failed","error":"not_connected"}""", null));
+        Assert.Equal(Phone, files.PhoneId);
+        Assert.Equal("OnePlus 11 isn't connected.", files.Activities.Single().Text);
     }
 
     [Fact]

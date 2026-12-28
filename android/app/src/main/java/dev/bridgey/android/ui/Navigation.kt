@@ -66,6 +66,16 @@ sealed interface Route {
         override val key = "settings_search"
     }
 
+    /** Text and images moved to or from this phone, from Home's app bar or Settings › Privacy. */
+    data object ClipboardHistory : Route {
+        override val key = "clipboard_history"
+    }
+
+    /** Every app's notifications kept on this phone, from Home's app bar, an alert's row or Settings › Privacy. */
+    data object NotificationHistory : Route {
+        override val key = "notification_history"
+    }
+
     data object NotificationApps : Route {
         override val key = "notification_apps"
     }
@@ -114,6 +124,8 @@ sealed interface Route {
             // Saved before the six groups (26 Nov 2026): the Devices page, and each old section's page.
             key == "devices" -> SettingsGroupPage(SettingsGroup.DEVICES)
             key == SettingsSearch.key -> SettingsSearch
+            key == ClipboardHistory.key -> ClipboardHistory
+            key == NotificationHistory.key -> NotificationHistory
             key == NotificationApps.key -> NotificationApps
             key == PerfTest.key -> PerfTest
             key == SpeedTest.key -> SpeedTest
@@ -145,6 +157,12 @@ object SettingsDeepLink {
 
     /** Settings sync's notification: the Permissions page. */
     const val PERMISSIONS = "PERMISSIONS"
+
+    /** Lost access to a folder: Settings > Files > Places. */
+    const val PLACES = "PLACES"
+
+    /** A pairing request or a failed transfer: Home, where its card is. */
+    const val HOME = "HOME"
 }
 
 class BackStack(initial: List<Route>) {

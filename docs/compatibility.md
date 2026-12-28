@@ -73,7 +73,7 @@ The app supports Android 8.0 (API 26, `minSdk`) and up. It is built for Android 
 | --- | --- | --- |
 | 8.0 to 8.1 | 26 to 27 | Lowest supported version. |
 | 9 | 28 | Diagnostics add the app standby bucket from here (see [diagnostics](diagnostics.md)). |
-| 10 to 12L | 29 to 32 | Android 10 and later let an app read the clipboard only while it is on screen (see below). Photo access for "Send a fresh screenshot" uses the older storage permission up to Android 12L. |
+| 10 to 12L | 29 to 32 | Android 10 and later let an app read the clipboard only while it is on screen (see below). Photo and video access uses the older storage permission up to Android 12L. |
 | 13 to 14 | 33 to 34 | Notification permission is a runtime prompt. Android 13 adds the sensitive-clip flag that Bridgey honours. "Keep Wi-Fi awake" applies to Android 13 and older only. Photo access has a "selected photos only" mode, which cannot see new screenshots. Sideloaded apps hit "restricted settings" (see below). |
 | 15 | 35 | Android hides the text of notifications it thinks hold a code unless the phone is linked to the Mac (see below). |
 | 16 | 36 | As Android 15. |
@@ -116,7 +116,7 @@ Why: the older pairing code can be forced to match by someone on the same Wi-Fi 
 ## Phone makers and skins
 
 Only the OnePlus 11 has been tried. The rest is what public sources report, checked against the
-in-app checklist (Settings > General, "Keep Bridgey running", from `setup/OemBattery.kt`). The
+in-app checklist (Settings > App > General, "Keep Bridgey running", from `setup/OemBattery.kt`). The
 checklist appears on OnePlus, Oppo and Realme, Xiaomi, Redmi and Poco, Samsung, Vivo and iQOO, and (since
 0.10) Google Pixel, which is found by the manufacturer name "Google".
 
@@ -131,7 +131,7 @@ checklist appears on OnePlus, Oppo and Realme, Xiaomi, Redmi and Poco, Samsung, 
 
 ### Pixel steps
 
-The in-app Pixel checklist (Settings > General, "Keep Bridgey running on Google Pixel") has three steps,
+The in-app Pixel checklist (Settings > App > General, "Keep Bridgey running on Google Pixel") has three steps,
 for the Android 14 to 16 Pixel Settings app. Each was checked on 2026-10-29 against Google's own
 documentation and the Settings app's source strings. No step has been run on a Pixel yet.
 
@@ -156,9 +156,9 @@ until Bridgey is opened.
 The three things to check on any phone:
 
 1. **The connection service is stopped in the background.** Allow Bridgey to run in the
-   background in Settings > General, then follow the phone maker's checklist there.
-2. **Notification access is off or unbound.** Settings > Notifications shows "Needs notification
-   access" when it is off. If notifications stop after an update, open Bridgey once, or turn its
+   background in Settings > App > General, then follow the phone maker's checklist there.
+2. **Notification access is off or unbound.** Settings > Notifications and calls shows "Needs
+   notification access" when it is off. If notifications stop after an update, open Bridgey once, or turn its
    notification access off and on.
 3. **The companion link does not complete.** Linking uses Android's own Bluetooth dialog.
    Bluetooth (and, on some phones, Location) must be on. If a phone cannot make the link, use the
@@ -203,8 +203,8 @@ Include:
 1. **Phone:** make and model, Android version, and the skin with its build number (Android
    Settings > About phone).
 2. **Mac:** model or chip, and macOS version.
-3. **App versions:** Bridgey on the phone (Settings > About > Version) and on the Mac
-   (Settings > About). Also say which update channel you use (Settings > Updates).
+3. **App versions:** Bridgey on the phone (Settings > App > About > Version) and on the Mac
+   (Settings > App > About). Also say which update channel you use (Settings > App > Updates).
 4. **What you tried and what happened:** which features, and what you expected. For a success
    report, name the features you checked.
 5. **A diagnostics export from each device.** See [diagnostics](diagnostics.md) for how, what is

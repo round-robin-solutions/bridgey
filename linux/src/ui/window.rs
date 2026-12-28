@@ -127,7 +127,7 @@ pub fn build(app: &Rc<App>) -> Ui {
             me.window_active();
             // A copy made elsewhere while Bridgey was in the background is seen now (GNOME on Wayland).
             if me.clip_mode.get() == crate::platform::clipboard::Mode::Foreground {
-                me.read_gtk_clipboard(false);
+                me.read_gtk_clipboard(false, None);
             }
         }
     });

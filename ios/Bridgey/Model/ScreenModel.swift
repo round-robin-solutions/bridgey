@@ -182,7 +182,7 @@ final class ScreenModel: ObservableObject, SessionFeature {
         case "busy": phase = .ended(String(localized: "\(deviceName) is showing its screen to another device."))
         case "disabled":
             phase = .ended(isMac
-                ? String(localized: "\(deviceName) doesn’t share its screen with this \(model). Allow it in Bridgey on the Mac, in Settings › Remote control.")
+                ? String(localized: "\(deviceName) doesn’t share its screen with this \(model). Allow it in Bridgey on the Mac, in Settings › Control › This Mac’s screen.")
                 : String(localized: "\(deviceName) doesn’t share its screen with this \(model). Turn it on in Bridgey there."))
         case "permission": phase = .ended(String(localized: "\(deviceName) needs Screen Recording for Bridgey."))
         case "locked": phase = .ended(String(localized: "\(deviceName) is locked."))
@@ -195,7 +195,7 @@ final class ScreenModel: ObservableObject, SessionFeature {
     func waitingText(_ needs: String?) -> String {
         switch needs {
         case "unlock": String(localized: "Unlock \(deviceName) to share its screen.")
-        case "accessibility": String(localized: "On \(deviceName), allow the request, or turn on Bridgey in Accessibility settings to share without asking.")
+        case "accessibility": String(localized: "On \(deviceName), allow the request, or turn on Bridgey control in Accessibility settings to share without asking.")
         case "android_11": String(localized: "On \(deviceName), allow the request. Sharing without asking needs Android 11 or later.")
         default: String(localized: "Waiting for \(deviceName) to allow it.")
         }
@@ -269,7 +269,7 @@ final class ScreenModel: ObservableObject, SessionFeature {
         case "disabled": String(localized: "Control is off for this \(model) on \(deviceName).")
         case "permission":
             isMac ? String(localized: "\(deviceName) needs Accessibility for Bridgey.")
-                : String(localized: "Turn on Bridgey in Accessibility settings on \(deviceName).")
+                : String(localized: "Turn on Bridgey control in Accessibility settings on \(deviceName).")
         case "locked": String(localized: "\(deviceName) is locked.")
         case "busy": String(localized: "Another device is controlling \(deviceName).")
         case "focus": String(localized: "Typing works only in windows on the shared display.")

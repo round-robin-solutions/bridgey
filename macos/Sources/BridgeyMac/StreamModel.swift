@@ -5,9 +5,9 @@ import Foundation
  * Mirrors android/.../ui/StreamModel.kt.
  */
 
-/// How a device is reached right now. Each has its own ring style.
+/// Whether a device is reached right now. Each has its own ring style; the route is in the device's menu.
 enum RingState: Equatable {
-    /// Connected over the local network: the aurora gradient ring.
+    /// Connected, on any route: the aurora gradient ring.
     case connected
     /// Pairing or reconnecting.
     case connecting
@@ -15,10 +15,6 @@ enum RingState: Equatable {
     case nearby
     /// Paired but not seen: plain grey ring.
     case offline
-    /// Reached through the relay: dashed purple ring. Defined for the design; Bridgey has no relay yet.
-    case relay
-    /// Reached over a private network: solid blue ring. Defined for the design; not used yet.
-    case privateNetwork
 }
 
 /// A trusted device that is not connected while both apps keep trying to reach it.
@@ -47,10 +43,14 @@ struct DeviceRing: Identifiable, Equatable {
     /// A trusted device that is not connected while a new, unpaired device with the same name is
     /// nearby: most likely the same device after a reset or reinstall, which needs pairing again.
     var namesakeNearby = false
+    /// Connected: how it is reached now. Nil when not known yet.
+    var route: TransferRouteChip? = nil
+    /// Disconnected here; it stays off until Connect.
+    var held = false
 
     var canConnect: Bool { peer?.host != nil && peer?.port != nil && (state == .nearby) }
-    /// Offers "Retry now".
-    var canRetry: Bool { trusted && reconnect != nil && state != .connected }
+    /// Offers "Retry now", or Connect on a device disconnected here.
+    var canRetry: Bool { trusted && (reconnect != nil || held) && state != .connected }
 }
 
 /// Every trusted device plus every device on the network, in reading order: connected, then
@@ -69,9 +69,14 @@ func deviceRings(
     peers: [DiscoveredPeer],
     connected: [PhoneConnection],
     pairing: PairingState,
-    reconnecting: [String: ReconnectDisplay] = [:]
+    reconnecting: [String: ReconnectDisplay] = [:],
+    routes: [String: TransferRouteChip] = [:],
+    held: DisconnectHold = DisconnectHold(),
+    known: [String: String] = [:]
 ) -> [DeviceRing] {
     let connectedNames = Dictionary(connected.map { ($0.id, $0.name) }, uniquingKeysWith: { $1 })
+    // Away from home discovery sees nobody, so a connected device says itself what it is.
+    let platforms = Dictionary(connected.compactMap { phone in phone.state.platformHint.map { (phone.id, $0) } }, uniquingKeysWith: { $1 })
     var connectingName: String?
     switch pairing {
     case let .connecting(name), let .waitingForAllow(name):
@@ -88,7 +93,7 @@ func deviceRings(
         var reconnect: ReconnectDisplay?
         if connectedNames[device.id] != nil {
             ringState = .connected
-        } else if let connectingName, connectingName == device.name || connectingName == peer?.deviceNameHint {
+        } else if let connectingName, connectingName == device.name || connectingName == peer?.deviceNameHint || connectingName == device.announcedName {
             ringState = .connecting
         } else if let retry = reconnecting[device.id] {
             // Retrying: the connecting ring while it is fresh; after several misses the ring shows
@@ -104,14 +109,16 @@ func deviceRings(
         let name = !connectedName.isEmpty ? connectedName : device.name
         let namesake = ringState != .connected && peer == nil && peers.contains { other in
             guard let otherID = other.deviceIDHint else { return false }
-            return otherID != device.id && !trustedIDs.contains(otherID) && connectedNames[otherID] == nil && other.deviceNameHint == device.name
+            return otherID != device.id && !trustedIDs.contains(otherID) && connectedNames[otherID] == nil && other.deviceNameHint == (device.announcedName ?? device.name)
         }
-        return DeviceRing(id: device.id, deviceID: device.id, name: name, state: ringState, trusted: true, platform: peer?.platformHint, peer: peer,
-                          reconnect: reconnect, namesakeNearby: namesake)
+        return DeviceRing(id: device.id, deviceID: device.id, name: name, state: ringState, trusted: true,
+                          platform: peer?.platformHint ?? platforms[device.id] ?? known[device.id], peer: peer, reconnect: reconnect, namesakeNearby: namesake,
+                          route: routes[device.id], held: ringState != .connected && held.holds(device.id))
     }
     for phone in connected where !trustedIDs.contains(phone.id) {
         let peer = peers.first { $0.deviceIDHint == phone.id }
-        rings.append(DeviceRing(id: phone.id, deviceID: phone.id, name: phone.name, state: .connected, trusted: true, platform: peer?.platformHint, peer: peer))
+        rings.append(DeviceRing(id: phone.id, deviceID: phone.id, name: phone.name, state: .connected, trusted: true,
+                                platform: peer?.platformHint ?? phone.state.platformHint ?? known[phone.id], peer: peer, route: routes[phone.id]))
     }
     for peer in peers where peer.deviceIDHint == nil || (!trustedIDs.contains(peer.deviceIDHint!) && connectedNames[peer.deviceIDHint!] == nil) {
         let ringState: RingState = connectingName != nil && connectingName == peer.deviceNameHint ? .connecting : .nearby
@@ -127,6 +134,11 @@ func deviceRings(
     return rings.enumerated()
         .sorted { (order($0.element), $0.offset) < (order($1.element), $1.offset) }
         .map(\.element)
+}
+
+extension PhoneLinkState {
+    /// What this session showed the device to be, in discovery's words; nil when it did not say.
+    var platformHint: String? { remoteHandoffTakeover ? "macos" : smsPlatform?.rawValue }
 }
 
 /// The pairing code as it is read: six digits grouped 3 + 3 ("482 913").
@@ -200,11 +212,6 @@ func liveTransfers(_ transfers: [String: FileTransferRow]) -> [FileTransferRow] 
     return others + queued
 }
 
-/// Cancel All appears on the first transfer card once more than one transfer is running or queued.
-func showsCancelAll(_ transfers: [FileTransferRow]) -> Bool {
-    transfers.filter(\.active).count > 1
-}
-
 /// A transfer card's detail without repeating the file name the card already shows as its title.
 func transferDetail(_ transfer: FileTransferRow) -> String {
     for verb in ["Sending", "Receiving"] {
@@ -225,8 +232,13 @@ enum ActivityText {
                 ? format("stream.alert.app", "1 %@ alert", app)
                 : L10n.plural("stream.alerts.app", fallback: "%1$d %2$@ alerts", item.count, app)
         }
+        let outcome = item.kind == .callShown ? item.content.flatMap(ActivityCallOutcome.init(rawValue:)) : nil
         if showPreviews, item.kind == .callShown, let caller = item.preview {
-            return format("stream.call.from", "Call from %@", caller)
+            switch outcome {
+            case .missed?: return format("stream.call.missedFrom", "Missed call from %@", caller)
+            case .declined?: return format("stream.call.declinedFrom", "Declined call from %@", caller)
+            case nil: return format("stream.call.from", "Call from %@", caller)
+            }
         }
         switch item.kind {
         case .clipboardSent:
@@ -248,6 +260,8 @@ enum ActivityText {
                 ? L10n.text("stream.alert", fallback: "1 alert")
                 : L10n.plural("stream.alerts", fallback: "%d alerts", item.count)
         case .callShown:
+            if item.count == 1, outcome == .missed { return L10n.text("stream.call.missed", fallback: "Missed call") }
+            if item.count == 1, outcome == .declined { return L10n.text("stream.call.declined", fallback: "Declined call") }
             return item.count == 1
                 ? L10n.text("stream.call", fallback: "Incoming call")
                 : L10n.plural("stream.calls", fallback: "%d calls", item.count)
@@ -476,6 +490,7 @@ enum ActivityText {
 
 /// A ring's one-line status under the device name (short form, for narrow chips).
 func ringStatusText(_ ring: DeviceRing) -> String {
+    if ring.held, ring.state != .connected, ring.state != .connecting { return L10n.text("ring.held", fallback: "Disconnected") }
     if let retry = ring.reconnect, ring.state != .connected {
         if retry.away { return L10n.text("ring.away", fallback: "Not nearby") }
         return retry.struggling
@@ -483,13 +498,11 @@ func ringStatusText(_ ring: DeviceRing) -> String {
             : L10n.text("ring.reconnecting", fallback: "Reconnecting\u{2026}")
     }
     return switch ring.state {
-    case .connected: L10n.text("ring.connected", fallback: "Same Wi-Fi")
+    case .connected: ring.route?.text ?? L10n.text("ring.connected", fallback: "Connected")
     case .connecting: L10n.text("ring.connecting", fallback: "Connecting")
     case .nearby where ring.peer?.tailnet == true: L10n.text("ring.tailnet", fallback: "On your tailnet")
     case .nearby: ring.trusted ? L10n.text("ring.nearby", fallback: "Nearby") : L10n.text("ring.new", fallback: "New device")
     case .offline: L10n.text("ring.offline", fallback: "Offline")
-    case .relay: L10n.text("ring.relay", fallback: "Relay")
-    case .privateNetwork: L10n.text("ring.private", fallback: "Private")
     }
 }
 
@@ -508,16 +521,44 @@ func ringStatusDetail(_ ring: DeviceRing, now: Date, locale: Locale = .current, 
     return String(format: L10n.text("ring.lastSeen", fallback: "%1$@ (last seen %2$@)"), base, when)
 }
 
-/// The chip's tooltip: what is happening, with the device's name, and what a click does.
+/// What VoiceOver says after the name on a chip, and its tooltip: the chip itself shows only the ring and the battery.
+/// "Connected, Same Wi-Fi, Battery 76%".
+func ringSpokenStatus(_ ring: DeviceRing, battery: RemoteBatteryStatus?, now: Date, locale: Locale = .current, calendar: Calendar = .current) -> String {
+    var parts = ring.state == .connected
+        ? [L10n.text("ring.connected", fallback: "Connected"), ring.route?.text].compactMap { $0 }
+        : [ringStatusDetail(ring, now: now, locale: locale, calendar: calendar)]
+    if let battery {
+        parts.append(String(format: battery.isCharging
+            ? L10n.text("panel.battery.charging", fallback: "Battery %d%%, charging")
+            : L10n.text("panel.battery", fallback: "Battery %d%%"), battery.level))
+    }
+    return parts.joined(separator: ", ")
+}
+
+func batterySymbol(_ battery: RemoteBatteryStatus) -> String {
+    if battery.isCharging { return "battery.100.bolt" }
+    switch battery.level {
+    case ..<13: return "battery.0"
+    case ..<38: return "battery.25"
+    case ..<63: return "battery.50"
+    case ..<88: return "battery.75"
+    default: return "battery.100"
+    }
+}
+
+/// The tooltip of a device that is not connected: what is happening, with the device's name.
 func ringRetryHelp(_ ring: DeviceRing) -> String {
+    if ring.held {
+        return String(format: L10n.text("ring.held.help", fallback: "You disconnected %@. It stays off until you choose Connect."), ring.name)
+    }
     let struggling = ring.reconnect?.struggling == true
     let help: String
     if ring.reconnect?.away == true {
-        help = String(format: L10n.text("ring.away.help", fallback: "%@ has not been on this network for over an hour. Bridgey checks every 10 minutes. Click to retry now."), ring.name)
+        help = String(format: L10n.text("ring.away.help", fallback: "%@ has not been on this network for over an hour. Bridgey checks every 10 minutes."), ring.name)
     } else {
         help = String(format: struggling
-            ? L10n.text("ring.cantReach.help", fallback: "Can\u{2019}t reach %@. Bridgey keeps retrying. Click to retry now.")
-            : L10n.text("ring.reconnecting.help", fallback: "Reconnecting to %@. Click to retry now."), ring.name)
+            ? L10n.text("ring.cantReach.help", fallback: "Can\u{2019}t reach %@. Bridgey keeps retrying.")
+            : L10n.text("ring.reconnecting.help", fallback: "Reconnecting to %@."), ring.name)
     }
     guard ring.namesakeNearby else { return help }
     // The usual reason: the device was reset or reinstalled and now has a new identity.

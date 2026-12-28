@@ -2,6 +2,7 @@ package dev.bridgey.android
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -70,12 +71,14 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
         super.onListenerConnected()
         activeService = java.lang.ref.WeakReference(this)
         val active = activeNotifications.orEmpty().filterNot { it.packageName == packageName }
+        ShownNotifications.replace(active.associate { notificationToken(it.key) to it.isClearable })
         val bridgey = application as BridgeyApplication
         if (bridgey.isPrimaryUser && bridgey.isBridgeyEnabled && bridgey.settings.state.value.globalFeatures[BridgeyFeature.CALL_QUIET] == true) {
             bridgey.pairing.callQuietNotificationsConnected(active.map {
                 it to (it.notification.category == Notification.CATEGORY_CALL && isTelephonyCallSource(it.packageName))
             })
         }
+        if (bridgey.isPrimaryUser && bridgey.isBridgeyEnabled) bridgey.pairing.phoneMediaAccessChanged()
         // A tracked call keeps its own id even when the dialer re-posted it under a new key.
         active.filterNot { callLifecycle.isTracked(it.key) }
             .forEach { forwardedNotifications.record(notificationToken(it.key), it.key, it.packageName) }
@@ -89,8 +92,10 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         runCatching { (application as BridgeyApplication).pairing.callQuietNotificationsDisconnected() }
+        runCatching { (application as BridgeyApplication).pairing.phoneMediaAccessChanged() }
         unregisterTelephonyCallback()
         if (activeService?.get() === this) activeService = null
+        ShownNotifications.replace(emptyMap())
         super.onListenerDisconnected()
         // The system can unbind a listener (process trim, OEM battery policy) without rebinding it.
         // A revoked listener stays unbound: the platform only rebinds approved components.
@@ -101,7 +106,10 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
         BridgeyLogging.d(LogCategory.NOTIFICATIONS, "PLUGIN notification observed package=${sbn.packageName}")
         val bridgey = application as BridgeyApplication
+        if (sbn.packageName != packageName) ShownNotifications.posted(notificationToken(sbn.key), sbn.isClearable)
         if (!bridgey.isPrimaryUser || !bridgey.isBridgeyEnabled || sbn.packageName == packageName) return
+        // Before every forwarding rule: the history on this phone keeps apps that no computer gets.
+        bridgey.notificationHistory.posted(sbn.notification, sbn.key, sbn.packageName, sbn.postTime)
         if (bridgey.settings.state.value.globalFeatures[BridgeyFeature.CALL_QUIET] == true) {
             bridgey.pairing.callQuietNotificationPosted(sbn,
                 sbn.notification.category == Notification.CATEGORY_CALL && isTelephonyCallSource(sbn.packageName))
@@ -136,6 +144,7 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
             packageManager.getApplicationLabel(info).toString()
         }.getOrDefault(sbn.packageName)
         bridgey.settings.observeNotificationApplication(sbn.packageName, applicationName)
+        bridgey.settings.notificationAppTimes.posted(sbn.packageName, sbn.postTime)
         if (!bridgey.settings.isNotificationApplicationEnabled(sbn.packageName)) {
             // The app was turned off: an explicit choice, so its call card goes too.
             return retractForwardedNotification(sbn.key)
@@ -221,7 +230,9 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
         val forward = Runnable {
             pendingCallPosts.remove(notificationId)
             if (forwardedNotifications.systemKey(notificationId) != sbn.key) return@Runnable
-            val forwardedTo = bridgey.pairing.sendNotification(
+            // The timeline gets one row per alert: its first forward, and only the devices that received it.
+            val firstForward = notificationId !in forwardedNotificationIds && (callType == null || callType == "incoming")
+            bridgey.pairing.sendNotification(
                 packageName = sbn.packageName,
                 applicationName = applicationName,
                 notificationId = notificationId,
@@ -239,20 +250,26 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
                 preview = mailPreview,
                 detectSmsCodeCandidate = detectSmsCodeCandidate,
                 alertEventId = if (callType == null) alertEventId else null,
+                onDelivered = { recipients ->
+                    if (firstForward) {
+                        bridgey.activity.notificationForwarded(
+                            recipients,
+                            dev.bridgey.android.activity.ForwardedAlert(
+                                appName = applicationName,
+                                packageName = sbn.packageName,
+                                notificationId = notificationId,
+                                isCall = callType == "incoming",
+                                // The caller is the call notification's title; it is already read for forwarding.
+                                caller = if (callType == "incoming") title else null,
+                                phoneCall = isTelephonyCall,
+                            ),
+                        )
+                    }
+                },
             )
             if (callType != null) {
                 callLifecycle.forwarded(notificationId, sbn.key, sbn.packageName, isTelephonyCall)
                 BridgeyLogging.line(LogLines.call(BridgeyLogging.policy, "forwarded", notificationId, callType, caller = title))
-            }
-            val firstForward = notificationId !in forwardedNotificationIds
-            if (firstForward && (callType == null || callType == "incoming") && forwardedTo.isNotEmpty()) {
-                bridgey.activity.notificationForwarded(
-                    devices = forwardedTo,
-                    isCall = callType == "incoming",
-                    appName = applicationName,
-                    // The caller is the call notification's title; it is already read for forwarding.
-                    caller = if (callType == "incoming") title else null,
-                )
             }
             forwardedNotificationIds += notificationId
             while (forwardedNotificationIds.size > MAX_TRACKED_FORWARDED_NOTIFICATIONS) {
@@ -270,6 +287,8 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         super.onNotificationRemoved(sbn)
+        ShownNotifications.removed(notificationToken(sbn.key))
+        (application as BridgeyApplication).takeIf { it.isPrimaryUser }?.notificationHistory?.removed(sbn.key)
         runCatching { (application as BridgeyApplication).pairing.callQuietNotificationRemoved(sbn) }
         // A call's card waits for the call to end; a re-posted call continues it.
         callLifecycle.notificationRemoved(sbn.key)?.let { callId ->
@@ -293,6 +312,36 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
         val systemKey = forwardedNotifications.systemKey(notificationId) ?: return false
         android.os.Handler(android.os.Looper.getMainLooper()).post { cancelNotification(systemKey) }
         return true
+    }
+
+    /**
+     * Opens the newest of these notifications that still shows, as a tap in the shade does: its own screen, and it
+     * goes when the app asked for that. False when none shows or none has a screen.
+     */
+    private fun openShown(notificationIds: List<String>): Boolean {
+        val shown = runCatching { activeNotifications }.getOrNull().orEmpty().associateBy { notificationToken(it.key) }
+        val target = notificationIds.firstNotNullOfOrNull { id -> shown[id]?.takeIf { it.notification.contentIntent != null } } ?: return false
+        val opened = runCatching {
+            target.notification.contentIntent.send(this, 0, null, null, null, null, activityStartOptions())
+        }.isSuccess
+        if (opened && target.notification.flags and Notification.FLAG_AUTO_CANCEL != 0) runCatching { cancelNotification(target.key) }
+        return opened
+    }
+
+    /** From Android 14 the sender of a PendingIntent must say it may open a screen. Bridgey is on screen when it does. */
+    @Suppress("DEPRECATION")
+    private fun activityStartOptions(): Bundle? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val mode = if (Build.VERSION.SDK_INT >= 36) ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+        else ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+        return ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(mode).toBundle()
+    }
+
+    /** Clears these notifications on the phone; [onNotificationRemoved] then tells the computers. */
+    private fun clearShown(notificationIds: Set<String>): Boolean {
+        val targets = runCatching { activeNotifications }.getOrNull().orEmpty().filter { it.isClearable && notificationToken(it.key) in notificationIds }
+        targets.forEach { cancelNotification(it.key) }
+        return targets.isNotEmpty()
     }
 
     @Synchronized
@@ -665,6 +714,12 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
             val service = activeService?.get() ?: return false
             return service.dismissForwardedNotification(notificationId)
         }
+
+        /** The timeline's Open: false when none of [notificationIds] shows any more. */
+        fun openShown(notificationIds: List<String>): Boolean = activeService?.get()?.openShown(notificationIds) ?: false
+
+        /** The timeline's Clear notification. */
+        fun clearShown(notificationIds: Set<String>): Boolean = activeService?.get()?.clearShown(notificationIds) ?: false
 
         /** sms.mark_read: the SMS notifications showing now, in case some were missed (Bridgey just started). */
         fun refreshSmsTargets() {

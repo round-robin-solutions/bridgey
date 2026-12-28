@@ -47,11 +47,11 @@ enum PhoneFilesText {
         case let .code(code):
             switch code {
             case "read_only":
-                return String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), phone)
+                return String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), phone)
             case "not_found":
-                return L10n.text("phonefiles.error.notFound", fallback: "This item is no longer on the phone.")
+                return String(format: L10n.text("phonefiles.error.notFound", fallback: "This item is no longer on %@."), phone)
             case "place_unavailable":
-                return String(format: L10n.text("phonefiles.error.place", fallback: "Bridgey on %@ lost access to this folder. Grant it again on the phone."), phone)
+                return String(format: L10n.text("phonefiles.error.place", fallback: "Bridgey on %@ lost access to this folder. Grant it again there."), phone)
             case "busy":
                 return String(format: L10n.text("phonefiles.error.busy", fallback: "%@ is busy. Try again in a moment."), phone)
             case "policy":
@@ -66,6 +66,18 @@ enum PhoneFilesText {
         }
     }
 
+    /// Why a new folder was not made.
+    static func newFolderError(_ error: PhoneFilesError, phone: String) -> String {
+        switch error {
+        case .code(FolderCode.exists):
+            return L10n.text("folders.sheet.exists", fallback: "A folder with that name is already there.")
+        case .code(FolderCode.policy), .code(FolderCode.unsupported):
+            return String(format: L10n.text("phonefiles.newFolder.policy", fallback: "%@ does not let other devices make folders here."), phone)
+        default:
+            return Self.error(error, phone: phone)
+        }
+    }
+
     /// Errors worth a Try again (the phone was busy or slow, or the connection dropped).
     static func isTransient(_ error: PhoneFilesError) -> Bool {
         switch error {
@@ -76,7 +88,7 @@ enum PhoneFilesText {
     }
 
     static func notBrowsable(_ phone: String) -> String {
-        String(format: L10n.text("phonefiles.notBrowsable", fallback: "Turn on Let other devices browse this phone in Bridgey on %@, or update it."), phone)
+        String(format: L10n.text("phonefiles.notBrowsable", fallback: "Turn on \u{201C}Let other devices browse this phone\u{201D} in Bridgey on %@, or update it."), phone)
     }
 
     static func size(_ bytes: Int64?) -> String {
@@ -179,10 +191,10 @@ enum PhoneFilesText {
         return UTType(filenameExtension: ext) ?? .data
     }
 
-    static func progress(_ progress: PhoneTransferProgress) -> String {
+    static func progress(_ progress: PhoneTransferProgress, phone: String) -> String {
         switch progress.phase {
-        case .preparing: return L10n.text("phonefiles.progress.preparing", fallback: "Preparing on the phone")
-        case .waiting: return L10n.text("phonefiles.progress.waiting", fallback: "Waiting for the phone")
+        case .preparing: return String(format: L10n.text("phonefiles.progress.preparing", fallback: "Preparing on %@"), phone)
+        case .waiting: return String(format: L10n.text("phonefiles.progress.waiting", fallback: "Waiting for %@"), phone)
         case .finishing: return L10n.text("phonefiles.progress.finishing", fallback: "Finishing")
         case .transferring:
             let done = size(progress.bytesDone), total = size(progress.bytesTotal)

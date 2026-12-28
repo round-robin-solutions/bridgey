@@ -82,6 +82,31 @@ final class MenuBarPresentationTests: XCTestCase {
         XCTAssertNotNil(controller.contentLayer?.animation(forKey: MenuBarPanelMover.key))
     }
 
+    /// The bug: a menu that takes the keyboard from the panel closed the panel, and itself with it.
+    func testThePanelStaysOpenUnderItsOwnMenu() {
+        let menu = BridgeyMenu.shared
+        let saved = (menu.needsKeyboard, menu.keyWindow, menu.reduceMotion)
+        defer {
+            menu.close(animated: false)
+            (menu.needsKeyboard, menu.keyWindow, menu.reduceMotion) = saved
+        }
+        menu.reduceMotion = { true }
+        menu.needsKeyboard = { true }
+        // AppKit may or may not name the panel as the key window while Bridgey is in the background.
+        for named in [true, false] {
+            controller.open(byDrag: false)
+            menu.keyWindow = { [unowned self] in named ? controller.panel : nil }
+            menu.open([PopUpMenuItem(title: "Ping") {}], at: .pointer(NSPoint(x: 300, y: 500)), owner: controller.panel)
+            controller.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: controller.panel))
+            XCTAssertTrue(controller.isOpen, "named: \(named)")
+            XCTAssertTrue(menu.isOpen, "named: \(named)")
+            menu.close(animated: false)
+            XCTAssertTrue(controller.isOpen, "the panel stays when its menu goes")
+            controller.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: controller.panel))
+            XCTAssertFalse(controller.isOpen, "without a menu, losing the keyboard closes it")
+        }
+    }
+
     func testProviderRefreshWaitsForTheEntranceToComplete() async {
         controller.reduceMotion = { false }
         var calls = 0

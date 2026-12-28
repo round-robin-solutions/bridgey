@@ -225,11 +225,11 @@ struct SpeedReport: Equatable {
         }
         return [
             "Bridgey speed test (Mac \(version))",
-            "Mac to phone: \(rate(macToPhone))",
-            "Phone to Mac: \(rate(phoneToMac))",
+            "From this Mac: \(rate(macToPhone))",
+            "To this Mac: \(rate(phoneToMac))",
             "Round trip: \(roundTripMs.map { String(format: "%.0f ms", $0) } ?? "n/a") idle, \(loadedRoundTripMs.map { String(format: "%.0f ms", $0) } ?? "n/a") during the test",
             "Mac link: \(link(mac))",
-            "Phone link: \(link(phone))",
+            "Other device link: \(link(phone))",
             "Route: \(verdict.route.rawValue); " + {
                 let range = "\(Int(verdict.expected.lowerBound)) to \(Int(verdict.expected.upperBound)) MB/s"
                 switch verdict.basis {

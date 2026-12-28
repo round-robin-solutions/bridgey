@@ -54,6 +54,7 @@ build, pair again.
 | Settings on both apps | Always; a setting added later starts at its default | None |
 | Activity stream | Every item | 200 items, 7 days |
 | Notification history (Mac, optional) | Every item | 200 items, 7 days |
+| Notification history (phone, optional) | Every item | 5,000 items, 8 MB, 7 days |
 | Remote control audit (Mac) | Every entry | 500 entries, 30 days |
 | Mac actions log (Mac) | Every entry | 500 entries, 30 days |
 | Each Mac's saved list of Mac actions (phone) | Every list | Replaced by the Mac's next list |
@@ -62,6 +63,7 @@ build, pair again.
 | Tray (Mac) | Every item; files and folders are bookmarks, so they must still exist | 200 items |
 | Transfer history (Mac) | Every entry | 2,000 entries, 30 days |
 | Clipboard cache | Items still in date | 24 hours, 2 GB |
+| Clipboard history (phone) | Every item still in date, and every pinned item | 7 days, 500 items, 200 MB; pinned items stay |
 | On-device code model, its paused download and the terms acceptance (Mac) | Always | None |
 
 Not covered: the diagnostics logs (`diagnostics.json` on both, a bounded ring that may be reset),
@@ -160,6 +162,8 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
 | Folder journals (receiver) | `.../in.roundrobin.bridgey/FolderReceives/<id>.journal` (0600, folder 0700) | Text: `v1 <base64 JSON header {version, folderTransferId, peerID, peerName, manifestSha256, createdAt, directoryPath, rootPath, rootName, choice, into, downloadRequestId?, purpose?, destinationLabel, topNames, fileCount, totalSize, displayName}>`, then `d`, `p` (percent-encoded paths), `f`, `x` lines; last progress is the later of the file's modification time and `createdAt`. A journal this build cannot read is removed | 0.8.0-rr.1 (60898ae) | `folder-receives/` |
 | Tray | `.../in.roundrobin.bridgey/Tray/tray.json` (0600) and `Tray/Items/<id>/<name>` (dropped images) | Array of `{id, kind (file, folder, data, text, link), name, size, addedAt, bookmark?, path?, storedName?, text?}`, dates in ms; at most 200; an item that does not decode is dropped on its own | 0.8.0-rr.1 (a7bbb71) | `tray/` |
 | Transfer history | `.../in.roundrobin.bridgey/transfer-history.json` (0600, folder 0700) | Array of `{id, date, direction (sent, received), deviceID, deviceName, name, isFolder, fileCount, bytes, outcome (completed, incomplete, failed, cancelled), localPath?, destination?, download}`, dates in ms; 2,000 entries, 30 days; an entry that does not decode is dropped on its own | 0.8.0-rr.1 (3118376) | `transfer-history/` |
+| | | Adds `waited?` (waited 24 hours for a device that stayed away) and `upload?` (an upload into a Phone files folder), Booleans; missing in older entries. Also `unsure?` (it ended while the device was saving it) | 1.1 | read as optional |
+| Waiting sends | `.../in.roundrobin.bridgey/waiting-sends.json` (0600, folder 0700); no file when nothing waits | Array of `{id, group, deviceID, deviceName, kind (file, folder, text), name, size, addedAt, bookmark?, path?, text?, optimization?, stage? (sending, confirming), transferID?, starts?}`, dates in ms; 24 hours; `stage` only while a file or folder is being sent, read back at the next launch; an item that does not decode is dropped on its own | 1.1 | `WaitingSendsTests` |
 | Phone files caches | `~/Library/Caches/in.roundrobin.bridgey/PhoneFiles/` (thumbnails named by SHA-256, `listings/`, `originals/`) and `SendOptimized/` (optimised copies by content hash) | Rebuildable caches, no fixture | 0.8.0-rr.1 (5894544, 7a81a0c) | names pinned in `MigrationFiles2Tests` |
 | Clipboard cache | `.../in.roundrobin.bridgey/ClipboardCache/<offerId>/<index>/<name>`, `.handed-out`, `outgoing/` | Folders and files only, no index file | Beta 5 (e19c4bf) | built in the test |
 | Code model | `.../in.roundrobin.bridgey/Models/installed.json`, `download.json`, `bridgey-otp-v<N>.gguf(.part)` | `installed.json`: `{version, name, size, sha256, fileName, installedAt}`; `download.json`: `{manifest, userPaused}`; ISO 8601 dates | Beta 13 (d2c9129) | `models/` |
@@ -180,11 +184,11 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
 | | | `connection.keep_wifi_awake` | Beta 8 (129147d) | `beta.8/` |
 | | | Feature `remote_input_draft1` (off by default) | Beta 9 (24a55f7) | `beta.9/` |
 | | | `files.folder_destination`, `files.folder_conflict`, `files.folder_default_place`, `files.folder_allow_replace`, `files.folder_recent` (JSON) | Beta 10 (af501f7) | `beta.10/` |
-| | | `clipboard.screenshot.enabled`, `logging.*` (9 switches) | Beta 11 (3ba3f65, 1c83719) | `beta.11/`, `beta.13/` |
+| | | `clipboard.screenshot.enabled`, `logging.*` (9 switches) | Beta 11 (3ba3f65, 1c83719) | `beta.11/`, `beta.13/`. `clipboard.screenshot.enabled` is not read since 27 December 2026 |
 | | | `files.allow_browse` (on by default; "Allow other devices to change files here" keeps `files.folder_allow_replace`) | 0.8.0-rr.1 (3118376) | `shared_prefs/0.8.0-rr.1/` |
-| | | `files.folder_include_hidden`, `files.folder_include_system` (both off by default, as the Mac's `folders.includeHidden` and `folders.includeSystem`; a missing key reads off) | 0.10.0-rr.1 | Name pinned in `StorageNamesTest` |
+| | | `files.folder_include_hidden`, `files.folder_include_system` (both off by default, as the Mac's `folders.includeHidden` and `folders.includeSystem`) | 0.10.0-rr.1 | Not read since 27 December 2026, like `files.folder_conflict`, `notifications.smart_routing`, `calls.quiet.mode` and `calls.quiet.restoration`: the phone fixed these |
 | | | v0.9 automation: features `mac_actions_draft1` and `camera_draft1` in `global.*` and `device.*` (both on by default), `focus.share`, `focus.follow` | Merged after 0.8.0-rr.1-beta.1 (8c62f61, 08b2a15, bb5f5ca) | `shared_prefs/automation/` |
-| | | `screen.on_by_sync` (Boolean): Share screen with Macs was turned on by settings sync, not on the phone, so it allows no unattended viewing; missing reads as off (a choice made on the phone) | Unattended access (26 Nov) | (absent from every older snapshot; `ScreenSharingSettingsTest`) |
+| | | `screen.on_by_sync` (Boolean): Share screen with other devices was turned on by settings sync, not on the phone, so it allows no unattended viewing; missing reads as off (a choice made on the phone) | Unattended access (26 Nov) | (absent from every older snapshot; `ScreenSharingSettingsTest`) |
 | Appearance and privacy | SharedPreferences `bridgey.ui` | `show_activity_previews`, `reduce_motion` (Beta 2, 6030623 and a992670); `qs_tile_added` (Beta 4, deac2c5); `battery_prompt_shown` (Beta 8, 129147d) | Beta 2 | `bridgey.ui.xml` |
 | Updates | SharedPreferences `bridgey.updates` | `channel`, `last_checked_at`, `snoozed_version_code`, `snoozed_until`, `notified_version_code` (Beta 1, 696a99d); `skipped_version_code` (Beta 11, 182a07b) | Beta 1 | `bridgey.updates.xml` |
 | Reconnect address book | SharedPreferences `bridgey.reconnect`, key `address_book_v1` | JSON `{id: {lastConnectedAt?, addresses: [{host, port, source, lastSeen}]}}`, dates in ms | Beta 8 (06e8914) | `beta.8/` on, `bridgey.reconnect.xml` |
@@ -193,7 +197,9 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
 | | | Adds `bytes`, `content` and the `clip_*` kinds | Beta 5 (0982ca4) | `activity-stream.beta.5.json` |
 | | | Adds `fileCount`, `destination`, `detail` and the `folder_*` kinds | Beta 10 (af501f7) | `activity-stream.beta.10.json` |
 | Folder journals (receiver) | `noBackupFilesDir/folder-transfers/<id>.journal` (owner only) | Text: header `v1 <peer> <sha> <createdAt> <place> <choice> <rootName> <rootUri> <label> <oneOffTree>`, then `d`, `p`, `r`, `f`, `x` lines; URL-encoded fields; last progress is the file's modification time | Beta 10 (b381592, af501f7) | `folder-transfers/` |
+| Notification history (optional, off) | `noBackupFilesDir/notification-history/history.db` and `key`; Keystore alias `bridgey.notification_history.wrap.v1`; SharedPreferences `bridgey.notification_history` (`on`, `since`, `view`, `excluded`) | SQLite, version 1: `entries (id, at, data)`, `at` in ms, `data` = 12-byte nonce and AES-256-GCM of the entry (HistoryCodec, its first byte is the format); a row that does not open is skipped, a damaged file, another version or a lost key starts empty | After 1.1.0-beta.2 | built in the test |
 | Clipboard cache | `noBackupFilesDir/clipboard-cache/<offerId>/offer.json`, `<index>/data`, `complete`, `handed-out` | `offer.json`: `{offer: {version: 1, offerId, createdAt, sensitive?, items: [...]}, deviceId, peerName, receivedAt}` | Beta 5 (f5229f8, 0982ca4) | `clipboard-cache/` |
+| Clipboard history | `noBackupFilesDir/clipboard-history/index.json` and one `<id>.<extension>` per item (owner only); `clipboard_history_paused` in `bridgey.ui` | Array of `{id, kind, direction, deviceId, deviceName, at, snippet, file, mime, bytes, width, height, hash, pinned}`, dates in ms; bad items dropped one by one | After 1.1.0-beta.2 | built in the test |
 | Folder journals (sender) | `noBackupFilesDir/folder-sends/<id>.plan` and `<id>.done` (owner only) | `.plan`: JSON `{v: 1, id, peer, peerName, root, into, download, skipped, created, release, entries: [[type, path, size, sha256, modified, sourceUri]]}` (`""` and `-1` for none); `.done`: one confirmed entry index per line; last progress is the later modification time. A plan this build cannot read is removed | 0.8.0-rr.1 (02b09ed) | `folder-sends/` |
 | Recent documents index | `noBackupFilesDir/document-index.json` (owner only) | JSON `{v: 1, builtAt, signature, items: [{p, d, n, s, m, t, u, l}]}`, dates in ms; a rebuildable cache, bad items dropped one by one, another version starts empty | 0.8.0-rr.1 (82d6e16) | `document-index/` |
 | Attach sheet | SharedPreferences `bridgey.attach` | `tab` (`MEDIA`, `FILES`, `FOLDERS`), `target` (device id), `documents_card_dismissed`, `media_asked` | 0.8.0-rr.1 (e65b5b8) | `shared_prefs/0.8.0-rr.1/bridgey.attach.xml` |
@@ -202,7 +208,7 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
 | Camera photos | `cacheDir/camera/` | JPEGs waiting to be sent to the Mac that asked; removed after an hour | Merged after 0.8.0-rr.1-beta.1 (08b2a15) | Rebuildable cache, name pinned in `StorageNamesTest` |
 | Phone control grants (which Macs may control this phone) | `noBackupFilesDir/phone-control-grants.json` (owner only, never synced) | `{version: 1, devices: {id: {mode (ask, always), key (64 hex, SHA-256 of the identity key)}}}`; Off was stored by removing the entry | 1.0 Beta 6 (b12651c7) | `phone-control/phone-control-grants.1.0.0-beta.6.json` |
 | | | Adds `unattended` (Unattended access, a Boolean; missing reads as on, any other value, null included, as off) and `off` entries (an explicit Off; written without `key` when it stands for an entry that did not decode); a Mac without an entry, or with one for another key, is Default. An entry that does not decode is Off for that Mac whatever its key; a file that cannot be read, or has another version, turns the switch off and keeps every device ID it still names as Off | Unattended access (26 Nov) | `phone-control/phone-control-grants.malformed.json` |
-| Other preferences | `bridgey.places` (Beta 10, 552f197), `bridgey.remote` (Beta 9, 24a55f7), `bridgey.screenshot` (Beta 11, 3ba3f65), `bridgey_codes` (Beta 13, 9e23012) | Owned by the Files, remote control, screenshot and codes features | As listed | None yet (deferred) |
+| Other preferences | `bridgey.places` (Beta 10, 552f197), `bridgey.remote` (Beta 9, 24a55f7), `bridgey.screenshot` (Beta 11, 3ba3f65), `bridgey_codes` (Beta 13, 9e23012) | Owned by the Files, remote control and codes features; `bridgey.screenshot` is not read since 27 December 2026, only cleared by Reset | As listed | None yet (deferred) |
 
 ## Known gaps (to close before 1.0)
 
@@ -212,7 +218,7 @@ Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N`
   replaces the file; the address book is rebuilt from Bonjour and connections.
 - On Android, an address book entry that is not a JSON object drops the whole book (a bad address
   inside an entry is dropped on its own).
-- The Android preferences of Files places, remote control, fresh screenshots and code access have
+- The Android preferences of Files places, remote control and code access have
   no migration fixtures yet.
 - A macOS downgrade below Beta 8 loses pairing in the older build (see Downgrades).
 

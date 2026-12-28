@@ -4,8 +4,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // Drops on the menu-bar icon (Files 2.0). Settings > Files > When I drop on the menu-bar icon:
-// - Spring-open (default): hovering about half a second opens the panel with a tile per connected device plus
-//   Tray; a quick drop straight on the icon sends to the last-used device, with a 5 s Undo and Send to...
+// - Spring-open (default): hovering about half a second opens the panel with a tile per device (connected ones, then
+//   those that are away) plus Tray; a quick drop straight on the icon sends to the last-used device, with a 5 s Undo and Send to...
 // - Always collect in the Tray.
 // - Always send at once to the default device (same toast).
 // Sends start immediately (no waiting); Undo cancels the transfers they started.
@@ -29,9 +29,11 @@ enum DropRouter {
 
     static func springOpens(_ mode: MenuBarDropMode) -> Bool { mode == .springOpen }
 
-    static func decide(_ target: DropTarget, mode: MenuBarDropMode, connected: [String], defaultDevice: String?) -> DropDecision {
+    /// `away`: paired devices that are not connected. A drop on one's tile waits for it, with Undo.
+    static func decide(_ target: DropTarget, mode: MenuBarDropMode, connected: [String], away: [String] = [], defaultDevice: String?) -> DropDecision {
         switch target {
         case let .device(id):
+            if away.contains(id) { return .send(deviceID: id, undoToast: true) }
             return connected.contains(id) ? .send(deviceID: id, undoToast: false) : .collect(notConnected: true)
         case .tray:
             return .collect(notConnected: false)
@@ -43,13 +45,38 @@ enum DropRouter {
     }
 }
 
-/// A connected device as a drop tile.
+/// A device as a drop tile.
 struct DropTileDevice: Identifiable, Equatable {
+    /// Tiles shown at most, connected devices first; the send sheet lists every device.
+    static let limit = 7
+
     let id: String
     let name: String
     let battery: RemoteBatteryStatus?
     /// The free-space line for what is being dragged.
     var freeSpace: FreeSpaceGate = .send
+    /// "android", "macos", "windows" and so on, for its picture; nil when unknown.
+    var platform: String?
+    /// Paired but not connected: a send waits until it is back.
+    var away = false
+    /// Away because it was disconnected on this Mac, so it stays away until Connect.
+    var held = false
+
+    init(id: String, name: String, battery: RemoteBatteryStatus?, freeSpace: FreeSpaceGate = .send, platform: String? = nil, away: Bool = false,
+         held: Bool = false) {
+        self.id = id
+        self.name = name
+        self.battery = battery
+        self.freeSpace = freeSpace
+        self.platform = platform
+        self.away = away
+        self.held = held
+    }
+
+    init(_ target: SendTarget, freeSpace: FreeSpaceGate = .send) {
+        self.init(id: target.id, name: target.name, battery: target.battery, freeSpace: freeSpace, platform: target.platform, away: target.away,
+                  held: target.held)
+    }
 }
 
 @MainActor
@@ -174,7 +201,7 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
 
     var tileDevices: [DropTileDevice] {
         guard let pairing else { return [] }
-        return sendTargets(pairing).map { DropTileDevice(id: $0.id, name: $0.name, battery: $0.battery) }
+        return allSendTargets(pairing).prefix(DropTileDevice.limit).map { DropTileDevice($0) }
     }
 
     // MARK: Routing
@@ -182,7 +209,7 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
     func route(_ payloads: [DropPayload], target: DropTarget) {
         guard let pairing else { return }
         let connected = sendTargets(pairing).map(\.id)
-        let decision = DropRouter.decide(target, mode: preferences.menuBarDropMode, connected: connected,
+        let decision = DropRouter.decide(target, mode: preferences.menuBarDropMode, connected: connected, away: awaySendTargets(pairing).map(\.id),
                                          defaultDevice: preferences.defaultDevice(connected: connected, selected: pairing.selectedDeviceID))
         switch decision {
         case let .send(deviceID, undoToast):
@@ -196,7 +223,7 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
                 return
             }
             preferences.rememberDevice(deviceID)
-            if undoToast || gate.message != nil { showSentToast(handle, warning: gate.message) }
+            if undoToast || handle.isWaiting || gate.message != nil { showSentToast(handle, warning: gate.message) }
         case let .collect(notConnected):
             collect(payloads, notConnected: notConnected)
         }
@@ -227,8 +254,9 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
 
     func showSentToast(_ handle: SendHandle, warning: String? = nil) {
         guard let pairing else { return }
-        let name = sendTargets(pairing).first { $0.id == handle.deviceID }?.name ?? handle.deviceID
-        let text = warning ?? (handle.itemCount == 1
+        let targets = allSendTargets(pairing)
+        let name = targets.first { $0.id == handle.deviceID }?.name ?? pairing.phoneName(handle.deviceID)
+        let text = warning ?? (handle.isWaiting ? WaitingText.line(name, pairing.waitingReason(handle.deviceID)) : handle.itemCount == 1
             ? String(format: L10n.text("drop.toast.sentOne", fallback: "Sending 1 item to %@"), name)
             : String(format: L10n.text("drop.toast.sent", fallback: "Sending %d items to %@"), handle.itemCount, name))
         var actions = [DropToastAction(title: L10n.text("drop.toast.undo", fallback: "Undo")) { [weak self] in
@@ -238,7 +266,7 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
                 ? L10n.text("drop.toast.undone", fallback: "Cancelled")
                 : L10n.text("drop.toast.tooLate", fallback: "Already delivered"), actions: []), near: self.status?.iconFrame, seconds: 1.5)
         }]
-        let others = sendTargets(pairing).filter { $0.id != handle.deviceID }
+        let others = targets.filter { $0.id != handle.deviceID }
         if !others.isEmpty {
             actions.append(DropToastAction(title: L10n.text("drop.toast.sendTo", fallback: "Send to\u{2026}")) { [weak self] in
                 self?.retarget(handle, to: others)
@@ -249,7 +277,7 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
 
     private func retarget(_ handle: SendHandle, to devices: [SendTarget]) {
         let items = devices.map { device in
-            PopUpMenuItem(title: device.name) { [weak self] in
+            PopUpMenuItem(title: device.away ? WaitingText.menuTitle(device.name, held: device.held) : device.name) { [weak self] in
                 guard let self, let pairing = self.pairing else { return }
                 handle.cancel(in: pairing)
                 if let next = SendDispatcher.send(handle.payloads, to: device.id, pairing: pairing) {
@@ -258,7 +286,10 @@ final class MenuBarDropController: NSObject, ObservableObject, StatusItemDropHan
                 }
             }
         }
-        DropMenu.show(items)
+        // The toast took the keyboard with the click, and a menu closes when the window that has it goes. So the toast goes
+        // first, without its fade.
+        toast.hide(animated: false)
+        PopUpMenuPresenter.show(items, owner: nil)
     }
 }
 
@@ -348,12 +379,12 @@ final class DropToastController {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    func hide() {
+    func hide(animated: Bool = true) {
         hideWork?.cancel()
         guard let panel, panel.isVisible else { return }
         // With Reduce Motion the show does not fade in, so a fade-out still running from a quick
         // hide would end on the new toast and leave it on screen at alpha 0. No fade-out either.
-        if reduceMotion() { BridgeyWindows.orderOut(panel) } else { BridgeyWindows.fadeOut(panel) }
+        if !animated || reduceMotion() { BridgeyWindows.orderOut(panel) } else { BridgeyWindows.fadeOut(panel) }
     }
 
     private func makePanel() -> NSPanel {
@@ -395,7 +426,7 @@ struct DropTilesView: View {
                 ForEach(devices) { device in
                     DropTile(target: .device(device.id), highlighted: highlighted == .device(device.id), warning: device.freeSpace.message != nil,
                              onDrop: onDrop, onPick: device.freeSpace.refuses ? nil : onPick, disabled: onPick != nil && device.freeSpace.refuses) {
-                        DeviceRingView(state: .connected, platform: "android", size: 44)
+                        DeviceRingView(state: device.away ? .offline : .connected, platform: device.platform, size: 44)
                         Text(device.name)
                             .font(BrandFont.body(13, .semibold))
                             .foregroundStyle(c.on)
@@ -407,6 +438,11 @@ struct DropTilesView: View {
                                 .multilineTextAlignment(.center)
                                 .lineLimit(2)
                                 .padding(.horizontal, 6)
+                        } else if device.away {
+                            Text(WaitingText.short(held: device.held))
+                                .font(BrandFont.body(11))
+                                .foregroundStyle(c.on2)
+                                .lineLimit(1)
                         } else {
                             Text(device.battery.map { String(format: L10n.text("panel.battery", fallback: "Battery %d%%"), $0.level) }
                                  ?? L10n.text("drop.tiles.connected", fallback: "Connected"))
@@ -506,30 +542,5 @@ struct DropTilesOverlay: View {
             }
             .transition(.opacity)
         }
-    }
-}
-
-/// A native menu under the pointer (BrandTheme's presenter is private to its file).
-@MainActor
-enum DropMenu {
-    private final class Target: NSObject {
-        let action: () -> Void
-        init(_ action: @escaping () -> Void) { self.action = action }
-        @objc func run() { action() }
-    }
-
-    static func show(_ items: [PopUpMenuItem]) {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for item in items {
-            let target = Target(item.action)
-            let menuItem = NSMenuItem(title: item.title, action: #selector(Target.run), keyEquivalent: "")
-            menuItem.target = target
-            menuItem.state = item.checked ? .on : .off
-            menuItem.isEnabled = item.enabled
-            menuItem.representedObject = target
-            menu.addItem(menuItem)
-        }
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 }

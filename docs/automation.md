@@ -24,7 +24,7 @@ away (`links_open_draft1`)" and "Connection health".
   actions card (the switch, one switch per action, and Accessibility when Lock needs it), "Apps a
   phone can open", "Shortcuts a phone can run", "Phones allowed to use Mac actions" and the
   "Action log". Each phone's grant also shows in Settings > Devices, under remote control's. "Open
-  links from phones right away" is under Web links in the Quick actions card.
+  links from other devices right away" is in the Links card.
 - **Phone:** Settings > Media and quick actions has a Mac actions switch (on by default on the
   phone, because the Mac is the gate). The Mac's page has a Mac actions card and a Connection tab.
 
@@ -74,7 +74,7 @@ process argument, never through a shell. No input is passed. A run is stopped af
   the foreground could start it. If the Mac's "Open links from other devices right away" is on (off by
   default), the link opens in the Mac's default browser, at most one per phone every 3 seconds.
   Otherwise it waits on the Mac like any received link.
-- **Mac to phone:** the panel's Link button is now a menu: Send the Copied Link, and Send the
+- **Mac to phone:** the + of the panel's send bar has Send the Copied Link, and Send the
   Current Safari (or Chrome) Tab. A fixed AppleScript asks the browser used last for the front
   tab's address. macOS asks for Automation access to that browser the first time it is used, never
   before.
@@ -107,7 +107,7 @@ open apps or run Shortcuts. On real devices:
 4. Device Controls, the widget and the Lock Mac tile: see the Android steps in the report.
 5. Share a page from Chrome on the phone, choose Open on Mac, then Open. With "Open links from
    phones right away" on, the Mac's browser opens it; off, it waits in the panel.
-6. On the Mac, open a page in Safari, then panel > Link > Send the Current Safari Tab. Allow
+6. On the Mac, open a page in Safari, then panel > + > Send the Current Safari Tab. Allow
    Automation when asked. The phone shows the link.
 7. Settings > Devices on the Mac and the Connection tab on the phone: route, round trip, last
    disconnect after toggling Wi-Fi, reconnects today. Export diagnostics and check `health`.
@@ -115,10 +115,10 @@ open apps or run Shortcuts. On real devices:
 ## Shortcuts and Siri on the Mac
 
 Bridgey offers six App Intents actions in the Shortcuts app, Spotlight and Siri: Send Clipboard to
-Phone, Send Files to Phone, Send Text to Phone, Ring My Phone, Ping Phone and Get Phone Battery
-(it returns the phone, its level and whether it is charging). Each has an optional Phone
-parameter; without it the action uses the phone selected in the panel. If Bridgey was not running,
-macOS starts it and the action waits up to 10 seconds for the phone to connect. The phone's own
+Device, Send Files to Device, Send Text to Device, Ring My Device, Ping Device and Get Device Battery
+(it returns the device, its level and whether it is charging). Each has an optional Device
+parameter; without it the action uses the device selected in the panel. If Bridgey was not running,
+macOS starts it and the action waits up to 10 seconds for the device to connect. The other device's own
 switches still apply: an action for a feature that is off says so. Four of them are App Shortcuts,
 so they appear without any setup. Their spoken phrases are English only for now (titles and
 messages are translated).
@@ -130,12 +130,12 @@ flags Xcode uses, before signing. It is best effort: if a toolchain lacks the fi
 the build prints a warning and the app works without Shortcuts actions. macOS indexes the actions
 only for an app in a normal location such as /Applications, not under /tmp.
 
-## Phone battery alerts on the Mac
+## Battery alerts on the Mac
 
-"OnePlus 11 at 15%" when the phone runs low and "OnePlus 11 fully charged" when it is full (or
-"OnePlus 11 at 80%" for a lower charge limit). Thresholds are per phone in Settings > Devices,
-under Battery status: Low (default 20%, or 10, 15, 30, Off) and Charged (default 100%, or 80, 90,
-Off). Each alert shows once per charge cycle: the low alert again only after the phone was plugged
+"OnePlus 11 at 15%" when a device runs low and "OnePlus 11 fully charged" when it is full (or
+"OnePlus 11 at 80%" for a lower charge limit). Thresholds are per device in Settings > Devices,
+under Battery alerts: Low (default 20%, or 10, 15, 30, Off) and Charged (default 100%, or 80, 90,
+Off). Each alert shows once per charge cycle: the low alert again only after the device was plugged
 in or climbed 5 points above the threshold, the charged alert again only after it drained 5 points
 below. Nothing new goes on the wire; the alerts come from `battery.update`. The memory is in
 memory only, so restarting Bridgey may show a current alert once more.
@@ -143,13 +143,13 @@ memory only, so restarting Bridgey may show a current alert once more.
 ## Focus and Do Not Disturb sync
 
 Both directions are off by default and set on the device that changes: the phone in Settings >
-Notifications > Focus, the Mac in Settings > Notifications > Focus. Wire contract: protocol.md,
+Notifications and calls > Focus, the Mac in Settings > Phone > Focus. Wire contract: protocol.md,
 "Focus and Do Not Disturb sync".
 
 | Direction | Read on the source | Set on the target |
 | --- | --- | --- |
 | Phone to Mac | Android `NotificationManager.getCurrentInterruptionFilter` and its change broadcast (no permission needed to read) | macOS has no public interface to turn a Focus on or off. Bridgey runs a Shortcut the person picks for "on" and one for "off"; the Shortcuts app's own Set Focus action does it |
-| Mac to phone | macOS reads Focus only through `INFocusStatusCenter`, which needs the Communication Notifications entitlement and so a paid Apple developer account (an ad-hoc signed app cannot use it). Bridgey instead offers a **Focus filter** (System Settings > Focus > a Focus > Focus filters > Bridgey, "Share this Focus with my phones") and a **Share Focus with Phones** Shortcuts action for a Focus automation | Android `setInterruptionFilter` with Do Not Disturb access (`ACCESS_NOTIFICATION_POLICY`, granted by the person in Android settings). On Android 15 and later this becomes an app-owned mode. Bridgey only turns off what it turned on |
+| Mac to phone | macOS reads Focus only through `INFocusStatusCenter`, which needs the Communication Notifications entitlement and so a paid Apple developer account (an ad-hoc signed app cannot use it). Bridgey instead offers a **Focus filter** (System Settings > Focus > a Focus > Focus filters > Bridgey, "Share this Focus with my devices") and a **Share Focus with Devices** Shortcuts action for a Focus automation | Android `setInterruptionFilter` with Do Not Disturb access (`ACCESS_NOTIFICATION_POLICY`, granted by the person in Android settings). On Android 15 and later this becomes an app-owned mode. Bridgey only turns off what it turned on |
 
 Not possible without private interfaces: reading the Mac's Focus automatically (without the filter
 or an automation), and changing the Mac's Focus without a Shortcut. A device that follows does not
@@ -159,11 +159,11 @@ removes the Do Not Disturb Bridgey set).
 
 ## Phone camera to Mac
 
-"Take Photo with OnePlus 11" is in the menu bar panel's File menu and is a Shortcuts action (Take
+Take a Photo is in the phone's menu in the menu bar panel and is a Shortcuts action (Take
 Photo with Phone, which waits up to two minutes and returns the photo). The phone shows a
-full-screen camera with one shutter button; it asks for the camera permission the first time. It
+full-screen camera with one shutter button and a flash button, then the photo with Retake and Send; it asks for the camera permission the first time. It
 opens only when the phone is unlocked and the person taps (Android does not let an app start an
-activity from the background): a locked phone shows "Unlock your phone to take the photo" and the
+activity from the background): a locked phone shows "Unlock this phone to take the photo" and the
 Mac shows "Unlock OnePlus 11 to take the photo". The photo arrives as an ordinary file in Received
 files; Settings > Files > "Copy photos from the phone camera to the clipboard" (off by default)
 also puts it on the clipboard. The ML Kit document scanner is not included, because it needs
@@ -178,8 +178,9 @@ Google Play services, which this edition does not depend on.
   install. Stored values always win and Reset > Settings keeps the generation, so updates never
   switch anything off. An off feature is sent as false in `features.update`, as when a person
   switches it off.
-- **Get started quickly** turns on Essentials: pairing, the clipboard when you tap Send and phone
-  notifications (only features that are off change), and says so on its card and on Done.
+- **Get started quickly** turns on Essentials: pairing, the clipboard when you tap Send, phone
+  notifications, files, links and Find device (only features that are off change), and says so on its card and
+  on Done. On Android 13 and later the phone asks for its own notifications right after pairing.
 - **Advanced setup** is short: the start (five bundles named like their Settings pages, and an
   optional "Type what you want" box with keyword rules on the device), a follow-up only for the
   features picked or typed, one page of plain switches for every other feature ("Change details in
@@ -190,7 +191,7 @@ Google Play services, which this edition does not depend on.
   once. Settings that lost their question are under their Settings page (the coverage tests list
   them). Catalogue: `android/.../setup/SetupQuestions.kt`, `SetupTyped.kt`,
   `macos/Sources/BridgeyMac/SetupQuestions.swift`.
-- **Permissions.** Phone: Camera (needed while Take photos for the Mac is on) and Do Not Disturb
+- **Permissions.** Phone: Camera (needed while Take photos for another device is on) and Do Not Disturb
   access (needed while Follow the Mac's Focus is on). Mac: Accessibility is needed for remote
   control and for Lock; Automation (Safari, Chrome) for Send the Current Browser Tab, a separate
   row from the music player's Automation. Turning Lock on and the first browser tab send show the

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Setup, permissions, pairing and Notification apps (UX review, December 2026). -->
+<resources>
+    <!-- Notification apps -->
+    <string name="notification_apps_search">Search apps</string>
+    <string name="notification_apps_no_match">No app matches “%1$s”.</string>
+    <string name="notification_apps_recent">Recent</string>
+    <string name="notification_apps_others">Other apps</string>
+
+    <!-- Settings home, under Notifications and calls -->
+    <string name="settings_summary_app_notifications">Bridgey\'s notifications are off</string>
+
+    <!-- Pairing -->
+    <string name="pair_nothing_found">Nothing found yet. Check that Bridgey is open on the other device and both use the same Wi-Fi, not a guest network.</string>
+    <string name="pair_look_again">Look again</string>
+    <string name="pair_tailnet_looking">Looking…</string>
+</resources>

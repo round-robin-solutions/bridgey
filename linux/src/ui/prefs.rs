@@ -92,7 +92,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     let dialog = adw::PreferencesDialog::builder().title(t("settings.title")).search_enabled(true).build();
 
     // ---- Devices ----
-    let devices = page(t("settings.devices"), "phone-symbolic", "devices");
+    let devices = page(t("settings.devices"), "network-workgroup-symbolic", "devices");
     let this = group(t("settings.this_computer"), "");
     let name = adw::EntryRow::builder().title(t("settings.name")).text(crate::core::device_name(&app.settings.borrow())).show_apply_button(true).build();
     let me = app.clone();
@@ -255,7 +255,10 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     let general = group(t("settings.general"), "");
     general.add(&switch(app, t("settings.autostart"), t("settings.autostart_detail"), |s| s.start_at_sign_in, |s, v| s.start_at_sign_in = v));
     general.add(&switch(app, t("settings.keep_running"), t("settings.keep_running_detail"), |s| s.keep_running, |s, v| s.keep_running = v));
-    general.add(&switch(app, t("settings.app_menu"), t("settings.app_menu_detail"), |s| s.app_menu_entry, |s, v| s.app_menu_entry = v));
+    // A .deb or .rpm brings its own menu entry, which this switch cannot take away.
+    if !crate::update::from_package() {
+        general.add(&switch(app, t("settings.app_menu"), t("settings.app_menu_detail"), |s| s.app_menu_entry, |s, v| s.app_menu_entry = v));
+    }
     let themes = gtk::StringList::new(&[t("theme.system"), t("theme.light"), t("theme.dark")]);
     let theme = adw::ComboRow::builder()
         .title(t("settings.appearance"))

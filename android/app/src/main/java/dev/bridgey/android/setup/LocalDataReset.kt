@@ -1,10 +1,11 @@
 package dev.bridgey.android.setup
 
 import android.content.Context
+import dev.bridgey.android.clipboard.ClipHistoryStore
 import java.io.File
 
-/** Settings > Privacy > Reset Bridgey on this device: the four choices, smallest first. */
-enum class ResetChoice { ACTIVITY_AND_LOGS, MODELS_AND_CACHES, SETTINGS, EVERYTHING }
+/** Settings > Privacy > Reset Bridgey on this device: settings only, or everything. */
+enum class ResetChoice { SETTINGS, EVERYTHING }
 
 /** Where a reset item lives. Every real storage location is named here. */
 sealed interface ResetTarget {
@@ -28,6 +29,9 @@ enum class ResetHook {
     /** Close every session before pairings go (so no Mac is told anything half-way). */
     DISCONNECT,
     CLEAR_ACTIVITY,
+    /** The clipboard history, pinned items too. */
+    CLEAR_CLIPBOARD_HISTORY,
+    CLEAR_NOTIFICATION_HISTORY,
     CLEAR_DIAGNOSTICS,
     CLEAR_TRANSFER_HISTORY,
     CLEAR_CLIPBOARD_CACHE,
@@ -53,6 +57,23 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Path(ResetRoot.NO_BACKUP, "activity-stream.json.tmp"),
         ),
     ),
+    CLIPBOARD_HISTORY(
+        "clipboard_history",
+        listOf(
+            ResetTarget.Live(ResetHook.CLEAR_CLIPBOARD_HISTORY),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, ClipHistoryStore.DIRECTORY),
+            ResetTarget.Path(ResetRoot.CACHE, ClipHistoryStore.EXPORTS),
+        ),
+    ),
+    /** Every app's notifications kept on this phone, with the key they were sealed with. */
+    NOTIFICATION_HISTORY(
+        "notification_history",
+        listOf(
+            ResetTarget.Live(ResetHook.CLEAR_NOTIFICATION_HISTORY),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.history.HistoryStore.DIRECTORY),
+            ResetTarget.KeystoreAlias(dev.bridgey.android.history.KeystoreHistoryKeys.ALIAS),
+        ),
+    ),
     DIAGNOSTICS(
         "diagnostics",
         listOf(
@@ -70,10 +91,18 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
         "clipboard",
         listOf(ResetTarget.Live(ResetHook.CLEAR_CLIPBOARD_CACHE), ResetTarget.Path(ResetRoot.NO_BACKUP, "clipboard-cache")),
     ),
-    /** Folders this phone receives (folder-transfers) and, since Files 2.0, sends (folder-sends). */
+    /**
+     * Folders this phone receives (folder-transfers) and, since Files 2.0, sends (folder-sends), and files that wait
+     * for a computer (waiting-files.json), with the copies the share sheet kept.
+     */
     FOLDER_JOURNALS(
         "folders",
-        listOf(ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-transfers"), ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-sends")),
+        listOf(
+            ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-transfers"), ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-sends"),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME + ".tmp"),
+            ResetTarget.Path(ResetRoot.FILES, dev.bridgey.android.sharing.SharedSources.DIRECTORY),
+        ),
     ),
     /** v0.9: each Mac's last list of Mac actions (Device Controls, widgets, the Lock tile). The Mac sends it again. */
     MAC_ACTION_CATALOGS(
@@ -101,6 +130,8 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
         "features",
         listOf(
             ResetTarget.Live(ResetHook.RELEASE_FOCUS), ResetTarget.Preferences("bridgey.settings"),
+            // Notification history: its switch, the apps it leaves out and the chosen view.
+            ResetTarget.Preferences(dev.bridgey.android.history.NotificationHistory.PREFERENCES),
             ResetTarget.Preferences(dev.bridgey.android.sync.SettingsSyncController.PREFERENCES),
         ),
     ),
@@ -128,6 +159,12 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             // Which Macs may control this phone, bound to their keys: kept, a Mac paired again after Everything would get
             // its old grant back without being asked (security review 1.0).
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.control.PhoneControlGrants.FILE_NAME),
+            // The same for a server: what it may do here, and what is kept about it.
+            ResetTarget.Preferences("bridgey.agents"), ResetTarget.Preferences("bridgey.agents.grants"),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, "agents"),
+            // Connect away from home: the secret shared with each device, and this phone's key for the service.
+            ResetTarget.Preferences("bridgey.connect"),
+            ResetTarget.KeystoreAlias(LocalDataReset.CONNECT_WRAP_ALIAS), ResetTarget.KeystoreAlias(LocalDataReset.CONNECT_NODE_ALIAS),
             // Settings sync's first-connect answers belong with the pairings: Reset > Settings keeps them.
             ResetTarget.Preferences(dev.bridgey.android.sync.SettingsSyncController.ANSWER_PREFERENCES),
         ),
@@ -150,7 +187,7 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
 }
 
 /** What a kept line in the dialog says. Copy: strings_setup.xml `reset_keep_<key>`. */
-enum class ResetKept(val key: String) { SETTINGS("settings"), PAIRINGS("pairings"), HISTORY("history"), CACHES("caches"), APP("app") }
+enum class ResetKept(val key: String) { PAIRINGS("pairings"), HISTORY("history"), CACHES("caches"), APP("app") }
 
 /** The phone's storage and the running app, as the reset sees them. Tests pass temporary directories. */
 interface ResetEnvironment {
@@ -164,8 +201,8 @@ interface ResetEnvironment {
 
 /**
  * The reset itself: [items] for the dialogs, [perform] to delete. Live hooks run first, sessions
- * before anything else, so nothing writes a file back after it is deleted. Settings and Everything
- * then need a restart (the app holds settings in memory); the caller restarts Bridgey.
+ * before anything else, so nothing writes a file back after it is deleted. The caller then restarts
+ * Bridgey (the app holds settings in memory); Everything returns to first-run setup.
  */
 class LocalDataReset(private val environment: ResetEnvironment) {
     fun perform(choice: ResetChoice): Boolean {
@@ -199,31 +236,30 @@ class LocalDataReset(private val environment: ResetEnvironment) {
 
     companion object {
         const val IDENTITY_ALIAS = "bridgey.identity.p256.v1"
+        const val CONNECT_WRAP_ALIAS = "bridgey.connect.wrap.v1"
+        const val CONNECT_NODE_ALIAS = "bridgey.connect.node.p256.v1"
+
+        private val history = listOf(ResetItem.ACTIVITY, ResetItem.CLIPBOARD_HISTORY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)
+        private val caches = listOf(
+            ResetItem.UPDATE_APKS, ResetItem.CLIPBOARD_CACHE, ResetItem.FOLDER_JOURNALS, ResetItem.MAC_ACTION_CATALOGS, ResetItem.OTHER_CACHES,
+        )
 
         fun items(choice: ResetChoice): List<ResetItem> = when (choice) {
-            ResetChoice.ACTIVITY_AND_LOGS -> listOf(ResetItem.ACTIVITY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)
-            ResetChoice.MODELS_AND_CACHES -> listOf(
-                ResetItem.UPDATE_APKS, ResetItem.CLIPBOARD_CACHE, ResetItem.FOLDER_JOURNALS, ResetItem.MAC_ACTION_CATALOGS, ResetItem.OTHER_CACHES,
-            )
-            ResetChoice.SETTINGS -> listOf(ResetItem.FEATURE_SETTINGS, ResetItem.APP_PREFERENCES, ResetItem.UPDATE_CHANNEL, ResetItem.FOLDER_PLACES, ResetItem.SETUP)
+            // The notification history goes back to off, so what it kept goes too.
+            ResetChoice.SETTINGS -> listOf(ResetItem.NOTIFICATION_HISTORY, ResetItem.FEATURE_SETTINGS, ResetItem.APP_PREFERENCES, ResetItem.UPDATE_CHANNEL, ResetItem.FOLDER_PLACES, ResetItem.SETUP)
             ResetChoice.EVERYTHING -> (
-                items(ResetChoice.ACTIVITY_AND_LOGS) + items(ResetChoice.MODELS_AND_CACHES) + items(ResetChoice.SETTINGS) +
+                history + caches + items(ResetChoice.SETTINGS) +
                     listOf(
                         ResetItem.TRUSTED_DEVICES, ResetItem.IDENTITY, ResetItem.RECONNECT_ADDRESSES, ResetItem.CODES_LINK, ResetItem.WHATS_NEW,
                         ResetItem.UPDATE_RECORDS,
                     )
-                )
+                ).distinct()
         }
 
         fun kept(choice: ResetChoice): List<ResetKept> = when (choice) {
-            ResetChoice.ACTIVITY_AND_LOGS -> listOf(ResetKept.SETTINGS, ResetKept.PAIRINGS)
-            ResetChoice.MODELS_AND_CACHES -> listOf(ResetKept.SETTINGS, ResetKept.PAIRINGS, ResetKept.HISTORY)
             ResetChoice.SETTINGS -> listOf(ResetKept.PAIRINGS, ResetKept.HISTORY, ResetKept.CACHES)
             ResetChoice.EVERYTHING -> listOf(ResetKept.APP)
         }
-
-        /** Settings and Everything restart Bridgey; Everything returns to first-run setup. */
-        fun needsRestart(choice: ResetChoice): Boolean = choice == ResetChoice.SETTINGS || choice == ResetChoice.EVERYTHING
     }
 }
 

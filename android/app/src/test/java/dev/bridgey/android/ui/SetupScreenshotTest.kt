@@ -42,7 +42,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * v0.10 setup, permissions, reset, What's new, OEM checklist, Codes link picker and Obtainium, at
+ * v0.10 setup, permissions, reset, What's new, OEM checklist, Codes link picker, at
  * the design's 412 x 915 dp phone size, light and dark. PNGs are written only with -Pscreenshots=<dir>,
  * as android-<screen>-<light|dark>.png.
  */
@@ -131,7 +131,7 @@ class SetupScreenshotTest {
     @Test @Config(qualifiers = "+night") fun quickPairDark() = quickPair()
 
     private fun quickNotifications() = setup(
-        "setup-quick-notifications", flow(SetupEvent.ChooseQuick, SetupEvent.Next),
+        "setup-quick-notifications", flow(SetupEvent.ChooseQuick, SetupEvent.Next, SetupEvent.Next),
         settings = settings.copy(notificationAccessEnabled = false), paired = listOf("Personal Mac"),
     )
 
@@ -141,7 +141,7 @@ class SetupScreenshotTest {
 
     /** The battery step with OnePlus's checklist (the OEM checklist in setup). */
     private fun quickBattery() = setup(
-        "setup-quick-battery", flow(SetupEvent.ChooseQuick, SetupEvent.Next, SetupEvent.Next),
+        "setup-quick-battery", flow(SetupEvent.ChooseQuick, SetupEvent.Next, SetupEvent.Next, SetupEvent.Next),
         settings = settings.copy(batteryExempt = false), paired = listOf("Personal Mac"),
     )
 
@@ -234,7 +234,7 @@ class SetupScreenshotTest {
 
     private fun done() = setup(
         "setup-done",
-        flow(SetupEvent.ChooseQuick, SetupEvent.StepDone(QuickStep.PAIR), SetupEvent.Next, SetupEvent.Skip, SetupEvent.Skip),
+        flow(SetupEvent.ChooseQuick, SetupEvent.StepDone(QuickStep.PAIR), SetupEvent.Next, SetupEvent.StepDone(QuickStep.NOTIFICATIONS), SetupEvent.Next, SetupEvent.Skip, SetupEvent.Skip),
         settings = settings.copy(notificationAccessEnabled = false, batteryExempt = false),
         paired = listOf("Personal Mac"),
     )
@@ -250,7 +250,7 @@ class SetupScreenshotTest {
             granted = setOf(PermissionKind.NOTIFICATION_ACCESS, PermissionKind.POST_NOTIFICATIONS, PermissionKind.BATTERY, PermissionKind.INSTALL_PACKAGES),
             notificationsOn = true,
             callsOn = true,
-            screenshotOn = false,
+            lastShotOn = false,
             backgroundClipboardOn = false,
         ),
     )
@@ -270,13 +270,13 @@ class SetupScreenshotTest {
 
     @Test @Config(qualifiers = "+night") fun explainerDark() = explainer()
 
-    private fun reset() = capture("reset") { ResetScreen(null, ResetChoice.ACTIVITY_AND_LOGS, {}, {}, {}) }
+    private fun reset() = capture("reset") { ResetScreen(null, {}, {}, {}) }
 
     @Test fun resetLight() = reset()
 
     @Test @Config(qualifiers = "+night") fun resetDark() = reset()
 
-    private fun resetConfirm() = capture("reset-confirm", dialog = true) { ResetScreen(ResetChoice.SETTINGS, null, {}, {}, {}) }
+    private fun resetConfirm() = capture("reset-confirm", dialog = true) { ResetScreen(ResetChoice.SETTINGS, {}, {}, {}) }
 
     @Test fun resetConfirmLight() = resetConfirm()
 
@@ -376,31 +376,6 @@ class SetupScreenshotTest {
     @Test fun quickNotificationsRestrictedLight() = quickNotificationsRestricted()
 
     @Test @Config(qualifiers = "+night") fun quickNotificationsRestrictedDark() = quickNotificationsRestricted()
-
-    /** Settings > Files with the two new switches (synced), scrolled down to them; hidden files differ on a Mac. */
-    private fun filesHidden() = capture("settings-files-hidden") {
-        SettingsScreen(
-            state = settings.copy(
-                folders = settings.folders.copy(includeHidden = true),
-                sync = dev.bridgey.android.sync.SyncUiState(
-                    rows = mapOf(dev.bridgey.android.sync.SyncKey.FOLDER_INCLUDE_HIDDEN to dev.bridgey.android.sync.SyncRowStatus(differentOn = listOf("Work Mac"))),
-                ),
-            ),
-            actions = SettingsActions(),
-            listState = androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 1100),
-            section = SettingsSection.FILES,
-        )
-    }
-
-    @Test fun filesHiddenLight() = filesHidden()
-
-    @Test @Config(qualifiers = "+night") fun filesHiddenDark() = filesHidden()
-
-    private fun obtainium() = capture("obtainium") { SettingsScreen(state = settings, actions = SettingsActions(), section = SettingsSection.ABOUT) }
-
-    @Test fun obtainiumLight() = obtainium()
-
-    @Test @Config(qualifiers = "+night") fun obtainiumDark() = obtainium()
 
     private fun privacy() = capture("settings-privacy-setup") { SettingsScreen(state = settings, actions = SettingsActions(), section = SettingsSection.PRIVACY) }
 

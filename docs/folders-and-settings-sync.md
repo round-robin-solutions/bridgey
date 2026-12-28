@@ -74,7 +74,7 @@ is open to change (section 13).
 
 ### 3.1 Sending a folder from the Mac
 
-- **Drop** one or more files and folders on the File Drop window, or use **Send Files or
+- **Drop** one or more files and folders on the menu bar icon, the panel, the Tray or the send sheet, or use **Send Files or
   Folders…** (an `NSOpenPanel` with `canChooseDirectories` and multiple selection). Each
   folder becomes one queue item; loose files stay file items, as in the multi-file queue.
 - The Mac scans the folder at once (counts, sizes, limits) and starts hashing in the
@@ -83,7 +83,7 @@ is open to change (section 13).
 - **Mode (a)** opens the send sheet (3.2). **Modes (b) and (c)** queue the folder straight
   away, like a dropped file today.
 - When the phone has no folder support (an upstream or older client), dropping a folder says
-  "OnePlus 11 can't receive folders yet. Update Bridgey on the phone." and sends nothing.
+  "OnePlus 11 can't receive folders yet. Update Bridgey there." and sends nothing.
 
 The **send sheet** (mode a), a floating window titled "Send “Photos” to OnePlus 11":
 
@@ -95,7 +95,7 @@ The **send sheet** (mode a), a floating window titled "Send “Photos” to OneP
   (Include)". "Include" flips the Mac's "Include hidden files" for this send.
 - "Saves to Pictures/Trip/Photos". Buttons **Send** (default) and **Cancel**.
 - The last destination for each phone is preselected (a Mac-only setting).
-- Packages get a line: "Xcode.app is an app bundle. On the phone it is an ordinary folder."
+- Packages get a line: "Xcode.app is an app bundle. Outside macOS it is an ordinary folder."
 - Hashing progress shows under the summary; Send stays enabled and the offer goes out when
   hashing ends.
 - The sheet works while other items are still sending; after Send, the folder waits its turn
@@ -221,6 +221,9 @@ sync mark, so it is clear they change the other device too.
 | Places | List: label, storage, "Access lost" state; **Add folder…**; **Remove**; rename the label; `Download/Bridgey` row with **Allow full access** until granted | Not in the first build (comes with phone to Mac) | No |
 | Include hidden files when sending folders | Switch, off (0.10) | Switch, off | No |
 | Include system files when sending folders | Switch, off (0.10) | Switch, off | No |
+
+Since 27 December 2026 the phone has one choice for the first two rows (choose on the sending device, ask here, or always one of the
+places) and no switch for the others: it asks when a folder exists and skips hidden and system files.
 
 **General:** "Sync settings with paired devices" (on). Detail: "Keeps folder, clipboard,
 preview and motion preferences the same on your devices. Names, folders and update channels
@@ -693,7 +696,7 @@ Test vectors (both platforms run the same table; the protocol commit adds it as
   `lowercase(Locale.ROOT)`, Swift `lowercased()`). Android shared storage, FAT and default
   APFS ignore case. The sender resolves clashes after step 7: siblings sorted by UTF-8 bytes,
   each later clashing sibling renamed to "base (n)ext" with the smallest free `n` from 1.
-  These count as renamed ("2 names changed to fit the phone"). The receiver rejects a manifest
+  These count as renamed ("2 names changed to fit the other device"). The receiver rejects a manifest
   that still clashes.
 
 ### 5.3 Existing paths (browse and destination)
@@ -982,28 +985,31 @@ Macs.
 
 | Key | Android | Mac | Needs here |
 | --- | --- | --- | --- |
-| `files.folder_destination` | Files > Folders sent to this phone | Files > Folders from the phone (see below) | |
-| `files.folder_conflict` | Files > When a folder already exists | Same | |
-| `files.folder_include_hidden` | Files > Include hidden files when sending folders | Files > Include hidden files when sending folders | |
-| `files.folder_include_system` | Files > Include system files when sending folders | Files > Include system files when sending folders | |
+| `files.folder_destination` | Files > Folders sent to this phone | Files > Folders sent to this Mac (see below) | |
+| `files.folder_conflict` | Stored and relayed (the phone always asks) | Files > When a folder already exists | |
+| `files.folder_include_hidden` | Stored and relayed (always skipped) | Files > Include hidden files when sending folders | |
+| `files.folder_include_system` | Stored and relayed (always skipped) | Files > Include system files when sending folders | |
 | `activity.previews` | Privacy > Show previews in activity | Privacy > Show previews | |
-| `display.reduce_motion` | General > Reduce motion | General > Reduce motion | |
+| `display.reduce_motion` | Stored and relayed (the phone follows Android's own setting) | General > Reduce motion | |
 | `feature.clipboard`, `feature.files`, `feature.battery`, `feature.find_device`, `feature.ping`, `feature.links`, `feature.media` | The feature's switch | The feature's switch | |
-| `feature.notifications` | Notification forwarding | Android notifications | Android: notification access. Mac: notification permission |
+| `feature.notifications` | Notification forwarding | Phone notifications | Android: notification access. Mac: notification permission |
 | `feature.calls` | Calls | Calls from Mac | Android: phone permissions |
 | `feature.remote_input` | Remote control | Remote control (each phone is still granted on the Mac) | Mac: Accessibility |
 | `feature.mac_actions` | Mac actions | Mac actions (each phone is still granted on the Mac) | |
-| `feature.camera` | Take photos for the Mac | Stored and relayed | Android: camera |
+| `feature.camera` | Take photos for another device | Stored and relayed | Android: camera |
 | `clipboard.automatic` | Automatic clipboard (all devices) | Same | |
-| `clipboard.files` | Copy images and files | Same | |
-| `focus.share` | Share Do Not Disturb with Macs | Share Focus with phones | |
-| `focus.follow` | Follow the Mac's Focus | Follow the phone's Do Not Disturb | Android: Do Not Disturb access |
+| `clipboard.files` | Part of Clipboard: turning Clipboard on turns it on, a synced value still applies | Copy images and files | |
+| `focus.share` | Share Do Not Disturb with Macs | Share Focus with your devices | |
+| `focus.follow` | Follow the Mac's Focus | Follow another device's Do Not Disturb | Android: Do Not Disturb access |
 | `codes.enabled` | Stored and relayed | Notifications > Codes from messages | Mac: the consent and model that turning codes on asks for there |
 | `codes.email` | Codes > Also read codes in email (sends mail previews) | Codes from messages > Also read codes in email (reads them, on this Mac only) | On until someone chooses: a value nobody chose is never sent as a choice |
-| `feature.screen` | Share screen with Macs | Remote control > Show phone screens (a preference here) | Each share is still asked on the phone, every time |
+| `feature.screen` | Share screen with other devices | Control > Show phone screens (a preference here) | Each share is still asked on the phone, every time |
 | `feature.sms` | Text messages | Text messages | Android: SMS permission (read and send) |
-| `updates.auto_all` | Settings > Updates > Update all devices automatically | Same | Each device follows its own channel until someone chooses: a value nobody chose is never sent, asked about or shown as different; a synced value is that device's choice too |
+| `updates.auto_all` | Settings > App > Updates > Update all devices automatically | Same | Each device follows its own channel until someone chooses: a value nobody chose is never sent, asked about or shown as different; a synced value is that device's choice too |
 | `connect.away` | Connect away from home | Connect away from home | Both ends need it on for a phone to reach a Mac away from home, so it follows the other devices (Rahul's call, 2026-10-30). On until someone chooses (Rahul, 2026-10-30): like `updates.auto_all`, a value nobody chose is never sent, asked about or shown as different |
+
+`feature.find_device` and `feature.ping` are one switch on the phone: it writes both and shows on when either is on. A key
+the phone only relays never changes anything there, is never sent back as an edit, and is not a difference to ask about.
 
 A feature added later joins by adding its key to this table on both platforms; older builds skip
 the key, so nothing else changes.
@@ -1069,9 +1075,9 @@ only the list changes), and the other devices show "Turned on, needs permission 
 **Switches.** Settings > General > "Sync settings with paired devices" (on); setup's summary has the
 same switch as "Settings stay the same on your devices". On each device's page,
 "Sync settings with this device" (on). The device page shows "Off on <device>" when the other
-device's latest `features.update` shows the key false. "Choose what syncs" lists the settings this device has (23 on each: the
-phone leaves out the Mac's codes, the Mac the phone's camera)
-with a check each; an unchecked setting stays on this device (it is not sent, and records for it
+device's latest `features.update` shows the key false. On the Mac, "Choose what syncs" lists the settings it has
+with a check each (the phone had the same until 27 December 2026; what was unchecked there stays on the phone until sync is
+turned off and on); an unchecked setting stays on this device (it is not sent, and records for it
 are skipped). Turning sync off keeps every value as it is.
 
 **Activity and notifications.** Every snapshot or update that changed something here records one

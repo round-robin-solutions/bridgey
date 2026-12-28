@@ -22,7 +22,7 @@ enum SetupPermission: String, CaseIterable, Identifiable, Codable {
         case .localNetwork: "network"
         case .notifications: "bell.badge"
         case .bluetooth: "wave.3.right"
-        case .accessibility: "accessibility"
+        case .accessibility: BrandSymbol.newer("accessibility", before14: "figure.wave")
         case .automation: "music.note"
         case .browserAutomation: "safari"
         }
@@ -49,22 +49,22 @@ enum SetupPermission: String, CaseIterable, Identifiable, Codable {
 
     var why: String {
         switch self {
-        case .localNetwork: L10n.setup("permission.localNetwork.why", fallback: "Finds your phone and talks to it on this network.")
+        case .localNetwork: L10n.setup("permission.localNetwork.why", fallback: "Finds your other devices and talks to them on this network.")
         case .notifications: L10n.setup("permission.notifications.why", fallback: "Shows your phone\u{2019}s notifications, calls, codes and text replies on this Mac. Used by Notifications, Text messages and Calls.")
         case .bluetooth: L10n.setup("permission.bluetooth.why", fallback: "Lets your phone link to this Mac so Android shows Bridgey your codes.")
-        case .accessibility: L10n.setup("permission.accessibility.why", fallback: "Lets your phone move the pointer and type when you turn on remote control, and lock this Mac with Mac actions.")
-        case .automation: L10n.setup("permission.automation.why", fallback: "Lets your phone play, pause and skip in Music or Spotify.")
-        case .browserAutomation: L10n.setup("permission.browserAutomation.why", fallback: "Lets you send the front Safari or Chrome tab to your phone.")
+        case .accessibility: L10n.setup("permission.accessibility.why", fallback: "Lets a device you allow move the pointer and type when you turn on remote control, and lock this Mac with Mac actions.")
+        case .automation: L10n.setup("permission.automation.why", fallback: "Lets your devices play, pause and skip in Music or Spotify.")
+        case .browserAutomation: L10n.setup("permission.browserAutomation.why", fallback: "Lets you send the front Safari or Chrome tab to another device.")
         }
     }
 
     var without: String {
         switch self {
-        case .localNetwork: L10n.setup("permission.localNetwork.without", fallback: "The Mac cannot find or reach your phone.")
+        case .localNetwork: L10n.setup("permission.localNetwork.without", fallback: "This Mac cannot find or reach your other devices.")
         case .notifications: L10n.setup("permission.notifications.without", fallback: "Phone alerts, call cards and codes stay silent.")
         case .bluetooth: L10n.setup("permission.bluetooth.without", fallback: "Codes from messages may show \u{201C}hidden\u{201D} on Android 15 and later.")
         case .accessibility: L10n.setup("permission.accessibility.without", fallback: "Remote control cannot move the pointer or type, and Lock from the phone is refused.")
-        case .automation: L10n.setup("permission.automation.without", fallback: "Media controls from the phone do nothing.")
+        case .automation: L10n.setup("permission.automation.without", fallback: "Music and Spotify cannot be controlled from Bridgey.")
         case .browserAutomation: L10n.setup("permission.browserAutomation.without", fallback: "Send the Current Browser Tab cannot read the tab\u{2019}s address.")
         }
     }
@@ -105,7 +105,7 @@ enum PermissionChip: Equatable {
         case .allowed: L10n.setup("permission.state.allowed", fallback: "Allowed")
         case .notAllowed: L10n.setup("permission.state.notAllowed", fallback: "Not allowed")
         case .notNeededYet: L10n.setup("permission.state.notNeeded", fallback: "Not needed yet")
-        case .notOnThisDevice: L10n.setup("permission.state.notOnDevice", fallback: "Not on this device")
+        case .notOnThisDevice: L10n.setup("permission.state.notOnDevice", fallback: "Not on this Mac")
         }
     }
 }

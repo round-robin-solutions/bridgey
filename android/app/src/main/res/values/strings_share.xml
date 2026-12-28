@@ -5,12 +5,9 @@
     <string name="share_change">Change</string>
     <string name="share_retry">Try again</string>
     <string name="share_another">Send to another device</string>
-    <string name="share_active">Using now</string>
     <string name="share_offline">Offline</string>
-    <string name="share_feature_off">Turned off for this device</string>
     <string name="share_no_mac">Connect a device to send.</string>
     <string name="share_nothing">There\'s nothing here to send. Share text, a link or a file.</string>
-    <string name="share_app_off">Turn on Bridgey, then share again.</string>
     <string name="share_sending_soon">Sending in a moment</string>
     <string name="share_sending">Sending...</string>
     <string name="share_unavailable">%1$s disconnected or sharing is turned off.</string>
@@ -18,7 +15,7 @@
     <string name="share_unconfirmed">%1$s didn\'t confirm. It may have arrived.</string>
     <string name="share_rate_limited">Wait 3 seconds before sending another link to %1$s.</string>
     <string name="share_browser_failed">%1$s couldn\'t open its browser. Try again.</string>
-    <string name="share_links_off">Web links are turned off on %1$s.</string>
+    <string name="share_links_off">Links are turned off on %1$s.</string>
     <string name="share_clipboard_off">Clipboard is turned off on %1$s.</string>
     <string name="share_text_large">This text is too long for the clipboard. Send it as a file.</string>
     <string name="share_copied">Copied to %1$s</string>

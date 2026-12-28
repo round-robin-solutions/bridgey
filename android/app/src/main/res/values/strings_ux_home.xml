@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home: the send bar and the live cards. -->
+    <string name="composer_send">Send</string>
+    <string name="composer_clipboard_off">Clipboard off</string>
+    <string name="composer_blocked_no_device">Pair a device first</string>
+    <string name="composer_blocked_clipboard_here">Clipboard is off for %1$s on this phone</string>
+    <string name="composer_blocked_files_here">Files is turned off for %1$s on this phone</string>
+    <string name="live_transfer_to">To %1$s</string>
+    <string name="live_transfer_from">From %1$s</string>
+    <plurals name="live_batch_sending_files">
+        <item quantity="one">Sending %1$d file to %2$s</item>
+        <item quantity="other">Sending %1$d files to %2$s</item>
+    </plurals>
+    <plurals name="live_batch_sending_photos">
+        <item quantity="one">Sending %1$d photo to %2$s</item>
+        <item quantity="other">Sending %1$d photos to %2$s</item>
+    </plurals>
+    <plurals name="live_batch_waiting_files">
+        <item quantity="one">%1$d file for %2$s</item>
+        <item quantity="other">%1$d files for %2$s</item>
+    </plurals>
+    <plurals name="live_batch_waiting_photos">
+        <item quantity="one">%1$d photo for %2$s</item>
+        <item quantity="other">%1$d photos for %2$s</item>
+    </plurals>
+    <plurals name="live_batch_not_sent">
+        <item quantity="one">%1$d file not sent to %2$s</item>
+        <item quantity="other">%1$d files not sent to %2$s</item>
+    </plurals>
+    <string name="live_batch_receiving_files">Receiving files from %1$s</string>
+    <string name="live_batch_receiving_photos">Receiving photos from %1$s</string>
+    <string name="live_batch_sent_count">%1$d of %2$d sent</string>
+    <string name="live_batch_received_count">%1$d received</string>
+    <string name="live_batch_failed_count">%1$d not sent</string>
+    <string name="live_batch_more">and %1$d more</string>
+    <string name="live_batch_cancel_file">Cancel %1$s</string>
+    <string name="live_batch_retry_file">Retry %1$s</string>
+</resources>

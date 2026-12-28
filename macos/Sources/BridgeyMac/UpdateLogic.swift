@@ -22,7 +22,7 @@ enum UpdateChannel: String, CaseIterable, Identifiable {
         switch self {
         case .stable: L10n.text("channel.stable.detail", fallback: "Tested releases. Best for most people.")
         case .beta: L10n.text("channel.beta.detail", fallback: "New features before they reach Stable.")
-        case .nightly: L10n.text("channel.nightly.detail", fallback: "Daily builds. Expect rough edges.")
+        case .nightly: L10n.text("channel.nightly.detail", fallback: "Built from every change. Expect rough edges.")
         }
     }
 

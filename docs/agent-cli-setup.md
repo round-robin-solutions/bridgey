@@ -1,4 +1,4 @@
-# Set up the bridgey agent on a server
+# Set up `bridgey` on a server
 
 `bridgey` lets scripts and AI agents on a server reach your phone: notify you, ask you to approve
 something, ring the phone, read its battery, read one-time codes, send files. Each server is its own
@@ -13,7 +13,7 @@ default), and for codes, the Mac app with **Codes from messages** on, or a serve
 Linux (x86_64 or aarch64) and macOS:
 
 ```sh
-curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.2.0/install.sh | sh
+curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.3.0/install.sh | sh
 ```
 
 It downloads the build for this machine, checks it against `SHA256SUMS`, and puts `bridgey` in
@@ -28,7 +28,7 @@ bridgey pair
 ```
 
 The name the phone shows is this server's pretty hostname (`hostnamectl --pretty`); pick another with
-`bridgey pair --name "Contabo Europe agent"`.
+`bridgey pair --name "Backup server"`.
 
 1. The terminal shows a QR code and a `bridgey://pair#...` link. It works once, for 10 minutes.
 2. On the phone: Bridgey, **Devices**, **Pair a device away from this network**, then scan the code or
@@ -36,7 +36,7 @@ The name the phone shows is this server's pretty hostname (`hostnamectl --pretty
 3. Both show a six-digit code. If they match, type `y` in the terminal and tap **Confirm** on the
    phone. There is no way to skip this.
 
-The phone then opens the new device's **Devices and permissions** page with everything off.
+The phone then opens the new device's page, at **Permissions**, with everything off.
 
 ## 3. Keep it running
 
@@ -48,7 +48,7 @@ This writes and starts a systemd user service (`~/.config/systemd/user/bridgey.s
 launchd agent), which keeps the connection to the phone warm and restarts after a reboot. On a server,
 also run `loginctl enable-linger $USER` once, or the service stops when you log out.
 
-Without the service, the first command starts a background agent that stops after 10 minutes unused.
+Without the service, the first command starts a background process that stops after 10 minutes unused.
 Commands work either way; with the service they answer faster.
 
 ## 4. Check
@@ -81,7 +81,7 @@ Bridgey, **Devices**, this server, **Permissions**. Each switch asks **How long?
 | Ask for your clipboard | ask for it; you tap Send each time |
 | Send you notifications | post in "Agent messages" |
 | Ask you questions | post questions with answer buttons in "Agent questions" |
-| Ring this phone | ring it (stops by itself after 60 seconds) |
+| Ring your phone | ring it (stops by itself after 60 seconds) |
 | See battery | read the level and charging state |
 | Read codes | read one-time codes your Mac found in messages and mail |
 
@@ -120,13 +120,16 @@ off), and the phone's grants are not affected.
 **Files from those devices** land in `~/bridgey-inbox` on this server; `bridgey transfers` shows each one and where
 it was saved. To refuse them: `bridgey config set inbox.receive off`. To save them elsewhere:
 `bridgey config set inbox.dir /srv/inbox`. A file is refused when it would leave less than 2 GiB or 5% of that disk
-free, whichever is more; change that with `bridgey config set inbox.min_free 10G` (or `10%`). Restart the agent after
+free, whichever is more; change that with `bridgey config set inbox.min_free 10G` (or `10%`). Restart the service after
 any of these (`systemctl --user restart bridgey`).
 A big file that was cut off continues where it stopped when it is sent again.
 
+**Files from the phone** land in the same folder. On the phone, open this server's page and tap **Send file**. This
+needs a `bridgey` newer than 0.3.0; with an older one the phone says to update it.
+
 ## 6. Detect codes (optional)
 
-A server can read one-time codes for the phone when no Mac is reading, with the same model, prompt and
+A server can read one-time codes for the phone when no other device is reading, with the same model, prompt and
 guard as the Mac ([mesh-and-codes.md](mesh-and-codes.md)). It needs about 300 MB of memory while a code
 is being read (the model unloads after 15 idle minutes) and 253 MB on disk.
 
@@ -153,7 +156,7 @@ is being read (the model unloads after 15 idle minutes) and 253 MB on disk.
 | `control service ... FAIL` in doctor | The server cannot reach `connect.roundrobin.in` on port 443; check the firewall or proxy. |
 | `relay ... FAIL` in doctor | UDP to the relays is blocked. Allow outbound UDP 3478 and the relay port range. |
 | `clock ... FAIL` | Turn on NTP (`timedatectl set-ntp true`). |
-| `codes` warns "No Mac is reading codes" | Wake the Mac, check it is connected to the phone and that Codes from messages is on. |
+| `codes` warns "Nothing is reading codes" | Wake the Mac, check it is connected to the phone and that Codes from messages is on, or use a server with Detect codes (section 6). |
 | The service stops when you log out | `loginctl enable-linger $USER`. |
 | The phone's pairing screen times out | Run `bridgey pair` again; an invite works once, for 10 minutes. |
 | Logs | `journalctl --user -u bridgey` (macOS: `~/.config/bridgey/state/daemon.log`); `bridgey audit` lists what this server did. No message text, codes or clipboard content is ever logged. |
@@ -171,10 +174,10 @@ rm -rf ~/.config/bridgey ~/.local/bin/bridgey
 
 On the phone: Devices, this server, **Forget**. That deletes its trust, its pair secret and its grants.
 
-## Independent agents and fresh codes
+## Separate servers and fresh codes
 
 Pair each server separately; never copy another server's identity or pairing files. The phone owner
-chooses Read codes and its duration on each server's Devices and permissions page. `bridgey codes --latest --json` reads the phone broker, and `bridgey codes --wait 2m --json` waits for a new code.
+chooses Read codes and its duration on each server's page. `bridgey codes --latest --json` reads the phone broker, and `bridgey codes --wait 2m --json` waits for a new code.
 Reads do not consume a code, so independently granted servers can retrieve the same fresh code.
 The phone must have an available Mac or explicitly granted Detect codes server (or the separately
 opted-in cloud reader). Reading codes does not grant raw message detection.

@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Connection notification content for DecoratedCustomViewStyle. The header already says
-  "Bridgey by Round Robin", so the content is the status, then one full-width "Send copied item"
-  button that is easy to hit.
+  "Bridgey by Round Robin", so the content is the status, then "Send copied item" on three quarters of
+  the row and the last screenshot or recording on the last quarter. Open link, Call or Email, for what was
+  copied, gets its own row below. Collapsed, only the row of two is shown (ClipboardNotificationContent.kt).
+  Labels only; never clipboard content.
 
   The system inflates RemoteViews with the app's theme (Theme.Material.Light), so theme attributes
   such as ?android:textColorPrimary stay dark on a dark shade. The status uses the framework
   notification text appearance instead: its colour follows the shade, light or dark, and Material You.
-  The button is a fixed Round Robin aurora pill with midnight text, readable on either shade.
+  Send copied item is a fixed Round Robin aurora pill with midnight text, readable on either shade; the
+  outlined buttons are quieter, and the icon's colour has a night value.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -20,21 +24,63 @@
         android:id="@+id/notification_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
 
-    <TextView
-        android:id="@+id/notification_send"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/notification_send_button"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/notification_send"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="3"
+            android:background="@drawable/notification_send_button"
+            android:gravity="center"
+            android:maxLines="2"
+            android:minHeight="48dp"
+            android:paddingStart="12dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/notification_on_aurora"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <!-- Its spoken label is set in code, in the language chosen for Bridgey. -->
+        <ImageView
+            android:id="@+id/notification_shot"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/notification_context_button"
+            android:minHeight="48dp"
+            android:scaleType="center"
+            android:src="@drawable/ic_action_last_shot"
+            tools:ignore="ContentDescription" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/notification_local_action"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/notification_context_button"
         android:gravity="center"
+        android:maxLines="2"
         android:minHeight="48dp"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:textColor="@color/notification_on_aurora"
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="4dp"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
         android:textSize="14sp"
-        android:textStyle="bold" />
+        android:textStyle="bold"
+        android:visibility="gone" />
 </LinearLayout>

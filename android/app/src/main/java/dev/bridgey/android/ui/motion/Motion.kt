@@ -8,15 +8,12 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -64,14 +61,9 @@ data class SpringToken(val dampingRatio: Float, val stiffness: Float) {
     fun <T> spec(visibilityThreshold: T? = null): SpringSpec<T> = spring(dampingRatio, stiffness, visibilityThreshold)
 }
 
-data class TweenToken(val durationMillis: Int, val easing: Easing)
-
 enum class MotionMode {
     /** Everything on. */
     Full,
-
-    /** Reduce motion: screens cross-fade in 150 ms; nothing moves, scales or bounces. */
-    Fade,
 
     /** System animator scale 0: every change is instant. */
     Instant,
@@ -95,8 +87,6 @@ data class MotionSpec(
     /** The screen behind a pushed page. */
     val recedeScale: Float,
     val recedeDim: Float,
-    /** The cross-fade used when motion is reduced. */
-    val fade: TweenToken,
     /** New stream item: how far above it starts and how small. */
     val arriveRise: Dp,
     val arriveScale: Float,
@@ -108,15 +98,11 @@ data class MotionSpec(
 
     fun <T> fadeSpec(): FiniteAnimationSpec<T> = when (mode) {
         MotionMode.Instant -> snap()
-        MotionMode.Fade -> tween(fade.durationMillis, easing = fade.easing)
         MotionMode.Full -> effects.spec()
     }
 }
 
 object MotionTokens {
-    /** HarmonyOS Sharp curve: cubic-bezier(0.33, 0, 0.67, 1). */
-    val Sharp: Easing = CubicBezierEasing(0.33f, 0f, 0.67f, 1f)
-
     /** "Expressive Snap": Material 3 Expressive springs, as in the Forms app and the motion table. */
     val ExpressiveSnap = MotionSpec(
         mode = MotionMode.Full,
@@ -130,25 +116,19 @@ object MotionTokens {
         pressScaleButton = 0.92f,
         recedeScale = 0.95f,
         recedeDim = 0.18f,
-        fade = TweenToken(150, Sharp),
         arriveRise = 24.dp,
         arriveScale = 0.7f,
     )
 
-    fun reduced(base: MotionSpec): MotionSpec = base.copy(mode = MotionMode.Fade, fade = TweenToken(150, Sharp))
-
-    fun instant(base: MotionSpec): MotionSpec = base.copy(mode = MotionMode.Instant, fade = TweenToken(0, Sharp))
+    fun instant(base: MotionSpec): MotionSpec = base.copy(mode = MotionMode.Instant)
 }
 
 /**
- * The motion the app uses. [animatorScale] is Android's animator duration scale ("Remove
- * animations" sets it to 0); [reduceMotion] is the in-app setting. Scale 0 wins.
+ * The motion the app uses, from Android's own setting: [animatorScale] is its animator duration scale, which "Remove
+ * animations" sets to 0.
  */
-fun resolveMotion(animatorScale: Float, reduceMotion: Boolean): MotionSpec = when {
-    animatorScale <= 0f -> MotionTokens.instant(MotionTokens.ExpressiveSnap)
-    reduceMotion -> MotionTokens.reduced(MotionTokens.ExpressiveSnap)
-    else -> MotionTokens.ExpressiveSnap
-}
+fun resolveMotion(animatorScale: Float): MotionSpec =
+    if (animatorScale <= 0f) MotionTokens.instant(MotionTokens.ExpressiveSnap) else MotionTokens.ExpressiveSnap
 
 val LocalMotion = staticCompositionLocalOf { MotionTokens.ExpressiveSnap }
 
@@ -238,7 +218,6 @@ fun Modifier.springIn(fromScale: Float = 0.85f, rise: Dp = 24.dp): Modifier {
 fun MotionSpec.tabContentTransform(forward: Boolean): ContentTransform {
     val transform = when (mode) {
         MotionMode.Instant -> EnterTransition.None togetherWith ExitTransition.None
-        MotionMode.Fade -> fadeIn(fadeSpec()) togetherWith fadeOut(fadeSpec())
         MotionMode.Full -> {
             val side = if (forward) 1 else -1
             val offset = page.spec(IntOffset.VisibilityThreshold)

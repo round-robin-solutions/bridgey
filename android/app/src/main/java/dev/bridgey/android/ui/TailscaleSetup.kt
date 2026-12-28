@@ -36,14 +36,13 @@ internal fun rememberTailscaleSetup(): Pair<TailscaleSetupState, TailscaleSetupA
     return state to TailscaleSetupActions(setup::open, { setup.refresh() })
 }
 
-/** Installed is intentionally not called signed in or connected. Same guidance in Pair and Settings. */
+/** Installed is intentionally not called signed in or connected. Part of pairing. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun TailscaleSetupGuidance(
     state: TailscaleSetupState,
     actions: TailscaleSetupActions,
     modifier: Modifier = Modifier,
-    forPairing: Boolean = true,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.tailscale_title), style = BridgeyType.itemTitle)
@@ -56,7 +55,7 @@ internal fun TailscaleSetupGuidance(
         }
         Text(stringResource(status), style = BridgeyType.itemBody, color = BridgeyTheme.colors.onSurfaceVariant,
             minLines = 3, modifier = Modifier.testTag("tailscale-availability"))
-        Text(stringResource(if (forPairing) R.string.tailscale_setup_steps else R.string.tailscale_settings_steps),
+        Text(stringResource(R.string.tailscale_setup_steps),
             style = BridgeyType.itemBody, color = BridgeyTheme.colors.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = actions.open, modifier = Modifier.testTag("tailscale-open")) {

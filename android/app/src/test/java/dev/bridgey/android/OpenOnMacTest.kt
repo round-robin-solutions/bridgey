@@ -32,7 +32,8 @@ class OpenOnMacTest {
         val open = (0 until activities.length).map { activities.item(it) as Element }.first { it.getAttributeNS(ns, "name") == ".SendToMacActivity" }
         assertEquals("@string/share_to_mac", open.getAttributeNS(ns, "label"))
         val types = open.getElementsByTagName("data").let { list -> (0 until list.length).map { (list.item(it) as Element).getAttributeNS(ns, "mimeType") } }
-        assertEquals(listOf("*/*", "*/*"), types)
+        // Shared items, several of them, and text selected in another app.
+        assertEquals(listOf("*/*", "*/*", "text/plain"), types)
         val handlers = (0 until activities.length).map { activities.item(it) as Element }.filter { activity ->
             activity.getElementsByTagName("action").let { actions -> (0 until actions.length).any {
                 (actions.item(it) as Element).getAttributeNS(ns, "name") in setOf("android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE")

@@ -83,7 +83,7 @@ Categories seen in the code, with example events (not a complete list):
 | `protocol` | `message_rejected`, `session_failed` |
 | `transfer` | `send_started`, `send_completed` (Android), `interrupted`, `retry_started`, `cancelled` |
 | `folder` (Android) | the end state of a folder transfer, with its end code |
-| `clipboard` | `text_received`, `rich_received`, `offer_sent`, `offer_received`, `paste_fetched`, `paste_failed` (with the reason, Mac), `item_pasted`, `screenshot_sent` |
+| `clipboard` | `text_received`, `rich_received`, `offer_sent`, `offer_received`, `paste_fetched`, `paste_failed` (with the reason, Mac), `item_pasted` |
 | `notification` | `dismiss_requested`, `dismiss_sent`, `action_requested`, `reply_requested`, `removed_remotely`, and on the Mac `code_read` (outcome: found, none, or a failure reason), `code_copied`, `code_copied_auto` |
 | `call` and `calls` | call state changes with a short reason, and the result of a call request |
 | `remote` | remote control session start and end, with a short detail |
@@ -109,7 +109,8 @@ that Doze or battery saving was involved in an overnight drop.
 - The log is saved to disk (at most every two seconds), so it survives the app being closed or
   killed. A report exported the next morning still shows the night's drops.
 - Every export contains all stored events, so an export may cover several days.
-- Turning a logging category off (Settings > Privacy > Logging) stops that category from being
+- Turning a logging category off (Settings > Privacy > Logging on the Mac, the
+  [developer menu](user-guide.md#developer-menu-on-the-phone) on the phone) stops that category from being
   recorded. Events already recorded stay until you clear the log.
 
 ## What is never included
@@ -127,7 +128,7 @@ field that can hold:
 
 ### The logging switches and file names
 
-Settings > Privacy > Logging has switches for **Include phone numbers**, **Notification titles
+Settings > Privacy > Logging on the Mac, and the developer menu (More options) on the phone, have switches for **Include phone numbers**, **Notification titles
 and text**, **Clipboard previews** and **File names**. Checked against the code: these four switches
 change only what is written to the device's own local log (Logcat on Android, the unified log on
 the Mac). The code that builds the diagnostics report never reads them. Turning one on does not put
@@ -168,8 +169,8 @@ switches on.
 - **Exported files:** delete the saved copy yourself on the Mac. On Android, the exported copy in the app's cache stays
   until the next export overwrites it, until Android clears the cache, or until you clear the app's
   storage. Clearing logs does not remove it.
-- **Reset Bridgey on this device:** Settings > Privacy > **Reset Bridgey on this device** has an
-  "Activity and logs" choice. It asks you to confirm and lists what it deletes. See
+- **Reset Bridgey on this device:** Settings > Privacy > **Reset Bridgey on this device** has
+  **Erase everything**, which also deletes the logs and exported copies. It asks you to confirm and lists what it deletes. See
   [the user guide](user-guide.md#reset-local-data).
 - **Local logs:** the system owns them and removes them on its own schedule.
 

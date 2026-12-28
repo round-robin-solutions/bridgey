@@ -28,6 +28,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.bridgey.android.browse.DocumentItem
+import dev.bridgey.android.ui.resetComposeDispatcher
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -44,6 +45,7 @@ class AttachSelectionInputTest {
     private fun settle() { repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS) } }
 
     @Test fun heldShiftMouseClicksAndControlSelectAllReachTheProductionSelectionHandler() {
+        resetComposeDispatcher()
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
         val state = AttachState(tab = AttachTab.FILES, documents = (0..7).map { index ->

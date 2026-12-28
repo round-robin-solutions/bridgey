@@ -35,6 +35,8 @@ struct CallOverlayEnvironment {
 @MainActor
 final class CallCardContent: ObservableObject {
     @Published var call: RemoteCallStatus?
+    /// How Answer, Decline or Hang up pressed here is going.
+    @Published var progress: CallCardProgress?
 }
 
 let callOverlayWindowIdentifier = NSUserInterfaceItemIdentifier("in.roundrobin.bridgey.call-card")
@@ -74,8 +76,9 @@ final class CallOverlayWindowController {
 
     /// Shows `call`, or updates the card already on screen. Placed once when it appears; updates
     /// while it is on screen never move it. A show during a fade-out cancels the fade.
-    func show(_ call: RemoteCallStatus) {
+    func show(_ call: RemoteCallStatus, progress: CallCardProgress? = nil) {
         content.call = call
+        content.progress = progress
         lastCall = call
         let panel = self.panel ?? makePanel()
         let wasOnScreen = panel.isVisible && isShowing
@@ -189,6 +192,7 @@ final class CallOverlayWindowController {
         panel.alphaValue = 0
         panel.orderOut(nil)
         content.call = nil
+        content.progress = nil
     }
 
     /// Closes a window that would not leave the screen; the next call gets a new one.
@@ -354,6 +358,12 @@ struct CallOverlayView: View {
                         Text(call.caller.isEmpty ? call.applicationName : call.caller)
                             .font(.title3.weight(.semibold))
                             .lineLimit(1)
+                        if let line = callCardLine(call, content.progress) {
+                            Text(line)
+                                .font(.caption)
+                                .foregroundStyle(content.progress?.state == .failed ? Color.red : Color.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer()
                     Button {
@@ -369,17 +379,26 @@ struct CallOverlayView: View {
                 }
 
                 if call.actions.isEmpty {
-                    Text(L10n.text("callcard.usePhone", fallback: "Use the phone to control this call."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    // The line above already says it when the phone went away.
+                    if content.progress?.state != .failed {
+                        Text(L10n.text("callcard.usePhone", fallback: "Use the phone to control this call."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 } else {
                     HStack(spacing: 10) {
                         ForEach(visibleCallActions(call.actions, limit: 2)) { action in
-                            Button(action.title) {
-                                perform(action)
+                            Button { perform(action) } label: {
+                                if waitingFor == action.id {
+                                    ProgressView().controlSize(.small).tint(.white)
+                                } else {
+                                    Text(action.title)
+                                }
                             }
                             .buttonStyle(CallActionButtonStyle(color: callActionColor(action.title)))
                             .frame(maxWidth: .infinity)
+                            .disabled(waitingFor != nil)
+                            .accessibilityLabel(action.title)
                         }
                     }
                 }
@@ -396,6 +415,9 @@ struct CallOverlayView: View {
         }
     }
 
+    /// The button waiting for the phone; the others wait with it.
+    private var waitingFor: String? { content.progress?.state == .waiting ? content.progress?.actionID : nil }
+
     private func callActionColor(_ title: String) -> Color {
         switch callActionRole(title) {
         case .answer: return .green
@@ -407,6 +429,7 @@ struct CallOverlayView: View {
 
 private struct CallActionButtonStyle: ButtonStyle {
     let color: Color
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -414,7 +437,7 @@ private struct CallActionButtonStyle: ButtonStyle {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 38)
             .background(
-                color.opacity(configuration.isPressed ? 0.72 : 1),
+                color.opacity(!isEnabled ? 0.5 : configuration.isPressed ? 0.72 : 1),
                 in: RoundedRectangle(cornerRadius: 10, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

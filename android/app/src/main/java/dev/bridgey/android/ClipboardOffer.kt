@@ -46,9 +46,11 @@ internal object ClipLimits {
     /** An unrequested push leaves at least this much free on the phone. */
     const val PUSH_FREE_SPACE_MARGIN = 64L * 1024 * 1024
 
-    /** Settings > Clipboard > Send right away up to. 0 is "Always ask when pasting". */
-    val EAGER_LIMIT_CHOICES = listOf(5_000_000L, 25_000_000L, 100_000_000L, 0L)
+    /** Copies up to this size move at once; larger ones when they are pasted. */
     const val DEFAULT_EAGER_LIMIT = 25_000_000L
+
+    /** The smaller limits people could choose while this was a setting (0: always when pasting); still honoured. */
+    val SMALLER_EAGER_LIMITS = listOf(5_000_000L, 0L)
 }
 
 enum class ClipItemKind(val key: String) {
@@ -291,21 +293,6 @@ internal fun clipDisplayName(item: ClipOfferItem): String = when (item.kind) {
     ClipItemKind.IMAGE -> "image.${imageExtension(item.mime)}"
     ClipItemKind.TEXT -> "Clipboard text.txt"
     ClipItemKind.HTML -> "Clipboard text.html"
-}
-
-/** What the activity stream calls an offer: its content kind, count, total size and single name. */
-internal data class ClipSummary(val content: String, val count: Int, val bytes: Long, val name: String?)
-
-internal fun ClipOffer.summary(): ClipSummary {
-    val content = when {
-        isText -> "text"
-        items.all { it.kind == ClipItemKind.IMAGE } -> "image"
-        else -> "file"
-    }
-    val count = if (isText) 1 else items.size
-    val bytes = if (isText) items.first().size else totalSize
-    val name = items.singleOrNull()?.takeIf { it.kind == ClipItemKind.FILE }?.name
-    return ClipSummary(content, count, bytes, name)
 }
 
 /** clipboard.fetch payload. */

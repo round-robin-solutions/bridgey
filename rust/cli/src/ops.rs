@@ -549,7 +549,7 @@ impl Daemon {
                         }
                         return Ok(result);
                     }
-                    "dismissed" => return Err(CliError::new("dismissed", "The question was dismissed on the phone").with("askId", id)),
+                    "dismissed" => return Err(CliError::new("dismissed", format!("The question was dismissed on {}", peer.name)).with("askId", id)),
                     "expired" => return Err(CliError::new("timeout", "The question expired").with("askId", id)),
                     "cancelled" => return Err(CliError::new("declined", "The question was cancelled").with("askId", id)),
                     _ => {}
@@ -696,7 +696,7 @@ impl Daemon {
         let p = r.payload.unwrap_or(Value::Null);
         match p["status"].as_str().unwrap_or("") {
             "sent" => Ok(json!({"device": device_json(&peer), "text": p["text"], "html": p["html"]})),
-            "declined" => Err(CliError::new("declined", "Declined on the phone")),
+            "declined" => Err(CliError::new("declined", format!("Declined on {}", peer.name))),
             _ => Err(CliError::new("timeout", "Nobody tapped Send in time")),
         }
     }
@@ -707,7 +707,7 @@ impl Daemon {
         let peer = self.resolve(arg_str(args, "device"))?;
         let h = self.ensure(&peer, self.connect_timeout(args)).await?;
         if !self.features(&peer.device_id).contains_key("agent_notifications_draft1") {
-            return Err(CliError::new("incompatible", "Update Bridgey on the phone to read notifications"));
+            return Err(CliError::new("incompatible", format!("{} cannot share its notifications here. If it is a phone, update Bridgey on it.", peer.name)));
         }
         self.require(&peer, "notifications")?;
         let query = crate::crypto::uuid4();

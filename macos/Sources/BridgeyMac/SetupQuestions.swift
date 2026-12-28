@@ -61,7 +61,7 @@ enum SetupSetting: String, CaseIterable {
     // Updates
     case updateChannel, updatesAutomatic, updatesAutoAll
     // General
-    case launchAtLogin, reduceMotion, shortcutShift
+    case launchAtLogin, reduceMotion
     // Settings sync: the summary's own switch (v0.10)
     case settingsSync
     /// Clipboard > Let Bridgey handle copy and paste (HandoffTakeover.swift): a summary switch while the clipboard
@@ -185,7 +185,7 @@ enum SetupFeatures {
         SetupFeature(id: "battery", title: BridgeyFeature.battery.title, detail: BridgeyFeature.battery.subtitle,
                      on: [.on(.featureBattery)], off: [.off(.featureBattery)], main: .featureBattery, pane: .media),
         SetupFeature(id: "away", title: SettingsPane.away.title,
-                     detail: L10n.setup("setup.feature.away.detail", fallback: "Reach your devices from any network, with no VPN on the phone."),
+                     detail: L10n.setup("setup.feature.away.detail", fallback: "Reach your devices from any network, with no VPN."),
                      on: [.on(.connectAway)], off: [.off(.connectAway)], main: .connectAway, pane: .away),
     ]
 
@@ -255,9 +255,9 @@ enum SetupQuestions {
     static let all: [SetupQuestion] = [
         SetupQuestion(
             id: "pair", section: .devices, feature: nil,
-            title: L10n.setup("setup.q.pair.title", fallback: "Let\u{2019}s connect your phone"),
-            context: L10n.setup("setup.q.pair.context", fallback: "Pairing happens once, so your phone and this Mac can trust each other."),
-            summary: L10n.setup("setup.q.pair.summary", fallback: "Paired with your phone"),
+            title: L10n.setup("setup.q.pair.title", fallback: "Let\u{2019}s connect a device"),
+            context: L10n.setup("setup.q.pair.context", fallback: "Pairing happens once, so this Mac and the other device can trust each other."),
+            summary: L10n.setup("setup.q.pair.summary", fallback: "Paired with a device"),
             answers: [], pane: .devices, covers: [.pairing],
             asks: { !$0.paired }
         ),
@@ -275,7 +275,7 @@ enum SetupQuestions {
         SetupQuestion(
             id: "clipboard", section: .clipboard, feature: "clipboard",
             title: L10n.setup("setup.q.clipboard.title", fallback: "How should copying work?"),
-            context: L10n.setup("setup.q.clipboard.context", fallback: "Text and links you copy move between your phone and this Mac."),
+            context: L10n.setup("setup.q.clipboard.context", fallback: "Text and links you copy move between this Mac and your other devices."),
             summary: L10n.setup("setup.q.clipboard.summary", fallback: "Copy and paste between devices"),
             answers: [
                 SetupAnswer(key: SetupAnswerKey.auto, label: L10n.setup("setup.a.clipboard.auto", fallback: "Automatically"),
@@ -328,7 +328,7 @@ enum SetupQuestions {
         SetupQuestion(
             id: "files_photos", section: .files, feature: "files",
             title: L10n.setup("setup.q.filesPhotos.title", fallback: "Should photos be made smaller before sending?"),
-            context: L10n.setup("setup.q.filesPhotos.context", fallback: "Smaller photos send faster and take less space on your phone."),
+            context: L10n.setup("setup.q.filesPhotos.context", fallback: "Smaller photos send faster and take less space on the other device."),
             summary: L10n.setup("setup.q.filesPhotos.summary", fallback: "Smaller photos when sending"),
             answers: [
                 SetupAnswer(key: SetupAnswerKey.yes, label: L10n.setup("setup.a.filesPhotos.yes", fallback: "Yes, make them smaller"),
@@ -341,8 +341,8 @@ enum SetupQuestions {
         SetupQuestion(
             id: "media", section: .macControl, feature: "media",
             title: L10n.setup("setup.q.media.title", fallback: "Which player do you use on this Mac?"),
-            context: L10n.setup("setup.q.media.context", fallback: "Play, pause and skip from your phone. Automatic follows whatever is playing. For Music or Spotify, macOS asks once to let Bridgey control it. You can pick another app in Settings."),
-            summary: L10n.setup("setup.q.media.summary", fallback: "Media controls from your phone"),
+            context: L10n.setup("setup.q.media.context", fallback: "Play, pause and skip on any of your devices from another one. Automatic follows whatever is playing. For Music or Spotify, macOS asks once to let Bridgey control it. You can pick another app in Settings."),
+            summary: L10n.setup("setup.q.media.summary", fallback: "Media controls between your devices"),
             answers: [
                 SetupAnswer(key: SetupAnswerKey.auto, label: L10n.setup("setup.a.media.automatic", fallback: "Automatic (whatever is playing)"),
                             changes: [.on(.featureMedia), .set(.mediaPlayer, "auto")]),
@@ -367,8 +367,8 @@ enum SetupQuestions {
         ),
         SetupQuestion(
             id: "links", section: .quickActions, feature: "links",
-            title: L10n.setup("setup.q.links.title", fallback: "Open links from your phone right away?"),
-            context: L10n.setup("setup.q.links.context", fallback: "Share a link from your phone and it opens in your browser here."),
+            title: L10n.setup("setup.q.links.title", fallback: "Open links from your other devices right away?"),
+            context: L10n.setup("setup.q.links.context", fallback: "Share a link from another device and it opens in your browser here."),
             summary: L10n.setup("setup.q.links.summary", fallback: "Open links on the other device"),
             answers: [
                 SetupAnswer(key: SetupAnswerKey.rightAway, label: L10n.setup("setup.a.links.rightAway", fallback: "Yes, open them right away"),
@@ -446,7 +446,7 @@ enum SetupQuestions {
         .remoteLog: .remoteControl,
         .showPreviews: .privacy, .loggingConnection: .privacy, .loggingDetail: .privacy,
         .updateChannel: .updates, .updatesAutomatic: .updates, .updatesAutoAll: .updates,
-        .launchAtLogin: .general, .reduceMotion: .general, .shortcutShift: .general,
+        .launchAtLogin: .general, .reduceMotion: .general,
     ]
 
     /// Settings with their own switch on the summary.
@@ -613,11 +613,14 @@ enum SetupBundles {
                     answers: [("away", SetupAnswerKey.pick)]),
     ]
 
-    /// "Get started quickly": pair, then clipboard when you click Send, and your phone's
-    /// notifications. Only features that are off change, so a rerun keeps an automatic clipboard.
+    /// "Get started quickly": pair, then clipboard when you click Send, your phone's notifications,
+    /// files, links and Find device, as on Android. Only features that are off change, so a rerun keeps an automatic clipboard.
     static let essentials: [(feature: String, changes: [SettingChange])] = [
         ("clipboard", [.on(.featureClipboard), .off(.autoClipboard)]),
         ("notifications", [.on(.featureNotifications)]),
+        ("files", [.on(.featureFiles)]),
+        ("links", [.on(.featureLinks)]),
+        ("find", [.on(.featureFindDevice)]),
     ]
 
     static func essentialChanges(_ effective: SetupEffective) -> [SettingChange] {

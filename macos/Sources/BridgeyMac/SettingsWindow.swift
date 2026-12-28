@@ -39,7 +39,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: L10n.text("settings.general", fallback: "General")
         case .about: L10n.text("settings.about", fallback: "About")
         case .permissions: L10n.setup("permissions.title", fallback: "Permissions")
-        case .reset: L10n.setup("reset.title", fallback: "Reset Bridgey on this device")
+        case .reset: L10n.setup("reset.title", fallback: "Reset Bridgey on this Mac")
         case .away: L10n.text("settings.away", fallback: "Connect away from home")
         case .developer: L10n.text("settings.developer", fallback: "Developer and experimental")
         }
@@ -95,7 +95,6 @@ struct SettingsModel {
     var notificationPermissionDetermined = true
     var shareActivityStatus = true
     var historyEnabled = false
-    var history: [NotificationHistoryItem] = []
     /// Apps muted on this Mac from an alert row in the panel.
     var mutedAlertApps: [MutedAlertApp] = []
     /// Notifications > Codes from messages.
@@ -113,8 +112,8 @@ struct SettingsModel {
     var codeModel = CodeModelDisplay()
     var codeAccess: CodeAccessDisplay = .noPhone
     var codeLinkStatus: String?
+    /// Each shortcut as it reads ("\u{2303}\u{2325}C"); a missing one is off.
     var shortcutKeys: [ShortcutAction: String] = [:]
-    var shortcutShift = false
     var shortcutError: String?
     var mediaPlayer: MediaPlayer = .off
     var mediaChoices: [MediaPlayer] = MediaPlayer.fixed
@@ -132,6 +131,7 @@ struct SettingsModel {
     var showPreviews = true
     var reduceMotion = false
     var panelMoves = true
+    var panelLayout: PanelLayout = .standard
     var activityCount = 0
     var channel: UpdateChannel = .stable
     var automaticallyChecks = false
@@ -271,6 +271,8 @@ struct SettingsActions {
     /// Opens the Phone files window on a phone (Devices page).
     var openPhoneFiles: (String) -> Void = { _ in }
     var forget: (String) -> Void = { _ in }
+    /// This Mac's own name for a device; empty for the device's.
+    var renameDevice: (String, String) -> Void = { _, _ in }
     var pair: (DeviceRing) -> Void = { _ in }
     /// Pair by a tailnet name or address typed in Pair a new device.
     var pairAddress: (String) -> Void = { _ in }
@@ -301,9 +303,12 @@ struct SettingsActions {
     /// Free space and the manifest (for updates), when the card appears.
     var refreshCodeModel: () -> Void = {}
     var linkPhone: () -> Void = {}
-    var clearHistory: () -> Void = {}
-    var setShortcut: (ShortcutAction, String) -> Void = { _, _ in }
-    var setShortcutShift: (Bool) -> Void = { _ in }
+    /// The alerts window, for every app.
+    var openAlerts: () -> Void = {}
+    /// nil turns the shortcut off.
+    var setShortcut: (ShortcutAction, ShortcutCombo?) -> Void = { _, _ in }
+    /// Keys are being recorded: no shortcut runs meanwhile.
+    var setShortcutRecording: (Bool) -> Void = { _ in }
     var setPlayer: (MediaPlayer) -> Void = { _ in }
     var setPauseForCalls: (Bool) -> Void = { _ in }
     var setCallMediaMode: (CallMediaMode) -> Void = { _ in }
@@ -321,6 +326,7 @@ struct SettingsActions {
     var exportDiagnostics: () -> Void = {}
     var setReduceMotion: (Bool) -> Void = { _ in }
     var setPanelMoves: (Bool) -> Void = { _ in }
+    var setPanelLayout: (PanelLayout) -> Void = { _ in }
     var usePhoneLinks: () -> Void = {}
     var setChannel: (UpdateChannel) -> Void = { _ in }
     var setAutomaticallyChecks: (Bool) -> Void = { _ in }
@@ -375,7 +381,7 @@ struct SettingsActions {
     /// "On, waiting for permission": open where it is allowed.
     var allowPermission: (SyncKey) -> Void = { _ in }
     var setConnectAway: (Bool) -> Void = { _ in }
-    /// Agents on <phone>: a permission switch (phone, agent, grant, on, window); the phone applies it.
+    /// Servers paired with <phone>: a permission switch (phone, agent, grant, on, window); the phone applies it.
     var setAgentGrant: (String, String, AgentGrantKey, Bool, AgentGrantWindow?) -> Void = { _, _, _, _, _ in }
     /// About > Version: counts toward the Developer and experimental pane, or opens it once on.
     var versionTapped: () -> DeveloperMenu.Tap = { .counting }
@@ -389,6 +395,8 @@ struct SettingsActions {
 
 enum SettingsLinks {
     static let releases = URL(string: "https://github.com/round-robin-solutions/bridgey/releases")!
+    /// The newest Stable release, with the Android APK (docs/user-guide.md, Install).
+    static let androidDownload = URL(string: "https://github.com/round-robin-solutions/bridgey/releases/latest")!
 }
 
 struct SettingsWindowView: View {
@@ -409,6 +417,8 @@ struct SettingsWindowView: View {
     private let showsSearchFocus: Bool
 
     static let size = CGSize(width: 880, height: 600)
+    /// The window can be made taller or shorter, never wider: the cards have one width.
+    static let minimumHeight: CGFloat = 440
 
     /// `searchQuery`, `searchSelection` and `searchTarget` start the window mid-search, for screenshots.
     init(model: SettingsModel, actions: SettingsActions, group: Binding<SettingsGroup>, request: SettingsCardRequest? = nil,
@@ -469,7 +479,9 @@ struct SettingsWindowView: View {
             .background(c.isDark ? Color(hex: 0x0A101D) : c.bg)
             .environment(\.settingsSearchHighlight, target?.group == group ? target : nil)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width)
+        .frame(minHeight: snapshot ? Self.size.height : Self.minimumHeight, idealHeight: Self.size.height,
+               maxHeight: snapshot ? Self.size.height : .infinity)
         .onChange(of: query) { _ in
             selected = 0
             keys.hasQuery = searching
@@ -856,11 +868,12 @@ struct SyncedMark: View {
     }
 }
 
-/// A value with a chevron that opens a native menu of choices.
+/// A value with a chevron that opens a menu of choices.
 struct ChoiceButton: View {
     let value: String
     let items: () -> [PopUpMenuItem]
     @Environment(\.brand) private var c
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         PopUpMenuButton(items: items) {
@@ -878,6 +891,7 @@ struct ChoiceButton: View {
             .frame(height: 28)
             .background(Capsule().fill(c.s3))
             .contentShape(Capsule())
+            .opacity(isEnabled ? 1 : 0.45)
         }
     }
 }
@@ -1043,23 +1057,11 @@ struct ShortcutsCard: View {
                      footnote: model.shortcutError) {
             ForEach(Array(only.enumerated()), id: \.element) { index, action in
                 SettingsRow(title: action.displayTitle, divider: index > 0) {
-                    ChoiceButton(value: shortcutLabel(action)) {
-                        [PopUpMenuItem(title: L10n.text("shortcut.off", fallback: "Off"), checked: key(action) == "Off") { actions.setShortcut(action, "Off") }]
-                            + ShortcutSettings.keys.map { entry in
-                                PopUpMenuItem(title: entry.0, checked: key(action) == entry.0) { actions.setShortcut(action, entry.0) }
-                            }
-                    }
+                    ShortcutRecorderButton(value: model.shortcutKeys[action], name: action.displayTitle,
+                                           onChange: { actions.setShortcut(action, $0) }, onRecording: actions.setShortcutRecording)
                 }
             }
         }
-    }
-
-    private func key(_ action: ShortcutAction) -> String { model.shortcutKeys[action] ?? "Off" }
-
-    private func shortcutLabel(_ action: ShortcutAction) -> String {
-        let value = key(action)
-        guard value != "Off" else { return L10n.text("shortcut.off", fallback: "Off") }
-        return (model.shortcutShift ? "\u{2303}\u{2325}\u{21E7}" : "\u{2303}\u{2325}") + value
     }
 }
 
@@ -1069,7 +1071,7 @@ extension ShortcutAction {
         case .clipboard: L10n.text("shortcut.clipboard", fallback: "Send clipboard")
         case .call: L10n.text("shortcut.call", fallback: "Call the copied number")
         case .link: L10n.text("shortcut.link", fallback: "Send the copied link")
-        case .ping: L10n.text("shortcut.ping", fallback: "Ping the phone")
+        case .ping: L10n.text("shortcut.ping", fallback: "Ping the selected device")
         }
     }
 }
@@ -1081,13 +1083,13 @@ extension BridgeyFeature {
         case .files: L10n.text("feature.files.detail", fallback: "Send and receive files")
         case .notifications: L10n.text("feature.notifications.detail", fallback: "Show the phone\u{2019}s notifications on this Mac")
         case .battery: L10n.text("feature.battery.detail", fallback: "Share battery level both ways")
-        case .findDevice: L10n.text("feature.find.detail", fallback: "Ring the phone from here, and back")
+        case .findDevice: L10n.text("feature.find.detail", fallback: "Ring the other device from here, and back")
         case .ping: L10n.text("feature.ping.detail", fallback: "A short alert, both ways")
         case .links: L10n.text("feature.links.detail", fallback: "Open links in either direction")
-        case .media: L10n.text("feature.media.detail", fallback: "Control this Mac\u{2019}s music from the phone")
+        case .media: L10n.text("feature.media.detail", fallback: "See and control what plays on your other devices, and let them control this Mac")
         case .calls: L10n.text("feature.calls.detail", fallback: "Start calls on the phone from this Mac")
         case .callQuiet: L10n.text("callMedia.detail", fallback: "Quiet supported media on allowed devices when a call starts. Later manual playback stays allowed.")
-        case .remoteInput: L10n.text("feature.remoteInput.detail", fallback: "Let a phone you allow move the pointer, type and change slides")
+        case .remoteInput: L10n.text("feature.remoteInput.detail", fallback: "Let a device you allow move the pointer, type and change slides")
         case .macActions: L10n.text("feature.macActions.detail", fallback: "Lock, sleep, volume, apps and Shortcuts from a phone you allow")
         case .dialer: L10n.text("calls.window.detail", fallback: "A keypad, your phone\u{2019}s contacts and recent calls. Calls go through the phone.")
         }
@@ -1099,6 +1101,9 @@ struct DeviceCard: View {
     let model: SettingsModel
     let actions: SettingsActions
     @State private var confirmForget = false
+    @State private var renaming = false
+    @State private var draft = ""
+    @FocusState private var nameFocused: Bool
     @Environment(\.brand) private var c
 
     var body: some View {
@@ -1106,22 +1111,7 @@ struct DeviceCard: View {
         SettingsCard {
             HStack(spacing: 12) {
                 DeviceRingView(state: ring?.state ?? .offline, platform: ring?.platform, size: 36)
-                RowText(title: device.name, subtitle: ring.map { ringStatusDetail($0, now: model.now) } ?? L10n.text("ring.offline", fallback: "Offline"))
-                if let chip = routeChipText(model.health[device.id]) { RouteChip(text: chip) }
-                if ring?.canRetry == true {
-                    Button(L10n.text("panel.retryNow", fallback: "Retry now")) { actions.retryDevice(device.id) }
-                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-                        .help(ring.map(ringRetryHelp) ?? "")
-                }
-                // Phone files window (Files 2.0): PhoneFilesDeviceEntry.swift.
-                PhoneFilesDeviceEntry(deviceID: device.id, model: model, actions: actions)
-                if model.restrictedDevices.contains(device.id) {
-                    Button(L10n.text("devices.trustAsMine", fallback: "Trust as my device")) { actions.trustAsMyDevice(device.id) }
-                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-                        .help(L10n.text("devices.restricted.detail", fallback: "Paired over your tailnet or a server: nothing is shared with it until you trust it."))
-                }
-                Button(L10n.text("action.forget", fallback: "Forget")) { confirmForget = true }
-                    .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+                if renaming { nameEditor } else { details(ring) }
             }
             .padding(.vertical, 8)
             .settingsSearchAnchor(device.name)
@@ -1138,6 +1128,64 @@ struct DeviceCard: View {
         } message: {
             Text(L10n.text("devices.forget.body", fallback: "This Mac stops trusting it. To use it again, pair and compare the code once more."))
         }
+    }
+
+    @ViewBuilder private func details(_ ring: DeviceRing?) -> some View {
+        RowText(title: device.name, subtitle: ring.map { ringStatusDetail($0, now: model.now) } ?? L10n.text("ring.offline", fallback: "Offline"))
+        Button {
+            draft = device.name
+            renaming = true
+        } label: {
+            Image(systemName: "pencil")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(c.on2)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel(L10n.text("action.rename", fallback: "Rename"))
+        .help(L10n.text("devices.rename.help", fallback: "Rename on this Mac only"))
+        if let chip = routeChipText(model.health[device.id]) { RouteChip(text: chip) }
+        if ring?.canRetry == true {
+            Button(ring?.held == true ? L10n.text("panel.connect", fallback: "Connect") : L10n.text("panel.retryNow", fallback: "Retry now")) {
+                actions.retryDevice(device.id)
+            }
+                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                .help(ring.map(ringRetryHelp) ?? "")
+        }
+        // Phone files window (Files 2.0): PhoneFilesDeviceEntry.swift.
+        PhoneFilesDeviceEntry(deviceID: device.id, model: model, actions: actions)
+        if model.restrictedDevices.contains(device.id) {
+            Button(L10n.text("devices.trustAsMine", fallback: "Trust as my device")) { actions.trustAsMyDevice(device.id) }
+                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                .help(L10n.text("devices.restricted.detail", fallback: "Paired over your tailnet or a server: nothing is shared with it until you trust it."))
+        }
+        Button(L10n.text("action.forget", fallback: "Forget")) { confirmForget = true }
+            .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+    }
+
+    /// Empty goes back to the device's own name, which the field shows as its placeholder.
+    @ViewBuilder private var nameEditor: some View {
+        TextField(device.announcedName ?? device.name, text: $draft)
+            .textFieldStyle(.roundedBorder)
+            .frame(maxWidth: 260)
+            .focused($nameFocused)
+            .onAppear { nameFocused = true }
+            .accessibilityLabel(L10n.text("settings.deviceName", fallback: "Device name"))
+            .onSubmit(saveName)
+            .onExitCommand { renaming = false }
+        Spacer(minLength: 0)
+        Button(L10n.text("action.cancel", fallback: "Cancel")) { renaming = false }
+            .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
+        Button(L10n.text("action.save", fallback: "Save"), action: saveName)
+            .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+    }
+
+    private func saveName() {
+        // Its own name typed again is no name of this Mac's, so it still follows the device.
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        actions.renameDevice(device.id, name == device.announcedName ? "" : name)
+        renaming = false
     }
 }
 
@@ -1293,8 +1341,8 @@ struct NotificationPermissionRow: View {
     var body: some View {
         SettingsRow(title: L10n.text("settings.macNotifications", fallback: "Mac notifications"),
                     subtitle: model.notificationsAuthorized
-                        ? L10n.text("settings.macNotifications.on", fallback: "Allowed, so Android alerts appear here")
-                        : L10n.text("settings.macNotifications.off", fallback: "Not allowed yet; Android alerts can\u{2019}t appear"),
+                        ? L10n.text("settings.macNotifications.on", fallback: "Allowed, so your phone\u{2019}s alerts appear here")
+                        : L10n.text("settings.macNotifications.off", fallback: "Not allowed yet; your phone\u{2019}s alerts can\u{2019}t appear"),
                     subtitleIsWarning: !model.notificationsAuthorized,
                     divider: divider) {
             if !model.notificationsAuthorized {
@@ -1308,51 +1356,19 @@ struct NotificationPermissionRow: View {
     }
 }
 
+/// Keep alerts, and the window that shows them (AppAlertsWindow.swift).
 struct NotificationHistoryCard: View {
     let model: SettingsModel
     let actions: SettingsActions
-    @Environment(\.brand) private var c
 
     var body: some View {
         SettingsCard(title: L10n.text("settings.history", fallback: "Notification history")) {
-            SettingsToggle(title: L10n.text("settings.history.toggle", fallback: "Keep a private local history"),
-                           subtitle: L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 notifications, with their text, for 7 days on this Mac. Turning it off deletes the history."),
+            SettingsToggle(title: L10n.text("settings.history.toggle", fallback: "Keep alerts for 7 days"),
+                           subtitle: L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 alerts, with their text, on this Mac. Turning it off deletes them."),
                            divider: false, isOn: model.historyEnabled, set: actions.setHistoryEnabled)
-            if model.historyEnabled {
-                if model.history.isEmpty {
-                    SettingsRow(title: L10n.text("settings.history.empty", fallback: "No forwarded notifications yet."), divider: true) { EmptyView() }
-                        .settingsSearchSkip()
-                } else {
-                    ForEach(Array(model.history.prefix(20))) { item in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(item.applicationName).font(BrandFont.body(13, .semibold)).foregroundStyle(c.on)
-                                Spacer()
-                                if let age = item.codeAge(now: Date()) {
-                                    Text(age).font(BrandFont.body(12)).foregroundStyle(c.on2)
-                                } else {
-                                    Text(item.receivedAt, format: .dateTime.day().month().hour().minute())
-                                        .font(BrandFont.body(12)).foregroundStyle(c.on2)
-                                }
-                            }
-                            if !item.title.isEmpty { Text(item.title).font(BrandFont.body(13, .medium)).foregroundStyle(c.on) }
-                            if !item.text.isEmpty { Text(item.text).font(BrandFont.body(12)).foregroundStyle(c.on2).lineLimit(3) }
-                            // Text messages: Reply opens the conversation in the Messages window.
-                            if model.smsEnabled, item.opensConversation {
-                                Button(L10n.text("sms.reply", fallback: "Reply")) { actions.openMessages(item.deviceID, item.smsThreadID) }
-                                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 24))
-                                    .padding(.top, 4)
-                            }
-                        }
-                        .textSelection(.enabled)
-                        .padding(.vertical, 8)
-                        .overlay(alignment: .top) { Rectangle().fill(c.olv).frame(height: 1) }
-                    }
-                    SettingsRow(title: "", divider: true) {
-                        Button(L10n.text("settings.history.clear", fallback: "Clear history"), action: actions.clearHistory)
-                            .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
-                    }
-                }
+            SettingsRow(title: L10n.text("alerts.window", fallback: "Alerts")) {
+                Button(L10n.text("action.open", fallback: "Open"), action: actions.openAlerts)
+                    .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
             }
         }
     }
@@ -1400,7 +1416,7 @@ struct TextMessagesCard: View {
 
     private var phoneDetail: String {
         switch model.smsPhone {
-        case .noPhone: return L10n.text("sms.state.noPhone.detail", fallback: "Conversations show while your phone is connected.")
+        case .noPhone: return L10n.text("sms.state.noPhone.detail", fallback: "New messages arrive when your phone connects.")
         case .phoneOff: return L10n.text("sms.state.phoneOff", fallback: "Off on the phone. Turn on Text messages in Bridgey there.")
         case .waiting: return L10n.text("sms.state.waiting", fallback: "Waiting for the phone\u{2026}")
         case let .ready(_, status):
@@ -1458,7 +1474,7 @@ struct LoggingCard: View {
 
     var body: some View {
         FeatureCard(card: .logging,
-                    footnote: L10n.text("settings.logging.note", fallback: "Logs stay on this device; you choose what goes into exported diagnostics. Names and text only reach the local log.")) {
+                    footnote: L10n.text("settings.logging.note", fallback: "Logs stay on this Mac; you choose what goes into exported diagnostics. Names and text only reach the local log.")) {
             SettingsRow(title: L10n.text("settings.diagnostics.export", fallback: "Export diagnostics"),
                         subtitle: L10n.text("settings.diagnostics.detail", fallback: "A bounded event log without clipboard text, notification content, file names, addresses or device identifiers.")) {
                 Button(L10n.text("action.export", fallback: "Export\u{2026}"), action: actions.exportDiagnostics)
@@ -1553,7 +1569,7 @@ struct AboutPane: View {
             SettingsRow(title: L10n.text("about.fonts", fallback: "Fonts"),
                         subtitle: L10n.text("about.fonts.detail", fallback: "Space Grotesk and Inter, under the SIL Open Font License 1.1.")) { EmptyView() }
             SettingsRow(title: L10n.text("about.network", fallback: "Your data"),
-                        subtitle: L10n.text("about.network.detail", fallback: "Bridgey talks directly over your local network. Clipboard, files and notification content are encrypted in transit.")) { EmptyView() }
+                        subtitle: L10n.text("about.network.detail", fallback: "On the same network your devices talk directly. Away from home they may use a relay that sees only encrypted data.")) { EmptyView() }
             LicencesCard()
         }
     }
@@ -1586,7 +1602,7 @@ struct DeveloperPane: View {
             // Facts and an empty list, not settings: search skips them.
             SettingsCard(title: L10n.text("developer.transfers", fallback: "How files travel now")) {
                 if model.transferPaths.isEmpty {
-                    SettingsRow(title: L10n.text("developer.noPhones", fallback: "No phone connected"), subtitle: nil, divider: false) { EmptyView() }
+                    SettingsRow(title: L10n.text("developer.noPhones", fallback: "No device connected"), subtitle: nil, divider: false) { EmptyView() }
                 }
                 ForEach(Array(model.transferPaths.enumerated()), id: \.element.id) { index, path in
                     SettingsRow(title: path.name, subtitle: Self.describe(path), divider: index > 0) { EmptyView() }
@@ -1786,7 +1802,8 @@ struct LiveSettingsView: View {
         model.trustedDevices = pairing.trustedDevices
         model.restrictedDevices = settings.agentDevices
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,
-                                  pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates)
+                                  pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates, held: pairing.disconnectHold,
+                                  known: devicePlatforms(pairing))
         model.speedPhones = pairing.speedPhones.map { SpeedPhone(id: $0.id, name: $0.name) }
         model.developerMenu = DeveloperMenu.shared.enabled
         model.transferPaths = model.developerMenu ? pairing.transferPaths : []
@@ -1815,7 +1832,6 @@ struct LiveSettingsView: View {
         model.notificationPermissionDetermined = pairing.notificationPermissionDetermined
         model.historyEnabled = settings.notificationHistoryEnabled
         model.shareActivityStatus = settings.shareActivityStatus
-        model.history = pairing.notificationHistory
         model.mutedAlertApps = settings.mutedAlertApps.sorted
         model.codesEnabled = settings.codesEnabled
         model.codesAutoCopy = settings.codesAutoCopy
@@ -1829,8 +1845,7 @@ struct LiveSettingsView: View {
         model.codeModel = codeModelDisplay
         model.codeAccess = pairing.codeAccessForSelectedPhone
         model.codeLinkStatus = pairing.codeLinkStatus
-        model.shortcutKeys = shortcuts.keys
-        model.shortcutShift = shortcuts.useShift
+        model.shortcutKeys = shortcuts.combos.mapValues(\.label)
         model.shortcutError = shortcuts.error
         model.mediaPlayer = media.player
         model.mediaChoices = media.choices
@@ -1848,6 +1863,7 @@ struct LiveSettingsView: View {
         model.showPreviews = settings.showActivityPreviews
         model.reduceMotion = settings.reduceMotion
         model.panelMoves = settings.panelMotion == .move
+        model.panelLayout = settings.panelLayout
         model.activityCount = activity.items.count
         model.channel = updater.channel
         model.automaticallyChecks = updater.automaticallyChecks
@@ -2023,6 +2039,7 @@ struct LiveSettingsView: View {
         actions.setAutoResumeFiles = { settings.setAutoResumeFiles($0) }
         actions.setClipboardEagerLimit = { settings.setClipboardEagerLimit($0) }
         actions.forget = { pairing.forget(deviceID: $0) }
+        actions.renameDevice = { pairing.renameDevice($0, to: $1) }
         actions.openPhoneFiles = { PhoneFilesWindowController.show(pairing: pairing, phoneID: $0) }
         actions.pair = { ring in
             guard let host = ring.peer?.host, let port = ring.peer?.port else { return }
@@ -2075,9 +2092,9 @@ struct LiveSettingsView: View {
             Task { await codeModel.refreshManifest() }
         }
         actions.linkPhone = { pairing.requestCompanionLink() }
-        actions.clearHistory = { pairing.clearNotificationHistory() }
-        actions.setShortcut = { action, key in shortcuts.setKey(key, for: action) }
-        actions.setShortcutShift = { shortcuts.setShift($0) }
+        actions.openAlerts = { pairing.openAlerts(for: nil) }
+        actions.setShortcut = { action, combo in shortcuts.set(combo, for: action) }
+        actions.setShortcutRecording = { shortcuts.setRecording($0) }
         actions.setPlayer = { media.player = $0 }
         actions.setPauseForCalls = { media.pauseForCalls = $0 }
         actions.setCallMediaMode = { settings.setCallMediaMode($0) }
@@ -2098,6 +2115,7 @@ struct LiveSettingsView: View {
         actions.exportDiagnostics = { pairing.exportDiagnostics() }
         actions.setReduceMotion = { settings.setReduceMotion($0) }
         actions.setPanelMoves = { settings.setPanelMotion($0 ? .move : .fade) }
+        actions.setPanelLayout = { settings.setPanelLayout($0) }
         actions.usePhoneLinks = { makeDefaultPhoneLinkHandler() }
         actions.setChannel = { updater.setChannel($0) }
         actions.setAutomaticallyChecks = { updater.setAutomaticallyChecks($0) }

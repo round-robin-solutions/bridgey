@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.platform.LocalDensity
@@ -100,11 +101,18 @@ fun RingState.style(): RingStyle = when (this) {
     RingState.OFFLINE -> RingStyle.OFFLINE
 }
 
+/** By what the device is ([devicePlatform]); a neutral icon while that is not known. */
 fun deviceIcon(platform: String?): ImageVector = when (platform) {
-    "android" -> BridgeyIcons.Smartphone
+    "android", "ios" -> BridgeyIcons.Smartphone
+    "ipados" -> BridgeyIcons.Tablet
+    "macos" -> BridgeyIcons.LaptopMac
+    "windows", "linux" -> BridgeyIcons.DesktopMac
     dev.bridgey.android.agents.AGENT_PLATFORM -> BridgeyIcons.Terminal
-    else -> BridgeyIcons.LaptopMac
+    else -> BridgeyIcons.Devices
 }
+
+/** The icon of a device of which only the name is known here. */
+internal fun namedDeviceIcon(name: String): ImageVector = deviceIcon(devicePlatform(null, null, name))
 
 /**
  * A device glyph inside its ring. The ring shows how the device is reached: aurora gradient for
@@ -342,7 +350,10 @@ fun SwitchRow(
     }
 }
 
-/** The aurora gradient button, the one main action on a screen. */
+/**
+ * The aurora gradient button, the one main action on a screen. [label] as for [OutlinePillButton]. A disabled button
+ * with [onDisabledClick] still answers a tap, to say why.
+ */
 @Composable
 fun GradientButton(
     text: String,
@@ -353,6 +364,8 @@ fun GradientButton(
     height: Dp = 56.dp,
     textStyle: TextStyle = BridgeyType.button,
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp),
+    label: String? = null,
+    onDisabledClick: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Row(
@@ -364,28 +377,59 @@ fun GradientButton(
             .drawBehind {
                 if (enabled) drawRect(Aurora.button(size)) else drawRect(Color(0x33808A99))
             }
-            .clickable(interactionSource = interaction, indication = ripple(color = Aurora.OnGradient), enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = Aurora.OnGradient),
+                enabled = enabled || onDisabledClick != null,
+                role = Role.Button,
+                onClick = if (enabled) onClick else onDisabledClick ?: onClick,
+            )
+            .unavailable(unavailableLabel(enabled, onDisabledClick))
+            .spokenLabel(label)
             .padding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val fg = if (enabled) Aurora.OnGradient else BridgeyTheme.colors.onSurfaceVariant
         if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
-        Text(text, style = textStyle, color = fg, maxLines = if (largeText()) 2 else 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(text, style = textStyle, color = fg, maxLines = if (largeText()) 2 else 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            modifier = Modifier.hiddenWhenLabelled(label))
     }
 }
 
-/** Round gradient send button. */
+/** What TalkBack adds to a greyed button that still answers a tap with the reason; null for any other. */
 @Composable
-fun GradientCircleButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, enabled: Boolean = true, size: Dp = 48.dp) {
+private fun unavailableLabel(enabled: Boolean, onDisabledClick: (() -> Unit)?): String? =
+    if (!enabled && onDisabledClick != null) stringResource(R.string.device_action_unavailable) else null
+
+private fun Modifier.unavailable(label: String?): Modifier = if (label == null) this else semantics { stateDescription = label }
+
+/** Round gradient send button. [onDisabledClick] as for [GradientButton]. */
+@Composable
+fun GradientCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    size: Dp = 48.dp,
+    modifier: Modifier = Modifier,
+    onDisabledClick: (() -> Unit)? = null,
+) {
     val interaction = remember { MutableInteractionSource() }
     Box(
-        Modifier
+        modifier
             .pressScale(interaction)
             .size(size)
             .clip(CircleShape)
             .drawBehind { if (enabled) drawRect(Aurora.button(this.size)) else drawRect(Color(0x33808A99)) }
-            .clickable(interactionSource = interaction, indication = ripple(color = Aurora.OnGradient), enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = Aurora.OnGradient),
+                enabled = enabled || onDisabledClick != null,
+                role = Role.Button,
+                onClick = if (enabled) onClick else onDisabledClick ?: onClick,
+            )
+            .unavailable(unavailableLabel(enabled, onDisabledClick))
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
@@ -393,14 +437,27 @@ fun GradientCircleButton(icon: ImageVector, contentDescription: String, onClick:
     }
 }
 
-/** 48 dp icon button in the content colour. */
+/** 48 dp icon button in the content colour. [onDisabledClick] as for [GradientButton]. */
 @Composable
-fun BarIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 48.dp, enabled: Boolean = true) {
+fun BarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    enabled: Boolean = true,
+    onDisabledClick: (() -> Unit)? = null,
+) {
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                enabled = enabled || onDisabledClick != null,
+                role = Role.Button,
+                onClick = if (enabled) onClick else onDisabledClick ?: onClick,
+            )
+            .unavailable(unavailableLabel(enabled, onDisabledClick))
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {

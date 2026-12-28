@@ -42,6 +42,12 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
         }
     }
 
+    /// <summary>
+    /// Only an Android phone answers for messages, calls and its screen. Computers show the same feature keys because
+    /// they use those features. Null: a device whose kind is not known.
+    /// </summary>
+    public bool MayBePhone => Platform is null or "" or "android";
+
     public bool IsConnected
     {
         get => _connected;
@@ -317,11 +323,11 @@ public sealed partial class NearbyItem(MainViewModel owner) : ObservableObject
 
     public string Detail => Platform switch
     {
-        "android" => "Android phone",
+        "android" => "Android phone or tablet",
         "ios" => "iPhone or iPad",
         "macos" => "Mac",
         "windows" => "Windows PC",
-        "linux" => "Linux",
+        "linux" => "Linux computer",
         _ => Host,
     };
 

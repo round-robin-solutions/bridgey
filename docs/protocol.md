@@ -132,9 +132,10 @@ advertises them explicitly. Draft keys (`clipboard_files_draft1`, `remote_input_
 `ask_draft1`, `clipboard_request_draft1`, `agent_codes_draft1`, `agents_mirror_draft1` and `codes_detect_draft1`, and from phones
 `notification_app_off_draft1`) are optional booleans described in their own sections; a missing draft key means `false`. Macs also send
 `handoff_takeover_draft1` (always `true`): settings sync sends the Mac-only `handoff.takeover` setting only to peers that
-show it.
+show it. They send `remote_edit_draft1` while remote control is on and granted to that device. Phones, Macs and computers
+send `media_peers_draft1` while Media is on for that device ([Media of every device](#media-of-every-device-media_peers_draft1)).
 
-**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 49, and a sender
+**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 51, and a sender
 sends only listed keys). A receiver reads every key it knows from any map that fits in a frame, however many other keys
 it holds, and never closes the session because a map is larger: Android and the Mac look up each key they know, and
 `rust/client` reads every listed key first and keeps unknown ones, for its host app, only until it holds 128. Keys over
@@ -271,7 +272,7 @@ that an operation definitely never reached the other peer.
   no user credentials, whitespace/control characters or backslashes, valid
   optional port. One pending received link per device; a second is declined.
   Acceptance means queued for explicit local Open/Dismiss, **not** opened.
-- `media`: Android → Mac, only `toggle`, `pause`, `next`, `previous`, `seek`
+- `media`: Android → Mac (and [any device](#media-of-every-device-media_peers_draft1)), only `toggle`, `pause`, `next`, `previous`, `seek`
   (integer seconds 0…604800), `volume` (integer 0…100). The Mac must locally
   opt in and choose a player: Automatic (whatever is playing), Music, Spotify
   or another app. Music and Spotify commands map to fixed player AppleScript
@@ -297,6 +298,52 @@ Music artwork comes from player automation, and Now Playing artwork from
 MediaRemote, not filesystem browsing; it is optional and may be unavailable.
 Spotify artwork is not downloaded. Metadata
 refreshes after commands/settings changes and on the ten-second heartbeat.
+
+#### Media of every device (`media_peers_draft1`)
+
+Draft, edition only. `media` alone keeps its v1 meaning: a phone shows and controls a computer's player. With this
+key any of the person's own devices can be the one that plays, and a Mac can show and control it. It adds no kinds and
+no fields: `media.state`, `quick.request` with `feature: "media"` and `quick.result` keep their payloads, limits,
+validation, `messageId` window and per-feature sequence in the new directions.
+
+**When it counts.** A device sets the key while its own Media switch is on for that peer. The new directions work
+only while both ends show both `media` and `media_peers_draft1`, on a protocol 2 session. A server never sets it, and
+a restricted device (paired over the tailnet and not trusted yet) is treated as one: it is sent no state and no
+command, and what it sends is ignored. A peer without the key never receives any of this.
+
+| Direction | What is new |
+| --- | --- |
+| phone to Mac | `media.state` about what plays on the phone |
+| computer to Mac | nothing on the wire: computers already send `media.state` under `media`; a Mac now reads it |
+| Mac to phone or computer | `quick.request` media, only to a device whose `media.state` arrived in this session |
+
+A phone sends its state only to a device that shows other devices' players: today a Mac, known by
+`handoff_takeover_draft1`. It never sends the player of an app the person turned off in Notification apps or left out of
+the notification history. A device that does not show other devices' players (Windows, Linux) ignores a `media.state` it
+gets. A device never
+passes on another device's state, so there are no loops: each `media.state` is about the sender's own player.
+
+**A phone as the source.** Android reads the active media sessions with the notification access Bridgey already has.
+The session that plays is the one sent; with none playing, the one that played last. `player` is the app's name,
+`controls` are the commands its playback state offers, and `volume` is the phone's media volume (absent from
+`controls` when the volume is fixed or the sound goes to another device). Artwork is the picture the app put in its
+session, never one fetched from an address. Nothing to show is `player: "Off"` with an empty `detail`; without
+notification access `player` is `"Off"` and `detail` says so. State goes out when it changes (the track, playing,
+a jump in position, the volume, the controls), when a device that shows it connects, and with a heartbeat that is
+answered anyway if the position has drifted two seconds or more. There is no timer. Accepted means the command was
+handed to the player; what it did follows in the next `media.state`.
+
+**A Mac as the viewer.** It keeps one state per device, moves the position on its own while `playing` is true, and shows
+a command's effect at once. One command per device is on its way at a time; up to four more wait, where a newer seek
+or volume replaces an older one. A refusal, or no `quick.result` within eight seconds, puts back what the device last
+reported.
+
+**Privacy.** Titles, artists, app names and artwork stay in memory. They are never logged, and never in diagnostics,
+the activity history or anything an agent can ask for. A device that disconnects, turns Media off or is forgotten takes
+its state with it.
+
+Vectors: [`media-peers-v1.json`](../protocol/test-vectors/media-peers-v1.json) (written by
+`protocol/tools/media_vectors.py`), read by Android (`PhoneMediaTest`) and the Mac (`MediaDevicesTests`).
 
 ### Battery (`battery.send.v1`)
 
@@ -359,7 +406,7 @@ clients keep the behaviour above exactly: text up to 32 KiB through `clipboard.u
 Between two peers that both advertise the key:
 
 - text whose text and HTML together fit in 32 KiB still uses `clipboard.update`/`clipboard.rich`;
-- longer text, images, and files use `clipboard.offer`.
+- longer text, images, files, and text of any length that is marked sensitive use `clipboard.offer`.
 
 #### `clipboard.offer`
 
@@ -551,6 +598,7 @@ sent). Ending a session releases every mouse button the host still holds and hid
 | `input.drag` | `phase`: `start`, `move` or `end`; `dx`, `dy` with `move` | `start` presses the left button where the pointer is, `move` follows the pointer bounds, `end` releases |
 | `input.text` | `text` | 1 to 256 Unicode scalar values and at most 1,024 UTF-8 bytes, no control characters (Unicode category Cc; Return and Tab are keys). Typed as text, never as shortcuts. **Never logged or stored** |
 | `input.key` | `key`; optional `modifiers` | see the allowlist below |
+| `input.edit` (`remote_edit_draft1`) | `action`: `copy` or `paste` | see below |
 | `input.present` | `action`; `x`, `y` for the laser | see below |
 
 **Key allowlist.** `key` is one of `left`, `right`, `up`, `down`, `return`, `escape`, `tab`,
@@ -559,6 +607,13 @@ sent). Ending a session releases every mouse button the host still holds and hid
 `["shift"]`, and Shift may not combine with `previous_app`. There is no other modifier on the wire,
 so a controller cannot send Command, Control or Option shortcuts. One message is one press and
 release; holding a key on the controller sends repeated messages within the rate limit.
+
+**Copy and Paste (`remote_edit_draft1`, draft).** `input.edit` copies or pastes in the host's frontmost app. The
+controller names the action only, and the host picks the keys (macOS Command-C and Command-V), as it does for
+`previous_app`. It is a message of its own because `input.key` and its allowlist are frozen
+([protocol-v1.md](protocol-v1.md)). A host advertises `remote_edit_draft1` to a device exactly while it advertises
+`remote_input_draft1` to it. A controller hides the two keys, and never sends the message, unless the host's latest map
+shows the key, so an older host sees nothing new. Any other action is dropped.
 
 **Presentation actions.** `next` and `previous` press Page Down and Page Up, like presentation
 clickers. `start` plays the slideshow from the current slide in the host's frontmost presentation
@@ -572,7 +627,7 @@ controller never chooses key codes.
 
 **Rate limits.** Hosts apply token buckets per session and drop and count what exceeds them:
 *motion* (`input.pointer`, `input.scroll`, `input.drag` move, `laser_move`) 120 messages a second;
-*discrete* (`input.button`, `input.key`, `input.text`, `input.drag` start and end, other
+*discrete* (`input.button`, `input.key`, `input.edit`, `input.text`, `input.drag` start and end, other
 `input.present` actions) 20 messages a second; *control* (`input.session.heartbeat`,
 `input.session.stop`) 10 messages a second. Each bucket holds one second's worth, so a short burst
 passes. Controllers apply the same limits before sending.
@@ -594,7 +649,7 @@ passes. Controllers apply the same limits before sending.
 | --- | --- |
 | A stolen or borrowed phone controls the Mac | Remote control is off by default and granted per paired device on the Mac; the phone must also be unlocked and paired (pinned identity). Every session shows the indicator with the device's name; the Mac user can stop it from the pill, the shortcut or Settings, and revoke the grant or Forget the device. The audit log shows who connected and when |
 | Another device on the network injects or replays input | Only an authenticated session with the pinned identity key can send; payloads are AES-GCM encrypted with the session key. The per-session sequence rejects replays inside a session, the session key rejects them across sessions, and used `inputSessionId`s are not accepted again |
-| Dangerous shortcuts (quit, force quit, lock, Spotlight, empty Trash, screenshots, clipboard) | No modifier except Shift exists on the wire; keys come from a fixed list and presentation actions are mapped by the host. Typed text goes through the text path, never as key codes, so it cannot trigger shortcuts |
+| Dangerous shortcuts (quit, force quit, lock, Spotlight, empty Trash, screenshots) | No modifier except Shift exists on the wire; keys come from a fixed list, and presentation actions, Copy and Paste are mapped by the host. Copy and Paste add nothing the pointer could not already do from the Edit menu, and the clipboard's content is never in a remote input message. Typed text goes through the text path, never as key codes, so it cannot trigger shortcuts |
 | Keylogging-like misuse | The host injects input; it never captures or returns keystrokes, screen content or clipboard. The controller only receives session state. Typed text is never logged or stored on either side |
 | A flood of input, or a stuck button | Token buckets drop excess input; buttons are released and the laser hidden on stop, timeout, disconnect and any policy change |
 | Remote control left running unnoticed | A 6 second idle timeout without heartbeats; the controller stops when its screen closes, turns off or disconnects; the host's indicator stays on top of full-screen apps |
@@ -931,7 +986,7 @@ at most 500 entries, shown and cleared in Settings, like the remote control sess
 ### Open links right away (`links_open_draft1`)
 
 Status: **Draft, edition only.** "Open on Mac" from the phone's share sheet. The Mac sets
-`links_open_draft1` in `features.update` when Web links is on for that phone; it means the Mac
+`links_open_draft1` in `features.update` when Links is on for that phone; it means the Mac
 understands the `open` action. The phone then sends `quick.request` with `feature: "links"`,
 `action: "open"` and the link as `value` (same validation as `offer`); without the key it sends
 `offer`. If the Mac's own "Open links from other devices right away" setting is on (off by default), it
@@ -972,7 +1027,7 @@ change back for 10 seconds, so two devices following each other cannot loop.
 Status: **Draft, edition only.** "Take photo with OnePlus 11" on the Mac opens a full-screen camera on
 the phone; the photo comes back as an ordinary file.
 
-**Negotiation.** The phone sets `camera_draft1` when its "Take photos for the Mac" switch is on for
+**Negotiation.** The phone sets `camera_draft1` when its "Take photos for another device" switch is on for
 that Mac (on by default; Android asks for the camera permission the first time it is used). The
 Mac sets it when it can ask (always, in builds that have the feature).
 
@@ -986,6 +1041,7 @@ Mac sets it when it can ask (always, in builds that have the feature).
 The phone never opens the camera while it is locked or without the person tapping (Android does not
 let an app start an activity from the background). The photo is sent with `files.v1` as a JPEG; its
 encrypted `files.offer` payload adds `cameraRequestId`, which the Mac matches to its open request.
+The phone shows the photo first, with Retake and Send: `sending` and the file follow Send, never the shutter.
 The Mac saves it in the received files folder like any file and, if its "Copy photos to the
 clipboard" setting is on (off by default), also puts the image on the clipboard. Older Macs ignore
 the field and simply receive a file.
@@ -1108,7 +1164,7 @@ stream shares the session instead of using a second connection, how it adapts to
 measured: [screen-sharing.md](screen-sharing.md).
 
 **Negotiation.** `features.update` gains the boolean key `screen_draft1`. The phone sets it when
-"Share screen with Macs" is on for that Mac (off by default; a global switch with per-Mac choices, like
+"Share screen with other devices" is on for that Mac (off by default; a global switch with per-Mac choices, like
 the phone's other features). The Mac sets it when its "Show phone screens" switch is on (off by
 default; one switch for every phone). The grant per device lives on the phone because the phone's
 content is what is shared, as remote control's grant lives on the Mac it controls; the Mac's switch
@@ -1153,8 +1209,8 @@ allowed then, so the Mac waits rather than asking again: Android's "user present
 while the keyguard still reads locked for a moment, and while the screen is on at the lock screen the
 phone looks again every half second until the request expires. A Mac on Ask each time or Off is asked as above.
 Lowering access ends a screenshot share at once with `screen.stop` `disabled`: the Mac set to Ask each
-time or Off, Unattended access turned off for a Mac on Default, Share screen with Macs turned off, or the
-device found to be an agent. A video share the person approved stays. Share screen with Macs turned on
+time or Off, Unattended access turned off for a Mac on Default, Share screen with other devices turned off, or the
+device found to be an agent. A video share the person approved stays. Share screen with other devices turned on
 by settings sync from a Mac (Show phone screens) never allows unattended viewing: shares are asked on
 the phone until it is turned on there, and it cannot be turned on while a Mac controls the phone.
 
@@ -1463,7 +1519,7 @@ without the key keeps the view-only stream exactly as above.
 
 **Negotiation and grants.** `features.update` gains the boolean key `phone_control_draft1`. The Mac sets it
 while Show phone screens is on: it is the controller and grants nothing. The phone sets it for a Mac only
-while Share screen with Macs is on for that Mac and the Mac has a phone control grant on the phone:
+while Share screen with other devices is on for that Mac and the Mac has a phone control grant on the phone:
 
 | Grant on the phone | Meaning |
 | --- | --- |
@@ -2328,9 +2384,10 @@ refuse them.
 An agent's own map lists what it can do. The phone's map to an agent lists what Rahul granted: the
 original keys `clipboard` (Set your clipboard), `files`, `battery`, `find_device` (which also covers
 `ping`) and `notifications` (always `false` for ordinary broadcasts), plus the draft keys above. The phone never
-pushes its own clipboard, notifications, files, text messages or settings to an agent device, whatever
+pushes its own clipboard, notifications, text messages or settings to an agent device, whatever
 the maps say. Agents receive only answers to their requests, `battery.update` while Battery is granted,
-and `agent.*` messages. Other paired devices (a Mac or another server over the tailnet, Windows) may send an agent
+`agent.*` messages, and single files the person sends them with `files.v1` (never on its own, never a folder, and
+only to an agent that shows `files_large_draft1`, which every agent that saves files does). Other paired devices (a Mac or another server over the tailnet, Windows) may send an agent
 files with `files.v1`; the `bridgey` command saves them in its inbox ([agent-cli.md](agent-cli.md#files-2026-11-27)).
 
 ### Notification snapshots (`agent_notifications_draft1`)
@@ -2358,7 +2415,7 @@ and starts off for every server.
 | `clipboard_request` | `clipboard_request_draft1` | Ask for your clipboard | `clipboard.request`; every request needs a tap |
 | `notify` | `notify_draft1` | Send you notifications | `notify.post` in the "Agent messages" channel |
 | `ask` | `ask_draft1` | Ask you questions | `ask.*` in the "Agent questions" channel |
-| `ring` | `find_device` | Ring this phone | `find.start`, `find.stop`, `ping.request` |
+| `ring` | `find_device` | Ring your phone | `find.start`, `find.stop`, `ping.request` |
 | `battery` | `battery` | See battery | receive `battery.update` |
 | `codes` | `agent_codes_draft1` | Read codes | `codes.query`: one-time codes your Macs (or an agent with Detect codes) found in your messages and mail |
 | `codes_detect` | `codes_detect_draft1` | Detect codes | receive `codes.candidate`: your code text messages when no Mac reads codes |
@@ -2805,9 +2862,10 @@ binary frames do (protocol 2). The key adds no messages: only the detail of the 
   still need, as it already is.
 - Folder entries and clipboard files are counted apart from these 4.
 - A further offer while 4 are in progress is refused with the outer `files.cancel` for its transfer ID, carrying the
-  encrypted detail `{transferId, code}` with `code` `busy` (Android already refuses this way when it has no room, with
-  `neededBytes` and `freeBytes`). Never with `files.rejected`, which a Mac reads as Files being off and stops its whole
-  queue on. The sender ends that file as for any cancel; a client that ignores the detail loses nothing.
+  encrypted detail `{transferId, code}` with `code` `busy`. Android and the `bridgey` command refuse the same way with
+  `insufficient_space` when there is no room (Android adds `neededBytes` and `freeBytes`). Never with
+  `files.rejected`, which a Mac reads as Files being off and stops its whole queue on. The sender ends that file as
+  for any cancel; a client that ignores the detail loses nothing.
 - A receiver may also cap files across all its peers (Android takes 8 in all), so a sender within its 4 can still be
   refused `busy` while several devices send to the same receiver.
 

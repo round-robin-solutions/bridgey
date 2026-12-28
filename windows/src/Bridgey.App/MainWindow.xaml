@@ -93,7 +93,7 @@
                             AutomationProperties.Name="Hide call controls" ToolTipService.ToolTip="Hide call controls">
                         <FontIcon Glyph="&#xE711;" FontSize="11" />
                     </Button>
-                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="Use the phone to control this call." Style="{StaticResource BrandSecondary}"
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{x:Bind Calls.Card.UsePhoneText, Mode=OneWay, FallbackValue=''}" Style="{StaticResource BrandSecondary}"
                                Visibility="{x:Bind Calls.Card.HasNoActions, Mode=OneWay, FallbackValue=Collapsed}" />
                     <ItemsRepeater Grid.Row="1" Grid.ColumnSpan="3" ItemsSource="{x:Bind Calls.Card.Actions, Mode=OneWay}">
                         <ItemsRepeater.Layout>

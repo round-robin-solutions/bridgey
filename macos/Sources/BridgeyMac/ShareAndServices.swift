@@ -50,6 +50,8 @@ final class BridgeyAppDelegate: NSObject, NSApplicationDelegate {
         if let onShare { onShare() } else { pendingShares += 1 }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { QuitConfirmation.reply() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // New or changed Services entries show without logging out.
         NSUpdateDynamicServices()
@@ -100,7 +102,7 @@ enum BridgeySharing {
                                   proposedSharingServices proposed: [NSSharingService]) -> [NSSharingService] {
             let payloads = BridgeySharing.payloads(self.items)
             guard !payloads.isEmpty else { return proposed }
-            let image = NSImage(systemSymbolName: "iphone.and.arrow.forward", accessibilityDescription: nil) ?? NSImage()
+            let image = NSImage(systemSymbolName: "laptopcomputer.and.iphone", accessibilityDescription: nil) ?? NSImage()
             let bridgey = NSSharingService(title: L10n.text("share.service", fallback: "Bridgey"), image: image, alternateImage: nil) { [present] in
                 present(payloads)
             }
@@ -138,6 +140,8 @@ struct QuickSendState {
     var defaults: SendOptimization = .default
     var saving: Double?
     var bytes: Int64 = 0
+    /// Why the last pick sent nothing. The chooser stays, so another device or the Tray can be picked.
+    var failure: String?
 
     var itemCount: Int { payloads.reduce(0) { $0 + $1.itemCount } }
 }
@@ -158,6 +162,18 @@ struct QuickSendView: View {
             DropTilesView(devices: state.devices, trayCount: state.trayCount,
                           title: title, onPick: actions.pick)
                 .frame(height: tilesHeight)
+            if let failure = state.failure {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
+                    Text(failure)
+                        .font(BrandFont.body(12, .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(c.warn)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
             HStack(spacing: 8) {
                 OptimizationChipButton(options: state.optimization, defaults: state.defaults, saving: state.saving,
                                        change: actions.changeOptimization)
@@ -239,9 +255,8 @@ final class QuickSendController: NSObject, NSWindowDelegate {
 
     private func render() {
         guard let pairing else { return }
-        state.devices = sendTargets(pairing).map { target in
-            DropTileDevice(id: target.id, name: target.name, battery: target.battery,
-                           freeSpace: pairing.freeSpaceGate(needed: needed(), deviceID: target.id))
+        state.devices = allSendTargets(pairing).prefix(DropTileDevice.limit).map { target in
+            DropTileDevice(target, freeSpace: pairing.freeSpaceGate(needed: needed(), deviceID: target.id))
         }
         var actions = QuickSendActions()
         actions.pick = { [weak self] target in self?.pick(target) }
@@ -300,7 +315,11 @@ final class QuickSendController: NSObject, NSWindowDelegate {
         case let .device(id):
             guard !pairing.freeSpaceGate(needed: needed(), deviceID: id).refuses else { return }
             let options = override ?? SendPreferences.shared.optimization
-            guard let handle = SendDispatcher.send(payloads, to: id, pairing: pairing, optimization: options) else { return }
+            guard let handle = SendDispatcher.send(payloads, to: id, pairing: pairing, optimization: options) else {
+                state.failure = SendDispatcher.failure(payloads, to: id, pairing: pairing)
+                render()
+                return
+            }
             SendPreferences.shared.rememberDevice(id)
             close()
             MenuBarDropController.shared.showSentToast(handle, warning: pairing.freeSpaceGate(needed: needed(), deviceID: id).message)

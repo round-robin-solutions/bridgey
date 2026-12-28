@@ -39,7 +39,8 @@ final class QuickActions: ObservableObject {
     var send: (String, [String: Any]) -> Bool = { _, _ in false }
     /// Tells the activity stream that a link was delivered or received (never the address).
     var onActivity: (ActivityKind, String) -> Void = { _, _ in }
-    private var receivedLinkDeviceID: String?
+    /// Who sent `receivedLink`: the card names it, whichever device is selected.
+    private(set) var receivedLinkDeviceID: String?
     private var pending: String?
     /// Links from the browser extension, by request ID: one waiting per device, each answered by that device.
     private var browserPending: [String: (deviceID: String, done: (BrowserSendOutcome) -> Void, timeout: Task<Void, Never>)] = [:]
@@ -71,7 +72,7 @@ final class QuickActions: ObservableObject {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard !Task.isCancelled, self?.pending == id else { return }
             self?.pending = nil
-            self?.status = "Android did not confirm delivery"
+            self?.status = "The other device did not confirm delivery"
         }
     }
 
@@ -161,12 +162,18 @@ final class QuickActions: ObservableObject {
     }
 
     func openLink() {
-        guard receivedLinkDeviceID.map({ availableFor(.links, $0) }) ?? available(.links), let link = receivedLink.flatMap(validatedWebLink), let url = URL(string: link) else { return }
+        // The link is here already: it opens even when its sender has left since.
+        guard let link = receivedLink.flatMap(validatedWebLink), let url = URL(string: link) else { return }
         if NSWorkspace.shared.open(url) { receivedLink = nil } else { status = "Could not open your browser" }
     }
     func dismissLink() { receivedLink = nil; receivedLinkDeviceID = nil }
     /// A line for the panel from another quick action (the browser tab).
     func showStatus(_ text: String) { status = text }
+    /// Another device was selected, or the selected one left. A received link stays (its card names the sender), and a link
+    /// on its way still gets its answer or its timeout; browser links end only for a device that is gone.
+    func targetChanged(connected: Set<String>) {
+        for (id, entry) in browserPending where !connected.contains(entry.deviceID) { finishBrowserLink(id, .failed("not_connected")) }
+    }
     func reset() {
         timeout?.cancel(); pending = nil; receivedLink = nil; receivedLinkDeviceID = nil; status = nil
         for id in Array(browserPending.keys) { finishBrowserLink(id, .failed("not_connected")) }

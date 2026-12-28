@@ -40,7 +40,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let transfers = TransfersWindowScreenshots()
         list.append(("transfers", TransfersWindowView.size, AnyView(
             TransfersWindowView(state: transfers.state(), live: transfers.feed(true), filter: .constant(TransfersFilter()),
-                                selection: .constant("record"), pendingSend: .constant(nil)))))
+                                selection: ["record"], pendingSend: .constant(nil)))))
         list.append(("calls", CGSize(width: 420, height: 620), AnyView(CallsView(model: CallsScreenshots().model, actions: CallsActions()))))
         let code = CodeFloatContent()
         code.card = LiveCodeCard(id: "a", code: "482913", sender: "HDFC Bank", deviceName: "OnePlus 11", receivedAt: Date())
@@ -152,9 +152,10 @@ final class AccessibilityAuditTests: XCTestCase {
     /// by hand; a new one needs a Button or an entry with its reason.
     func testTapGesturesHaveAKeyboardWay() throws {
         let reviewed: [String: Int] = [
-            "MessagesWindow.swift": 2, // conversation rows and search hits: button role; Up and Down open conversations
+            // conversation rows and search hits: button role; Up and Down open conversations. Pictures: button role; Command-Y opens the newest
+            "MessagesWindow.swift": 3,
             "CallsWindow.swift": 2, // recents rows: Up and Down move, Return calls (CallsWindow keyDown)
-            "TransfersWindowView.swift": 3, // items: the arrow keys select, Return opens, Space previews; the backdrop tap is Escape's twin
+            "TransfersWindowView.swift": 1, // the backdrop tap is Escape's twin
             "SetupWindow.swift": 1, // the backdrop behind Leave setup?: its buttons and Escape do the same
             "SettingsWindow.swift": 1, // the hidden developer-settings counter on the version line
         ]

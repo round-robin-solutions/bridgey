@@ -282,6 +282,81 @@ final class TextMessagesTests: XCTestCase {
         XCTAssertTrue(messages.outgoing.isEmpty)
     }
 
+    func testASendTheDropLeftUnansweredGoesWhenThePhoneListsIt() throws {
+        messages.receive(kind: SmsKinds.status, data: status(), from: phone)
+        let threads = try XCTUnwrap(lastRequestID(SmsKinds.threads))
+        messages.receive(kind: SmsKinds.threadsPage, data: json(["version": 1, "requestId": threads, "threads": [thread(7, date: 1_761_500_000_000)], "more": false]), from: phone)
+        _ = try XCTUnwrap(messages.send("On my way", to: .thread(7), phoneID: phone))
+        messages.disconnected(phone)
+        XCTAssertEqual(messages.outgoing.map(\.unconfirmed), [true], "it may have gone out")
+        messages.open(phone, thread: 7)
+        let page = try XCTUnwrap(lastRequestID(SmsKinds.messages))
+        messages.receive(kind: SmsKinds.messagesPage, data: json(["version": 1, "requestId": page, "threadId": 7, "more": false,
+                                                                 "messages": [message("s121", out: true, body: "On my way")]]), from: phone)
+        XCTAssertTrue(messages.outgoing.isEmpty, "not shown as failed beside the text that was sent")
+    }
+
+    /// The bug: "Yes" sent again a minute after another "Yes" vanished as sent, because the first one matched it.
+    func testAnUnconfirmedRepeatIsNotTakenForTheTextBeforeIt() throws {
+        messages.receive(kind: SmsKinds.status, data: status(), from: phone)
+        let threads = try XCTUnwrap(lastRequestID(SmsKinds.threads))
+        messages.receive(kind: SmsKinds.threadsPage, data: json(["version": 1, "requestId": threads, "threads": [thread(7, date: 1_761_500_000_000)], "more": false]), from: phone)
+        func list(_ rows: [[String: Any]]) throws {
+            messages.open(phone, thread: 7)
+            let page = try XCTUnwrap(lastRequestID(SmsKinds.messages))
+            messages.receive(kind: SmsKinds.messagesPage, data: json(["version": 1, "requestId": page, "threadId": 7, "more": false, "messages": rows]), from: phone)
+        }
+        let first = message("s121", out: true, body: "Yes")
+        try list([first])
+        _ = try XCTUnwrap(messages.send("Yes", to: .thread(7), phoneID: phone))
+        messages.disconnected(phone)
+        clock += 60
+        try list([first])
+        XCTAssertEqual(messages.outgoing.map(\.unconfirmed), [true])
+        clock += 60
+        try list([message("s122", out: true, body: "Yes"), first])
+        XCTAssertTrue(messages.outgoing.isEmpty)
+    }
+
+    func testAnUnsentTextOpensOnlyWhereThereIsABoxForIt() {
+        var data = SmsPhoneData()
+        let anna = SmsParticipant(address: "+919876543210", name: "Anna"), ben = SmsParticipant(address: "+919876543211", name: "Ben")
+        data.cache.threads = [SmsThread(threadId: 7, participants: [anna], snippet: "", date: 2, unread: 0),
+                              SmsThread(threadId: 8, participants: [anna, ben], snippet: "", date: 1, unread: 0)]
+        XCTAssertEqual(data.replyTarget(7), .thread(7))
+        XCTAssertNil(data.replyTarget(8), "a group is read only")
+        XCTAssertNil(data.replyTarget(9))
+    }
+
+    /// The bug: two phones number their conversations alike, and one's half-typed text stayed in the box for the other's.
+    func testTheSameConversationNumberOnAnotherPhoneIsAnotherBox() {
+        var model = MessagesModel()
+        model.phoneID = "phone-a"
+        model.target = .thread(5)
+        let before = model.place
+        XCTAssertEqual(model.place, before)
+        model.phoneID = "phone-b"
+        XCTAssertNotEqual(model.place, before)
+    }
+
+    func testADropKeepsConversationsAndDraftsAndTurningOffDeletesThem() throws {
+        messages.receive(kind: SmsKinds.status, data: status(sims: [["subId": 1, "slot": 0, "label": "Jio"]]), from: phone)
+        let id = try XCTUnwrap(lastRequestID(SmsKinds.threads))
+        messages.receive(kind: SmsKinds.threadsPage, data: json(["version": 1, "requestId": id, "threads": [thread(7, date: 1_000)], "more": false]), from: phone)
+        messages.setDraft("Half a repl", phoneID: phone, .thread(7))
+        messages.setDraft("To a new number", phoneID: phone, .address("+91 98765 43210"))
+        messages.disconnected(phone)
+        XCTAssertTrue(messages.hasConversations(phone))
+        XCTAssertEqual(messages.data(phone).knownSims.map(\.label), ["Jio"])
+        XCTAssertEqual(messages.draft(phone, .thread(7)), "Half a repl")
+        XCTAssertEqual(messages.draft(phone, .address("+919876543210")), "To a new number", "whatever the number's format")
+        messages.moveDraft(phoneID: phone, from: .address("+919876543210"), to: .thread(7))
+        XCTAssertEqual(messages.draft(phone, .thread(7)), "Half a repl\nTo a new number", "nothing typed is overwritten")
+        messages.deleteAll()
+        XCTAssertFalse(messages.hasConversations(phone))
+        XCTAssertEqual(messages.draft(phone, .thread(7)), "")
+    }
+
     func testANotificationReplyThatFailsSaysSoAndOneThatWentLeaves() throws {
         let failing = try XCTUnwrap(messages.send("Thanks", to: .notification("n1"), phoneID: phone))
         XCTAssertEqual(sent.last?.payload["notificationId"] as? String, "n1")
@@ -290,6 +365,30 @@ final class TextMessagesTests: XCTestCase {
         let going = try XCTUnwrap(messages.send("Thanks", to: .notification("n2"), phoneID: phone))
         messages.receive(kind: SmsKinds.sendStatus, data: json(["version": 1, "requestId": going, "status": "sent", "via": "app"]), from: phone)
         XCTAssertFalse(messages.outgoing.contains { $0.id == going })
+    }
+
+    /// The bug: a reply in flight when the phone dropped was reported twice, by the messages and by the connection.
+    func testADropReportsAReplyInFlightOnceAsUnconfirmed() {
+        XCTAssertNotNil(messages.send("Thanks", to: .notification("n1"), phoneID: phone))
+        messages.disconnected(phone)
+        messages.disconnected(phone)
+        XCTAssertEqual(failedReplies.map(\.unconfirmed), [true])
+    }
+
+    /// A failed text opened from its notice goes under what is being written, never in its place.
+    func testAFailedTextJoinsTheDraftInItsConversation() {
+        let selection = MessagesWindowController.selection
+        defer {
+            selection.draftPush = nil
+            selection.forwardText = nil
+        }
+        messages.setDraft("Half a repl", phoneID: phone, .thread(7))
+        MessagesWindowController.addDraft("On my way", to: .thread(7), phoneID: phone, messages: messages)
+        XCTAssertEqual(messages.draft(phone, .thread(7)), "Half a repl\nOn my way")
+        XCTAssertEqual(selection.draftPush?.text, "Half a repl\nOn my way", "also when the conversation is on screen")
+        selection.forwardText = "Passed on"
+        MessagesWindowController.addDraft("On my way", to: .compose, phoneID: phone, messages: messages)
+        XCTAssertEqual(selection.forwardText, "Passed on\nOn my way")
     }
 
     func testANotificationReplyWithNoAnswerTimesOutAsFailed() throws {
@@ -313,6 +412,15 @@ final class TextMessagesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.directory.path), "images are never written")
     }
 
+    func testAPictureAskedForWhileThePhoneIsAwayLoadsWhenItIsBack() {
+        available = false
+        messages.requestImage(phone, partID: "p1")
+        XCTAssertFalse(messages.imageFailed(phone, partID: "p1"))
+        available = true
+        messages.requestImage(phone, partID: "p1")
+        XCTAssertEqual(sent.map(\.kind), [SmsKinds.attachment])
+    }
+
     func testContactSearchKeepsOnlyTheNewestAnswer() throws {
         messages.searchContacts("An", phoneID: phone)
         let old = try XCTUnwrap(lastRequestID(SmsKinds.contacts))
@@ -322,6 +430,7 @@ final class TextMessagesTests: XCTestCase {
         XCTAssertTrue(messages.contactResults.isEmpty)
         messages.receive(kind: SmsKinds.contactsResult, data: json(["version": 1, "requestId": new, "contacts": [["name": "Anna", "address": "+9198", "label": "Mobile"]]]), from: phone)
         XCTAssertEqual(messages.contactResults, [SmsContact(name: "Anna", address: "+9198", label: "Mobile")])
+        XCTAssertEqual(messages.contactsQuery, "Ann", "no match can be told from not asked yet")
     }
 
     // MARK: The file

@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-// Files 2.0: the Phone files window (Photos and Videos, Files, Folders, Recent from phone) and its entries
-// in the panel and on the Devices page.
+// Files 2.0: the Phone files window (Photos and Videos, Files, Folders, Recent from phone) and its entry on
+// the Devices page.
 
 @MainActor
 enum PhoneFilesWindowController {
@@ -26,13 +26,14 @@ enum PhoneFilesWindowController {
                                         backing: .buffered, defer: false)
         let root = PhoneFilesLiveView(model: model, promises: promises,
                                       quickLook: { [weak window] entries in quickLook(entries, model: model, window: window) },
-                                      showInFinder: { NSWorkspace.shared.activateFileViewerSelecting([$0]) })
+                                      showInFinder: { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
+                                      addFiles: { [weak window] in chooseFiles(model: model, window: window) })
         window.contentViewController = NSHostingController(rootView: root)
         window.title = L10n.text("phonefiles.window", fallback: "Phone files")
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 760, height: 480)
+        window.minSize = PhoneFilesWindowView.minSize
         window.setContentSize(PhoneFilesWindowView.size)
         window.setFrameAutosaveName("BridgeyPhoneFilesWindow")
         if window.frame.origin == .zero { window.center() }
@@ -75,6 +76,26 @@ enum PhoneFilesWindowController {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// A forgotten phone does not come back: the window leaves it.
+    static func forget(_ phoneID: String) {
+        if let model, model.phoneID == phoneID { model.start(preferred: nil) }
+    }
+
+    /// Add: files and folders from this Mac.
+    private static func chooseFiles(model: PhoneFilesModel, window: NSWindow?) {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.prompt = L10n.text("phonefiles.add.prompt", fallback: "Add")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.treatsFilePackagesAsDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK else { return }
+            model.add(panel.urls)
+        }
+    }
+
     /// Downloads the originals into the private preview folder (once per cache key), then opens Quick Look on the
     /// ones that arrived. A failure shows in the status strip; pressing again while it downloads joins that download.
     private static func quickLook(_ entries: [PhoneFileEntry], model: PhoneFilesModel, window: PhoneFilesNSWindow?) {
@@ -98,56 +119,14 @@ private struct PhoneFilesLiveView: View {
     let promises: PhoneFilePromises
     let quickLook: ([PhoneFileEntry]) -> Void
     let showInFinder: (URL) -> Void
+    let addFiles: () -> Void
     @AppStorage("settings.reduceMotion") private var reduceMotion = false
 
     var body: some View {
         BrandRoot(reduceMotion: reduceMotion) {
-            PhoneFilesWindowView(model: model, promises: promises, quickLook: quickLook, showInFinder: showInFinder)
+            PhoneFilesWindowView(model: model, promises: promises, quickLook: quickLook, showInFinder: showInFinder, addFiles: addFiles)
         }
         .ignoresSafeArea()
-    }
-}
-
-/// The panel's entry to Phone files and History, under the quick actions.
-struct PhoneFilesPanelEntry: View {
-    let model: PanelModel
-    let actions: PanelActions
-    @Environment(\.brand) private var c
-
-    var body: some View {
-        if model.onboardingDone, model.isConnected || model.hasTransferHistory {
-            HStack(spacing: 8) {
-                if model.isConnected {
-                    entry(symbol: "photo.on.rectangle.angled", title: L10n.text("phonefiles.entry", fallback: "Phone files"),
-                          help: L10n.text("phonefiles.entry.help", fallback: "Browse photos, documents and folders on the phone")) {
-                        actions.openPhoneFiles(model.targetDeviceID)
-                    }
-                    .disabled(!model.available.contains(.files))
-                }
-                entry(symbol: "clock.arrow.circlepath", title: L10n.text("history.entry", fallback: "History"),
-                      help: L10n.text("history.entry.help", fallback: "Every file sent and received")) {
-                    actions.openTransferHistory()
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-        }
-    }
-
-    private func entry(symbol: String, title: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .medium))
-                Text(title).font(BrandFont.body(12, .medium))
-            }
-            .foregroundStyle(c.on)
-            .frame(maxWidth: .infinity)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(c.s2))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScaleStyle())
-        .help(help)
     }
 }
 

@@ -93,7 +93,7 @@ final class TransfersWindowTests: XCTestCase {
         let interrupted = FileTransferRow(id: "queued", name: "Deck.key", status: "Transfer interrupted; reconnect to retry", active: false,
                                           startedAt: now.addingTimeInterval(-60), retryable: true, deviceID: phone)
         let running = FileTransferRow(id: "live", name: "VID.mp4", status: "Sending", active: true, deviceID: phone)
-        let finished = FileTransferRow(id: "done", name: "a.txt", status: "a.txt saved on Android", active: false, deviceID: phone)
+        let finished = FileTransferRow(id: "done", name: "a.txt", status: "a.txt saved on Pixel 8", active: false, deviceID: phone)
         let list = items([entry("pdf", now, "Design brief v3.pdf", direction: .sent, outcome: .failed)], rows: [failed, interrupted, running, finished])
         XCTAssertEqual(list.map(\.id), ["pdf", "queued"], "active and completed rows are not history")
         XCTAssertTrue(list[0].canRetry)
@@ -105,13 +105,55 @@ final class TransfersWindowTests: XCTestCase {
         XCTAssertEqual(list[1].direction, .sent)
     }
 
+    /// After a restart there is no row: Retry stays for a send whose file is known, and not for an upload or an arrival.
+    func testRetrySurvivesARestart() {
+        var upload = TransferHistoryEntry(id: "upload", date: now, direction: .sent, deviceID: phone, deviceName: "OnePlus 11 5G", name: "Trip",
+                                          isFolder: true, bytes: 0, outcome: .incomplete, localPath: "/tmp/Trip")
+        upload.upload = true
+        var waited = entry("waited", now, "brief.pdf", direction: .sent, outcome: .failed)
+        waited.waited = true
+        var unsure = entry("unsure", now, "plan.pdf", direction: .sent, outcome: .incomplete)
+        unsure.unsure = true
+        let list = items([entry("sent", now, "a.pdf", direction: .sent, outcome: .incomplete), entry("done", now, "b.pdf", direction: .sent),
+                          entry("received", now, "c.pdf", outcome: .failed), upload, waited, unsure])
+        XCTAssertEqual(Set(list.filter(\.canRetry).map(\.id)), ["sent", "waited", "unsure"])
+        XCTAssertEqual(list.first { $0.id == "waited" }?.reason, "Waited 24 hours")
+        XCTAssertEqual(list.first { $0.id == "unsure" }?.reason, "May have arrived")
+    }
+
+    // MARK: Selection
+
+    func testSelectionFollowsFinder() {
+        let order = ["a", "b", "c", "d", "e"]
+        var selection = TransferSelection()
+        XCTAssertTrue(selection.move(by: 1, extending: false, order: order))
+        XCTAssertEqual(selection.ids, ["a"], "nothing selected starts at the first")
+        selection.click("b", command: false, shift: false, order: order)
+        selection.click("d", command: false, shift: true, order: order)
+        XCTAssertEqual(selection.ids, ["b", "c", "d"])
+        XCTAssertTrue(selection.move(by: -1, extending: true, order: order))
+        XCTAssertEqual(selection.ids, ["b", "c"], "Shift with an arrow moves the end of the range")
+        selection.click("e", command: true, shift: false, order: order)
+        selection.click("b", command: true, shift: false, order: order)
+        XCTAssertEqual(selection.ids, ["c", "e"])
+        selection.keep(["a", "b", "c"])
+        XCTAssertEqual(selection.ids, ["c"], "items that left the list leave the selection")
+        selection.selectAll(order)
+        XCTAssertEqual(selection.ids, Set(order))
+    }
+
+    func testOrderIsTheOneOnScreen() {
+        let list = items([entry("doc", now, "a.pdf"), entry("photo", now.addingTimeInterval(-60), "b.jpg")])
+        XCTAssertEqual(TransferDays.order(list, now: now).map(\.id), ["photo", "doc"], "a day's media grid comes before its rows")
+    }
+
     func testFailureReasonsInPlainWords() {
         func reason(_ status: String) -> String {
             TransferFailure.reason(row: FileTransferRow(id: "x", name: "x", status: status, active: false), outcome: .failed, deviceName: "Pixel 8")
         }
         XCTAssertEqual(reason(TransferStall.message), "No data for 2 minutes")
         XCTAssertEqual(reason("File verification failed"), "The file arrived damaged")
-        XCTAssertEqual(reason("File transfer is turned off on Android"), "File transfer is off on Pixel 8")
+        XCTAssertEqual(reason("File transfer is turned off on Pixel 8"), "Files is off on Pixel 8")
         XCTAssertEqual(reason("Transfer cancelled"), "Cancelled")
         XCTAssertEqual(reason("Could not read the selected file"), "The file could not be read")
         // A file over the device's limit, or one still being written, says so instead of "could not be read".
@@ -143,6 +185,7 @@ final class TransfersWindowTests: XCTestCase {
         let split = TransferLiveList.split(live)
         XCTAssertEqual(split.shown.map(\.id), ["r1", "r2"])
         XCTAssertEqual(split.waiting, 2)
+        XCTAssertEqual(split.rest.map(\.id), ["r3", "q1"], "the waiting files are listed")
         XCTAssertEqual(TransferLiveList.split(live, limit: 1).waiting, 3, "a short window shows one row")
         let queuedOnly = TransferLiveList.split([live[3]])
         XCTAssertEqual(queuedOnly.shown.map(\.id), ["q1"], "with nothing running, the first queued row shows")

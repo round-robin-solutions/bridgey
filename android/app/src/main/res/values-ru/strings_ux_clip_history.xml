@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Clipboard history: Home's button, the screen, Settings › Privacy. The Mac's Clipboard History window says the same. -->
+    <string name="clips_title">История буфера обмена</string>
+    <string name="clips_search">Поиск</string>
+    <string name="clips_keep">Сохранять новые</string>
+    <string name="clips_paused">На паузе. Всё, что уже сохранено, остаётся.</string>
+    <string name="clips_pinned">Закреплённые</string>
+    <string name="clips_empty">Здесь 7 дней хранятся текст и изображения, которые вы отправили или получили через Bridgey.</string>
+    <string name="clips_empty_paused">Сейчас ничего не сохраняется. Чтобы начать снова, включите «Сохранять новые».</string>
+    <string name="clips_no_match">Ничего не найдено</string>
+    <!-- "Image · 1.2 MB · 1920 × 1080" -->
+    <string name="clips_image">Изображение · %1$s</string>
+    <string name="clips_image_sized">Изображение · %1$s · %2$d × %3$d</string>
+    <!-- "From Work MacBook · 14:05" -->
+    <string name="clips_from">С %1$s</string>
+    <string name="clips_to">На %1$s</string>
+    <string name="clips_detail">%1$s · %2$s</string>
+    <string name="clips_unknown_device">другое устройство</string>
+    <string name="clips_copied">Скопировано</string>
+    <string name="clips_gone">Этой записи больше нет</string>
+    <string name="clips_send_to">Отправить на…</string>
+    <string name="clips_send_to_device">Отправить на %1$s</string>
+    <string name="clips_send_title">Куда отправить</string>
+    <string name="clips_send_none">Нет подключённых устройств, которые могут это принять</string>
+    <string name="clips_sent">Отправлено на %1$s</string>
+    <string name="clips_pin">Закрепить</string>
+    <string name="clips_unpin">Открепить</string>
+    <string name="clips_delete">Удалить</string>
+    <string name="clips_deleted">Удалено</string>
+    <string name="clips_undo">Отменить</string>
+    <string name="clips_clear">Очистить историю</string>
+    <string name="clips_clear_title">Очистить историю буфера обмена?</string>
+    <string name="clips_clear_pinned">Удалить и закреплённые</string>
+    <string name="clips_clear_label">Очистить историю буфера обмена</string>
+    <string name="clips_settings">Хранить историю буфера обмена</string>
+    <string name="clips_settings_detail">Отправленные и полученные текст и изображения хранятся 7 дней. Пароли, коды и файлы не сохраняются.</string>
+    <string name="reset_item_clipboard_history">История буфера обмена, включая закреплённые записи</string>
+</resources>

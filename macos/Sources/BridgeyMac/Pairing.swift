@@ -59,6 +59,8 @@ struct RemoteCallStatus: Equatable {
     let actions: [RemoteCallAction]
     /// Quiet calls still maintain lifecycle/media barriers and manual controls.
     var presentation: NotificationPresentation = .alert
+    /// The phone that is ringing, for the call card.
+    var deviceName = ""
 }
 
 struct FileTransferRow: Identifiable, Equatable {
@@ -90,6 +92,11 @@ struct FileTransferRow: Identifiable, Equatable {
     /// Still moving: active, and progress within the stall timeout. A stalled row is not what the person is doing.
     func isBusy(now: Date) -> Bool {
         active && !TransferStall.isStalled(lastProgressAt: lastProgressAt, now: now)
+    }
+
+    /// The transfers under way with one device, oldest first.
+    static func active(in rows: [String: FileTransferRow], with deviceID: String) -> [String] {
+        rows.values.filter { $0.active && $0.deviceID == deviceID }.sorted { $0.startedAt < $1.startedAt }.map(\.id)
     }
 
     init(
@@ -144,6 +151,8 @@ struct FileTransferRow: Identifiable, Equatable {
 struct TrustedDeviceInfo: Identifiable, Equatable {
     let id: String
     let name: String
+    /// The device's own name, when this Mac calls it something else (Settings > Devices > Rename).
+    var announcedName: String?
 }
 
 private struct BatteryPayload: Codable {
@@ -251,13 +260,17 @@ private func defaultRemoteFeatureState() -> [BridgeyFeature: Bool] {
 
 private final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     var onDismiss: ((String, String) -> Void)?
-    var onAction: ((String, String, String, String?) -> Void)?
+    var onAction: ((String, String, String, String?, NotificationHistoryItem?) -> Void)?
+    /// A click on a phone app's banner.
+    var onOpenAlert: ((NotificationHistoryItem) -> Void)?
+    /// A click on one of Bridgey's own notices (BridgeyNotices.swift).
+    var onNotice: ((BridgeyNotice) -> Void)?
     /// Copy code, or a click on a code banner: the in-memory reference of the code to copy.
     var onCopyCode: ((String) -> Void)?
     /// Open or Show in Finder on a received-file notification (Files 2.0).
     var onReceived: ((ReceivedNotificationAction) -> Void)?
-    /// Text messages: Reply on an SMS notification (notification ID, phone, text).
-    var onSmsReply: ((String, String, String) -> Void)?
+    /// Text messages: Reply on an SMS notification (notification ID, phone, text, what was answered).
+    var onSmsReply: ((String, String, String, NotificationHistoryItem?) -> Void)?
     /// Text messages: a click on an SMS notification opens its conversation (phone, thread when known).
     var onOpenConversation: ((String, Int?) -> Void)?
     /// A Bridgey notification that points at Settings (the email code model prompt): the pane's raw value.
@@ -282,6 +295,10 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
             onReceived?(ReceivedNotificationAction.route(actionIdentifier: response.actionIdentifier, userInfo: userInfo))
             return
         }
+        if let notice = BridgeyNotice.route(actionIdentifier: response.actionIdentifier, userInfo: userInfo) {
+            onNotice?(notice)
+            return
+        }
         if let pane = userInfo[openSettingsPaneUserInfoKey] as? String {
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier { onOpenSettingsPane?(pane) }
             return
@@ -293,8 +310,10 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
         }
         guard let notificationID = response.notification.request.content.userInfo["androidNotificationId"] as? String,
               let deviceID = response.notification.request.content.userInfo["androidDeviceId"] as? String else { return }
+        let alert = openedAlert(identifier: response.notification.request.identifier, content: response.notification.request.content,
+                                date: response.notification.date)
         if response.actionIdentifier == smsReplyActionIdentifier {
-            if let text = (response as? UNTextInputNotificationResponse)?.userText { onSmsReply?(notificationID, deviceID, text) }
+            if let text = (response as? UNTextInputNotificationResponse)?.userText { onSmsReply?(notificationID, deviceID, text, alert) }
             return
         }
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier, userInfo[smsConversationUserInfoKey] as? Bool == true {
@@ -305,7 +324,9 @@ private final class NotificationPresenter: NSObject, UNUserNotificationCenterDel
             onDismiss?(notificationID, deviceID)
         } else if response.actionIdentifier != UNNotificationDefaultActionIdentifier {
             let replyText = (response as? UNTextInputNotificationResponse)?.userText
-            onAction?(notificationID, deviceID, response.actionIdentifier, replyText)
+            onAction?(notificationID, deviceID, response.actionIdentifier, replyText, alert)
+        } else if let alert {
+            onOpenAlert?(alert)
         }
     }
 }
@@ -318,12 +339,15 @@ final class PairingCoordinator: ObservableObject {
     }
     /// The pairing in progress only: connecting, waiting for Allow pairing, verification, paired or failed, else idle.
     /// Owns the prompt.
-    @Published private(set) var pairingFlow: PairingState = .idle
+    @Published private(set) var pairingFlow: PairingState = .idle { didSet { updatePairingAttention() } }
     /// Allow pairing: whether committed offers are answered now, the seconds left on the button's two minutes (0 when
     /// off or only held by an open pairing screen), and a device that tried while they were not.
     @Published private(set) var pairingArmed = false
     @Published private(set) var armedRemainingSeconds = 0
-    @Published private(set) var pairingRequest: PairingRequest?
+    @Published private(set) var pairingRequest: PairingRequest? { didSet { updatePairingAttention() } }
+    private let pairingAttention = PairingAttention()
+    /// Setup's pair step is on screen (it draws the pairing itself).
+    private var pairingScreenOpen = false
     /// Bridgey devices on the tailnet that answered on Bridgey's port (TailnetDiscovery.swift), for "Pair a new device".
     @Published private(set) var tailnetPeers: [DiscoveredPeer] = []
     private var tailnetRefresh: Task<Void, Never>?
@@ -339,7 +363,6 @@ final class PairingCoordinator: ObservableObject {
     /// denied). Pairing and reconnects wait until it clears; the panel explains why.
     @Published private(set) var pairingStoreIssue: PairingStoreIssue?
     @Published private(set) var clipboardStatus: String? = nil
-    @Published private(set) var remoteBattery: RemoteBatteryStatus? = nil
     @Published private(set) var notificationsAuthorized = false
     @Published private(set) var notificationPermissionDetermined = false
     @Published private(set) var fileTransferStatus: String? = nil
@@ -351,6 +374,11 @@ final class PairingCoordinator: ObservableObject {
     @Published private(set) var notificationHistory: [NotificationHistoryItem] = []
     @Published private(set) var remoteCall: RemoteCallStatus?
     @Published private(set) var callStatus: String?
+    /// Answer, Decline or Hang up pressed on this Mac, until the phone does it or does not (CallCardProgress.swift).
+    @Published private(set) var callProgress: CallCardProgress?
+    /// A call whose phone went away while it was being answered or ended: its card stays a moment to say so. Changes with
+    /// `callProgress`.
+    private(set) var lostCall: RemoteCallStatus?
     @Published private(set) var pingStatus: String?
     /// The panel's status line for the per-app actions on alert rows (Stop forwarding, Show Alerts).
     @Published private(set) var notificationAppStatus: String?
@@ -360,6 +388,8 @@ final class PairingCoordinator: ObservableObject {
     /// Text and images Bridgey moved, for the Clipboard History window (ClipboardHistory.swift). Never synced or logged.
     let clipboardHistory: ClipboardHistory
     let mediaController = MediaController()
+    /// What plays on every device, this Mac included, for the media card (draft media_peers_draft1, MediaDevices.swift).
+    let mediaDevices = MediaDevices()
     /// Minimal call-state sharing and locally owned media effects, separately granted per peer.
     let callMedia = CallMediaPeers()
     private var callMediaCancellables = Set<AnyCancellable>()
@@ -373,6 +403,9 @@ final class PairingCoordinator: ObservableObject {
     private var macScreenTestDisplays: SyntheticDisplays?
     /// Files 2.0: every finished transfer, for the History window and Show in Finder (owner-only, 30 days).
     let transferHistory = TransferHistoryStore()
+    /// Sends to paired devices that are away: they go when the device is back (WaitingSends.swift).
+    let waitingSends = WaitingSends()
+    private var waitingObserver: AnyCancellable?
     /// Notifications for files and folders that arrive from a phone (Files 2.0 quick win).
     private let receivedNotifier = ReceivedNotifier()
     /// Without notification permission: what arrives together is revealed in Finder once, together.
@@ -429,7 +462,7 @@ final class PairingCoordinator: ObservableObject {
 
     var trustedDevices: [TrustedDeviceInfo] {
         trustRegistry.devices.map { device in
-            TrustedDeviceInfo(id: device.id, name: device.name)
+            TrustedDeviceInfo(id: device.id, name: settings.localDeviceNames[device.id] ?? device.name, announcedName: device.name)
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -504,13 +537,15 @@ final class PairingCoordinator: ObservableObject {
     private var restartDiscovery: ((String) -> Void)?
     /// Each disconnected trusted phone's reconnect state, for the rings and chips.
     @Published private(set) var reconnectStates: [String: ReconnectDisplay] = [:]
+    /// Devices disconnected here until Connect (DisconnectHold.swift).
+    @Published private(set) var disconnectHold = DisconnectHold.load()
     /// "Look for devices again": its feedback line, and the run in progress.
     @Published private(set) var rediscoverStatus: String?
     private var rediscoverRun: (missing: [String: String], nearbyBefore: Set<String>, finish: ScheduledTask)?
     private var rediscoverStatusClear: ScheduledTask?
     /// Which phone each file transfer belongs to.
     private var transferDevices: [String: String] = [:]
-    private var macRingingFrom: String?
+    private(set) var macRingingFrom: String?
     private var quickReplyTarget: Session?
     private var callRequestID: String?
     private var callTimeoutWorkItem: DispatchWorkItem?
@@ -606,7 +641,6 @@ final class PairingCoordinator: ObservableObject {
     /// Hashing in progress, per queued file, so Cancel stops it.
     private var filePreparationCancellations: [String: FileCancellationToken] = [:]
     private var fileTransferWindow: FileTransferWindowController?
-    private var fileDropWindow: FileDropWindowController?
     private lazy var callOverlayWindow: CallOverlayWindowController = {
         let controller = CallOverlayWindowController()
         controller.onHide = { [weak self] in self?.hideCallOverlay() }
@@ -623,6 +657,9 @@ final class PairingCoordinator: ObservableObject {
     private var hiddenCallOverlayIdentities = Set<String>()
     private var audibleCallIdentities = Set<String>()
     private var recordedCallIdentities = Set<String>()
+    /// The activity items of calls still ringing, to say how each ended, and the ones declined here.
+    private var ringingCallItems: [String: Int64] = [:]
+    private var declinedCallIdentities = Set<String>()
     /// Calls the user hid or acted on from the Mac: they no longer ring.
     private var silencedCallIdentities = Set<String>()
     private let callRinger = CallRinger()
@@ -631,8 +668,14 @@ final class PairingCoordinator: ObservableObject {
     /// Accessibility allowed or removed: Lock's "needs permission" mark changes in the catalogs.
     private var accessibilityCancellable: AnyCancellable?
     private var alertedNotificationIdentifiers = AlertedNotificationIdentifiers()
+    /// Replies typed in notifications: the ones the phone has not been heard from since, and the text notifications
+    /// answered through sms.send, so a failure can say what was typed and where (BridgeyNotices.swift). Memory only.
+    private var replyReceipts = ReplyReceipts()
+    fileprivate var smsReplySources: [String: NotificationHistoryItem] = [:]
+    private let sendFailures = SendFailureWatcher()
     private var cancelledTransferIDs = Set<String>()
-    private var findDeviceSound: NSSound?
+    private let findMacAlarm = FindMacAlarm()
+    private let findMacPill = RemoteControlIndicator()
     private var lastSentBattery: LocalBatteryStatus?
     /// Kept on disk, so the night's drops and retries are still in a report exported next morning.
     private let diagnostics = BridgeyDiagnostics(limit: 1_000, fileURL: BridgeyDiagnostics.defaultFileURL())
@@ -654,8 +697,11 @@ final class PairingCoordinator: ObservableObject {
                 forName: NSApplication.willTerminateNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.stopMacSound()
                     self?.keepResumableIncoming()
+                    self?.recordUnfinishedSends()
                     self?.transferHistory.flush()
+                    SmsPictureFiles.clear()
                 }
             }
         }
@@ -696,8 +742,19 @@ final class PairingCoordinator: ObservableObject {
                 if let pane = SettingsPane(rawValue: raw) { self?.openSettingsPane?(pane) }
             }
         }
-        notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text in
-            Task { @MainActor [weak self] in self?.sendSmsReply(notificationID, deviceID: deviceID, text: text) }
+        waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, .expired) }
+        DispatchQueue.main.async { [weak self] in
+            self?.startWaitingSends()
+            DroppedData.pruneHourly()
+        }
+        notificationPresenter.onSmsReply = { [weak self] notificationID, deviceID, text, source in
+            Task { @MainActor [weak self] in self?.sendSmsReply(notificationID, deviceID: deviceID, text: text, source: source) }
+        }
+        notificationPresenter.onOpenAlert = { [weak self] item in
+            Task { @MainActor [weak self] in self?.openAlert(item) }
+        }
+        notificationPresenter.onNotice = { [weak self] notice in
+            Task { @MainActor [weak self] in self?.perform(notice) }
         }
         notificationPresenter.onOpenConversation = { [weak self] deviceID, threadID in
             Task { @MainActor [weak self] in
@@ -705,13 +762,14 @@ final class PairingCoordinator: ObservableObject {
                 MessagesWindowController.show(pairing: self, phoneID: deviceID, threadID: threadID)
             }
         }
-        notificationPresenter.onAction = { [weak self] notificationID, deviceID, actionToken, replyText in
+        notificationPresenter.onAction = { [weak self] notificationID, deviceID, actionToken, replyText, source in
             Task { @MainActor [weak self] in
                 self?.performAndroidNotificationAction(
                     notificationID,
                     deviceID: deviceID,
                     actionToken: actionToken,
-                    replyText: replyText
+                    replyText: replyText,
+                    source: source
                 )
             }
         }
@@ -723,6 +781,7 @@ final class PairingCoordinator: ObservableObject {
         )
         remoteNotificationCategories[remoteNotificationCategory.identifier] = remoteNotificationCategory
         remoteNotificationCategories[receivedNotificationCategory] = ReceivedNotifier.category
+        remoteNotificationCategories[BridgeyNotice.replyCategory] = BridgeyNotice.replyNotificationCategory
         notificationPresenter.onReceived = { action in
             Task { @MainActor in action.perform() }
         }
@@ -775,6 +834,13 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.presenter = phoneScreenWindows
         phoneScreenWindows.controlling = phoneScreen
         phoneScreenWindows.reduceMotion = { [weak self] in self?.settings.reduceMotion == true }
+        phoneScreenWindows.sendFiles = { [weak self] urls, id in self?.sendToDefaultFolder(urls, phoneID: id) == true }
+        phoneScreen.unavailable = { [weak self] id, name in
+            guard let self, !self.screenAvailable(for: id) else { return nil }
+            let known = self.registry.state(for: id)?.featureStateReceived == true
+            return String(format: known ? L10n.text("screen.status.disabled", fallback: "\u{201C}Share screen with other devices\u{201D} is off on %@")
+                              : L10n.text("screen.status.notConnected", fallback: "%@ is not connected"), name)
+        }
         phoneScreen.phoneControlAvailable = { [weak self] id in self?.registry.state(for: id)?.remotePhoneControl == true }
         phoneScreen.send = { [weak self] id, kind, payload in
             guard let self, let current = self.registry.session(for: id) else { return false }
@@ -784,6 +850,7 @@ final class PairingCoordinator: ObservableObject {
             self?.sendFeatureState()
             self?.publish()
         }
+        SmsPictureFiles.clear()
         textMessages.send = { [weak self] id, kind, payload in
             guard let self, self.textMessagesAvailable(for: id),
                   let current = self.registry.session(for: id) else { return false }
@@ -807,16 +874,19 @@ final class PairingCoordinator: ObservableObject {
         remoteInput.controlledElsewhere = { [weak self] id in self?.macScreen.controllerDevice.map { $0 != id } ?? false }
         wireMacScreen()
         mediaController.allowed = { [weak self] in
-            guard let self, case .connected = self.state else { return false }
-            return self.isFeatureAvailable(.media)
+            guard let self, self.settings.globalFeatures[.media] == true else { return false }
+            // Read for the devices that show it, or for the media card while the panel is open.
+            return self.mediaDevices.panelOpen || self.registry.connectedIDs.contains { self.isFeatureAvailable(.media, for: $0) }
         }
         mediaController.onState = { [weak self] payload in
-            // Every phone with Media on shows this Mac's player.
+            // Every device with Media on shows this Mac's player, and so does its own media card.
             guard let self else { return }
+            self.mediaDevices.receive(payload, from: MediaDevices.thisMac)
             for (_, current) in self.registry.broadcastTargets({ id, _ in self.isFeatureAvailable(.media, for: id) }) {
                 _ = self.sendQuickPayload(kind: "media.state", payload: payload, to: current)
             }
         }
+        wireMediaDevices()
         callMedia.enabled = { [weak self] in self?.settings.globalFeatures[.callQuiet] == true }
         callMedia.allowed = { [weak self] id in self?.isFeatureAvailable(.callQuiet, for: id) == true }
         callMedia.policy = { [weak self] in self?.settings.callMediaPolicy ?? CallMediaPolicy() }
@@ -878,6 +948,7 @@ final class PairingCoordinator: ObservableObject {
                     if !self.featureEnabled(.ping) { self.clearPingStatus() }
                     if !self.isFeatureAvailable(.links) { self.quickActions.reset() }
                     self.mediaController.reset()
+                    self.mediaDevicesChanged()
                     if !self.featureEnabled(.clipboard) { self.clearClipboardSendStatus() }
                     for id in self.registry.connectedIDs where !self.settings.isEnabled(.notifications, for: id) {
                         self.clearRemoteCall(for: id, reason: "notifications_off_mac")
@@ -901,9 +972,12 @@ final class PairingCoordinator: ObservableObject {
                     self.mediaController.refresh()
                     self.publishLocalBattery(force: true)
                     self.refreshAutoClipboard()
+                    // Files or Clipboard may be back on: what waited for that goes now.
+                    for id in self.registry.connectedIDs where self.registry.state(for: id)?.featureStateReceived == true { self.sendWaiting(to: id) }
                 }
             }
         configureConnect()
+        sendFailures.watch(self)
         startReconnecting()
     }
 
@@ -981,6 +1055,7 @@ final class PairingCoordinator: ObservableObject {
     func pair(host: String, port: Int, peerName: String, deviceIDHint: String? = nil, addresses: [String] = []) {
         // Without the stored identity a pairing would bind the phone to a key we cannot keep.
         guard identity != nil else { return }
+        if let deviceIDHint { setDisconnectHold(deviceIDHint, false) }
         diagnostics.record(category: "pairing", event: "connection_started")
         guard let endpointPort = NWEndpoint.Port(rawValue: UInt16(port)) else {
             failPairing(.couldNotConnect, peerName: peerName, detail: "Invalid peer port")
@@ -1110,6 +1185,7 @@ final class PairingCoordinator: ObservableObject {
 
     /// A pairing screen (setup's pair step) keeps pairing allowed while it is open.
     func holdPairingArmed(_ on: Bool) {
+        pairingScreenOpen = on
         arming.hold(on)
         refreshArming()
     }
@@ -1143,6 +1219,10 @@ final class PairingCoordinator: ObservableObject {
         let expiry = DispatchWorkItem { [weak self] in self?.clearPairingRequest() }
         pairingRequestExpiry = expiry
         DispatchQueue.main.asyncAfter(deadline: .now() + PairingArming.duration, execute: expiry)
+    }
+
+    private func updatePairingAttention() {
+        pairingAttention.update(request: pairingRequest, flow: pairingFlow, onScreen: MenuBarHost.isPanelOpen || pairingScreenOpen)
     }
 
     private func clearPairingRequest() {
@@ -1204,12 +1284,13 @@ final class PairingCoordinator: ObservableObject {
             cancel()
             return
         }
-        disconnect(deviceID: id)
+        disconnect(deviceID: id, hold: true)
     }
 
-    /// Disconnects one phone; the others stay connected. As before, the link comes back through
-    /// the normal reconnect (the phone redials too); Forget is what stops it for good.
-    func disconnect(deviceID id: String) {
+    /// Disconnects one phone; the others stay connected. `hold`: the person chose Disconnect, so it stays off until
+    /// Connect; without it the link comes back through the normal reconnect.
+    func disconnect(deviceID id: String, hold: Bool = false) {
+        if hold { setDisconnectHold(id, true) }
         guard let current = registry.session(for: id) else { return }
         current.ended = true
         current.connectionTimeout?.cancel()
@@ -1217,6 +1298,13 @@ final class PairingCoordinator: ObservableObject {
         registry.remove(current)
         current.close()
         deviceDisconnected(id, reason: "user_disconnect")
+    }
+
+    private func setDisconnectHold(_ id: String, _ held: Bool) {
+        guard held ? disconnectHold.hold(id) : disconnectHold.release(id) else { return }
+        disconnectHold.save()
+        publishReconnectStates()
+        connectSync()
     }
 
     /// The send target for single-phone actions (panel chip menu).
@@ -1239,6 +1327,7 @@ final class PairingCoordinator: ObservableObject {
         folders.forget(deviceID)
         folderReceiver.forget(deviceID)
         transferHistory.forget(deviceID: deviceID)
+        waitingSends.forget(deviceID: deviceID)
         clearClipboardCache()
         trustRegistry.remove(deviceID: deviceID)
         protocolPins.remove(deviceID)
@@ -1251,10 +1340,12 @@ final class PairingCoordinator: ObservableObject {
         phoneCalls.forget(deviceID)
         settingsSync.forget(deviceID)
         reconnect.forget(deviceID)
+        setDisconnectHold(deviceID, false)
         connect.store.forget(deviceID)
         agentsMirror.forget(deviceID)
         callMedia.drop(deviceID, reason: .permissionLost)
         disconnect(deviceID: deviceID)
+        PhoneFilesWindowController.forget(deviceID)
         connectSync()
         BridgeyLog.pairing.notice("pairing revoked peer=\(shortDeviceID(deviceID), privacy: .public)")
     }
@@ -1271,13 +1362,12 @@ final class PairingCoordinator: ObservableObject {
         if state != newState { state = newState }
         let link = target?.state ?? PhoneLinkState()
         if remoteFeatures != link.remoteFeatures { remoteFeatures = link.remoteFeatures }
-        if remoteBattery != link.battery { remoteBattery = link.battery }
         if androidRinging != link.ringing { androidRinging = link.ringing }
         remoteFeatureStateReceived = link.featureStateReceived
         remoteClipboardFiles = link.remoteClipboardFiles
         if targetID != publishedTarget {
             publishedTarget = targetID
-            quickActions.reset()
+            quickActions.targetChanged(connected: Set(registry.connectedIDs))
             refreshAutoClipboard()
         }
     }
@@ -1287,6 +1377,7 @@ final class PairingCoordinator: ObservableObject {
     /// `detail`: the session's route, direction, age and silence (`disconnectDetail`), for diagnostics.
     private func deviceDisconnected(_ id: String, reason: String, detail: String? = nil) {
         callMedia.drop(id)
+        mediaDevices.remove(id)
         notificationPresentations.remove(deviceID: id)
         ConnectTiming.mark("app.disconnected", peer: id, detail: reason)
         cancelTransfers(for: id)
@@ -1298,6 +1389,7 @@ final class PairingCoordinator: ObservableObject {
         phoneScreen.disconnected(id)
         macScreen.disconnected(id)
         speedTest.phoneDisconnected(id)
+        replyReceipts.lost(deviceID: id).forEach { BridgeyNotice.post($0) }
         textMessages.disconnected(id)
         phoneCalls.disconnected(id)
         settingsSync.sessionEnded(id)
@@ -1329,7 +1421,7 @@ final class PairingCoordinator: ObservableObject {
 
     /// Shows `reason` for the user's pairing; never touches connected phones.
     private func failPairing(_ reason: PairingFailure, peerName: String? = nil, detail: String? = nil) {
-        let name = peerName ?? pairingSession?.peerName ?? lastPairingPeer?.peerName ?? "Android device"
+        let name = peerName ?? pairingSession?.peerName ?? lastPairingPeer?.peerName ?? "Bridgey device"
         endAllowWait()
         pairingSession = nil
         pairingFlow = .failed(reason, peerName: name, detail: detail)
@@ -1446,7 +1538,7 @@ final class PairingCoordinator: ObservableObject {
         }
         switch otherAppCallDecision(source: source, policy: settings.otherAppCallPolicy) {
         case .refuse:
-            setTransientCallStatus(L10n.text("call.refused", fallback: "Calls from other apps are off in Settings > Calls"))
+            setTransientCallStatus(L10n.text("call.refused", fallback: "Calls from other apps are off in Settings > Phone > Calls"))
             return
         case .ask:
             // Asked once the Service or the link handler has returned, so the other app does not wait on it.
@@ -1463,12 +1555,12 @@ final class PairingCoordinator: ObservableObject {
         if flushPendingCallIfPossible() { return }
         callStatusClearWorkItem?.cancel()
         callStatusClearWorkItem = nil
-        callStatus = "Waiting for Android connection…"
+        callStatus = "Waiting for your phone to connect…"
         let expiry = DispatchWorkItem { [weak self] in
             guard let self, self.pendingCallNumber == number else { return }
             self.pendingCallNumber = nil
             self.pendingCallExpiryWorkItem = nil
-            self.setTransientCallStatus("Android did not connect in time")
+            self.setTransientCallStatus("Your phone did not connect in time")
         }
         pendingCallExpiryWorkItem = expiry
         DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: expiry)
@@ -1503,7 +1595,7 @@ final class PairingCoordinator: ObservableObject {
         guard let current = target ?? session, connected, let key = current.pairingKey,
               let plaintext = try? JSONEncoder().encode(CallRequestPayload(number: number)),
               let encrypted = try? encrypt(plaintext, key: key) else {
-            setTransientCallStatus("Android is not connected")
+            setTransientCallStatus("Your phone is not connected")
             return false
         }
         let messageID = UUID().uuidString.lowercased()
@@ -1517,14 +1609,21 @@ final class PairingCoordinator: ObservableObject {
             ciphertext: encrypted.ciphertext
         ))
         callTimeoutWorkItem?.cancel()
+        let peerName = current.peerName
         let timeout = DispatchWorkItem { [weak self] in
             guard self?.callRequestID == messageID else { return }
             self?.callRequestID = nil
-            self?.setTransientCallStatus("Android did not confirm the call request")
+            self?.setTransientCallStatus("\(peerName) did not confirm the call request")
         }
         callTimeoutWorkItem = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
         return true
+    }
+
+    /// The same, to one phone whichever is selected.
+    func sendCall(_ number: String, toDevice id: String) -> Bool {
+        guard let target = registry.session(for: id) else { return false }
+        return sendCall(number, to: target)
     }
 
     private func clearCallStatus() {
@@ -1604,11 +1703,12 @@ final class PairingCoordinator: ObservableObject {
         }
         if clipboardOffersAvailable {
             let snapshot = ClipboardContentReader.snapshot(of: pasteboard, changeCount: pasteboard.changeCount, offersAvailable: true)
-            let decision = AutoClipboardFilter.content(of: snapshot)
+            let concealed = pasteboardIsConcealed(pasteboard)
+            let decision = AutoClipboardFilter.marked(AutoClipboardFilter.content(of: snapshot), concealed: concealed)
             switch decision {
             case .offerText, .offerImages, .offerFiles:
                 autoClipboard.noteSent(decision)
-                sendClipboardOffer(decision, sensitive: pasteboardIsConcealed(pasteboard), automatic: false, to: [current],
+                sendClipboardOffer(decision, sensitive: concealed, automatic: false, to: [current],
                                    types: (pasteboard.types ?? []).map(\.rawValue))
                 return
             case .skip(.folder):
@@ -1784,7 +1884,9 @@ final class PairingCoordinator: ObservableObject {
     }
 
     /// Builds and sends one clipboard offer to `targets`; the stream records it once a device acknowledges.
-    private func sendClipboardOffer(_ decision: AutoClipboardDecision, sensitive: Bool, automatic: Bool, to targets: [Session], types: [String] = []) {
+    /// `copied` false: what is sent is not what this Mac's pasteboard holds, so a clip waiting there stays pasteable.
+    private func sendClipboardOffer(_ decision: AutoClipboardDecision, sensitive: Bool, automatic: Bool, to targets: [Session], types: [String] = [],
+                                    copied: Bool = true) {
         guard let first = targets.first else { return }
         let built: (ClipboardOffer, [ClipboardOutgoingSource])?
         switch decision {
@@ -1795,12 +1897,13 @@ final class PairingCoordinator: ObservableObject {
             if skippedFolders { clipboardStatus = "Folders aren\u{2019}t sent yet" }
         default: built = nil
         }
-        guard let (draft, allSources) = built, let (offer, plaintext) = draft.encodedForSending() else {
+        // Pictures and files carry the mark too.
+        guard let (draft, allSources) = built, let (offer, plaintext) = draft.marked(sensitive: sensitive).encodedForSending() else {
             clipboardStatus = "Could not prepare the clipboard"
             return
         }
         let sources = Array(allSources.prefix(offer.items.count))
-        clipboardInbox.supersede()
+        if copied { clipboardInbox.supersede() }
         clipboardOutbox.begin(offer: offer, sources: sources, changeCount: AppPasteboard.current.changeCount, deviceID: first.remoteDeviceID)
         clearClipboardSendStatus()
         let group = beginClipGroup(kind: .clipOfferSent, preview: nil, sensitive: sensitive, automatic: automatic, summary: ClipboardOfferSummary(offer))
@@ -2053,6 +2156,39 @@ final class PairingCoordinator: ObservableObject {
         return true
     }
 
+    /// Sends a history item to one connected device, as copying it here would. Nil when it is on its way, else why not.
+    func sendClipboardHistory(_ entry: ClipboardHistoryEntry, to deviceID: String) -> String? {
+        guard let current = registry.session(for: deviceID), registry.isActive(current) else {
+            return L10n.text("sendsheet.failed", fallback: "Could not send. Check the connection.")
+        }
+        guard let data = clipboardHistory.data(of: entry) else { return StatusText.localized("Could not prepare the clipboard") }
+        guard isFeatureAvailable(.clipboard, for: deviceID) else { return StatusText.localized("Clipboard is turned off on one of your devices") }
+        let offers = settings.clipboardFilesEnabled && registry.state(for: deviceID)?.remoteClipboardFiles == true
+        switch entry.kind {
+        case .text:
+            let text = String(decoding: data, as: UTF8.self)
+            if clipboardTextFits(text) {
+                sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
+            } else if offers {
+                sendClipboardOffer(.offerText(text: text, html: nil), sensitive: false, automatic: false, to: [current], copied: false)
+            } else {
+                return StatusText.localized("Clipboard exceeds 32 KiB. Send large text or diagnostics as a file.")
+            }
+        case .image:
+            if offers {
+                sendClipboardOffer(.offerImages([ClipboardImageClip(data: data, mime: entry.mime ?? "image/png")]), sensitive: false, automatic: false, to: [current],
+                                   copied: false)
+            } else {
+                // A device that takes no copied images gets the picture as a file.
+                let payload = DropPayload.image(data, ext: clipboardFileExtension(forMime: entry.mime ?? "image/png"))
+                guard SendDispatcher.send([payload], to: deviceID, pairing: self, optimization: .original) != nil else {
+                    return SendDispatcher.failure([payload], to: deviceID, pairing: self)
+                }
+            }
+        }
+        return nil
+    }
+
     /// A clip arrived from `current`. The same clip passed on by another device within a minute
     /// joins the first item instead of adding a row.
     private func recordClipArrival(hash: String, in current: Session, record: () -> Int64?) {
@@ -2077,10 +2213,14 @@ final class PairingCoordinator: ObservableObject {
 
     /// Sends one copy through the existing clipboard.update / clipboard.rich messages to each
     /// target, each with its own message id and acknowledgement; the stream shows one item.
-    private func sendClipboardContent(text: String, html: String?, concealed: Bool, automatic: Bool, to targets: [Session], types: [String] = []) {
-        // Any clipboard text supersedes the clipboard offers in both directions.
-        clipboardOutbox.supersede()
-        clipboardInbox.supersede()
+    private func sendClipboardContent(text: String, html: String?, concealed: Bool, automatic: Bool, to targets: [Session], types: [String] = [],
+                                      copied: Bool = true) {
+        // Any copied text supersedes the clipboard offers in both directions. Text from elsewhere (the history, the Tray, a
+        // send that waited) leaves this Mac's pasteboard as it is, and what waits there must still paste.
+        if copied {
+            clipboardOutbox.supersede()
+            clipboardInbox.supersede()
+        }
         let richContent = RichClipboardContent(text: text, html: html)
         let plaintext = richContent.flatMap { try? JSONEncoder().encode($0) } ?? Data(text.utf8)
         let group = beginClipGroup(kind: .clipboardSent, preview: concealed ? nil : ActivityHistory.preview(text),
@@ -2129,7 +2269,7 @@ final class PairingCoordinator: ObservableObject {
 
     func sendPing() {
         guard let current = session, case .connected = state else {
-            setTransientPingStatus("Android is not connected")
+            setTransientPingStatus("No device is connected")
             return
         }
         guard isFeatureAvailable(.ping) else {
@@ -2144,7 +2284,8 @@ final class PairingCoordinator: ObservableObject {
         let messageID = UUID().uuidString.lowercased()
         pingRequestID = messageID
         pingStatusClearWorkItem?.cancel()
-        pingStatus = "Pinging Android…"
+        let peerName = current.peerName
+        pingStatus = "Pinging \(peerName)…"
         current.send(PairingMessage(
             kind: "ping.request",
             sessionId: current.id,
@@ -2155,7 +2296,7 @@ final class PairingCoordinator: ObservableObject {
         let timeout = DispatchWorkItem { [weak self] in
             guard self?.pingRequestID == messageID else { return }
             self?.pingRequestID = nil
-            self?.setTransientPingStatus("Android did not acknowledge the ping")
+            self?.setTransientPingStatus("\(peerName) did not acknowledge the ping")
         }
         pingStatusClearWorkItem = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
@@ -2240,7 +2381,13 @@ final class PairingCoordinator: ObservableObject {
             }
             guard isFeatureAvailable(.media, for: current.remoteDeviceID), let action = payload["action"] as? String,
                   let value = payload["value"] as? String else { reply(false); return }
-            mediaController.command(action: action, value: value, completion: reply)
+            // This Mac may be reading its player just now: the command waits for that.
+            mediaController.commandWhenReady(action: action, value: value, completion: reply)
+        } else if message.kind == "quick.result", payload["feature"] as? String == "media" {
+            // The answer to this Mac's media card.
+            if let requestID = payload["requestId"] as? String {
+                mediaDevices.result(requestID.lowercased(), accepted: jsonBool(payload["accepted"]) == true, from: current.remoteDeviceID)
+            }
         } else {
             // A link from any phone shows; QuickActions answers it through sendQuickPayload,
             // which goes back to the phone that asked.
@@ -2314,7 +2461,7 @@ final class PairingCoordinator: ObservableObject {
               payload.alertId == "active" else { throw PairingError.invalidMessage }
         if start {
             if !macRinging && featureEnabled(.findDevice, current: current) { recordActivity(.findMac, in: current) }
-            startMacSound()
+            startMacSound(for: current.peerName)
             if macRinging { macRingingFrom = current.remoteDeviceID }
             _ = sendFindCommand(kind: macRinging ? "find.started" : "find.stopped", to: current)
         } else {
@@ -2346,19 +2493,26 @@ final class PairingCoordinator: ObservableObject {
         publish()
     }
 
-    private func startMacSound() {
-        guard !macRinging else { return }
-        guard let sound = NSSound(contentsOfFile: "/System/Library/Sounds/Funk.aiff", byReference: true) else { return }
-        sound.loops = true
-        findDeviceSound = sound
+    /// Rings aloud, with Stop on screen, for a minute at most (FindMacAlarm.swift).
+    private func startMacSound(for name: String) {
+        guard !macRinging, findMacAlarm.start(onTimeout: { [weak self] in self?.macRingTimedOut() }) else { return }
         macRinging = true
-        sound.play()
+        findMacPill.show(title: String(format: L10n.text("panel.find.mac", fallback: "%@ is ringing this Mac"), name),
+                         symbol: "location.fill", screen: nil, topInset: FindMacAlarm.pillInset) { [weak self] in self?.stopFinding() }
+    }
+
+    private func macRingTimedOut() {
+        let caller = macRingingFrom.flatMap { registry.session(for: $0) }
+        stopMacSound()
+        // The device that asked stops showing that this Mac rings.
+        if let caller { _ = sendFindCommand(kind: "find.stopped", to: caller) }
     }
 
     private func stopMacSound() {
+        guard macRinging else { return }
         macRingingFrom = nil
-        findDeviceSound?.stop()
-        findDeviceSound = nil
+        findMacAlarm.stop()
+        findMacPill.hide()
         macRinging = false
     }
 
@@ -2399,7 +2553,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     @discardableResult
-    private func sendItems(_ urls: [URL], to targetID: String) -> Bool {
+    private func sendItems(_ urls: [URL], to targetID: String, quietly: Bool = false) -> Bool {
         var files: [URL] = []
         var directories: [URL] = []
         for url in urls where url.isFileURL {
@@ -2416,10 +2570,10 @@ final class PairingCoordinator: ObservableObject {
             }
         }
         guard !files.isEmpty || !directories.isEmpty else { return false }
-        if !files.isEmpty { queueFiles(files, to: targetID) }
+        if !files.isEmpty { queueFiles(files, to: targetID, quietly: quietly) }
         // A phone without folder support gets the files only; the status says why the folders stayed here.
-        let foldersAccepted = !directories.isEmpty && folders.send(directories, to: targetID)
-        if foldersAccepted { beginFileTransferUI() }
+        let foldersAccepted = !directories.isEmpty && folders.send(directories, to: targetID, quietly: quietly)
+        if foldersAccepted, !quietly { beginFileTransferUI() }
         return !files.isEmpty || foldersAccepted
     }
 
@@ -2436,9 +2590,10 @@ final class PairingCoordinator: ObservableObject {
         return sendItems(urls)
     }
 
-    /// Sends files and folders to one phone (drop tiles, Tray, send sheet). Nil: the selected phone.
+    /// Sends files and folders to one phone (drop tiles, Tray, send sheet). Nil: the selected phone. `quietly`: nobody
+    /// asked just now (a send that waited), so no window comes forward.
     @discardableResult
-    func sendDroppedFiles(_ urls: [URL], to deviceID: String?) -> Bool {
+    func sendDroppedFiles(_ urls: [URL], to deviceID: String?, quietly: Bool = false) -> Bool {
         guard let id = deviceID else { return sendDroppedFiles(urls) }
         guard registry.session(for: id) != nil else {
             fileTransferStatus = "Not connected, so the file was not sent"
@@ -2448,7 +2603,7 @@ final class PairingCoordinator: ObservableObject {
             fileTransferStatus = "File transfer is turned off on one of your devices"
             return false
         }
-        return sendItems(urls, to: id)
+        return sendItems(urls, to: id, quietly: quietly)
     }
 
     /// Sends text as a clipboard update to one phone (Tray text and links). Nil: the selected phone.
@@ -2464,7 +2619,7 @@ final class PairingCoordinator: ObservableObject {
             clipboardStatus = "Clipboard exceeds 32 KiB. Send large text or diagnostics as a file."
             return false
         }
-        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
         return true
     }
 
@@ -2562,7 +2717,7 @@ final class PairingCoordinator: ObservableObject {
         queueFiles(urls, to: targetID)
     }
 
-    private func queueFiles(_ urls: [URL], to targetID: String) {
+    private func queueFiles(_ urls: [URL], to targetID: String, quietly: Bool = false) {
         let queuedAt = Date()
         let status = L10n.text("files.queued", fallback: "Queued")
         var queue = fileSendQueues[targetID] ?? FileSendQueue<OutgoingQueueItem>()
@@ -2577,13 +2732,15 @@ final class PairingCoordinator: ObservableObject {
                 active: true,
                 startedAt: queuedAt.addingTimeInterval(Double(index) / 1_000),
                 queued: true,
+                localURL: url,
                 deviceID: targetID
             )
             queue.enqueue(id: transferID, item: .file(url))
         }
         fileSendQueues[targetID] = queue
         pruneTransferHistory()
-        beginFileTransferUI()
+        fileTransferActive = true
+        if !quietly { beginFileTransferUI() }
         startNextQueuedFile(for: targetID)
     }
 
@@ -2612,7 +2769,9 @@ final class PairingCoordinator: ObservableObject {
 
     /// Ends every file of one phone that has not started yet with the given status. They remain retryable.
     private func stopFileQueue(for targetID: String, status: String) {
-        fileSendQueues[targetID]?.removeAllPending().forEach { id in
+        let ids = fileSendQueues[targetID]?.removeAllPending() ?? []
+        let waiting = waitAgain(Set(ids))
+        for id in ids where !waiting.contains(id) {
             if folders.owns(id) {
                 folders.removedFromQueue(id, text: status)
             } else {
@@ -2626,7 +2785,6 @@ final class PairingCoordinator: ObservableObject {
         let limit = FileLimits.maximum(large: registry.session(for: targetID)?.largeFiles == true)
         let preparationCancellation = FileCancellationToken()
         filePreparationCancellations[transferID] = preparationCancellation
-        beginFileTransferUI()
         fileTransferStatus = "Preparing \(url.lastPathComponent)…"
         updateFileTransfer(id: transferID, name: url.lastPathComponent, status: fileTransferStatus!, active: true)
         diagnostics.record(category: "transfer", event: "send_started")
@@ -2653,7 +2811,7 @@ final class PairingCoordinator: ObservableObject {
                         self.updateFileTransfer(
                             id: transfer.transferID,
                             name: transfer.displayName,
-                            status: "Waiting for Android…",
+                            status: "Waiting for \(current.peerName)…",
                             active: true
                         )
                         current.send(PairingMessage(
@@ -2664,7 +2822,7 @@ final class PairingCoordinator: ObservableObject {
                             ciphertext: encrypted.ciphertext,
                             transferId: transfer.transferID
                         ))
-                        self.fileTransferStatus = "Waiting for Android…"
+                        self.fileTransferStatus = "Waiting for \(current.peerName)…"
                     } catch {
                         self.fileTransferStatus = "Could not prepare the selected file"
                         self.markFileTransferFinished(id: transferID, status: self.fileTransferStatus!)
@@ -2682,6 +2840,19 @@ final class PairingCoordinator: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Files went off on a device: what moves to or from it ends, and nothing of any other device.
+    private func cancelFileTransfers(with deviceID: String) {
+        let waited = waitingSends.transfers(to: deviceID)
+        guard !waited.isEmpty || !FileTransferRow.active(in: fileTransfers, with: deviceID).isEmpty else { return }
+        for id in waited where outgoingFiles[id] != nil {
+            markTransferCancelled(id)
+            sendFileCancel(id)
+        }
+        waitAgain(waited)
+        FileTransferRow.active(in: fileTransfers, with: deviceID).forEach { cancelFileTransfer(id: $0) }
+        fileTransferStatus = nil
     }
 
     func cancelFileTransfer() {
@@ -2730,9 +2901,20 @@ final class PairingCoordinator: ObservableObject {
                     guard !transfer.isCancelled,
                           self.outgoingFiles[transferID] === transfer,
                           !self.cancelledTransferIDs.contains(transferID) else { return }
+                    self.waitingSends.confirming(transferID: transferID)
                     current.send(completion)
                 case .failure:
                     self.outgoingFiles.removeValue(forKey: transferID)
+                    // Stopped by `waitAgain`: it is back on the waiting list, and this attempt leaves no trace.
+                    if transfer.isCancelled, self.outgoingFileSources[transferID] == nil { return }
+                    // One that had waited for the device waits again, so it is still there after a restart.
+                    if !transfer.isCancelled, self.waitingSends.follows(transferID: transferID) {
+                        self.markTransferCancelled(transferID)
+                        if !transfer.resumable { self.sendFileCancel(transferID) }
+                        self.waitAgain([transferID])
+                        self.startNextQueuedFile(for: current.remoteDeviceID)
+                        return
+                    }
                     if transfer.resumable && !transfer.isCancelled {
                         // A resumable file that stopped moving (no acknowledgement in time, or the connection failed)
                         // was interrupted, not refused: the phone keeps what it has until its own timeout or the end
@@ -2745,6 +2927,7 @@ final class PairingCoordinator: ObservableObject {
                         }
                         self.fileTransferStatus = "File transfer interrupted"
                         self.markFileTransferFinished(id: transferID, status: "Transfer interrupted; reconnect to retry")
+                        self.recordUnfinishedSend(transferID, phoneID: current.remoteDeviceID)
                         self.fileTransferActive = self.fileTransfers.values.contains(where: { $0.active })
                         self.finishQueuedFile(transferID)
                         return
@@ -2814,9 +2997,15 @@ final class PairingCoordinator: ObservableObject {
         finishQueuedFile(transferID)
     }
 
-    func retryFileTransfer(id transferID: String) {
+    func retryFileTransfer(id transferID: String, quietly: Bool = false) {
+        if let targetID = transferDevices[transferID] ?? fileTransfers[transferID]?.deviceID ?? session?.remoteDeviceID,
+           registry.session(for: targetID) == nil {
+            retryWhenBack(transferID, to: targetID)
+            return
+        }
         if folders.owns(transferID) {
             transferDevices.removeValue(forKey: transferID)
+            transferHistory.remove(transferID)
             folders.sendAgain(transferID)
             return
         }
@@ -2835,8 +3024,94 @@ final class PairingCoordinator: ObservableObject {
         fileTransfers.removeValue(forKey: transferID)
         outgoingFileSources.removeValue(forKey: transferID)
         transferDevices.removeValue(forKey: transferID)
+        // The new attempt has an entry of its own.
+        transferHistory.remove(transferID)
         diagnostics.record(category: "transfer", event: "retry_started")
-        queueFiles([url], to: targetID)
+        queueFiles([url], to: targetID, quietly: quietly)
+    }
+
+    /// Retry while the device is away: the file or folder goes when the device is back (WaitingSends.swift).
+    private func retryWhenBack(_ transferID: String, to deviceID: String) {
+        // An interrupted folder resumes by itself then, from where it stopped.
+        guard !folders.canResume(transferID) else {
+            fileTransferStatus = WaitingText.line(phoneName(deviceID), waitingReason(deviceID))
+            return
+        }
+        guard let url = folders.owns(transferID) ? folders.root(of: transferID) : outgoingFileSources[transferID] else { return }
+        // What went out before is sent as it is.
+        guard hold([.files([url])], for: deviceID, optimization: .original) else {
+            if !folders.owns(transferID) {
+                markFileTransferFinished(id: transferID, status: isAway(deviceID) ? "Could not read the selected file"
+                    : "File transfer is turned off on one of your devices")
+            }
+            return
+        }
+        autoResume.remove(transferID)
+        transferHistory.remove(transferID)
+        if folders.owns(transferID) {
+            folders.release(transferID)
+        } else {
+            fileTransfers.removeValue(forKey: transferID)
+            outgoingFileSources.removeValue(forKey: transferID)
+            transferDevices.removeValue(forKey: transferID)
+        }
+        fileTransferStatus = WaitingText.line(phoneName(deviceID), waitingReason(deviceID))
+    }
+
+    /// A send that stopped before its end is in the history too, so Retry is still there after a restart.
+    private func recordUnfinishedSend(_ transferID: String, phoneID: String) {
+        // Forgetting a device disconnects it after its history went.
+        guard trustedDeviceIDs.contains(phoneID), let source = outgoingFileSources[transferID] else { return }
+        // In a large batch the oldest rows may be gone already.
+        recordFileHistory(transferID, direction: .sent, outcome: .incomplete, name: fileTransfers[transferID]?.name ?? source.lastPathComponent,
+                          bytes: 0, localURL: source, phoneID: phoneID)
+    }
+
+    /// Sends that had waited for their device and were stopped by a dropped connection, or by Files going off: they go
+    /// back to the waiting list, which survives a restart, and nothing here holds them any more, so they go once.
+    /// Returns the transfers this ended.
+    @discardableResult
+    private func waitAgain(_ transferIDs: Set<String>) -> Set<String> {
+        // A folder the device accepted resumes from its journal instead.
+        let (ended, unsure) = waitingSends.interrupted(transferIDs.filter { !folders.isJournalled($0) })
+        guard !ended.isEmpty else { return [] }
+        for id in ended {
+            if let deviceID = transferDevices[id], fileSendQueues[deviceID]?.finish(id: id) != true {
+                fileSendQueues[deviceID]?.removePending(id: id)
+            }
+            if folders.owns(id) {
+                folders.release(id)
+                continue
+            }
+            filePreparationCancellations.removeValue(forKey: id)?.cancel()
+            outgoingFiles.removeValue(forKey: id)?.cancel()
+            autoResume.remove(id)
+            outgoingFileSources.removeValue(forKey: id)
+            transferDevices.removeValue(forKey: id)
+            fileTransfers.removeValue(forKey: id)
+        }
+        fileTransferActive = fileTransfers.values.contains(where: { $0.active })
+        fileTransferStatus = "File transfer interrupted"
+        waitingEnded(unsure, .unsure)
+        return ended
+    }
+
+    /// The list of waiting sends takes up what the last run left, then follows the transfers its items become.
+    private func startWaitingSends() {
+        recoverWaiting { [folders] in folders.isJournalled($0) }
+        waitingSends.expire()
+        waitingObserver = $fileTransfers.sink { [weak self] rows in self?.settleWaiting(rows) }
+    }
+
+    func settleWaiting(_ rows: [String: FileTransferRow]) {
+        waitingSends.settle(rows) { [folders] in folders.isJournalled($0) }
+    }
+
+    /// Quitting: the files still being sent or queued. The ones that waited for their device go again by themselves.
+    private func recordUnfinishedSends() {
+        for row in fileTransfers.values where row.active && !waitingSends.follows(transferID: row.id) {
+            if let phoneID = transferDevices[row.id] { recordUnfinishedSend(row.id, phoneID: phoneID) }
+        }
     }
 
     /// Resume on a folder row: the same transfer, offered again with resume.
@@ -2863,15 +3138,21 @@ final class PairingCoordinator: ObservableObject {
         fileTransferWindow?.show(history: history)
     }
 
-    func showFileDropWindow() {
-        if fileDropWindow == nil {
-            fileDropWindow = FileDropWindowController(pairing: self)
-        }
-        fileDropWindow?.show()
+    /// The panel or the Transfers window shows what moves, so a failed send needs no notification.
+    var transfersOnScreen: Bool {
+        if MenuBarHost.isPanelOpen { return true }
+        guard let window = fileTransferWindow?.window else { return false }
+        return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
     }
 
-    /// A transfer starts: the Transfers window comes forward once for a run of transfers (until none is left), not
-    /// for every file, so a batch does not take focus file after file and a window closed meanwhile stays closed.
+    /// An interrupted file goes again when its device is back (Resume interrupted files automatically).
+    func resendsByItself(_ transferID: String) -> Bool {
+        settings.autoResumeFiles && autoResume.entries.contains { $0.id == transferID }
+    }
+
+    /// A send started on this Mac: the Transfers window comes forward once for a run of transfers (until none is left),
+    /// not for every file, so a batch does not take focus file after file and a window closed meanwhile stays closed.
+    /// Files that arrive never bring it forward: someone may be typing, and they have their own notification.
     private func beginFileTransferUI() {
         fileTransferActive = true
         if fileTransferWindow == nil {
@@ -2906,7 +3187,7 @@ final class PairingCoordinator: ObservableObject {
             connection.cancel()
             return
         }
-        let current = Session(connection: connection, peerName: "Android device")
+        let current = Session(connection: connection, peerName: "Bridgey device")
         current.initiatedLocally = false
         // Where the phone connected from: once it authenticates, the next reconnect can dial it there.
         current.remoteHost = endpointHost(connection.endpoint)
@@ -3028,6 +3309,8 @@ final class PairingCoordinator: ObservableObject {
             switch message.kind {
             case "quick.request", "quick.result":
                 receiveQuickPayload(message, current: current)
+            case "media.state":
+                receiveMediaState(message, in: current)
             case "heartbeat.ping":
                 guard message.sessionId == current.id, registry.isActive(current) else { return }
                 current.heartbeatSupported = true
@@ -3035,6 +3318,7 @@ final class PairingCoordinator: ObservableObject {
             case "heartbeat.pong":
                 guard message.sessionId == current.id, registry.isActive(current) else { return }
                 current.heartbeatSupported = true
+                replyReceipts.answered(ping: message.messageId)
                 if healthRecords[current.remoteDeviceID]?.roundTrips.received(message.messageId, at: Date()) != nil {
                     publishHealth()
                 }
@@ -3053,7 +3337,7 @@ final class PairingCoordinator: ObservableObject {
                     throw PairingError.invalidMessage
                 }
                 current.id = message.sessionId
-                current.peerName = sanitizedPeerName(message.deviceName, fallback: "Android device")
+                current.peerName = sanitizedPeerName(message.deviceName, fallback: "Bridgey device")
                 guard let remoteDeviceID = message.deviceId else { throw PairingError.invalidMessage }
                 // Tunnels carry paired phones only, as a plain protocol 2 reconnect: pairing stays on the local
                 // network, with no prompt here, and a tunnel never falls back to protocol 1.
@@ -3067,6 +3351,11 @@ final class PairingCoordinator: ObservableObject {
                 }
                 current.remoteDeviceID = remoteDeviceID
                 current.remoteProtocol = remoteProtocol
+                if disconnectHold.refusesOffer(from: remoteDeviceID, committed: revealed == nil) {
+                    current.dropReason = "held"
+                    current.close()
+                    return
+                }
                 // Both ends started pairing with each other: one deterministic dial goes on (docs/protocol.md).
                 let ownPending = current.tunnel == nil && ownPairingPending
                 let crossed = PairingRules.crossedPairing(localDeviceID: deviceID, remoteDeviceID: remoteDeviceID,
@@ -3286,6 +3575,7 @@ final class PairingCoordinator: ObservableObject {
                 let screenControl = decodeFeatureFlag(plaintext, screenControlFeatureKey)
                 let phoneControl = decodeFeatureFlag(plaintext, phoneControlFeatureKey)
                 let notificationAppOff = decodeFeatureFlag(plaintext, notificationAppOffFeatureKey)
+                let mediaPeers = decodeFeatureFlag(plaintext, mediaPeersFeatureKey)
                 // Remembered only with both keys: a build that remembers this Mac too (docs/protocol.md "LAN first").
                 lanFirstMemory.record(phoneID, advertised: LanFirstMemory.advertises(plaintext))
                 registry.update(phoneID) { link in
@@ -3309,6 +3599,7 @@ final class PairingCoordinator: ObservableObject {
                     link.remoteScreenControl = screenControl
                     link.remotePhoneControl = phoneControl
                     link.remoteNotificationAppOff = notificationAppOff
+                    link.remoteMediaPeers = mediaPeers
                     link.remoteSms = draftKeys[smsFeatureKey] == true
                     link.remoteFastTransfers = draftKeys[filesFastFeatureKey] == true
                     link.remoteSettingsSync = draftKeys[settingsSyncFeatureKey] == true
@@ -3332,17 +3623,15 @@ final class PairingCoordinator: ObservableObject {
                     // Parallel files now on: files waiting may start beside the one running.
                     startNextQueuedFile(for: phoneID)
                 }
+                if features[.files] == false { cancelFileTransfers(with: phoneID) }
                 let isTarget = current === session
                 if isTarget {
                     if !isFeatureAvailable(.links) { quickActions.reset() }
                     if features[.ping] == false { clearPingStatus() }
                     if features[.clipboard] == false { clearClipboardSendStatus() }
                     if features[.calls] == false { clearCallStatus() }
-                    if features[.files] == false && fileTransferActive {
-                        cancelFileTransfer()
-                        fileTransferStatus = nil
-                    }
                 }
+                mediaDevicesChanged()
                 mediaController.reset()
                 mediaController.refresh()
                 if features[.notifications] == false { clearRemoteCall(for: phoneID, reason: "notifications_off_phone") }
@@ -3355,6 +3644,8 @@ final class PairingCoordinator: ObservableObject {
                 // Single files a disconnect interrupted go again, within 24 hours (files_resume_draft1).
                 if current.fileResume { fileResumePhones.insert(phoneID) } else { fileResumePhones.remove(phoneID) }
                 resumeInterruptedFiles(phoneID, in: current)
+                // What was sent to it while it was away.
+                sendWaiting(to: phoneID)
                 refreshPhoneFreeSpace(phoneID)
                 sendActionsCatalog(to: current)
                 if draftKeys[focusSyncFeatureKey] == true, let active = focusSync.stateForNewPhone {
@@ -3537,10 +3828,10 @@ final class PairingCoordinator: ObservableObject {
                 callRequestID = nil
                 switch message.kind {
                 case "calls.started":
-                    setTransientCallStatus("Call started on Android")
+                    setTransientCallStatus("Call started on \(current.peerName)")
                     recordActivity(.callStarted, in: current)
-                case "calls.confirmation_required": setTransientCallStatus("Confirm the call from the Android notification")
-                default: setTransientCallStatus("Android rejected the call request")
+                case "calls.confirmation_required": setTransientCallStatus("Confirm the call from the notification on \(current.peerName)")
+                default: setTransientCallStatus("\(current.peerName) rejected the call request")
                 }
             case "files.offer":
                 if receiveClipboardTransferOffer(message, in: current) { return }
@@ -3607,7 +3898,6 @@ final class PairingCoordinator: ObservableObject {
                 }
                 incomingFiles[offer.transferId] = transfer
                 transferDevices[offer.transferId] = current.remoteDeviceID
-                beginFileTransferUI()
                 if case let .checking(length, _) = transfer.phase {
                     // A partial kept from an earlier attempt: read it again before proposing to resume after it.
                     let status = String(format: L10n.text("files.resume.checking", fallback: "Checking the part of %@ already received…"), transfer.displayName)
@@ -3718,7 +4008,7 @@ final class PairingCoordinator: ObservableObject {
                         sessionId: current.id,
                         transferId: completion.transferId
                     ))
-                    recordActivity(.fileReceived, in: current, fileName: transfer.displayName)
+                    recordActivity(.fileReceived, in: current, fileName: transfer.displayName, transferID: completion.transferId)
                     if let requestID = cameraTransfers.removeValue(forKey: completion.transferId) {
                         camera.photoArrived(destination, requestID: requestID, from: current.remoteDeviceID, phoneName: current.peerName)
                     }
@@ -3728,7 +4018,7 @@ final class PairingCoordinator: ObservableObject {
                     transfer.cancel()
                     fileTransferStatus = "File verification failed"
                     markFileTransferFinished(id: completion.transferId, status: "File verification failed")
-                    recordActivity(.fileFailed, in: current, fileName: transfer.displayName)
+                    recordActivity(.fileFailed, in: current, fileName: transfer.displayName, transferID: completion.transferId)
                     recordFileHistory(completion.transferId, direction: .received, outcome: .failed, name: transfer.displayName,
                                       bytes: transfer.receivedSize, localURL: nil, phoneID: current.remoteDeviceID)
                     throw error
@@ -3781,7 +4071,7 @@ final class PairingCoordinator: ObservableObject {
                 // The phone is still reading what it kept of this file: the 120-second wait for its answer starts again.
                 guard registry.isActive(current), message.sessionId == current.id, let transferID = message.transferId,
                       transferOwned(transferID, by: current), let transfer = outgoingFiles[transferID], transfer.resumable, !transfer.answered else { return }
-                updateFileTransfer(id: transferID, name: transfer.displayName, status: fileTransfers[transferID]?.status ?? "Waiting for Android…", active: true)
+                updateFileTransfer(id: transferID, name: transfer.displayName, status: fileTransfers[transferID]?.status ?? "Waiting for \(current.peerName)…", active: true)
             case "files.resume.ack":
                 guard registry.isActive(current), message.sessionId == current.id,
                       let messageID = message.messageId, current.acceptMessageID(messageID),
@@ -3809,9 +4099,10 @@ final class PairingCoordinator: ObservableObject {
                       let transfer = outgoingFiles.removeValue(forKey: transferID) else { return }
                 transfer.cancel()
                 markTransferCancelled(transferID)
-                markFileTransferFinished(id: transferID, status: "File transfer is turned off on Android")
-                fileTransferStatus = "File transfer is turned off on Android"
-                stopFileQueue(for: current.remoteDeviceID, status: "File transfer is turned off on Android")
+                waitAgain([transferID])
+                markFileTransferFinished(id: transferID, status: "File transfer is turned off on \(current.peerName)")
+                fileTransferStatus = "File transfer is turned off on \(current.peerName)"
+                stopFileQueue(for: current.remoteDeviceID, status: "File transfer is turned off on \(current.peerName)")
                 finishQueuedFile(transferID)
             case "files.complete.ack":
                 if clipboardOutbox.owns(message.transferId), let transferID = message.transferId {
@@ -3825,8 +4116,8 @@ final class PairingCoordinator: ObservableObject {
                 recordFileHistory(transferID, direction: .sent, outcome: .completed, name: transfer.displayName, bytes: transfer.offer.size,
                                   localURL: source, phoneID: current.remoteDeviceID)
                 refreshPhoneFreeSpace(current.remoteDeviceID)
-                fileTransferStatus = "\(transfer.displayName) saved on Android"
-                recordActivity(.fileSent, in: current, fileName: transfer.displayName)
+                fileTransferStatus = "\(transfer.displayName) saved on \(current.peerName)"
+                recordActivity(.fileSent, in: current, fileName: transfer.displayName, transferID: transferID)
                 updateFileTransfer(id: transferID, name: transfer.displayName, status: fileTransferStatus!, active: false)
                 fileTransferActive = fileTransfers.values.contains(where: { $0.active })
                 BridgeyLog.files.notice("file sent transfer=\(String(transferID.prefix(8)), privacy: .public)")
@@ -3851,7 +4142,7 @@ final class PairingCoordinator: ObservableObject {
                 }
                 // A refusal may carry an encrypted {transferId, code}: busy (files_parallel_draft1) or no room. It ends
                 // only this file, like any cancel; the code only words the row. One that does not decrypt is ignored.
-                var cancelStatus = "Transfer cancelled by Android"
+                var cancelStatus = "Transfer cancelled by \(current.peerName)"
                 if outgoingFiles[transferID] != nil, let nonce = message.nonce, let ciphertext = message.ciphertext,
                    let key = current.pairingKey, let plaintext = try? decrypt(nonce: nonce, ciphertext: ciphertext, key: key),
                    let detail = try? JSONDecoder().decode(FileCancelDetail.self, from: plaintext), detail.transferId == transferID {
@@ -4004,6 +4295,15 @@ final class PairingCoordinator: ObservableObject {
     private func completeIfConfirmed(_ current: Session) {
         guard current.localConfirmed, current.remoteConfirmed, !current.authenticated, !current.ended else { return }
         let id = current.remoteDeviceID
+        if disconnectHold.holds(id) {
+            // A dial or a tunnel already under way when the person chose Disconnect. A code confirmed here lets it back.
+            guard current.token != nil || pairingSession === current else {
+                current.dropReason = "held"
+                current.close()
+                return
+            }
+            setDisconnectHold(id, false)
+        }
         let stale: (Session) -> Bool = { sessionLooksStale(supported: $0.heartbeatSupported, lastReceivedAt: $0.lastReceivedAt, tunnel: $0.tunnel != nil) }
         switch registry.authenticate(current, deviceID: id, peerName: current.peerName, isStale: stale,
                                      tier: { self.tier(of: $0) }, hasActiveTransfer: { self.hasActiveTransfer($0) },
@@ -4041,6 +4341,7 @@ final class PairingCoordinator: ObservableObject {
                 // disconnect: its transfers end here, or they would stay active for good. With a LAN first peer the
                 // rule never replaces a session with a transfer running, so this is only a safety net there.
                 cancelTransfers(for: id)
+                replyReceipts.lost(deviceID: id).forEach { BridgeyNotice.post($0) }
             }
         }
         current.authenticated = true
@@ -4051,6 +4352,8 @@ final class PairingCoordinator: ObservableObject {
         current.connectionTimeout?.cancel()
         dialFinished(current)
         saveTrust(current)
+        // The device's own name is stored; from here on this Mac uses the one given to it in Settings, if any.
+        applyLocalName(to: current)
         let source: AddressSource = current.initiatedLocally ? .outbound : .inbound
         let port = current.initiatedLocally ? current.endpoint?.port ?? ReconnectPolicy.listeningPort : ReconnectPolicy.listeningPort
         let attempts = reconnect.schedule.entry(id)?.attempts ?? 0
@@ -4147,6 +4450,10 @@ final class PairingCoordinator: ObservableObject {
         features[phoneControlFeatureKey] = phoneScreen.enabled
         // Draft, edition only: this Mac's screen on that phone, only while the phone has a screen grant here.
         features[screenControlFeatureKey] = macScreen.advertised(to: current.remoteDeviceID)
+        // Draft, edition only: the Copy and Paste keys of remote control, exactly while remote control is on for it.
+        features[remoteEditFeatureKey] = settings.isEnabled(.remoteInput, for: current.remoteDeviceID)
+        // Draft, edition only: media controls in every direction, while Media is on for it, protocol 2 only.
+        features[mediaPeersFeatureKey] = settings.isEnabled(.media, for: current.remoteDeviceID) && current.envelopeKey != nil
         // Draft, edition only: Text messages, while its switch is on here (off by default).
         features[smsFeatureKey] = settings.smsEnabled
         // Draft, edition only: the Calls window, while it is on and allowed for this phone, protocol 2 only.
@@ -4185,6 +4492,8 @@ final class PairingCoordinator: ObservableObject {
     /// One phone disconnected: only its file transfers stop, and its queue is interrupted (retryable).
     /// Its folders stop where they are and resume when it reconnects.
     private func cancelTransfers(for id: String) {
+        // First, while their transfers still count as running.
+        waitAgain(waitingSends.transfers(to: id))
         folders.phoneDisconnected(id)
         folderReceiver.phoneDisconnected(id)
         forgetPhoneFreeSpace(id)
@@ -4214,6 +4523,7 @@ final class PairingCoordinator: ObservableObject {
             let files = interrupted.filter { outgoingFileSources[$0] != nil }.map { ($0, fileTransfers[$0]?.startedAt ?? Date()) }
             autoResume.interrupted(files.map { (id: $0.0, startedAt: $0.1) }, phone: id, at: Date())
         }
+        interrupted.forEach { recordUnfinishedSend($0, phoneID: id) }
         let affected = fileTransfers.filter { ids.contains($0.key) }
         fileTransfers = fileTransfers.filter { !ids.contains($0.key) }.merging(recoverInterruptedTransfers(affected)) { $1 }
         pruneTransferHistory()
@@ -4323,6 +4633,9 @@ final class PairingCoordinator: ObservableObject {
         return makeTransferRouteChip(tier: tier(of: current), socketRoute: connectionRoute(forHost: host),
                                      tunnelRoute: current.tunnel?.route, relay: current.tunnel?.relay ?? current.tunnel?.vpn)
     }
+
+    /// The device chips' route: how a connected device is reached now, relay and private network included.
+    func deviceRoute(for deviceID: String) -> TransferRouteChip? { transferRouteChip(for: deviceID) }
 
     /// Remove from History on a row this session still holds (a failed file, a finished folder).
     func removeFinishedTransfer(id transferID: String) {
@@ -4607,7 +4920,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func startReconnecting() {
-        reconnect.isTrusted = { [weak self] in self?.trustedDeviceIDs.contains($0) == true }
+        reconnect.isTrusted = { [weak self] in self?.trustedDeviceIDs.contains($0) == true && self?.disconnectHold.holds($0) == false }
         reconnect.isConnected = { [weak self] in self?.registry.session(for: $0) != nil }
         reconnect.dial = { [weak self] id, address in
             // TestInstance "drop-lan": the LAN is gone, so LAN dials end at once (Connect anywhere still runs).
@@ -4632,7 +4945,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private var disconnectedTrustedIDs: [String] {
-        trustedDeviceIDs.filter { registry.session(for: $0) == nil }.sorted()
+        trustedDeviceIDs.filter { registry.session(for: $0) == nil && !disconnectHold.holds($0) }.sorted()
     }
 
     /// Disconnected trusted devices that are not away: the ones periodic discovery restarts are
@@ -4642,10 +4955,28 @@ final class PairingCoordinator: ObservableObject {
         disconnectedTrustedIDs.filter { !reconnect.isAway($0) }
     }
 
+    /// Rename on this Mac only: nothing is sent, and an empty name goes back to the device's own.
+    func renameDevice(_ id: String, to name: String) {
+        settings.setLocalDeviceName(name, for: id)
+        if let current = registry.session(for: id) {
+            current.peerName = trustRegistry.devices.first { $0.id == id }?.name ?? current.peerName
+            registry.rename(id, to: current.peerName)
+            applyLocalName(to: current)
+        }
+        publish()
+    }
+
+    private func applyLocalName(to current: Session) {
+        guard let name = settings.localDeviceNames[current.remoteDeviceID] else { return }
+        current.peerName = name
+        registry.rename(current.remoteDeviceID, to: name)
+    }
+
     private func trustedName(_ id: String) -> String {
-        lastPeers.first { $0.deviceIDHint == id }?.deviceNameHint
+        settings.localDeviceNames[id]
+            ?? lastPeers.first { $0.deviceIDHint == id }?.deviceNameHint
             ?? trustRegistry.devices.first { $0.id == id }?.name
-            ?? "Android device"
+            ?? "Bridgey device"
     }
 
     private func recordReconnect(_ event: ReconnectEvent) {
@@ -4670,8 +5001,9 @@ final class PairingCoordinator: ObservableObject {
     /// "Look for devices again" is running.
     var isRediscovering: Bool { rediscoverRun != nil }
 
-    /// "Retry now" on a disconnected phone: every known address at once.
+    /// "Retry now" on a disconnected phone, and Connect on one disconnected here: every known address at once.
     func retryNow(deviceID id: String) {
+        setDisconnectHold(id, false)
         BridgeyLog.reconnect.notice("retry now peer=\(shortDeviceID(id), privacy: .public)")
         reconnect.dialEverywhere(id, reason: "retry_now")
     }
@@ -4849,7 +5181,7 @@ final class PairingCoordinator: ObservableObject {
     private func connectSync() {
         guard connect.available else { return }
         let peers = trustRegistry.devices.compactMap { device -> ConnectPeer? in
-            guard let secret = connect.store.pairSecret(device.id) else { return nil }
+            guard !disconnectHold.holds(device.id), let secret = connect.store.pairSecret(device.id) else { return nil }
             return ConnectPeer(id: device.id, side: ConnectCrypto.side(local: deviceID, remote: device.id), pairSecret: secret,
                                addresses: connect.store.addresses(device.id), connected: registry.session(for: device.id) != nil)
         }
@@ -4868,12 +5200,13 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func acceptTunnel(_ tunnel: ConnectTunnel) {
-        guard identity != nil, settings.connectAway, let port = NWEndpoint.Port(rawValue: tunnel.port) else {
+        guard identity != nil, settings.connectAway, tunnel.peer.map({ disconnectHold.holds($0) }) != true,
+              let port = NWEndpoint.Port(rawValue: tunnel.port) else {
             connect.command(["c": "close", "tunnel": tunnel.id])
             return
         }
         let connection = NWConnection(host: NWEndpoint.Host("127.0.0.1"), port: port, using: .tcp)
-        let current = Session(connection: connection, peerName: tunnel.peer.map { trustedName($0) } ?? "Android device")
+        let current = Session(connection: connection, peerName: tunnel.peer.map { trustedName($0) } ?? "Bridgey device")
         current.tunnel = tunnel
         current.initiatedLocally = tunnel.quicClient
         current.tagSender = deviceID
@@ -5161,6 +5494,7 @@ final class PairingCoordinator: ObservableObject {
         }
         content.userInfo = [
             "androidPackage": payload.packageName,
+            "androidApplication": payload.applicationName,
             "androidNotificationId": payload.notificationId,
             "androidDeviceId": deviceID,
         ].merging(smsUserInfo(payload, deviceID: deviceID)) { $1 }
@@ -5330,6 +5664,7 @@ final class PairingCoordinator: ObservableObject {
             "androidPackage": payload.packageName,
             "androidNotificationId": payload.notificationId,
             "androidDeviceId": deviceID,
+            "androidApplication": payload.applicationName,
             codeReferenceUserInfoKey: card.id,
         ].merging(smsUserInfo(payload, deviceID: deviceID)) { $1 }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { error in
@@ -5411,7 +5746,7 @@ final class PairingCoordinator: ObservableObject {
         publishCodes()
     }
 
-    /// Settings > Notifications > Link this phone to the Mac: asks the selected phone to start the
+    /// Settings > Notifications > Link your phone to this Mac: asks the selected phone to start the
     /// companion link (it shows a notification to tap, then Android's own dialog).
     func requestCompanionLink() {
         guard let current = session, let link = registry.state(for: current.remoteDeviceID), link.remoteSmsCodes else {
@@ -5457,7 +5792,7 @@ final class PairingCoordinator: ObservableObject {
     /// Menu bar panel > Link > Send current browser tab: Safari or Chrome's front tab to the selected phone.
     func sendBrowserTab() {
         guard isFeatureAvailable(.links) else {
-            quickActionsStatus(L10n.text("browser.unavailable", fallback: "Web links are unavailable on one of your devices"))
+            quickActionsStatus(L10n.text("browser.unavailable", fallback: "Links are unavailable on one of your devices"))
             return
         }
         browserTab.currentTab { [weak self] result in
@@ -5688,10 +6023,12 @@ final class PairingCoordinator: ObservableObject {
 
     /// The phone shares its screen with Macs and Show phone screens is on here.
     func screenAvailable(for id: String) -> Bool {
-        phoneScreen.enabled && registry.state(for: id)?.remoteScreen == true
+        guard phoneScreen.enabled, let link = registry.state(for: id), link.remoteScreen else { return false }
+        // Computers show the same key because they can watch a phone; they have no screen to give this way.
+        return !["macos", "windows", "linux"].contains(browserPlatform(id, link: link))
     }
 
-    /// Panel > Show Phone Screen, or the device menu: the request ID, if one was sent.
+    /// Show Screen in a device's menu: the request ID, if one was sent.
     @discardableResult
     func showPhoneScreen(with id: String? = nil) -> String? {
         guard let target = id ?? registry.target(selected: selectedDeviceID), screenAvailable(for: target) else { return nil }
@@ -5703,7 +6040,7 @@ final class PairingCoordinator: ObservableObject {
         registry.state(for: id)?.remoteCamera == true && isFeatureAvailable(.files, for: id)
     }
 
-    /// Panel > File > Take Photo with [phone], or the Shortcuts action: the request ID, if sent.
+    /// Take a Photo in a device's menu, or the Shortcuts action: the request ID, if sent.
     @discardableResult
     func takePhoto(with id: String? = nil) -> String? {
         guard let target = id ?? registry.target(selected: selectedDeviceID), cameraAvailable(for: target) else { return nil }
@@ -5752,7 +6089,7 @@ final class PairingCoordinator: ObservableObject {
     func sendText(_ text: String, to id: String) -> Bool {
         guard let current = registry.session(for: id), registry.isActive(current), isFeatureAvailable(.clipboard, for: id),
               !text.isEmpty, clipboardTextFits(text) else { return false }
-        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current])
+        sendClipboardContent(text: text, html: nil, concealed: false, automatic: false, to: [current], copied: false)
         return true
     }
 
@@ -5791,6 +6128,9 @@ final class PairingCoordinator: ObservableObject {
         Set(connectedPhones.filter(\.state.remoteAgentsMirror).map(\.id))
     }
 
+    /// Permissions agents on connected phones are waiting for, for the panel. Settings > Devices answers them.
+    var agentsWaiting: [AgentWaiting] { agentsMirror.waiting(on: agentsMirrorPhones) }
+
     /// agents.state and codes.read from a phone that advertised the mirror. A malformed payload is dropped; the
     /// session stays.
     private func receiveAgentsMirrorMessage(_ message: PairingMessage, in current: Session) {
@@ -5806,7 +6146,9 @@ final class PairingCoordinator: ObservableObject {
                 diagnostics.record(category: "agents", event: "state_rejected")
                 return
             }
+            let waiting = agentsWaiting
             agentsMirror.received(agents, from: phoneID)
+            if agentsWaiting != waiting { objectWillChange.send() }
             registry.update(phoneID) { $0.agentsStateReceived = true }
             publish()
             BridgeyLog.pairing.notice("agents state peer=\(shortDeviceID(phoneID), privacy: .public) agents=\(agents.count, privacy: .public) codes=\(AgentsMirrorRules.sendsCodesFound(peerSupports: true, stateThisSession: true, agents: agents, now: Date()), privacy: .public)")
@@ -5864,7 +6206,7 @@ final class PairingCoordinator: ObservableObject {
         }
     }
 
-    /// A switch in Agents on <phone>: the phone applies it and answers with agents.state. The switch shows the change
+    /// A switch in Servers paired with <phone>: the phone applies it and answers with agents.state. The switch shows the change
     /// until then, and goes back after five seconds without an answer.
     func setAgentGrant(phone phoneID: String, agent agentID: String, key: AgentGrantKey, on: Bool, window: AgentGrantWindow?) {
         guard registry.state(for: phoneID)?.remoteAgentsMirror == true, let current = registry.session(for: phoneID) else { return }
@@ -5934,15 +6276,55 @@ final class PairingCoordinator: ObservableObject {
         guard activeRemoteCalls.contains(notificationID: call.notificationID, deviceID: call.deviceID),
               call.actions.contains(where: { $0.id == action.id }) else { return }
         // Answering or declining from the Mac stops the ring right away; the phone confirms the rest.
-        silencedCallIdentities.insert(callOverlayIdentity(call.notificationID, deviceID: call.deviceID))
-        logCall("action", call, reason: String(describing: callActionRole(action.title)))
+        let identity = callOverlayIdentity(call.notificationID, deviceID: call.deviceID)
+        let role = callActionRole(action.title)
+        silencedCallIdentities.insert(identity)
+        if role == .end, call.type == "incoming" { declinedCallIdentities.insert(identity) }
+        logCall("action", call, reason: String(describing: role))
         refreshCallRinging()
+        let reachable = registry.session(for: call.deviceID).map { registry.isActive($0) && featureEnabled(.notifications, current: $0) } ?? false
         performAndroidNotificationAction(
             call.notificationID,
             deviceID: call.deviceID,
             actionToken: action.id,
-            replyText: nil
+            replyText: nil,
+            source: nil
         )
+        // Other actions (speaker, mute) change nothing the phone reports, so there is nothing to wait for.
+        if role != .other { followCallAction(CallCardProgress(call: call, actionID: action.id, role: role, state: reachable ? .waiting : .failed)) }
+    }
+
+    private func followCallAction(_ progress: CallCardProgress) {
+        lostCall = nil
+        callProgress = progress
+        publishRemoteCall()
+        guard progress.state == .waiting else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + CallCardProgress.patience) { [weak self] in
+            guard let self, self.callProgress == progress else { return }
+            self.declinedCallIdentities.remove(self.callOverlayIdentity(progress.notificationID, deviceID: progress.deviceID))
+            self.callProgress = progress.failing
+            self.publishRemoteCall()
+        }
+    }
+
+    /// The phone went away before it did what was asked: the card says so for a moment instead of vanishing.
+    private func keepLostCall(_ call: RemoteCallStatus, _ progress: CallCardProgress) {
+        let lost = RemoteCallStatus(notificationID: call.notificationID, deviceID: call.deviceID, applicationName: call.applicationName,
+                                    caller: call.caller, detail: call.detail, type: call.type, actions: [],
+                                    presentation: call.presentation, deviceName: call.deviceName)
+        lostCall = lost
+        callProgress = progress.failing
+        DispatchQueue.main.asyncAfter(deadline: .now() + CallCardProgress.lostCardTime) { [weak self] in
+            guard let self, self.lostCall == lost else { return }
+            self.dropLostCall()
+            self.publishRemoteCall()
+        }
+    }
+
+    private func dropLostCall() {
+        guard lostCall != nil else { return }
+        lostCall = nil
+        callProgress = nil
     }
 
     /// Hide is the only way the call card leaves the screen before the call ends; the menu bar
@@ -5954,6 +6336,7 @@ final class PairingCoordinator: ObservableObject {
             silencedCallIdentities.insert(identity)
             logCall("overlay_hidden", call, reason: "user")
         }
+        dropLostCall()
         callOverlayWindow.hide()
         refreshCallRinging()
     }
@@ -5988,7 +6371,7 @@ final class PairingCoordinator: ObservableObject {
             // them: a different caller while the last call's card was going is a new call, and the
             // last call's hide, silence and history must not carry over.
             activeRemoteCalls.remove(notificationID: ending.notificationID, deviceID: deviceID)
-            forgetCallIdentity(ending)
+            forgetCallIdentity(ending, ended: true)
             logCall("ended", ending, reason: "replaced")
             previous = nil
         }
@@ -6001,7 +6384,8 @@ final class PairingCoordinator: ObservableObject {
             detail: remoteCallDetail(payload.text, type: callType),
             type: callType,
             actions: actions,
-            presentation: payload.presentation ?? .alert
+            presentation: payload.presentation ?? .alert,
+            deviceName: registry.session(for: deviceID)?.peerName ?? trustedName(deviceID)
         ))
         if resumed {
             logCall("removal_cancelled", notificationID: payload.notificationId, deviceID: deviceID, reason: "reposted")
@@ -6018,7 +6402,10 @@ final class PairingCoordinator: ObservableObject {
             let name = trustedDevices.first { $0.id == deviceID }?.name ?? session?.peerName ?? ""
             let caller = payload.title.trimmingCharacters(in: .whitespacesAndNewlines)
             recordActivity(.callShown, deviceID: deviceID, deviceName: name, preview: caller.isEmpty ? nil : caller)
+            if callType == "incoming" { ringingCallItems[identity] = activity.items.first?.id }
         }
+        // Answered, here or on the phone.
+        if callType == "ongoing" { ringingCallItems.removeValue(forKey: identity) }
         // With ringing off, an incoming call still beeps once (the ring itself is in refreshCallRinging).
         if payload.presentation != .quiet, callType == "incoming", !settings.ringForIncomingCalls, !audibleCallIdentities.contains(identity) {
             NSSound.beep()
@@ -6036,9 +6423,13 @@ final class PairingCoordinator: ObservableObject {
         }.map(\.deviceID))
         mediaController.callChanged(active: !legacySources.isEmpty)
         callMedia.setLegacySources(mediaController.pauseForCalls ? legacySources : [])
+        if lostCall == nil, let progress = callProgress, !activeRemoteCalls.all.contains(where: progress.isAbout) { callProgress = nil }
         if let call = activeRemoteCalls.mostRelevantPresented,
            !hiddenCallOverlayIdentities.contains(callOverlayIdentity(call.notificationID, deviceID: call.deviceID)) {
-            callOverlayWindow.show(call)
+            dropLostCall()
+            callOverlayWindow.show(call, progress: callProgress.flatMap { $0.isAbout(call) ? $0 : nil })
+        } else if let lostCall {
+            callOverlayWindow.show(lostCall, progress: callProgress)
         } else {
             callOverlayWindow.hide()
         }
@@ -6115,11 +6506,13 @@ final class PairingCoordinator: ObservableObject {
         appName: String? = nil,
         packageName: String? = nil,
         sensitive: Bool = false,
-        automatic: Bool = false
+        automatic: Bool = false,
+        transferID: String? = nil
     ) {
         recordActivity(
             kind, deviceID: current.remoteDeviceID, deviceName: current.peerName,
-            fileName: fileName, preview: preview, appName: appName, packageName: packageName, sensitive: sensitive, automatic: automatic
+            fileName: fileName, preview: preview, appName: appName, packageName: packageName, sensitive: sensitive, automatic: automatic,
+            transferID: transferID
         )
     }
 
@@ -6135,7 +6528,8 @@ final class PairingCoordinator: ObservableObject {
         automatic: Bool = false,
         count: Int = 1,
         bytes: Int64? = nil,
-        content: String? = nil
+        content: String? = nil,
+        transferID: String? = nil
     ) {
         activity.record(
             kind,
@@ -6150,6 +6544,7 @@ final class PairingCoordinator: ObservableObject {
             bytes: bytes,
             content: content,
             packageName: packageName,
+            transferID: transferID,
             previews: settings.showActivityPreviews
         )
     }
@@ -6326,8 +6721,9 @@ final class PairingCoordinator: ObservableObject {
             intentIdentifiers: [],
             options: [.customDismissAction]
         )
+        let permanent: Set<String> = ["bridgey.android.notification", receivedNotificationCategory, BridgeyNotice.replyCategory]
         while remoteNotificationCategories.count > 129,
-              let staleID = remoteNotificationCategories.keys.first(where: { $0 != "bridgey.android.notification" }) {
+              let staleID = remoteNotificationCategories.keys.first(where: { !permanent.contains($0) && $0 != categoryID }) {
             remoteNotificationCategories.removeValue(forKey: staleID)
         }
         UNUserNotificationCenter.current().setNotificationCategories(Set(remoteNotificationCategories.values))
@@ -6356,20 +6752,34 @@ final class PairingCoordinator: ObservableObject {
         _ notificationID: String,
         deviceID: String,
         actionToken: String,
-        replyText: String?
+        replyText: String?,
+        source: NotificationHistoryItem?
     ) {
+        // The phone it came from may be gone: a reply that cannot go comes back with its text.
+        let reply = replyText.flatMap { text -> UnsentReply? in
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return UnsentReply(text: text, appName: source?.applicationName, packageName: source?.packageName, deviceID: deviceID,
+                               deviceName: phoneName(deviceID),
+                               reason: UnsentReply.reason(connected: registry.session(for: deviceID) != nil, length: text.count))
+        }
         guard let current = registry.session(for: deviceID),
               featureEnabled(.notifications, current: current),
               !notificationID.isEmpty,
               notificationID.count <= 512,
               actionToken.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
-              (replyText?.count ?? 0) <= 4_096,
+              (replyText?.count ?? 0) <= UnsentReply.maximumLength,
               let plaintext = try? JSONEncoder().encode(NotificationActionCommandPayload(
                 notificationId: notificationID,
                 actionToken: actionToken,
                 replyText: replyText
               )),
-              let encrypted = try? encrypt(plaintext, key: current.pairingKey!) else { return }
+              let encrypted = try? encrypt(plaintext, key: current.pairingKey!) else {
+            if let reply {
+                BridgeyNotice.post(reply)
+                diagnostics.record(category: "notification", event: "reply_failed", outcome: reply.reason.rawValue)
+            }
+            return
+        }
         current.send(PairingMessage(
             kind: "notifications.action",
             sessionId: current.id,
@@ -6378,6 +6788,12 @@ final class PairingCoordinator: ObservableObject {
             ciphertext: encrypted.ciphertext
         ))
         diagnostics.record(category: "notification", event: replyText == nil ? "action_sent" : "reply_sent")
+        if var reply, current.heartbeatSupported {
+            let ping = UUID().uuidString.lowercased()
+            reply.reason = .uncertain
+            replyReceipts.sent(reply, ping: ping)
+            current.send(PairingMessage(kind: "heartbeat.ping", sessionId: current.id, messageId: ping))
+        }
     }
 
     private func receiveNotificationReference(_ message: PairingMessage, in current: Session) throws -> NotificationReferencePayload? {
@@ -6416,7 +6832,7 @@ final class PairingCoordinator: ObservableObject {
                 return
             }
             if let call = activeRemoteCalls.remove(notificationID: notificationID, deviceID: deviceID) {
-                forgetCallIdentity(call)
+                forgetCallIdentity(call, ended: true)
                 logCall("ended", call, reason: "phone_confirmed")
                 publishRemoteCall()
             }
@@ -6435,7 +6851,7 @@ final class PairingCoordinator: ObservableObject {
         guard !calls.isEmpty else { return }
         for call in calls {
             callMedia.legacySourceLost(call.deviceID)
-            forgetCallIdentity(call)
+            forgetCallIdentity(call, ended: true)
             logCall("ended", call, reason: "removal_grace")
         }
         let identifiers = calls.map {
@@ -6447,8 +6863,15 @@ final class PairingCoordinator: ObservableObject {
         publishRemoteCall()
     }
 
-    private func forgetCallIdentity(_ call: RemoteCallStatus) {
+    /// `ended`: the phone said the call is over. A phone that only went away leaves how it ended unknown.
+    private func forgetCallIdentity(_ call: RemoteCallStatus, ended: Bool = false) {
         let identity = callOverlayIdentity(call.notificationID, deviceID: call.deviceID)
+        // A dialler may post the answered call under another notification: the same caller still talking was answered.
+        let answered = activeRemoteCalls.all.contains { $0.deviceID == call.deviceID && $0.type == "ongoing" && $0.caller == call.caller }
+        if let item = ringingCallItems.removeValue(forKey: identity), ended, !answered {
+            activity.setCallOutcome(id: item, declinedCallIdentities.contains(identity) ? .declined : .missed)
+        }
+        declinedCallIdentities.remove(identity)
         hiddenCallOverlayIdentities.remove(identity)
         audibleCallIdentities.remove(identity)
         recordedCallIdentities.remove(identity)
@@ -6461,6 +6884,9 @@ final class PairingCoordinator: ObservableObject {
         let calls = activeRemoteCalls.removeAll(deviceID: id)
         guard !calls.isEmpty else { return }
         callMedia.legacySourceLost(id)
+        if reason == "disconnected", let progress = callProgress, progress.state == .waiting, let call = calls.first(where: progress.isAbout) {
+            keepLostCall(call, progress)
+        }
         for call in calls {
             forgetCallIdentity(call)
             logCall("cleared", call, reason: reason)
@@ -6484,6 +6910,10 @@ final class PairingCoordinator: ObservableObject {
         audibleCallIdentities.removeAll()
         recordedCallIdentities.removeAll()
         silencedCallIdentities.removeAll()
+        ringingCallItems.removeAll()
+        declinedCallIdentities.removeAll()
+        lostCall = nil
+        callProgress = nil
         callRinger.update(ringing: false)
         callOverlayWindow.hide()
         guard !calls.isEmpty else { return }
@@ -6545,6 +6975,11 @@ extension PairingCoordinator: FolderSenderHost {
         }
         guard let ciphertext = message.ciphertext else {
             if folderReceiver.receive(kind: message.kind, payload: nil, outerTransferID: message.transferId, from: phoneID) { return }
+            // Files is off there: a folder that had waited waits again.
+            if message.kind == FolderKind.rejected, let id = message.transferId, transferDevices[id] == phoneID, !waitAgain([id]).isEmpty {
+                startNextQueuedFile(for: phoneID)
+                return
+            }
             folders.receive(kind: message.kind, payload: nil, outerTransferID: message.transferId, from: phoneID)
             return
         }
@@ -6686,7 +7121,8 @@ extension PairingCoordinator: PhoneFilesHost {
             let browsable = link?.featureStateReceived == true && link?.remoteBrowse == true && isFeatureAvailable(.files, for: phone.id)
             return BrowsablePhone(id: phone.id, name: phone.name, browsable: browsable,
                                   route: registry.session(for: phone.id)?.tunnel.map { $0.route == ConnectRouteKind.lan.rawValue ? .lan : .relay }
-                                      ?? PhoneRouteClassifier.route(host: registry.session(for: phone.id)?.remoteHost))
+                                      ?? PhoneRouteClassifier.route(host: registry.session(for: phone.id)?.remoteHost),
+                                  featuresKnown: link?.featureStateReceived == true)
         }
     }
 
@@ -6705,6 +7141,11 @@ extension PairingCoordinator: PhoneFilesHost {
     func cancelUpload(_ id: String) {
         folders.cancel(id)
     }
+
+    /// As Send does: what Before sending changes (a photo's location goes) is changed here too.
+    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool { SendDispatcher.send(urls: urls, to: phoneID, pairing: self) != nil }
+
+    func createsFolders(_ phoneID: String) -> Bool { folderSupport(for: phoneID)?.places == true }
 
     func phoneFilesCopied(phoneID: String, changeCount: Int) {
         autoClipboard.noteOwnWrite(changeCount: changeCount)
@@ -7291,6 +7732,7 @@ final class OutgoingFileTransfer {
             pacer = sharedPacer ? session.sharedFilePacer() : TransferPacer(fast: true, initialWindow: session.lastFastWindow)
         }
         let shared = sharedPacer
+        let peerName = session.peerName
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let handle = try FileHandle(forReadingFrom: self.url)
@@ -7359,7 +7801,7 @@ final class OutgoingFileTransfer {
                     ciphertext: sealed.ciphertext
                 )
                 guard !self.isCancelled else { throw PairingError.cancelled }
-                DispatchQueue.main.async { status("Verifying \(self.displayName) on Android…") }
+                DispatchQueue.main.async { status("Verifying \(self.displayName) on \(peerName)…") }
                 DispatchQueue.main.async { completion(.success(message)) }
             } catch {
                 // What this file left unacknowledged must not hold the shared window for the others.
@@ -7876,19 +8318,24 @@ func smsReplyAction() -> UNTextInputNotificationAction {
     )
 }
 
+/// No answer came, so it may have gone out after all.
+func smsUnconfirmedText(_ phone: String) -> String {
+    String(format: L10n.text("sms.reason.unconfirmed", fallback: "%@ didn\u{2019}t confirm it."), phone)
+}
+
 /// Why a send did not go, in plain words.
-func smsFailureText(_ reason: SmsSendReason?) -> String {
+func smsFailureText(_ reason: SmsSendReason?, phone: String) -> String {
     switch reason {
-    case .disabled: L10n.text("sms.reason.disabled", fallback: "Text messages is off on the phone.")
-    case .permission: L10n.text("sms.reason.permission", fallback: "Allow SMS for Bridgey on the phone.")
+    case .disabled: String(format: L10n.text("sms.reason.disabled", fallback: "Text messages is off on %@."), phone)
+    case .permission: String(format: L10n.text("sms.reason.permission", fallback: "Allow SMS for Bridgey on %@."), phone)
     case .invalid: L10n.text("sms.reason.invalid", fallback: "That number can\u{2019}t get texts from Bridgey.")
-    case .group: L10n.text("sms.reason.group", fallback: "Reply to group messages on your phone.")
-    case .noSim: L10n.text("sms.reason.noSim", fallback: "The phone has no SIM ready to send.")
+    case .group: String(format: L10n.text("sms.reason.group", fallback: "Reply to group messages on %@."), phone)
+    case .noSim: String(format: L10n.text("sms.reason.noSim", fallback: "%@ has no SIM ready to send."), phone)
     case .rateLimited: L10n.text("sms.reason.rateLimited", fallback: "Too many texts at once. Wait a moment and try again.")
-    case .notFound: L10n.text("sms.reason.notFound", fallback: "The phone couldn\u{2019}t find that conversation.")
-    case .radioOff: L10n.text("sms.reason.radioOff", fallback: "The phone\u{2019}s mobile network is off.")
-    case .noService: L10n.text("sms.reason.noService", fallback: "The phone has no mobile signal.")
-    case .failed, nil: L10n.text("sms.reason.failed", fallback: "The phone couldn\u{2019}t send it.")
+    case .notFound: String(format: L10n.text("sms.reason.notFound", fallback: "%@ couldn\u{2019}t find that conversation."), phone)
+    case .radioOff: String(format: L10n.text("sms.reason.radioOff", fallback: "The mobile network is off on %@."), phone)
+    case .noService: String(format: L10n.text("sms.reason.noService", fallback: "%@ has no mobile signal."), phone)
+    case .failed, nil: String(format: L10n.text("sms.reason.failed", fallback: "%@ couldn\u{2019}t send it."), phone)
     }
 }
 
@@ -7913,6 +8360,23 @@ extension PairingCoordinator {
 
     /// Connected SMS providers with Text messages on, in connection order.
     var textMessagePhones: [PhoneConnection] { textMessageSourceCandidates.filter { $0.state.remoteSms } }
+
+    /// The Messages window's phones: the connected ones, then the ones that are away with conversations kept here. A
+    /// phone that turned Text messages off, or was forgotten, has none.
+    var messagesPhones: [MessagesPhone] {
+        guard settings.smsEnabled else { return [] }
+        let connected = textMessagePhones.map { MessagesPhone(id: $0.id, name: $0.name) }
+        let away = trustedDevices.filter { device in
+            !connected.contains { $0.id == device.id } && !settings.isAgent(device.id) && textMessages.hasConversations(device.id)
+        }
+        return connected + away.map { MessagesPhone(id: $0.id, name: $0.name, away: true) }
+    }
+
+    /// The Messages window opens: conversations kept for phones that are away load from disk.
+    func loadKeptMessages() {
+        guard settings.smsEnabled else { return }
+        for device in trustedDevices where !settings.isAgent(device.id) { textMessages.loadKept(device.id) }
+    }
 
     /// Settings > Text messages. Off deletes every conversation this Mac kept.
     func setTextMessagesEnabled(_ enabled: Bool) {
@@ -7977,9 +8441,11 @@ extension PairingCoordinator {
 
     /// Reply on a text message notification: through the phone, which picks the messaging app's own
     /// reply or SMS (docs/protocol.md). A reply that cannot go says so in a notification.
-    func sendSmsReply(_ notificationID: String, deviceID: String, text: String) {
+    func sendSmsReply(_ notificationID: String, deviceID: String, text: String, source: NotificationHistoryItem? = nil) {
         let body = String(text.utf16.prefix(SmsLimits.body)) ?? text
         guard SmsRequests.isSendableBody(body) else { return }
+        if smsReplySources.count >= 50 { smsReplySources.removeAll() }
+        smsReplySources["\(deviceID)|\(notificationID)"] = source
         if textMessages.send(body, to: .notification(notificationID), phoneID: deviceID) == nil {
             postReplyFailed(SmsOutgoing(id: UUID().uuidString.lowercased(), phoneID: deviceID, target: .notification(notificationID),
                                         body: body, subId: nil, createdAt: Date(), state: .failed,
@@ -7988,12 +8454,18 @@ extension PairingCoordinator {
         diagnostics.record(category: "notification", event: "sms_reply_sent")
     }
 
+    /// The typed text comes back with the reason. Unconfirmed: the phone went, or stayed silent, before it said how it went.
     fileprivate func postReplyFailed(_ item: SmsOutgoing) {
-        let content = UNMutableNotificationContent()
-        content.title = L10n.text("sms.replyFailed", fallback: "Couldn\u{2019}t send your reply")
-        content.body = smsFailureText(item.reason)
-        content.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "bridgey.sms.failed.\(item.id)", content: content, trigger: nil))
+        var source: NotificationHistoryItem?
+        if case let .notification(notificationID) = item.target {
+            source = smsReplySources["\(item.phoneID)|\(notificationID)"]
+        }
+        let connected = registry.session(for: item.phoneID) != nil
+        BridgeyNotice.post(UnsentReply(
+            text: item.body, appName: source?.applicationName, packageName: source?.packageName, deviceID: item.phoneID,
+            deviceName: phoneName(item.phoneID), reason: item.unconfirmed ? .uncertain : connected ? .failed : .away, sms: true,
+            threadID: source?.smsThreadID, detail: !connected ? nil : item.unconfirmed ? smsUnconfirmedText(phoneName(item.phoneID)) : smsFailureText(item.reason, phone: phoneName(item.phoneID))
+        ), id: item.id)
         diagnostics.record(category: "notification", event: "sms_reply_failed", outcome: item.reason?.rawValue ?? "failed")
     }
 
@@ -8036,7 +8508,7 @@ extension PairingCoordinator: BrowserSupportHost {
 
     /// Discovery's platform hint, else what the session showed: a Mac sends handoff_takeover_draft1, a phone its SMS
     /// platform. Empty when unknown.
-    private func browserPlatform(_ id: String, link: PhoneLinkState?) -> String {
+    func browserPlatform(_ id: String, link: PhoneLinkState?) -> String {
         let hint = (lastPeers + tailnetPeers).first { $0.deviceIDHint?.lowercased() == id.lowercased() }?.platformHint ?? ""
         if ["android", "macos", "windows", "ios", "linux"].contains(hint) { return hint }
         if link?.remoteHandoffTakeover == true { return "macos" }
@@ -8262,6 +8734,52 @@ extension PairingCoordinator {
     }
 }
 
+// MARK: - Media of every device (draft media_peers_draft1, MediaDevices.swift)
+
+extension PairingCoordinator {
+    fileprivate func wireMediaDevices() {
+        mediaDevices.refreshThisMac = { [weak self] in self?.mediaController.refresh() }
+        mediaDevices.transmit = { [weak self] id, request, action, sequence in
+            guard let self else { return false }
+            if id == MediaDevices.thisMac {
+                // Never answered inside this call: the card records the request first.
+                DispatchQueue.main.async { [weak self] in
+                    self?.mediaController.commandWhenReady(action: action.name, value: action.value) { accepted in
+                        self?.mediaDevices.result(request, accepted: accepted, from: id)
+                    }
+                }
+                return true
+            }
+            guard self.mediaPeerAvailable(id), let current = self.registry.session(for: id) else { return false }
+            return self.sendQuickPayload(kind: "quick.request", payload: [
+                "version": 1, "requestId": request, "feature": "media", "action": action.name, "value": action.value, "sequence": sequence
+            ], to: current)
+        }
+    }
+
+    /// `id` shows and answers for its player here: Media and the draft key on at both ends, protocol 2, never a restricted device.
+    private func mediaPeerAvailable(_ id: String) -> Bool {
+        guard let current = registry.session(for: id), let link = registry.state(for: id), link.featureStateReceived else { return false }
+        return mediaPeersAllowed(mediaBoth: isFeatureAvailable(.media, for: id), peersThere: link.remoteMediaPeers,
+                                 protocol2: current.remoteProtocol >= 2 && current.envelopeKey != nil, restricted: settings.isAgent(id))
+    }
+
+    /// A switch, a device's map or its trust changed: whoever may not take part any more leaves the card.
+    fileprivate func mediaDevicesChanged() {
+        mediaDevices.keep({ [weak self] id in self?.mediaPeerAvailable(id) == true }, thisMacOn: settings.globalFeatures[.media] == true)
+    }
+
+    /// `media.state` about the sender's own player. Dropped when it is not allowed, too large or malformed; never logged.
+    fileprivate func receiveMediaState(_ message: PairingMessage, in current: Session) {
+        guard registry.isActive(current), message.sessionId == current.id, mediaPeerAvailable(current.remoteDeviceID),
+              let key = current.pairingKey, let id = message.messageId, current.acceptMessageID(id),
+              let nonce = message.nonce, let ciphertext = message.ciphertext,
+              let data = try? decrypt(nonce: nonce, ciphertext: ciphertext, key: key), data.count <= 32_768,
+              let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        mediaDevices.receive(payload, from: current.remoteDeviceID)
+    }
+}
+
 // MARK: - Mac screen to phone (draft screen_control_draft1, MacScreenShare.swift)
 
 extension PairingCoordinator {
@@ -8283,7 +8801,10 @@ extension PairingCoordinator {
         macScreen.isRestricted = { [weak self] id in self?.settings.isAgent(id) == true }
         // Marked a server (its own map, or a first pairing over the tailnet) or trusted again: a stream or a prompt for it
         // ends at once rather than running on.
-        settings.onAgentsChange = { [weak self] _ in self?.macScreen.policyChanged() }
+        settings.onAgentsChange = { [weak self] _ in
+            self?.macScreen.policyChanged()
+            self?.mediaDevicesChanged()
+        }
         macScreen.peerAdvertises = { [weak self] id in self?.registry.state(for: id)?.remoteScreenControl == true }
         macScreen.controlGrant = { [weak self] id in self?.settings.isEnabled(.remoteInput, for: id) == true }
         macScreen.touchpadController = { [weak self] in self?.remoteInput.active?.deviceID }
@@ -8559,7 +9080,7 @@ extension PairingCoordinator {
         for transferID in autoResume.due(phone: phoneID, now: Date(), enabled: settings.autoResumeFiles)
             where outgoingFileSources[transferID] != nil && fileTransfers[transferID]?.active != true {
             BridgeyLog.files.notice("file sent again after an interruption transfer=\(String(transferID.prefix(8)), privacy: .public)")
-            retryFileTransfer(id: transferID)
+            retryFileTransfer(id: transferID, quietly: true)
         }
     }
 }

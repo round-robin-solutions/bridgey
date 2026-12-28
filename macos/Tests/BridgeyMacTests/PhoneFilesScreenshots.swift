@@ -165,7 +165,7 @@ final class PhoneFilesScreenshots: XCTestCase {
         state.now = now
         for scheme in [ColorScheme.light, .dark] {
             let view = BrandRoot(reduceMotion: false) {
-                TransfersWindowView(state: state, live: TransfersLiveFeed(), filter: .constant(TransfersFilter()), selection: .constant(nil),
+                TransfersWindowView(state: state, live: TransfersLiveFeed(), filter: .constant(TransfersFilter()), selection: [],
                                     pendingSend: .constant(nil))
                     .frame(width: TransfersWindowView.size.width, height: TransfersWindowView.size.height)
             }
@@ -181,7 +181,6 @@ final class PhoneFilesScreenshots: XCTestCase {
         model.rings = [DeviceRing(id: phone, deviceID: phone, name: "OnePlus 11", state: .connected, trusted: true, platform: "android", peer: nil)]
         model.targetDeviceID = phone
         model.available = Set(BridgeyFeature.allCases)
-        model.hasTransferHistory = true
         model.now = now
         model.transfers = [
             FileTransferRow(id: "a", name: "IMG_4412.HEIC", status: "Saved to Downloads/Bridgey", active: false, startedAt: now,

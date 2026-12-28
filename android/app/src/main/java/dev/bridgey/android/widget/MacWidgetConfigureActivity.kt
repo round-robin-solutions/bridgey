@@ -20,11 +20,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import dev.bridgey.android.BridgeyApplication
 import dev.bridgey.android.R
+import dev.bridgey.android.controls.controlDevices
 import dev.bridgey.android.ui.BridgeyIcons
 import dev.bridgey.android.ui.ListRow
 import dev.bridgey.android.ui.Note
 import dev.bridgey.android.ui.RowGroup
 import dev.bridgey.android.ui.Tint
+import dev.bridgey.android.ui.namedDeviceIcon
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
 import dev.bridgey.android.ui.theme.ScreenBackdrop
@@ -40,7 +42,7 @@ class MacWidgetConfigureActivity : ComponentActivity() {
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
         val app = application as BridgeyApplication
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID || !app.isPrimaryUser) { finish(); return }
-        val devices = app.pairing.trustedDevices.value
+        val devices = controlDevices(app.pairing.trustedDevices.value)
         fun choose(deviceId: String?) {
             WidgetTargets.set(this, appWidgetId, deviceId)
             lifecycleScope.launch {
@@ -66,7 +68,7 @@ class MacWidgetConfigureActivity : ComponentActivity() {
                             }
                             devices.forEach { device ->
                                 row { shape ->
-                                    ListRow(shape, device.name, null, BridgeyIcons.LaptopMac, Tint.PURPLE, onClick = { choose(device.id) }, role = Role.Button)
+                                    ListRow(shape, device.name, null, namedDeviceIcon(device.name), Tint.PURPLE, onClick = { choose(device.id) }, role = Role.Button)
                                 }
                             }
                         }

@@ -133,7 +133,7 @@ struct PhoneLocationView: View {
         } else if listing?.loading ?? true, listing?.items.isEmpty ?? true {
             HStack(spacing: 12) {
                 ProgressView()
-                Text("Asking the phone…").font(.subheadline).foregroundStyle(c.on2)
+                Text("Asking \(files.phoneName)…").font(.subheadline).foregroundStyle(c.on2)
             }
         } else if listing?.items.isEmpty == true, location != .places {
             Text(emptyText).font(.subheadline).foregroundStyle(c.on2)

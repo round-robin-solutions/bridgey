@@ -65,6 +65,16 @@ class SmartRoutingTest {
             { _, _ -> fail("removed work must not send after the removal frame"); true }).isEmpty())
     }
 
+    /** Report 1, bug 1: the timeline said "Shown on" for every planned computer, before anything was sent. */
+    @Test fun theTimelineHearsOnlyWhoReceivedAnAlertAndWhoAlerted() {
+        val routes = NotificationAlertRoutes()
+        val ticket = routes.plan("notification") { "A" }!!
+        val delivered = dispatchNotification(ticket, listOf("A", "B", "C"), false, { routes.current(ticket) }, { it }, { mac, _ -> mac != "C" })
+        fun recipients(allDevices: Boolean) = notificationRecipients(ticket, delivered, allDevices, { it }, { "Mac $it" })
+        assertEquals(listOf(NotificationRecipient("A", "Mac A", true), NotificationRecipient("B", "Mac B", false)), recipients(false))
+        assertTrue(recipients(true).all { it.alerted })
+    }
+
     @Test fun activityChangeDuringFanoutCannotMoveItsCapturedOwner() {
         val routes = NotificationAlertRoutes()
         var activeMac = "A"
@@ -168,5 +178,14 @@ class SmartRoutingTest {
         assertEquals("b", routes.owner("new") { "b" })
         routes.clear()
         assertEquals("c", routes.owner("first") { "c" })
+    }
+
+    /** The notification button and the tile sent to whichever device Bridgey last showed, or the latest to connect. */
+    @Test fun aCopiedItemGoesToTheComputerInUse() {
+        assertEquals("work", copiedItemTarget(suggested = "work", picked = "home", usable = listOf("home", "work")))
+        assertEquals("home", copiedItemTarget(suggested = null, picked = "home", usable = listOf("home", "work")))
+        // A picked server, or a device that left, is not in the list.
+        assertEquals("work", copiedItemTarget(suggested = null, picked = "server", usable = listOf("home", "work")))
+        assertNull(copiedItemTarget(suggested = null, picked = "server", usable = emptyList()))
     }
 }

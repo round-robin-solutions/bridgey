@@ -233,7 +233,7 @@ struct CodesCard: View {
                         subtitle: model.codeLinkStatus ?? model.codeAccess.text,
                         subtitleIsWarning: model.codeLinkStatus == nil && model.codeAccess.isWarning) {
                 if model.codeAccess.offersLink {
-                    Button(L10n.text("codes.link", fallback: "Link this phone to the Mac"), action: actions.linkPhone)
+                    Button(L10n.text("codes.link", fallback: "Link your phone to this Mac"), action: actions.linkPhone)
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
                 }
             }

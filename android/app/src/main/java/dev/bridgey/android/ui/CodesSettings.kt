@@ -50,7 +50,7 @@ data class CodesSettingsState(
     val linkedMac: CodeLinkMac? = null,
     /** Also read codes in email: mail-app previews go to Macs that read codes. On until chosen; synced as codes.email. */
     val emailCodes: Boolean = true,
-    /** Use cloud when no Mac is reading: off until chosen; turning it on asks first. */
+    /** Use cloud when no device is reading: off until chosen; turning it on asks first. */
     val cloudCodes: Boolean = false,
 ) {
     val showAdb: Boolean get() = linkApplies && access != CodeAccessStatus.ALLOWED
@@ -138,12 +138,12 @@ internal fun GroupScope.codesMainRows(
     syncRows(dev.bridgey.android.sync.SyncKey.EMAIL_CODES, sync, syncActions)
 }
 
-/** The Codes card's More options: Use cloud when no Mac is reading. */
+/** The Codes card's More options: Use cloud when no device is reading. */
 internal fun GroupScope.codesMoreRows(state: CodesSettingsState, actions: CodesSettingsActions) {
     row { shape -> CodesCloudRow(shape, state, actions) }
 }
 
-/** Use cloud when no Mac is reading: off until chosen, and turning it on shows the same consent as the Mac's Cloud engine. */
+/** Use cloud when no device is reading: off until chosen, and turning it on shows the same consent as the Mac's Cloud engine. */
 @Composable
 private fun CodesCloudRow(shape: androidx.compose.ui.graphics.Shape, state: CodesSettingsState, actions: CodesSettingsActions) {
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -221,7 +221,7 @@ fun CodesLinkPicker(macs: List<CodeLinkMac>, current: String?, onDismiss: () -> 
                             onClick = null,
                             colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = colors.primary, unselectedColor = colors.onSurfaceVariant),
                         )
-                        DeviceGlyph(RingStyle.SAME_WIFI, BridgeyIcons.LaptopMac, 36.dp, iconSize = 16.dp)
+                        DeviceGlyph(RingStyle.SAME_WIFI, namedDeviceIcon(mac.name), 36.dp, iconSize = 16.dp)
                         Text(mac.name, style = BridgeyType.itemTitle, color = colors.onSurface, modifier = Modifier.weight(1f))
                     }
                 }

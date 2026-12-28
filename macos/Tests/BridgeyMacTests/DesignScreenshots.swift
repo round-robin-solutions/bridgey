@@ -57,14 +57,29 @@ final class DesignScreenshots: XCTestCase {
         var model = PanelModel()
         model.state = .connected(deviceID: phoneID, peerName: "OnePlus 11")
         model.rings = deviceRings(trusted: trusted, peers: [peer(phoneID, "OnePlus 11"), peer(tabletID, "Pixel Tablet")], state: model.state)
-        model.battery = RemoteBatteryStatus(level: 76, isCharging: true)
+        model.rings[0].route = TransferRouteChip(text: "Same Wi-Fi", style: .lan)
+        model.batteries = [phoneID: RemoteBatteryStatus(level: 76, isCharging: true)]
+        model.targetDeviceID = phoneID
         model.rows = streamRows(sampleItems, now: now)
         model.now = now
         model.available = Set(BridgeyFeature.allCases)
         model.clipboardLine = "Room 2 at 4, bring the deck"
-        model.mediaPlayer = .music
+        model.messagesUnread = 2
+        model.callsAvailable = true
+        model.mediaCard = mediaCard
         model.autoClipboard = true
         return model
+    }
+
+    private var mediaCard: MediaCardState {
+        func source(_ id: String, _ name: String, _ platform: String, _ title: String, _ artist: String, playing: Bool) -> MediaCardSource {
+            MediaCardSource(id: id, name: name, platform: platform, state: MediaDeviceState(
+                player: "Spotify", title: title, artist: artist, playing: playing, position: 134, at: now, duration: 472, volume: 60,
+                controls: ["toggle", "next", "previous", "seek", "volume"]))
+        }
+        return MediaCardState(sources: [source(phoneID, "OnePlus 11", "android", "Kun Faya Kun", "A. R. Rahman", playing: true),
+                                        source(MediaDevices.thisMac, "This Mac", "macos", "Night drive", "Various artists", playing: false)],
+                              shownID: phoneID)
     }
 
     private var offlineModel: PanelModel {
@@ -179,7 +194,7 @@ final class DesignScreenshots: XCTestCase {
         model.remoteFeatures = Dictionary(uniqueKeysWithValues: BridgeyFeature.allCases.map { ($0, true) })
         model.launchAtLogin = true
         model.receiveFolderPath = NSHomeDirectory() + "/Downloads/Bridgey"
-        model.shortcutKeys = [.clipboard: "C", .call: "P", .link: "Off", .ping: "Off"]
+        model.shortcutKeys = [.clipboard: "\u{2303}\u{2325}C", .call: "\u{2303}\u{2325}P"]
         model.mediaPlayer = .music
         model.pauseForCalls = true
         model.activityCount = 6

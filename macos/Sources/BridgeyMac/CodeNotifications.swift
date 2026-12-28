@@ -81,7 +81,7 @@ enum CodeAccessDisplay: Equatable {
         case .phoneTooOld: L10n.text("codes.access.tooOld", fallback: "Update Bridgey on the phone to use codes")
         case .waiting: L10n.text("codes.access.waiting", fallback: "Waiting for the phone")
         case .status(.allowed): L10n.text("codes.access.allowed", fallback: "Allowed: Android shows Bridgey the full message")
-        case .status(.hidden): L10n.text("codes.access.hidden", fallback: "Hidden by Android: link this phone to the Mac")
+        case .status(.hidden): L10n.text("codes.access.hidden", fallback: "Hidden by Android: link your phone to this Mac")
         case .status(.notLinked): L10n.text("codes.access.notLinked", fallback: "Not linked: Android may hide codes from Bridgey")
         }
     }

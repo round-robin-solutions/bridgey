@@ -11,8 +11,8 @@
 //! missing (a GNOME session started without X11 support), Bridgey reads the clipboard when its window is in front and
 //! sets it after one click on the banner, which brings Bridgey in front for a moment.
 //!
-//! Copied text goes as text. Copied images and files go as files to the device (Send copied item, or automatically
-//! with Automatic clipboard on), which is how they reach a phone that has no clipboard offer from this computer yet.
+//! Copied text goes as text. Copied images and files go as files to the device, only by Send copied item (Automatic
+//! clipboard sends text), which is how they reach a phone that has no clipboard offer from this computer yet.
 //! Text a password manager marks secret (`x-kde-passwordManagerHint`, KeePassXC and others) is never sent by itself.
 
 use std::path::PathBuf;

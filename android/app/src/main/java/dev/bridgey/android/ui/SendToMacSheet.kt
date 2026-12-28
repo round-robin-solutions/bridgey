@@ -34,18 +34,32 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.bridgey.android.BridgeyFeature
 import dev.bridgey.android.R
 import dev.bridgey.android.sharing.ShareFlow
 import dev.bridgey.android.sharing.ShareMac
 import dev.bridgey.android.sharing.SharePhase
+import dev.bridgey.android.sharing.ShareProgress
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
+
+/** What the sheet needs besides its flow: how far the files are, and the switches it can turn on. */
+class ShareExtras(
+    val feature: BridgeyFeature = BridgeyFeature.LINKS,
+    val progress: ShareProgress? = null,
+    /** The files go on without the sheet. */
+    val canLeave: Boolean = false,
+    val leave: () -> Unit = {},
+    val turnOnFeature: () -> Unit = {},
+    val turnOnBridgey: () -> Unit = {},
+)
 
 /** Stream's existing bottom-sheet hierarchy: destination, state, one row of controls. */
 @Composable
 fun SendToMacSheet(
     state: ShareFlow, macs: List<ShareMac>, host: String?, files: Boolean,
     choose: (String) -> Unit, send: () -> Unit, change: () -> Unit, cancel: () -> Unit,
+    extras: ShareExtras = ShareExtras(),
 ) {
     val colors = BridgeyTheme.colors
     val selected = macs.firstOrNull { it.id == state.target }
@@ -72,8 +86,8 @@ fun SendToMacSheet(
                     macs.forEach { mac ->
                         val chosen = mac.id == state.target
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface2)
-                            .selectable(chosen, enabled = mac.eligible, role = Role.RadioButton) { choose(mac.id) }
-                            .padding(14.dp).alpha(if (mac.eligible) 1f else 0.55f),
+                            .selectable(chosen, enabled = mac.pickable, role = Role.RadioButton) { choose(mac.id) }
+                            .padding(14.dp).alpha(if (mac.pickable) 1f else 0.55f),
                             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(20.dp).clip(CircleShape).background(if (chosen) colors.primary else colors.outline), contentAlignment = Alignment.Center) {
                                 Box(Modifier.size(if (chosen) 8.dp else 16.dp).clip(CircleShape).background(if (chosen) colors.onPrimary else colors.surface2))
@@ -81,40 +95,63 @@ fun SendToMacSheet(
                             Column(Modifier.weight(1f)) {
                                 Text(mac.name, style = BridgeyType.itemTitle, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 val label = when {
-                                    mac.sessionId == null -> R.string.share_offline
-                                    !mac.allowed -> R.string.share_feature_off
-                                    mac.presence?.activeAge(SystemClock.elapsedRealtime()) != null -> R.string.share_active
+                                    mac.offHere -> stringResource(R.string.ux_share_off_here)
+                                    mac.canWait -> stringResource(R.string.ux_share_offline_waits)
+                                    mac.sessionId == null -> stringResource(R.string.share_offline)
+                                    !mac.allowed -> stringResource(R.string.ux_share_off_there, mac.name)
+                                    mac.server -> stringResource(R.string.ux_share_server)
+                                    mac.presence?.activeAge(SystemClock.elapsedRealtime()) != null -> stringResource(R.string.destination_active)
                                     else -> null
                                 }
-                                label?.let { Text(stringResource(it), style = BridgeyType.itemBody, color = colors.onSurfaceVariant) }
+                                label?.let { Text(it, style = BridgeyType.itemBody, color = colors.onSurfaceVariant) }
                             }
                         }
                     }
                 }
-                if (macs.none { it.eligible }) Text(stringResource(R.string.share_no_mac), style = BridgeyType.bodyText, color = colors.onSurfaceVariant)
+                if (macs.none { it.pickable }) Text(stringResource(R.string.share_no_mac), style = BridgeyType.bodyText, color = colors.onSurfaceVariant)
             } else {
+                val progress = extras.progress
                 val text = when (state.phase) {
+                    SharePhase.OFF -> stringResource(R.string.ux_share_bridgey_off)
                     SharePhase.GRACE -> stringResource(R.string.share_sending_soon)
-                    SharePhase.SENDING -> stringResource(R.string.share_sending)
+                    SharePhase.SENDING -> when {
+                        progress == null -> stringResource(R.string.share_sending)
+                        progress.total > 1 -> stringResource(R.string.ux_share_progress, progress.sent, progress.total)
+                        else -> progress.detail?.takeIf { it.isNotBlank() } ?: stringResource(R.string.share_sending)
+                    }
                     else -> state.message.orEmpty()
                 }
+                // Progress changes several times a second: TalkBack reads it when asked, and every other state at once.
                 Text(text, style = BridgeyType.bodyText, color = colors.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                if (state.phase == SharePhase.GRACE || state.phase == SharePhase.SENDING) {
+                    modifier = if (state.phase == SharePhase.SENDING && progress != null) Modifier
+                        else Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                if (state.phase == SharePhase.GRACE) {
                     // A determinate grace indicator; no hidden dispatch or looping decorative animation.
                     var started by remember(state.phase) { mutableStateOf(false) }
                     LaunchedEffect(state.phase) { started = true }
-                    val progress by animateFloatAsState(if (started) 1f else 0f, if (LocalMotion.current.moves) tween(1500) else snap(), label = "shareGrace")
-                    LinearProgressIndicator(progress = { if (state.phase == SharePhase.SENDING) 1f else progress },
+                    val grace by animateFloatAsState(if (started) 1f else 0f, if (LocalMotion.current.moves) tween(1500) else snap(), label = "shareGrace")
+                    LinearProgressIndicator(progress = { grace },
                         modifier = Modifier.fillMaxWidth(), color = colors.primary, trackColor = colors.surface2)
+                } else if (state.phase == SharePhase.SENDING) {
+                    val fraction = progress?.fraction
+                    if (fraction != null) LinearProgressIndicator(progress = { fraction },
+                        modifier = Modifier.fillMaxWidth(), color = colors.primary, trackColor = colors.surface2)
+                    else LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.primary, trackColor = colors.surface2)
+                    // Android let this app read the files only while the sheet shows, and there was no room for a copy.
+                    if (progress != null && !extras.canLeave) Text(stringResource(R.string.ux_share_keep_open),
+                        style = BridgeyType.itemBody, color = colors.onSurfaceVariant)
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            ButtonRow {
                 when (state.phase) {
+                    SharePhase.OFF -> {
+                        OutlinePillButton(stringResource(R.string.action_close), null, cancel)
+                        GradientButton(stringResource(R.string.ux_share_turn_on_bridgey), null, extras.turnOnBridgey,
+                            height = 48.dp, textStyle = BridgeyType.label)
+                    }
                     SharePhase.CHOOSING -> {
                         OutlinePillButton(stringResource(R.string.action_cancel), null, cancel)
-                        GradientButton(stringResource(R.string.share_send), null, send, enabled = selected?.eligible == true,
-                            height = 48.dp, textStyle = BridgeyType.label)
+                        ShareButton(selected, stringResource(R.string.share_send), extras, send)
                     }
                     SharePhase.GRACE -> {
                         OutlinePillButton(stringResource(R.string.action_cancel), null, cancel)
@@ -123,14 +160,36 @@ fun SendToMacSheet(
                     SharePhase.FAILED -> if (state.target == null) {
                         OutlinePillButton(stringResource(R.string.action_close), null, cancel)
                     } else {
-                        OutlinePillButton(stringResource(R.string.share_another), null, change, modifier = Modifier.weight(1f))
-                        GradientButton(stringResource(R.string.share_retry), null, send, enabled = selected?.eligible == true,
+                        OutlinePillButton(stringResource(R.string.share_another), null, change)
+                        ShareButton(selected, stringResource(R.string.share_retry), extras, send)
+                    }
+                    SharePhase.SENDING -> if (files) {
+                        OutlinePillButton(stringResource(R.string.action_cancel), null, cancel)
+                        if (extras.canLeave) GradientButton(stringResource(R.string.ux_share_continue), null, extras.leave,
                             height = 48.dp, textStyle = BridgeyType.label)
                     }
-                    SharePhase.SENDING -> Unit
                     else -> OutlinePillButton(stringResource(R.string.action_close), null, cancel)
                 }
             }
         }
     }
+}
+
+/** The one main button: turn the feature on, send when the computer is back, or send now. */
+@Composable
+private fun ShareButton(selected: ShareMac?, label: String, extras: ShareExtras, send: () -> Unit) {
+    val turnOn = selected?.offHere == true
+    GradientButton(
+        when {
+            turnOn -> stringResource(when (extras.feature) {
+                BridgeyFeature.FILES -> R.string.ux_share_turn_on_files
+                BridgeyFeature.LINKS -> R.string.ux_share_turn_on_links
+                else -> R.string.ux_share_turn_on_clipboard
+            })
+            selected != null && !selected.eligible && selected.canWait -> stringResource(R.string.ux_share_send_later)
+            else -> label
+        },
+        null, if (turnOn) extras.turnOnFeature else send, enabled = selected?.pickable == true,
+        height = 48.dp, textStyle = BridgeyType.label,
+    )
 }

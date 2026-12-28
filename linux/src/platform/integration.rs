@@ -33,11 +33,12 @@ fn write_if_changed(path: &Path, text: &str, executable: bool) -> std::io::Resul
 pub fn desktop_entry(launcher: &Path) -> String {
     let exec = exec_quote(launcher);
     format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nGenericName={generic}\nComment={comment}\nComment[ru]={comment_ru}\nExec={exec} %F\nIcon={id}\nTerminal=false\nCategories=Network;Utility;\nKeywords=phone;android;clipboard;files;notifications;\nStartupNotify=true\nStartupWMClass={id}\nSingleMainWindow=true\nX-GNOME-UsesNotifications=true\nActions=send;pair;\n\n[Desktop Action send]\nName={send}\nName[ru]={send_ru}\nExec={exec} --send-dialog\n\n[Desktop Action pair]\nName={pair}\nName[ru]={pair_ru}\nExec={exec} --pair\n",
+        "[Desktop Entry]\nType=Application\nName={name}\nGenericName={generic}\nGenericName[ru]={generic_ru}\nComment={comment}\nComment[ru]={comment_ru}\nExec={exec} %F\nIcon={id}\nTerminal=false\nCategories=Network;Utility;\nKeywords=phone;android;computer;mac;server;devices;clipboard;files;notifications;\nStartupNotify=true\nStartupWMClass={id}\nSingleMainWindow=true\nX-GNOME-UsesNotifications=true\nActions=send;pair;\n\n[Desktop Action send]\nName={send}\nName[ru]={send_ru}\nExec={exec} --send-dialog\n\n[Desktop Action pair]\nName={pair}\nName[ru]={pair_ru}\nExec={exec} --pair\n",
         name = edition::DISPLAY_NAME,
-        generic = "Phone link",
-        comment = "Clipboard, files and notifications between your phone and this computer",
-        comment_ru = "Буфер обмена, файлы и уведомления между телефоном и этим компьютером",
+        generic = "Device link",
+        generic_ru = "Связь устройств",
+        comment = "Clipboard, files and notifications between your devices",
+        comment_ru = "Буфер обмена, файлы и уведомления между вашими устройствами",
         exec = exec,
         id = edition::APP_ID,
         send = "Send files",
@@ -48,7 +49,7 @@ pub fn desktop_entry(launcher: &Path) -> String {
 }
 
 fn nautilus_script(launcher: &Path) -> String {
-    format!("#!/bin/sh\n# Bridgey by Round Robin: sends the selected files to your phone. Settings > Sharing > Files turns this off.\nexec {} --send \"$@\"\n", exec_quote(launcher))
+    format!("#!/bin/sh\n# Bridgey by Round Robin: sends the selected files to another device. Settings > Sharing > Files turns this off.\nexec {} --send \"$@\"\n", exec_quote(launcher))
 }
 
 fn dolphin_menu(launcher: &Path) -> String {

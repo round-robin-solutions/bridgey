@@ -14,7 +14,6 @@ import android.provider.Settings
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,9 +41,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
@@ -83,14 +83,15 @@ import dev.bridgey.android.ui.LiveCard
 import dev.bridgey.android.ui.lastSeenText
 import dev.bridgey.android.ui.LocalShowPreviews
 import dev.bridgey.android.ui.MotionNavHost
-import dev.bridgey.android.ui.NotificationAppsScreen
-import dev.bridgey.android.ui.NotificationAppsState
+import dev.bridgey.android.ui.NotificationAppsRoute
 import dev.bridgey.android.ui.PermissionRow
 import dev.bridgey.android.ui.RemoteRoute
 import dev.bridgey.android.remote.RemoteInputController
 import dev.bridgey.android.remote.RemoteInputPreferences
 import dev.bridgey.android.remote.RemoteShortcuts
 import dev.bridgey.android.remote.VolumeKeyRouter
+import dev.bridgey.android.setup.PermissionAsk
+import dev.bridgey.android.setup.openNotificationAccess
 import dev.bridgey.android.ui.RingState
 import dev.bridgey.android.ui.Route
 import dev.bridgey.android.ui.SettingsActions
@@ -112,9 +113,9 @@ import dev.bridgey.android.ui.SettingsDeepLink
 import dev.bridgey.android.ui.settingsRoute
 import dev.bridgey.android.ui.UiPreferences
 import dev.bridgey.android.ui.deviceIcon
+import dev.bridgey.android.ui.devicePlatform
 import dev.bridgey.android.ui.deviceRings
-import dev.bridgey.android.ui.liveTransfers
-import dev.bridgey.android.ui.showsCancelAll
+import dev.bridgey.android.ui.transferCards
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.rememberAnimatorScale
 import dev.bridgey.android.ui.motion.resolveMotion
@@ -132,6 +133,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 
 private enum class PermissionPrompt {
     BridgeyNotifications,
@@ -192,12 +194,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var setupHooks: SetupHooks
     /** Codes from messages: the Mac chosen in the link picker. */
     private var pickedLinkTarget by mutableStateOf<String?>(null)
-    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        refreshPermissionState()
-    }
-    /** Photo access for Settings > Clipboard > Send a fresh screenshot. */
-    private val screenshotAccess = ScreenshotAccessController(this) { bridgeySettings }
-    private val callPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val notificationPermission = PermissionAsk.register(this) { refreshPermissionState() }
+    private val callPermission = PermissionAsk.register(this) {
         bridgeySettings.setDirectCallsEnabled(hasCallIntegrationPermissions())
         BridgeyNotificationListenerService.callPermissionsChanged()
     }
@@ -254,11 +252,12 @@ class MainActivity : ComponentActivity() {
         bridgeySettings = bridgey.settings
         remoteTarget = intent.toRemoteTarget()
         if (savedInstanceState == null) settingsTarget = intent.getStringExtra(SettingsDeepLink.EXTRA_SECTION)
+        if (savedInstanceState == null) dev.bridgey.android.ui.attach.AttachRequests.from(intent)
         folderQuestion = intent.getStringExtra(FolderNotifier.EXTRA_FOLDER_QUESTION)
         linkRequest = intent.toLinkRequest()
         inviteLink = intent.toInviteLink()
         agentOpen = intent.toAgentOpen()
-        startForegroundService(Intent(this, BridgeyConnectionService::class.java))
+        BridgeyConnectionService.start(this)
         if (savedInstanceState == null) bridgey.updater.checkOnAppOpen()
         setContent {
             BridgeyTheme {
@@ -293,13 +292,10 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestAppNotifications = ::requestAppNotifications,
                     onOpenAppNotificationSettings = ::openAppNotificationSettings,
-                    onOpenNotificationAccessSettings = {
-                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    },
+                    onOpenNotificationAccessSettings = { openNotificationAccess() },
                     onRequestDirectCalls = ::requestDirectCalls,
                     onExportDiagnostics = ::exportDiagnostics,
                     onAddTile = ::requestAddClipboardTile,
-                    screenshotAccess = screenshotAccess,
                     codes = CodesHooks(
                         linker = companionLinker,
                         access = bridgey.codeAccess,
@@ -340,7 +336,6 @@ class MainActivity : ComponentActivity() {
         // Connect anywhere: the foreground is a moment to try a better route (spec 4.6).
         dev.bridgey.android.connect.ConnectTiming.mark("app.foreground")
         if (::pairing.isInitialized) (application as BridgeyApplication).connect.takeIf { it.running }?.foreground()
-        screenshotAccess.onResume()
         autoSendClipboardOnResume()
     }
 
@@ -367,6 +362,7 @@ class MainActivity : ComponentActivity() {
             setIntent(Intent(this, MainActivity::class.java))
         }
         remoteTarget = intent.toRemoteTarget()
+        dev.bridgey.android.ui.attach.AttachRequests.from(intent)
         intent.getStringExtra(SettingsDeepLink.EXTRA_SECTION)?.let { settingsTarget = it }
         intent.getStringExtra(FolderNotifier.EXTRA_FOLDER_QUESTION)?.let { folderQuestion = it }
         intent.toLinkRequest()?.let { linkRequest = it }
@@ -523,7 +519,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestAppNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            notificationPermission.ask(listOf(Manifest.permission.POST_NOTIFICATIONS), ::openAppNotificationSettings)
         } else {
             openAppNotificationSettings()
         }
@@ -534,7 +530,7 @@ class MainActivity : ComponentActivity() {
             bridgeySettings.setDirectCallsEnabled(true)
             BridgeyNotificationListenerService.callPermissionsChanged()
         } else {
-            callPermissionLauncher.launch(CALL_INTEGRATION_PERMISSIONS)
+            callPermission.ask(CALL_INTEGRATION_PERMISSIONS.toList())
         }
     }
 
@@ -676,7 +672,6 @@ private fun BridgeyApp(
     onRequestDirectCalls: () -> Unit,
     onExportDiagnostics: () -> Unit,
     onAddTile: () -> Unit,
-    screenshotAccess: ScreenshotAccessController,
     codes: CodesHooks,
     setup: SetupHooks,
     agentHooks: AgentHooks,
@@ -694,9 +689,10 @@ private fun BridgeyApp(
     val trustedDevices by pairing.trustedDevices.collectAsStateWithLifecycle()
     val receivedLink by pairing.quickActions.receivedLink.collectAsStateWithLifecycle()
     val media by pairing.quickActions.media.collectAsStateWithLifecycle()
+    val deviceMedia by pairing.deviceMedia.collectAsStateWithLifecycle()
     val macCatalogs by pairing.macActions.catalogs.collectAsStateWithLifecycle()
     val macLive by pairing.macActions.live.collectAsStateWithLifecycle()
-    // Share screen with Macs: the hub lives in the application (absent in previews and tests).
+    // Share screen with other devices: the hub lives in the application (absent in previews and tests).
     val screenHub = (LocalContext.current.applicationContext as? BridgeyApplication)?.takeIf { it.isPrimaryUser }?.screenShare
     val screenState by (screenHub?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(dev.bridgey.android.screen.ScreenShareState()) })
         .collectAsStateWithLifecycle()
@@ -710,7 +706,6 @@ private fun BridgeyApp(
     val autoUpdate by updateAll.auto.collectAsStateWithLifecycle()
     var updateAllSheet by rememberSaveable { mutableStateOf(false) }
     val activity by activityLog.items.collectAsStateWithLifecycle()
-    val reduceMotion by uiPreferences.reduceMotion.collectAsStateWithLifecycle()
     val showPreviews by uiPreferences.showPreviews.collectAsStateWithLifecycle()
     val tileAdded by uiPreferences.tileAdded.collectAsStateWithLifecycle()
     val remotePrefs by remotePreferences.state.collectAsStateWithLifecycle()
@@ -730,8 +725,22 @@ private fun BridgeyApp(
     val agentChanges by pairing.agents.changes.collectAsStateWithLifecycle()
     val agentPaired by pairing.agentPaired.collectAsStateWithLifecycle()
     var forgetting by remember { mutableStateOf<DeviceRing?>(null) }
-    var pickedTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val targetPick = rememberSaveable(saver = dev.bridgey.android.ui.TargetPick.Saver) { dev.bridgey.android.ui.TargetPick() }
+    var pickedTarget by targetPick::deviceId
+    val pageActivity = androidx.activity.compose.LocalActivity.current
+    androidx.lifecycle.compose.LifecycleStartEffect(targetPick) {
+        targetPick.started()
+        onStopOrDispose { targetPick.stopped(rotating = pageActivity?.isChangingConfigurations == true) }
+    }
     val snackbar = remember { SnackbarHostState() }
+    val snackbarScope = androidx.compose.runtime.rememberCoroutineScope()
+    // A greyed action on a device page answers a tap with the reason.
+    val explain: (String) -> Unit = { reason ->
+        snackbarScope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(reason)
+        }
+    }
     val stack = rememberBackStack(if (showOnboarding) listOf(Route.Home, Route.Setup) else listOf(Route.Home))
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
@@ -757,7 +766,7 @@ private fun BridgeyApp(
 
     // Problems reported by the coordinator (clipboard empty, not connected, ...) show once as a snackbar.
     LaunchedEffect(pairing) {
-        merge(pairing.clipboardStatus.drop(1), pairing.pingStatus.drop(1), pairing.quickActions.status.drop(1), screenshotAccess.messages)
+        merge(pairing.clipboardStatus.drop(1), pairing.pingStatus.drop(1), pairing.quickActions.status.drop(1))
             .filterNotNull()
             .collect { status ->
                 if (QuietStatuses.none { context.getString(it) == status }) {
@@ -825,7 +834,6 @@ private fun BridgeyApp(
         rings.firstOrNull { it.deviceId != null && it.deviceId == item.deviceId }?.name
             ?: item.deviceName.ifBlank { context.getString(R.string.stream_file_unnamed) }
     }
-    val linksAvailable = BridgeyFeature.LINKS in availableWith(connected?.deviceId)
     val updateAllState = dev.bridgey.android.ui.UpdateAllUiState(
         plan = updateOverview.plan,
         run = updateRun.run,
@@ -844,32 +852,63 @@ private fun BridgeyApp(
         setRemoteStart = settings::setUpdatesRemoteStart,
         setAuto = settings::setUpdatesAutoAll,
     )
-    val homeLive = buildList {
+    val homeLive = buildList<LiveCard> {
         // A Mac asked to pair while this phone was not taking pairings, or Allow pairing is counting down.
         pairingRequest?.let { add(LiveCard.PairingRequest(it)) } ?: armedSeconds.takeIf { it > 0 }?.let { add(LiveCard.PairingReady(it)) }
         if (updateAllState.offered) add(LiveCard.UpdateAll(updateAllState))
         reconnectCard(target)?.let(::add)
-        if (phoneRinging && connected != null) add(LiveCard.Ringing(connected.peerName))
-        receivedLink?.takeIf { linksAvailable && connected != null }?.let { add(LiveCard.Link(it, connected!!.peerName)) }
-        val cancelAll = showsCancelAll(fileTransfers.values)
-        liveTransfers(fileTransfers).forEachIndexed { index, transfer -> add(LiveCard.Transfer(transfer, cancelAll = cancelAll && index == 0)) }
+        // Both name the device they came from, whichever one the send bar aims at.
+        if (phoneRinging) {
+            val from = pairing.phoneRingingDeviceId
+            add(LiveCard.Ringing(rings.firstOrNull { it.deviceId != null && it.deviceId == from }?.name ?: connected?.peerName ?: context.getString(R.string.brand_name)))
+        }
+        // It stays when its sender disconnects; turning Links off for that device clears it.
+        receivedLink?.let { add(LiveCard.Link(it.url, it.deviceName)) }
+        addAll(transferCards(fileTransfers))
+    }
+    // The target's media on Home while it plays. The media state belongs to the selected device, so both must agree.
+    val homeMediaOn = target != null && connected?.deviceId == target.deviceId && BridgeyFeature.MEDIA in availableWith(target.deviceId)
+    var mediaPlayedAt by remember(target?.deviceId) { mutableLongStateOf(0L) }
+    LaunchedEffect(target?.deviceId, homeMediaOn && media.playing) {
+        while (homeMediaOn && media.playing) {
+            mediaPlayedAt = System.currentTimeMillis()
+            delay(30_000)
+        }
+    }
+    val homeMedia = homeMediaOn && media.ready && dev.bridgey.android.ui.showsHomeMedia(media.playing, mediaPlayedAt, now)
+    val homeArtwork = remember(homeMedia, media.artwork) { if (homeMedia) decodeArtwork(media.artwork) else null }
+    val homeScope = rememberCoroutineScope()
+    var clipboardDeliveries by remember { mutableIntStateOf(0) }
+    fun sendBlockFor(feature: BridgeyFeature): dev.bridgey.android.ui.SendBlock? {
+        val connection = connectionOf(target?.deviceId)
+        return dev.bridgey.android.ui.sendBlock(
+            target,
+            connected = connection != null,
+            here = settings.isEnabled(feature, target?.deviceId),
+            there = connection?.state?.remoteFeatures?.get(feature) != false,
+        )
     }
     val folderUi = rememberFolderUi(pairing, settings, snackbar, { stack.push(Route.Places) }, folderQuestion, onFolderQuestionHandled)
-    val liveActions = LiveActions(
+    fun liveActionsFor(deviceId: String?) = LiveActions(
         cancelTransfer = pairing::cancelFileTransfer,
         cancelAllTransfers = { pairing.cancelFileTransfer() },
         retryTransfer = pairing::retryFileTransfer,
-        dismissTransfers = pairing::clearTransferHistory,
+        cancelTransfers = pairing::cancelFileTransfers,
+        dismissTransfer = pairing::dismissTransfer,
         openLink = pairing.quickActions::openLink,
         dismissLink = pairing.quickActions::dismissLink,
         stopRinging = pairing::stopFinding,
-        media = { action, value -> pairing.quickActions.request(BridgeyFeature.MEDIA, action, value) },
+        media = { action, value -> pairing.quickActions.request(BridgeyFeature.MEDIA, action, value, deviceId) },
         retryDevice = pairing::retryNow,
         answerFolder = folderUi.showQuestion,
         allowPairing = pairing::armPairing,
         dismissPairingRequest = pairing::dismissPairingRequest,
         stopPairing = pairing::disarmPairing,
         updateAll = updateAllActions,
+    )
+    val liveActions = liveActionsFor(null)
+    fun cardsOf(deviceId: String): List<LiveCard> = dev.bridgey.android.ui.deviceLiveCards(
+        homeLive, deviceId, ringing = pairing.phoneRingingDeviceId == deviceId, linkFrom = receivedLink?.deviceId,
     )
     // Files 2.0: the in-app attach sheet is the main way to send; the system pickers are its Browse… fallback.
     val attach = rememberAttachUi(pairing, snackbar)
@@ -922,10 +961,10 @@ private fun BridgeyApp(
         if (push) stack.push(route) else stack.openSettings(route)
     }
 
-    /** Opens the card that holds a device's choice, at that device's chip (from the device page). */
+    /** Opens the card that holds a device's choice, at that device's chip or, while the chips are hidden, its switch. */
     fun showDeviceChoice(choice: dev.bridgey.android.ui.DeviceChoice, deviceId: String) {
         val route = settingsRoute(choice.card.group)
-        searchHost.open(route.key, context.getString(choice.titleRes), scope = deviceId, expand = choice.card.key.takeIf { choice.more })
+        searchHost.open(route.key, context.getString(choice.titleRes), scope = deviceId, fallback = context.getString(choice.switchRes), fallbackScope = choice.card.key)
         stack.push(route)
     }
 
@@ -971,14 +1010,20 @@ private fun BridgeyApp(
         val target = settingsTarget ?: return@LaunchedEffect
         val section = SettingsDeepLink.section(target)
         if (target == SettingsDeepLink.PERMISSIONS) stack.openSettings(Route.Permissions)
+        else if (target == SettingsDeepLink.PLACES) stack.openSettings(Route.Places)
+        else if (target == SettingsDeepLink.HOME) { if (Route.Setup !in stack.entries) while (stack.pop()) Unit }
         else if (section != null) showSection(section, push = false)
         onSettingsTargetHandled()
     }
 
     var quietPhoneAccess by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) }
-    val quietPhonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        quietPhoneAccess = granted
+    // Quiet media also needs notification access: asked once Android's phone dialog has been answered.
+    var quietAccessNext by remember { mutableStateOf(false) }
+    val quietPhonePermission = PermissionAsk.remembered { _, _ ->
+        quietPhoneAccess = context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         dev.bridgey.android.media.CallQuietSources.permissionsChanged()
+        if (quietAccessNext) permissionPrompt = PermissionPrompt.NotificationForwarding
+        quietAccessNext = false
     }
     val quietLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(quietLifecycle) {
@@ -993,25 +1038,44 @@ private fun BridgeyApp(
     }
 
     val onSetGlobalFeature: (BridgeyFeature, Boolean) -> Unit = { feature, enabled ->
-        settings.setGlobal(feature, enabled)
-        if (feature == BridgeyFeature.CALL_QUIET && enabled && !quietPhoneAccess) quietPhonePermission.launch(Manifest.permission.READ_PHONE_STATE)
+        featuresBehind(feature).forEach { settings.setGlobal(it, enabled) }
+        if (feature == BridgeyFeature.CALL_QUIET && enabled && !quietPhoneAccess) quietPhonePermission.ask(listOf(Manifest.permission.READ_PHONE_STATE))
         if (feature == BridgeyFeature.FIND_DEVICE && !enabled) pairing.stopFinding()
         if (feature == BridgeyFeature.CALLS && !enabled) {
             settings.setDirectCallsEnabled(false)
             BridgeyNotificationListenerService.callPermissionsChanged()
         }
     }
-    val onSetDirectCalls: (Boolean) -> Unit = { enabled ->
-        if (enabled) {
-            permissionPrompt = PermissionPrompt.DirectCalls
-        } else {
-            settings.setDirectCallsEnabled(false)
-            BridgeyNotificationListenerService.callPermissionsChanged()
-        }
-    }
+
+    // Notification history: on this phone only (ui/NotificationHistoryHost.kt). The app to show when an alert's row opens it.
+    val notificationHistory = (context.applicationContext as BridgeyApplication).notificationHistory
+    val historyChoices by notificationHistory.choices.collectAsStateWithLifecycle()
+    var historyApp by rememberSaveable { mutableStateOf<String?>(null) }
+    val openNotificationHistory: (String?) -> Unit = { app -> historyApp = app; stack.push(Route.NotificationHistory) }
+    val timeline = dev.bridgey.android.ui.rememberTimelineActions(
+        log = activityLog,
+        settings = settings,
+        settingsApplications = settingsState.notificationApplications,
+        disabledApplications = settingsState.disabledNotificationPackages,
+        snackbar = snackbar,
+        devicePages = rings.mapNotNullTo(HashSet()) { ring -> ring.deviceId.takeIf { ring.trusted } },
+        notificationAccess = notificationAccessEnabled,
+        turnOnNotificationAccess = { permissionPrompt = PermissionPrompt.NotificationForwarding },
+        copied = pairing::linkCopied,
+        openDevice = { stack.push(Route.Device(it)) },
+        openUpdates = { updateAllSheet = true },
+        openCodes = {
+            val route = settingsRoute(SettingsSection.NOTIFICATIONS)
+            searchHost.open(route.key, context.getString(R.string.codes_title), scope = dev.bridgey.android.ui.SettingsCard.CODES.key)
+            stack.push(route)
+        },
+        openNotificationApps = { stack.push(Route.NotificationApps) },
+        historyOn = historyChoices.on,
+        openHistory = openNotificationHistory,
+    )
 
     val animatorScale = rememberAnimatorScale()
-    val motion = remember(animatorScale, reduceMotion) { resolveMotion(animatorScale, reduceMotion) }
+    val motion = remember(animatorScale) { resolveMotion(animatorScale) }
     CompositionLocalProvider(LocalMotion provides motion, LocalShowPreviews provides showPreviews, dev.bridgey.android.ui.search.LocalSettingsSearch provides searchHost) {
         MotionNavHost(stack) { route ->
             when (route) {
@@ -1019,28 +1083,42 @@ private fun BridgeyApp(
                     state = HomeState(
                         rings = rings,
                         target = target,
-                        targetDetail = target?.deviceId?.let(pairing::deviceActivityLabel),
+                        targetDetail = target?.deviceId?.let(pairing::deviceActivityShort),
+                        clipboardBlock = sendBlockFor(BridgeyFeature.CLIPBOARD),
+                        filesBlock = sendBlockFor(BridgeyFeature.FILES),
+                        clipboardDeliveries = clipboardDeliveries,
                         activity = activity,
-                        live = homeLive,
+                        live = if (homeMedia) homeLive + LiveCard.Media(media, homeArtwork) else homeLive,
                         canSendClipboard = target != null && BridgeyFeature.CLIPBOARD in availableWith(target.deviceId),
-                        canAttach = target != null && BridgeyFeature.FILES in availableWith(target.deviceId),
+                        canAttach = target != null && dev.bridgey.android.ui.canStart(
+                            BridgeyFeature.FILES, availableWith(target.deviceId), filesWait = target.deviceId?.let(pairing::filesCanWaitFor) == true,
+                        ),
                         now = now,
                         rediscovering = rediscover == RediscoverState.Running,
                     ),
                     actions = HomeActions(
                         openSettings = { stack.push(Route.Settings) },
-                        selectRing = { ring -> pickedTarget = ring.deviceId; pairing.selectDevice(ring.deviceId) },
+                        openClipboard = { stack.push(Route.ClipboardHistory) },
+                        openNotificationHistory = { openNotificationHistory(null) },
                         openDevice = { ring -> ring.deviceId?.let { stack.push(Route.Device(it)) } },
                         pairRing = { ring -> ring.peer?.host?.let { pairing.pair(it, ring.peer.port ?: 42_458, ring.peer.deviceNameHint, ring.peer.deviceIdHint, ring.peer.addresses) } ?: run { pairDialog = true } },
                         addDevice = { pairDialog = true },
                         pickTarget = { pickedTarget = it; pairing.selectDevice(it) },
                         sendClipboard = {
-                            val deviceId = target?.deviceId
-                            screenshotAccess.beforeSend(pairing.clipboardOffersAvailable(deviceId)) { pairing.sendClipboard(deviceId) }
+                            pairing.sendClipboard(target?.deviceId) { result ->
+                                if (result == ClipboardSendResult.DELIVERED) homeScope.launch { clipboardDeliveries++ }
+                            }
                         },
                         attach = { attach.open(target?.deviceId) },
+                        explainBlock = { feature, block ->
+                            homeScope.launch {
+                                snackbar.currentSnackbarData?.dismiss()
+                                snackbar.showSnackbar(dev.bridgey.android.ui.sendBlockMessage(context, feature, block, target?.name.orEmpty()))
+                            }
+                        },
                         lookForDevices = pairing::lookForDevices,
                         live = liveActions,
+                        timeline = timeline,
                     ),
                     snackbar = snackbar,
                     deviceName = nameFor,
@@ -1050,22 +1128,22 @@ private fun BridgeyApp(
                     if (ring?.isAgent == true) {
                         AgentRoute(ring, pairing, connectionOf(ring.deviceId) != null, presetsFor == ring.deviceId, now, agentChanges,
                             back = { if (presetsFor == ring.deviceId) presetsFor = null; stack.pop() },
-                            forget = { forgetting = ring })
+                            forget = { forgetting = ring },
+                            live = cardsOf(route.deviceId), liveActions = liveActionsFor(route.deviceId),
+                            sendFile = { attach.open(route.deviceId) }, explain = explain, snackbar = snackbar)
                         return@MotionNavHost
                     }
-                    // A device page aims links and media at its own device.
-                    LaunchedEffect(route.deviceId) {
-                        pickedTarget = route.deviceId
-                        pairing.selectDevice(route.deviceId)
-                    }
+                    // A device page aims its own actions at its device; Home's target stays as it is.
                     if (ring != null) {
                         val connection = connectionOf(ring.deviceId)
                         val isConnected = connection != null
                         val available = availableWith(ring.deviceId)
+                        val media = deviceMedia[route.deviceId] ?: MacMediaState()
                         val artwork = remember(media.artwork) { decodeArtwork(media.artwork) }
-                        val deviceLive = if (!isConnected) listOfNotNull<LiveCard>(reconnectCard(ring)) else buildList {
+                        val deviceLive = buildList<LiveCard> {
+                            if (!isConnected) reconnectCard(ring)?.let(::add)
                             if (BridgeyFeature.MEDIA in available) add(LiveCard.Media(media, artwork))
-                            addAll(homeLive)
+                            addAll(cardsOf(route.deviceId))
                         }
                         val (enabledApps, _) = notificationAppCounts(settingsState.notificationApplications, settingsState.disabledNotificationPackages)
                         DeviceScreen(
@@ -1074,7 +1152,7 @@ private fun BridgeyApp(
                                 battery = connection?.state?.battery,
                                 connected = isConnected,
                                 available = available,
-                                ringing = isConnected && (connection?.state?.ringing == true || phoneRinging),
+                                ringing = isConnected && (connection?.state?.ringing == true || phoneRinging && pairing.phoneRingingDeviceId == route.deviceId),
                                 permissions = PermissionOrder.filter { features -> features.all(BuildGates::featureBuilt) }.map { features ->
                                     val deviceId = ring.deviceId!!
                                     PermissionRow(
@@ -1102,6 +1180,15 @@ private fun BridgeyApp(
                                         offRemote = isConnected && id in syncUi.offOn,
                                     )
                                 },
+                                blocked = BridgeyFeature.entries.mapNotNull { feature ->
+                                    dev.bridgey.android.ui.actionBlock(
+                                        connected = isConnected,
+                                        onEverywhere = settingsState.globalFeatures[feature] != false,
+                                        onForDevice = settings.isEnabled(feature, route.deviceId),
+                                        onThere = connection?.state?.remoteFeatures?.get(feature) != false,
+                                    )?.let { feature to it }
+                                }.toMap(),
+                                filesWait = pairing.filesCanWaitFor(route.deviceId),
                             ),
                             actions = DeviceActions(
                                 back = { stack.pop() },
@@ -1109,10 +1196,6 @@ private fun BridgeyApp(
                                 disconnect = { ring.deviceId?.let(pairing::disconnectByUser) },
                                 connect = { ring.deviceId?.let(pairing::retryNow) },
                                 sendFile = { attach.open(ring.deviceId) },
-                                sendLink = {
-                                    pairing.selectDevice(ring.deviceId)
-                                    pairing.quickActions.sendLink(readClipboard())
-                                },
                                 ping = { pairing.sendPing(ring.deviceId) },
                                 find = { pairing.findMac(ring.deviceId) },
                                 stopFind = { ring.deviceId?.let(pairing::stopFinding) ?: pairing.stopFinding() },
@@ -1121,15 +1204,15 @@ private fun BridgeyApp(
                                     features.forEach { settings.setForDevice(deviceId, it, enabled) }
                                     if (BridgeyFeature.FIND_DEVICE in features && !enabled && isConnected) pairing.stopFinding(deviceId)
                                 },
-                                setAutoClipboard = { enabled -> ring.deviceId?.let { settings.setAutoClipboardForDevice(it, enabled) } },
                                 notificationAccess = {
                                     if (notificationAccessEnabled) onOpenNotificationAccessSettings()
                                     else permissionPrompt = PermissionPrompt.NotificationForwarding
                                 },
-                                sendClipboard = {
-                                    screenshotAccess.beforeSend(pairing.clipboardOffersAvailable(ring.deviceId)) { pairing.sendClipboard(ring.deviceId) }
+                                sendClipboard = { pairing.sendClipboard(ring.deviceId) },
+                                sendText = { text, done ->
+                                    pairing.sendText(text, deviceId = ring.deviceId) { done(it == ClipboardSendResult.DELIVERED) }
                                 },
-                                sendText = { pairing.sendText(it, deviceId = ring.deviceId) },
+                                explain = explain,
                                 remoteControl = { ring.deviceId?.let { stack.push(Route.Remote(it)) } },
                                 seeScreen = { ring.deviceId?.let { id -> dev.bridgey.android.display.MacScreenActivity.open(context, id, ring.name) } },
                                 shareScreen = { ring.deviceId?.let { id -> screenHub?.ask(context, id, ring.name, null) } },
@@ -1137,7 +1220,8 @@ private fun BridgeyApp(
                                 runMacAction = { id, value -> ring.deviceId?.let { pairing.macActions.run(it, id, value) } },
                                 setSync = { on -> ring.deviceId?.let { pairing.settingsSync.setDeviceEnabled(it, on) } },
                                 openChoice = { choice -> ring.deviceId?.let { showDeviceChoice(choice, it) } },
-                                live = liveActions,
+                                live = liveActionsFor(route.deviceId),
+                                timeline = timeline.copy(devicePages = emptySet()),
                             ),
                             snackbar = snackbar,
                             deviceName = nameFor,
@@ -1151,6 +1235,7 @@ private fun BridgeyApp(
                     deviceName = rings.firstOrNull { it.deviceId == route.deviceId }?.name ?: stringResource(R.string.remote_default_name),
                     controller = remoteInput,
                     preferences = remotePrefs,
+                    editKeys = connections.any { it.deviceId == route.deviceId && it.state.remoteEdit },
                     onBack = { stack.pop() },
                 )
                 Route.Settings, is Route.SettingsGroupPage, Route.Setup, Route.Permissions, Route.Reset, Route.SettingsSearch -> {
@@ -1158,8 +1243,6 @@ private fun BridgeyApp(
                     val bridgeyApp = context.applicationContext as BridgeyApplication
                     val bgSourceStatus by bridgeyApp.backgroundClipboardSource.status.collectAsStateWithLifecycle()
                     val connectStatus by bridgeyApp.connect.status.collectAsStateWithLifecycle()
-                    val callMediaResult by pairing.callMediaResult.collectAsStateWithLifecycle()
-                    val callQuietPeerResults by pairing.callQuietPeerResults.collectAsStateWithLifecycle()
                     val backgroundStatus = when {
                         !settingsState.backgroundClipboardEnabled -> BackgroundClipboardStatus.OFF
                         !readLogsGranted -> BackgroundClipboardStatus.WAITING_FOR_SETUP
@@ -1194,6 +1277,10 @@ private fun BridgeyApp(
                         trustedDevices.filterNot { it.isAgent }.map { it.id to it.name },
                         sharingWith = { id -> settings.isEnabled(BridgeyFeature.SCREEN, id) },
                     )
+                    val (historySettings, historySettingsActions) = dev.bridgey.android.ui.rememberHistorySettings(
+                        notificationHistory, notificationAccessEnabled,
+                        forwarding = settingsState.globalFeatures[BridgeyFeature.NOTIFICATIONS] != false, onOpenNotificationAccessSettings,
+                    ) { openNotificationHistory(null) }
                     val settingsUi =
                         SettingsState(
                             deviceName = settingsState.deviceName,
@@ -1202,15 +1289,12 @@ private fun BridgeyApp(
                             pairedCount = trustedDevices.size,
                             globalFeatures = settingsState.globalFeatures,
                             directCallsEnabled = settingsState.directCallsEnabled,
-                            callQuiet = dev.bridgey.android.ui.CallQuietSettingsState(settingsState.callMediaPolicy, callMediaResult,
-                                quietPhoneAccess, notificationAccessEnabled, callQuietPeerResults),
+                            callQuiet = dev.bridgey.android.ui.CallQuietSettingsState(quietPhoneAccess, notificationAccessEnabled),
                             autoClipboardEnabled = settingsState.autoClipboardGlobal,
                             backgroundClipboardEnabled = settingsState.backgroundClipboardEnabled,
                             backgroundClipboardStatus = backgroundStatus,
                             backgroundClipboardCommand = backgroundCommand,
                             clipboardFilesEnabled = settingsState.clipboardFilesEnabled,
-                            clipboardEagerLimit = settingsState.clipboardEagerLimit,
-                            screenshotSendEnabled = settingsState.screenshotSendEnabled,
                             shareAlwaysAsk = settingsState.shareAlwaysAsk,
                             tileAddSupported = Build.VERSION.SDK_INT >= 33,
                             tileAdded = tileAdded,
@@ -1219,15 +1303,13 @@ private fun BridgeyApp(
                             appNotificationsEnabled = appNotificationsEnabled,
                             notificationAccessEnabled = notificationAccessEnabled,
                             smartRouting = dev.bridgey.android.ui.SmartRoutingSettingsState(
-                                enabled = settingsState.smartNotificationRouting,
                                 preferredId = settingsState.preferredNotificationDeviceId,
                                 devices = trustedDevices.filterNot { it.isAgent }.map { dev.bridgey.android.ui.PreferredRoutingDevice(it.id, it.name) },
-                                destinationId = pairing.suggestedDevice(BridgeyFeature.NOTIFICATIONS).deviceId,
-                                reason = pairing.suggestedDevice(BridgeyFeature.NOTIFICATIONS).reason,
                             ),
-                            reduceMotion = reduceMotion,
                             showPreviews = showPreviews,
                             activityCount = activity.size,
+                            clipHistory = clipHistorySettingsState(pairing),
+                            notificationHistory = historySettings,
                             update = updateState,
                             installedVersion = updater.installedVersionName,
                             installedBuild = updater.installedVersionCode,
@@ -1263,13 +1345,10 @@ private fun BridgeyApp(
                                 contactsBuilt = BuildGates.contacts,
                                 callLogBuilt = BuildGates.callLog,
                                 askFirst = settingsState.dialerAskFirst,
+                                speaker = settingsState.callsOnSpeaker,
                                 notificationsAllowed = appNotificationsEnabled,
-                                macs = trustedDevices.filterNot { it.isAgent }.map {
-                                    dev.bridgey.android.ui.DialerMac(it.id, it.name, settingsState.deviceFeatures[it.id]?.get(BridgeyFeature.DIALER) == true)
-                                },
                             ),
                             connect = connectSettingsState(settingsState.connectAway, connectStatus),
-                            tailscale = tailscaleState,
                             developerMenu = developerOn,
                             transferPaths = transferPaths,
                             phoneControl = phoneControlUi.state,
@@ -1298,7 +1377,6 @@ private fun BridgeyApp(
                                 dev.bridgey.android.ui.setDeviceChoice(settings, deviceId, features, enabled)
                                 if (BridgeyFeature.FIND_DEVICE in features && !enabled && connectionOf(deviceId) != null) pairing.stopFinding(deviceId)
                             },
-                            setDeviceAutoClipboard = { deviceId, enabled -> settings.setAutoClipboardForDevice(deviceId, enabled) },
                             setDeviceSync = { deviceId, on -> pairing.settingsSync.setDeviceEnabled(deviceId, on) },
                             openPerfTest = { stack.push(Route.PerfTest) },
                             openSpeedTest = { stack.push(Route.SpeedTest) },
@@ -1333,23 +1411,22 @@ private fun BridgeyApp(
                                 if (feature == BridgeyFeature.SMS && on && BuildGates.sms) messagesPermissions.askAll()
                                 // The Calls window asks for Phone, contacts and call history only now, when it is turned on.
                                 if (feature == BridgeyFeature.DIALER && on) dialerPermissions.askAll()
+                                // Calls includes answering and ending them: asks for Phone, or carries on when allowed.
+                                if (feature == BridgeyFeature.CALLS && on) permissionPrompt = PermissionPrompt.DirectCalls
+                                if (feature == BridgeyFeature.CALL_QUIET && on && !notificationAccessEnabled) {
+                                    if (quietPhoneAccess) permissionPrompt = PermissionPrompt.NotificationForwarding else quietAccessNext = true
+                                }
                             },
                             smartRouting = dev.bridgey.android.ui.SmartRoutingSettingsActions(
-                                setEnabled = settings::setSmartNotificationRouting,
                                 setPreferred = settings::setPreferredNotificationDeviceId,
                             ),
-                            setDirectCalls = onSetDirectCalls,
+                            allowCallControl = { permissionPrompt = PermissionPrompt.DirectCalls },
                             callQuiet = dev.bridgey.android.ui.CallQuietSettingsActions(
-                                setMode = settings::setCallMediaMode,
-                                setRestoration = settings::setCallMediaRestoration,
-                                requestPhoneState = { quietPhonePermission.launch(Manifest.permission.READ_PHONE_STATE) },
+                                requestPhoneState = { quietPhonePermission.ask(listOf(Manifest.permission.READ_PHONE_STATE)) },
                                 openNotificationAccess = onOpenNotificationAccessSettings,
                             ),
                             setAutoClipboard = settings::setAutoClipboardGlobal,
                             setBackgroundClipboard = settings::setBackgroundClipboardEnabled,
-                            setClipboardFiles = settings::setClipboardFilesEnabled,
-                            setClipboardEagerLimit = settings::setClipboardEagerLimit,
-                            setScreenshotSend = screenshotAccess::setEnabled,
                             setShareAlwaysAsk = settings::setShareAlwaysAsk,
                             copyCommand = {
                                 context.getSystemService(ClipboardManager::class.java)
@@ -1357,12 +1434,13 @@ private fun BridgeyApp(
                                 android.widget.Toast.makeText(context, context.getString(R.string.bg_clipboard_copied), android.widget.Toast.LENGTH_SHORT).show()
                             },
                             addTile = onAddTile,
-                            setReduceMotion = uiPreferences::setReduceMotion,
                             setShowPreviews = uiPreferences::setShowPreviews,
+                            notificationHistory = historySettingsActions,
                             clearActivity = {
                                 activityLog.clear()
                                 pairing.clearClipboardCache()
                             },
+                            clipHistory = clipHistorySettingsActions(pairing) { stack.push(Route.ClipboardHistory) },
                             exportDiagnostics = onExportDiagnostics,
                             setLogging = settings::setLogging,
                             clearLogs = pairing::clearDiagnostics,
@@ -1389,11 +1467,9 @@ private fun BridgeyApp(
                                     stack.push(Route.Setup)
                                 },
                                 openOemStep = { dev.bridgey.android.setup.OemBattery.open(context, it) },
-                                addToObtainium = { dev.bridgey.android.setup.Obtainium.open(context, updateState.channel) },
                             ),
                             sync = dev.bridgey.android.ui.SyncSettingsActions(
                                 setEnabled = pairing.settingsSync::setEnabled,
-                                setSyncs = pairing.settingsSync::setSyncs,
                                 applyToAll = pairing.settingsSync::applyToAll,
                                 allow = { stack.openSettings(Route.Permissions) },
                             ),
@@ -1402,7 +1478,6 @@ private fun BridgeyApp(
                                 setOn = settings::setConnectAway,
                                 resetIdentity = bridgeyApp::resetConnectIdentity,
                             ),
-                            tailscale = tailscaleActions,
                             focus = FocusSettingsActions(
                                 setShare = settings::setFocusShare,
                                 setFollow = { on ->
@@ -1414,6 +1489,7 @@ private fun BridgeyApp(
                             ),
                             phoneControl = phoneControlUi.actions,
                             dialer = dev.bridgey.android.ui.DialerSettingsActions(
+                                setSpeaker = settings::setCallsOnSpeaker,
                                 allowPlace = dialerPermissions.askPlace,
                                 allowContacts = dialerPermissions.askContacts,
                                 allowCallLog = dialerPermissions.askCallLog,
@@ -1424,7 +1500,6 @@ private fun BridgeyApp(
                                     if (on && !appNotificationsEnabled) permissionPrompt = PermissionPrompt.BridgeyNotifications
                                 },
                                 allowNotifications = { permissionPrompt = PermissionPrompt.BridgeyNotifications },
-                                setMacAllowed = { id, on -> settings.setForDevice(id, BridgeyFeature.DIALER, on) },
                             ),
                             messages = dev.bridgey.android.ui.MessagesSettingsActions(
                                 setReplyAsSms = settings::setSmsReplyAsSms,
@@ -1455,7 +1530,8 @@ private fun BridgeyApp(
                             actions = settingsUiActions,
                             pairedNames = trustedDevices.map { it.name },
                             nearby = peers.map { peer ->
-                                dev.bridgey.android.ui.SetupNearbyMac(peer.key, peer.deviceNameHint, trustedDevices.any { it.id == peer.deviceIdHint })
+                                dev.bridgey.android.ui.SetupNearbyMac(peer.key, peer.deviceNameHint, trustedDevices.any { it.id == peer.deviceIdHint },
+                                    devicePlatform(null, peer.platformHint, peer.deviceNameHint))
                             },
                             onPair = { mac ->
                                 peers.firstOrNull { it.key == mac.key }?.let { peer -> peer.host?.let { pairing.pair(it, peer.port ?: 42_458, peer.deviceNameHint, peer.deviceIdHint, peer.addresses) } }
@@ -1470,7 +1546,9 @@ private fun BridgeyApp(
                             ),
                             onAddDevice = { pairDialog = true },
                             onLookForDevices = pairing::lookForDevices,
+                            onRequestAppNotifications = onRequestAppNotifications,
                             onOpenNotificationAccess = onOpenNotificationAccessSettings,
+                            onBatteryAnswered = uiPreferences::setBatteryPromptShown,
                             onOpenSection = { showSection(it) },
                             onFinish = { openSettings ->
                                 onOnboardingComplete()
@@ -1590,19 +1668,13 @@ private fun BridgeyApp(
                         remove = folderUi.placesActions.remove,
                         rename = folderUi.placesActions.rename,
                     ),
+                    snackbar = snackbar,
                 )
-                Route.NotificationApps -> NotificationAppsScreen(
-                    state = NotificationAppsState(
-                        applications = settingsState.notificationApplications.entries
-                            .sortedBy { "${it.value.lowercase()}\u0000${it.key}" }
-                            .map { it.key to it.value },
-                        disabled = settingsState.disabledNotificationPackages,
-                    ),
-                    back = { stack.pop() },
-                    setEnabled = { packageName, enabled ->
-                        settings.setNotificationApplicationEnabled(packageName, enabled)
-                        BridgeyNotificationListenerService.filterChanged(packageName, enabled)
-                    },
+                Route.ClipboardHistory -> ClipHistoryRoute(pairing, snackbar, now, onBack = { stack.pop() })
+                Route.NotificationApps -> NotificationAppsRoute(settings, onBack = { stack.pop() })
+                Route.NotificationHistory -> dev.bridgey.android.ui.NotificationHistoryRoute(
+                    notificationHistory, settings, historyApp, notificationAccessEnabled, onOpenNotificationAccessSettings,
+                    copied = pairing::linkCopied, now = now, snackbar = snackbar, onBack = { stack.pop() },
                 )
             }
         }
@@ -1662,23 +1734,16 @@ private fun BridgeyApp(
                 pairDialog = false
                 inviteDialog = ""
             },
+            onLookAgain = pairing::lookForDevices,
             onAddress = { typed ->
-                pairDialog = false
-                val (host, port) = dev.bridgey.android.agents.tailnetTarget(typed)
-                // Only tailnet addresses: a name is looked up first and dialled only where it points into the tailnet.
-                val main = android.os.Handler(android.os.Looper.getMainLooper())
-                val notOnTailnet = {
-                    android.widget.Toast.makeText(context, context.getString(R.string.pair_tailnet_not_found), android.widget.Toast.LENGTH_LONG).show()
+                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dev.bridgey.android.agents.tailnetAddress(typed) { host -> java.net.InetAddress.getAllByName(host).map { it.hostAddress.orEmpty() } }
                 }
-                if (dev.bridgey.android.agents.refusedTailnetLiteral(host)) {
-                    notOnTailnet()
-                } else {
-                    Thread {
-                        val address = runCatching { java.net.InetAddress.getAllByName(host).map { it.hostAddress.orEmpty() } }.getOrDefault(emptyList())
-                            .firstOrNull { dev.bridgey.android.agents.isTailnetAddress(it) }
-                        main.post { if (address != null) pairing.pair(address, port, host) else notOnTailnet() }
-                    }.start()
+                if (found != null) {
+                    pairDialog = false
+                    pairing.pair(found.address, found.port, found.name)
                 }
+                found != null
             },
             tailscale = tailscaleState,
             tailscaleActions = tailscaleActions,
@@ -1754,8 +1819,6 @@ private fun BridgeyApp(
         ),
     )
 
-    ScreenshotAccessDialog(screenshotAccess)
-
     // The explainer the first time a feature needs the permission; straight on once explained.
     permissionPrompt?.let { prompt ->
         val kind = when (prompt) {
@@ -1791,6 +1854,11 @@ private fun AgentRoute(
     changes: Long,
     back: () -> Unit,
     forget: () -> Unit,
+    live: List<LiveCard>,
+    liveActions: LiveActions,
+    sendFile: () -> Unit,
+    explain: (String) -> Unit,
+    snackbar: SnackbarHostState,
 ) {
     val deviceId = ring.deviceId ?: return
     val context = LocalContext.current
@@ -1816,6 +1884,8 @@ private fun AgentRoute(
             folderName = dev.bridgey.android.agents.agentFolderName(ring.name),
             now = now,
             overTailnet = remember(deviceId, changes) { pairing.pairedOverTailnet(deviceId) },
+            filesBlocked = pairing.serverFilesBlock(deviceId),
+            live = live,
         ),
         actions = dev.bridgey.android.ui.AgentPageActions(
             back = back,
@@ -1827,35 +1897,12 @@ private fun AgentRoute(
             export = { export.launch("bridgey-activity-${dev.bridgey.android.agents.agentFolderName(ring.name)}.json") },
             clear = { Thread { hub.clearActivity(deviceId) }.start() },
             trustAsDevice = { pairing.trustAsMyDevice(deviceId); back() },
+            sendFile = sendFile,
+            explain = explain,
+            live = liveActions,
         ),
+        snackbar = snackbar,
     )
-}
-
-/**
- * Pairing over the tailnet (docs/mesh-and-codes.md, phase 2): with Tailscale on, a device's tailnet name (MagicDNS) or
- * address, dialled like a device found on this Wi-Fi. The other device taps Allow pairing (or runs
- * `bridgey pair --allow`); both then show the same code.
- */
-@Composable
-private fun TailnetAddressRow(onPair: (String) -> Unit) {
-    var address by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.pair_tailnet_title), style = BridgeyType.itemTitle)
-        Text(stringResource(R.string.pair_tailnet_detail), style = BridgeyType.itemBody, color = BridgeyTheme.colors.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.OutlinedTextField(
-                value = address,
-                onValueChange = { address = it.take(253) },
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.pair_tailnet_hint)) },
-                colors = dev.bridgey.android.ui.bridgeyTextFieldColors(),
-                modifier = Modifier.weight(1f).testTag("pair-tailnet-address"),
-            )
-            TextButton(onClick = { address.trim().takeIf { it.isNotEmpty() }?.let(onPair); address = "" }, enabled = address.isNotBlank()) {
-                Text(stringResource(R.string.pair_tailnet_pair))
-            }
-        }
-    }
 }
 
 /** Add: devices on this Wi-Fi, to pair or reconnect. */
@@ -1874,8 +1921,9 @@ internal fun PairDialog(
     onStop: () -> Unit = {},
     /** Remote pairing by invite (the bridgey command); null hides the entry. */
     onInvite: (() -> Unit)? = null,
-    /** Pairing over the tailnet: a typed tailnet name or address; null hides the field. */
-    onAddress: ((String) -> Unit)? = null,
+    /** Pairing over the tailnet: a typed tailnet name or address, false when it is not on the tailnet; null hides the field. */
+    onAddress: (suspend (String) -> Boolean)? = null,
+    onLookAgain: () -> Unit = {},
     tailscale: dev.bridgey.android.tailscale.TailscaleSetupState? = null,
     tailscaleActions: dev.bridgey.android.tailscale.TailscaleSetupActions = dev.bridgey.android.tailscale.TailscaleSetupActions(),
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
@@ -1899,7 +1947,9 @@ internal fun PairDialog(
                 Text(stringResource(R.string.pair_body), style = BridgeyType.bodyText, color = colors.onSurfaceVariant)
                 PairingReadyCard(request, armedSeconds, onAllow, onNotNow, onStop, Modifier.padding(top = 4.dp))
                 if (visible.isEmpty()) {
-                    Text(stringResource(R.string.pair_searching), style = BridgeyType.bodyText, modifier = Modifier.padding(top = 8.dp))
+                    dev.bridgey.android.ui.NothingNearby(
+                        stringResource(R.string.pair_searching), Modifier.padding(top = 8.dp), style = BridgeyType.bodyText, onLookAgain = onLookAgain,
+                    )
                 }
                 visible.forEach { peer ->
                     val trusted = peer.deviceIdHint in trustedIds
@@ -1913,7 +1963,7 @@ internal fun PairDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        DeviceGlyph(RingState.NEARBY.style(), deviceIcon(peer.platformHint), 40.dp, iconSize = 18.dp)
+                        DeviceGlyph(RingState.NEARBY.style(), deviceIcon(devicePlatform(null, peer.platformHint, peer.deviceNameHint)), 40.dp, iconSize = 18.dp)
                         Column(Modifier.weight(1f)) {
                             Text(peer.deviceNameHint, style = BridgeyType.itemTitle)
                             Text(
@@ -1927,7 +1977,7 @@ internal fun PairDialog(
                 onInvite?.let { dev.bridgey.android.ui.InviteEntryRow(it, Modifier.padding(top = 8.dp)) }
                 onAddress?.let { pairAddress ->
                     tailscale?.let { dev.bridgey.android.ui.TailscaleSetupGuidance(it, tailscaleActions, Modifier.padding(top = 8.dp)) }
-                    TailnetAddressRow(pairAddress)
+                    dev.bridgey.android.ui.TailnetAddressRow(pairAddress)
                 }
             }
         },

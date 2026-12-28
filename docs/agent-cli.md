@@ -64,9 +64,19 @@ above for servers with the grant.
   link drops, `send` exits with code 11 (`interrupted_resumable`); sending the same file again continues after what
   the receiver kept. The phone does not offer resume to agent devices, so this applies to Windows, iOS and other
   installs.
-- **Inbox.** Files a paired device sends land in `~/bridgey-inbox` (`inbox.dir`), mode 0600, never overwriting.
+- **Inbox.** Files a paired device sends land in `~/bridgey-inbox` (`inbox.dir`), mode 0600, never overwriting. That
+  includes the phone the command was paired with by invite: the inbox takes files from any paired device.
   `bridgey transfers` lists them with their path. The audit log gets one `files.receive` line per file, with the size,
   never the name. `inbox.receive off` refuses every file (`files.rejected`).
+- **Files from the phone** (27 December 2026). The person can send files to a server from its page (**Send file**), or
+  pick it in the attach sheet, where servers come after computers and are never suggested. Files only, always on a
+  tap: folders, the clipboard, links, notifications and everything else still never go to an agent, a send with no
+  device named never picks one, and an interrupted file goes again only with Retry. The phone lets a session with an
+  agent carry `files.offer`, `files.chunk` and `files.complete` only for a transfer the person started on it. No grant
+  is needed, because Send you files is the other direction. The limit is 10 GiB, as the phone does not show
+  `files_large_draft1` to agents.
+  CLI 0.3.0 and older have no inbox: they advertise `files` and never answer an offer. Every command with the inbox
+  shows `files_large_draft1`, so the phone offers a file only to one that does, and asks for an update otherwise.
 - **Free space.** A file is refused (`files.cancel`, as the apps refuse a file they cannot take) when taking it, with
   what other files arriving still need, would leave less than the floor free on the inbox's volume. The floor is
   `inbox.min_free`: a size (`2G`, `500M`) or a share of the volume (`10%`); unset, 2 GiB or 5% of the volume,
@@ -74,7 +84,8 @@ above for servers with the grant.
   what is still to come no longer fits, the file stops and its partial is deleted, resumable or not. A resumed file
   needs room only for what is left of it, and a refused resume keeps its partial. The daemon log and the audit log
   record each refusal (`insufficient_space`) with the sizes and the device, never the name or contents.
-  `bridgey transfers` shows it as `refused`. files.v1 has no field for the reason, so the sender sees a cancel.
+  `bridgey transfers` shows it as `refused`. The cancel carries the encrypted reason
+  (`insufficient_space`, or `busy` when four files from that device are already coming in), so the sender can show it.
 - **Partial files** follow security review 1.0, F1. A new partial is created with `O_CREAT | O_EXCL | O_NOFOLLOW`,
   so it needs no owner or link check. A kept partial reopens only without following a link, as a plain file of this
   user with one name, and is read again through that same handle before a resume. A file is published only while
@@ -256,7 +267,7 @@ clear errors. A new CLI device starts with everything off, whatever the global s
 | Ask for your clipboard (`clipboard_request`) | Request it; every request needs Rahul's tap | Android blocks background clipboard reads, so there is no silent read |
 | Send notifications (`notify`) | Post notifications in the "Agent messages" channel | |
 | Ask questions (`ask`) | Post questions with buttons in the "Agent questions" channel and receive answers | |
-| Ring this phone (`find_device`) | Start and stop Find Device | The phone stops agent rings after 60 s by itself |
+| Ring your phone (`find_device`) | Start and stop Find Device | The phone stops agent rings after 60 s by itself |
 | See battery (`battery`) | Receive `battery.update` | Existing feature key |
 | See your notifications (`notifications`) | Receive forwarded phone notifications | Never in a preset; its own screen with a warning; can be limited by app with the existing filters |
 

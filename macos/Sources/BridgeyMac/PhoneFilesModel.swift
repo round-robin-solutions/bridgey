@@ -80,9 +80,22 @@ final class PhoneFilesModel: ObservableObject {
     @Published private(set) var listings: [PhoneFilesSection: PhoneListing] = [:] {
         didSet {
             if oldValue[.media]?.entries != listings[.media]?.entries { mediaRevision &+= 1 }
-            if oldValue[section]?.entries != listings[section]?.entries { pruneSelection() }
+            if oldValue[section]?.entries != listings[section]?.entries {
+                updateMatches()
+                pruneSelection()
+            }
         }
     }
+    /// The toolbar's search. It filters what is loaded in the open section or folder.
+    @Published var query = "" {
+        didSet { if query != oldValue { queryChanged() } }
+    }
+    /// The loaded entries that match `query`; nil while nothing is typed.
+    private var matches: [PhoneFileEntry]?
+    /// The chosen phone dropped: the window stays on it, with what was loaded, until it is back.
+    @Published private(set) var away = false
+    /// This phone's listings were asked for since it was chosen (or its browsing was turned on).
+    private var opened = false
     /// Bumps whenever the Photos and Videos entries change: the grid rebuilds its day sections only then.
     private(set) var mediaRevision = 0
     @Published private(set) var placeID: String?
@@ -100,6 +113,9 @@ final class PhoneFilesModel: ObservableObject {
     /// Retry for the notice, when it reports a download that stopped (the phone dropped or was busy).
     @Published private(set) var noticeRetry: (() -> Void)?
     @Published var dropTargeted = false
+    /// The name being typed for a new folder; nil while its field is closed.
+    @Published var newFolderName: String?
+    @Published private(set) var creatingFolder = false
     /// Screenshots pin "now" so day headers and dates do not depend on when they render.
     var displayNow: Date?
 
@@ -154,6 +170,12 @@ final class PhoneFilesModel: ObservableObject {
     // MARK: Phones
 
     var phone: BrowsablePhone? { phones.first { $0.id == phoneID } }
+    /// The phone can be asked for something now.
+    var online: Bool { !away && phone?.browsable == true }
+    /// There is something loaded to show while the phone is away.
+    var hasContent: Bool {
+        section == .folders && placeID == nil ? info != nil : !currentListing.entries.isEmpty
+    }
     /// The phone's name, also for a moment after it disconnected ("OnePlus 11 is not connected").
     var phoneName: String { phone?.name ?? lastPhoneName ?? L10n.text("phonefiles.phone", fallback: "Phone") }
     private var lastPhoneName: String?
@@ -162,17 +184,20 @@ final class PhoneFilesModel: ObservableObject {
     func start(preferred: String?) {
         phones = service.phones
         let last = defaults.string(forKey: Keys.phone)
-        let pick = [preferred, last].compactMap { $0 }.first { id in phones.contains { $0.id == id } }
-            ?? phones.first(where: \.browsable)?.id ?? phones.first?.id
-        select(phone: pick, force: true)
+        let chosen = [preferred, last].compactMap { $0 }.first { id in phones.contains { $0.id == id } }
+        // A stand-in for a phone that is not here now does not become the last one used.
+        select(phone: chosen ?? phones.first(where: \.browsable)?.id ?? phones.first?.id, force: true, remember: chosen != nil)
     }
 
-    func select(phone id: String?, force: Bool = false) {
+    func select(phone id: String?, force: Bool = false, remember: Bool = true) {
         guard force || id != phoneID else { return }
         if id != phoneID { lastPhoneName = nil }
         generation += 1
         phoneID = id
-        defaults.set(id, forKey: Keys.phone)
+        opened = false
+        away = id != nil && phone == nil
+        leaveListing()
+        if remember { defaults.set(id, forKey: Keys.phone) }
         thumbnails.setPhone(id)
         prefetch.cancelAll()
         prefetch.phoneID = id
@@ -185,26 +210,74 @@ final class PhoneFilesModel: ObservableObject {
         optimizedSaves = []
         preview = nil
         guard let id, phone?.browsable == true else { return }
+        opened = true
         placeID = defaults.string(forKey: Keys.place(id))
         path = (defaults.string(forKey: Keys.path(id)) ?? "").split(separator: "/").map(String.init)
         loadInfo()
         loadSection(section, reset: true)
     }
 
+    /// The window stays on its phone: a drop marks it away, and it carries on when that phone is back.
     private func phonesChanged() {
-        let previous = phone
-        if let name = previous?.name { lastPhoneName = name }
+        if let name = phone?.name { lastPhoneName = name }
         phones = service.phones
-        let now = phone
-        if now == nil, let first = phones.first(where: \.browsable) ?? phones.first {
-            select(phone: first.id)
-        } else if now?.browsable != previous?.browsable {
-            select(phone: phoneID, force: true)
-        } else {
-            prefetch.route = now?.route ?? .unknown
+        if let id = phoneID {
+            if let now = phone {
+                if now.browsable {
+                    prefetch.route = now.route
+                    if !opened { select(phone: id, force: true, remember: false) } else if away { cameBack() }
+                } else if opened, !now.featuresKnown {
+                    // Connected again, but its features have not arrived: still away for a moment.
+                    wentAway()
+                } else if opened {
+                    // Browsing was turned off on the phone: nothing of it stays in the window.
+                    select(phone: id, force: true, remember: false)
+                } else {
+                    away = false
+                }
+            } else {
+                wentAway()
+            }
+        } else if !phones.isEmpty {
+            start(preferred: nil)
         }
         // Back after a drop: thumbnails that were on the wire are asked again.
         if phone?.browsable == true { thumbnails.resume() }
+    }
+
+    private func wentAway() {
+        guard !away else { return }
+        away = true
+        dropTargeted = false
+        prefetch.cancelAll()
+        prefetch.route = .unknown
+    }
+
+    private func cameBack() {
+        away = false
+        // The other sections load again when they are opened.
+        listings = listings.filter { $0.key == section }
+        loadInfo()
+        loadSection(section, reset: true, inPlace: true)
+    }
+
+    // MARK: Search
+
+    var searching: Bool { matches != nil }
+
+    private func updateMatches() { matches = PhoneFilesSearch.filter(currentListing.entries, query: query) }
+
+    private func queryChanged() {
+        updateMatches()
+        if section == .media { mediaRevision &+= 1 }
+        pruneSelection()
+        thumbnails.setOrder(currentEntries)
+    }
+
+    /// Another section, folder or phone: the search and the new folder's name belonged to the last one.
+    private func leaveListing() {
+        query = ""
+        newFolderName = nil
     }
 
     // MARK: Loading
@@ -234,7 +307,11 @@ final class PhoneFilesModel: ObservableObject {
 
     var currentListing: PhoneListing { listing(section) }
 
-    var currentEntries: [PhoneFileEntry] { currentListing.entries }
+    /// What the window shows: the loaded entries, or those that match the search.
+    var currentEntries: [PhoneFileEntry] { matches ?? currentListing.entries }
+
+    /// The Photos and Videos grid's entries.
+    var mediaEntries: [PhoneFileEntry] { section == .media ? currentEntries : listing(.media).entries }
 
     var writable: Bool {
         if section == .folders, placeID != nil, listing(.folders).loaded { return listing(.folders).writable }
@@ -243,6 +320,7 @@ final class PhoneFilesModel: ObservableObject {
 
     private func sectionChanged() {
         defaults.set(section.rawValue, forKey: Keys.section)
+        leaveListing()
         clearSelection()
         thumbnails.stop()
         if listings[section]?.loaded != true { loadSection(section, reset: true) }
@@ -255,19 +333,37 @@ final class PhoneFilesModel: ObservableObject {
         thumbnails.retryFailed()
     }
 
+    /// The next page as the end comes into view. Not while searching: a search shows few items, so its end is always
+    /// in view and the whole library would load; `loadMoreToSearch` asks for a page.
     func loadMore() {
+        guard !searching, currentListing.canLoadMore else { return }
+        loadSection(section, reset: false)
+    }
+
+    func loadMoreToSearch() {
         guard currentListing.canLoadMore else { return }
         loadSection(section, reset: false)
     }
 
-    /// Loads the first page (from the local copy at once when there is one) or the next.
-    func loadSection(_ section: PhoneFilesSection, reset: Bool) {
-        guard let phoneID, phone?.browsable == true else { return }
+    /// Loads the first page (from the local copy at once when there is one) or the next. `inPlace`, after a
+    /// reconnect: what is shown stays while the first page is asked again.
+    func loadSection(_ section: PhoneFilesSection, reset: Bool, inPlace: Bool = false) {
+        guard let phoneID else { return }
         if section == .folders, placeID == nil { return }
-        if reset, section == self.section { resetSelectionNavigation() }
-        var listing = reset ? PhoneListing() : (listings[section] ?? PhoneListing())
+        guard phone?.browsable == true else {
+            // Another folder or section while the phone is away: the last copy on this Mac, if there is one.
+            if reset, away {
+                listings[section] = listingCache.load(listingKey(section)).map {
+                    PhoneListing(entries: $0.entries, loaded: true, writable: $0.writable)
+                }
+            }
+            return
+        }
+        let keep = inPlace && listings[section]?.loaded == true
+        if reset, !keep, section == self.section { resetSelectionNavigation() }
+        var listing = reset && !keep ? PhoneListing() : (listings[section] ?? PhoneListing())
         let cacheKey = listingKey(section)
-        if reset, let cached = listingCache.load(cacheKey) {
+        if reset, !keep, let cached = listingCache.load(cacheKey) {
             listing.entries = cached.entries
             listing.writable = cached.writable
             listing.loaded = true
@@ -276,7 +372,7 @@ final class PhoneFilesModel: ObservableObject {
         listing.error = nil
         let cursor = reset ? nil : listing.nextCursor
         listings[section] = listing
-        if section == self.section { thumbnails.setOrder(listing.entries) }
+        if section == self.section { thumbnails.setOrder(currentEntries) }
         let generation = self.generation
         let apply: (Result<PhoneListing, PhoneFilesError>) -> Void = { [weak self] result in
             guard let self, self.generation == generation, self.listingKey(section) == cacheKey else { return }
@@ -284,8 +380,12 @@ final class PhoneFilesModel: ObservableObject {
             next.loading = false
             switch result {
             case let .success(page):
-                next.entries = reset ? page.entries : next.entries + page.entries.filter { entry in !next.entries.contains { $0.id == entry.id } }
-                next.nextCursor = page.nextCursor
+                // Back after a drop with an unchanged first page: the pages loaded after it stay too.
+                let unchanged = keep && !page.entries.isEmpty && next.entries.count > page.entries.count && next.entries.starts(with: page.entries)
+                if !unchanged {
+                    next.entries = reset ? page.entries : next.entries + page.entries.filter { entry in !next.entries.contains { $0.id == entry.id } }
+                    next.nextCursor = page.nextCursor
+                }
                 next.access = page.access
                 next.indexing = page.indexing
                 next.writable = page.writable
@@ -298,7 +398,7 @@ final class PhoneFilesModel: ObservableObject {
                 next.error = error
             }
             self.listings[section] = next
-            if section == self.section { self.thumbnails.setOrder(next.entries) }
+            if section == self.section { self.thumbnails.setOrder(self.currentEntries) }
         }
         switch section {
         case .media, .files, .recent:
@@ -327,6 +427,7 @@ final class PhoneFilesModel: ObservableObject {
     var place: PhonePlace? { info?.places.first { $0.id == placeID } }
 
     func open(place id: String?) {
+        leaveListing()
         placeID = id
         path = []
         section = .folders
@@ -342,6 +443,7 @@ final class PhoneFilesModel: ObservableObject {
     /// Breadcrumb: -1 is the place itself.
     func goTo(depth: Int) {
         guard depth < path.count - 1 || depth == -1 else { return }
+        leaveListing()
         path = depth < 0 ? [] : Array(path.prefix(depth + 1))
         rememberLocation()
         clearSelection()
@@ -350,6 +452,7 @@ final class PhoneFilesModel: ObservableObject {
 
     func enter(_ entry: PhoneFileEntry) {
         guard entry.isDirectory, case let .place(placeId, folder, name) = entry.ref else { return }
+        leaveListing()
         placeID = placeId
         path = (folder.isEmpty ? [] : folder.split(separator: "/").map(String.init)) + [name]
         section = .folders
@@ -457,7 +560,7 @@ final class PhoneFilesModel: ObservableObject {
     func selectionKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a" { return selectAll() }
+        if flags == .command, event.types("a") { return selectAll() }
         guard flags.isEmpty || flags == .shift else { return false }
         switch event.keyCode {
         case 53 where flags.isEmpty: return clearSelection()
@@ -642,7 +745,7 @@ final class PhoneFilesModel: ObservableObject {
             var next = listing
             next.entries.removeAll { $0.id == entry.id }
             listings[section] = next
-            if section == self.section { thumbnails.setOrder(next.entries) }
+            if section == self.section { thumbnails.setOrder(currentEntries) }
         }
         selection.remove(entry.id)
     }
@@ -920,9 +1023,11 @@ final class PhoneFilesModel: ObservableObject {
         let id = UUID().uuidString
         let title = entries.count == 1 ? entries[0].name
             : String(format: L10n.text("phonefiles.items", fallback: "%d items"), entries.count)
+        var ended = false
         let handle = service.download(phoneID: phoneID, refs: entries.map(\.ref), into: directory, purpose: purpose, progress: { [weak self] progress in
             self?.updateActivity(id, progress)
         }, completion: { [weak self] result in
+            ended = true
             guard let self else { return }
             self.finishActivity(id)
             switch result {
@@ -948,27 +1053,83 @@ final class PhoneFilesModel: ObservableObject {
             }
             completion(result)
         })
-        activities.append(PhoneFilesActivity(id: id, kind: .download, title: title, progress: PhoneTransferProgress(), cancellable: handle))
+        // A download that could not start (the phone is away) has already finished: no row for it.
+        if !ended {
+            activities.append(PhoneFilesActivity(id: id, kind: .download, title: title, progress: PhoneTransferProgress(), cancellable: handle))
+        }
         return handle
     }
 
-    var canUpload: Bool { section == .folders && placeID != nil && writable && listing(.folders).loaded }
+    /// A folder is open: what is added goes into it. Everywhere else it goes to the phone's default folder.
+    var addsToFolder: Bool { section == .folders && placeID != nil }
+
+    var canAdd: Bool { online && (!addsToFolder || writable) }
+
+    /// Files dropped on the window or picked with Add.
+    @discardableResult
+    func add(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty else { return false }
+        guard online, let phoneID else {
+            show(PhoneFilesError.notConnected)
+            return false
+        }
+        if addsToFolder { return upload(urls) }
+        guard service.sendToDefaultFolder(phoneID: phoneID, urls: urls) else {
+            show(String(format: L10n.text("phonefiles.send.failed", fallback: "%@ can't receive files right now."), phoneName))
+            return false
+        }
+        show(String(format: L10n.text("phonefiles.sending", fallback: "Sending %1$@ to %2$@"), Self.title(urls), phoneName))
+        return true
+    }
+
+    private static func title(_ urls: [URL]) -> String {
+        urls.count == 1 ? urls[0].lastPathComponent : String(format: L10n.text("phonefiles.items", fallback: "%d items"), urls.count)
+    }
+
+    // MARK: New folder
+
+    var canCreateFolder: Bool {
+        guard online, addsToFolder, writable, listing(.folders).loaded, let phoneID else { return false }
+        return service.canCreateFolders(phoneID: phoneID)
+    }
+
+    /// Makes the folder named in the open field, in the open folder.
+    func createFolder() {
+        guard !creatingFolder, canCreateFolder, let phoneID, let placeID,
+              let name = newFolderName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return }
+        creatingFolder = true
+        let folder = path
+        service.createFolder(phoneID: phoneID, placeId: placeID, path: folder.joined(separator: "/"), name: name) { [weak self] result in
+            guard let self else { return }
+            self.creatingFolder = false
+            // The window moved on meanwhile: the folder shows when this one is opened again.
+            guard self.phoneID == phoneID, self.placeID == placeID, self.path == folder, self.section == .folders else { return }
+            switch result {
+            case .success:
+                self.newFolderName = nil
+                self.loadSection(.folders, reset: true)
+            case let .failure(error):
+                self.show(PhoneFilesText.newFolderError(error, phone: self.phoneName))
+            }
+        }
+    }
 
     /// Files dropped from Finder on the open folder.
     @discardableResult
     func upload(_ urls: [URL]) -> Bool {
         guard let phoneID, let placeID, !urls.isEmpty else { return false }
         guard writable else {
-            show(String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on Allow other devices to change files here on %@ to add files."), phoneName))
+            show(String(format: L10n.text("phonefiles.readOnly", fallback: "Turn on \u{201C}Allow other devices to change files here\u{201D} on %@ to add files."), phoneName))
             return false
         }
         let id = UUID().uuidString
-        let title = urls.count == 1 ? urls[0].lastPathComponent
-            : String(format: L10n.text("phonefiles.items", fallback: "%d items"), urls.count)
+        let title = Self.title(urls)
         let folderPath = path.joined(separator: "/")
+        var ended = false
         let handle = service.upload(phoneID: phoneID, urls: urls, placeId: placeID, path: folderPath, progress: { [weak self] progress in
             self?.updateActivity(id, progress)
         }, completion: { [weak self] result in
+            ended = true
             guard let self else { return }
             self.finishActivity(id)
             switch result {
@@ -978,7 +1139,9 @@ final class PhoneFilesModel: ObservableObject {
                 if error != .cancelled { self.show(error) }
             }
         })
-        activities.append(PhoneFilesActivity(id: id, kind: .upload, title: title, progress: PhoneTransferProgress(), cancellable: handle))
+        if !ended {
+            activities.append(PhoneFilesActivity(id: id, kind: .upload, title: title, progress: PhoneTransferProgress(), cancellable: handle))
+        }
         return true
     }
 

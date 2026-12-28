@@ -115,7 +115,7 @@ fn choose(app: &Rc<App>, content: &gtk::Box) {
             Some("macos") => format!("Mac · {}", n.host),
             Some("windows") => format!("Windows · {}", n.host),
             Some("linux") => format!("Linux · {}", n.host),
-            Some("ios") => format!("iPhone · {}", n.host),
+            Some("ios") => format!("{} · {}", t("pair.kind_ios"), n.host),
             _ => n.host.clone(),
         };
         let row = adw::ActionRow::builder().title(glib_escape(&n.name)).subtitle(glib_escape(&subtitle)).build();

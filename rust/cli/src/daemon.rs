@@ -58,14 +58,14 @@ pub const OWN_FEATURES: &[(&str, bool)] = &[
 /// Grant name (as `bridgey grants` shows it) to the phone's feature key and the words the phone uses.
 pub const GRANTS: &[(&str, &str, &str, &str)] = &[
     ("files", "files", "Send you files", "To Download/Bridgey/<this device>"),
-    ("clipboard", "clipboard", "Set your clipboard", "Text it copies lands on this phone"),
+    ("clipboard", "clipboard", "Set your clipboard", "Text it copies lands on your phone"),
     ("clipboard_request", "clipboard_request_draft1", "Ask for your clipboard", "You tap Send each time"),
     ("notify", "notify_draft1", "Send you notifications", "In Agent messages"),
     ("ask", "ask_draft1", "Ask you questions", "In Agent questions, with answer buttons"),
-    ("ring", "find_device", "Ring this phone", "Stops by itself after 60 seconds"),
+    ("ring", "find_device", "Ring your phone", "Stops by itself after 60 seconds"),
     ("battery", "battery", "See battery", "Level and charging"),
     ("codes", "agent_codes_draft1", "Read codes", "One-time codes your Mac finds in messages and mail"),
-    ("codes_detect", "codes_detect_draft1", "Detect codes", "Reads your code messages when no Mac is reading"),
+    ("codes_detect", "codes_detect_draft1", "Detect codes", "Reads your code messages when no other device is reading"),
     ("notifications", "agent_notifications_draft1", "Read your notifications", "Current notifications allowed by the phone; read only"),
 ];
 
@@ -1231,7 +1231,7 @@ pub fn refusal(p: &Value, peer: &str, me: &str) -> Option<CliError> {
 pub fn not_granted(phone: &str, grant: &str, me: &str) -> CliError {
     CliError::new(
         "not_granted",
-        format!("{phone} has not allowed \"{}\" for this device. Turn it on in Bridgey on the phone: Devices, {me}, Permissions (or ask with: bridgey grants request {grant}).", grant_title(grant)),
+        format!("{phone} has not allowed \"{}\" for this device. Turn it on in Bridgey there: Devices, {me}, Permissions (or ask with: bridgey grants request {grant}).", grant_title(grant)),
     )
     .with("feature", grant)
 }
@@ -1257,7 +1257,7 @@ pub fn no_agent_devices(peer: &Peer) -> CliError {
             format!("{} keeps this install restricted (paired over your tailnet): nothing is allowed until someone chooses \"Trust as my device\" there", peer.name),
         )
     } else {
-        CliError::new("incompatible", format!("{} runs a Bridgey without agent devices; update the app", peer.name))
+        CliError::new("incompatible", format!("The Bridgey on {} is too old to work with the bridgey command; update it there", peer.name))
     }
 }
 

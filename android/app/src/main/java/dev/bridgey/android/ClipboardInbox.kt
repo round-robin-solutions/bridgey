@@ -121,6 +121,9 @@ internal class ClipboardInbox(
 
     @Volatile var listener: (ClipInboxEvent) -> Unit = {}
 
+    /** An item of an offer is here whole (inline, pushed or fetched), for the clipboard history. */
+    @Volatile var onItem: (ReceivedClipOffer, ClipOfferItem) -> Unit = { _, _ -> }
+
     private val lock = Any()
     private var current: ReceivedClipOffer? = null
 
@@ -157,6 +160,7 @@ internal class ClipboardInbox(
             offer.items.forEach { item -> item.inline?.let { cache.writeComplete(offer.offerId, item.index, it) } }
         }
         listener(ClipInboxEvent.Received(received))
+        offer.items.filter { it.inline != null }.forEach { onItem(received, it) }
         if (offer.isText && offer.totalSize <= ClipLimits.TEXT_IN_MEMORY_BYTES) {
             val missing = offer.items.filterNot { cache.isComplete(offer.offerId, it.index) }
             if (missing.isEmpty()) {
@@ -171,6 +175,23 @@ internal class ClipboardInbox(
             writeItems(received)
         }
         evict()
+    }
+
+    /**
+     * Puts a clipboard history item back on this phone's clipboard as [item] with its [data], served from the cache like
+     * a received one, so it is never sent back to the computers by itself. False when Android would not take it.
+     */
+    fun putBack(item: ClipOfferItem, data: ByteArray, deviceId: String, peerName: String): Boolean {
+        val received = ReceivedClipOffer(ClipOffer(UUID.randomUUID().toString(), clock(), false, listOf(item)), deviceId, peerName, clock())
+        synchronized(lock) {
+            supersedeLocked()
+            current = received
+            pushedBytes = 0L
+            cache.saveOffer(received)
+            cache.writeComplete(received.offer.offerId, item.index, data)
+        }
+        evict()
+        return writer.write(IncomingClip.Items(received.offer.offerId, listOf(IncomingClipItem(item.index, item.mime, clipDisplayName(item))), false))
     }
 
     /** This phone's clipboard changed (a local copy, or text from the Mac): drop the current offer. */
@@ -264,6 +285,7 @@ internal class ClipboardInbox(
         }
         link.send("files.complete.ack", transferId)
         publishProgress()
+        onItem(inbound.received, inbound.item)
         if (inbound.fetched && inbound.waiting) {
             listener(ClipInboxEvent.Pasted(inbound.received.deviceId, inbound.received.peerName, inbound.item))
         }

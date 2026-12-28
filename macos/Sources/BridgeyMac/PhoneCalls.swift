@@ -280,7 +280,7 @@ func callsNoticeText(_ notice: CallsNotice, phone: String) -> String {
         return String(format: L10n.text("calls.notice.confirm", fallback: "Tap the notification on %@ to start the call."), phone)
     case let .refused(reason):
         switch reason {
-        case .disabled: return String(format: L10n.text("calls.notice.disabled", fallback: "%@ doesn\u{2019}t allow this Mac to call. Turn it on in Bridgey there: Settings > Calls."), phone)
+        case .disabled: return String(format: L10n.text("calls.notice.disabled", fallback: "%@ doesn\u{2019}t allow this Mac to call. Turn it on in Bridgey there: Settings > Notifications and calls > Calls window."), phone)
         case .permission: return String(format: L10n.text("calls.notice.permission", fallback: "Allow Bridgey\u{2019}s notifications or Phone access on %@."), phone)
         case .invalid: return L10n.text("calls.notice.invalid", fallback: "That number can\u{2019}t be called from here.")
         case .emergency: return L10n.text("calls.notice.emergency", fallback: "Call emergency numbers from your phone.")

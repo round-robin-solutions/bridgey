@@ -18,7 +18,6 @@ import dev.bridgey.android.activity.ActivityRecorder
 import dev.bridgey.android.remote.RemoteInputController
 import dev.bridgey.android.remote.RemoteInputPreferences
 import dev.bridgey.android.remote.RemoteInputTransport
-import dev.bridgey.android.remote.RemoteShortcuts
 import dev.bridgey.android.remote.remoteShortcutTargets
 import dev.bridgey.android.ui.UiPreferences
 import dev.bridgey.core.discovery.LocalDiscoveryIdentity
@@ -67,6 +66,10 @@ class BridgeyApplication : Application() {
         private set
     lateinit var uiPreferences: UiPreferences
         private set
+
+    /** Every app's notifications for 7 days, on this phone only. Off until turned on. */
+    lateinit var notificationHistory: dev.bridgey.android.history.NotificationHistory
+        private set
     lateinit var backgroundClipboardSource: ClipboardChangeSource
         private set
 
@@ -76,7 +79,7 @@ class BridgeyApplication : Application() {
     lateinit var remotePreferences: RemoteInputPreferences
         private set
 
-    /** Share screen with Macs (draft screen_draft1): consent, the stream and its state. */
+    /** Share screen with other devices (draft screen_draft1): consent, the stream and its state. */
     lateinit var screenShare: dev.bridgey.android.screen.ScreenShareHub
 
     /** The Mac controls the phone (phone_control_draft1): grants, the accessibility service and control sessions. */
@@ -105,8 +108,13 @@ class BridgeyApplication : Application() {
     // the clipboard (Android 10+ forbids it in the background), so a foreground clip change is sent
     // automatically. The coordinator applies the skip rules, de-duplication and loop prevention.
     private var startedActivityCount = 0
+
+    /** The share sheet, a computer's screen and the camera show no cards, so they do not count here. */
+    private var startedMainActivities = 0
     private var clipListenerRegistered = false
     internal val clipboardContext = ClipboardContextActions()
+    /** Send last screenshot or recording, on the connection notification. */
+    internal val lastShots by lazy { LastShotSender(this, PairingShotLink(pairing), applicationScope) }
     private val clipboardFocusListeners = mutableMapOf<Activity, android.view.ViewTreeObserver.OnWindowFocusChangeListener>()
     private val localClipboardActionActivities = mutableSetOf<Activity>()
     private val clipboardChangeListener = ClipboardManager.OnPrimaryClipChangedListener { readAndAutoSendClipboard() }
@@ -158,6 +166,7 @@ class BridgeyApplication : Application() {
         uiPreferences = UiPreferences(this)
         activityLog = ActivityLog(File(noBackupFilesDir, ActivityLog.FILE_NAME), Executors.newSingleThreadExecutor())
         activity = ActivityRecorder(activityLog, pairing, applicationScope) { uiPreferences.showPreviews.value }.also { it.start() }
+        applicationScope.launch { uiPreferences.showPreviews.collect { on -> if (!on) activityLog.forgetDetails() } }
         startSettingsSync()
         backgroundClipboardSource = LogcatClipboardSource(
             this,
@@ -218,6 +227,8 @@ class BridgeyApplication : Application() {
         }
         startRemoteInput()
         startCodeAccess()
+        notificationHistory = dev.bridgey.android.history.NotificationHistory.create(this) { codeAccess.redactedPlaceholder }.also { it.start() }
+        pairing.keptOutOfHistory = { it in notificationHistory.choices.value.excluded }
         startUpdateAll()
         startCamera()
         startBlockedNumbers()
@@ -225,8 +236,10 @@ class BridgeyApplication : Application() {
         screenShare = dev.bridgey.android.screen.ScreenShareHub(this, pairing, { startedActivityCount > 0 }, phoneControl = { phoneControlOrNull })
         pairing.screenListener = screenShare
         startDisplay()
+        startSharing()
         busyMonitor.start()
         registerForegroundClipboardWatcher()
+        BridgeyNotices(this, pairing, applicationScope) { startedMainActivities > 0 }.start()
         if (preferences.getBoolean(PREFERENCE_ENABLED, true)) enableBridgey()
     }
 
@@ -270,7 +283,7 @@ class BridgeyApplication : Application() {
         applicationScope.launch {
             // Any synced setting changed here (Settings, setup, shortcuts, a Mac's change being applied): the
             // controller stamps only what differs from its record, so applied changes are never sent back.
-            combine(settings.state, uiPreferences.reduceMotion, uiPreferences.showPreviews) { _, _, _ -> }.collect { sync.localChanged() }
+            combine(settings.state, uiPreferences.showPreviews) { _, _ -> }.collect { sync.localChanged() }
         }
     }
 
@@ -366,6 +379,7 @@ class BridgeyApplication : Application() {
             object : RemoteInputTransport {
                 override fun send(deviceId: String, kind: String, payload: ByteArray) = pairing.sendRemoteInput(deviceId, kind, payload)
                 override fun isAvailable(deviceId: String) = pairing.isFeatureAvailable(BridgeyFeature.REMOTE_INPUT, deviceId)
+                override fun allowsEdit(deviceId: String) = pairing.remoteEditAvailable(deviceId)
             },
             clock = android.os.SystemClock::elapsedRealtime,
         )
@@ -382,14 +396,31 @@ class BridgeyApplication : Application() {
                 }
             }
         }
-        val shortcuts = RemoteShortcuts(this)
         applicationScope.launch {
-            // A session ends when its Mac disconnects or stops allowing it; the launcher's
-            // Remote control quick action follows the same rule.
+            // A session ends when its Mac disconnects or stops allowing it.
             combine(pairing.connections, settings.state) { connections, _ -> connections }.collect { connections ->
                 remoteInput.connectionsChanged(connections.mapTo(HashSet()) { it.deviceId })
-                shortcuts.publish(remoteShortcutTargets(connections) { settings.isEnabled(BridgeyFeature.REMOTE_INPUT, it) })
             }
+        }
+    }
+
+    /** The launcher's quick actions, computers in Android's share sheet, and a word about waiting files that were not sent. */
+    private fun startSharing() {
+        pairing.waitingFiles.onEnded = { end ->
+            end.names.forEach { name ->
+                activityLog.record(dev.bridgey.android.activity.ActivityKind.FILE_FAILED, end.deviceId, end.deviceName, fileName = name)
+            }
+            dev.bridgey.android.sharing.WaitingFilesNotifier.show(this, end, uiPreferences.showPreviews.value)
+        }
+        val shortcuts = dev.bridgey.android.sharing.AppShortcuts(this)
+        applicationScope.launch {
+            // Remote control is offered only while both sides allow it.
+            combine(pairing.connections, pairing.trustedDevices, settings.state) { connections, paired, state ->
+                dev.bridgey.android.sharing.appShortcuts(
+                    paired, remoteShortcutTargets(connections) { settings.isEnabled(BridgeyFeature.REMOTE_INPUT, it) },
+                    state.lastSharedMac, shortcuts.max,
+                )
+            }.distinctUntilChanged().collect(shortcuts::publish)
         }
     }
 
@@ -473,9 +504,12 @@ class BridgeyApplication : Application() {
     private fun registerForegroundClipboardWatcher() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
-                if (activity is ClipboardCaptureActivity && activity.intent?.action == ClipboardCaptureActivity.ACTION_OPEN_CONTEXT) {
+                // The last screenshot window too: a copy made earlier must not go now and take the screenshot's place.
+                if (activity is LastShotActivity ||
+                    activity is ClipboardCaptureActivity && activity.intent?.action == ClipboardCaptureActivity.ACTION_OPEN_CONTEXT) {
                     localClipboardActionActivities.add(activity)
                 }
+                if (activity is MainActivity) startedMainActivities++
                 if (startedActivityCount++ == 0 && !clipListenerRegistered) {
                     getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipboardChangeListener)
                     clipListenerRegistered = true
@@ -485,6 +519,7 @@ class BridgeyApplication : Application() {
             override fun onActivityStopped(activity: Activity) {
                 localClipboardActionActivities.remove(activity)
                 startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                if (activity is MainActivity) startedMainActivities = (startedMainActivities - 1).coerceAtLeast(0)
                 if (startedActivityCount == 0 && clipListenerRegistered) {
                     getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipboardChangeListener)
                     clipListenerRegistered = false
@@ -494,6 +529,8 @@ class BridgeyApplication : Application() {
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) {
+                // It has no use for the clipboard, and Android tells the person whenever an app reads it.
+                if (activity is LastShotActivity) return
                 val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
                     if (focused) observeClipboardContext()
                     // Multi-resume can keep us started/resumed while another app edits the
@@ -565,6 +602,7 @@ class BridgeyApplication : Application() {
         getSharedPreferences("bridgey", MODE_PRIVATE).edit().putBoolean(PREFERENCE_ENABLED, true).apply()
         if (isBridgeyEnabled) return
         isBridgeyEnabled = true
+        OffNotice.cancel(this)
         networkWatcher.start()
         pairing.start()
         discovery.start()

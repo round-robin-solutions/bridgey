@@ -18,7 +18,13 @@ import org.json.JSONObject
 enum class SetupPath { QUICK, ADVANCED }
 
 /** The quick path's steps on Android, in order. Done follows the last one. */
-enum class QuickStep { PAIR, NOTIFICATION_ACCESS, BATTERY }
+enum class QuickStep {
+    PAIR,
+    /** Android 13 and later: Bridgey's own notifications (the Send copied item button, received files, requests). */
+    NOTIFICATIONS,
+    NOTIFICATION_ACCESS,
+    BATTERY,
+}
 
 /** How a quick step ended: done (granted or paired) or skipped (not granted; Settings still offers it). */
 enum class StepOutcome { DONE, SKIPPED }
@@ -114,10 +120,6 @@ data class SetupState(
 ) {
     val finished: Boolean get() = screen is SetupScreen.Done
 
-    /** "2 of 3" on a quick step; null elsewhere (questions count the steps left instead). */
-    val position: Pair<Int, Int>?
-        get() = (screen as? SetupScreen.Quick)?.let { (it.step.ordinal + 1) to QuickStep.entries.size }
-
     val skipped: Set<QuickStep> get() = outcomes.filterValues { it == StepOutcome.SKIPPED }.keys
 
     /** Something was chosen, so leaving asks first ("Your choices so far are kept"). */
@@ -207,6 +209,30 @@ data class SetupState(
 }
 
 object SetupFlow {
+    /** Android 13, where an app asks before it may show notifications. */
+    private const val ASKS_FOR_NOTIFICATIONS_SDK = 33
+
+    /** The quick path's steps on this phone. */
+    fun quickSteps(facts: SetupFacts): List<QuickStep> =
+        QuickStep.entries.filter { it != QuickStep.NOTIFICATIONS || facts.sdkInt >= ASKS_FOR_NOTIFICATIONS_SDK }
+
+    /** "2 of 4" on a quick step; null elsewhere (questions count the steps left instead). */
+    fun position(state: SetupState, facts: SetupFacts): Pair<Int, Int>? =
+        (state.screen as? SetupScreen.Quick)?.let { screen -> quickSteps(facts).let { (it.indexOf(screen.step) + 1) to it.size } }
+
+    /** The quick step after (or with [by] -1 before) [step] on this phone. */
+    private fun quickStep(step: QuickStep, facts: SetupFacts, by: Int = 1): QuickStep? =
+        quickSteps(facts).let { it.getOrNull(it.indexOf(step) + by) }
+
+    /**
+     * Battery was asked about here, whatever the answer: the one-time question after setup would only repeat it.
+     */
+    fun answersBattery(state: SetupState, event: SetupEvent): Boolean = when (state.screen) {
+        SetupScreen.Quick(QuickStep.BATTERY) -> event == SetupEvent.Next || event == SetupEvent.Skip || event == SetupEvent.Finish
+        SetupScreen.Permissions -> event == SetupEvent.Continue
+        else -> false
+    }
+
     fun reduce(state: SetupState, event: SetupEvent, facts: SetupFacts = SetupFacts()): SetupState {
         val screen = state.screen
         return when (event) {
@@ -215,14 +241,14 @@ object SetupFlow {
             SetupEvent.Next -> when (screen) {
                 is SetupScreen.Quick -> {
                     val marked = state.markIfOpen(screen.step, StepOutcome.SKIPPED)
-                    val next = QuickStep.entries.getOrNull(screen.step.ordinal + 1)
+                    val next = quickStep(screen.step, facts)
                     marked.copy(screen = next?.let(SetupScreen::Quick) ?: SetupScreen.Done(SetupPath.QUICK))
                 }
                 else -> state
             }
             SetupEvent.Skip -> when (screen) {
                 is SetupScreen.Quick -> {
-                    val next = QuickStep.entries.getOrNull(screen.step.ordinal + 1)
+                    val next = quickStep(screen.step, facts)
                     state.markIfOpen(screen.step, StepOutcome.SKIPPED)
                         .copy(screen = next?.let(SetupScreen::Quick) ?: SetupScreen.Done(SetupPath.QUICK))
                 }
@@ -234,7 +260,7 @@ object SetupFlow {
                 else -> state
             }
             is SetupEvent.StepDone -> state.copy(outcomes = state.outcomes + (event.step to StepOutcome.DONE))
-            SetupEvent.Back -> back(state)
+            SetupEvent.Back -> back(state, facts)
             is SetupEvent.StartQuestions -> if (screen == SetupScreen.Intro) advance(started(state, event.chosen), facts) else state
             is SetupEvent.Answer -> {
                 val question = SetupQuestions.question(event.id)
@@ -290,10 +316,10 @@ object SetupFlow {
     }
 
     /** One step back. Leaving setup from its first screen is [SetupBack]'s decision, not a step. */
-    private fun back(state: SetupState): SetupState = when (val screen = state.screen) {
+    private fun back(state: SetupState, facts: SetupFacts): SetupState = when (val screen = state.screen) {
         SetupScreen.Welcome -> state
         is SetupScreen.Quick -> {
-            val previous = QuickStep.entries.getOrNull(screen.step.ordinal - 1)
+            val previous = quickStep(screen.step, facts, by = -1)
             state.copy(screen = previous?.let(SetupScreen::Quick) ?: SetupScreen.Welcome)
         }
         SetupScreen.Intro -> if (state.entry == SetupScreen.Intro) state else state.copy(screen = SetupScreen.Welcome)
@@ -333,6 +359,16 @@ object SetupFlow {
     fun neededPermissions(state: SetupState, facts: SetupFacts): List<SetupPermission> {
         val effective = effective(state.copy(refused = emptySet()), facts)
         return SetupQuestions.permissions.filter { it.needed(effective) }
+    }
+
+    /**
+     * [kind] was just allowed: the answer that needed it takes effect now. While Phone was not allowed, Bridgey turned
+     * direct calls off again every time it came to the front.
+     */
+    fun changesOnceAllowed(state: SetupState, kind: PermissionKind): List<SettingChange> {
+        val chosen = overlay(state.copy(refused = state.refused - kind))
+        val calls = kind == PermissionKind.PHONE_CALLS && chosen[SetupSetting.FEATURE_CALLS] == "true" && chosen[SetupSetting.DIRECT_CALLS] == "true"
+        return if (calls) listOf(SettingChange.on(SetupSetting.DIRECT_CALLS)) else emptyList()
     }
 
     /** The permissions page shows when something needed is not allowed yet. */

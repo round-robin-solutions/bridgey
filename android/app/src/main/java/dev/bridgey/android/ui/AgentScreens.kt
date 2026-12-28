@@ -28,11 +28,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -40,9 +42,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +78,7 @@ import dev.bridgey.android.agents.GrantPreset
 import dev.bridgey.android.agents.GrantShown
 import dev.bridgey.android.agents.GrantView
 import dev.bridgey.android.agents.GrantWindow
+import dev.bridgey.android.agents.ServerFilesBlock
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.SpringTabIndicator
 import dev.bridgey.android.ui.motion.springIn
@@ -82,7 +90,7 @@ import dev.bridgey.android.ui.theme.OnBand
 import dev.bridgey.android.ui.theme.ScreenBackdrop
 import dev.bridgey.android.ui.search.settingsSearchScroll
 
-/** An agent's page, "Devices and permissions": its grants and its activity. */
+/** An agent's page: its grants, its activity, and files the person sends it. */
 data class AgentPageState(
     val ring: DeviceRing,
     val info: AgentInfo,
@@ -96,6 +104,10 @@ data class AgentPageState(
     val now: Long,
     /** Paired over the tailnet and restricted until trusted: shows Trust as my device. */
     val overTailnet: Boolean = false,
+    /** Why it cannot take a file from this phone now; null when it can. */
+    val filesBlocked: ServerFilesBlock? = null,
+    /** Files on their way to or from it. */
+    val live: List<LiveCard> = emptyList(),
 )
 
 class AgentPageActions(
@@ -108,6 +120,10 @@ class AgentPageActions(
     val export: () -> Unit = {},
     val clear: () -> Unit = {},
     val trustAsDevice: () -> Unit = {},
+    val sendFile: () -> Unit = {},
+    /** Says why Send file cannot run. */
+    val explain: (String) -> Unit = {},
+    val live: LiveActions = LiveActions(),
 )
 
 enum class AgentTab { PERMISSIONS, ACTIVITY }
@@ -121,7 +137,7 @@ private val AgentBand = 160.dp
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun AgentDeviceScreen(state: AgentPageState, actions: AgentPageActions) {
+fun AgentDeviceScreen(state: AgentPageState, actions: AgentPageActions, snackbar: SnackbarHostState? = null) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var tab by rememberSaveable { mutableStateOf(AgentTab.PERMISSIONS) }
@@ -129,6 +145,9 @@ fun AgentDeviceScreen(state: AgentPageState, actions: AgentPageActions) {
     var askingPreset by remember { mutableStateOf<GrantPreset?>(null) }
     var clearing by remember { mutableStateOf(false) }
     val motion = LocalMotion.current
+    // A file on its way shows its progress under Activity.
+    val transferring = state.live.any { it is LiveCard.Transfer && it.transfer.active || it is LiveCard.Batch && it.active }
+    LaunchedEffect(transferring) { if (transferring) tab = AgentTab.ACTIVITY }
     ScreenBackdrop(bandHeight = statusTop + AgentBand, modifier = Modifier.semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {
             OnBand {
@@ -137,6 +156,7 @@ fun AgentDeviceScreen(state: AgentPageState, actions: AgentPageActions) {
                     AgentHeader(state)
                 }
             }
+            AgentMainAction(state, actions, Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp).fillMaxWidth())
             AgentTabs(tab, { tab = it }, Modifier.padding(top = 16.dp))
             AnimatedContent(
                 targetState = tab,
@@ -149,8 +169,13 @@ fun AgentDeviceScreen(state: AgentPageState, actions: AgentPageActions) {
                     AgentTab.PERMISSIONS -> AgentPermissions(state, padding, onTrust = actions.trustAsDevice, onSwitch = { grant, on ->
                         if (on) asking = grant else actions.setGrant(grant, false, null)
                     }, onPreset = { askingPreset = it })
-                    AgentTab.ACTIVITY -> AgentActivity(state, padding, actions.export) { clearing = true }
+                    AgentTab.ACTIVITY -> AgentActivity(state, padding, actions.live, actions.export) { clearing = true }
                 }
+            }
+        }
+        snackbar?.let { host ->
+            SnackbarHost(host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) { data ->
+                Snackbar(data, Modifier.springIn(), containerColor = BridgeyTheme.colors.onSurface, contentColor = BridgeyTheme.colors.background, shape = RoundedCornerShape(16.dp))
             }
         }
     }
@@ -180,7 +205,7 @@ fun AgentDeviceScreen(state: AgentPageState, actions: AgentPageActions) {
 @Composable
 private fun AgentBar(state: AgentPageState, actions: AgentPageActions) {
     var menu by remember { mutableStateOf(false) }
-    PageBar(title = stringResource(R.string.agent_page), onBack = actions.back) {
+    PageBar(title = null, onBack = actions.back) {
         Box {
             BarIconButton(BridgeyIcons.MoreVert, stringResource(R.string.device_more), { menu = true })
             DropdownMenu(
@@ -196,7 +221,7 @@ private fun AgentBar(state: AgentPageState, actions: AgentPageActions) {
                         leadingIcon = { Icon(BridgeyIcons.PowerSettingsNew, null) },
                         onClick = { menu = false; actions.disconnect() },
                     )
-                } else if (state.ring.reconnect?.disconnectedByUser == true) {
+                } else {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.device_connect, state.ring.name)) },
                         leadingIcon = { Icon(BridgeyIcons.Link, null) },
@@ -210,6 +235,34 @@ private fun AgentBar(state: AgentPageState, actions: AgentPageActions) {
                 )
             }
         }
+    }
+}
+
+/** Send file while the server is connected, else Connect. A server that cannot take files says why. */
+@Composable
+private fun AgentMainAction(state: AgentPageState, actions: AgentPageActions, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    if (!state.connected) {
+        GradientButton(
+            text = stringResource(R.string.device_connect, state.ring.name), icon = BridgeyIcons.Link, onClick = actions.connect,
+            height = 48.dp, textStyle = BridgeyType.label, modifier = modifier.testTag("agent-connect"),
+        )
+        return
+    }
+    val blocked = state.filesBlocked?.let { serverFilesText(context, it, state.ring.name) }
+    val sendFile = { blocked?.let(actions.explain) ?: actions.sendFile() }
+    if (blocked == null) {
+        GradientButton(
+            text = stringResource(R.string.agent_send_file), icon = BridgeyIcons.AttachFile, onClick = sendFile,
+            height = 48.dp, textStyle = BridgeyType.label, modifier = modifier.testTag("agent-send-file"),
+        )
+    } else {
+        val unavailable = stringResource(R.string.device_action_unavailable)
+        OutlinePillButton(
+            stringResource(R.string.agent_send_file), BridgeyIcons.AttachFile, sendFile,
+            modifier.testTag("agent-send-file").semantics { stateDescription = unavailable },
+            contentColor = BridgeyTheme.colors.onSurfaceVariant,
+        )
     }
 }
 
@@ -379,9 +432,12 @@ private fun AgentPermissions(
 }
 
 @Composable
-private fun AgentActivity(state: AgentPageState, contentPadding: PaddingValues, export: () -> Unit, clear: () -> Unit) {
+private fun AgentActivity(state: AgentPageState, contentPadding: PaddingValues, liveActions: LiveActions, export: () -> Unit, clear: () -> Unit) {
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        itemsIndexed(state.live, key = { _, card -> card.key }) { index, card ->
+            LiveCardRow(card, liveActions, first = index == 0, last = index == state.live.lastIndex)
+        }
         item(key = "actions") {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinePillButton(stringResource(R.string.agent_export), BridgeyIcons.IosShare, export, Modifier.testTag("agent-export"), enabled = state.activity.isNotEmpty())

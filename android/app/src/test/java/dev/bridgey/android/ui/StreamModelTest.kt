@@ -3,8 +3,11 @@ package dev.bridgey.android.ui
 import dev.bridgey.android.FileTransferState
 import dev.bridgey.android.PairingState
 import dev.bridgey.android.TrustedDevice
+import dev.bridgey.android.activity.ActivityCategory
 import dev.bridgey.android.activity.ActivityItem
 import dev.bridgey.android.activity.ActivityKind
+import dev.bridgey.android.activity.ActivityPeer
+import dev.bridgey.android.activity.ActivityPeerState
 import dev.bridgey.android.activity.TransferOutcome
 import dev.bridgey.android.activity.transferOutcome
 import dev.bridgey.android.ui.motion.MotionMode
@@ -104,7 +107,7 @@ class StreamModelTest {
     @Test
     fun streamGroupsByDayFiltersAndMarksRailEnds() {
         val items = listOf(
-            item(5, ActivityKind.CLIPBOARD_SENT, "b", 1),
+            item(5, ActivityKind.PING_SENT, "b", 1),
             item(4, ActivityKind.CALL_SHOWN, "b", 30),
             item(3, ActivityKind.FILE_RECEIVED, "c", 60),
             item(2, ActivityKind.NOTIFICATIONS_SHOWN, "b", 60 * 24),
@@ -128,6 +131,28 @@ class StreamModelTest {
         )
     }
 
+    /** Report 1, bug 2: a copy or alert for several devices was on one device's page only. */
+    @Test
+    fun anItemForSeveralDevicesIsOnEachOfTheirPages() {
+        val shared = item(1, ActivityKind.NOTIFICATIONS_SHOWN, "a", 1).copy(
+            peers = listOf(ActivityPeer("a", "A", ActivityPeerState.DELIVERED), ActivityPeer("b", "B", ActivityPeerState.QUIET)),
+        )
+        fun onPage(id: String) = streamRows(listOf(shared), StreamFilter.ALL, id, now, zone).any { it.key == "item:1" }
+        assertTrue(onPage("a"))
+        assertTrue(onPage("b"))
+        assertFalse(onPage("c"))
+    }
+
+    /** Clips recorded by earlier versions: they have their own screen now. */
+    @Test
+    fun streamLeavesClipsOut() {
+        val clips = ActivityKind.entries.filter { it.category == ActivityCategory.CLIPBOARD }
+        val items = (clips + ActivityKind.FILE_RECEIVED).mapIndexed { index, kind -> item(index.toLong(), kind, "a", index.toLong()) }
+        val shown = streamRows(items, StreamFilter.ALL, null, now, zone).filterIsInstance<StreamRow.Item>().map { it.item.kind }
+        assertEquals(listOf(ActivityKind.FILE_RECEIVED), shown)
+        assertFalse(StreamFilter.CLIPBOARD in StreamFilter.chips)
+    }
+
     @Test
     fun streamDropsItemsPastSevenDays() {
         val items = listOf(item(1, ActivityKind.PING_SENT, "a", 60 * 24 * 8))
@@ -142,6 +167,72 @@ class StreamModelTest {
             FileTransferState("3", "c.pdf", "File transfer failed", active = false, progressPercent = null, startedAtMillis = 3, retryable = true),
         ).associateBy { it.id }
         assertEquals(listOf("3", "1"), liveTransfers(transfers).map { it.id })
+    }
+
+    @Test
+    fun filesSentTogetherShareOneCard() {
+        val batch = dev.bridgey.android.TransferBatch("p1", total = 30, photos = true)
+        fun photo(id: String, at: Long, active: Boolean, queued: Boolean = false, percent: Int? = null) = FileTransferState(
+            id, "$id.jpg", "status", active, percent, startedAtMillis = at, retryable = !active,
+            deviceId = "a", deviceName = "Work Mac", queued = queued, outgoing = true, batch = batch,
+        )
+        val single = FileTransferState("z", "z.pdf", "Receiving z.pdf: 10%", active = true, progressPercent = 10, startedAtMillis = 1, outgoing = false)
+        val rows = listOf(photo("p5", 5, active = true, percent = 50), photo("p2", 2, active = false), photo("p6", 6, active = true, queued = true), single)
+        val cards = transferCards(rows.associateBy { it.id })
+        val card = cards[0] as LiveCard.Batch
+        assertEquals("transfer:p1", card.key)
+        assertEquals(listOf("p5", "p2", "p6"), card.rows.map { it.id })
+        assertEquals(27, card.done)
+        assertEquals(1, card.failed)
+        assertEquals("p5", card.current?.id)
+        assertEquals(27.5f / 30f, card.progress!!, 0.0001f)
+        assertTrue(card.cancelAll)
+        assertEquals(LiveCard.Transfer(single), cards[1])
+
+        // Only one is left to retry: its own card names it.
+        assertEquals(listOf(LiveCard.Transfer(rows[1])), transferCards(mapOf("p2" to rows[1])))
+    }
+
+    @Test
+    fun aTransferCardSaysNothingTwice() {
+        fun t(status: String, active: Boolean = true) = FileTransferState("1", "a: b.pdf", status, active, null)
+        assertEquals("12 MB of 40 MB \u00B7 3 MB/s", compactTransferStatus(t("Sending a: b.pdf: 30% \u00B7 12 MB of 40 MB \u00B7 3 MB/s"), "Preparing"))
+        assertEquals("12 MB из 40 MB", compactTransferStatus(t("Отправка a: b.pdf: 30% \u00B7 12 MB из 40 MB"), "Preparing"))
+        assertEquals("Queued", compactTransferStatus(t("Queued"), "Preparing"))
+        // Why it ended stays whole.
+        assertEquals("Transfer stalled: no data", compactTransferStatus(t("Transfer stalled: no data", active = false), "Preparing"))
+    }
+
+    @Test
+    fun homeShowsTheTargetFirstAndServersAfterComputers() {
+        val trusted = listOf(TrustedDevice("s", "OVH", platform = "cli"), TrustedDevice("p", "Personal Mac"), TrustedDevice("w", "Work Mac"))
+        val rings = deviceRings(trusted, listOf(peer("z", "Studio")), PairingState.Connected("s", "OVH"))
+        assertEquals(listOf("w", "p", "s", "z"), homeRings(rings, "w").map { it.deviceId })
+        assertEquals(listOf("p", "w", "s", "z"), homeRings(rings, null).map { it.deviceId })
+    }
+
+    @Test
+    fun iPhonesAndIPadsAreNotLaptops() {
+        assertEquals("ios", devicePlatform(null, "ios", "Anna's phone"))
+        assertEquals("ipados", devicePlatform(null, "ios", "Anna's iPad"))
+        // Away, or trusted as a device again: only the name is left.
+        assertEquals("ipados", devicePlatform("device", null, "Anna's iPad"))
+        assertEquals("ios", devicePlatform(null, null, "Anna's iPhone"))
+        assertEquals("cli", devicePlatform("cli", null, "iPad backup server"))
+        assertEquals("macos", devicePlatform(null, "macos", "Work Mac"))
+        // A Mac that is away says nothing either; a name that tells nothing stays unknown.
+        assertEquals("macos", devicePlatform("device", null, "Work Mac"))
+        assertEquals("macos", devicePlatform(null, null, "Anna's MacBook Pro"))
+        assertEquals("windows", devicePlatform(null, "windows", "Mac replacement"))
+        assertNull(devicePlatform("device", null, "Office"))
+    }
+
+    @Test
+    fun homeKeepsTheMediaCardForAMomentAfterAPause() {
+        assertTrue(showsHomeMedia(playing = true, lastPlayedAt = 0, now = now))
+        assertTrue(showsHomeMedia(playing = false, lastPlayedAt = now - 60_000, now = now))
+        assertFalse(showsHomeMedia(playing = false, lastPlayedAt = now - HOME_MEDIA_LINGER_MILLIS, now = now))
+        assertFalse(showsHomeMedia(playing = false, lastPlayedAt = 0, now = now))
     }
 
     @Test
@@ -173,12 +264,10 @@ class StreamModelTest {
     }
 
     @Test
-    fun motionStillsWhenReducedOrAnimatorScaleIsZero() {
-        assertEquals(MotionMode.Full, resolveMotion(1f, reduceMotion = false).mode)
-        assertEquals(MotionMode.Fade, resolveMotion(1f, reduceMotion = true).mode)
-        assertEquals(MotionMode.Instant, resolveMotion(0f, reduceMotion = false).mode)
-        assertEquals(MotionMode.Instant, resolveMotion(0f, reduceMotion = true).mode)
-        val full = resolveMotion(1f, false)
+    fun motionStillsWhenAndroidRemovesAnimations() {
+        assertEquals(MotionMode.Full, resolveMotion(1f).mode)
+        assertEquals(MotionMode.Instant, resolveMotion(0f).mode)
+        val full = resolveMotion(1f)
         assertEquals(0.5f, full.pop.dampingRatio)
         assertEquals(600f, full.pop.stiffness)
         assertEquals(0.6f, full.small.dampingRatio)
@@ -187,7 +276,6 @@ class StreamModelTest {
         assertEquals(380f, full.page.stiffness)
         assertEquals(0.15f, full.pageSlideFraction)
         assertEquals(0.92f, full.pressScaleButton)
-        assertEquals(150, resolveMotion(1f, true).fade.durationMillis)
     }
 
     @Test

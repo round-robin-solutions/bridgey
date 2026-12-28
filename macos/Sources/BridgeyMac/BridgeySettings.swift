@@ -26,15 +26,16 @@ enum BridgeyFeature: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .clipboard: "Clipboard"
-        case .files: "File transfer"
-        case .notifications: "Android notifications"
-        case .battery: "Battery status"
-        case .findDevice: "Find Device"
-        case .ping: "Ping"
-        case .links: "Web links"
-        case .media: "Media controls"
-        case .calls: "Calls from Mac"
+        // As their cards in Settings.
+        case .clipboard: L10n.text("settings.clipboard", fallback: "Clipboard")
+        case .files: L10n.text("settings.files", fallback: "Files")
+        case .notifications: L10n.text("settings.notifications", fallback: "Notifications")
+        case .battery: L10n.text("settings.card.battery", fallback: "Battery")
+        case .findDevice: L10n.text("settings.card.find", fallback: "Find device")
+        case .ping: L10n.text("settings.card.ping", fallback: "Ping")
+        case .links: L10n.text("settings.card.links", fallback: "Links")
+        case .media: L10n.text("sync.name.media", fallback: "Media controls")
+        case .calls: L10n.text("settings.calls", fallback: "Calls")
         case .callQuiet: L10n.text("callMedia.title", fallback: "Quiet media during calls")
         case .remoteInput: L10n.text("settings.remoteControl", fallback: "Remote control")
         case .macActions: L10n.text("settings.macActions", fallback: "Mac actions")
@@ -90,6 +91,9 @@ final class BridgeySettings: ObservableObject {
     @Published private(set) var notificationHistoryEnabled: Bool
     /// Mute <App> on this Mac (NotificationAppOff.swift): apps whose alerts show nothing here.
     @Published private(set) var mutedAlertApps: MutedAlertApps
+    /// Settings > Devices > Rename: what this Mac calls a paired device, by device ID. Never sent or synced.
+    @Published private(set) var localDeviceNames: [String: String]
+    nonisolated static let localDeviceNamesKey = "settings.deviceNames"
     /// Settings > Privacy > Show previews in activity. On by default.
     @Published private(set) var showActivityPreviews: Bool
     /// Settings > Privacy > Logging: what reaches the unified log and exported diagnostics. Per Mac.
@@ -106,6 +110,8 @@ final class BridgeySettings: ObservableObject {
     @Published private(set) var reduceMotion: Bool
     /// Settings > General > Animate the menu bar panel: movement and fade (default) or fade only.
     @Published private(set) var panelMotion: MenuBarPanelMotion
+    /// Settings > App > Panel layout: Standard (default) or Wide. This Mac only, not synced.
+    @Published private(set) var panelLayout: PanelLayout
     /// Automatic clipboard for every device. On by default, like Universal Clipboard.
     @Published private(set) var autoClipboardEnabled: Bool
     /// Per-device Automatic clipboard; a missing entry follows the global switch.
@@ -205,10 +211,12 @@ final class BridgeySettings: ObservableObject {
         hasCompletedOnboarding = storedDefaults.bool(forKey: "settings.onboarding.completed")
         notificationHistoryEnabled = storedDefaults.bool(forKey: "settings.notificationHistory.enabled")
         mutedAlertApps = MutedAlertApps(storedDefaults.dictionary(forKey: MutedAlertApps.defaultsKey) as? [String: String] ?? [:])
+        localDeviceNames = storedDefaults.dictionary(forKey: Self.localDeviceNamesKey) as? [String: String] ?? [:]
         shareActivityStatus = storedDefaults.object(forKey: "settings.presence.share") as? Bool ?? true
         showActivityPreviews = storedDefaults.object(forKey: "settings.activity.previews") as? Bool ?? true
         reduceMotion = storedDefaults.bool(forKey: "settings.reduceMotion")
         panelMotion = MenuBarPanelMotion(rawValue: storedDefaults.string(forKey: MenuBarPanelMotion.defaultsKey) ?? "") ?? .move
+        panelLayout = PanelLayout.stored(storedDefaults.string(forKey: PanelLayout.defaultsKey))
         ringForIncomingCalls = storedDefaults.object(forKey: "settings.calls.ring") as? Bool ?? true
         otherAppCallPolicy = MacOtherAppCallPolicy(rawValue: storedDefaults.string(forKey: "settings.calls.otherApps") ?? "") ?? .ask
         callMediaMode = CallMediaMode(rawValue: storedDefaults.string(forKey: "settings.calls.quiet.mode") ?? "") ?? .pauseThenMute
@@ -300,6 +308,13 @@ final class BridgeySettings: ObservableObject {
     func setNotificationHistoryEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: "settings.notificationHistory.enabled")
         notificationHistoryEnabled = enabled
+    }
+
+    /// An empty name goes back to the device's own.
+    func setLocalDeviceName(_ value: String, for deviceID: String) {
+        let name = String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        localDeviceNames[deviceID] = name.isEmpty ? nil : name
+        defaults.set(localDeviceNames, forKey: Self.localDeviceNamesKey)
     }
 
     func muteAlertApp(_ packageName: String, name: String) {
@@ -460,6 +475,11 @@ final class BridgeySettings: ObservableObject {
         panelMotion = motion
     }
 
+    func setPanelLayout(_ layout: PanelLayout) {
+        defaults.set(layout.rawValue, forKey: PanelLayout.defaultsKey)
+        panelLayout = layout
+    }
+
     func setAutoClipboard(_ enabled: Bool) {
         defaults.set(enabled, forKey: "settings.autoClipboard.enabled")
         autoClipboardEnabled = enabled
@@ -557,6 +577,7 @@ final class BridgeySettings: ObservableObject {
             defaults.removeObject(forKey: "settings.device.\(deviceID).\(feature.rawValue)")
         }
         deviceFeatures.removeValue(forKey: deviceID)
+        if localDeviceNames[deviceID] != nil { setLocalDeviceName("", for: deviceID) }
         if agentDevices.remove(deviceID) != nil { defaults.set(Array(agentDevices).sorted(), forKey: Self.agentDevicesKey) }
         defaults.removeObject(forKey: Self.autoClipboardDevicePrefix + deviceID)
         autoClipboardDevices.removeValue(forKey: deviceID)

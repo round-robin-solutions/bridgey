@@ -864,14 +864,14 @@ final class MacScreenShare: ObservableObject {
 /// Display stop reasons as the session log shows them.
 func displayAuditReasonText(_ reason: String) -> String {
     switch DisplayStopReason(rawValue: reason) {
-    case .user, .leftScreen: L10n.text("display.log.phone", fallback: "Stopped on the phone")
-    case .screenOff: L10n.text("remote.reason.screenOff", fallback: "Phone screen turned off")
+    case .user, .leftScreen: L10n.text("display.log.phone", fallback: "Stopped on the other device")
+    case .screenOff: L10n.text("remote.reason.screenOff", fallback: "The other device\u{2019}s screen turned off")
     case .localStop: L10n.text("remote.reason.localStop", fallback: "Stopped on this Mac")
     case .disabled: L10n.text("display.log.disabled", fallback: "Ended: permission turned off")
     case .permission: L10n.text("display.log.permission", fallback: "Ended: Screen Recording was turned off")
     case .locked: L10n.text("display.log.locked", fallback: "Ended: this Mac locked")
     case .sourceChanged: L10n.text("display.log.sourceChanged", fallback: "Ended: the shared display changed")
-    case .timeout: L10n.text("display.log.timeout", fallback: "Ended: no answer from the phone")
+    case .timeout: L10n.text("display.log.timeout", fallback: "Ended: no answer from the other device")
     case .invalid, .failed: L10n.text("display.log.failed", fallback: "Ended: something went wrong")
     case nil: L10n.text("remote.reason.disconnected", fallback: "Connection lost")
     }
@@ -917,10 +917,10 @@ extension MacScreenShare {
 
 // MARK: The real pill and prompt
 
-/// The remote control pill, with its own stop shortcut registration, on the shared display.
+/// The remote control pill, on the shared display.
 @MainActor
 final class DisplayShareIndicator: DisplayIndicating {
-    private let pill = RemoteControlIndicator(hotKeyIdentifier: 91)
+    private let pill = RemoteControlIndicator()
 
     func show(deviceName: String, controlling: Bool, displayID: UInt32, onStop: @escaping () -> Void) {
         let title = controlling

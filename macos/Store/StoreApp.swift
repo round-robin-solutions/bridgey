@@ -79,7 +79,7 @@ struct StoreView: View {
                         }.frame(maxWidth: .infinity).padding(16)
                     }.transition(.opacity)
                 } else if connection.connected {
-                    GroupBox("This phone") {
+                    GroupBox("Connected phone") {
                         VStack(alignment: .leading, spacing: 16) {
                             Toggle("Files", isOn: $connection.filesEnabled)
                             Toggle("Clipboard sync", isOn: $connection.clipboardEnabled)

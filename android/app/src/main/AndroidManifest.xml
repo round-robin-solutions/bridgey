@@ -29,12 +29,11 @@
          the read activity start from the background once that same command allows it. -->
     <uses-permission android:name="android.permission.READ_LOGS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Clipboard > Send a fresh screenshot (on by default, asked for on first use): finds a screenshot
-         taken in the last minute. Selected photos only (Android 14+) is declared so it can be told
-         apart from full access; it cannot see new screenshots. -->
+    <!-- Photos and videos: the notification's last screenshot or recording button (asked for on its first tap),
+         the attach sheet's Photos and videos tab (asked once, inline) and, with "Let other devices browse this
+         phone", the Mac's Media section. Selected photos only (Android 14+) is declared so it can be told apart
+         from full access; it cannot see new screenshots. Never MANAGE_EXTERNAL_STORAGE. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <!-- Files 2.0: the attach sheet's Photos and videos tab (asked once, inline) and, with
-         "Let other devices browse this phone", the Mac's Media section. Never MANAGE_EXTERNAL_STORAGE. -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -44,7 +43,7 @@
     <!-- Take photos for the Mac (on by default, asked for on the camera screen the first time):
          the camera a Mac asked for, opened only by a tap on the phone. -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Share screen with Macs (off by default): the screen sharing service runs as a mediaProjection
+    <!-- Share screen with other devices (off by default): the screen sharing service runs as a mediaProjection
          foreground service, after the person confirms in Android's own dialog, every time. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Text messages (off by default, asked for only when it is turned on): reads conversations for the
@@ -75,6 +74,11 @@
         <intent>
             <action android:name="android.telecom.InCallService" />
         </intent>
+        <!-- Timeline: an alert's row shows its app's icon and opens the app once the notification is gone. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- Text messages, Block on phone: Android's own Blocked numbers screen (sms/BlockedNumbers.kt). -->
         <intent>
             <action android:name="android.telecom.action.MANAGE_BLOCKED_NUMBERS" />
@@ -89,6 +93,11 @@
         </intent>
         <intent>
             <action android:name="android.provider.Telephony.SMS_DELIVER" />
+        </intent>
+        <!-- Received files: the phone's Files app, for Show in folder and Open on a saved folder. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="vnd.android.document/directory" />
         </intent>
         <!-- Setup asks which of these already have a Mac app (setup/SetupQuestions.kt MacTwinApps). -->
         <package android:name="com.whatsapp" />
@@ -147,6 +156,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="bridgey" android:host="pair" />
             </intent-filter>
+            <!-- Paired computers by name in Android's share sheet; the names are published by sharing/AppShortcuts.kt. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <!-- Agent devices: Send on "<agent> wants your clipboard" reads the clipboard in the front for a moment. -->
         <activity
@@ -173,12 +184,30 @@
             android:noHistory="true"
             android:taskAffinity="${applicationId}.clipboard_action"
             android:theme="@style/Theme.Bridgey.Transparent" />
+        <!-- Send last screenshot or recording. Not noHistory: Android's answer about photos comes back to it. -->
+        <activity
+            android:name=".LastShotActivity"
+            android:documentLaunchMode="always"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.last_shot"
+            android:theme="@style/Theme.Bridgey.Transparent" />
         <activity
             android:name=".OpenReceivedFileActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:noHistory="true"
             android:taskAffinity="" />
+        <!-- A tap on the notification of a link another device sent: opens it in the browser. -->
+        <activity
+            android:name=".OpenLinkActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Bridgey.Transparent" />
+        <!-- Copy, Retry and Turn on, on Bridgey's own notifications. -->
+        <receiver android:name=".NoticeActionReceiver" android:exported="false" />
         <!-- Phone camera to Mac: opened from Bridgey's own notification or while Bridgey is in front. -->
         <activity
             android:name=".camera.CameraActivity"
@@ -191,7 +220,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-        <!-- Share screen with Macs: opens Android's capture dialog; a fresh consent every time. -->
+        <!-- Share screen with other devices: opens Android's capture dialog; a fresh consent every time. -->
         <activity
             android:name=".screen.ScreenConsentActivity"
             android:excludeFromRecents="true"
@@ -279,6 +308,12 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Send to device in the menu for selected text. It only reads the selection. -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
         <receiver

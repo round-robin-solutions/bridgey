@@ -54,7 +54,7 @@ struct SettingsCardView: View {
         case .ping: PingCard(model: model, actions: actions)
         case .clipboard: ClipboardCard(model: model, actions: actions)
         case .files: FilesCard(model: model, actions: actions)
-        case .media: MediaCard(model: model, actions: actions)
+        case .media: MediaSettingsCard(model: model, actions: actions)
         case .links: LinksCard(model: model, actions: actions)
         case .notifications: NotificationsCard(model: model, actions: actions)
         case .codes: CodesCard(model: model, actions: actions)
@@ -165,7 +165,7 @@ struct BatteryCard: View {
 
     var body: some View {
         FeatureCard(card: .battery, toggle: featureToggle(.battery, model, actions),
-                    footnote: L10n.text("battery.alerts.detail", fallback: "A notification when the phone runs low, and when it has charged. Once per charge.")) {
+                    footnote: L10n.text("battery.alerts.detail", fallback: "A notification when a device runs low, and when it has charged. Once per charge.")) {
             FeatureSyncLine(feature: .battery, model: model, actions: actions)
             DeviceChoicesRow(feature: SettingsCardID.battery.title, chips: DeviceChoices.feature(.battery, model, actions))
         } more: {
@@ -301,7 +301,7 @@ struct FilesCard: View {
                                subtitle: L10n.text("settings.files.tag.detail", fallback: "Adds the Bridgey tag, so Finder can list everything received from other devices."),
                                isOn: model.tagReceivedFiles, set: actions.setTagReceivedFiles)
             }
-            SettingsCard(footnote: L10n.text("camera.settings.note", fallback: "In the menu bar panel, File > Take Photo with your phone. The phone opens its camera once it is unlocked; the photo lands in Received files.")) {
+            SettingsCard(footnote: L10n.text("camera.settings.note", fallback: "In the menu bar panel, click your phone and choose Take a Photo. The phone opens its camera once it is unlocked; the photo lands in Received files.")) {
                 SettingsToggle(title: L10n.text("camera.settings.clipboard", fallback: "Copy photos from the phone camera to the clipboard"),
                                subtitle: L10n.text("camera.settings.clipboard.detail", fallback: "Ready to paste as soon as the photo arrives"),
                                divider: false, isOn: model.cameraCopyToClipboard, set: actions.setCameraCopyToClipboard)
@@ -313,12 +313,14 @@ struct FilesCard: View {
     }
 }
 
-struct MediaCard: View {
+struct MediaSettingsCard: View {
     let model: SettingsModel
     let actions: SettingsActions
 
     var body: some View {
-        FeatureCard(card: .media, toggle: featureToggle(.media, model, actions),
+        FeatureCard(card: .media,
+                    detail: L10n.text("settings.media.panel", fallback: "Adds a player to the menu bar panel, and lets your devices control what plays on this Mac"),
+                    toggle: featureToggle(.media, model, actions),
                     footnote: model.mediaDetail.isEmpty
                         ? L10n.text("settings.media.detail", fallback: "Music and Spotify: macOS asks once to let Bridgey control them. Other apps work while they show in Now Playing on this Mac.")
                         : model.mediaDetail) {
@@ -362,7 +364,7 @@ struct NotificationsCard: View {
             MutedAlertAppsRows(model: model, actions: actions)
             NotificationHistoryCard(model: model, actions: actions)
         } more: {
-            SettingsToggle(title: L10n.text("settings.presence.share", fallback: "Share when I'm using this device"),
+            SettingsToggle(title: L10n.text("settings.presence.share", fallback: "Share when I'm using this Mac"),
                            subtitle: L10n.text("settings.presence.detail", fallback: "Helps other devices send here. Only activity status and time since input are shared."),
                            isOn: model.shareActivityStatus, set: actions.setShareActivityStatus)
         }
@@ -460,7 +462,7 @@ struct GeneralCard: View {
     let actions: SettingsActions
 
     var body: some View {
-        FeatureCard(card: .general, footnote: L10n.text("settings.shortcuts.detail", fallback: "Shortcuts use Control + Option and the key you choose.")) {
+        FeatureCard(card: .general) {
             SettingsToggle(title: L10n.text("settings.launchAtLogin", fallback: "Launch at login"),
                            subtitle: model.loginItemMessage, subtitleIsWarning: model.loginItemMessage != nil,
                            isOn: model.launchAtLogin, set: actions.setLaunchAtLogin)
@@ -469,10 +471,15 @@ struct GeneralCard: View {
                            synced: model.syncs(.reduceMotion), isOn: model.reduceMotion, set: actions.setReduceMotion)
             SyncStatusLine(key: .reduceMotion, model: model, actions: actions)
         } more: {
+            SettingsRow(title: L10n.text("panel.layout", fallback: "Panel layout"), subtitle: nil) {
+                ChoiceButton(value: model.panelLayout.title) {
+                    PanelLayout.allCases.map { layout in
+                        PopUpMenuItem(title: layout.title, checked: layout == model.panelLayout) { actions.setPanelLayout(layout) }
+                    }
+                }
+            }
             SettingsToggle(title: L10n.text("settings.panelMotion", fallback: "Animate the menu bar panel"),
                            isOn: model.panelMoves, set: actions.setPanelMoves)
-            SettingsToggle(title: L10n.text("settings.shortcuts.shift", fallback: "Also require Shift for shortcuts"),
-                           isOn: model.shortcutShift, set: actions.setShortcutShift)
             RunSetupAgainCard(actions: actions)
         }
     }

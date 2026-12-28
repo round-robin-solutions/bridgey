@@ -28,7 +28,7 @@ enum class SetupSection(@StringRes val title: Int) {
 }
 
 /**
- * Every setting the 0.10 beta 1 Advanced setup showed on this phone (its ten pages). The coverage
+ * Every setting the 0.10 beta 1 Advanced setup showed on this phone (its ten pages) that still exists. The coverage
  * test fails when one of these is not reachable through a follow-up, the feature switches page,
  * the permissions page or a Settings page (More options). Values are strings: "true"/"false", or
  * an enum name. [default] is the value on an install from before the off-until-chosen defaults.
@@ -37,9 +37,6 @@ enum class SetupSetting(val default: String) {
     PAIRING("false"),
     FEATURE_CLIPBOARD("true"),
     AUTO_CLIPBOARD("true"),
-    CLIPBOARD_FILES("true"),
-    SCREENSHOT_SEND("true"),
-    CLIPBOARD_EAGER_LIMIT(""),
     BACKGROUND_CLIPBOARD("false"),
     FEATURE_NOTIFICATIONS("true"),
     NOTIFICATION_ACCESS("false"),
@@ -54,7 +51,6 @@ enum class SetupSetting(val default: String) {
     FEATURE_FILES("true"),
     FOLDER_MODE("SENDER_PICKS"),
     FOLDER_DEFAULT_PLACE(""),
-    FOLDER_CONFLICT("ASK"),
     ALLOW_BROWSE("true"),
     ALLOW_REPLACE("false"),
     PLACES(""),
@@ -64,11 +60,11 @@ enum class SetupSetting(val default: String) {
     FEATURE_MAC_ACTIONS("true"),
     FEATURE_MEDIA("true"),
     FEATURE_CAMERA("true"),
-    /** Share screen with Macs: off by default on every install, even those from before 0.10. */
+    /** Share screen with other devices: off by default on every install, even those from before 0.10. */
     FEATURE_SCREEN("false"),
     FEATURE_LINKS("true"),
+    /** Find and Ping: one switch for both. */
     FEATURE_FIND_DEVICE("true"),
-    FEATURE_PING("true"),
     FEATURE_BATTERY("true"),
     /** Text messages: off by default on every install. */
     FEATURE_SMS("false"),
@@ -85,7 +81,6 @@ enum class SetupSetting(val default: String) {
     BATTERY_EXEMPTION("false"),
     OEM_CHECKLIST(""),
     KEEP_WIFI_AWAKE("false"),
-    REDUCE_MOTION("false"),
     /** v0.10 settings sync: "Settings stay the same on your devices", on the summary (on by default). */
     SETTINGS_SYNC("true"),
     /** Connect away from home (Connect anywhere). On until chosen (Rahul, 2026-10-30), so the summary lists it on. */
@@ -172,8 +167,7 @@ object SetupFeatures {
         SetupFeature("camera", R.string.feature_camera, R.string.settings_camera_detail, listOf(SetupSetting.FEATURE_CAMERA), "MEDIA"),
         SetupFeature("screen", R.string.feature_screen, R.string.settings_screen_detail, listOf(SetupSetting.FEATURE_SCREEN), "MEDIA"),
         SetupFeature("links", R.string.feature_links, R.string.feature_links_detail, listOf(SetupSetting.FEATURE_LINKS), "MEDIA"),
-        SetupFeature("find", R.string.feature_find, R.string.settings_find_detail, listOf(SetupSetting.FEATURE_FIND_DEVICE), "MEDIA"),
-        SetupFeature("ping", R.string.feature_ping, R.string.settings_ping_detail, listOf(SetupSetting.FEATURE_PING), "MEDIA"),
+        SetupFeature("find", R.string.feature_find_ping, R.string.find_ping_detail, listOf(SetupSetting.FEATURE_FIND_DEVICE), "MEDIA"),
         SetupFeature("battery", R.string.feature_battery, R.string.settings_battery_detail, listOf(SetupSetting.FEATURE_BATTERY), "MEDIA"),
         SetupFeature("away", R.string.settings_connect_away, R.string.setup_feature_away_detail, listOf(SetupSetting.CONNECT_AWAY), "AWAY"),
     )
@@ -381,25 +375,20 @@ object SetupQuestions {
 
     /** Settings that left the path: reached from their Settings page (More options, Change details in Settings). */
     val moreOptions: Map<SetupSetting, String> = mapOf(
-        SetupSetting.CLIPBOARD_FILES to "CLIPBOARD",
-        SetupSetting.SCREENSHOT_SEND to "CLIPBOARD",
-        SetupSetting.CLIPBOARD_EAGER_LIMIT to "CLIPBOARD",
-        SetupSetting.BACKGROUND_CLIPBOARD to "CLIPBOARD",
+        SetupSetting.BACKGROUND_CLIPBOARD to "DEVELOPER",
         SetupSetting.FOCUS_SHARE to "NOTIFICATIONS",
         SetupSetting.FOCUS_FOLLOW to "NOTIFICATIONS",
         SetupSetting.FOLDER_MODE to "FILES",
         SetupSetting.FOLDER_DEFAULT_PLACE to "FILES",
-        SetupSetting.FOLDER_CONFLICT to "FILES",
         SetupSetting.PLACES to "FILES",
         SetupSetting.REMOTE_POINTER_SPEED to "REMOTE_CONTROL",
         SetupSetting.SHOW_PREVIEWS to "PRIVACY",
-        SetupSetting.LOGGING_CONNECTION to "PRIVACY",
-        SetupSetting.LOGGING_DETAIL to "PRIVACY",
+        SetupSetting.LOGGING_CONNECTION to "DEVELOPER",
+        SetupSetting.LOGGING_DETAIL to "DEVELOPER",
         SetupSetting.UPDATE_CHANNEL to "UPDATES",
         SetupSetting.AUTO_UPDATES to "UPDATES",
         SetupSetting.OEM_CHECKLIST to "GENERAL",
-        SetupSetting.KEEP_WIFI_AWAKE to "GENERAL",
-        SetupSetting.REDUCE_MOTION to "GENERAL",
+        SetupSetting.KEEP_WIFI_AWAKE to "DEVELOPER",
     )
 
     /** Settings the permissions page turns on by asking. */
@@ -458,12 +447,16 @@ object SetupBundles {
     )
 
     /**
-     * "Get started quickly": pair, then clipboard when you tap Send, and phone notifications. Only
-     * features that are off are changed, so running it again keeps a clipboard set to automatic.
+     * "Get started quickly": pair, then clipboard when you tap Send, phone notifications, files, links and Find
+     * (Rahul, 27 Dec 2026: sharing works straight after setup). Only features that are off are changed, so running
+     * it again keeps a clipboard set to automatic.
      */
     val essentials: List<Pair<SetupFeature, List<SettingChange>>> = listOf(
         SetupFeatures.feature("clipboard")!! to listOf(SettingChange.on(SetupSetting.FEATURE_CLIPBOARD), SettingChange.off(SetupSetting.AUTO_CLIPBOARD)),
         SetupFeatures.feature("notifications")!! to listOf(SettingChange.on(SetupSetting.FEATURE_NOTIFICATIONS)),
+        SetupFeatures.feature("files")!! to listOf(SettingChange.on(SetupSetting.FEATURE_FILES)),
+        SetupFeatures.feature("links")!! to listOf(SettingChange.on(SetupSetting.FEATURE_LINKS)),
+        SetupFeatures.feature("find")!! to listOf(SettingChange.on(SetupSetting.FEATURE_FIND_DEVICE)),
     )
 
     fun essentialChanges(effective: Effective): List<SettingChange> =

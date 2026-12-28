@@ -8,24 +8,23 @@
     <string name="clip_status_not_sent">Нет соединения, скопированное не отправлено</string>
     <string name="clip_status_clipboard_not_sent">Нет соединения, буфер обмена не отправлен</string>
     <string name="clip_status_connection_lost">Соединение потеряно, буфер обмена не отправлен</string>
-    <string name="clip_status_needs_mac">Для изображений и файлов нужен Bridgey by Round Robin на Mac с включённым параметром «Копировать изображения и файлы»</string>
+    <string name="clip_status_needs_mac">Чтобы отправлять скопированные изображения и файлы, на устройстве %1$s нужен Bridgey by Round Robin с включёнными изображениями и файлами в настройках буфера обмена</string>
     <string name="clip_status_too_large">В буфере обмена больше 32 КиБ. Отправьте длинный текст или диагностику файлом.</string>
     <string name="clip_status_too_large_short">В буфере обмена больше 32 КиБ. Отправьте его файлом.</string>
     <string name="clip_status_empty">Буфер обмена пуст</string>
     <string name="clip_status_off_somewhere">Буфер обмена выключен на одном из ваших устройств</string>
     <string name="clip_status_off_on">Буфер обмена выключен на %1$s</string>
-    <string name="clip_status_own">Это скопировано на вашем Mac</string>
+    <string name="clip_status_own">Это скопировано на другом устройстве</string>
     <string name="clip_status_unavailable">Буфер обмена недоступен. Скопируйте текст, вернитесь в Bridgey и попробуйте снова.</string>
-    <string name="clip_status_sent_to_mac">Буфер обмена отправлен на Mac</string>
-    <string name="clip_status_mac_no_ack">Mac не подтвердил доставку</string>
-    <string name="ping_status_not_connected">Mac не подключён</string>
+    <string name="clip_status_mac_no_ack">%1$s: доставка не подтверждена</string>
+    <string name="ping_status_not_connected">Нет подключения, поэтому пинг не отправлен</string>
     <string name="ping_status_old">Для пинга нужен Bridgey 0.6 на обоих устройствах</string>
     <string name="ping_status_pinging">Пинг %1$s…</string>
     <string name="ping_status_failed">Не удалось отправить пинг</string>
     <string name="ping_status_no_ack">Нет ответа на пинг от %1$s</string>
     <string name="ping_status_delivered">Пинг доставлен</string>
     <string name="ping_received">Пинг от %1$s</string>
-    <string name="media_choose_player">Выберите плеер в настройках Bridgey на Mac, в разделе «Медиа»</string>
+    <string name="media_choose_player">Выберите плеер в настройках Bridgey на другом устройстве, в разделе «Медиа»</string>
     <string name="file_status_sending">Отправка %1$s: %2$s</string>
     <string name="file_status_receiving">Получение %1$s: %2$s</string>
     <string name="file_status_estimating">Оценка времени</string>
@@ -33,8 +32,8 @@
     <string name="file_status_transferring">Передача…</string>
     <string name="file_status_not_connected">Нет соединения, файл не отправлен</string>
     <string name="file_status_connection_lost">Соединение потеряно, файл не отправлен</string>
-    <string name="file_status_off_somewhere">Передача файлов выключена на одном из ваших устройств</string>
-    <string name="file_status_off_on">Передача файлов выключена на %1$s</string>
+    <string name="file_status_off_somewhere">«Файлы» выключены на одном из ваших устройств</string>
+    <string name="file_status_off_on">«Файлы» выключены на %1$s</string>
     <string name="file_status_no_size">Приложение с этим файлом не сообщило его размер</string>
     <string name="file_status_too_large">Слишком большой файл: Bridgey отправляет файлы до %1$d ГБ</string>
     <string name="file_status_changed">Файл изменился, пока Bridgey его читал. Попробуйте снова, когда он будет готов.</string>
@@ -47,7 +46,6 @@
     <string name="file_status_interrupted_retry">Передача прервана. Подключитесь снова, чтобы повторить.</string>
     <string name="file_status_write_failed">Не удалось записать файл</string>
     <string name="file_status_verify_failed">Файл не прошёл проверку</string>
-    <string name="file_status_no_downloads">Не удалось создать файл в «Загрузках»</string>
     <string name="file_notification_cancel">Отменить этот файл</string>
     <string name="file_selected_name">Выбранный файл</string>
     <string name="file_status_preparing_name">Подготовка %1$s…</string>
@@ -84,8 +82,6 @@
     <string name="channel_updates">Обновления приложения</string>
     <string name="channel_updates_detail">Когда готова новая версия Bridgey by Round Robin</string>
     <string name="find_notification_title">Bridgey ищет этот телефон</string>
-    <string name="find_notification_text">Mac попросил подать звук</string>
-    <string name="received_notification_title">Файл получен</string>
     <string name="received_notification_saved">Файл сохранён в Download/Bridgey</string>
     <plurals name="received_notification_burst_title">
         <item quantity="one">%1$d файл получен</item>
@@ -93,7 +89,6 @@
         <item quantity="many">%1$d файлов получено</item>
         <item quantity="other">%1$d файла получено</item>
     </plurals>
-    <string name="call_request_title">Mac просит позвонить</string>
     <string name="call_request_open">Открыть телефон</string>
     <string name="call_request_no_dialer">Нет приложения для звонков</string>
     <string name="update_prompt_title">Доступно обновление</string>
@@ -102,7 +97,6 @@
     <string name="update_permission_open">Открыть настройки</string>
     <string name="control_window_viewing">Bridgey: трансляция экрана</string>
     <string name="control_window_request">Bridgey: запрос на управление</string>
-    <string name="tile_subtitle_ready">Отправить на устройство</string>
     <string name="tile_subtitle_open">Открыть Bridgey</string>
     <string name="screen_bitrate_mbps">%1$s Мбит/с</string>
     <string name="screen_bitrate_kbps">%1$d кбит/с</string>

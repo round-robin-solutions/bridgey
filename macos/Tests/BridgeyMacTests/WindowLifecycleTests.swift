@@ -274,7 +274,10 @@ final class WindowLifecycleTests: XCTestCase {
         spin(0.2)
         XCTAssertTrue(toast.panel?.isVisible ?? false)
         XCTAssertEqual(toast.panel?.alphaValue, 1, "an older hide left the new toast transparent")
+        // Send to…: the toast is gone before its menu opens, whatever the motion setting.
+        toast.reduceMotion = { false }
         toast.hide()
+        toast.hide(animated: false)
         XCTAssertFalse(toast.panel?.isVisible ?? true, "the toast stayed after its hide")
         if let panel = toast.panel { windows.append(panel) }
     }

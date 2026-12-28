@@ -1,10 +1,13 @@
 //! Quick actions (docs/protocol.md "Quick actions", "Open links right away"): links both ways (`links`, and
 //! `links_open_draft1` for links a phone asks to open at once), the phone's media controls for this device's player
-//! (`media`, the phone sends commands and this device answers with `media.state`), with the apps' limits.
+//! (`media`, the phone sends commands and this device answers with `media.state`; a Mac does the same while both ends show
+//! `media_peers_draft1`), with the apps' limits.
 
 use serde_json::{json, Map, Value};
 
 pub const LINKS_OPEN: &str = "links_open_draft1";
+/// This device's player for Macs too, not only phones (docs/protocol.md "Media of every device"): shown while Media is on.
+pub const MEDIA_PEERS: &str = "media_peers_draft1";
 /// Requests and results are at most 8 KiB; media state 32 KiB.
 pub const MAX_REQUEST: usize = 8_192;
 pub const MAX_MEDIA_STATE: usize = 32_768;
@@ -191,6 +194,18 @@ mod tests {
         assert_eq!(media_command("seek", "604801"), None);
         assert_eq!(media_command("volume", "101"), None);
         assert_eq!(media_command("shell", "rm"), None);
+    }
+
+    /// The commands the Mac and Android check too (protocol/test-vectors/media-peers-v1.json).
+    #[test]
+    fn media_commands_match_the_vectors() {
+        let all: Value = serde_json::from_str(include_str!("../../../protocol/test-vectors/media-peers-v1.json")).unwrap();
+        let commands = all["command"].as_array().unwrap();
+        assert!(commands.len() > 10);
+        for v in commands {
+            let got = media_command(v["action"].as_str().unwrap(), v["value"].as_str().unwrap()).map_or(Value::Null, |(action, amount)| json!({"action": action, "amount": amount}));
+            assert_eq!(got, v["expect"], "{}", v["name"]);
+        }
     }
 
     #[test]

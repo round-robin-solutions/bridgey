@@ -894,7 +894,7 @@ class FileResumeSessionTest {
     private fun interruptedSend(autoResume: Boolean): Pair<PairingCoordinator, Link> {
         val server = ServerSocket(0, 8, loopback)
         val port = freePort()
-        BridgeySettings(context, "Test phone").setAutoResumeFiles(autoResume)
+        storeAutoResume(autoResume)
         val pairing = coordinator(port)
         pairing.start()
         val link = pair(pairing, server)
@@ -908,6 +908,31 @@ class FileResumeSessionTest {
         assertTrue("interrupted", waitFor(10_000) { pairing.fileTransfers.value[id]?.outcome == TransferEnd.INTERRUPTED })
         assertTrue("Retry stays", pairing.fileTransfers.value[id]!!.retryable)
         return pairing to reconnect(pairing, port)
+    }
+
+    @Test
+    fun dismissingOneFileKeepsTheOthersAndACancelledFileCannotBeRetried() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            sourceFile(pattern())
+            pairing.sendFiles(listOf("one", "two", "three").map { Uri.parse("content://dev.bridgey.test.interop/$it.bin") }, macId)
+            offerFromPhone(link)
+            fun row(id: String) = pairing.fileTransfers.value[id]
+            val (first, second, third) = pairing.fileTransfers.value.values.sortedBy { it.startedAtMillis }.map { it.id }
+            assertEquals(3, row(first)!!.batch!!.total)
+
+            pairing.cancelFileTransfer(third)
+            assertEquals(TransferEnd.CANCELLED, row(third)!!.outcome)
+            assertFalse("no card, no Retry", row(third)!!.retryable)
+            assertEquals(2, row(first)!!.batch!!.total)
+
+            link.close()
+            assertTrue(waitFor(10_000) { listOf(first, second).all { row(it)?.outcome == TransferEnd.INTERRUPTED } })
+            pairing.dismissTransfer(first)
+            assertTrue(waitFor(5_000) { row(first) == null })
+            assertTrue("the other keeps its Retry", row(second)!!.retryable)
+        }
     }
 
     @Test
@@ -926,8 +951,61 @@ class FileResumeSessionTest {
         pairing.stop()
     }
 
+    /** The files left after a dropped connection were remembered in memory only: a restart lost them without a word. */
     @Test
-    fun withTheSettingOffInterruptedFilesWaitForRetry() {
+    fun aFileInterruptedOnItsWaySurvivesARestartAndGoesOnce() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val port = freePort()
+            storeAutoResume(true)
+            val first = coordinator(port)
+            first.start()
+            val link = pair(first, server)
+            sourceFile(pattern())
+            first.sendFile(sourceUri, macId)
+            val (id, _) = offerFromPhone(link)
+            link.close()
+            assertTrue("interrupted", waitFor(10_000) { first.fileTransfers.value[id]?.outcome == TransferEnd.INTERRUPTED })
+            first.stop()
+
+            val pairing = coordinator(port)
+            pairing.start()
+            assertTrue("it waits for its computer", waitFor(5_000) { pairing.fileTransfers.value.values.singleOrNull()?.waiting == true })
+            val back = reconnect(pairing, port)
+            offerFromPhone(back)
+            assertNull("only once", back.next(setOf("files.offer"), 2_000))
+            back.close()
+            pairing.stop()
+        }
+    }
+
+    /** A refusal used to look like the person's own Cancel: no notification, and a file that waited was gone. */
+    @Test
+    fun aFileTheOtherEndRefusesFailsAndSaysWhy() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            sourceFile(pattern())
+            fun refused(code: String?): FileTransferState {
+                pairing.sendFile(sourceUri, macId)
+                val (id, _) = offerFromPhone(link)
+                if (code == null) link.outer("files.cancel", id)
+                else link.encrypted("files.cancel", JSONObject().put("version", 1).put("transferId", id).put("code", code).toString().toByteArray(), transferId = id)
+                assertTrue(waitFor(5_000) { pairing.fileTransfers.value[id]?.active == false })
+                return pairing.fileTransfers.value.getValue(id)
+            }
+            for ((code, reason) in listOf("insufficient_space" to R.string.ux_file_no_space_there, "busy" to R.string.ux_file_busy_there, null to R.string.file_status_refused)) {
+                val row = refused(code)
+                assertEquals(TransferEnd.FAILED, row.outcome)
+                assertEquals(context.getString(reason, "Fake Mac"), row.status)
+                assertTrue("Retry stays", row.retryable)
+            }
+            link.close()
+            pairing.stop()
+        }
+    }
+
+    @Test
+    fun whereItWasTurnedOffInterruptedFilesWaitForRetry() {
         val (pairing, link) = interruptedSend(autoResume = false)
         var again: Message? = null
         assertFalse("nothing sent by itself", waitFor(3_000) { again = link.next(setOf("files.offer"), 100); again != null })
@@ -936,7 +1014,119 @@ class FileResumeSessionTest {
         assertTrue(row.retryable)
         link.close()
         pairing.stop()
-        BridgeySettings(context, "Test phone").setAutoResumeFiles(true)
+        storeAutoResume(true)
+    }
+
+    // MARK: Send copied item
+
+    /** Counts what is asked of the photos and videos, and always has a screenshot taken just now. */
+    class FreshScreenshotStore : ContentProvider() {
+        companion object {
+            @Volatile var asked = 0
+        }
+
+        override fun onCreate() = true
+
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): android.database.Cursor {
+            val columns = projection ?: arrayOf(MediaStore.Images.Media._ID)
+            val cursor = MatrixCursor(columns)
+            if ("images" !in uri.pathSegments && "video" !in uri.pathSegments) return cursor
+            asked++
+            cursor.addRow(columns.map<String, Any?> { column ->
+                when (column) {
+                    MediaStore.Images.Media._ID -> 1L
+                    MediaStore.Images.Media.DATE_ADDED -> System.currentTimeMillis() / 1000
+                    MediaStore.Images.Media.SIZE -> 420_000L
+                    MediaStore.Images.Media.RELATIVE_PATH -> "Pictures/Screenshots/"
+                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME -> "Screenshots"
+                    else -> null
+                }
+            })
+            return cursor
+        }
+
+        override fun getType(uri: Uri) = "image/png"
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
+
+    /** Send copied item used to send a screenshot from the last minute in place of what was copied. */
+    @Test
+    fun aCopiedItemIsNeverReplacedByAScreenshot() {
+        Robolectric.setupContentProvider(FreshScreenshotStore::class.java, "media")
+        FreshScreenshotStore.asked = 0
+        shadowOf(context).grantPermissions(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO)
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            // The Mac takes images, so a screenshot could go.
+            val features = JSONObject().apply { BridgeyFeature.entries.forEach { put(it.key, true) } }.put(CLIPBOARD_FILES_FEATURE_KEY, true)
+            link.encrypted("features.update", JSONObject().put("version", 1).put("features", features).toString().toByteArray())
+            assertTrue(waitFor(5_000) { pairing.clipboardOffersAvailable(macId) })
+            context.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("fixture", "what was copied"))
+
+            pairing.sendClipboard(macId)
+
+            val sent = link.next(setOf("clipboard.update", "clipboard.rich", "clipboard.offer"), 10_000)
+            assertEquals("clipboard.update", sent?.kind)
+            assertEquals("what was copied", String(link.open(sent!!), Charsets.UTF_8))
+            assertEquals("photos and videos were read", 0, FreshScreenshotStore.asked)
+            link.close()
+            pairing.stop()
+        }
+    }
+
+    /** Only the computers connected at that moment were told apart, so one that connected a minute later got the text. */
+    @Test
+    fun textCopiedInsideBridgeyStaysHereWhenAComputerConnectsLater() {
+        BridgeySettings(context, "Test phone").setAutoClipboardGlobal(true)
+        ServerSocket(0, 8, loopback).use { server ->
+            val port = freePort()
+            val pairing = coordinator(port)
+            pairing.start()
+            pair(pairing, server).close()
+            assertTrue(waitFor(10_000) { !connected(pairing) })
+            pairing.linkCopied("Dinner at 8?")
+            context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ownCopy("Dinner at 8?"))
+
+            val link = reconnect(pairing, port)
+            assertEquals("the mark on the clip survives a restart", LocalClip.Own, pairing.readClipForAutomaticSend())
+            pairing.autoSendClipboard("Dinner at 8?", sensitive = false)
+            pairing.autoSendClipboard("copied elsewhere", sensitive = false)
+            val sent = link.next(setOf("clipboard.update", "clipboard.rich", "clipboard.offer"), 10_000)
+            assertEquals("copied elsewhere", String(link.open(sent!!), Charsets.UTF_8))
+            link.close()
+            pairing.stop()
+        }
+    }
+
+    /** Only an offer carries the mark, and without it the computer kept a password in its clipboard history. */
+    @Test
+    fun sensitiveTextSentByHandCarriesItsMark() {
+        ServerSocket(0, 8, loopback).use { server ->
+            val pairing = coordinator()
+            val link = pair(pairing, server)
+            val features = JSONObject().apply { BridgeyFeature.entries.forEach { put(it.key, true) } }.put(CLIPBOARD_FILES_FEATURE_KEY, true)
+            link.encrypted("features.update", JSONObject().put("version", 1).put("features", features).toString().toByteArray())
+            assertTrue(waitFor(5_000) { pairing.clipboardOffersAvailable(macId) })
+
+            pairing.sendText("hunter2 is it", sensitive = true, deviceId = macId)
+
+            val sent = link.next(setOf("clipboard.update", "clipboard.rich", "clipboard.offer"), 10_000)
+            assertEquals("clipboard.offer", sent?.kind)
+            val offer = ClipOffer.decode(link.open(sent!!))!!
+            assertTrue(offer.sensitive)
+            assertEquals("hunter2 is it", String(offer.items.single().inline!!, Charsets.UTF_8))
+            link.close()
+            pairing.stop()
+        }
+    }
+
+    /** What the switch stored while resuming was a setting. */
+    private fun storeAutoResume(on: Boolean) {
+        context.getSharedPreferences("bridgey.settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("files.auto_resume", on).commit()
     }
 }
 

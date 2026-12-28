@@ -103,7 +103,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.plural("phonefiles.counts", fallback: "", 1, 1), "1 folder, 1 file")
         XCTAssertEqual(L10n.plural("phonefiles.counts", fallback: "", 0, 2), "0 folders, 2 files")
         XCTAssertEqual(L10n.plural("phonefiles.progress.files", fallback: "", 1, 1, "2 MB", "2 MB"), "1 of 1 file, 2 MB of 2 MB")
-        XCTAssertEqual(L10n.plural("updateAll.summary.phones", fallback: "", 2), "Updates 2 connected phones")
+        XCTAssertEqual(L10n.plural("updateAll.summary.phones", fallback: "", 2), "Updates 2 connected devices")
         XCTAssertEqual(L10n.plural("stream.alerts.app", fallback: "", 1, "WhatsApp"), "1 WhatsApp alert")
     }
 
@@ -112,6 +112,11 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(StatusText.localized("Ping delivered"), "Пинг доставлен")
         XCTAssertEqual(StatusText.localized("Saved photo.jpg to Downloads"), "Файл photo.jpg сохранён в Downloads")
         XCTAssertEqual(StatusText.localized("Sending report.pdf…"), "Отправляем report.pdf…")
+        XCTAssertEqual(StatusText.localized("Waiting for Work Mac…"), "Ждём Work Mac…")
+        XCTAssertEqual(StatusText.localized("Waiting for your phone to connect…"), "Ждём подключения телефона…")
+        XCTAssertEqual(StatusText.localized("Verifying notes on tea.txt on Work Mac…"), "Проверяем notes on tea.txt на Work Mac…")
+        XCTAssertEqual(StatusText.localized("report.pdf saved on Work Mac"), "Файл report.pdf сохранён на Work Mac")
+        XCTAssertEqual(StatusText.localized("Work Mac did not acknowledge the ping"), "Work Mac не ответил на пинг")
         XCTAssertEqual(StatusText.localized("Something new"), "Something new", "unknown lines stay as they are")
         XCTAssertEqual(StatusText.localized(FileSendError.tooLarge(limit: FileLimits.standard).status), "Слишком большой файл: Bridgey отправляет файлы до 10 ГБ")
         XCTAssertEqual(StatusText.localized(FileSendError.changed.status), "Файл изменился, пока Bridgey его читал. Попробуйте снова, когда он будет готов.")

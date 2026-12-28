@@ -70,6 +70,10 @@ protocol PhoneFilesHost: AnyObject {
     /// Starts an upload; false when it could not start (the completion has run).
     func startUpload(_ upload: UploadRequest) -> String?
     func cancelUpload(_ id: String)
+    /// Files and folders to the phone's default folder; false when nothing was sent.
+    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool
+    /// The phone's latest features have places_draft1.
+    func createsFolders(_ phoneID: String) -> Bool
     /// Copy wrote the pasteboard (PhoneFilesService.copiedToPasteboard).
     func phoneFilesCopied(phoneID: String, changeCount: Int)
     /// Download Optimized saved copies (PhoneFilesService.savedCopies).
@@ -77,6 +81,8 @@ protocol PhoneFilesHost: AnyObject {
 }
 
 extension PhoneFilesHost {
+    func sendToDefaultFolder(_ urls: [URL], phoneID: String) -> Bool { false }
+    func createsFolders(_ phoneID: String) -> Bool { false }
     func phoneFilesCopied(phoneID: String, changeCount: Int) {}
     func phoneFilesSavedCopies(_ urls: [URL], phoneID: String) {}
 }
@@ -642,6 +648,27 @@ final class PhoneFilesController: PhoneFilesService {
                                     progress: progress, completion: completion)
         guard let id = host?.startUpload(request) else { return .none }
         return PhoneFilesCancellable { [weak self] in self?.host?.cancelUpload(id) }
+    }
+
+    func sendToDefaultFolder(phoneID: String, urls: [URL]) -> Bool { host?.sendToDefaultFolder(urls, phoneID: phoneID) == true }
+
+    func canCreateFolders(phoneID: String) -> Bool { host?.createsFolders(phoneID) == true }
+
+    func createFolder(phoneID: String, placeId: String, path: String, name: String,
+                      completion: @escaping (Result<String, PhoneFilesError>) -> Void) {
+        guard canCreateFolders(phoneID: phoneID) else { return completion(.failure(.code(FolderCode.policy))) }
+        guard FolderJSON.isPlaceID(placeId), FolderPaths.isValidExistingPath(path) else { return completion(.failure(.code(FolderCode.invalidMessage))) }
+        let id = makeID()
+        let payload = PlacesCreateFolderPayload(requestId: id, placeId: placeId, path: path, name: PortableName.convert(name))
+        browse(phoneID, kind: FolderKind.placesCreateFolder, id: id, payload: encode(payload), answer: { kind, data in
+            guard kind == FolderKind.placesFolderCreated else { return false }
+            if let created = try? JSONDecoder().decode(PlacesFolderCreatedPayload.self, from: data) {
+                completion(.success(created.name))
+            } else {
+                completion(.failure(.code(FolderCode.invalidMessage)))
+            }
+            return true
+        }, fail: { completion(.failure($0)) })
     }
 
     func copiedToPasteboard(phoneID: String, changeCount: Int) {

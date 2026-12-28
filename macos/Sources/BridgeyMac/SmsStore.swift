@@ -6,7 +6,8 @@ import Foundation
  * file per phone under Application Support/<edition>/Messages, the file 0600 and the folder 0700.
  * Deleted when Text messages is turned off here or on the phone, when the phone is forgotten, and from
  * Reset. With "Keep conversations on this Mac" off nothing is written and the files go.
- * MMS images are never written (TextMessages keeps them in memory).
+ * MMS images are never kept here (TextMessages holds them in memory; one that is opened or dragged out is a
+ * temporary file, SmsPictures).
  *
  * Next to each cache, `<phone>.manage.json` keeps this Mac's own choices for that phone (pin, mute,
  * archive, read state, deleted conversations and messages; SmsManagement): IDs and dates, never text.
@@ -33,6 +34,9 @@ struct SmsCache: Codable, Equatable {
     func thread(_ id: Int) -> SmsThread? { threads.first { $0.threadId == id } }
     func messages(in thread: Int) -> [SmsMessage] { messages[String(thread)] ?? [] }
     func hasOlder(in thread: Int) -> Bool { olderMore[String(thread)] ?? true }
+    func sentIDs(body: String) -> Set<String> {
+        Set(messages.values.joined().filter { $0.direction == .outgoing && $0.body == body }.map(\.id))
+    }
 
     // MARK: Merging pages
 

@@ -5,23 +5,56 @@ import SwiftUI
 /*
  * While a phone controls this Mac: a small pill at the top of the screen ("OnePlus 11 is
  * controlling this Mac", Stop), always on top, non-activating, above full-screen slideshows; the
- * Control-Option-Escape stop shortcut; and the laser dot. The remote cannot send Control or
- * Option, so it can never press the shortcut itself.
+ * Control-Option-Escape stop shortcut, which stops everything that has a pill; and the laser dot.
+ * The remote cannot send Control or Option, so it can never press the shortcut itself.
  */
+
+/// Control-Option-Escape. macOS registers a shortcut once in an app and refuses it a second time, so the pills on screen
+/// (remote control, screen sharing, Find my Mac) share one, and a press stops all of them.
+@MainActor
+final class StopShortcut {
+    /// Takes the shortcut until what it returns is let go.
+    typealias Register = @MainActor (@escaping () -> Void) -> AnyObject
+
+    static let shared = StopShortcut { action in
+        GlobalHotKey(keyCode: UInt32(kVK_Escape), modifiers: UInt32(controlKey | optionKey), identifier: 90, action: action)
+    }
+
+    private let register: Register
+    private var registration: AnyObject?
+    private var stops: [ObjectIdentifier: () -> Void] = [:]
+
+    /// Tests register nothing and press it themselves.
+    init(register: @escaping Register) { self.register = register }
+
+    func add(_ owner: AnyObject, stop: @escaping () -> Void) {
+        stops[ObjectIdentifier(owner)] = stop
+        guard registration == nil else { return }
+        registration = register { [weak self] in
+            guard let self else { return }
+            // Each one takes its own pill off this list.
+            for stop in Array(self.stops.values) { stop() }
+        }
+    }
+
+    func remove(_ owner: AnyObject) {
+        stops.removeValue(forKey: ObjectIdentifier(owner))
+        if stops.isEmpty { registration = nil }
+    }
+}
 
 @MainActor
 final class RemoteControlIndicator: RemoteControlIndicating {
     private var pill: NSPanel?
+    /// The middle of the pill's top edge where the person dragged it. Kept until the session ends, so going from
+    /// viewing to controlling leaves it there.
+    private var placed: NSPoint?
+    private var pillObservers: [NSObjectProtocol] = []
+    /// This class is moving the pill, not the person.
+    private var placing = false
+    private var settling = false
     private var laser: NSPanel?
     private var laserDisplay: CGRect?
-    private var stopHotKey: GlobalHotKey?
-
-    /// The Carbon hot key ID: remote control and screen sharing each have their own indicator.
-    private let hotKeyIdentifier: UInt32
-
-    init(hotKeyIdentifier: UInt32 = 90) {
-        self.hotKeyIdentifier = hotKeyIdentifier
-    }
 
     func show(deviceName: String, mode: RemoteInputMode, onStop: @escaping () -> Void) {
         show(title: String(format: L10n.text("remote.pill.title", fallback: "%@ is controlling this Mac"), deviceName),
@@ -29,29 +62,93 @@ final class RemoteControlIndicator: RemoteControlIndicating {
     }
 
     /// The pill with any title ("Pixel 9 is viewing this screen"), on `screen` (the shared display) or the screen
-    /// with the pointer.
-    func show(title: String, symbol: String, screen preferred: NSScreen?, onStop: @escaping () -> Void) {
-        hide()
+    /// with the pointer. `topInset`: its distance from the top of that screen.
+    func show(title: String, symbol: String, screen preferred: NSScreen?, topInset: CGFloat = 10, onStop: @escaping () -> Void) {
+        close()
         let content = RemoteControlPillWindowContent(title: title, symbol: symbol, onStop: onStop)
         let host = FirstClickHostingView(rootView: content)
         let size = host.fittingSize
         let panel = Self.overlayPanel(size: size)
         panel.contentView = host
         panel.ignoresMouseEvents = false
+        // Dragged by anything but Stop, it stays where it is put.
+        panel.isMovable = true
+        panel.isMovableByWindowBackground = true
         let screen = preferred ?? NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 10))
+            panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - topInset))
         }
+        if let placed { panel.setFrameOrigin(NSPoint(x: placed.x - size.width / 2, y: placed.y - size.height)) }
         panel.orderFrontRegardless()
         pill = panel
-        stopHotKey = GlobalHotKey(keyCode: UInt32(kVK_Escape), modifiers: UInt32(controlKey | optionKey), identifier: hotKeyIdentifier, action: onStop)
+        keepOnScreen()
+        observe(panel)
+        StopShortcut.shared.add(self, stop: onStop)
     }
 
     func hide() {
+        close()
+        placed = nil
+    }
+
+    private func close() {
+        pillObservers.forEach(NotificationCenter.default.removeObserver)
+        pillObservers = []
+        settling = false
         BridgeyWindows.orderOut(pill)
         pill = nil
-        stopHotKey = nil
+        StopShortcut.shared.remove(self)
         hideLaser()
+    }
+
+    // MARK: Moving the pill
+
+    private func observe(_ panel: NSPanel) {
+        // Both are posted on the main thread and handled there at once, while `placing` still says who moved it.
+        let center = NotificationCenter.default
+        pillObservers = [
+            center.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.pillMoved() }
+            },
+            // A display was unplugged or changed size: the pill must never be where nobody sees it.
+            center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.keepOnScreen() }
+            },
+        ]
+    }
+
+    private func pillMoved() {
+        guard !placing, !settling, let pill else { return }
+        settling = true
+        settle(pill)
+    }
+
+    /// Waits for the drag to end, then brings the pill fully back on the screen it is on.
+    private func settle(_ panel: NSPanel) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak panel] in
+            MainActor.assumeIsolated {
+                guard let self, let panel, panel === self.pill else { return }
+                guard NSEvent.pressedMouseButtons & 1 == 0 else { return self.settle(panel) }
+                self.settling = false
+                self.keepOnScreen()
+                self.placed = NSPoint(x: panel.frame.midX, y: panel.frame.maxY)
+            }
+        }
+    }
+
+    private func keepOnScreen() {
+        guard let pill, let visible = (pill.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let origin = Self.origin(pill.frame.origin, size: pill.frame.size, inside: visible)
+        guard origin != pill.frame.origin else { return }
+        placing = true
+        pill.setFrameOrigin(origin)
+        placing = false
+    }
+
+    /// The nearest origin to `origin` that keeps a window of `size` fully inside `visible`.
+    static func origin(_ origin: NSPoint, size: CGSize, inside visible: NSRect) -> NSPoint {
+        NSPoint(x: max(visible.minX, min(origin.x, visible.maxX - size.width)),
+                y: max(visible.minY, min(origin.y, visible.maxY - size.height)))
     }
 
     func showLaser(x: Int, y: Int, anchor: Bool) {

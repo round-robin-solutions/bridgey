@@ -97,13 +97,17 @@ enum TransferItems {
         var items: [TransferItem] = entries.map { entry in
             let row = rowsByID[entry.id].flatMap { $0.active ? nil : $0 }
             let outcome = entry.outcome
+            let waiting: String? = row != nil ? nil
+                : entry.waited == true ? L10n.text("transfers.window.reason.waited", fallback: "Waited 24 hours")
+                : entry.unsure == true ? L10n.text("transfers.window.reason.unsure", fallback: "May have arrived") : nil
             return TransferItem(
                 id: entry.id, date: entry.date, name: entry.name, kind: TransferKind.of(name: entry.name, isFolder: entry.isFolder),
                 direction: entry.direction, deviceID: entry.deviceID, deviceName: entry.deviceName, bytes: entry.bytes,
                 fileCount: entry.fileCount, outcome: outcome, localURL: entry.localURL,
-                reason: outcome == .completed ? nil : TransferFailure.reason(row: row, outcome: outcome, deviceName: entry.deviceName, isFolder: entry.isFolder),
+                reason: outcome == .completed ? nil : waiting
+                    ?? TransferFailure.reason(row: row, outcome: outcome, deviceName: entry.deviceName, isFolder: entry.isFolder),
                 chip: outcome == .completed ? nil : TransferFailure.chip(row: row, outcome: outcome),
-                canRetry: outcome != .completed && (row.map(canRetry) ?? false),
+                canRetry: outcome != .completed && (rowsByID[entry.id].map { !$0.active && canRetry($0) } ?? canSendAgain(entry)),
                 canResume: outcome != .completed && row?.folder?.canResume == true,
                 sessionOnly: false
             )
@@ -123,6 +127,13 @@ enum TransferItems {
             ))
         }
         return items.sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
+    }
+
+    /// After a restart there is no row: a send whose file is known can go again. Not an upload from Phone files, which went
+    /// into a folder of its own; older entries only show that by a destination on a single file, or a name that is not the file's.
+    private static func canSendAgain(_ entry: TransferHistoryEntry) -> Bool {
+        guard entry.direction == .sent, !entry.download, entry.upload != true, let url = entry.localURL else { return false }
+        return entry.isFolder ? url.lastPathComponent == entry.name : entry.destination == nil
     }
 
     private static func canRetry(_ row: FileTransferRow) -> Bool {
@@ -172,7 +183,7 @@ enum TransferFailure {
             if status.contains("stalled") { return L10n.text("transfers.window.reason.stalled", fallback: "No data for 2 minutes") }
             if status.contains("verification") { return L10n.text("transfers.window.reason.damaged", fallback: "The file arrived damaged") }
             if status.contains("turned off") {
-                return String(format: L10n.text("transfers.window.reason.filesOff", fallback: "File transfer is off on %@"), device)
+                return String(format: L10n.text("transfers.window.reason.filesOff", fallback: "Files is off on %@"), device)
             }
             if status.contains("not enough") { return L10n.text("transfers.window.reason.space", fallback: "Not enough free space") }
             // FileSendError: over the device's limit, or still being written. The row's words say it all.
@@ -242,6 +253,11 @@ enum TransferDays {
         }
     }
 
+    /// The items as the window lists them, top to bottom: each day's media grid, then its rows.
+    static func order(_ items: [TransferItem], now: Date) -> [TransferItem] {
+        group(items, now: now).flatMap { $0.media + $0.rows }
+    }
+
     /// "Today", "Yesterday", "Sat 22 Nov", and "Sat 22 Nov 2025" for another year.
     static func title(_ date: Date, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         if calendar.isDate(date, inSameDayAs: now) { return L10n.text("phonefiles.day.today", fallback: "Today") }
@@ -266,6 +282,17 @@ enum TransferHistoryLine: Identifiable, Equatable {
         case let .title(id, _), let .grid(id, _, _): id
         case let .row(item): item.id
         }
+    }
+
+    /// The line an item is on: its own, or its row of the grid.
+    static func id(of itemID: String, in lines: [TransferHistoryLine]) -> String? {
+        lines.first { line in
+            switch line {
+            case .title: false
+            case let .grid(_, items, _): items.contains { $0.id == itemID }
+            case let .row(item): item.id == itemID
+            }
+        }?.id
     }
 
     static func lines(_ days: [TransferDay], columns: Int) -> [TransferHistoryLine] {
@@ -358,9 +385,11 @@ struct TransferLive: Identifiable, Equatable {
     let bytesTotal: Int64?
     /// Folders: "12 of 48 photos".
     let fileProgress: String?
-    /// While nothing is counted yet ("Waiting for Android…", "Optimising 3 of 12").
+    /// While nothing is counted yet ("Waiting for Work Mac…", "Optimising 3 of 12").
     let status: String
     let queued: Bool
+    /// It waits for a device that is not connected (WaitingSends.swift).
+    var away = false
 
     var fraction: Double? {
         guard let bytesDone, let bytesTotal, bytesTotal > 0 else { return nil }
@@ -384,6 +413,16 @@ struct TransferLive: Identifiable, Equatable {
             id: row.id, name: row.name, kind: TransferKind.of(name: row.name, isFolder: false), incoming: row.incoming,
             deviceID: row.deviceID, deviceName: row.deviceID.map(deviceName) ?? "", localURL: row.localURL,
             bytesDone: row.bytesDone, bytesTotal: row.bytesTotal, fileProgress: nil, status: row.status, queued: row.queued
+        )
+    }
+
+    static func make(_ item: WaitingSend, deviceName: String, reason: WaitingReason) -> TransferLive {
+        TransferLive(
+            id: item.id, name: item.name, kind: TransferKind.of(name: item.name, isFolder: item.kind == .folder), incoming: false,
+            deviceID: item.deviceID, deviceName: deviceName, localURL: item.path.map { URL(fileURLWithPath: $0, isDirectory: item.kind == .folder) },
+            bytesDone: nil, bytesTotal: nil, fileProgress: nil,
+            status: WaitingText.line(deviceName, reason, texts: item.kind == .text),
+            queued: true, away: true
         )
     }
 
@@ -477,11 +516,65 @@ enum TransferLiveList {
         }
     }
 
-    /// The live card: up to `limit` running rows (the first queued one when nothing runs yet), and how many more wait.
-    static func split(_ live: [TransferLive], limit: Int = 2) -> (shown: [TransferLive], waiting: Int) {
+    /// The live card: up to `limit` running rows (the first queued one when nothing runs yet), and the rest, which wait.
+    static func split(_ live: [TransferLive], limit: Int = 2) -> (shown: [TransferLive], waiting: Int, rest: [TransferLive]) {
         var shown = Array(live.filter { !$0.queued }.prefix(limit))
         if shown.isEmpty { shown = Array(live.prefix(1)) }
-        return (shown, live.count - shown.count)
+        let ids = Set(shown.map(\.id))
+        let rest = live.filter { !ids.contains($0.id) }
+        return (shown, rest.count, rest)
+    }
+}
+
+// MARK: - Selection
+
+/// The selected history items, with Finder's rules: a click selects one, Command-click adds or removes one, Shift-click
+/// and Shift with an arrow select a range, Command-A selects all. `order` is what the window lists, top to bottom.
+struct TransferSelection: Equatable {
+    private(set) var ids: Set<String> = []
+    /// Where a range starts, and where the arrow keys go on from.
+    private(set) var anchor: String?
+    private(set) var focus: String?
+
+    var isEmpty: Bool { ids.isEmpty }
+
+    mutating func click(_ id: String, command: Bool, shift: Bool, order: [String]) {
+        guard order.contains(id) else { return }
+        if shift, let start = anchor.flatMap({ order.firstIndex(of: $0) }), let end = order.firstIndex(of: id) {
+            let range = Set(order[min(start, end)...max(start, end)])
+            ids = command ? ids.union(range) : range
+            focus = id
+            return
+        }
+        if command {
+            if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
+        } else {
+            ids = [id]
+        }
+        anchor = id
+        focus = id
+    }
+
+    /// False when nothing is listed. Nothing selected starts at the first item.
+    mutating func move(by step: Int, extending: Bool, order: [String]) -> Bool {
+        guard !order.isEmpty else { return false }
+        let current = ids.isEmpty ? nil : focus.flatMap { order.firstIndex(of: $0) }
+        let next = order[current.map { min(order.count - 1, max(0, $0 + step)) } ?? 0]
+        click(next, command: false, shift: extending && current != nil, order: order)
+        return true
+    }
+
+    mutating func selectAll(_ order: [String]) {
+        ids = Set(order)
+        anchor = order.first
+        focus = order.last
+    }
+
+    /// Items that left the list leave the selection.
+    mutating func keep(_ present: Set<String>) {
+        ids.formIntersection(present)
+        if let anchor, !present.contains(anchor) { self.anchor = nil }
+        if let focus, !present.contains(focus) { self.focus = nil }
     }
 }
 

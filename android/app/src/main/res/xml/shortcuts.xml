@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Computers by name in Android's share sheet (Android 10 and later). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="dev.bridgey.android.SendToMacActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="dev.bridgey.android.category.SEND_TO_DEVICE" />
+    </share-target>
+</shortcuts>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification history on this phone: Home's button, the page, Settings > Privacy. -->
+<resources>
+    <string name="notif_history_title">История уведомлений</string>
+    <string name="notif_history_off">Хранит уведомления всех приложений 7 дней и только на этом телефоне. Одноразовые коды скрываются.</string>
+    <string name="notif_history_off_kept">История выключена. То, что здесь есть, исчезнет в течение 7 дней.</string>
+    <string name="notif_history_no_access">Чтобы хранить уведомления, Bridgey нужен доступ к ним.</string>
+    <string name="notif_history_access_forwards">Вместе с доступом начнётся и пересылка уведомлений на подключённые устройства.</string>
+    <string name="notif_history_empty">Здесь появятся новые уведомления приложений.</string>
+    <string name="notif_history_no_match">Ничего не найдено</string>
+    <string name="notif_history_turn_on">Включить</string>
+    <string name="notif_history_turn_off">Выключить</string>
+    <string name="notif_history_allow">Разрешить доступ</string>
+
+    <string name="notif_history_search">Поиск по уведомлениям</string>
+    <string name="notif_history_latest">Последние</string>
+    <string name="notif_history_by_app">По приложениям</string>
+    <string name="notif_history_by_name">По алфавиту</string>
+    <plurals name="notif_history_count">
+        <item quantity="one">%1$d уведомление</item>
+        <item quantity="few">%1$d уведомления</item>
+        <item quantity="many">%1$d уведомлений</item>
+        <item quantity="other">%1$d уведомления</item>
+    </plurals>
+    <!-- The Mac says the same of a message with a code (codes.history). -->
+    <string name="notif_history_code">Прислал одноразовый код</string>
+
+    <string name="notif_history_show">Показать в истории</string>
+    <string name="notif_history_open_group">Показать его уведомления</string>
+    <string name="notif_history_close_group">Скрыть его уведомления</string>
+    <string name="notif_history_all">Показать весь текст</string>
+    <string name="notif_history_less">Свернуть текст</string>
+    <string name="notif_history_copy">Скопировать текст</string>
+    <string name="notif_history_copied">Скопировано</string>
+    <string name="notif_history_only">Только %1$s</string>
+    <string name="notif_history_forward">Пересылать %1$s</string>
+    <string name="notif_history_forwarded">Уведомления %1$s отправляются на компьютеры</string>
+    <string name="notif_history_dont_keep">Не хранить %1$s</string>
+    <string name="notif_history_clear_app">Очистить %1$s</string>
+    <string name="notif_history_delete">Удалить</string>
+    <string name="notif_history_deleted">Удалено</string>
+    <plurals name="notif_history_deleted_count">
+        <item quantity="one">Удалено %1$d уведомление</item>
+        <item quantity="few">Удалено %1$d уведомления</item>
+        <item quantity="many">Удалено %1$d уведомлений</item>
+        <item quantity="other">Удалено %1$d уведомления</item>
+    </plurals>
+
+    <string name="notif_history_exclude_title">Не хранить %1$s?</string>
+    <string name="notif_history_exclude_body">Новые уведомления не сохранятся. Вернуть приложение можно в меню страницы, в пункте «Не хранятся».</string>
+    <string name="notif_history_exclude">Не хранить</string>
+    <string name="notif_history_exclude_delete">Не хранить и удалить</string>
+    <string name="notif_history_excluded">Не хранятся</string>
+    <string name="notif_history_include">Хранить</string>
+    <string name="notif_history_include_named">Снова хранить %1$s</string>
+    <string name="notif_history_done">Готово</string>
+    <string name="notif_history_off_title">Выключить историю уведомлений?</string>
+    <string name="notif_history_off_body">Новые уведомления не сохранятся. То, что здесь есть, исчезнет в течение 7 дней, если не удалить его сейчас.</string>
+    <string name="notif_history_off_delete">Выключить и удалить</string>
+    <string name="notif_history_clear">Очистить историю</string>
+    <string name="notif_history_clear_title">Очистить историю уведомлений?</string>
+    <string name="notif_history_clear_label">Очистить историю уведомлений</string>
+
+    <string name="notif_history_setting">Хранить историю уведомлений</string>
+    <string name="notif_history_setting_detail">Все приложения, 7 дней, только на этом телефоне. Одноразовые коды скрываются.</string>
+    <string name="reset_item_notification_history">История уведомлений на этом телефоне</string>
+</resources>

@@ -1,33 +1,16 @@
 package dev.bridgey.android.ui
 
 import android.content.Context
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.bridgey.android.BridgeyFeature
 import dev.bridgey.android.R
@@ -37,22 +20,14 @@ import dev.bridgey.android.sync.SyncKey
 import dev.bridgey.android.sync.SyncRowStatus
 import dev.bridgey.android.sync.SyncUiState
 import dev.bridgey.android.ui.theme.BridgeyTheme
-import dev.bridgey.android.ui.theme.BridgeyType
 
-/** Settings sync in Settings: the switches, Choose what syncs, and each row's Apply to all and Allow. */
+/** Settings sync in Settings: the switch, and each row's Apply to all and Allow. */
 class SyncSettingsActions(
     val setEnabled: (Boolean) -> Unit = {},
-    val setSyncs: (SyncKey, Boolean) -> Unit = { _, _ -> },
     val applyToAll: (SyncKey) -> Unit = {},
     /** On here but waiting for a permission: the Permissions page. */
     val allow: (SyncKey) -> Unit = {},
 )
-
-/**
- * The settings Choose what syncs offers: the ones this phone has (27). Codes from messages is a Mac setting: the phone
- * only stores and relays it, as the Mac does for Photos for the Mac.
- */
-val ChoosableSyncKeys: List<SyncKey> = SyncKey.entries - SyncKey.CODES
 
 /** The sync key behind a feature's global switch. */
 fun syncKeyFor(feature: BridgeyFeature): SyncKey? = SyncFeatureKeys.entries.firstOrNull { it.value == feature }?.key
@@ -122,12 +97,25 @@ private fun deviceList(names: List<String>): String =
 
 /** The lines under a synced row: waiting here (Allow), different elsewhere (Apply to all), waiting elsewhere. */
 fun GroupScope.syncRows(key: SyncKey?, sync: SyncUiState, actions: SyncSettingsActions) {
-    val status = key?.let(sync::row) ?: return
-    if (status.waitingHere) row { shape -> SyncLine(shape, stringResource(R.string.settings_sync_waiting_here), true, stringResource(R.string.settings_sync_allow)) { actions.allow(key) } }
+    syncRows(listOfNotNull(key), sync, actions)
+}
+
+/** The same lines for a switch that is more than one synced setting: each device named once, Apply to all for all of them. */
+fun GroupScope.syncRows(keys: List<SyncKey>, sync: SyncUiState, actions: SyncSettingsActions) {
+    val statuses = keys.mapNotNull { key -> sync.row(key)?.let { key to it } }
+    val status = SyncRowStatus(
+        waitingHere = statuses.any { it.second.waitingHere },
+        differentOn = statuses.flatMap { it.second.differentOn }.distinct(),
+        waitingOn = statuses.flatMap { it.second.waitingOn }.distinct(),
+    )
+    if (status.waitingHere) {
+        val waiting = statuses.first { it.second.waitingHere }.first
+        row { shape -> SyncLine(shape, stringResource(R.string.settings_sync_waiting_here), true, stringResource(R.string.settings_sync_allow)) { actions.allow(waiting) } }
+    }
     if (status.differentOn.isNotEmpty()) {
         row { shape ->
             SyncLine(shape, stringResource(R.string.settings_sync_different, deviceList(status.differentOn)), false, stringResource(R.string.settings_sync_apply_all)) {
-                actions.applyToAll(key)
+                statuses.filter { it.second.differentOn.isNotEmpty() }.forEach { (key, _) -> actions.applyToAll(key) }
             }
         }
     }
@@ -153,64 +141,6 @@ private fun SyncLine(shape: Shape, text: String, warning: Boolean, action: Strin
     ) {
         if (action != null) OutlinePillButton(action, null, onAction)
     }
-}
-
-/** General: the sync switch and Choose what syncs. */
-@Composable
-fun SyncSettingsGroup(sync: SyncUiState, actions: SyncSettingsActions, modifier: Modifier = Modifier) {
-    var choosing by rememberSaveable { mutableStateOf(false) }
-    val enabled = sync.switches.enabled
-    RowGroup(modifier) {
-        row { shape ->
-            SwitchRow(
-                shape, stringResource(R.string.settings_sync_title), stringResource(R.string.settings_sync_detail),
-                BridgeyIcons.Sync, if (enabled) Tint.BLUE else Tint.NEUTRAL, enabled, actions.setEnabled,
-            )
-        }
-        if (enabled) {
-            row { shape ->
-                val total = ChoosableSyncKeys.size
-                ListRow(
-                    shape, stringResource(R.string.settings_sync_choose),
-                    stringResource(R.string.settings_sync_choose_detail, ChoosableSyncKeys.count { it !in sync.switches.excluded }, total),
-                    BridgeyIcons.Settings, Tint.NEUTRAL, onClick = { choosing = true },
-                ) { Icon(BridgeyIcons.ChevronRight, null, tint = BridgeyTheme.colors.onSurfaceVariant) }
-            }
-        }
-    }
-    if (choosing) ChooseWhatSyncsDialog(sync, actions) { choosing = false }
-}
-
-/** Every synced setting with a check: unchecked stays on this phone. */
-@Composable
-internal fun ChooseWhatSyncsDialog(sync: SyncUiState, actions: SyncSettingsActions, onDone: () -> Unit) {
-    val context = LocalContext.current
-    val colors = BridgeyTheme.colors
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text(stringResource(R.string.settings_sync_choose)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.settings_sync_choose_note), style = BridgeyType.itemBody, color = colors.onSurfaceVariant)
-                ChoosableSyncKeys.forEach { key ->
-                    val checked = key !in sync.switches.excluded
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable(role = Role.Checkbox) { actions.setSyncs(key, !checked) },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Checkbox(
-                            checked = checked, onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(checkedColor = colors.switchOn),
-                        )
-                        Text(syncKeyName(context, key), style = BridgeyType.itemTitle, color = colors.onSurface)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.settings_sync_choose_done)) } },
-    )
 }
 
 /** The small mark after a synced row's title. */

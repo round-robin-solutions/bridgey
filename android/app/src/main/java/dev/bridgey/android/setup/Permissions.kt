@@ -36,7 +36,8 @@ data class PermissionFacts(
     val granted: Set<PermissionKind>,
     val notificationsOn: Boolean = true,
     val callsOn: Boolean = true,
-    val screenshotOn: Boolean = true,
+    /** Send last screenshot or recording: its button comes with Send copied item (Clipboard on). */
+    val lastShotOn: Boolean = true,
     val backgroundClipboardOn: Boolean = false,
     /** Files 2.0: the attach sheet's Photos and videos tab and Macs browsing this phone's media (Files on). */
     val mediaOn: Boolean = false,
@@ -79,7 +80,7 @@ object PermissionCatalog {
         val needed = when (kind) {
             PermissionKind.NOTIFICATION_ACCESS, PermissionKind.COMPANION_LINK -> facts.notificationsOn
             PermissionKind.PHONE_CALLS -> facts.callsOn || (facts.smsOn && facts.dualSim) || facts.dialerOn
-            PermissionKind.PHOTOS -> facts.screenshotOn || facts.mediaOn
+            PermissionKind.PHOTOS -> facts.lastShotOn || facts.mediaOn
             PermissionKind.CAMERA -> facts.cameraOn
             PermissionKind.DO_NOT_DISTURB -> facts.focusFollowOn
             PermissionKind.LOGS -> facts.backgroundClipboardOn
@@ -95,6 +96,7 @@ object PermissionCatalog {
     /** The permission a quick step asks for, so a skipped step shows up on the Permissions page. */
     fun forStep(step: QuickStep): PermissionKind? = when (step) {
         QuickStep.PAIR -> null
+        QuickStep.NOTIFICATIONS -> PermissionKind.POST_NOTIFICATIONS
         QuickStep.NOTIFICATION_ACCESS -> PermissionKind.NOTIFICATION_ACCESS
         QuickStep.BATTERY -> PermissionKind.BATTERY
     }
