@@ -1,10 +1,12 @@
 //! `bridgey service install|uninstall|status`: a systemd user unit on Linux, a launchd agent on macOS. Both run
 //! `bridgey daemon --service`, which never exits on idle, and restart it if it stops.
 
+use crate::client;
 use crate::paths::Paths;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 pub const LABEL: &str = "in.roundrobin.bridgey.cli";
 
@@ -28,7 +30,8 @@ pub fn unit_path(paths: &Paths) -> PathBuf {
     }
 }
 
-fn exe() -> Result<PathBuf, String> {
+/// This binary, when a service may name it.
+pub fn exe() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|e| format!("cannot find this binary: {e}"))?;
     if exe.to_string_lossy().chars().any(|c| c.is_control()) {
         return Err("the binary's path has control characters".into());
@@ -108,12 +111,51 @@ fn xml(s: &str) -> String {
 }
 
 fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(cmd).args(args).output().map_err(|e| format!("{cmd}: {e}"))?;
+    let mut command = Command::new(cmd);
+    command.args(args);
+    // `systemctl --user` finds the user's systemd through this folder. A shell from su, sudo or cron may not name it.
+    if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
+        if let Some(dir) = user_runtime() {
+            command.env("XDG_RUNTIME_DIR", dir);
+        }
+    }
+    let out = command.output().map_err(|e| format!("{cmd}: {e}"))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
         Err(format!("{cmd} {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()))
     }
+}
+
+fn user_runtime() -> Option<PathBuf> {
+    let dir = PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }));
+    dir.is_dir().then_some(dir)
+}
+
+/// Whether the system can start this user's service now. Linux: systemd runs for the user while they are logged in or
+/// linger. Mac: launchd takes the agent only while the user is logged in at the screen, which an ssh login is not.
+pub fn can_start() -> bool {
+    if cfg!(target_os = "macos") {
+        run("launchctl", &["print", &format!("gui/{}", unsafe { libc::getuid() })]).is_ok()
+    } else {
+        user_runtime().is_some()
+    }
+}
+
+/// The service file is there and names this binary and profile as `install` would write it.
+pub fn is_current(paths: &Paths) -> bool {
+    let Ok(exe) = exe() else { return false };
+    let exe = exe.to_string_lossy();
+    let want = if cfg!(target_os = "macos") { launchd_plist(&exe, paths) } else { systemd_unit(&exe, paths) };
+    std::fs::read_to_string(unit_path(paths)).is_ok_and(|have| have == want)
+}
+
+/// Installs the service, or restarts it when it is there, so it reads the settings as they are now.
+pub async fn install_fresh(paths: &Paths) -> Result<Value, String> {
+    // A background process a command started holds the profile's lock: ask it to stop first.
+    let _ = client::request(paths, "shutdown", json!({}), false, |_| {}).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    install(paths)
 }
 
 pub fn install(paths: &Paths) -> Result<Value, String> {
@@ -129,7 +171,15 @@ pub fn install(paths: &Paths) -> Result<Value, String> {
         let uid = unsafe { libc::getuid() };
         let domain = format!("gui/{uid}");
         let _ = run("launchctl", &["bootout", &format!("{domain}/{}", plist_label(paths))]);
-        run("launchctl", &["bootstrap", &domain, &path.to_string_lossy()])?;
+        // bootout returns before the old process is gone, and until then bootstrap fails.
+        let mut tries = 0;
+        while let Err(e) = run("launchctl", &["bootstrap", &domain, &path.to_string_lossy()]) {
+            tries += 1;
+            if tries == 5 || !can_start() {
+                return Err(e);
+            }
+            std::thread::sleep(Duration::from_millis(400));
+        }
         Ok(json!({"installed": path.to_string_lossy(), "manager": "launchd", "label": plist_label(paths), "binary": exe_s}))
     } else {
         std::fs::write(&path, systemd_unit(&exe_s, paths)).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -156,13 +206,22 @@ pub fn uninstall(paths: &Paths) -> Result<Value, String> {
     Ok(json!({"removed": existed, "path": path.to_string_lossy()}))
 }
 
+/// The user's name, for the commands a message tells them to run.
+pub fn user() -> Option<String> {
+    ["USER", "LOGNAME"].iter().find_map(|k| std::env::var(k).ok().filter(|u| !u.is_empty())).or_else(|| run("id", &["-un"]).ok()).filter(|u| !u.contains('/'))
+}
+
 /// Linger: whether the user's services run without a login session (Linux).
 pub fn linger() -> Option<bool> {
     if cfg!(target_os = "macos") {
         return None;
     }
-    let user = std::env::var("USER").ok()?;
-    run("loginctl", &["show-user", &user, "--property=Linger", "--value"]).ok().map(|v| v == "yes")
+    let user = user()?;
+    run("loginctl", &["show-user", &user, "--property=Linger", "--value"]).ok().map(|v| v == "yes").or_else(|| {
+        // loginctl knows only users who are logged in or linger; the setting itself is a file.
+        let dir = Path::new("/var/lib/systemd/linger");
+        dir.is_dir().then(|| dir.join(&user).exists())
+    })
 }
 
 pub fn status(paths: &Paths) -> Value {

@@ -34,6 +34,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("target.rs", include_str!("target.rs")),
     ("time.rs", include_str!("time.rs")),
     ("wire.rs", include_str!("wire.rs")),
+    ("machine_cli.rs", include_str!("machine_cli.rs")),
 ];
 
 /// Literals shaped like a kind that are not message kinds: audit command names, the core's events and service names.
