@@ -205,7 +205,13 @@ class FileResumeSessionTest {
     /** The fake Mac reconnects as the trusted device it is: it dials the phone, no code. */
     private fun reconnect(pairing: PairingCoordinator, port: Int, resume: Boolean = true): Link {
         assertTrue("the old session ended", waitFor(10_000) { !connected(pairing) })
-        val peer = Peer(Socket(loopback, port).apply { soTimeout = 30_000 })
+        // A phone that just started opens its port in the background, so the first dial can come too early.
+        var socket: Socket? = null
+        assertTrue("the phone listens", waitFor(5_000) {
+            socket = try { Socket(loopback, port) } catch (_: java.net.ConnectException) { null }
+            socket != null
+        })
+        val peer = Peer(socket!!.apply { soTimeout = 30_000 })
         val sessionId = UUID.randomUUID().toString()
         val mine = Crypto.generateKeyPair()
         val minePublic = Crypto.encodePublicKey(mine)
