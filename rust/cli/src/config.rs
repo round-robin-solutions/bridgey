@@ -129,6 +129,19 @@ impl Config {
         self.get("machines.port").and_then(Value::as_integer).and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0).unwrap_or(42461)
     }
 
+    /// `machines.folders`: what `bridgey allow` added. An entry that is not text is left out, so it opens nothing.
+    pub fn machine_folders(&self) -> Vec<String> {
+        let list = self.table.get("machines").and_then(|m| m.get("folders")).and_then(Value::as_array);
+        list.into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).collect()
+    }
+
+    /// Through `policy::add_folder` and `policy::remove_folder`, which check the folders.
+    pub fn set_machine_folders(&mut self, folders: &[String]) -> Result<(), String> {
+        let machines = self.table.entry("machines").or_insert_with(|| Value::Table(Table::new())).as_table_mut().ok_or("machines is not a table")?;
+        machines.insert("folders".into(), Value::Array(folders.iter().cloned().map(Value::String).collect()));
+        Ok(())
+    }
+
     pub fn file_switches(&self) -> crate::files::Switches {
         crate::files::Switches { fast: self.switch("transfers.fast"), resume: self.switch("transfers.resume") }
     }
@@ -192,6 +205,14 @@ mod tests {
         c.set("udp_port", "42458").unwrap();
         assert_eq!(c.duration("timeouts.connect", Duration::ZERO), Duration::from_secs(20));
         assert_eq!(c.udp_port(), 42458);
+        // What is not text opens nothing, and the other settings of the section stay.
+        c.set("machines.port", "42499").unwrap();
+        c.set_machine_folders(&["/srv/a".into(), "~/b".into()]).unwrap();
+        assert_eq!((c.machine_folders(), c.machines_port()), (vec!["/srv/a".to_string(), "~/b".to_string()], 42499));
+        c = Config { table: "[machines]\nfolders = [\"/srv/a\", 7, \"\"]".parse().unwrap() };
+        assert_eq!(c.machine_folders(), ["/srv/a"]);
+        c = Config { table: "udp_port = 42458\n[machines]\nfolders = \"/\"\n[timeouts]\nconnect = \"20s\"".parse().unwrap() };
+        assert!(c.machine_folders().is_empty());
         assert!(c.set("nope", "x").is_err());
         assert!(c.set("output", "xml").is_err());
         assert_eq!(c.control_url(), DEFAULT_CONTROL_URL);
