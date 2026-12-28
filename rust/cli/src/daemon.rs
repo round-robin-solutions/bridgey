@@ -17,6 +17,7 @@ use crate::store::{Keys, Machine, Peer, Rights, Trust};
 use crate::tailnet::{TailnetNode, Tailscale};
 use crate::time::now_ms;
 use crate::wire::Message;
+use bridgey_connect::addrs::Route;
 use bridgey_connect::node::{Learned, Node, PeerConfig, StartConfig};
 use bridgey_connect_proto::derive;
 use serde_json::{json, Map, Value};
@@ -203,6 +204,9 @@ const MACHINE_FEATURES: Duration = Duration::from_secs(10);
 const CROSSED_MS: u64 = 15_000;
 /// How long the spare one of the two stays open, so the other end can finish reading it.
 const SPARE: Duration = Duration::from_secs(5);
+/// How long a pairing's own connection stays before the end with the higher device ID looks for a better one too. The
+/// other end starts after [SPARE], so the two do not cross.
+const PAIRING_KEPT: Duration = Duration::from_secs(120);
 
 /// Code candidates read at once; more are answered `failed` with `busy`.
 const DETECT_IN_FLIGHT: usize = 4;
@@ -446,11 +450,37 @@ impl Daemon {
         }
     }
 
+    /// Two machines keep the connection they were trusted on, and while it lives the core looks for no other. It is one
+    /// TCP connection inside Tailscale, often many times slower than the core's own over the same or a public address, and
+    /// it stays slow once its first moments went badly. So with the secret and addresses exchanged, the core dials the
+    /// addresses it learned. The session that comes up takes over. Never a relay: Tailscale is better than that.
+    pub(crate) fn leave_pairings(&self, now: u64) {
+        let due: Vec<String> = {
+            let st = self.st.lock().unwrap();
+            st.sessions
+                .iter()
+                .filter(|(id, l)| {
+                    let wait = if self.local.device_id < **id { SPARE } else { PAIRING_KEPT };
+                    l.tunnel.starts_with("tailnet")
+                        && now.saturating_sub(l.since) >= wait.as_millis() as u64
+                        && st.trust.peers.get(*id).is_some_and(|p| p.machine.is_some() && p.pair_secret.is_some() && !p.learned.addrs.is_empty())
+                        // Files on their way would only have to start over from what arrived.
+                        && !st.transfers.iter().any(|t| t.device == **id && t.ended_at.is_none())
+                })
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
+        for id in due {
+            self.node.clone().race(id, "pairing".into(), Some(Route::Relay));
+        }
+    }
+
     async fn housekeeping(self: Arc<Self>) {
         let mut tick = tokio::time::interval(Duration::from_secs(30));
         loop {
             tick.tick().await;
             self.tidy();
+            self.leave_pairings(now_ms());
             let now = now_ms();
             let mut st = self.st.lock().unwrap();
             st.invites.retain(|_, i| i.invite.expires_s.saturating_mul(1000) > now || i.session.is_some());
