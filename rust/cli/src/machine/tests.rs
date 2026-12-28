@@ -893,3 +893,133 @@ async fn a_closed_command_socket_stops_the_work() {
 }
 
 // endregion
+
+/// REVIEW: a project outside the home folder, as on a Mac with its code on another volume.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_a_project_outside_home_goes_whole() {
+    let p = pair().await;
+    let project = p.a.temp.dir("work/app");
+    for f in ["bin/run.sh", ".npmrc", "src/main.rs"] {
+        fs::create_dir_all(project.join(f).parent().unwrap()).unwrap();
+        fs::write(project.join(f), b"x").unwrap();
+    }
+    let v = p.send(&[&project], "~/", json!({})).await;
+    assert_eq!(codes(&v), vec![], "left out of the project");
+}
+
+/// REVIEW: the same on the receiving side, into a folder that was added.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_a_bin_folder_lands_in_an_added_folder() {
+    let p = pair().await;
+    let app = p.b.temp.dir("srv/app");
+    *p.b.config.lock().unwrap() = format!("[machines]\nenabled = \"on\"\nfolders = [{:?}]\n", app.display().to_string());
+    let bin = p.a.home().join("project/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("run.sh"), b"x").unwrap();
+    let r = p.send_with(&[&bin], &format!("{}/", app.display()), json!({}), &Stop::default()).await.0;
+    assert_eq!(r.map(|v| codes(&v)).map_err(|e| e.code), Ok(vec![]));
+}
+
+/// REVIEW: more than 500 files left alone, then one that failed for another reason.
+#[test]
+fn review_a_late_failure_is_not_hidden() {
+    let mut f = Failures::default();
+    (0..500).for_each(|i| f.add(&format!("f{i}"), "exists"));
+    f.add("last", "denied");
+    assert_eq!(f.outcome(), "partial");
+}
+
+/// REVIEW: the owner in a get, which may not read here, asks what a local file's hash is.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_a_get_tells_no_fingerprint_to_a_machine_that_may_not_read() {
+    let p = pair().await;
+    p.a.trust(&p.b, false, true);
+    let dest = p.a.home().join("in");
+    put(&dest.join("docs/secret"), b"abc", 5_000);
+    let batch = crypto::uuid4();
+    let e = Arc::new(Expected { dest: format!("{}/", dest.display()), if_exists: IfExists::Error, names: vec!["docs".into()], batch: Mutex::new(None) });
+    p.a.engine.lock().expected.insert(key(p.b.id(), &batch), e);
+    ask_raw(&p.b, &p.a, json!({"op": "put", "batch": batch, "single": true, "sourceKind": "dir", "sourceName": "docs"})).await.unwrap();
+    let entries = json!([{"i": 0, "path": "docs", "kind": "dir"}, {"i": 1, "path": "docs/secret", "kind": "file", "size": 3, "mtimeMs": 1000}]);
+    let v = ask_raw(&p.b, &p.a, json!({"op": "entries", "batch": batch, "seq": 0, "last": true, "entries": entries})).await.unwrap();
+    assert!(v["plan"][1]["sha256"].is_null(), "told: {}", v["plan"][1]);
+}
+
+/// REVIEW: a machine that tries to write into a blocked place leaves a line in the log.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_a_refused_put_is_in_the_log() {
+    let p = pair().await;
+    let r = p.raw(json!({"op": "put", "batch": crypto::uuid4(), "dest": "~/.ssh/", "single": true, "sourceKind": "file", "sourceName": "authorized_keys", "trailingSlash": true})).await;
+    assert_eq!(r.unwrap_err(), "path_blocked");
+    assert_eq!(p.b.lines("machine.put").len(), 1, "no line about the refused put");
+}
+
+/// REVIEW: replacing a file others may read keeps it readable for them.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_a_replaced_file_keeps_its_permissions() {
+    let p = pair().await;
+    let (from, to) = (p.a.home().join("index.html"), p.b.home().join("index.html"));
+    put(&from, b"new page", 9_000);
+    put(&to, b"old", 1_000);
+    fs::set_permissions(&to, fs::Permissions::from_mode(0o644)).unwrap();
+    p.send(&[&from], "~/", json!({"ifExists": "replace"})).await;
+    assert_eq!(format!("{:o}", fs::metadata(&to).unwrap().permissions().mode() & 0o777), "644");
+}
+
+/// REVIEW: a listing whose pages never end stops.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_a_list_without_an_end_stops() {
+    let p = pair().await;
+    let (a, peer) = (p.a.clone(), p.a.peer_of(&p.b));
+    a.connect(&peer, WAIT).await.unwrap();
+    // The real b stays silent: it waits for its settings. The answers are those of a machine that was taken over.
+    let silent = p.b.config.lock().unwrap();
+    let pages = Arc::new(AtomicU64::new(0));
+    let (n, a2) = (pages.clone(), a.clone());
+    let answering = tokio::spawn(async move {
+        loop {
+            let open: Vec<String> = a2.engine.lock().answers.keys().cloned().collect();
+            for k in open {
+                let (from, id) = k.split_once('|').unwrap();
+                let i = n.fetch_add(1, Ordering::Relaxed);
+                a2.engine.on_response(from, Some(json!({"version": 1, "id": id, "ok": true, "last": true, "entries": [], "next": format!("{i:012}")})));
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    let r = tokio::time::timeout(Duration::from_secs(4), a.engine.list(&peer, &json!({"path": "~"}))).await;
+    answering.abort();
+    drop(silent);
+    assert!(r.is_ok(), "still asking after {} empty pages", pages.load(Ordering::Relaxed));
+}
+
+/// REVIEW: a link that was left out is not a file that was there already.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_a_link_left_out_is_not_already_there() {
+    let p = pair().await;
+    let dir = p.a.home().join("docs");
+    fs::create_dir_all(&dir).unwrap();
+    symlink("elsewhere", dir.join("current")).unwrap();
+    let v = p.send(&[&dir], "~/", json!({})).await;
+    assert_eq!((v["files"].as_u64(), v["skipped"].as_u64()), (Some(0), Some(0)), "{v}");
+}
+
+/// REVIEW: a disk of 2 TiB with 100 GiB free takes a file of one byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn review_a_small_file_fits_on_a_disk_with_100_gib_free() {
+    let p = pair().await;
+    let f = p.a.home().join("note.txt");
+    put(&f, b"x", 1_000);
+    p.b.free.store(100 << 30, Ordering::Relaxed);
+    assert_eq!(codes(&p.send(&[&f], "~/", json!({})).await), vec![]);
+}
+
+/// REVIEW: credentials that are on the first machines this goes to.
+#[test]
+fn review_common_credentials_are_blocked() {
+    let t = Temp::new();
+    let p = t.policy(&[]);
+    let open: Vec<&str> = [".oci/config", ".config/rclone/rclone.conf", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".config/.wrangler/config/default.toml", ".android/adbkey", ".pgpass", ".cargo/credentials.toml", ".vault-token", ".terraform.d/credentials.tfrc.json"]
+        .into_iter().filter(|f| p.resolve(f, crate::policy::Access::Read).is_ok()).collect();
+    assert!(open.is_empty(), "readable by a trusted machine: {open:?}");
+}

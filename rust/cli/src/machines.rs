@@ -1131,4 +1131,98 @@ mod tests {
         assert_eq!(code("id-6"), Ok("id-6".into()));
         assert_eq!(code("nobody"), Err("unknown_device".into()));
     }
+
+    /// REVIEW: a program on a phone of the same account, with nothing of Bridgey's CLI there and no yes from anyone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn review_a_program_on_a_phone_is_not_trusted() {
+        let (_a, b) = two().await;
+        let mut phone = whois("pocket", 7);
+        phone["Node"]["Hostinfo"] = json!({"OS": "android"});
+        *b.fake.whois.lock().unwrap() = vec![phone];
+        let _ = timeout(Duration::from_secs(3), rogue(&b, Says::Yes, features(true), || ())).await;
+        let got: Vec<_> = b.peers().iter().map(|p| p.machine.as_ref().map(|m| (m.read, m.write))).collect();
+        assert!(got.is_empty(), "a program on a phone became a machine: (read, write) {got:?}");
+    }
+
+    /// REVIEW: a machine that may only read calls itself "beta"; the person then trusts the tailnet machine beta.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn review_a_machine_that_takes_a_name_is_not_widened() {
+        let (a, b) = two().await;
+        let id = crate::crypto::uuid4();
+        let machine = Machine { read: true, write: false, via: "code".into(), ..Default::default() };
+        a.daemon.insert_peer(Peer { device_id: id.clone(), name: "beta".into(), platform: "cli".into(), identity_key: "k".into(), pair_secret: Some(crate::crypto::b64(&[1; 32])), machine: Some(machine), ..Default::default() });
+        let v = trust(&a, "beta", true, true).await;
+        let other = a.peers().into_iter().find(|p| p.device_id == id).unwrap().machine.unwrap();
+        assert!(!other.write, "the read-only machine may write now; trust answered {v:?}");
+        drop(b);
+    }
+
+    /// REVIEW: the caller's own Bridgey runs and holds the port on IPv4; another program there holds it on IPv6.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn review_one_free_address_does_not_let_another_program_in() {
+        let free = || std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (x, y) = (free(), free());
+        let (pa, pb) = (x.local_addr().unwrap().port(), y.local_addr().unwrap().port());
+        drop((x, y));
+        let both = json!(["127.0.0.1", "::1"]);
+        // The other program took [::1]:pa before a's Bridgey started.
+        let taken = TcpListener::bind(("::1", pa)).await.unwrap();
+        let (a, b) = (install("alpha", "beta", pa).await, install("beta", "alpha", pb).await);
+        for i in [&a, &b] {
+            i.fake.status.lock().unwrap()["Self"]["TailscaleIPs"] = both.clone();
+        }
+        let mut node = whois("alpha", 7);
+        node["Node"]["Addresses"] = json!(["127.0.0.1/32", "::1/128"]);
+        *b.fake.whois.lock().unwrap() = vec![node];
+        *b.fake.their_port.lock().unwrap() = Some(pa);
+        for i in [&a, &b] {
+            i.daemon.start_machines();
+            i.daemon.need_listener().await.unwrap();
+        }
+        until("b listens on both", || b.daemon.listener.bound.load(Ordering::Relaxed) == 2).await;
+        assert_eq!(a.daemon.listener.bound.load(Ordering::Relaxed), 1, "a runs with one of its two addresses");
+        let identity = crypto::SigningKey::from_pkcs8(&crypto::SigningKey::generate_pkcs8()).unwrap();
+        let identity_public = crypto::b64(&identity.public_raw());
+        let me = Arc::new(Local { device_id: crypto::uuid4(), device_name: std::sync::RwLock::new("rogue".into()), identity: Arc::new(identity), identity_public });
+        let (caller, asker) = (me.clone(), b.id());
+        let _answering = AbortOnDrop(tokio::spawn(async move {
+            let (mut stream, _) = taken.accept().await.unwrap();
+            let question = short_line(&mut stream).await.unwrap();
+            let [_, session, device, k, nonce] = question.split(' ').collect::<Vec<_>>().try_into().unwrap();
+            let answer = format!("yes {}\n", crypto::b64(&caller.identity.sign(&yes_text(session, device, k, &asker, nonce))));
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }));
+        let stream = TcpStream::connect(("::1", pb)).await.unwrap();
+        let spec = Spec { local_id: 1, port: 0, token: String::new(), exporter: String::new(), tunnel: "test".into(), quic_client: true, mode: Mode::MachineDial, direct: Some(stream) };
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        session::spawn(spec, me, Arc::new(|_| None), tx);
+        let _ = timeout(Duration::from_secs(4), async {
+            while let Some(e) = rx.recv().await {
+                match e {
+                    Event::Code { confirm, .. } => drop(confirm.send(true)),
+                    Event::Authenticated { handle, .. } => drop(handle.send_json("features.update", &features(true))),
+                    Event::Closed { reason, .. } => return drop(eprintln!("closed: {reason}")),
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        assert!(b.peers().is_empty(), "trusted as alpha while alpha's own Bridgey ran: {:?}", b.peers()[0].machine);
+    }
+
+    /// REVIEW: a forget that could not be written says so.
+    #[tokio::test]
+    async fn review_a_forget_that_is_not_saved_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let a = install("alpha", "beta", 1).await;
+        let id = crate::crypto::uuid4();
+        a.daemon.insert_peer(Peer { device_id: id.clone(), name: "x".into(), platform: "cli".into(), identity_key: "k".into(), ..Default::default() });
+        a.daemon.set_machine(&id, Rights { read: true, write: true }).unwrap();
+        let state = a.daemon.paths.state.clone();
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let said = a.daemon.forget(&id);
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let on_disk = std::fs::read_to_string(state.join("trust.json")).unwrap().contains(&id);
+        assert!(!(said && on_disk), "forget said yes, and the machine is trusted again after a restart");
+    }
 }

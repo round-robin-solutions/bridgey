@@ -734,4 +734,18 @@ mod tests {
         assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "code"}), "mac", "box", true, false).contains("bridgey trust \"box\""));
         assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "tailscale"}), "mac", "box", true, true).contains("mac trusts this machine too"));
     }
+
+    /// REVIEW: the daemon names 500 files at most; the rest are in failedMore.
+    #[test]
+    fn review_files_beyond_the_list_count() {
+        let failed: Vec<Value> = (0..500).map(|i| json!({"path": format!("f{i}"), "code": "exists"})).collect();
+        let e = outcome(true, json!({"machine": {"name": "m"}, "root": "/r", "files": 10, "bytes": 1, "skipped": 0, "failed": failed, "failedMore": 1500})).unwrap_err();
+        assert!(e.message.contains("2000"), "{}", e.message);
+    }
+
+    /// REVIEW: a trust that Tailscale refused does not advise the same command again.
+    #[test]
+    fn review_a_refused_trust_does_not_advise_itself() {
+        assert_eq!(next_step("not_trusted", "srv was not trusted: it is shared from another tailnet.", "srv", "box"), None);
+    }
 }
