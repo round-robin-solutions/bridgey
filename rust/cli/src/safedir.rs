@@ -4,7 +4,9 @@
 //! `O_NOFOLLOW`. So a link swapped in after the policy looked, also in the middle of a path, is an error and never a way
 //! out. Every name is asked about again too: a handle on the home folder does not open `.ssh`.
 
-use crate::policy::{depth, rules_for, Allowed, Id, Rules};
+#[cfg(test)]
+use crate::policy::rules_for;
+use crate::policy::{depth, Allowed, Id, Rules};
 use std::collections::BinaryHeap;
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::{File, FileTimes, Permissions};
@@ -32,7 +34,48 @@ pub struct Entry {
     pub mtime_ms: u64,
     /// The owner may run it.
     pub exec: bool,
+    /// The name as it is on the disk, when it is not UTF-8.
+    pub raw: Option<Box<[u8]>>,
 }
+
+impl Entry {
+    /// Where a list in pages goes on.
+    pub fn cursor(&self) -> &[u8] {
+        self.raw.as_deref().unwrap_or(self.name.as_bytes())
+    }
+}
+
+/// Permissions a file has, and its group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mode {
+    pub bits: u32,
+    pub group: u32,
+}
+
+/// What the person's umask leaves out of new files. A background process that a command started has a stricter one of its
+/// own, and is told the person's (client.rs).
+pub fn umask() -> u32 {
+    static UMASK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *UMASK.get_or_init(|| {
+        let told = std::env::var(UMASK_ENV).ok().and_then(|v| u32::from_str_radix(&v, 8).ok());
+        told.unwrap_or_else(own_umask) & 0o777
+    })
+}
+
+pub const UMASK_ENV: &str = "BRIDGEY_UMASK";
+
+/// This process's umask. It can only be read by setting it, so this is asked once, as early as possible.
+#[allow(clippy::unnecessary_cast)]
+pub fn own_umask() -> u32 {
+    unsafe {
+        let now = libc::umask(0o022);
+        libc::umask(now);
+        now as u32
+    }
+}
+
+/// How long a partial may lie there untouched before it counts as left behind: longer than a kept one is good for.
+const STALE: Duration = Duration::from_secs(25 * 60 * 60);
 
 /// An open folder. Every name passed in is one path component.
 pub struct SafeDir {
@@ -105,6 +148,9 @@ fn open_at(dir: &OwnedFd, name: &CStr, flags: libc::c_int, mode: libc::c_uint) -
 struct Stat {
     entry: Entry,
     id: Id,
+    mode: Mode,
+    /// When anything about it last changed (Unix seconds). Nobody can set this one back.
+    changed: i64,
 }
 
 // The field types differ between Linux and Mac.
@@ -128,8 +174,9 @@ fn stat_at(dir: &OwnedFd, name: &CStr) -> io::Result<Option<Stat>> {
         size: if kind == Kind::File { st.st_size.max(0) as u64 } else { 0 },
         mtime_ms: (st.st_mtime as i64).saturating_mul(1000).saturating_add(st.st_mtime_nsec as i64 / 1_000_000).max(0) as u64,
         exec: kind == Kind::File && mode & 0o100 != 0,
+        raw: name.to_str().is_err().then(|| name.to_bytes().into()),
     };
-    Ok(Some(Stat { entry, id: (st.st_dev as u64, st.st_ino as u64) }))
+    Ok(Some(Stat { entry, id: (st.st_dev as u64, st.st_ino as u64), mode: Mode { bits: mode & 0o777, group: st.st_gid as u32 }, changed: st.st_ctime as i64 }))
 }
 
 /// Moves `from` to `to` only when there is no `to`, as one step of the system.
@@ -194,8 +241,9 @@ fn clear_errno() {
 }
 
 impl SafeDir {
-    /// Opens `at` (a folder), making missing folders 0700 when `create`. Knows `at.root` as the only added folder; with a
-    /// `Policy` at hand use `Policy::open`.
+    /// Opens `at` (a folder), making missing folders when `create`. Knows `at.root` as the only added folder; everything
+    /// but the tests goes through `Policy::open`.
+    #[cfg(test)]
     pub fn open(at: &Allowed, create: bool) -> io::Result<SafeDir> {
         SafeDir::open_with(at, create, rules_for(&at.root))
     }
@@ -234,9 +282,18 @@ impl SafeDir {
                 Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
                     match call(|| unsafe { libc::mkdirat(fd.as_raw_fd(), name.as_ptr(), 0o700) }) {
                         // Another file of the same batch may have made it just now.
-                        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-                        _ => open_at(&fd, &name, flags, 0)?,
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                        Err(e) => return Err(e),
+                        Ok(_) if self.rules.at_home(&path.join(part)) => {}
+                        // As `mkdir` would make it for the person, whatever this process's own umask is. The bit that hands
+                        // a folder's group down stays as the system set it.
+                        Ok(_) => {
+                            let made = File::from(open_at(&fd, &name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?);
+                            let inherited = made.metadata()?.mode() & 0o2000;
+                            made.set_permissions(Permissions::from_mode(inherited | (0o777 & !umask())))?;
+                        }
                     }
+                    open_at(&fd, &name, flags, 0)?
                 }
                 r => r?,
             };
@@ -283,9 +340,48 @@ impl SafeDir {
         self.list_after(None, max)
     }
 
-    /// The same, from the first name after `after` on, for a list in pages. Blocked places are in it; see `blocks`. A name
+    /// Removes this command's partials that were left behind by a crash. Those of a transfer that is running, or that can
+    /// still go on, are younger.
+    pub fn clear_stale(&self) {
+        let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let Ok(names) = self.names(None, usize::MAX, &|n| std::str::from_utf8(n).is_ok_and(bridgey_core::resume::valid_part)) else { return };
+        for name in names.0 {
+            if let Ok(Some(s)) = stat_at(&self.fd, &name) {
+                if s.entry.kind == Kind::File && now - s.changed > STALE.as_secs() as i64 {
+                    let _ = unlink(&self.fd, &name);
+                }
+            }
+        }
+    }
+
+    /// Puts the names in this folder on the disk.
+    pub fn sync(&self) -> io::Result<()> {
+        match File::from(open_at(&self.fd, c".", libc::O_RDONLY | libc::O_DIRECTORY, 0)?).sync_all() {
+            // Some network folders have no such thing.
+            Err(e) if unsupported(&e) => Ok(()),
+            r => r,
+        }
+    }
+
+    /// The same, from the first name after `after` on (`Entry::cursor`), for a list in pages. Blocked places are in it; see `blocks`. A name
     /// that is not UTF-8 cannot be asked for, so it is shown as well as it can be, as `Kind::Other`.
-    pub fn list_after(&self, after: Option<&str>, max: usize) -> io::Result<(Vec<Entry>, bool)> {
+    pub fn list_after(&self, after: Option<&[u8]>, max: usize) -> io::Result<(Vec<Entry>, bool)> {
+        let (names, more) = self.names(after, max, &|_| true)?;
+        let mut entries = Vec::with_capacity(names.len());
+        for name in names {
+            // None: gone since.
+            if let Some(mut stat) = stat_at(&self.fd, &name)? {
+                if stat.entry.raw.is_some() {
+                    stat.entry.kind = Kind::Other;
+                }
+                entries.push(stat.entry);
+            }
+        }
+        Ok((entries, more))
+    }
+
+    /// The names after `after` that `wanted` picks, sorted, at most `max`; true when there were more.
+    fn names(&self, after: Option<&[u8]>, max: usize, wanted: &dyn Fn(&[u8]) -> bool) -> io::Result<(Vec<CString>, bool)> {
         // A handle of its own: the place in the list belongs to the handle.
         let fd = open_at(&self.fd, c".", libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
         let dir = unsafe { libc::fdopendir(fd.as_raw_fd()) };
@@ -309,7 +405,7 @@ impl SafeDir {
             }
             let name = unsafe { CStr::from_ptr(std::ptr::addr_of!((*entry).d_name).cast()) };
             let bytes = name.to_bytes();
-            if bytes == b"." || bytes == b".." || after.is_some_and(|a| bytes <= a.as_bytes()) {
+            if bytes == b"." || bytes == b".." || after.is_some_and(|a| bytes <= a) || !wanted(bytes) {
                 continue;
             }
             names.push(name.to_owned());
@@ -318,17 +414,7 @@ impl SafeDir {
                 more = true;
             }
         }
-        let mut entries = Vec::with_capacity(names.len());
-        for name in names.into_sorted_vec() {
-            // None: gone since.
-            if let Some(mut stat) = stat_at(&self.fd, &name)? {
-                if name.to_str().is_err() {
-                    stat.entry.kind = Kind::Other;
-                }
-                entries.push(stat.entry);
-            }
-        }
-        Ok((entries, more))
+        Ok((names.into_sorted_vec(), more))
     }
 
     /// One entry, a link not followed; None when there is none.
@@ -401,12 +487,35 @@ impl SafeDir {
         }
     }
 
-    /// Sets the modified time and the owner's executable bit (0600 or 0700) on an open file.
-    pub fn set_meta(file: &File, mtime_ms: u64, exec: bool) -> io::Result<()> {
+    /// The permissions of the plain file `name`, for one that takes its place: read, write and execute, never setuid,
+    /// setgid or sticky.
+    pub fn mode(&self, name: &str) -> io::Result<Option<Mode>> {
+        Ok(self.look(OsStr::new(name))?.1.filter(|s| s.entry.kind == Kind::File).map(|s| s.mode))
+    }
+
+    /// The permissions of a new file here: for its owner alone in the home folder, elsewhere what the person's umask
+    /// leaves, so that a web server can read what was put there for it.
+    pub fn new_mode(&self, exec: bool) -> u32 {
+        match (self.rules.at_home(&self.path), exec) {
+            (true, false) => 0o600,
+            (true, true) => 0o700,
+            (false, false) => 0o666 & !umask(),
+            (false, true) => 0o777 & !umask(),
+        }
+    }
+
+    /// Gives an open file the group of the one it replaces, where the system lets this user do that.
+    pub fn set_group(file: &File, group: u32) {
+        // -1: the owner stays.
+        let _ = std::os::unix::fs::fchown(file, None, Some(group));
+    }
+
+    /// Sets the modified time and the permissions on an open file.
+    pub fn set_meta(file: &File, mtime_ms: u64, mode: u32) -> io::Result<()> {
         // The number is the other machine's; no system keeps a time past i64 seconds.
         let time = i64::try_from(mtime_ms).ok().and_then(|_| UNIX_EPOCH.checked_add(Duration::from_millis(mtime_ms)));
         let times = FileTimes::new().set_modified(time.ok_or_else(|| invalid("not a time"))?);
-        file.set_permissions(Permissions::from_mode(if exec { 0o700 } else { 0o600 }))?;
+        file.set_permissions(Permissions::from_mode(mode & 0o777))?;
         file.set_times(times)
     }
 
@@ -634,13 +743,13 @@ mod tests {
         let file = dir.create_new("f").unwrap();
         assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o600);
         file.set_permissions(Permissions::from_mode(0o6777)).unwrap();
-        SafeDir::set_meta(&file, 1_600_000_000_123, true).unwrap();
+        SafeDir::set_meta(&file, 1_600_000_000_123, 0o4700).unwrap();
         assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o700);
         let entry = dir.stat("f").unwrap().unwrap();
         assert_eq!((entry.mtime_ms, entry.exec, entry.kind), (1_600_000_000_123, true, Kind::File));
-        SafeDir::set_meta(&file, 0, false).unwrap();
+        SafeDir::set_meta(&file, 0, 0o600).unwrap();
         assert_eq!((file.metadata().unwrap().mode() & 0o7777, dir.stat("f").unwrap().unwrap().mtime_ms), (0o600, 0));
-        assert!(SafeDir::set_meta(&file, u64::MAX, false).is_err());
+        assert!(SafeDir::set_meta(&file, u64::MAX, 0o600).is_err());
     }
 
     #[test]
@@ -653,8 +762,54 @@ mod tests {
         let names = |(entries, more): (Vec<Entry>, bool)| (entries.into_iter().map(|e| e.name).collect::<String>(), more);
         assert_eq!(names(dir.list(5).unwrap()), ("abcde".into(), false));
         assert_eq!(names(dir.list(2).unwrap()), ("ab".into(), true));
-        assert_eq!(names(dir.list_after(Some("b"), 2).unwrap()), ("cd".into(), true));
-        assert_eq!(names(dir.list_after(Some("d"), 2).unwrap()), ("e".into(), false));
+        assert_eq!(names(dir.list_after(Some(b"b"), 2).unwrap()), ("cd".into(), true));
+        assert_eq!(names(dir.list_after(Some(b"d"), 2).unwrap()), ("e".into(), false));
         assert_eq!(dir.list(1).unwrap().0[0].size, 2);
+    }
+
+    /// A page may end at a name that is not UTF-8 (Linux has those). The next one starts right after it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_page_ends_at_any_name() {
+        let t = Temp::new();
+        let names: [&[u8]; 4] = [b"a", b"b\xff1", b"b\xff2", b"c"];
+        for name in names {
+            fs::write(t.home().join(OsStr::from_bytes(name)), b"").unwrap();
+        }
+        let (dir, mut seen, mut after) = (home(&t), 0, None::<Vec<u8>>);
+        while let Some(e) = dir.list_after(after.as_deref(), 1).unwrap().0.pop() {
+            assert_eq!(e.cursor(), names[seen]);
+            (seen, after) = (seen + 1, Some(e.cursor().to_vec()));
+        }
+        assert_eq!(seen, 4);
+    }
+
+    /// New files and folders are the owner's alone in the home folder, and follow the umask in any other.
+    #[test]
+    fn who_may_read_what_is_new() {
+        let t = Temp::new();
+        let other = t.dir("srv");
+        let p = t.policy(std::slice::from_ref(&other));
+        let mode = |path: PathBuf| fs::metadata(path).unwrap().mode() & 0o777;
+        for (place, folder, plain, run) in [("home", 0o700, 0o600, 0o700), ("srv", 0o777 & !umask(), 0o666 & !umask(), 0o777 & !umask())] {
+            let at = p.resolve(t.0.join(place).join("a/b").to_str().unwrap(), Access::Write).unwrap();
+            let dir = p.open(&at, true).unwrap();
+            assert_eq!((mode(t.0.join(place).join("a")), mode(t.0.join(place).join("a/b"))), (folder, folder), "{place}");
+            assert_eq!((dir.new_mode(false), dir.new_mode(true)), (plain, run), "{place}");
+        }
+    }
+
+    /// Partials nobody will come back for go; younger ones and other hidden files stay.
+    #[test]
+    fn partials_left_behind_go_after_a_day() {
+        let t = Temp::new();
+        let dir = home(&t).sub(Path::new("d"), true).unwrap();
+        let part = ".bridgey-7e57d00d-0000-4000-8000-0000000000aa.part";
+        put(&dir, part, "x");
+        put(&dir, ".bridgey-x.part", "x");
+        // An old modified time is the sender's: it says nothing about the partial.
+        SafeDir::set_meta(&dir.open_file(part).unwrap(), 1000, 0o600).unwrap();
+        dir.clear_stale();
+        assert_eq!(dir.list(9).unwrap().0.len(), 2);
     }
 }

@@ -8,6 +8,7 @@
 //! A trusted machine may still be wrong or taken over. So the receiver decides every path, name and permission itself,
 //! and the trust record, the switch and the policy are looked at again for every request and every file.
 
+mod disk;
 pub mod names;
 mod receive;
 mod send;
@@ -50,6 +51,14 @@ const MAX_NAMES: usize = 32 * 1024 * 1024;
 /// Batches at once from one machine, and gets it has open here.
 const MAX_BATCHES: usize = 8;
 const MAX_LISTINGS: usize = 4;
+/// Requests of one machine waiting for their turn. Its commands keep a few on the way each.
+const MAX_ASKED: usize = 64;
+/// Refused requests written to the log for one machine in a minute.
+const MAX_REFUSALS: u32 = 10;
+/// Pages of a list. The other machine puts hundreds of names in one.
+const MAX_PAGES: usize = 1000;
+/// Answers to `finish` kept for a sender that lost its session just then.
+const MAX_FINISHED: usize = 32;
 /// Paths in one command.
 const MAX_SOURCES: usize = 256;
 /// Files of one batch on the way at once.
@@ -82,7 +91,7 @@ const CODES: &[(&str, &str)] = &[
     ("link", "a link is in the way"),
     ("denied", "permission denied"),
     ("not_found", "it is gone"),
-    ("insufficient_space", "not enough free space there"),
+    ("insufficient_space", "not enough free space there: 2 GiB always stay free, or 1% of a small disk"),
     ("too_large", "it is over the largest file size"),
     ("storage", "the disk reported an error"),
     ("file_changed", "it changed while it was being sent"),
@@ -118,15 +127,18 @@ fn io_code(e: &io::Error) -> &'static str {
 }
 
 /// What did not go, for the result. Only so many are kept by name: the result is one line on the agent socket.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Failures {
     list: Vec<(String, &'static str)>,
     bytes: usize,
     more: u64,
+    /// One of them, named or not, is something else than a different file left alone.
+    other: bool,
 }
 
 impl Failures {
     fn add(&mut self, path: &str, code: &'static str) {
+        self.other |= code != "exists";
         if self.list.len() < 500 && self.bytes + path.len() <= 64 * 1024 {
             self.bytes += path.len();
             self.list.push((path.to_string(), code));
@@ -141,15 +153,15 @@ impl Failures {
 
     /// `ok`, `exists` when different files left alone are all there is, or `partial`.
     fn outcome(&self) -> &'static str {
-        match self.list.iter().any(|f| f.1 != "exists") {
+        match self.other {
             _ if self.count() == 0 => "ok",
             false => "exists",
             true => "partial",
         }
     }
 
-    /// For the other machine: paths and codes, as many as fit in a message.
-    fn wire(&self) -> (Vec<Value>, u64) {
+    /// Adds them to an answer for the other machine: paths and codes, as many as fit in a message, and what the rest is.
+    fn to_wire(&self, answer: &mut Value) {
         let (mut out, mut size) = (Vec::new(), 0);
         for (path, code) in &self.list {
             let v = json!({"path": path, "code": code});
@@ -159,12 +171,29 @@ impl Failures {
             }
             out.push(v);
         }
-        let more = self.count() - out.len() as u64;
-        (out, more)
+        (answer["failedMore"], answer["failedOther"]) = (json!(self.count() - out.len() as u64), json!(self.other));
+        answer["failed"] = Value::Array(out);
     }
 
     fn json(&self) -> Value {
         self.list.iter().map(|(path, code)| json!({"path": path, "code": code, "message": words(code)})).collect()
+    }
+}
+
+/// Protected places a folder was sent without. The person hears of them once, with a few names.
+#[derive(Clone, Default)]
+struct Closed {
+    names: Vec<String>,
+    more: u64,
+}
+
+impl Closed {
+    fn add(&mut self, path: &str) {
+        if self.names.len() < 20 {
+            self.names.push(path.to_string());
+        } else {
+            self.more += 1;
+        }
     }
 }
 
@@ -178,6 +207,9 @@ struct Tally {
     bytes: u64,
     skipped: u64,
     renamed: u64,
+    /// Links and special files, which are not sent.
+    left: u64,
+    closed: Closed,
     failed: Failures,
 }
 
@@ -322,6 +354,12 @@ impl Answer {
         self.send(true, body);
     }
 
+    /// An answer in parts, the last one last.
+    fn all(&self, parts: Vec<Value>) {
+        let count = parts.len();
+        parts.into_iter().enumerate().for_each(|(n, p)| self.send(n + 1 == count, p));
+    }
+
     fn error(&self, e: &CliError) {
         let message: String = e.message.chars().take(1000).collect();
         self.handle.send_json("machine.response", &json!({"version": 1, "id": self.id, "ok": false, "last": true, "error": {"code": e.code, "message": message}}));
@@ -392,6 +430,14 @@ struct State {
     expected: HashMap<String, Arc<Expected>>,
     /// Lists being read and places being looked up now, by machine and which of the two.
     looking: HashMap<String, usize>,
+    /// The requests of each trusted machine, in the order they came.
+    asked: HashMap<String, mpsc::Sender<(Answer, Value)>>,
+    /// When the current minute of refusals began, and how many were written down since.
+    refusals: HashMap<String, (std::time::Instant, u32)>,
+    /// `peer|batch`, where it landed, and the answer to `finish`.
+    finished: std::collections::VecDeque<(String, Value, Vec<Value>)>,
+    #[cfg(test)]
+    trip: Option<&'static str>,
 }
 
 /// Device IDs come in both letter cases.
@@ -445,6 +491,20 @@ impl Engine {
         let _ = self.inbox.set(inbox.clone());
         let batches: Arc<dyn Batches> = self.clone();
         inbox.set_batches(Arc::downgrade(&batches));
+        // Before anything in this process changes it for a moment.
+        crate::safedir::umask();
+        let (engine, inbox) = (Arc::downgrade(self), inbox.clone());
+        tokio::spawn(async move {
+            let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
+            loop {
+                hourly.tick().await;
+                if engine.strong_count() == 0 {
+                    return;
+                }
+                let inbox = inbox.clone();
+                let _ = tokio::task::spawn_blocking(move || inbox.tidy()).await;
+            }
+        });
     }
 
     fn host(&self) -> Result<Arc<dyn Host>, CliError> {
@@ -489,18 +549,100 @@ impl Engine {
 
     // region Requests from the other machine
 
+    /// A request from the loop that serves every session. Reading the settings and looking at folders happens elsewhere, in
+    /// the order the requests came: a disk that does not answer must not stop anything but its own command.
     pub fn on_request(self: &Arc<Self>, peer: &str, handle: Handle, payload: Option<Value>) {
         let Some(p) = payload.filter(|p| p["version"] == 1) else { return };
         let Some(id) = p["id"].as_str().filter(|i| crypto::is_uuid(i)) else { return };
         let answer = Answer { handle, id: id.to_string() };
-        if let Err(e) = self.request(peer, &answer, p) {
+        let Ok(host) = self.host() else { return };
+        let Some(known) = host.peer(peer) else { return answer.error(&CliError::new("not_trusted", format!("{} does not know this machine", host.name()))) };
+        if known.machine.is_none() {
+            // Refused anyway, so there is no order to keep. A few at a time.
+            let Ok(looking) = self.looking(&known, "refused", MAX_LISTINGS) else { return };
+            let (engine, peer) = (self.clone(), peer.to_string());
+            tokio::task::spawn_blocking(move || {
+                let _looking = looking;
+                engine.answer(&peer, &answer, p);
+            });
+            return;
+        }
+        let queue = {
+            let mut st = self.lock();
+            st.asked.entry(peer.to_string()).or_insert_with(|| self.serve(peer)).clone()
+        };
+        if let Err(mpsc::error::TrySendError::Full((answer, _))) = queue.try_send((answer, p)) {
+            answer.error(&CliError::new("rate_limited", "too many requests at once"));
+        }
+    }
+
+    /// Takes one machine's requests one after the other, until it is forgotten.
+    fn serve(self: &Arc<Self>, peer: &str) -> mpsc::Sender<(Answer, Value)> {
+        let (tx, mut rx) = mpsc::channel::<(Answer, Value)>(MAX_ASKED);
+        let (engine, peer) = (Arc::downgrade(self), peer.to_string());
+        tokio::spawn(async move {
+            while let Some((answer, p)) = rx.recv().await {
+                let Some(engine) = engine.upgrade() else { return };
+                let peer = peer.clone();
+                let _ = tokio::task::spawn_blocking(move || engine.answer(&peer, &answer, p)).await;
+            }
+        });
+        tx
+    }
+
+    fn answer(self: &Arc<Self>, peer: &str, answer: &Answer, p: Value) {
+        let asked = json!({"op": p["op"], "path": p["path"], "dest": p["dest"], "paths": p["paths"], "caller": p["caller"]});
+        if let Err(e) = self.request(peer, answer, p) {
+            self.log_refusal(peer, &asked, &e.code);
             answer.error(&e);
         }
+    }
+
+    /// A line for a list, a put or a get that was refused, so the person can see what a machine tried. Only so many in a
+    /// minute: the log is not to be filled from outside.
+    fn log_refusal(&self, peer: &str, asked: &Value, code: &str) {
+        let (command, place) = match asked["op"].as_str() {
+            Some("list") => ("machine.list", asked["path"].as_str()),
+            Some("put") => ("machine.put", asked["dest"].as_str()),
+            Some("get") => ("machine.get", asked["paths"][0].as_str()),
+            _ => return,
+        };
+        let Ok(host) = self.host() else { return };
+        {
+            let mut st = self.lock();
+            let now = std::time::Instant::now();
+            let (since, count) = st.refusals.entry(peer.to_string()).or_insert((now, 0));
+            if since.elapsed() > Duration::from_secs(60) {
+                (*since, *count) = (now, 0);
+            }
+            *count += 1;
+            if *count > MAX_REFUSALS {
+                return;
+            }
+        }
+        let name = host.peer(peer).map(|p| p.name).unwrap_or_else(|| crate::daemon::short(peer));
+        let caller = printable(asked["caller"].as_str().unwrap_or(""), 64);
+        host.audit(crate::audit::batch(command, &name, place.unwrap_or(""), 0, 0, code, json!({"label": caller})));
     }
 
     fn request(self: &Arc<Self>, from: &str, answer: &Answer, p: Value) -> Result<(), CliError> {
         let op = p["op"].as_str().unwrap_or("").to_string();
         let batch = p["batch"].as_str().filter(|b| crypto::is_uuid(b)).map(str::to_string);
+        // Finished a moment ago, and its sender did not hear so: it gets the same answer again.
+        if let Some((root, parts)) = batch.as_ref().and_then(|b| self.answered(&key(from, b))) {
+            self.allow(from, None)?;
+            match op.as_str() {
+                "put" if p["resume"] == true => {
+                    answer.done(root);
+                    return Ok(());
+                }
+                "finish" => {
+                    answer.all(parts);
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
         // A batch this end's own command asked for needs no leave to write; its place was chosen here.
         let expected = batch.as_ref().and_then(|b| self.lock().expected.get(&key(from, b)).cloned());
         let (peer, config) = self.allow(
@@ -519,18 +661,27 @@ impl Engine {
         match op.as_str() {
             "get" => self.on_get(peer, config, batch, answer.clone(), p),
             "put" => {
-                let (engine, answer) = (self.clone(), answer.clone());
+                let (engine, answer, from) = (self.clone(), answer.clone(), from.to_string());
                 let looking = self.looking(&peer, "put", MAX_BATCHES)?;
                 tokio::spawn(async move {
                     let _looking = looking;
                     match receive::put(&engine, peer, &config, batch, &p, expected).await {
                         Ok(v) => answer.done(v),
-                        Err(e) => answer.error(&e),
+                        Err(e) => {
+                            if p["dest"].is_string() {
+                                engine.log_refusal(&from, &p, &e.code);
+                            }
+                            answer.error(&e);
+                        }
                     }
                 });
                 Ok(())
             }
             "entries" | "same" | "finish" => {
+                #[cfg(test)]
+                if op == "finish" {
+                    self.trip(answer, &key);
+                }
                 let b = self.lock().incoming.get(&key).cloned().ok_or_else(unknown_batch)?;
                 let work = match op.as_str() {
                     "entries" => Work::Entries(answer.clone(), p, config),
@@ -625,9 +776,10 @@ impl Engine {
             let Some(handle) = host.session(&peer.device_id) else { return };
             let answer = Answer { handle, id: answer.id };
             match r {
-                Ok((t, left)) => {
-                    let (failed, more) = t.failed.wire();
-                    answer.done(json!({"files": t.files, "bytes": t.bytes, "skipped": t.skipped, "left": left, "failed": failed, "failedMore": more}));
+                Ok((t, unlisted)) => {
+                    let mut v = json!({"files": t.files, "bytes": t.bytes, "skipped": t.skipped, "left": t.left, "unlisted": unlisted, "closed": t.closed.names, "closedMore": t.closed.more});
+                    t.failed.to_wire(&mut v);
+                    answer.done(v);
                 }
                 Err(e) => answer.error(&e),
             }
@@ -648,7 +800,7 @@ impl Engine {
         }
     }
 
-    /// Sends one request and waits for its answer: the parts that carry a plan, then the last one.
+    /// Sends one request and waits for its answer: the parts that carry something, then the last one.
     async fn ask(&self, peer: &str, h: &Handle, mut body: Value) -> Result<Vec<Value>, Lost> {
         let id = body["id"].as_str().map(str::to_string).unwrap_or_else(crypto::uuid4);
         (body["version"], body["id"]) = (json!(1), json!(id));
@@ -682,7 +834,7 @@ impl Engine {
                 return Err(Lost::Refused(refused(&v)));
             }
             let last = v["last"] != false;
-            if last || v["plan"].as_array().is_some_and(|p| !p.is_empty()) {
+            if last || ["plan", "unsaved"].iter().any(|k| v[*k].as_array().is_some_and(|p| !p.is_empty())) {
                 parts.push(v);
             }
             if last {
@@ -840,14 +992,12 @@ impl Engine {
             let _ = events.send(json!({"event": "plan", "files": plan.files, "bytes": plan.bytes, "skipped": plan.skipped}));
         }
         let mut t = b.tally();
-        let left = last["left"].as_u64().unwrap_or(0);
-        if left > 0 {
-            t.skipped += left;
-            let _ = events.send(left_out(left));
-        }
-        // The sender knows why a file never came.
+        t.left = last["left"].as_u64().unwrap_or(0);
+        let text = |v: &Value| v.as_str().filter(|p| names::valid(p)).map(str::to_string);
+        t.closed = Closed { names: last["closed"].as_array().into_iter().flatten().filter_map(text).take(20).collect(), more: last["closedMore"].as_u64().unwrap_or(0) };
+        // The sender knows why a file never came, and which ones it could not even list (`unlisted`).
         let theirs: HashMap<&str, &'static str> = last["failed"].as_array().into_iter().flatten().filter_map(|f| Some((f["path"].as_str().filter(|p| names::valid(p))?, known(f["code"].as_str()?)))).collect();
-        let mut failed = Failures { more: t.failed.more, ..Failures::default() };
+        let mut failed = Failures::default();
         for (path, code) in &t.failed.list {
             failed.add(path, if *code == "not_sent" { theirs.get(path.as_str()).copied().unwrap_or(code) } else { code });
         }
@@ -856,6 +1006,9 @@ impl Engine {
             failed.add(path, code);
         }
         failed.list.sort();
+        let unlisted = last["unlisted"].as_u64().unwrap_or(0);
+        failed.other |= t.failed.other || unlisted > 0;
+        failed.more = (t.failed.count() + unlisted).saturating_sub(failed.list.len() as u64);
         t.failed = failed;
         Ok(t)
     }
@@ -872,7 +1025,7 @@ impl Engine {
 
     async fn list_there(&self, host: &Arc<dyn Host>, peer: &Peer, path: &str, args: &Value) -> Result<Value, CliError> {
         let h = self.reach(host, peer, host.patience()).await?;
-        let (mut entries, mut size, mut cursor) = (Vec::new(), 0, None::<String>);
+        let (mut entries, mut size, mut cursor, mut pages) = (Vec::new(), 0, None::<String>, 0);
         let truncated = loop {
             let mut body = json!({"op": "list", "path": path, "caller": label(args)});
             if let Some(c) = &cursor {
@@ -883,6 +1036,7 @@ impl Engine {
                 Err(Lost::Refused(e)) => return Err(e),
                 Err(Lost::Session) => return Err(CliError::new("unreachable", format!("the session with {} ended", peer.name))),
             };
+            let before = entries.len();
             for e in v["entries"].as_array().into_iter().flatten() {
                 let kind = e["kind"].as_str().filter(|k| ["file", "dir", "link", "other"].contains(k)).unwrap_or("other");
                 let name: String = e["name"].as_str().unwrap_or("").chars().take(255).collect();
@@ -896,18 +1050,54 @@ impl Engine {
                 }
                 entries.push(entry);
             }
+            pages += 1;
             match v["next"].as_str() {
                 None => break size > MAX_LISTED,
-                Some(_) if size > MAX_LISTED => break true,
-                // A page that does not move on would never end.
-                Some(next) if cursor.as_deref().is_some_and(|c| next.as_bytes() <= c.as_bytes()) => break true,
-                Some(next) => cursor = Some(next.to_string()),
+                // A list that goes on without a name in it, or for ever, is none.
+                Some(_) if size > MAX_LISTED || entries.len() == before || pages >= MAX_PAGES => break true,
+                Some(next) => cursor = Some(next.chars().take(1024).collect()),
             }
         };
         Ok(json!({"machine": {"id": peer.device_id, "name": peer.name}, "path": path, "entries": entries, "truncated": truncated}))
     }
 
     // endregion
+
+    /// The kept answers to `put` and `finish` of a batch that is over.
+    fn answered(&self, key: &str) -> Option<(Value, Vec<Value>)> {
+        self.lock().finished.iter().find(|f| f.0 == key).map(|f| (f.1.clone(), f.2.clone()))
+    }
+
+    /// Requests that came too late for their batch.
+    fn late(&self, b: &Batch, work: Work) {
+        match (work, self.answered(&key(&b.peer.device_id, &b.id))) {
+            (Work::Finish(answer), Some((_, parts))) => answer.all(parts),
+            (Work::Finish(answer) | Work::Same(answer, _) | Work::Entries(answer, ..), _) => answer.error(&unknown_batch()),
+        }
+    }
+
+    /// Loses the batch, or the answer, the next time a sender says `finish`.
+    #[cfg(test)]
+    fn trip(&self, answer: &Answer, key: &str) {
+        let trip = self.lock().trip.take();
+        match trip {
+            Some("batch") => {
+                let b = self.lock().incoming.get(key).cloned().unwrap();
+                self.end(&b, "interrupted");
+            }
+            Some("answer") => answer.handle.close("test"),
+            _ => {}
+        }
+    }
+
+    /// Keeps the answer to `finish` for a while.
+    fn finished(&self, b: &Batch, parts: &[Value]) {
+        let mut st = self.lock();
+        if st.finished.len() >= MAX_FINISHED {
+            st.finished.pop_front();
+        }
+        st.finished.push_back((key(&b.peer.device_id, &b.id), b.place_json(true), parts.to_vec()));
+    }
 
     /// A batch coming in ends, once: no more files for it, partials gone, its line in the log.
     fn end(&self, b: &Arc<Batch>, outcome: &str) {
@@ -924,6 +1114,9 @@ impl Engine {
         if let Some(inbox) = self.inbox.get() {
             inbox.drop_batch(&b.peer.device_id, &b.id);
         }
+        // The partials that wait for their names.
+        let waiting = b.clone();
+        tokio::task::spawn_blocking(move || waiting.discard());
         let Ok(host) = self.host() else { return };
         let t = b.tally();
         let outcome = if outcome == "ok" { t.failed.outcome() } else { outcome };
@@ -967,7 +1160,9 @@ impl Batches for Engine {
 
     fn forgotten(&self, peer: &str) {
         let (coming, going): (Vec<Arc<Batch>>, Vec<Stop>) = {
-            let st = self.lock();
+            let mut st = self.lock();
+            st.asked.retain(|p, _| !p.eq_ignore_ascii_case(peer));
+            st.finished.retain(|f| !of_peer(&f.0, peer));
             (st.incoming.iter().filter(|(k, _)| of_peer(k, peer)).map(|(_, b)| b.clone()).collect(), st.outgoing.iter().filter(|(k, _)| of_peer(k, peer)).map(|(_, s)| s.clone()).collect())
         };
         for b in coming {
@@ -994,10 +1189,6 @@ fn unknown_batch() -> CliError {
 
 fn interrupted(peer: &str) -> CliError {
     CliError::new("interrupted_resumable", format!("The connection to {peer} was lost. Run the same command again to go on from there."))
-}
-
-fn left_out(n: u64) -> Value {
-    json!({"event": "warning", "message": format!("{n} {} left out: links and special files are not sent", if n == 1 { "entry was" } else { "entries were" })})
 }
 
 /// Who runs the command, in one word for the other machine's log.
@@ -1030,10 +1221,13 @@ fn distinct(names: &[String]) -> Result<(), CliError> {
 fn result(host: &Arc<dyn Host>, peer: &Peer, t: Tally) -> Value {
     let mut v = json!({
         "machine": {"id": peer.device_id, "name": peer.name}, "root": t.root, "files": t.files, "bytes": t.bytes, "skipped": t.skipped,
-        "renamed": t.renamed, "failed": t.failed.json(), "route": host.route(&peer.device_id),
+        "renamed": t.renamed, "left": t.left, "closed": t.closed.names, "failed": t.failed.json(), "route": host.route(&peer.device_id),
     });
+    if t.closed.more > 0 {
+        v["closedMore"] = json!(t.closed.more);
+    }
     if t.failed.more > 0 {
-        v["failedMore"] = json!(t.failed.more);
+        (v["failedMore"], v["failedOther"]) = (json!(t.failed.more), json!(t.failed.other));
     }
     v
 }
@@ -1049,6 +1243,8 @@ fn kind_word(kind: Kind) -> &'static str {
 
 /// One page of a folder here, or the one file `path` names.
 fn list_here(policy: &Policy, path: &str, cursor: Option<&str>) -> Result<Value, CliError> {
+    // The last name of the page before, as bytes: not every name on Linux is text.
+    let after = cursor.map(|c| crypto::unb64url(c).ok_or_else(|| CliError::new("usage", "that is not a place in a list"))).transpose()?;
     let failed = |e: io::Error| match io_code(&e) {
         "not_found" => CliError::new("not_found", format!("{path}: no such file or folder")),
         "path_blocked" => CliError::new("path_blocked", format!("{path} is a protected place")),
@@ -1071,10 +1267,10 @@ fn list_here(policy: &Policy, path: &str, cursor: Option<&str>) -> Result<Value,
         Err(e) => return Err(failed(e)),
     };
     // Every name takes well over 60 bytes in the message.
-    let (list, more) = dir.list_after(cursor, FILL / 60).map_err(failed)?;
+    let (list, more) = dir.list_after(after.as_deref(), FILL / 60).map_err(failed)?;
     let (mut entries, mut size, mut next, count) = (Vec::new(), 0, None, list.len());
     for e in list {
-        let name = e.name.clone();
+        let name = crypto::b64url(e.cursor());
         let v = entry(&dir, e);
         size += v.to_string().len() + 1;
         if size > FILL {
@@ -1199,9 +1395,16 @@ impl Daemon {
         drive(self.engine.get(&peer, args, &tx, &stop), rx, &stop, reader, out).await
     }
 
-    pub async fn op_machine_ls(self: &Arc<Self>, args: &Value) -> Result<Value, CliError> {
+    pub async fn op_machine_ls(self: &Arc<Self>, args: &Value, reader: &mut BufReader<OwnedReadHalf>, out: &mut Out) -> Result<Value, CliError> {
         let peer = self.machine_arg(args)?;
-        self.engine.list(&peer, args).await
+        let ((_tx, rx), stop) = (mpsc::unbounded_channel(), Stop::default());
+        let work = async {
+            tokio::select! {
+                r = self.engine.list(&peer, args) => r,
+                why = stop.stopped() => Err(Stop::error(why, &peer.name)),
+            }
+        };
+        drive(work, rx, &stop, reader, out).await
     }
 }
 

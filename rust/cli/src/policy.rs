@@ -9,6 +9,7 @@
 use crate::config::Config;
 use crate::errors::CliError;
 use crate::safedir::SafeDir;
+use bridgey_core::resume::valid_part;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::io;
@@ -36,11 +37,22 @@ impl Allowed {
     }
 }
 
-/// Blocked beneath the home folder, and beneath every allowed folder outside it (a second home, a backup of one). A `*`
-/// may stand for any part of the last name.
+/// Closed in the person's own home folder: every hidden file and folder at its top, commands on the PATH, and on a Mac the
+/// Library. Programs keep their logins, settings and start files there, and no list of names has them all. Hidden files
+/// further down are not meant: a project's `.git` or `.npmrc` goes with the project.
+const HOME: &[&str] = &[
+    ".*", "bin", "go/bin", "snap",
+    #[cfg(target_os = "macos")]
+    "Library",
+];
+
+/// Closed at the top of any other folder too, which may be a second home or a copy of one. Only what is clearly a key, a
+/// password store, a browser profile or something that starts by itself, since most such folders are projects. In the
+/// home folder these stay closed when the hidden folder around them was added. A `*` may stand for any part of the last
+/// name.
 const BLOCKED: &[&str] = &[
     // Keys, tokens and passwords.
-    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config/gcloud", ".config/gh", ".netrc", ".npmrc", ".pypirc",
+    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".config/gcloud", ".config/gh", ".netrc",
     ".git-credentials", ".config/git/credentials", ".password-store",
     // Keyrings.
     ".local/share/keyrings", ".gnome2/keyrings", ".local/share/kwalletd", ".kde/share/apps/kwallet", ".kde4/share/apps/kwallet",
@@ -83,8 +95,6 @@ const BLOCKED: &[&str] = &[
     ".profile", ".bash*", ".zsh*", ".zprofile", ".zlogin", ".zlogout", ".oh-my-zsh", ".login", ".logout", ".cshrc", ".tcshrc", ".kshrc",
     ".mkshrc", ".inputrc", ".xprofile", ".xinitrc", ".xsession*", ".xsessionrc", ".pam_environment", ".config/fish", ".config/zsh",
     ".config/nushell", ".config/powershell", ".config/environment.d",
-    // Commands on the PATH, and settings that name programs to run.
-    ".local/bin", "bin", ".cargo/bin", "go/bin", ".gitconfig", ".config/git", ".vim", ".vimrc", ".gvimrc", ".config/nvim", ".emacs", ".emacs.d", ".config/emacs",
     // The Bridgey app's own data.
     "Library/Application Support/in.roundrobin.bridgey*",
 ];
@@ -214,6 +224,8 @@ struct Group {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Rules {
+    /// The home folder, its links followed.
+    home: Option<PathBuf>,
     roots: Vec<PathBuf>,
     groups: Vec<Group>,
     /// The blocked places that exist, for a spelling or a mount the names above do not cover. True: never opened.
@@ -225,7 +237,9 @@ impl Rules {
         let mut rules = Rules { roots, ..Rules::default() };
         let mut listed = HashMap::new();
         let home = places.home.as_deref().and_then(|h| follow(Path::new("/"), h).ok());
+        rules.home = home.clone();
         if let Some(home) = &home {
+            rules.block(home, HOME, false, &mut listed);
             rules.block(home, BLOCKED, false, &mut listed);
             rules.block(home, &[NEVER], true, &mut listed);
         }
@@ -233,6 +247,12 @@ impl Rules {
             if let Some(dir) = moved.as_deref().and_then(|d| follow(Path::new("/"), d).ok()) {
                 let names: Vec<&str> = BLOCKED.iter().filter_map(|b| b.strip_prefix(usual)).collect();
                 rules.block(&dir, &names, false, &mut listed);
+                // `~/.config` under another name is as closed as `~/.config`.
+                if let (Some(top), Some(name)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) {
+                    if !rules.holds_home(&dir) {
+                        rules.block(top, &[name], false, &mut listed);
+                    }
+                }
             }
         }
         for own in &places.own {
@@ -247,6 +267,16 @@ impl Rules {
             }
         }
         rules
+    }
+
+    /// Whether the home folder is `path` or in it: nothing may close that.
+    fn holds_home(&self, path: &Path) -> bool {
+        self.home.as_ref().is_some_and(|h| h.starts_with(path))
+    }
+
+    /// Whether `path` is in the home folder. New files there are for their owner alone.
+    pub(crate) fn at_home(&self, path: &Path) -> bool {
+        self.home.as_ref().is_none_or(|h| path.starts_with(h))
     }
 
     /// Blocks `names` beneath `base` (no links in it). Where a link is part of a place, or is the place, what it points
@@ -285,12 +315,15 @@ impl Rules {
                 let names = listed.entry(at.clone()).or_insert_with(|| {
                     std::fs::read_dir(&at).map(|d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).collect()).unwrap_or_default()
                 });
-                names.iter().filter(|n| name_matches(&pattern, &fold(n))).cloned().collect()
+                names.iter().filter(|n| name_matches(&pattern, &fold(n)) && !valid_part(n)).cloned().collect()
             } else {
                 vec![last.to_string()]
             };
             for name in found {
                 let Ok(real) = follow(&at, Path::new(&name)) else { continue };
+                if self.holds_home(&real) {
+                    continue;
+                }
                 if real != at.join(&name) {
                     self.groups.push(Group { base: folded(&real), never, names: vec![Vec::new()] });
                 }
@@ -323,7 +356,9 @@ impl Rules {
         }
         for group in self.groups.iter().filter(|g| names.starts_with(&g.base)) {
             let rest = &names[group.base.len()..];
-            for place in group.names.iter().filter(|p| p.len() <= rest.len() && p.iter().zip(rest).all(|(p, n)| name_matches(p, n))) {
+            // This command's own partials are hidden too, and land in the home folder like the files they become.
+            let part = |p: &[String]| p.len() == 1 && rest.len() == 1 && p[0] == ".*" && valid_part(&rest[0]);
+            for place in group.names.iter().filter(|p| p.len() <= rest.len() && p.iter().zip(rest).all(|(p, n)| name_matches(p, n)) && !part(p)) {
                 close(group.never, group.base.len() + place.len());
             }
         }
@@ -596,6 +631,7 @@ impl Policy {
 }
 
 /// The rules for a folder opened without a `Policy`.
+#[cfg(test)]
 pub(crate) fn rules_for(root: &Path) -> Arc<Rules> {
     Arc::new(Rules::build(&Places::from_env(), vec![root.to_path_buf()]))
 }
@@ -687,9 +723,17 @@ mod tests {
         ] {
             assert_eq!(code(&p, text), BLOCKED_BOTH, "{text}");
         }
-        for text in [".config", ".config/ghostty/config", ".sshx", "projects/.npmrc", "projects/.ssh-notes", "Library/Application Support", ".local/share", "bash"] {
+        // No list: every hidden name at the top, the ones nobody thought of too.
+        for text in [".config", ".config/ghostty/config", ".sshx", ".local/share", ".somebodys-new-tool/token", ".env", "go/bin/x", "snap/x"] {
+            assert_eq!(code(&p, text), BLOCKED_BOTH, "{text}");
+        }
+        for text in ["projects/.npmrc", "projects/.git/config", "projects/.github/x", "projects/.ssh-notes", "projects/bin/x", "go/src/x", "bash", "bin2"] {
             assert_eq!(code(&p, text), "ok", "{text}");
         }
+        assert_eq!(code(&p, "Library/Application Support"), if cfg!(target_os = "macos") { BLOCKED_BOTH } else { "ok" });
+        // A partial on its way to the home folder itself, and nothing that only looks like one.
+        assert_eq!(code(&p, ".bridgey-7e57d00d-0000-4000-8000-0000000000aa.part"), "ok");
+        assert_eq!(code(&p, ".bridgey-x.part"), BLOCKED_BOTH);
     }
 
     #[test]
@@ -753,8 +797,12 @@ mod tests {
         for text in ["dotfiles/ssh/x", ".ssh/x", "dotfiles/config/gh/x", ".config/gh", "dotfiles/config/autostart/x", "dotfiles/bashrc", "dotfiles/config/bridgey/x"] {
             assert_eq!(code(&p, text), BLOCKED_BOTH, "{text}");
         }
-        assert_eq!(code(&p, "dotfiles/config/other/x"), "ok");
+        assert_eq!(code(&p, "dotfiles/config/other/x"), BLOCKED_BOTH, "all of what .config is");
         assert_eq!(code(&p, "dotfiles/zshrc"), "ok");
+        // A hidden link to the home folder, or to one above it, does not close everything.
+        symlink(t.home(), t.home().join(".me")).unwrap();
+        symlink("/", t.home().join(".top")).unwrap();
+        assert_eq!(code(&t.policy(&[]), "docs/x"), "ok");
     }
 
     #[test]
@@ -769,8 +817,17 @@ mod tests {
         for text in [".config/systemd", ".config/systemd/system/x", ".aws", ".config/bridgey", ".config/bridgey/keys/x"] {
             assert_eq!(code(&p, text), BLOCKED_BOTH, "{text}");
         }
-        // A folder outside the home folder has the same blocked names in it.
-        assert_eq!(code(&p, data.join(".ssh/x").to_str().unwrap()), BLOCKED_BOTH);
+        // Another folder may be a second home: keys, browser data and what starts by itself stay closed. The rest of a
+        // project does not.
+        for name in [".ssh/x", ".gnupg/x", ".mozilla/x", ".bashrc", ".config/autostart/x", ".config/bridgey/x"] {
+            assert_eq!(code(&p, data.join(name).to_str().unwrap()), BLOCKED_BOTH, "{name}");
+        }
+        for name in ["bin/x", ".npmrc", ".docker/x", ".github/x", ".env", ".config/x", ".gitconfig", "snap/x"] {
+            assert_eq!(code(&p, data.join(name).to_str().unwrap()), "ok", "{name}");
+        }
+        // A hidden folder that was added opens as a whole, less the places of keys in it.
+        let p = t.policy(&[t.home().join(".config")]);
+        assert_eq!((code(&p, ".config/ghostty/x").as_str(), code(&p, ".config/gh/x").as_str(), code(&p, ".config/bridgey/x").as_str()), ("ok", BLOCKED_BOTH, BLOCKED_BOTH));
     }
 
     #[test]
@@ -852,7 +909,7 @@ mod tests {
         for text in ["cfg/gh/x", "cfg/bridgey/config.toml", ".config/gh"] {
             assert_eq!(code(&p, text), BLOCKED_BOTH, "{text}");
         }
-        assert_eq!(code(&p, "cfg/other"), "ok");
+        assert_eq!(code(&p, "cfg/other"), BLOCKED_BOTH, "as closed as ~/.config");
         assert!(Policy::with(Places::default(), &[]).is_err());
         assert!(Policy::new(Path::new("/"), &[]).is_err());
         assert_eq!(code(&Policy::default(), "/tmp/x"), OUTSIDE_BOTH);

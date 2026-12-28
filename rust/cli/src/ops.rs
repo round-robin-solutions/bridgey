@@ -159,7 +159,7 @@ impl Daemon {
             "trust" => self.op_trust(args, reader, out).await,
             "machine-send" => self.op_machine_send(args, reader, out).await,
             "machine-get" => self.op_machine_get(args, reader, out).await,
-            "machine-ls" => self.op_machine_ls(args).await,
+            "machine-ls" => self.op_machine_ls(args, reader, out).await,
             "transfers" => Ok(json!({"transfers": self.transfers()})),
             "codes" => self.op_codes(args, out).await,
             "notifications" => self.op_notifications(args).await,

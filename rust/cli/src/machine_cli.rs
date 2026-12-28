@@ -325,8 +325,10 @@ fn left_out(v: &Value) -> Vec<String> {
         return Vec::new();
     }
     let mut lines: Vec<String> = failed.iter().take(MAX_NAMED).map(|f| format!("  {}", failure(f))).collect();
-    if failed.len() > MAX_NAMED {
-        lines.push(format!("  and {} more (--json lists them all)", failed.len() - MAX_NAMED));
+    let more = count(&v["failedMore"]);
+    let unnamed = (failed.len() - lines.len()) as u64 + more;
+    if unnamed > 0 {
+        lines.push(format!("  and {unnamed} more ({})", if more == 0 { "--json lists them all".into() } else { format!("--json lists the first {}", failed.len()) }));
     }
     lines
 }
@@ -353,8 +355,11 @@ fn outcome(sending: bool, v: Value) -> Result<(Value, String), CliError> {
     let name = printable(v["machine"]["name"].as_str().unwrap_or("the other machine"), 64);
     let root = printable(v["root"].as_str().unwrap_or(""), 1024);
     if !failed.is_empty() {
+        // The background process names a limited number of files, and says of the rest whether they are all just different.
+        let more = count(&v["failedMore"]);
+        let total = failed.len() as u64 + more;
         let first = failed[0]["code"].as_str().unwrap_or("failed");
-        let same = failed.iter().all(|f| f["code"].as_str().unwrap_or("failed") == first);
+        let same = failed.iter().all(|f| f["code"].as_str().unwrap_or("failed") == first) && (more == 0 || (first == "exists" && v["failedOther"] != true));
         let code = match (same, done + skipped) {
             (true, _) if first == "exists" => "exists",
             (true, 0) if exit_for(first) != 1 => first,
@@ -362,9 +367,9 @@ fn outcome(sending: bool, v: Value) -> Result<(Value, String), CliError> {
             _ => "partial",
         };
         let message = match failed.as_slice() {
-            [only] => failure(only),
-            _ if code == "exists" => format!("{} left alone because a different file is there. {} went.", files(failed.len() as u64), files(done)),
-            _ => format!("{} of {} did not go.", failed.len(), files(done + skipped + failed.len() as u64)),
+            [only] if more == 0 => failure(only),
+            _ if code == "exists" => format!("{} left alone because a different file is there. {} went.", files(total), files(done)),
+            _ => format!("{total} of {} did not go.", files(done + skipped + total)),
         };
         let mut e = CliError::new(code, message);
         for (k, x) in v.as_object().into_iter().flatten() {
@@ -390,8 +395,25 @@ fn outcome(sending: bool, v: Value) -> Result<(Value, String), CliError> {
         1 => text.push_str(" 1 got a new name."),
         n => text.push_str(&format!(" {n} got new names.")),
     }
+    text.push_str(&not_sent(&v));
     text.push('\n');
     Ok((v, text))
+}
+
+/// What stayed behind on purpose: links and special files, and protected places. Said once, with a name or two.
+fn not_sent(v: &Value) -> String {
+    let mut t = match count(&v["left"]) {
+        0 => String::new(),
+        1 => " 1 link or special file was left out.".into(),
+        n => format!(" {n} links and special files were left out."),
+    };
+    let names: Vec<String> = v["closed"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|n| printable(n, 200)).collect();
+    match (names.len() as u64 + count(&v["closedMore"]), names.as_slice()) {
+        (0, _) => {}
+        (1, [one]) => t.push_str(&format!(" The protected place {one} was left out.")),
+        (n, some) => t.push_str(&format!(" {n} protected places were left out, such as {}.", some.iter().take(2).cloned().collect::<Vec<_>>().join(" and "))),
+    }
+    t
 }
 
 pub async fn ls(ctx: &Ctx, text: &str, silent: bool) -> Result<(Value, String), CliError> {
@@ -539,7 +561,8 @@ fn folders_text(folders: &[policy::Folder]) -> String {
         let problem = f.problem.as_ref().map(|p| format!("  (not in use: {p})")).unwrap_or_default();
         t.push_str(&format!("  {}{problem}\n", f.path.display()));
     }
-    t.push_str("Keys, passwords, browser data and startup files are blocked unless added by name.\n");
+    let library = if cfg!(target_os = "macos") { ", Library" } else { "" };
+    t.push_str(&format!("In the home folder every hidden file and folder is closed, and so are bin, go/bin{library} and snap. Adding one by name opens it.\n"));
     t
 }
 
@@ -735,12 +758,28 @@ mod tests {
         assert!(trust_text(&json!({"machine": {"name": "mac"}, "via": "tailscale"}), "mac", "box", true, true).contains("mac trusts this machine too"));
     }
 
-    /// REVIEW: the daemon names 500 files at most; the rest are in failedMore.
+    /// The daemon names 500 files at most. The rest count as well, and may be there for another reason.
     #[test]
-    fn review_files_beyond_the_list_count() {
+    fn files_beyond_the_list_count() {
         let failed: Vec<Value> = (0..500).map(|i| json!({"path": format!("f{i}"), "code": "exists"})).collect();
         let e = outcome(true, json!({"machine": {"name": "m"}, "root": "/r", "files": 10, "bytes": 1, "skipped": 0, "failed": failed, "failedMore": 1500})).unwrap_err();
         assert!(e.message.contains("2000"), "{}", e.message);
+        assert_eq!(e.code, "exists");
+        let failed: Vec<Value> = (0..500).map(|i| json!({"path": format!("f{i}"), "code": "exists"})).collect();
+        let v = json!({"machine": {"name": "m"}, "root": "/r", "files": 10, "bytes": 1, "skipped": 0, "failed": failed, "failedMore": 1500, "failedOther": true});
+        assert_eq!(left_out(&v).last().unwrap(), "  and 1980 more (--json lists the first 500)");
+        let e = outcome(true, v).unwrap_err();
+        assert_eq!((e.code.as_str(), e.exit), ("partial", 9), "one that is not named failed for another reason");
+    }
+
+    /// What stays behind on purpose is no failure and no file that was there already, and the text says it once.
+    #[test]
+    fn what_was_left_out_is_said() {
+        let v = |left: u64, closed: Value, more: u64| json!({"machine": {"name": "m"}, "root": "/r", "files": 0, "bytes": 0, "skipped": 0, "failed": [], "left": left, "closed": closed, "closedMore": more});
+        let text = |v| outcome(true, v).unwrap().1;
+        assert_eq!(text(v(1, json!([]), 0)), "There was nothing to send. 1 link or special file was left out.\n");
+        assert_eq!(text(v(0, json!(["me/.ssh"]), 0)), "There was nothing to send. The protected place me/.ssh was left out.\n");
+        assert_eq!(text(v(2, json!(["me/.a", "me/.b", "me/.c"]), 40)), "There was nothing to send. 2 links and special files were left out. 43 protected places were left out, such as me/.a and me/.b.\n");
     }
 
     /// REVIEW: a trust that Tailscale refused does not advise the same command again.

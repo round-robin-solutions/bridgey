@@ -171,7 +171,25 @@ Ctrl-C or closing the terminal cancels a transfer. If the connection drops, `bri
 back. After that it stops with exit code 11, and the same command run again goes on from what arrived. A file shows up
 under its name only when it is complete. `bridgey transfers` lists current and recent transfers.
 
-Links and special files inside a folder are not followed or copied. A link that you name yourself is followed once.
+Links and special files inside a folder are not followed or copied. The result counts them. A link that you name
+yourself is followed once.
+
+A file that replaces another one keeps the permissions of the old file. New files and folders in the home folder are for
+you alone. In any other folder they get the permissions your umask leaves, so a web server can read what you put in
+`/srv/site`. A file never becomes setuid or setgid.
+
+### Limits
+
+- One command takes up to 200,000 files and folders and names up to 256 paths.
+- One machine may have 8 transfers at once with another. More are refused with exit code 6.
+- 2 GiB of the disk always stay free where files arrive. On a disk under 200 GB it is 1%. `inbox.min_free` is for files
+  from your phone and does not count here.
+- Two names that differ only by letter case or by the form of an accent count as the same name, on Linux too. If a folder
+  has both `Makefile` and `makefile`, one of them goes and the other is reported.
+- After a crash or a lost connection a hidden file such as `.bridgey-1f0c....part` can stay in the folder. It holds what
+  arrived so far. A large file goes on from it if you run the command again within 24 hours. Later Bridgey removes it by
+  itself. One of a small file goes with the next transfer into that folder after a day. You can delete them at any time
+  when no transfer is running.
 
 ### File names with a colon
 
@@ -194,23 +212,26 @@ bridgey allow --remove /srv/backup     # take it off
 
 `/` and system folders such as `/etc`, `/usr` and `/Library` cannot be added as a whole.
 
-These places are blocked even though they are in your home folder. No machine can read, write or list them:
+Some places in your home folder are closed. No machine can read them, write to them or list them:
 
-- keys and tokens: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.netrc`, `.npmrc`, `.git-credentials` and
-  the like
-- keyrings, `Library/Keychains` and the data of password managers
-- browser profiles
-- things that start by themselves, such as `Library/LaunchAgents`, `.config/systemd` and `.config/autostart`
-- shell start files, such as `.profile`, `.bashrc` and `.zshrc`
-- folders of commands: `.local/bin`, `bin`, `.cargo/bin` and `go/bin`
-- settings that name programs to run: `.gitconfig`, `.config/git` and the settings of Vim and Emacs
+- every hidden file and folder at the top, such as `.ssh`, `.config`, `.bashrc` or `.claude`
+- `bin`, `go/bin` and `snap`, and on a Mac all of `Library`
 
-To open one of them, add that very place by name, for example `bridgey allow ~/.local/bin`. Then every machine you trust can
-use it. Bridgey's own `~/.config/bridgey` always stays blocked.
+Programs keep their passwords, tokens, settings and start files there. Hidden files further down are not closed. A
+project's `.git`, `.github`, `.npmrc` or `.env` is open to every machine you trust, and `.env` files often hold passwords.
+
+To open a closed place add it by name, for example `bridgey allow ~/.local/bin`. Then every machine you trust can use it.
+Adding `~/.config` opens most of what is in it. The places in it that hold keys, browser data or things that start by
+themselves stay closed until you name them too. Bridgey's own `~/.config/bridgey` always stays closed.
+
+A folder outside your home folder is open as a whole, with a few places closed at its top, because it may be a copy of a
+home folder: keys such as `.ssh` and `.gnupg`, password stores, browser profiles, start files such as `.bashrc` and
+things that start by themselves.
 
 A link that leads out of the allowed folders is refused. These limits protect the machine that is asked. You may send
-any file you can read yourself, and `get` may put files in any folder you name here. Even then, files from the other
-machine cannot land in a blocked place inside that folder.
+any file you can read yourself if you name it. When you send a folder the closed places in it stay behind, and the result
+says so once. `get` may put files in any folder you name here. Even then, files from the other machine cannot land in a
+closed place inside that folder.
 
 The `.git` folder of a project is not blocked, and a hook in it runs when you use Git there. So trust only machines that
 you would let run programs here.
@@ -227,7 +248,9 @@ Silent is not secret. Both machines log the transfer.
 
 `bridgey audit` shows the log of this machine. For each transfer both machines keep the time, the other machine, the
 folder, the number of files, their size, the result and the program that ran the command. The names of the files inside
-the folder are not kept. The log stays on the machine, in `~/.config/bridgey/state/audit.jsonl`.
+the folder are not kept. A request that this machine refused is in its log too, with the path that was asked for and the
+reason. That is at most 10 lines a minute for each machine. The log stays on the machine, in
+`~/.config/bridgey/state/audit.jsonl`.
 
 ## When something does not work
 
@@ -246,15 +269,16 @@ relay. Opening these ports is optional. After you change one run `bridgey servic
 
 | Code | `error.code` | Meaning |
 | --- | --- | --- |
-| 0 | | Done. Files that were already there count as done |
+| 0 | | Done. Files that were already there count as done. Links and closed places that stayed behind are in `left` and `closed` |
 | 1 | `failed` | Another failure |
 | 2 | `usage`, `not_found`, `too_large` | A wrong option or path |
 | 3 | `unreachable` | The machine did not answer |
 | 4 | `timeout` | It took too long |
 | 5 | `path_blocked`, `path_not_allowed`, `access_denied` | The other machine does not allow this |
+| 6 | `rate_limited` | More than 8 transfers at once with one machine. Try again when one has ended |
 | 7 | `declined` | You said no |
 | 8 | `not_set_up`, `not_trusted`, `not_a_machine`, `unknown_device`, `not_paired` | The machine is not ready for this |
-| 9 | `partial`, `transfer_failed`, `insufficient_space` | Some or all files did not go. `error.failed` lists them |
+| 9 | `partial`, `transfer_failed`, `insufficient_space` | Some or all files did not go. `error.failed` lists up to 500 of them, and `error.failedMore` counts the rest |
 | 10 | `incompatible` | The other machine needs a newer `bridgey` |
 | 11 | `interrupted_resumable` | The connection was lost. Run the same command again |
 | 12 | `exists` | Everything went except files that differ from the ones there |
@@ -273,7 +297,7 @@ bridgey ls server:releases --silent --json
 A result looks like this:
 
 ```json
-{"ok":true,"command":"send","machine":{"id":"5b1c...","name":"server"},"root":"/home/me/releases","files":12,"bytes":3400000,"skipped":0,"renamed":0,"failed":[],"route":"tailscale"}
+{"ok":true,"command":"send","machine":{"id":"5b1c...","name":"server"},"root":"/home/me/releases","files":12,"bytes":3400000,"skipped":0,"renamed":0,"left":0,"closed":[],"failed":[],"route":"tailscale"}
 ```
 
 An error has the code, a message and often `next`, which says what to do. For codes 9 and 12 it also has the whole
@@ -283,8 +307,10 @@ result:
 {"ok":false,"command":"send","error":{"code":"not_trusted","message":"...","exit":8,"next":"..."}}
 ```
 
+- `left` counts links and special files that were not sent. `closed` names up to 20 protected places that stayed behind,
+  and `closedMore` counts the rest. Neither is an error, so read them when you need everything.
 - Run the same command again after 11. It goes on from what arrived.
-- Try 3 and 4 again after a wait, a few times at most.
+- Try 3, 4 and 6 again after a wait, a few times at most.
 - After 9 read `error.failed`. Run the command again only if the reasons can pass, and not for `insufficient_space` or a
   blocked path.
 - After 12 decide with `--if-exists`. Do not replace files unless you were asked to.

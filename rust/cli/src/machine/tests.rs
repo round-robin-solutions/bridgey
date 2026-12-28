@@ -346,14 +346,16 @@ type Seen = (String, Option<(Vec<u8>, u64, bool)>);
 fn tree(dir: &Path) -> Vec<Seen> {
     fn walk(top: &Path, dir: &Path, out: &mut Vec<Seen>) {
         for e in fs::read_dir(dir).unwrap().flatten() {
-            let (path, meta) = (e.path(), e.metadata().unwrap());
+            // A partial may go while this looks.
+            let (path, Ok(meta)) = (e.path(), e.metadata()) else { continue };
             let name = path.strip_prefix(top).unwrap().to_str().unwrap().to_string();
             if meta.is_dir() {
                 out.push((name, None));
                 walk(top, &path, out);
             } else if meta.is_file() {
                 let mtime = meta.modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
-                out.push((name, Some((fs::read(&path).unwrap(), mtime, meta.permissions().mode() & 0o100 != 0))));
+                let Ok(bytes) = fs::read(&path) else { continue };
+                out.push((name, Some((bytes, mtime, meta.permissions().mode() & 0o100 != 0))));
             }
         }
     }
@@ -398,15 +400,15 @@ async fn a_folder_goes_there_and_comes_back() {
     let there = p.b.home().join("in/photos");
     assert_eq!(tree(&there), before, "contents, times and the executable bit");
     assert_eq!(fs::metadata(there.join("sub/run.sh")).unwrap().permissions().mode() & 0o7777, 0o700, "never setuid, and only for its owner");
-    assert_eq!((r["files"].as_u64(), r["skipped"].as_u64(), r["root"].as_str(), r["route"].as_str()), (Some(4), Some(1), there.to_str(), Some("lan")));
+    assert_eq!((r["files"].as_u64(), r["skipped"].as_u64(), r["root"].as_str(), r["route"].as_str()), (Some(4), Some(0), there.to_str(), Some("lan")));
     assert_eq!(r["bytes"].as_u64(), Some(3 * MIB as u64 + 17 + 5 + 10));
     assert_eq!(codes(&r), vec![]);
     assert!(events.iter().any(|e| e["event"] == "plan" && e["files"] == 4 && e["skipped"] == 0));
-    assert!(events.iter().any(|e| e["event"] == "warning" && e["message"].as_str().unwrap().contains("1 entry was left out")));
+    assert_eq!((r["left"].as_u64(), &r["closed"]), (Some(1), &json!([])), "the link, on its own");
 
     // Again: nothing to do.
     let r = p.send(&[&source], "~/in/", json!({})).await;
-    assert_eq!((r["files"].as_u64(), r["skipped"].as_u64()), (Some(0), Some(5)));
+    assert_eq!((r["files"].as_u64(), r["skipped"].as_u64()), (Some(0), Some(4)));
 
     // And back, to a new name.
     let back = p.a.home().join("back");
@@ -642,7 +644,7 @@ async fn a_path_outside_or_blocked_is_refused() {
     put(&p.b.home().join(".ssh/id"), b"secret", 1);
     let (r, _) = p.get(&["~"], &p.a.home().join("all"), json!({"exclude": ["way out"]})).await;
     let r = r.unwrap();
-    assert_eq!(codes(&r), [("home/.ssh".to_string(), "path_blocked".to_string())]);
+    assert_eq!((codes(&r).len(), &r["closed"]), (0, &json!(["home/.ssh"])), "once, and not as a failure");
     assert!(!p.a.home().join("all/.ssh").exists());
     assert!(fs::read_dir(&outside).unwrap().next().is_none() && fs::read_dir(p.b.home().join(".ssh")).unwrap().count() == 1);
 }
@@ -684,8 +686,8 @@ async fn a_file_without_room_is_refused_and_the_rest_goes() {
     let from = p.a.home().join("d");
     put(&from.join("large.bin"), &pattern(2 * MIB, 1), 1);
     put(&from.join("small.txt"), b"small", 1);
-    // 5% of 2 TiB stay free; one MiB more than that is there.
-    p.b.free.store((2u64 << 40) / 20 + MIB as u64, Ordering::Relaxed);
+    // 2 GiB stay free; one MiB more than that is there.
+    p.b.free.store((2 << 30) + MIB as u64, Ordering::Relaxed);
     let r = p.send(&[&from], "~", json!({})).await;
     assert_eq!((codes(&r), r["files"].as_u64()), (vec![("d/large.bin".to_string(), "insufficient_space".to_string())], Some(1)));
     assert_eq!(tree(&p.b.home().join("d")).iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), ["small.txt"]);
@@ -746,13 +748,52 @@ async fn a_file_needs_a_place_in_a_plan() {
     let mut f = slot.create(part).unwrap();
     std::io::Write::write_all(&mut f, b"abc").unwrap();
     fs::write(p.b.home().join("in/a.txt"), b"mine").unwrap();
-    assert_eq!(slot.publish(&f, part), Err("exists"));
-    // Nor is a partial published that is no longer the file that was written.
-    fs::remove_file(p.b.home().join("in/a.txt")).unwrap();
-    fs::remove_file(p.b.home().join("in").join(part)).unwrap();
-    fs::write(p.b.home().join("in").join(part), b"swapped").unwrap();
-    assert_eq!(slot.publish(&f, part), Err("storage"));
-    assert!(!p.b.home().join("in/a.txt").exists());
+    // It arrived, and waits for its name. `finish` says what came of it.
+    slot.save(f, part).unwrap();
+    assert_eq!(place(json!({"batch": batch, "i": 0}), 3), Some("saved"));
+    let v = p.raw(json!({"op": "finish", "batch": batch})).await.unwrap();
+    assert_eq!(v["saved"], 0);
+    assert!(v["failed"].as_array().unwrap().contains(&json!({"path": "a.txt", "code": "exists"})), "{v}");
+    assert_eq!(fs::read(p.b.home().join("in/a.txt")).unwrap(), b"mine");
+    no_partials(&p.b.home());
+    // Nor is a partial given a name that is no longer the file that was written.
+    let batch = crypto::uuid4();
+    p.plan(&batch, "~/in", &[("file", "b.txt")]).await;
+    let slot = p.b.engine.place(p.a.id(), &json!({"batch": batch, "i": 0}), 3).unwrap();
+    let mut f = slot.create(part).unwrap();
+    std::io::Write::write_all(&mut f, b"abc").unwrap();
+    fs::rename(p.b.home().join("in").join(part), p.b.home().join("in/kept")).unwrap();
+    fs::write(p.b.home().join("in").join(part), b"abc").unwrap();
+    slot.save(f, part).unwrap();
+    let v = p.raw(json!({"op": "finish", "batch": batch})).await.unwrap();
+    assert_eq!(v["failed"][0]["code"], "storage");
+    assert!(!p.b.home().join("in/b.txt").exists());
+}
+
+/// Only the answer to `finish` says that files are saved. When the other end lost the batch before it, small files that
+/// had arrived are sent again. When only the answer was lost it is given again, and nothing is sent or renamed twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_finish_loses_no_file() {
+    for (lost, rule, again) in [("batch", "error", true), ("answer", "error", false), ("answer", "rename", false)] {
+        let p = pair().await;
+        let from = p.a.home().join("d");
+        for i in 0..20 {
+            put(&from.join(format!("{i}.txt")), format!("file {i}").as_bytes(), 1_000_000 + i);
+        }
+        if rule == "rename" {
+            put(&p.b.home().join("d/3.txt"), b"another", 1);
+        }
+        p.b.engine.lock().trip = Some(lost);
+        let (r, events) = p.send_with(&[&from], "~", json!({"ifExists": rule}), &Stop::default()).await;
+        let r = r.unwrap();
+        assert_eq!((r["files"].as_u64(), r["skipped"].as_u64(), codes(&r).len()), (Some(20), Some(0), 0), "{lost} {rule}");
+        assert_eq!(r["renamed"].as_u64(), Some(u64::from(rule == "rename")), "{lost} {rule}");
+        assert_eq!(tree(&p.b.home().join("d")).len(), if rule == "rename" { 21 } else { 20 }, "{lost} {rule}");
+        assert_eq!(fs::read(p.b.home().join("d/7.txt")).unwrap(), b"file 7");
+        assert_eq!(events.iter().filter(|e| e["event"] == "reconnecting").count(), 1);
+        assert_eq!(p.b.lines("machine.put").len(), if again { 2 } else { 1 }, "{lost} {rule}");
+        no_partials(&p.b.home());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -894,9 +935,9 @@ async fn a_closed_command_socket_stops_the_work() {
 
 // endregion
 
-/// REVIEW: a project outside the home folder, as on a Mac with its code on another volume.
+/// A project outside the home folder, as on a Mac with its code on another volume.
 #[tokio::test(flavor = "multi_thread")]
-async fn review_a_project_outside_home_goes_whole() {
+async fn a_project_outside_the_home_folder_goes_whole() {
     let p = pair().await;
     let project = p.a.temp.dir("work/app");
     for f in ["bin/run.sh", ".npmrc", "src/main.rs"] {
@@ -907,9 +948,9 @@ async fn review_a_project_outside_home_goes_whole() {
     assert_eq!(codes(&v), vec![], "left out of the project");
 }
 
-/// REVIEW: the same on the receiving side, into a folder that was added.
+/// The same on the receiving side, into a folder that was added.
 #[tokio::test(flavor = "multi_thread")]
-async fn review_a_bin_folder_lands_in_an_added_folder() {
+async fn a_bin_folder_lands_in_an_added_folder() {
     let p = pair().await;
     let app = p.b.temp.dir("srv/app");
     *p.b.config.lock().unwrap() = format!("[machines]\nenabled = \"on\"\nfolders = [{:?}]\n", app.display().to_string());
@@ -920,18 +961,21 @@ async fn review_a_bin_folder_lands_in_an_added_folder() {
     assert_eq!(r.map(|v| codes(&v)).map_err(|e| e.code), Ok(vec![]));
 }
 
-/// REVIEW: more than 500 files left alone, then one that failed for another reason.
+/// More than 500 files left alone, then one that failed for another reason: the result and the other machine hear of it.
 #[test]
-fn review_a_late_failure_is_not_hidden() {
+fn a_failure_after_the_first_500_is_not_hidden() {
     let mut f = Failures::default();
     (0..500).for_each(|i| f.add(&format!("f{i}"), "exists"));
     f.add("last", "denied");
-    assert_eq!(f.outcome(), "partial");
+    assert_eq!((f.outcome(), f.count()), ("partial", 501));
+    let mut v = json!({});
+    f.to_wire(&mut v);
+    assert_eq!((v["failedMore"].as_u64(), v["failedOther"].as_bool()), (Some(1), Some(true)));
 }
 
-/// REVIEW: the owner in a get, which may not read here, asks what a local file's hash is.
+/// The owner in a get, which may not read here, is not told what a local file's hash is.
 #[tokio::test(flavor = "multi_thread")]
-async fn review_a_get_tells_no_fingerprint_to_a_machine_that_may_not_read() {
+async fn a_get_tells_no_hash_to_a_machine_that_may_not_read() {
     let p = pair().await;
     p.a.trust(&p.b, false, true);
     let dest = p.a.home().join("in");
@@ -945,30 +989,46 @@ async fn review_a_get_tells_no_fingerprint_to_a_machine_that_may_not_read() {
     assert!(v["plan"][1]["sha256"].is_null(), "told: {}", v["plan"][1]);
 }
 
-/// REVIEW: a machine that tries to write into a blocked place leaves a line in the log.
+/// What a machine tried and was refused leaves a line in the log, for lack of trust or access too. Not without end.
 #[tokio::test(flavor = "multi_thread")]
-async fn review_a_refused_put_is_in_the_log() {
+async fn refused_requests_are_in_the_log() {
     let p = pair().await;
     let r = p.raw(json!({"op": "put", "batch": crypto::uuid4(), "dest": "~/.ssh/", "single": true, "sourceKind": "file", "sourceName": "authorized_keys", "trailingSlash": true})).await;
     assert_eq!(r.unwrap_err(), "path_blocked");
     assert_eq!(p.b.lines("machine.put").len(), 1, "no line about the refused put");
+    assert_eq!((p.b.lines("machine.put")[0]["folder"].as_str(), p.b.lines("machine.put")[0]["outcome"].as_str()), (Some("~/.ssh/"), Some("path_blocked")));
+    p.b.trust(&p.a, false, true);
+    assert_eq!(p.raw(json!({"op": "list", "path": "~/x"})).await.unwrap_err(), "access_denied");
+    assert_eq!(p.raw(json!({"op": "get", "batch": crypto::uuid4(), "paths": ["docs"]})).await.unwrap_err(), "access_denied");
+    p.b.peers.lock().unwrap().get_mut(p.a.id()).unwrap().machine = None;
+    assert_eq!(p.raw(json!({"op": "put", "batch": crypto::uuid4(), "dest": "~"})).await.unwrap_err(), "not_trusted");
+    let refused = |what: &str| p.b.lines(what).iter().map(|l| l["outcome"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!((refused("machine.list"), refused("machine.get"), refused("machine.put")), (vec!["access_denied".into()], vec!["access_denied".into()], vec!["path_blocked".into(), "not_trusted".into()]));
+    for _ in 0..30 {
+        assert_eq!(p.raw(json!({"op": "list", "path": "~"})).await.unwrap_err(), "not_trusted");
+    }
+    assert_eq!(p.b.audit.lock().unwrap().len(), MAX_REFUSALS as usize);
 }
 
-/// REVIEW: replacing a file others may read keeps it readable for them.
+/// Replacing a file others may read keeps it readable for them, and gives nobody more: no setuid bit comes along.
 #[tokio::test(flavor = "multi_thread")]
-async fn review_a_replaced_file_keeps_its_permissions() {
+async fn a_replaced_file_keeps_its_permissions() {
     let p = pair().await;
     let (from, to) = (p.a.home().join("index.html"), p.b.home().join("index.html"));
     put(&from, b"new page", 9_000);
     put(&to, b"old", 1_000);
-    fs::set_permissions(&to, fs::Permissions::from_mode(0o644)).unwrap();
-    p.send(&[&from], "~/", json!({"ifExists": "replace"})).await;
-    assert_eq!(format!("{:o}", fs::metadata(&to).unwrap().permissions().mode() & 0o777), "644");
+    for (old, new) in [(0o644, "644"), (0o4755, "755"), (0o600, "600")] {
+        fs::set_permissions(&to, fs::Permissions::from_mode(old)).unwrap();
+        p.send(&[&from], "~/", json!({"ifExists": "replace"})).await;
+        assert_eq!((format!("{:o}", fs::metadata(&to).unwrap().permissions().mode() & 0o7777).as_str(), fs::read(&to).unwrap().len()), (new, 8));
+        put(&to, b"old", 1_000);
+    }
 }
 
-/// REVIEW: a listing whose pages never end stops.
+/// A list whose pages never end stops.
 #[tokio::test(flavor = "multi_thread")]
-async fn review_a_list_without_an_end_stops() {
+#[allow(clippy::await_holding_lock)] // Holding it is what keeps the real `b` silent.
+async fn a_list_without_an_end_stops() {
     let p = pair().await;
     let (a, peer) = (p.a.clone(), p.a.peer_of(&p.b));
     a.connect(&peer, WAIT).await.unwrap();
@@ -993,20 +1053,20 @@ async fn review_a_list_without_an_end_stops() {
     assert!(r.is_ok(), "still asking after {} empty pages", pages.load(Ordering::Relaxed));
 }
 
-/// REVIEW: a link that was left out is not a file that was there already.
+/// A link that was left out is not a file that was there already. It has a count of its own.
 #[tokio::test(flavor = "multi_thread")]
-async fn review_a_link_left_out_is_not_already_there() {
+async fn a_link_left_out_does_not_count_as_already_there() {
     let p = pair().await;
     let dir = p.a.home().join("docs");
     fs::create_dir_all(&dir).unwrap();
     symlink("elsewhere", dir.join("current")).unwrap();
     let v = p.send(&[&dir], "~/", json!({})).await;
-    assert_eq!((v["files"].as_u64(), v["skipped"].as_u64()), (Some(0), Some(0)), "{v}");
+    assert_eq!((v["files"].as_u64(), v["skipped"].as_u64(), v["left"].as_u64()), (Some(0), Some(0), Some(1)), "{v}");
 }
 
-/// REVIEW: a disk of 2 TiB with 100 GiB free takes a file of one byte.
+/// A disk of 2 TiB with 100 GiB free takes a file of one byte: 2 GiB stay free, and not a share of the disk.
 #[tokio::test(flavor = "multi_thread")]
-async fn review_a_small_file_fits_on_a_disk_with_100_gib_free() {
+async fn a_small_file_fits_on_a_large_disk_with_100_gib_free() {
     let p = pair().await;
     let f = p.a.home().join("note.txt");
     put(&f, b"x", 1_000);
@@ -1014,9 +1074,9 @@ async fn review_a_small_file_fits_on_a_disk_with_100_gib_free() {
     assert_eq!(codes(&p.send(&[&f], "~/", json!({})).await), vec![]);
 }
 
-/// REVIEW: credentials that are on the first machines this goes to.
+/// Credentials of tools that no list of names would have: every hidden place at the top of the home folder is closed.
 #[test]
-fn review_common_credentials_are_blocked() {
+fn credentials_no_list_would_name_are_closed() {
     let t = Temp::new();
     let p = t.policy(&[]);
     let open: Vec<&str> = [".oci/config", ".config/rclone/rclone.conf", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".config/.wrangler/config/default.toml", ".android/adbkey", ".pgpass", ".cargo/credentials.toml", ".vault-token", ".terraform.d/credentials.tfrc.json"]

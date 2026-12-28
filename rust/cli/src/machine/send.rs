@@ -2,7 +2,7 @@
 //! When the session drops it goes on over the next one. `bridgey send` runs it, and so does the machine a `get` asks.
 
 use super::names::{self, Exclude};
-use super::{io_code, known, left_out, Engine, Failures, Finally, Host, IfExists, Lost, Speed, Stop, Tally, AT_ONCE, FILL, MAX_ENTRIES, MAX_LOSSES, MAX_NAMES, MAX_SOURCES, PER_MESSAGE};
+use super::{io_code, known, Closed, Engine, Failures, Finally, Host, IfExists, Lost, Speed, Stop, Tally, AT_ONCE, FILL, MAX_ENTRIES, MAX_LOSSES, MAX_NAMES, MAX_SOURCES, PER_MESSAGE};
 use crate::config::Config;
 use crate::crypto;
 use crate::daemon::TransferInfo;
@@ -32,6 +32,8 @@ const TRIES: u32 = 3;
 /// The receiver still has the last session's files open: how often, and how long between.
 const BUSY_TRIES: u32 = 120;
 const BUSY_WAIT: Duration = Duration::from_millis(500);
+/// How often the receiver hears that this end is still comparing. It lets go of a batch that is silent for an hour.
+const STILL_HERE: Duration = Duration::from_secs(60);
 
 /// One path of the command, open.
 struct Source {
@@ -64,7 +66,8 @@ enum Todo {
     /// The receiver has a file of this size, with this SHA-256.
     Compare(String),
     Skip,
-    Done,
+    /// It arrived. Whether it is saved, the answer to `finish` says.
+    Done { renamed: bool },
     Failed,
 }
 
@@ -75,14 +78,18 @@ struct Batch {
     id: String,
     /// The `put` without its batch; its `dest` is missing for a get.
     put: Value,
-    for_get: Option<Config>,
+    for_get: bool,
     if_exists: IfExists,
     events: Option<mpsc::UnboundedSender<Value>>,
-    sources: Arc<Vec<Source>>,
+    reader: Arc<Reader>,
     found: Vec<Found>,
     todo: Vec<Todo>,
     /// Compared and equal, not yet told.
     same: Vec<usize>,
+    /// The hashes of files here that were compared, for when the list has to be sent again.
+    hashed: HashMap<usize, String>,
+    /// Files that arrived before the list was sent again, and whether they got a new name.
+    arrived: HashMap<usize, bool>,
     root: String,
     title: String,
     started_at: u64,
@@ -94,14 +101,52 @@ struct Batch {
     live: AtomicU64,
     /// The most `live` came to on this session.
     reached: AtomicU64,
-    /// Set when this is dropped: reading a large file for its hash stops.
-    gone: Arc<AtomicBool>,
 }
 
-impl Drop for Batch {
-    fn drop(&mut self) {
-        self.gone.store(true, Ordering::Relaxed);
+/// What opening a file takes, for the threads that may wait for a disk.
+struct Reader {
+    engine: Arc<Engine>,
+    host: Arc<dyn Host>,
+    peer: String,
+    /// The settings a get began with.
+    for_get: Option<Config>,
+    sources: Vec<Source>,
+}
+
+impl Reader {
+    fn open(&self, source: usize, path: &str) -> Result<File, &'static str> {
+        let s = &self.sources[source];
+        match &s.at {
+            At::File(dir, name) => dir.open_file(name),
+            At::Folder(top) => {
+                let (within, name) = names::split(path.get(s.name.len() + 1..).unwrap_or(""));
+                top.sub(Path::new(within), false).and_then(|dir| dir.open_file(name))
+            }
+        }
+        .map_err(|e| io_code(&e))
     }
+
+    /// Whether another machine may still read this, for a get that runs for hours: trust, the switch and the folders are
+    /// looked at again for each file.
+    fn readable(&self, source: usize) -> Result<(), &'static str> {
+        let Some(then) = &self.for_get else { return Ok(()) };
+        let (_, now) = self.engine.allow(&self.peer, Some(Access::Read)).map_err(|_| "denied")?;
+        if now.machine_folders() == then.machine_folders() {
+            return Ok(());
+        }
+        let policy = self.host.policy(&now).map_err(|_| "denied")?;
+        let asked = self.sources[source].asked.as_deref().unwrap_or("");
+        policy.resolve(asked, Access::Read).map(|_| ()).map_err(|e| known(&e.code))
+    }
+}
+
+/// Opens and hashes one file off the async threads. Dropped, it stops at the next read.
+async fn prepare(reader: Arc<Reader>, source: usize, path: String) -> Result<(File, files::Prepared), &'static str> {
+    let gone = Arc::new(AtomicBool::new(false));
+    let stop = gone.clone();
+    let _dropped = Finally(|| stop.store(true, Ordering::Relaxed));
+    let file = tokio::task::spawn_blocking(move || reader.readable(source).and_then(|()| reader.open(source, &path))).await.map_err(|_| "transfer_failed")??;
+    files::prepare_file(file, gone).await.map_err(|e| io_code(&e))
 }
 
 fn not_found(path: &str, e: &io::Error) -> CliError {
@@ -113,7 +158,7 @@ fn not_found(path: &str, e: &io::Error) -> CliError {
 }
 
 /// A path of `bridgey send`: the person's own, so it may be anywhere. A link named here is followed.
-fn open_own(path: &str) -> Result<Source, CliError> {
+fn open_own(policy: &Policy, path: &str) -> Result<Source, CliError> {
     if !Path::new(path).is_absolute() {
         return Err(CliError::new("usage", format!("{path}: the daemon takes absolute paths")));
     }
@@ -122,7 +167,7 @@ fn open_own(path: &str) -> Result<Source, CliError> {
     let name = Path::new(path).file_name().or(real.file_name()).and_then(|n| n.to_str()).filter(|n| names::component(n)).ok_or_else(|| CliError::new("usage", format!("{path}: it has no name that can be sent")))?.to_string();
     let at = if meta.is_dir() {
         // Keys and the like inside it stay behind, unless the folder itself is such a place.
-        At::Folder(Policy::local(&real).and_then(|at| SafeDir::open(&at, false)).map_err(|e| not_found(path, &e))?)
+        At::Folder(Policy::local(&real).and_then(|at| policy.open(&at, false)).map_err(|e| not_found(path, &e))?)
     } else if meta.is_file() {
         let (Some(folder), Some(file)) = (real.parent(), real.file_name().and_then(|n| n.to_str())) else { return Err(CliError::new("usage", format!("{path}: it has no name that can be sent"))) };
         // This very file was named, so no list stands in its way.
@@ -161,6 +206,7 @@ struct Walked {
     failed: Failures,
     /// Links and special files.
     left: u64,
+    closed: Closed,
 }
 
 impl Walked {
@@ -212,7 +258,7 @@ impl Walked {
                     if !matches!(e.kind, Kind::File | Kind::Dir) {
                         w.left += 1;
                     } else if dir.blocks(&e.name) {
-                        w.failed.add(&path, "path_blocked");
+                        w.closed.add(&printable(&path, names::MAX_PATH));
                     } else if !names::valid(&path) {
                         w.failed.add(&printable(&path, names::MAX_PATH), "bad_name");
                     } else {
@@ -242,13 +288,14 @@ pub async fn for_put(engine: &Arc<Engine>, host: &Arc<dyn Host>, peer: &Peer, ar
     let _gone = Finally(|| {
         engine.lock().outgoing.remove(&key);
     });
-    let open = move || paths.iter().map(|p| open_own(p)).collect();
+    let h = host.clone();
+    let open = move || {
+        let policy = h.config().and_then(|c| h.policy(&c)).map_err(|e| CliError::new("failed", e))?;
+        paths.iter().map(|p| open_own(&policy, p)).collect()
+    };
     let work = Batch::run(engine, host, peer, &id, put, None, if_exists, Some(events.clone()), open, exclude);
     let r = tokio::select! {
-        r = work => r.map(|(mut t, left)| {
-            t.skipped += left;
-            t
-        }),
+        r = work => r.map(|(t, _)| t),
         why = stop.stopped() => Err(Stop::error(why, &peer.name)),
     };
     if r.is_err() {
@@ -257,7 +304,8 @@ pub async fn for_put(engine: &Arc<Engine>, host: &Arc<dyn Host>, peer: &Peer, ar
     r
 }
 
-/// What another machine's `bridgey get` asked for. Also gives the folder it came from, for the log.
+/// What another machine's `bridgey get` asked for: the tally, and how many of its failures were never in the list of
+/// files. Also gives the folder it came from, for the log.
 #[allow(clippy::too_many_arguments)]
 pub async fn for_get(engine: &Arc<Engine>, host: &Arc<dyn Host>, peer: &Peer, config: Config, id: &str, paths: Vec<String>, exclude: Vec<String>, stop: &Stop) -> (String, Result<(Tally, u64), CliError>) {
     let folder = match paths.as_slice() {
@@ -306,7 +354,7 @@ enum End {
 }
 
 impl Batch {
-    /// The whole batch: the tally, and how many links and special files were left out.
+    /// The whole batch: the tally, and how many of its failures were never in the list of files.
     #[allow(clippy::too_many_arguments)]
     async fn run(
         engine: &Arc<Engine>, host: &Arc<dyn Host>, peer: &Peer, id: &str, mut put: Value, for_get: Option<Config>, if_exists: IfExists, events: Option<mpsc::UnboundedSender<Value>>,
@@ -323,9 +371,6 @@ impl Batch {
         })
         .await
         .map_err(|_| CliError::new("failed", "stopped"))??;
-        if let (Some(events), 1..) = (&events, walked.left) {
-            let _ = events.send(left_out(walked.left));
-        }
         let count = walked.found.iter().filter(|f| !f.folder).count();
         let title = if sources.len() == 1 { sources[0].name.clone() } else { format!("{count} files") };
         put["op"] = json!("put");
@@ -341,23 +386,24 @@ impl Batch {
             peer: peer.clone(),
             id: id.to_string(),
             put,
-            for_get,
+            for_get: for_get.is_some(),
             if_exists,
             events,
-            sources: Arc::new(sources),
+            reader: Arc::new(Reader { engine: engine.clone(), host: host.clone(), peer: peer.device_id.clone(), for_get, sources }),
             todo: vec![Todo::Unknown; walked.found.len()],
             found: walked.found,
             same: Vec::new(),
+            hashed: HashMap::new(),
+            arrived: HashMap::new(),
             root: String::new(),
             title,
             started_at: now_ms(),
             files: 0,
             bytes: 0,
             renamed: 0,
-            failed: walked.failed,
+            failed: walked.failed.clone(),
             live: AtomicU64::new(0),
             reached: AtomicU64::new(0),
-            gone: Arc::new(AtomicBool::new(false)),
         };
         // The row ends whichever way this does, being dropped included.
         let row = Arc::new(Mutex::new(None::<TransferInfo>));
@@ -375,10 +421,10 @@ impl Batch {
         *row.lock().unwrap() = None;
         host.transfer(b.row("done"));
         let skipped = b.found.iter().zip(&b.todo).filter(|(f, t)| !f.folder && **t == Todo::Skip).count() as u64;
-        let one_file = matches!(b.sources.as_slice(), [Source { at: At::File(..), .. }]);
+        let one_file = matches!(b.reader.sources.as_slice(), [Source { at: At::File(..), .. }]);
         let folder = Path::new(&b.root).parent().filter(|_| one_file).map(|p| p.display().to_string()).unwrap_or_else(|| b.root.clone());
-        let t = Tally { root: std::mem::take(&mut b.root), folder, files: b.files, bytes: b.bytes, skipped, renamed: b.renamed, failed: std::mem::take(&mut b.failed) };
-        Ok((t, walked.left))
+        let t = Tally { root: std::mem::take(&mut b.root), folder, files: b.files, bytes: b.bytes, skipped, renamed: b.renamed, left: walked.left, closed: walked.closed, failed: std::mem::take(&mut b.failed) };
+        Ok((t, walked.failed.count()))
     }
 
     fn row(&self, state: &str) -> TransferInfo {
@@ -387,7 +433,7 @@ impl Batch {
 
     /// Files and bytes that go, or went.
     fn wanted(&self) -> (u64, u64) {
-        self.found.iter().zip(&self.todo).filter(|(_, t)| matches!(t, Todo::Send { .. } | Todo::Done)).fold((0, 0), |(n, b), (f, _)| (n + 1, b + f.size))
+        self.found.iter().zip(&self.todo).filter(|(_, t)| matches!(t, Todo::Send { .. } | Todo::Done { .. })).fold((0, 0), |(n, b), (f, _)| (n + 1, b + f.size))
     }
 
     fn event(&self, v: Value) {
@@ -431,7 +477,7 @@ impl Batch {
         put["resume"] = json!(*planned);
         let v = self.engine.ask(&self.peer.device_id, h, put).await?.pop().unwrap_or(Value::Null);
         self.root = printable(v["root"].as_str().unwrap_or(""), 4096);
-        if self.for_get.is_some() {
+        if self.for_get {
             // The other machine's person chose it.
             self.if_exists = IfExists::parse(&v["ifExists"]).map_err(Lost::Refused)?;
         }
@@ -439,7 +485,7 @@ impl Batch {
             self.plan(h).await?;
             *planned = true;
         }
-        self.compare().await;
+        self.compare(h).await?;
         self.tell_same(h).await?;
         if !std::mem::replace(told, true) {
             let (files, bytes) = self.wanted();
@@ -447,16 +493,52 @@ impl Batch {
             self.event(json!({"event": "plan", "files": files, "bytes": bytes, "skipped": skipped}));
         }
         self.transfer(h, row).await?;
-        // Every file was confirmed one by one: a lost last word changes nothing.
-        let _ = self.engine.ask(&self.peer.device_id, h, json!({"op": "finish", "batch": self.id})).await;
+        // Only this says that the files are saved: until then the receiver may hold small ones back, and a power cut there
+        // may take them. Not heard, it is asked again on the next session.
+        let parts = match self.engine.ask(&self.peer.device_id, h, json!({"op": "finish", "batch": self.id})).await {
+            Err(Lost::Refused(e)) if e.code == "unknown_batch" => {
+                *planned = false;
+                return Err(Lost::Session);
+            }
+            r => r?,
+        };
+        for v in parts.iter().filter_map(|p| p["unsaved"].as_array()).flatten() {
+            let (Some(i), Some(code)) = (v[0].as_u64().and_then(|i| usize::try_from(i).ok()), v[1].as_str()) else { continue };
+            let Some(Todo::Done { renamed }) = self.todo.get(i).cloned() else { continue };
+            self.undo(i, renamed);
+            self.fail(i, known(code));
+        }
         Ok(())
+    }
+
+    /// A file that arrived does not count after all.
+    fn undo(&mut self, i: usize, renamed: bool) {
+        self.files -= 1;
+        self.bytes -= self.found[i].size;
+        self.renamed -= u64::from(renamed);
+    }
+
+    fn done(&mut self, i: usize, renamed: bool) {
+        self.todo[i] = Todo::Done { renamed };
+        self.files += 1;
+        self.bytes += self.found[i].size;
+        self.renamed += u64::from(renamed);
     }
 
     // region The plan
 
     async fn plan(&mut self, h: &Handle) -> Result<(), Lost> {
-        for t in self.todo.iter_mut().filter(|t| !matches!(t, Todo::Done | Todo::Failed)) {
-            *t = Todo::Unknown;
+        for i in 0..self.todo.len() {
+            match self.todo[i] {
+                Todo::Failed => continue,
+                // The receiver does not know the batch any more, so it may not have kept the file either: its list says.
+                Todo::Done { renamed } => {
+                    self.undo(i, renamed);
+                    self.arrived.insert(i, renamed);
+                }
+                _ => {}
+            }
+            self.todo[i] = Todo::Unknown;
         }
         self.same.clear();
         let engine = self.engine.clone();
@@ -490,7 +572,10 @@ impl Batch {
                     continue;
                 }
                 match act["do"].as_str().unwrap_or("") {
-                    "skip" => self.todo[i] = Todo::Skip,
+                    "skip" => match self.arrived.get(&i).copied() {
+                        Some(renamed) => self.done(i, renamed),
+                        None => self.todo[i] = Todo::Skip,
+                    },
                     "send" if !self.found[i].folder => self.todo[i] = Todo::Send { renamed: act["renamed"] == true },
                     "hash" if !self.found[i].folder => self.todo[i] = Todo::Compare(act["sha256"].as_str().unwrap_or("").chars().take(44).collect()),
                     "exists" => self.fail(i, "exists"),
@@ -505,29 +590,48 @@ impl Batch {
         }
     }
 
-    /// Files of the same size and another time: equal ones are skipped, different ones go by `ifExists`.
-    async fn compare(&mut self) {
+    /// Files of the same size and another time: equal ones are skipped, different ones go by `ifExists`. This can take
+    /// hours for very large files, so the receiver hears from time to time that this end is still there.
+    async fn compare(&mut self, h: &Handle) -> Result<(), Lost> {
+        let mut told = tokio::time::Instant::now();
         for i in 0..self.todo.len() {
             let Todo::Compare(theirs) = &self.todo[i] else { continue };
             let theirs = theirs.clone();
-            let hashed = match self.open(i) {
-                Ok(file) => files::prepare_file(file, self.gone.clone()).await.map_err(|e| io_code(&e)),
-                Err(code) => Err(code),
+            let ours = match self.hashed.get(&i) {
+                Some(ours) => Ok(ours.clone()),
+                None => {
+                    let hashing = prepare(self.reader.clone(), self.found[i].source, self.found[i].path.to_string());
+                    tokio::pin!(hashing);
+                    loop {
+                        tokio::select! {
+                            r = &mut hashing => break r.map(|(_, p)| if p.size == self.found[i].size { p.sha256 } else { String::new() }),
+                            () = tokio::time::sleep_until(told + STILL_HERE) => {
+                                self.engine.ask(&self.peer.device_id, h, json!({"op": "same", "batch": self.id, "i": []})).await?;
+                                told = tokio::time::Instant::now();
+                            }
+                        }
+                    }
+                }
             };
-            match hashed {
-                Ok((_, p)) if p.sha256 == theirs && p.size == self.found[i].size => {
+            match ours {
+                Ok(ours) if ours == theirs => {
                     self.todo[i] = Todo::Skip;
                     self.same.push(i);
+                    self.hashed.insert(i, ours);
                 }
-                Ok(_) => match self.if_exists {
-                    IfExists::Replace => self.todo[i] = Todo::Send { renamed: false },
-                    IfExists::Rename => self.todo[i] = Todo::Send { renamed: true },
-                    IfExists::Skip => self.todo[i] = Todo::Skip,
-                    IfExists::Error => self.fail(i, "exists"),
-                },
+                Ok(ours) => {
+                    self.hashed.insert(i, ours);
+                    match self.if_exists {
+                        IfExists::Replace => self.todo[i] = Todo::Send { renamed: false },
+                        IfExists::Rename => self.todo[i] = Todo::Send { renamed: true },
+                        IfExists::Skip => self.todo[i] = Todo::Skip,
+                        IfExists::Error => self.fail(i, "exists"),
+                    }
+                }
                 Err(code) => self.fail(i, code),
             }
         }
+        Ok(())
     }
 
     async fn tell_same(&mut self, h: &Handle) -> Result<(), Lost> {
@@ -542,32 +646,6 @@ impl Batch {
     // endregion
 
     // region The files
-
-    fn open(&self, i: usize) -> Result<File, &'static str> {
-        let f = &self.found[i];
-        let s = &self.sources[f.source];
-        match &s.at {
-            At::File(dir, name) => dir.open_file(name),
-            At::Folder(top) => {
-                let (within, name) = names::split(f.path.get(s.name.len() + 1..).unwrap_or(""));
-                top.sub(Path::new(within), false).and_then(|dir| dir.open_file(name))
-            }
-        }
-        .map_err(|e| io_code(&e))
-    }
-
-    /// Whether another machine may still read this, for a get that runs for hours: trust, the switch and the folders are
-    /// looked at again for each file.
-    fn readable(&self, i: usize) -> Result<(), &'static str> {
-        let Some(then) = &self.for_get else { return Ok(()) };
-        let (_, now) = self.engine.allow(&self.peer.device_id, Some(Access::Read)).map_err(|_| "denied")?;
-        if now.machine_folders() == then.machine_folders() {
-            return Ok(());
-        }
-        let policy = self.host.policy(&now).map_err(|_| "denied")?;
-        let asked = self.sources[self.found[i].source].asked.as_deref().unwrap_or("");
-        policy.resolve(asked, Access::Read).map(|_| ()).map_err(|e| known(&e.code))
-    }
 
     async fn transfer(&mut self, h: &Handle, row: &Mutex<Option<TransferInfo>>) -> Result<(), Lost> {
         let mut queue: VecDeque<(usize, Duration)> = self.todo.iter().enumerate().filter(|(_, t)| matches!(t, Todo::Send { .. })).map(|(i, _)| (i, Duration::ZERO)).collect();
@@ -626,12 +704,7 @@ impl Batch {
         }
         for (i, how) in ended {
             match how {
-                Ok(()) => {
-                    self.renamed += u64::from(self.todo[i] == (Todo::Send { renamed: true }));
-                    self.todo[i] = Todo::Done;
-                    self.files += 1;
-                    self.bytes += self.found[i].size;
-                }
+                Ok(()) => self.done(i, self.todo[i] == (Todo::Send { renamed: true })),
                 Err(code) => self.fail(i, code),
             }
         }
@@ -652,13 +725,9 @@ impl Batch {
     #[allow(clippy::too_many_arguments)]
     async fn try_file(&self, h: &Handle, i: usize, tag: u64, pacer: Arc<Mutex<Pacer>>, features: &Map<String, Value>, switches: Switches, me: &str) -> End {
         let f = &self.found[i];
-        let file = match self.readable(i).and_then(|()| self.open(i)) {
-            Ok(file) => file,
-            Err(code) => return End::Failed(code),
-        };
-        let (file, prepared) = match files::prepare_file(file, self.gone.clone()).await {
+        let (file, prepared) = match prepare(self.reader.clone(), f.source, f.path.to_string()).await {
             Ok(p) => p,
-            Err(e) => return End::Failed(io_code(&e)),
+            Err(code) => return End::Failed(code),
         };
         if prepared.size != f.size {
             return End::Failed("file_changed");

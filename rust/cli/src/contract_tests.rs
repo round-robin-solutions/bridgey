@@ -17,6 +17,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("files.rs", include_str!("files.rs")),
     ("invite.rs", include_str!("invite.rs")),
     ("ipc.rs", include_str!("ipc.rs")),
+    ("machine/disk.rs", include_str!("machine/disk.rs")),
     ("machine/mod.rs", include_str!("machine/mod.rs")),
     ("machine/names.rs", include_str!("machine/names.rs")),
     ("machine/receive.rs", include_str!("machine/receive.rs")),

@@ -50,6 +50,8 @@ fn spawn_daemon(paths: &Paths) -> Result<(), CliError> {
     if paths.profile != "default" {
         cmd.args(["--profile", &paths.profile]);
     }
+    // Its own umask is stricter. Files it puts outside the home folder follow the person's.
+    cmd.env(crate::safedir::UMASK_ENV, format!("{:o}", crate::safedir::own_umask()));
     cmd.arg("daemon").stdin(std::process::Stdio::null()).stdout(log.try_clone().map_err(|e| CliError::new("failed", e.to_string()))?).stderr(log);
     unsafe {
         cmd.pre_exec(|| {

@@ -2,6 +2,7 @@
 //! (`entries`), and where each file lands (`place`, asked by the inbox for every offer). The other machine's words are
 //! only ever a relative path, a size, a time and one bit.
 
+use super::disk::{self, Volumes};
 use super::names::{self, Mark};
 use super::{io_code, unknown_batch, Answer, Engine, Failures, Host, IfExists, Tally, AT_ONCE, FILL, MAX_BATCHES, MAX_ENTRIES, MAX_NAMES, PER_MESSAGE, WORKING_EVERY};
 use crate::config::Config;
@@ -15,7 +16,7 @@ use crate::session::printable;
 use crate::store::Peer;
 use crate::time::now_ms;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
@@ -23,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 
 /// How long a batch waits for its sender to come back: a little longer than the sender goes on trying.
 const ABANDONED: Duration = Duration::from_secs(90);
@@ -31,6 +32,10 @@ const ABANDONED: Duration = Duration::from_secs(90);
 const IDLE: Duration = Duration::from_secs(60 * 60);
 /// Requests of one batch waiting for their turn. The sender keeps four on the way.
 const QUEUE: usize = 16;
+/// How long a small file waits for others before its group goes to the disk.
+const GATHER: Duration = Duration::from_secs(1);
+/// Pairs of an entry and a code in one part of the answer to `finish`.
+const PER_PART: usize = 1000;
 
 /// A get this end's command waits for: the only thing that lets a machine write here without the right to, and it
 /// settles where, what the files may be called and what happens to the ones that are there.
@@ -52,7 +57,7 @@ enum Base {
     /// For a put: every folder beneath it goes through the policy again, links in it included.
     Allowed(RwLock<Held>, String),
     /// For a get: the folder the person here named. Beneath it no link is followed.
-    Chosen(Allowed, OnceLock<SafeDir>),
+    Chosen(Box<Policy>, Allowed, OnceLock<SafeDir>),
 }
 
 /// The policy a batch goes by, and the folders it was made from.
@@ -77,9 +82,9 @@ impl Base {
                 let at = policy.resolve(&text, Access::Write).map_err(|e| refusal(&e))?;
                 policy.open(&at, create).map_err(|e| io_code(&e))
             }
-            Base::Chosen(at, top) => {
+            Base::Chosen(policy, at, top) => {
                 if top.get().is_none() {
-                    let _ = top.set(SafeDir::open(at, create).map_err(|e| io_code(&e))?);
+                    let _ = top.set(policy.open(at, create).map_err(|e| io_code(&e))?);
                 }
                 top.get().ok_or("storage")?.sub(Path::new(rel), create).map_err(|e| io_code(&e))
             }
@@ -109,11 +114,27 @@ enum State {
     /// A folder, skipped, refused or left alone: nothing more comes for it.
     Settled,
     /// Wanted; `why` is how the last try ended.
-    Want { replace: bool, why: Option<&'static str> },
+    /// `told`: the sender had heard that it arrived, so `finish` has to take that back.
+    Want { replace: bool, why: Option<&'static str>, told: bool },
     /// Its hash went to the sender. Different means `if_exists`; not a word more, and it is left alone.
     Compare,
-    Moving { replace: bool },
+    Moving,
+    /// Whole and checked, as a partial that waits for its group (disk.rs).
+    Arrived,
     Saved,
+}
+
+/// A small file that arrived, without anything open: a group may be larger than the number of files a process may have.
+struct Waiting {
+    i: usize,
+    part: String,
+    /// Its folder beneath the base, and its name there.
+    within: String,
+    name: String,
+    replace: bool,
+    size: u64,
+    volume: u64,
+    inode: u64,
 }
 
 struct Item {
@@ -140,6 +161,12 @@ struct Stage {
     sealed: bool,
     finished: bool,
     moving: usize,
+    waiting: Vec<Waiting>,
+    waiting_since: Instant,
+    /// Files with their name, and the ones that wait for it.
+    here: u64,
+    /// The folders that got new names since those were last put on the disk.
+    named: BTreeSet<String>,
     /// What the plan asked for.
     wanted: u64,
     wanted_bytes: u64,
@@ -176,6 +203,9 @@ pub struct Batch {
     /// Bytes here so far, of finished files and of those on the way.
     live: AtomicU64,
     names: Mutex<Names>,
+    volumes: Volumes,
+    /// A group is full.
+    full: Notify,
     st: Mutex<Stage>,
     work: mpsc::Sender<Work>,
 }
@@ -194,7 +224,7 @@ pub async fn put(engine: &Arc<Engine>, peer: Peer, config: &Config, id: String, 
     let host = engine.host()?;
     let key = super::key(&peer.device_id, &id);
     let known = engine.lock().incoming.get(&key).cloned();
-    let answer = |b: &Batch, resumed: bool| json!({"root": b.root, "ifExists": b.if_exists.word(), "resumed": resumed});
+    let answer = |b: &Batch, resumed: bool| b.place_json(resumed);
     if let Some(b) = &known {
         // Its sender has the whole plan as well, so both go on from there.
         if p["resume"] == true && b.lock().sealed && !b.over() {
@@ -233,6 +263,10 @@ pub async fn put(engine: &Arc<Engine>, peer: Peer, config: &Config, id: String, 
         sealed: false,
         finished: false,
         moving: 0,
+        waiting: Vec::new(),
+        waiting_since: now,
+        here: 0,
+        named: BTreeSet::new(),
         wanted: 0,
         wanted_bytes: 0,
         saved: 0,
@@ -251,9 +285,12 @@ pub async fn put(engine: &Arc<Engine>, peer: Peer, config: &Config, id: String, 
         if let Some(inbox) = engine.inbox.get() {
             inbox.drop_batch(&peer.device_id, &id);
         }
+        let o = old.clone();
+        let _ = tokio::task::spawn_blocking(move || o.discard()).await;
         let mut old = old.lock();
-        (stage.saved, stage.saved_bytes, stage.renamed) = (old.saved, old.saved_bytes, old.renamed);
+        (stage.saved, stage.saved_bytes, stage.renamed, stage.here) = (old.saved, old.saved_bytes, old.renamed, old.saved);
         stage.done = std::mem::take(&mut old.done);
+        stage.named = std::mem::take(&mut old.named);
     }
     let title = if single { source } else { format!("{} files", p["files"].as_u64().unwrap_or(0)) };
     let batch = Arc::new(Batch {
@@ -273,6 +310,8 @@ pub async fn put(engine: &Arc<Engine>, peer: Peer, config: &Config, id: String, 
         over: AtomicBool::new(false),
         live: AtomicU64::new(stage.saved_bytes),
         names: Mutex::default(),
+        volumes: Volumes::default(),
+        full: Notify::new(),
         st: Mutex::new(stage),
         work,
         peer,
@@ -313,15 +352,9 @@ struct Settled {
 #[allow(clippy::too_many_arguments)]
 fn settle(host: &dyn Host, config: &Config, ours: bool, dest: &str, trailing: bool, single: bool, folder_source: bool, source: &str) -> Result<Settled, CliError> {
     let failed = |code: &'static str| CliError::new(code, format!("{dest}: {}", super::words(code)));
-    let (policy, opened, path) = if ours {
-        let at = Policy::local(Path::new(dest)).map_err(|e| failed(io_code(&e)))?;
-        (None, SafeDir::open(&at, false), at.path())
-    } else {
-        let held = Held::new(host, config).map_err(|e| CliError::new("failed", e))?;
-        let at = held.policy.resolve(dest, Access::Write)?;
-        let opened = held.policy.open(&at, false);
-        (Some(held), opened, at.path())
-    };
+    let held = Held::new(host, config).map_err(|e| CliError::new("failed", e))?;
+    let at = if ours { Policy::local(Path::new(dest)).map_err(|e| failed(io_code(&e)))? } else { held.policy.resolve(dest, Access::Write)? };
+    let (opened, path) = (held.policy.open(&at, false), at.path());
     // Without the slash that an empty rest leaves at the end.
     let path: PathBuf = path.components().collect();
     let into = match opened {
@@ -346,12 +379,11 @@ fn settle(host: &dyn Host, config: &Config, ours: bool, dest: &str, trailing: bo
         _ => text(&path)?,
     };
     let folder = if rename.is_some() && !folder_source { text(&top)? } else { text(&path)? };
-    let base = match policy {
-        Some(held) => Base::Allowed(RwLock::new(held), text(&top)?),
-        None => {
-            let at = Policy::local(&top).map_err(|e| failed(io_code(&e)))?;
-            Base::Chosen(at, OnceLock::new())
-        }
+    let base = if ours {
+        let at = Policy::local(&top).map_err(|e| failed(io_code(&e)))?;
+        Base::Chosen(Box::new(held.policy), at, OnceLock::new())
+    } else {
+        Base::Allowed(RwLock::new(held), text(&top)?)
     };
     Ok(Settled { base, rename, root, folder })
 }
@@ -380,6 +412,11 @@ impl Batch {
 
     fn over(&self) -> bool {
         self.over.load(Ordering::Relaxed)
+    }
+
+    /// The answer to `put`.
+    pub fn place_json(&self, resumed: bool) -> Value {
+        json!({"root": self.root, "ifExists": self.if_exists.word(), "resumed": resumed})
     }
 
     /// True the first time.
@@ -415,44 +452,67 @@ impl Batch {
         }
     }
 
-    /// Takes the batch's requests one after the other, and lets go of it when its sender does not come back.
+    /// Takes the batch's requests one after the other, puts small files on the disk in groups, and lets go of the batch
+    /// when its sender does not come back.
     async fn run(self: Arc<Self>, engine: Arc<Engine>, mut queue: mpsc::Receiver<Work>) {
+        let mut stashed: VecDeque<Work> = VecDeque::new();
+        self.work_through(&engine, &mut queue, &mut stashed).await;
+        // Nobody asks in vain: what came while the batch ended is answered too.
+        queue.close();
+        while let Some(work) = stashed.pop_front().or_else(|| queue.try_recv().ok()) {
+            engine.late(&self, work);
+        }
+    }
+
+    async fn work_through(self: &Arc<Self>, engine: &Arc<Engine>, queue: &mut mpsc::Receiver<Work>, stashed: &mut VecDeque<Work>) {
         let mut tick = super::ticks();
         let mut last_seen = Instant::now();
         while !self.over() {
-            let work = tokio::select! {
-                w = queue.recv() => w,
-                _ = tick.tick() => {
-                    let Ok(host) = engine.host() else { return };
-                    if host.session(&self.peer.device_id).is_some() {
-                        last_seen = Instant::now();
+            let work = match stashed.pop_front() {
+                Some(w) => Some(w),
+                None => tokio::select! {
+                    w = queue.recv() => w,
+                    () = self.full.notified() => {
+                        self.working(|b| b.commit(), queue, stashed, None).await;
+                        continue;
                     }
-                    let idle = self.lock().touched.elapsed();
-                    if last_seen.elapsed() > ABANDONED || idle > IDLE {
-                        engine.end(&self, "interrupted");
-                        return;
+                    _ = tick.tick() => {
+                        let Ok(host) = engine.host() else { return };
+                        if host.session(&self.peer.device_id).is_some() {
+                            last_seen = Instant::now();
+                        }
+                        let (idle, gathered) = {
+                            let st = self.lock();
+                            (st.touched.elapsed(), !st.waiting.is_empty() && st.waiting_since.elapsed() >= GATHER)
+                        };
+                        if gathered {
+                            self.working(|b| b.commit(), queue, stashed, None).await;
+                        }
+                        if last_seen.elapsed() > ABANDONED || idle > IDLE {
+                            engine.end(self, "interrupted");
+                            return;
+                        }
+                        self.show(&*host);
+                        continue;
                     }
-                    self.show(&*host);
-                    continue;
-                }
+                },
             };
             let Some(work) = work else { return };
             self.lock().touched = Instant::now();
             match work {
                 Work::Entries(answer, p, config) => {
                     let Ok(host) = engine.host() else { return };
-                    let b = self.clone();
                     let a = answer.clone();
-                    let done = tokio::task::spawn_blocking(move || {
+                    let plan = move |b: &Arc<Batch>| {
                         b.refresh(&*host, &config).map_err(|_| CliError::new("access_denied", "the folders that machines may use there cannot be read"))?;
                         b.entries(&a, &p)
-                    })
-                    .await.unwrap_or_else(|_| Err(CliError::new("failed", "stopped")));
+                    };
+                    let done = self.working(plan, queue, stashed, None).await.unwrap_or_else(|| Err(CliError::new("failed", "stopped")));
                     match done {
                         Ok(v) => answer.done(v),
                         // A plan that broke the rules ends the batch: nothing in it can be trusted to line up.
                         Err(e) => {
-                            engine.end(&self, &e.code);
+                            engine.end(self, &e.code);
                             answer.error(&e);
                         }
                     }
@@ -462,13 +522,166 @@ impl Batch {
                     answer.done(json!({}));
                 }
                 Work::Finish(answer) => {
-                    let v = self.finish();
-                    engine.end(&self, "ok");
-                    answer.done(v);
+                    let done = self.working(|b| b.finish(), queue, stashed, Some(&answer)).await.unwrap_or_else(|| Err(CliError::new("failed", "stopped")));
+                    match done {
+                        Ok(parts) => {
+                            // Kept for a sender that did not hear it, before the batch goes.
+                            engine.finished(self, &parts);
+                            engine.end(self, "ok");
+                            answer.all(parts);
+                        }
+                        Err(e) => {
+                            engine.end(self, &e.code);
+                            answer.error(&e);
+                        }
+                    }
                 }
             }
         }
     }
+
+    /// Work on the disk, off the async threads. Requests that come meanwhile wait in `stashed`, and hear now and then that
+    /// they are not forgotten: a large sync can take minutes on a slow disk.
+    async fn working<T: Send + 'static>(self: &Arc<Self>, work: impl FnOnce(&Arc<Batch>) -> T + Send + 'static, queue: &mut mpsc::Receiver<Work>, stashed: &mut VecDeque<Work>, now: Option<&Answer>) -> Option<T> {
+        let b = self.clone();
+        let mut job = tokio::task::spawn_blocking(move || work(&b));
+        let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + WORKING_EVERY, WORKING_EVERY);
+        loop {
+            tokio::select! {
+                r = &mut job => return r.ok(),
+                Some(w) = queue.recv(), if stashed.len() < QUEUE => stashed.push_back(w),
+                _ = tick.tick() => {
+                    let waiting = stashed.iter().map(|w| match w {
+                        Work::Entries(a, ..) | Work::Same(a, _) | Work::Finish(a) => a,
+                    });
+                    now.into_iter().chain(waiting).for_each(|a| a.part(json!({})));
+                }
+            }
+        }
+    }
+
+    // region Saving
+
+    /// Gives the files that arrived their names, in one go: their bytes first, for all of them together (disk.rs).
+    fn commit(&self) {
+        let group = std::mem::take(&mut self.lock().waiting);
+        if group.is_empty() {
+            return;
+        }
+        let near: Mutex<Option<(String, Arc<SafeDir>)>> = Mutex::new(None);
+        let folder = |within: &str| -> Result<Arc<SafeDir>, &'static str> {
+            let mut near = near.lock().unwrap();
+            if let Some((_, dir)) = near.as_ref().filter(|n| n.0 == within) {
+                return Ok(dir.clone());
+            }
+            let dir = Arc::new(self.base.open(within, true)?);
+            *near = Some((within.to_string(), dir.clone()));
+            Ok(dir)
+        };
+        let volumes: Vec<u64> = group.iter().map(|w| w.volume).collect();
+        let bad = if self.over() { Vec::new() } else { self.volumes.bytes(&volumes, |n| folder(&group[n].within).map_err(io::Error::other)?.open_file(&group[n].part)) };
+        for (n, w) in group.iter().enumerate() {
+            let named = folder(&w.within).and_then(|dir| {
+                // Only while the partial's name still names the file that arrived.
+                let holds = |name: &str| dir.open_file(name).and_then(|f| f.metadata()).is_ok_and(|m| (m.dev(), m.ino(), m.len()) == (w.volume, w.inode, w.size));
+                let r = if self.over() {
+                    Err("not_sent")
+                } else if bad.binary_search(&n).is_ok() {
+                    Err("storage")
+                } else {
+                    self.publish(&dir, &w.part, &w.name, w.replace, &holds)
+                };
+                if r.is_err() && holds(&w.part) {
+                    let _ = dir.remove(&w.part);
+                }
+                r
+            });
+            self.settled(w.i, w.size, &w.within, w.replace, named, true);
+        }
+    }
+
+    /// Moves a partial to its name, or with `rename` to the first free one after it. True when it got another name.
+    fn publish(&self, dir: &SafeDir, part: &str, wanted: &str, replace: bool, holds: &dyn Fn(&str) -> bool) -> Result<bool, &'static str> {
+        if !holds(part) {
+            return Err("storage");
+        }
+        let mut n = 1;
+        let name = loop {
+            let name = bridgey_core::transfer::numbered(wanted, n);
+            match dir.rename(part, &name, replace) {
+                Ok(()) => break name,
+                // Free when the plan was made and taken since: never over it.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && self.if_exists == IfExists::Rename && n < 10_000 => n += 1,
+                Err(e) => return Err(io_code(&e)),
+            }
+        };
+        if !holds(&name) {
+            if !replace {
+                let _ = dir.remove(&name);
+            }
+            return Err("storage");
+        }
+        Ok(n > 1)
+    }
+
+    /// Writes down how entry `i` ended: under its name (true: a new one), or why not.
+    fn settled(&self, i: usize, size: u64, within: &str, replace: bool, how: Result<bool, &'static str>, told: bool) {
+        let mut st = self.lock();
+        st.touched = Instant::now();
+        if how.is_ok() {
+            st.saved += 1;
+            st.saved_bytes += size;
+            st.renamed += u64::from(how == Ok(true));
+            st.named.insert(within.to_string());
+        }
+        if told && how.is_err() {
+            st.here = st.here.saturating_sub(1);
+            self.live.fetch_sub(size, Ordering::Relaxed);
+        }
+        // None once the batch is finished.
+        let Some(item) = st.items.get_mut(i) else { return };
+        match how {
+            Ok(_) => {
+                item.state = State::Saved;
+                let mark = names::mark(&std::mem::take(&mut item.path));
+                st.done.insert(mark);
+            }
+            Err(code) => item.state = State::Want { replace, why: Some(super::known(code)), told },
+        }
+    }
+
+    /// The names given since the last time, on the disk.
+    fn sync_names(&self) -> Result<(), &'static str> {
+        let named = std::mem::take(&mut self.lock().named);
+        if named.is_empty() || (named.len() > disk::FEW && self.volumes.names()) {
+            return Ok(());
+        }
+        // Each folder, and the ones above it that may be new themselves.
+        let mut folders: BTreeSet<&str> = BTreeSet::from([""]);
+        for within in &named {
+            let mut at = within.as_str();
+            while !at.is_empty() && folders.insert(at) {
+                at = names::split(at).0;
+            }
+        }
+        for f in folders {
+            self.base.open(f, false)?.sync().map_err(|e| io_code(&e))?;
+        }
+        Ok(())
+    }
+
+    /// Lets go of the partials that wait, when the batch ended without `finish`.
+    pub fn discard(&self) {
+        let waiting = std::mem::take(&mut self.lock().waiting);
+        for w in waiting {
+            if let Ok(dir) = self.base.open(&w.within, false) {
+                let _ = dir.remove(&w.part);
+            }
+            self.settled(w.i, w.size, &w.within, w.replace, Err("not_sent"), true);
+        }
+    }
+
+    // endregion
 
     /// The row in `bridgey transfers`, now and then.
     fn show(&self, host: &dyn Host) {
@@ -500,16 +713,12 @@ impl Batch {
 
     pub fn planned(&self) -> Option<Planned> {
         let st = self.lock();
-        st.sealed.then(|| Planned { files: st.wanted, bytes: st.wanted_bytes, skipped: st.skipped, saved: st.saved, here: self.here() })
+        st.sealed.then(|| Planned { files: st.wanted, bytes: st.wanted_bytes, skipped: st.skipped, saved: st.here, here: self.here() })
     }
 
     pub fn tally(&self) -> Tally {
         let st = self.lock();
-        let mut failed = Failures { more: st.failed.more, ..Failures::default() };
-        for (path, code) in &st.failed.list {
-            failed.add(path, code);
-        }
-        Tally { root: self.root.clone(), folder: self.folder.clone(), files: st.saved, bytes: st.saved_bytes, skipped: st.skipped, renamed: st.renamed, failed }
+        Tally { root: self.root.clone(), folder: self.folder.clone(), files: st.saved, bytes: st.saved_bytes, skipped: st.skipped, renamed: st.renamed, failed: st.failed.clone(), ..Tally::default() }
     }
 
     // region The plan
@@ -574,7 +783,7 @@ impl Batch {
                     st.wanted += 1;
                     st.wanted_bytes += item.size;
                 }
-                State::Moving { .. } | State::Saved => {}
+                State::Moving | State::Arrived | State::Saved => {}
             }
             if let Some(code) = v.code {
                 st.failed.add(&printable(path, names::MAX_PATH), code);
@@ -606,7 +815,11 @@ impl Batch {
         if !names::valid(path) {
             return Verdict::refused("bad_name");
         }
-        let (parent, _) = names::split(path);
+        let (parent, own) = names::split(path);
+        // The names of partials are this end's.
+        if bridgey_core::resume::valid_part(own) {
+            return Verdict::refused("bad_name");
+        }
         let top = path.split('/').next().unwrap_or(path);
         if self.tops.as_ref().is_some_and(|t| !t.iter().any(|t| t == top)) {
             return Verdict::refused("not_asked");
@@ -620,7 +833,8 @@ impl Batch {
         let landing = self.landing(path);
         if folder {
             return match self.base.open(&landing, true) {
-                Ok(_) => {
+                Ok(dir) => {
+                    dir.clear_stale();
                     names.folders.insert(names::mark(path));
                     Verdict::new(State::Settled, json!({"do": "skip"}))
                 }
@@ -636,13 +850,19 @@ impl Batch {
         let (within, name) = names::split(&landing);
         if near.as_ref().is_none_or(|n| n.0 != within) {
             let opened = match self.base.open(within, false) {
-                Ok(dir) => Ok(Some(dir)),
+                Ok(dir) => {
+                    // The folders of the batch were looked through when they came up.
+                    if parent.is_empty() {
+                        dir.clear_stale();
+                    }
+                    Ok(Some(dir))
+                }
                 Err("not_found") => Ok(None),
                 Err(code) => Err(code),
             };
             *near = Some((within.to_string(), opened));
         }
-        let send = |replace: bool| Verdict::new(State::Want { replace, why: None }, json!({"do": "send"}));
+        let send = |replace: bool| Verdict::new(State::Want { replace, why: None, told: false }, json!({"do": "send"}));
         let dir = match near.as_ref().map(|n| &n.1) {
             Some(Ok(Some(dir))) => dir,
             Some(Err(code)) => return Verdict::refused(code),
@@ -664,7 +884,7 @@ impl Batch {
             return Verdict::new(State::Settled, json!({"do": "skip"}));
         }
         // The fingerprint of a file here is told only to a machine that may read it.
-        if same_size && (self.ours || self.peer.machine.as_ref().is_some_and(|m| m.read)) {
+        if same_size && self.peer.machine.as_ref().is_some_and(|m| m.read) {
             return match hash(dir, name, going) {
                 Ok(sha256) => Verdict::new(State::Compare, json!({"do": "hash", "sha256": sha256})),
                 Err(e) => Verdict::refused(io_code(&e)),
@@ -693,25 +913,42 @@ impl Batch {
         }
     }
 
-    fn finish(&self) -> Value {
+    /// Everything that arrived gets its name, and the names go to the disk: from here on the files are saved, and the
+    /// answer may say so. Its parts name the entries (`unsaved`) of which the sender had heard more than was true.
+    fn finish(&self) -> Result<Vec<Value>, CliError> {
+        // One that is on its way to the partials now was not waited for, and counts as not sent.
+        while !self.lock().waiting.is_empty() {
+            self.commit();
+        }
+        self.sync_names().map_err(|code| CliError::new("failed", format!("{}: {}", self.root, super::words(code))))?;
         let mut st = self.lock();
-        let left: Vec<(String, &'static str)> = st
-            .items
-            .iter()
-            .filter_map(|i| match i.state {
-                State::Want { why, .. } => Some((i.path.to_string(), why.unwrap_or("not_sent"))),
-                State::Compare => Some((i.path.to_string(), "exists")),
-                State::Moving { .. } => Some((i.path.to_string(), "not_sent")),
-                _ => None,
-            })
-            .collect();
+        let mut unsaved = Vec::new();
+        let mut left: Vec<(String, &'static str)> = Vec::new();
+        for (i, item) in st.items.iter().enumerate() {
+            let code = match item.state {
+                State::Want { why, told, .. } => {
+                    let code = why.unwrap_or("not_sent");
+                    if told {
+                        unsaved.push(json!([i, code]));
+                    }
+                    code
+                }
+                State::Compare => "exists",
+                State::Moving | State::Arrived => "not_sent",
+                State::Settled | State::Saved => continue,
+            };
+            left.push((item.path.to_string(), code));
+        }
         for (path, code) in left {
             st.failed.add(&path, code);
         }
         st.items = Vec::new();
         st.finished = true;
-        let (failed, more) = st.failed.wire();
-        json!({"saved": st.saved, "bytes": st.saved_bytes, "skipped": st.skipped, "renamed": st.renamed, "failed": failed, "failedMore": more})
+        let mut parts: Vec<Value> = unsaved.chunks(PER_PART).map(|c| json!({"unsaved": c})).collect();
+        let mut last = json!({"saved": st.saved, "bytes": st.saved_bytes, "skipped": st.skipped, "renamed": st.renamed});
+        st.failed.to_wire(&mut last);
+        parts.push(last);
+        Ok(parts)
     }
 
     // endregion
@@ -735,8 +972,8 @@ impl Batch {
                     IfExists::Rename => false,
                     _ => return Err("exists"),
                 },
-                State::Moving { .. } => return Err("busy"),
-                State::Saved => return Err("saved"),
+                State::Moving => return Err("busy"),
+                State::Arrived | State::Saved => return Err("saved"),
                 State::Settled => return Err("not_asked"),
             };
             if busy {
@@ -746,7 +983,7 @@ impl Batch {
                 return Err("file_changed");
             }
             let before = item.state;
-            item.state = State::Moving { replace };
+            item.state = State::Moving;
             let found = (item.path.to_string(), item.mtime_ms, item.exec, replace, before);
             st.moving += 1;
             st.touched = Instant::now();
@@ -765,6 +1002,7 @@ impl Batch {
                 batch: self.clone(),
                 i,
                 label: dir.path().join(name).to_string_lossy().into_owned(),
+                within: parent.to_string(),
                 name: name.to_string(),
                 dir,
                 size,
@@ -772,13 +1010,12 @@ impl Batch {
                 exec,
                 replace,
                 here: AtomicU64::new(0),
-                numbered: AtomicBool::new(false),
             })),
             Err(code) => {
                 let mut st = self.lock();
                 st.moving -= 1;
                 st.items[i].state = match before {
-                    State::Want { replace, .. } => State::Want { replace, why: Some(code) },
+                    State::Want { replace, told, .. } => State::Want { replace, why: Some(code), told },
                     other => other,
                 };
                 Err(code)
@@ -810,6 +1047,7 @@ struct Slot {
     batch: Arc<Batch>,
     i: usize,
     dir: SafeDir,
+    within: String,
     name: String,
     label: String,
     size: u64,
@@ -817,7 +1055,23 @@ struct Slot {
     exec: bool,
     replace: bool,
     here: AtomicU64,
-    numbered: AtomicBool,
+}
+
+impl Slot {
+    /// The time and the permissions the file will have. One that takes another's place takes over what that one allowed.
+    fn stamp(&self, file: &File) {
+        let old = self.dir.mode(&self.name).ok().flatten().filter(|_| self.replace);
+        if let Some(old) = old {
+            SafeDir::set_group(file, old.group);
+        }
+        // Some file systems keep no times or no permissions. The bytes are what counts.
+        let _ = SafeDir::set_meta(file, self.mtime_ms, old.map(|o| o.bits).unwrap_or_else(|| self.dir.new_mode(self.exec)));
+    }
+
+    fn left(&self, st: &mut Stage) {
+        st.moving = st.moving.saturating_sub(1);
+        st.touched = Instant::now();
+    }
 }
 
 impl Place for Slot {
@@ -834,11 +1088,15 @@ impl Place for Slot {
     }
 
     fn create(&self, part: &str) -> io::Result<File> {
-        self.dir.create_new(part)
+        let file = self.dir.create_new(part)?;
+        self.batch.volumes.saw(&file);
+        Ok(file)
     }
 
     fn reopen(&self, part: &str) -> io::Result<File> {
-        self.dir.reopen(part)
+        let file = self.dir.reopen(part)?;
+        self.batch.volumes.saw(&file);
+        Ok(file)
     }
 
     fn holds(&self, part: &str, file: &File) -> bool {
@@ -850,33 +1108,44 @@ impl Place for Slot {
         let _ = self.dir.remove(part);
     }
 
-    fn stamp(&self, file: &File) {
-        // Some file systems keep no times or no permissions. The bytes are what counts.
-        let _ = SafeDir::set_meta(file, self.mtime_ms, self.exec);
-    }
-
-    fn publish(&self, file: &File, part: &str) -> Result<(), &'static str> {
-        // As in the inbox: only while the partial's name still names the file that was written.
-        if self.batch.over() || !self.holds(part, file) {
-            return Err("storage");
-        }
-        let mut n = 1;
-        let name = loop {
-            let name = bridgey_core::transfer::numbered(&self.name, n);
-            match self.dir.rename(part, &name, self.replace) {
-                Ok(()) => break name,
-                // Free when the plan was made and taken since: never over it.
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && self.batch.if_exists == IfExists::Rename && n < 10_000 => n += 1,
-                Err(e) => return Err(io_code(&e)),
+    /// A small file waits for its group; a larger one goes to the disk now. The sender hears the same about both: that it
+    /// arrived. Whether it is saved, it hears from `finish`.
+    fn save(&self, file: File, part: &str) -> Result<(), &'static str> {
+        self.stamp(&file);
+        let b = &self.batch;
+        if self.size < disk::SMALL {
+            let meta = file.metadata().map_err(|e| io_code(&e))?;
+            let mut st = b.lock();
+            // Under the lock: whoever ends the batch takes what waits after this, or this sees that it ended.
+            if b.over() || st.finished {
+                return Err("unknown_batch");
             }
-        };
-        if !self.holds(&name, file) {
-            if !self.replace {
-                self.remove(&name);
+            if st.waiting.is_empty() {
+                st.waiting_since = Instant::now();
             }
-            return Err("storage");
+            st.waiting.push(Waiting { i: self.i, part: part.to_string(), within: self.within.clone(), name: self.name.clone(), replace: self.replace, size: self.size, volume: meta.dev(), inode: meta.ino() });
+            if let Some(item) = st.items.get_mut(self.i) {
+                item.state = State::Arrived;
+            }
+            st.here += 1;
+            self.left(&mut st);
+            if st.waiting.len() >= disk::GROUP {
+                b.full.notify_one();
+            }
+            drop(st);
+            self.progress(self.size);
+            return Ok(());
         }
-        self.numbered.store(n > 1, Ordering::Relaxed);
+        file.sync_all().map_err(|e| io_code(&e))?;
+        if b.over() {
+            return Err("unknown_batch");
+        }
+        let numbered = b.publish(&self.dir, part, &self.name, self.replace, &|name| self.holds(name, &file))?;
+        self.progress(self.size);
+        b.settled(self.i, self.size, &self.within, self.replace, Ok(numbered), false);
+        let mut st = b.lock();
+        st.here += 1;
+        self.left(&mut st);
         Ok(())
     }
 
@@ -885,23 +1154,12 @@ impl Place for Slot {
         self.batch.live.fetch_add(bytes.wrapping_sub(before), Ordering::Relaxed);
     }
 
-    fn ended(&self, how: Result<(), &str>) {
-        self.progress(if how.is_ok() { self.size } else { 0 });
+    fn failed(&self, why: &str) {
+        self.progress(0);
         let mut st = self.batch.lock();
-        st.moving = st.moving.saturating_sub(1);
-        st.touched = Instant::now();
-        // None once the batch is finished.
-        let Some(item) = st.items.get_mut(self.i) else { return };
-        match how {
-            Ok(()) => {
-                item.state = State::Saved;
-                let mark = names::mark(&std::mem::take(&mut item.path));
-                st.done.insert(mark);
-                st.saved += 1;
-                st.saved_bytes += self.size;
-                st.renamed += u64::from(self.numbered.load(Ordering::Relaxed));
-            }
-            Err(code) => item.state = State::Want { replace: self.replace, why: Some(if code == "interrupted" { "not_sent" } else { super::known(code) }) },
+        self.left(&mut st);
+        if let Some(item) = st.items.get_mut(self.i) {
+            item.state = State::Want { replace: self.replace, why: Some(if why == "interrupted" { "not_sent" } else { super::known(why) }), told: false };
         }
     }
 }

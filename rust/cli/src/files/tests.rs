@@ -823,6 +823,7 @@ async fn the_inbox_keeps_to_its_rules() {
     r.inbox.chunk(1, PEER, &id, Some(0), &data, fast::MAX_PLAINTEXT);
     let sha = ring::digest::digest(&ring::digest::SHA256, &data);
     r.inbox.complete(1, PEER, Some(json!({"transferId": id, "sha256": crypto::b64(sha.as_ref())}).to_string().as_bytes()));
+    r.inbox.quiet();
     assert_eq!(sent(&mut out), vec!["files.accept", "files.chunk.ack", "files.complete.ack"]);
     assert_eq!(names(&r.files()), vec!["passwd".to_string()]);
     // A file whose bytes do not match the offer is not saved.
@@ -832,6 +833,7 @@ async fn the_inbox_keeps_to_its_rules() {
     wrong[7] ^= 1;
     r.inbox.chunk(1, PEER, &id, Some(0), &wrong, fast::MAX_PLAINTEXT);
     r.inbox.complete(1, PEER, Some(json!({"transferId": id, "sha256": crypto::b64(sha.as_ref())}).to_string().as_bytes()));
+    r.inbox.quiet();
     assert_eq!(sent(&mut out), vec!["files.accept", "files.chunk.ack", "files.cancel"]);
     assert_eq!(names(&r.files()), vec!["passwd".to_string()]);
     // Forgetting the device deletes what it left for a later attempt.
@@ -935,11 +937,86 @@ async fn an_offer_for_an_unknown_batch_is_refused() {
         r.inbox.offer(&h, 1, &peer, RESUME, &offer_message(&id), Some(o.to_string().as_bytes()));
     };
     offer(json!({"batch": crypto::uuid4(), "i": 0}));
+    r.inbox.quiet();
     let refused = rx.try_recv().ok();
     assert!(matches!(&refused, Some(Wire::Encrypted { kind, plaintext, .. }) if kind == "files.cancel" && String::from_utf8_lossy(plaintext).contains("unknown_batch")));
     assert_eq!(names(&r.files()), Vec::<String>::new());
     offer(Value::Null);
     assert!(matches!(rx.try_recv(), Ok(Wire::Plain(m)) if m.kind == "files.accept"));
+}
+
+/// A folder of a batch that does not answer holds up its own file and nothing else: the call that brings the offer
+/// returns at once, and other files go on. An offer cancelled meanwhile leaves nothing behind.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_hangs_stops_only_its_own_file() {
+    struct Hanging(Mutex<std::sync::mpsc::Receiver<()>>, PathBuf, Arc<Mutex<Vec<String>>>);
+    struct There(PathBuf, Arc<Mutex<Vec<String>>>);
+    impl Batches for Hanging {
+        fn place(&self, _: &str, _: &Value, _: u64) -> Result<Box<dyn Place>, &'static str> {
+            let _ = self.0.lock().unwrap().recv();
+            Ok(Box::new(There(self.1.clone(), self.2.clone())))
+        }
+        fn reply(&self, _: &str, _: &Message, _: Option<&[u8]>) -> bool {
+            false
+        }
+        fn closed(&self, _: u64) {}
+        fn forgotten(&self, _: &str) {}
+    }
+    impl Place for There {
+        fn batch(&self) -> &str {
+            "b"
+        }
+        fn folder(&self) -> PathBuf {
+            self.0.clone()
+        }
+        fn label(&self) -> String {
+            "x".into()
+        }
+        fn create(&self, part: &str) -> io::Result<File> {
+            create_partial(&self.0.join(part))
+        }
+        fn reopen(&self, _: &str) -> io::Result<File> {
+            Err(io::ErrorKind::NotFound.into())
+        }
+        fn holds(&self, _: &str, _: &File) -> bool {
+            true
+        }
+        fn remove(&self, part: &str) {
+            fs::remove_file(self.0.join(part)).unwrap();
+        }
+        fn save(&self, _: File, _: &str) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn progress(&self, _: u64) {}
+        fn failed(&self, why: &str) {
+            self.1.lock().unwrap().push(why.into());
+        }
+    }
+    let r = inbox(true);
+    let (go, wait) = std::sync::mpsc::channel();
+    let ended: Arc<Mutex<Vec<String>>> = Arc::default();
+    let folder = r.dir.join("batch");
+    fs::create_dir_all(&folder).unwrap();
+    let batches: Arc<dyn Batches> = Arc::new(Hanging(Mutex::new(wait), folder.clone(), ended.clone()));
+    r.inbox.set_batches(Arc::downgrade(&batches));
+    let (h, mut out) = Handle::for_tests(1);
+    let stuck = crypto::uuid4();
+    let mut o: Value = serde_json::from_slice(&offer_plain(&stuck, b"abc", false)).unwrap();
+    o["machine"] = json!({"batch": "b", "i": 0});
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&stuck), Some(o.to_string().as_bytes()));
+    // A phone's file from start to end, while the other one hangs.
+    let id = crypto::uuid4();
+    r.inbox.offer(&h, 1, PEER, RESUME, &offer_message(&id), Some(&offer_plain(&id, b"abc", false)));
+    r.inbox.chunk(1, PEER, &id, Some(0), b"abc", fast::MAX_PLAINTEXT);
+    let sha = ring::digest::digest(&ring::digest::SHA256, b"abc");
+    r.inbox.complete(1, PEER, Some(json!({"transferId": id, "sha256": crypto::b64(sha.as_ref())}).to_string().as_bytes()));
+    settle(&mut out, "files.complete.ack").await;
+    assert_eq!(names(&r.files()), ["doc.pdf"]);
+    assert!(r.inbox.cancel(1, PEER, &stuck));
+    go.send(()).unwrap();
+    r.inbox.quiet();
+    assert_eq!((names(&folder), ended.lock().unwrap().as_slice()), (Vec::<String>::new(), ["cancelled_remote".to_string()].as_slice()));
+    assert!(sent(&mut out).is_empty(), "never accepted");
 }
 
 // region Free space on a server (inbox.min_free)
