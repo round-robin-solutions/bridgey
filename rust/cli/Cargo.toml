@@ -30,3 +30,5 @@ futures-util.workspace = true
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "env"] }
 qrcode = { version = "0.14", default-features = false }
 libc = "0.2"
+# Two spellings of one name (composed or not) in a folder from another machine are one name on a Mac.
+unicode-normalization = "0.1"

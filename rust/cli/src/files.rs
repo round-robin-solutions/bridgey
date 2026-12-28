@@ -20,7 +20,8 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -125,6 +126,29 @@ pub struct Prepared {
     pub blocks: Blocks,
 }
 
+/// [prepare] through an open handle, so the file that is offered is the very file that was opened.
+/// `gone` stops it between two reads.
+pub async fn prepare_file(mut file: File, gone: Arc<AtomicBool>) -> io::Result<(File, Prepared)> {
+    tokio::task::spawn_blocking(move || {
+        let mut hasher = Running::new(true);
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            if gone.load(Ordering::Relaxed) {
+                return Err(io::Error::other("cancelled"));
+            }
+            match read_full(&mut file, &mut buf)? {
+                0 => break,
+                n => hasher.update(&buf[..n]),
+            }
+        }
+        file.seek(SeekFrom::Start(0))?;
+        let (size, blocks) = (hasher.length(), hasher.blocks());
+        Ok((file, Prepared { sha256: crypto::b64(&hasher.finish()), size, blocks }))
+    })
+    .await
+    .map_err(io::Error::other)?
+}
+
 pub async fn prepare(path: &Path) -> io::Result<Prepared> {
     let path = path.to_path_buf();
     let (sha256, size, blocks) = tokio::task::spawn_blocking(move || resume::hash_file(&path)).await.map_err(io::Error::other)??;
@@ -145,6 +169,27 @@ pub struct Outgoing<'a> {
     pub me: &'a str,
 }
 
+/// What a file of a batch between machines adds to an ordinary send (machine/send.rs).
+pub struct InBatch {
+    /// The open file, already hashed: read instead of `Outgoing::path`.
+    pub file: File,
+    /// The offer's `machine` field: the batch and the entry the receiver places it by.
+    pub machine: Value,
+    /// One window for the files a batch has under way, each with its own tag, so four files together keep no more
+    /// unacknowledged than one does.
+    pub pacer: Arc<Mutex<Pacer>>,
+    pub tag: u64,
+}
+
+/// Takes a file's chunks out of the shared window however its send ends.
+struct Leave<'a>(&'a Mutex<Pacer>, u64);
+
+impl Drop for Leave<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().forget(self.1);
+    }
+}
+
 /// What the sender reports while it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
@@ -159,10 +204,25 @@ pub enum Progress {
 pub struct Failed {
     pub state: &'static str,
     pub error: CliError,
+    /// Why, in one word, when the receiver's `files.cancel` or this end's own check said so.
+    pub code: Option<String>,
 }
 
 fn failed(state: &'static str, code: &str, message: impl Into<String>) -> Failed {
-    Failed { state, error: CliError::new(code, message) }
+    Failed { state, error: CliError::new(code, message), code: None }
+}
+
+impl Failed {
+    fn because(mut self, code: Option<String>) -> Failed {
+        self.code = code;
+        self
+    }
+}
+
+/// The reason inside a `files.cancel` (`insufficient_space`, `busy`, ...), when it has one.
+fn cancel_code(r: &Reply) -> Option<String> {
+    let code = r.payload.as_ref()?.get("code")?.as_str()?;
+    (!code.is_empty() && code.len() <= 32 && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')).then(|| code.to_string())
 }
 
 enum Next {
@@ -203,19 +263,33 @@ fn read_full(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
 /// waiters). JSON chunks or binary frames as the plan says; a resumable offer may continue after what the receiver
 /// kept, once the prefix hashes agree. Progress goes to `progress`.
 pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgoing<'_>, progress: &mpsc::UnboundedSender<Progress>) -> Result<u64, Failed> {
+    let report = |p: Progress| {
+        let _ = progress.send(p);
+    };
+    send_with(h, rx, o, None, &report).await
+}
+
+/// [send], for a file of a batch between machines when `batch` is set.
+pub async fn send_with(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgoing<'_>, batch: Option<InBatch>, progress: &(dyn Fn(Progress) + Send + Sync)) -> Result<u64, Failed> {
     let (id, size, peer) = (o.transfer_id, o.file.size, o.peer_name);
     // A resumable file that stops moving keeps what the receiver has: it ends without files.cancel (as the apps do),
     // and sending it again continues from there.
     let interrupted = |what: &str| {
         if o.plan.resumable {
-            Failed { state: "interrupted", error: CliError::new("interrupted_resumable", format!("{what}; send the same file again to continue from what {peer} kept")).with("transferId", id) }
+            Failed { state: "interrupted", error: CliError::new("interrupted_resumable", format!("{what}; send the same file again to continue from what {peer} kept")).with("transferId", id), code: None }
         } else {
             failed("interrupted", "transfer_failed", what)
         }
     };
-    // Opened before the offer, so a file that can no longer be read is never offered.
-    let mut reader = File::open(o.path).map_err(|e| failed("failed", "transfer_failed", format!("{}: {e}", o.path.display())))?;
     let mut offer = json!({"transferId": id, "name": o.name, "mimeType": o.mime, "size": size, "sha256": o.file.sha256});
+    let (mut reader, shared) = match batch {
+        Some(b) => {
+            offer["machine"] = b.machine;
+            (b.file, Some((b.pacer, b.tag)))
+        }
+        // Opened before the offer, so a file that can no longer be read is never offered.
+        None => (File::open(o.path).map_err(|e| failed("failed", "transfer_failed", format!("{}: {e}", o.path.display())))?, None),
+    };
     if o.plan.resumable {
         offer["resumable"] = Value::Bool(true);
     }
@@ -232,10 +306,10 @@ pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgo
         };
         match r.kind.as_str() {
             "files.accept" => break 0,
-            "files.rejected" => return Err(Failed { state: "rejected", error: files_refused(peer, o.me) }),
+            "files.rejected" => return Err(Failed { state: "rejected", error: files_refused(peer, o.me), code: None }),
             "agent.request_result" => {
                 if let Some(e) = refusal(r.payload.as_ref().unwrap_or(&Value::Null), peer, o.me) {
-                    return Err(Failed { state: "rejected", error: e });
+                    return Err(Failed { state: "rejected", error: e, code: None });
                 }
             }
             "files.resume" if o.plan.resumable => {
@@ -257,20 +331,21 @@ pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgo
             }
             // The receiver is still reading what it kept of this file: wait for its answer a while longer.
             "files.resume.wait" if o.plan.resumable => deadline = Instant::now() + RESUME_ANSWER_TIMEOUT,
-            "files.cancel" => return Err(failed("cancelled", "transfer_failed", format!("cancelled on {peer}"))),
+            "files.cancel" => return Err(failed("cancelled", "transfer_failed", format!("cancelled on {peer}")).because(cancel_code(&r))),
             _ => {}
         }
     };
-    let _ = progress.send(Progress::Accepted { from: offset });
+    progress(Progress::Accepted { from: offset });
     let chunk = o.plan.chunk();
-    let mut pacer = Pacer::new(o.plan.fast, chunk, None);
+    let (pacer, tag) = shared.unwrap_or_else(|| (Arc::new(Mutex::new(Pacer::new(o.plan.fast, chunk, None))), 0));
+    let _leave = Leave(&pacer, tag);
     let (mut sequence, mut acked, mut sent) = (0u64, -1i64, offset);
     let mut stall = Instant::now() + ACK_STALL;
     let mut buf = vec![0u8; chunk];
     loop {
         // Acknowledgements that are here already, then a wait while the window is full.
         loop {
-            let full = if o.plan.fast { !pacer.room(chunk) } else { sequence as i64 - acked > JSON_WINDOW };
+            let full = if o.plan.fast { !pacer.lock().unwrap().room_for(tag, chunk) } else { sequence as i64 - acked > JSON_WINDOW };
             let r = if full {
                 match next(rx, h, stall).await {
                     Next::Reply(r) => r,
@@ -294,12 +369,12 @@ pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgo
                     if let Some(s) = r.message.sequence {
                         acked = acked.max(s.min(sequence as i64 - 1));
                         if o.plan.fast && s >= 0 {
-                            pacer.acknowledged(s as u64, std::time::Instant::now());
+                            pacer.lock().unwrap().acknowledged_for(tag, s as u64, std::time::Instant::now());
                         }
                         stall = Instant::now() + ACK_STALL;
                     }
                 }
-                "files.cancel" => return Err(failed("cancelled", "transfer_failed", format!("cancelled on {peer}"))),
+                "files.cancel" => return Err(failed("cancelled", "transfer_failed", format!("cancelled on {peer}")).because(cancel_code(&r))),
                 _ => {}
             }
         }
@@ -307,13 +382,13 @@ pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgo
         if (n == 0 && sent != size) || sent + n as u64 > size {
             // The file changed since it was hashed: tell the other device to let go.
             h.send_outer("files.cancel", id, None);
-            return Err(failed("failed", "transfer_failed", "the file changed while it was being sent"));
+            return Err(failed("failed", "transfer_failed", "the file changed while it was being sent").because(Some("file_changed".into())));
         }
         if n == 0 {
             break;
         }
         let ok = if o.plan.fast {
-            pacer.sent(sequence, n, std::time::Instant::now());
+            pacer.lock().unwrap().sent_for(tag, sequence, n, std::time::Instant::now());
             h.send_fast_chunk(id, sequence, buf[..n].to_vec())
         } else {
             h.send_chunk(id, sequence as i64, buf[..n].to_vec())
@@ -323,14 +398,14 @@ pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgo
         }
         sequence += 1;
         sent += n as u64;
-        let _ = progress.send(Progress::Sent(sent));
+        progress(Progress::Sent(sent));
     }
     h.send_json_id("files.complete", &json!({"transferId": id, "sha256": o.file.sha256}), &crypto::uuid4(), Some(id.to_string()));
     let deadline = Instant::now() + COMPLETE_TIMEOUT;
     loop {
         match next(rx, h, deadline).await {
             Next::Reply(r) if r.kind == "files.complete.ack" => return Ok(offset),
-            Next::Reply(r) if r.kind == "files.cancel" => return Err(failed("failed", "transfer_failed", format!("{peer} could not verify the file"))),
+            Next::Reply(r) if r.kind == "files.cancel" => return Err(failed("failed", "transfer_failed", format!("{peer} could not verify the file")).because(cancel_code(&r))),
             Next::Reply(_) => {}
             // Every byte went: a resumable file's receiver kept them all, and sending it again finishes at once.
             Next::Ended => return Err(interrupted("the session ended before the file was confirmed")),
@@ -342,6 +417,41 @@ pub async fn send(h: &Handle, rx: &mut mpsc::UnboundedReceiver<Reply>, o: &Outgo
 // endregion
 
 // region Receiving
+
+/// Where one file of a batch between machines lands (machine/receive.rs). The batch settled all of it before the offer
+/// came; the inbox only writes the bytes. `part` is the hidden partial's name in the folder.
+pub trait Place: Send + Sync {
+    fn batch(&self) -> &str;
+    /// The open folder's path, for the partial's record and the free-space check.
+    fn folder(&self) -> PathBuf;
+    /// What tells this file from the others of the same device in the partials' records.
+    fn label(&self) -> String;
+    fn create(&self, part: &str) -> io::Result<File>;
+    /// A partial kept from an earlier attempt, to go on with.
+    fn reopen(&self, part: &str) -> io::Result<File>;
+    /// `part` in the folder is the very file open as `file`.
+    fn holds(&self, part: &str, file: &File) -> bool;
+    fn remove(&self, part: &str);
+    /// The modified time and the executable bit, before the last sync.
+    fn stamp(&self, file: &File);
+    /// Moves the verified partial to its final name; the error is the word the sender gets.
+    fn publish(&self, file: &File, part: &str) -> Result<(), &'static str>;
+    /// Bytes here so far, those of an earlier attempt included.
+    fn progress(&self, bytes: u64);
+    fn ended(&self, how: Result<(), &str>);
+}
+
+/// The batches between machines, as the inbox sees them (machine/mod.rs).
+pub trait Batches: Send + Sync {
+    /// The place for an offer that names a batch, or the word it is refused with. Nothing else in the offer counts.
+    fn place(&self, peer: &str, machine: &Value, size: u64) -> Result<Box<dyn Place>, &'static str>;
+    /// An answer to a file this end is sending in a batch. False when it is not one.
+    fn reply(&self, peer: &str, m: &Message, plaintext: Option<&[u8]>) -> bool;
+    /// A session ended.
+    fn closed(&self, local_id: u64);
+    /// A device was unpaired.
+    fn forgotten(&self, peer: &str);
+}
 
 /// Files coming in at once from one device (the session client's limit).
 const MAX_INCOMING: usize = 4;
@@ -494,9 +604,22 @@ struct Incoming {
     reported: Instant,
     /// Bytes written since free space was last checked.
     unchecked: u64,
+    /// The volume it is written to.
+    volume: u64,
+    /// A file of a batch between machines: where it lands. None for the inbox.
+    place: Option<Box<dyn Place>>,
 }
 
 impl Incoming {
+    fn remove_part(&self) {
+        match (&self.place, self.part.file_name().and_then(|n| n.to_str())) {
+            (Some(place), Some(part)) => place.remove(part),
+            _ => {
+                let _ = fs::remove_file(&self.part);
+            }
+        }
+    }
+
     /// The record of this partial with `verified` bytes and their SHA-256.
     fn record(&self, verified: (u64, [u8; 32])) -> Option<resume::Record> {
         Some(resume::Record {
@@ -525,6 +648,7 @@ struct InboxState {
 #[derive(Clone)]
 pub struct Inbox {
     state: Arc<Mutex<InboxState>>,
+    batches: Arc<OnceLock<Weak<dyn Batches>>>,
     report: mpsc::UnboundedSender<Report>,
 }
 
@@ -594,12 +718,13 @@ impl InboxState {
         }
     }
 
-    /// Taking `needed` more bytes, with what the files arriving still need, would leave less than the floor free on
-    /// the inbox's volume: (still to come, free, floor). Unknown free space takes the file, as the apps do.
+    /// Taking `needed` more bytes, with what the files arriving on the same volume still need, would leave less than the
+    /// floor free on it: (still to come, free, floor). Unknown free space takes the file, as the apps do.
     fn short_of_room(&self, dir: &Path, needed: u64) -> Option<(u64, u64, u64)> {
         let (free, total) = (self.config.space)(dir)?;
         let floor = self.config.min_free.floor(total);
-        let arriving: u64 = self.incoming.values().map(|i| i.size.saturating_sub(i.received)).sum();
+        let volume = fs::metadata(dir).map(|m| m.dev()).ok();
+        let arriving: u64 = self.incoming.values().filter(|i| volume.is_none_or(|v| v == i.volume)).map(|i| i.size.saturating_sub(i.received)).sum();
         let coming = needed.saturating_add(arriving);
         (free < coming.saturating_add(floor)).then_some((coming, free, floor))
     }
@@ -621,7 +746,26 @@ impl Inbox {
         if !gone.is_empty() {
             state.partials_changed(gone);
         }
-        Inbox { state: Arc::new(Mutex::new(state)), report }
+        Inbox { state: Arc::new(Mutex::new(state)), batches: Arc::default(), report }
+    }
+
+    /// Files whose offer names a batch go where `batches` says. Set once, when the daemon starts.
+    pub fn set_batches(&self, batches: Weak<dyn Batches>) {
+        let _ = self.batches.set(batches);
+    }
+
+    fn batches(&self) -> Option<Arc<dyn Batches>> {
+        self.batches.get()?.upgrade()
+    }
+
+    /// A batch ended before its files did: those still coming in go, partials included.
+    pub fn drop_batch(&self, peer: &str, batch: &str) {
+        let mut st = self.lock();
+        let ids: Vec<String> = st.incoming.iter().filter(|(_, i)| i.peer.eq_ignore_ascii_case(peer) && i.place.as_ref().is_some_and(|p| p.batch() == batch)).map(|(id, _)| id.clone()).collect();
+        for id in ids {
+            let i = st.incoming.remove(&id).unwrap();
+            self.drop_incoming(&mut st, &id, i, "cancelled");
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, InboxState> {
@@ -633,12 +777,15 @@ impl Inbox {
     }
 
     fn failed(&self, id: &str, i: &Incoming, reason: &str) {
+        if let Some(place) = &i.place {
+            return place.ended(Err(reason));
+        }
         self.tell(Report::Failed { transfer_id: id.into(), device: i.peer.clone(), name: i.name.clone(), reason: reason.into() });
     }
 
     /// Ends an incoming file and deletes its partial (a cancel always does).
     fn drop_incoming(&self, st: &mut InboxState, id: &str, i: Incoming, reason: &str) {
-        let _ = fs::remove_file(&i.part);
+        i.remove_part();
         if i.resumable {
             st.release(&i.part, false);
         }
@@ -676,16 +823,18 @@ impl Inbox {
     pub fn offer(&self, h: &Handle, local_id: u64, peer: &str, keys: PeerKeys, m: &Message, plain: Option<&[u8]>) {
         let Some(outer) = m.transfer_id.clone() else { return };
         let mut st = self.lock();
-        if !st.config.receive {
+        let offer = plain.and_then(|p| serde_json::from_slice::<Value>(p).ok());
+        let o = offer.as_ref().and_then(Value::as_object);
+        let field = |k: &str| o.and_then(|o| o.get(k));
+        // A file of a batch between machines: the batch's own checks stand in for the inbox's switch.
+        let machine = field("machine").filter(|m| !m.is_null());
+        if machine.is_none() && !st.config.receive {
             h.send_outer("files.rejected", &outer, None);
             return;
         }
         let cancel = || {
             h.send_outer("files.cancel", &outer, None);
         };
-        let offer = plain.and_then(|p| serde_json::from_slice::<Value>(p).ok());
-        let o = offer.as_ref().and_then(Value::as_object);
-        let field = |k: &str| o.and_then(|o| o.get(k));
         let transfer_id = field("transferId").and_then(Value::as_str).unwrap_or("");
         let name = field("name").and_then(Value::as_str).unwrap_or("");
         let size = field("size").and_then(Value::as_u64);
@@ -700,21 +849,44 @@ impl Inbox {
         if st.incoming.contains_key(transfer_id) || st.ended.iter().any(|e| e == transfer_id) {
             return cancel();
         }
-        if st.incoming.values().filter(|i| i.peer == peer).count() >= MAX_INCOMING {
+        // A batch counts its own files at once (machine/receive.rs), apart from the inbox's.
+        if machine.is_none() && st.incoming.values().filter(|i| i.peer == peer && i.place.is_none()).count() >= MAX_INCOMING {
             return refuse_with(h, &outer, "busy");
         }
-        let name = transfer::safe_name(name);
-        let dir = st.config.dir.clone();
-        let refuse = |reason: &str| {
-            self.tell(Report::Failed { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), reason: reason.into() });
-            cancel();
+        let place = match machine {
+            Some(m) => match self.batches().ok_or("unknown_batch").and_then(|b| b.place(peer, m, size)) {
+                Ok(place) => Some(place),
+                Err(code) => return refuse_with(h, &outer, code),
+            },
+            None => None,
         };
-        if ensure_dir(&dir).is_err() {
-            return refuse("storage");
+        let (name, dir) = match &place {
+            Some(p) => (p.label(), p.folder()),
+            None => (transfer::safe_name(name), st.config.dir.clone()),
+        };
+        let refuse = |place: &Option<Box<dyn Place>>, reason: &str| match place {
+            Some(p) => {
+                p.ended(Err(reason));
+                refuse_with(h, &outer, reason);
+            }
+            None => {
+                self.tell(Report::Failed { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), reason: reason.into() });
+                cancel();
+            }
+        };
+        let no_room = |place: &Option<Box<dyn Place>>, (needed, free, floor): (u64, u64, u64)| {
+            match place {
+                Some(p) => p.ended(Err("insufficient_space")),
+                None => self.tell(Report::NoSpace { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size, needed, free, floor, during: false }),
+            }
+            refuse_with(h, &outer, "insufficient_space");
+        };
+        if place.is_none() && ensure_dir(&dir).is_err() {
+            return refuse(&place, "storage");
         }
         // files_resume_draft1: the sender marked it, both show the key, and it is more than one block.
         let resumable = field("resumable") == Some(&Value::Bool(true)) && size > resume::BLOCK && st.config.resume && keys.resume;
-        let new = |part: PathBuf, file: File, phase: Phase, verified: u64| Incoming {
+        let new = |part: PathBuf, file: File, phase: Phase, verified: u64, place: Option<Box<dyn Place>>| Incoming {
             local_id,
             peer: peer.to_ascii_lowercase(),
             handle: h.clone(),
@@ -725,6 +897,7 @@ impl Inbox {
             next_sequence: 0,
             dir: dir.clone(),
             part,
+            volume: file.metadata().map(|m| m.dev()).unwrap_or_default(),
             file,
             hasher: Running::new(false),
             resumable,
@@ -733,6 +906,7 @@ impl Inbox {
             resumed_from: 0,
             reported: Instant::now(),
             unchecked: 0,
+            place,
         };
         if resumable {
             // Only this device's partial of this very content, in the folder files land in now; never a path or ID from
@@ -745,17 +919,22 @@ impl Inbox {
                 let part = r.part_path();
                 let prefix: Option<[u8; 32]> = crypto::unb64(&r.prefix).and_then(|b| b.try_into().ok());
                 // Not through a link, and only a plain file of this user with one name (security review 1.0, F1).
-                let opened = transfer::open_partial(&part).and_then(|file| Ok((file.try_clone()?, file)));
+                let opened = match &place {
+                    Some(p) => p.reopen(&r.part),
+                    None => transfer::open_partial(&part),
+                }
+                .and_then(|file| Ok((file.try_clone()?, file)));
                 // Only what is left of it has to fit; refused, the partial stays for a later attempt.
-                if let Some((needed, free, floor)) = st.short_of_room(&dir, size.saturating_sub(r.length)) {
+                if let Some(short) = st.short_of_room(&dir, size.saturating_sub(r.length)) {
                     st.release(&part, true);
-                    self.tell(Report::NoSpace { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size, needed, free, floor, during: false });
-                    return refuse_with(h, &outer, "insufficient_space");
+                    return no_room(&place, short);
                 }
                 match (opened, prefix) {
                     (Ok((reader, file)), Some(prefix)) => {
-                        st.incoming.insert(transfer_id.to_string(), new(part, file, Phase::Checking { length: r.length, prefix }, r.length));
-                        self.tell(Report::Incoming { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size });
+                        if place.is_none() {
+                            self.tell(Report::Incoming { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size });
+                        }
+                        st.incoming.insert(transfer_id.to_string(), new(part, file, Phase::Checking { length: r.length, prefix }, r.length, place));
                         self.check_partial(h.clone(), transfer_id.to_string(), reader, r.length);
                         return;
                     }
@@ -769,13 +948,17 @@ impl Inbox {
         // Room for this file and the ones already arriving, and the floor kept free on a server's volume
         // (`inbox.min_free`; never less than the apps' 64 MiB margin, 0.10 M6). Refused as the apps refuse a file they
         // cannot take: `files.cancel`.
-        if let Some((needed, free, floor)) = st.short_of_room(&dir, size) {
-            self.tell(Report::NoSpace { transfer_id: transfer_id.into(), device: peer.into(), name: name.clone(), size, needed, free, floor, during: false });
-            return refuse_with(h, &outer, "insufficient_space");
+        if let Some(short) = st.short_of_room(&dir, size) {
+            return no_room(&place, short);
         }
         let part = transfer::part_path(&dir, transfer_id);
-        let Ok(file) = create_partial(&part) else { return refuse("storage") };
-        let i = new(part, file, Phase::Receiving, 0);
+        let created = match (&place, part.file_name().and_then(|n| n.to_str())) {
+            (Some(p), Some(name)) => p.create(name),
+            _ => create_partial(&part),
+        };
+        let Ok(file) = created else { return refuse(&place, "storage") };
+        let ordinary = place.is_none();
+        let i = new(part, file, Phase::Receiving, 0, place);
         if resumable {
             // A record from the start, so a crash before the first checkpoint leaves nothing behind: the next start
             // sweeps records with nothing verified, and their files.
@@ -785,7 +968,9 @@ impl Inbox {
         }
         st.incoming.insert(transfer_id.to_string(), i);
         drop(st);
-        self.tell(Report::Incoming { transfer_id: transfer_id.into(), device: peer.into(), name, size });
+        if ordinary {
+            self.tell(Report::Incoming { transfer_id: transfer_id.into(), device: peer.into(), name, size });
+        }
         h.send_outer("files.accept", &outer, None);
     }
 
@@ -917,12 +1102,15 @@ impl Inbox {
                 let i = st.incoming.remove(id).unwrap();
                 let h = i.handle.clone();
                 let resumable = i.resumable;
-                let _ = fs::remove_file(&i.part);
+                i.remove_part();
                 if resumable {
                     st.release(&i.part, false);
                 }
                 st.ended(id);
-                self.tell(Report::NoSpace { transfer_id: id.into(), device: i.peer.clone(), name: i.name.clone(), size: i.size, needed, free, floor, during: true });
+                match &i.place {
+                    Some(place) => place.ended(Err("insufficient_space")),
+                    None => self.tell(Report::NoSpace { transfer_id: id.into(), device: i.peer.clone(), name: i.name.clone(), size: i.size, needed, free, floor, during: true }),
+                }
                 drop(st);
                 refuse_with(&h, id, "insufficient_space");
                 return;
@@ -931,7 +1119,10 @@ impl Inbox {
         let Some(i) = st.incoming.get_mut(id) else { return };
         let h = i.handle.clone();
         let (received, sequence) = (i.received, i.next_sequence - 1);
-        let report = i.reported.elapsed() >= PROGRESS_EVERY;
+        if let Some(place) = &i.place {
+            place.progress(received);
+        }
+        let report = i.place.is_none() && i.reported.elapsed() >= PROGRESS_EVERY;
         if report {
             i.reported = Instant::now();
         }
@@ -964,6 +1155,9 @@ impl Inbox {
         let h = i.handle.clone();
         let digest = std::mem::replace(&mut i.hasher, Running::new(false)).finish();
         let verified = i.phase == Phase::Receiving && i.received == i.size && crypto::ct_eq(&digest, &i.sha256) && hash.as_deref().is_some_and(|x| crypto::ct_eq(x, &i.sha256));
+        if let Some(place) = i.place.as_ref().filter(|_| verified) {
+            place.stamp(&i.file);
+        }
         let flushed = i.file.flush().and_then(|_| i.file.sync_all()).is_ok();
         st.ended(&id);
         if i.resumable {
@@ -972,9 +1166,31 @@ impl Inbox {
         }
         drop(st);
         if !verified || !flushed {
-            let _ = fs::remove_file(&i.part);
-            self.failed(&id, &i, if verified { "storage" } else { "verification_failed" });
-            h.send_outer("files.cancel", &id, None);
+            i.remove_part();
+            let why = if verified { "storage" } else { "verification_failed" };
+            self.failed(&id, &i, why);
+            match i.place {
+                Some(_) => refuse_with(&h, &id, why),
+                None => {
+                    h.send_outer("files.cancel", &id, None);
+                }
+            }
+            return;
+        }
+        if let (Some(place), Some(part)) = (&i.place, i.part.file_name().and_then(|n| n.to_str())) {
+            match place.publish(&i.file, part) {
+                Ok(()) => {
+                    place.ended(Ok(()));
+                    h.send_outer("files.complete.ack", &id, None);
+                }
+                Err(why) => {
+                    if place.holds(part, &i.file) {
+                        place.remove(part);
+                    }
+                    place.ended(Err(why));
+                    refuse_with(&h, &id, why);
+                }
+            }
             return;
         }
         match publish(&i.file, &i.part, &i.dir, &i.name) {
@@ -1019,6 +1235,10 @@ impl Inbox {
                 self.drop_incoming(&mut st, &id, i, "interrupted");
             }
         }
+        drop(st);
+        if let Some(b) = self.batches() {
+            b.closed(local_id);
+        }
     }
 
     /// The device was unpaired: its kept partials go.
@@ -1026,6 +1246,10 @@ impl Inbox {
         let mut st = self.lock();
         let gone = st.store.forget(peer);
         st.partials_changed(gone);
+        drop(st);
+        if let Some(b) = self.batches() {
+            b.forgotten(peer);
+        }
     }
 
     #[cfg(test)]
@@ -1051,7 +1275,7 @@ pub fn route(inbox: &Inbox, h: &Handle, local_id: u64, peer: &str, keys: impl Fn
             }
         }
         "files.cancel" if m.transfer_id.as_ref().is_some_and(|id| inbox.cancel(local_id, peer, id)) => {}
-        _ => return false,
+        _ => return inbox.batches().is_some_and(|b| b.reply(peer, m, plaintext)),
     }
     true
 }

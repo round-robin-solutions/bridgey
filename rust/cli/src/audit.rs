@@ -1,6 +1,7 @@
 //! This install's audit log (agent-cli.md section 9): `state/audit.jsonl`, 0600, rotated at 10 MB, 5 files.
 //! An entry has the time, command, device, outcome, a hash of the arguments and the caller as far as it is
-//! known. Never message text, clipboard content, codes, answers or file contents.
+//! known. Never message text, clipboard content, codes, answers or file contents. A batch of files between the person's
+//! own machines has one line, on both, with the folder and the totals; the names of the files are not in it.
 
 use crate::paths::Paths;
 use serde_json::{json, Value};
@@ -47,6 +48,13 @@ pub fn args_hash(paths: &Paths, args: &Value) -> String {
         }
     };
     crate::crypto::b64url(&bridgey_connect_proto::derive::hmac_sha256(&key, &[a.to_string().as_bytes()])[..12])
+}
+
+/// The line for one batch between machines. `caller` is who ran the command here, or for the other machine's command the
+/// one word it gave (`label`), which nothing here checked.
+pub fn batch(command: &str, machine: &str, folder: &str, files: u64, bytes: u64, outcome: &str, caller: Value) -> Value {
+    let folder = crate::session::printable(folder, 1024);
+    json!({"at": crate::time::now_ms(), "command": command, "device": machine, "folder": folder, "files": files, "bytes": bytes, "outcome": outcome, "caller": caller})
 }
 
 static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());

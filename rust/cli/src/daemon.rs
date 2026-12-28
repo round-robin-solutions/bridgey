@@ -197,6 +197,8 @@ pub struct Daemon {
     detect_slots: crate::detect::DetectSlots,
     /// Files paired devices send here.
     pub inbox: crate::files::Inbox,
+    /// Files between the person's own machines (machine/mod.rs).
+    pub engine: Arc<crate::machine::Engine>,
     pub switches: crate::files::Switches,
 }
 
@@ -298,8 +300,11 @@ impl Daemon {
             detector: std::sync::OnceLock::new(),
             detect_slots: crate::detect::DetectSlots::new(DETECT_IN_FLIGHT),
             inbox,
+            engine: Arc::default(),
             switches,
         });
+        let host: Arc<dyn crate::machine::Host> = daemon.clone();
+        daemon.engine.attach(&host, &daemon.inbox);
         log(&format!("bridgey {VERSION} daemon started (profile {}, device {}, udp {}, {})", paths.profile, short(&daemon.local.device_id), daemon.node.udp_port(), if service { "service" } else { "on demand" }));
         daemon.sync_peers();
         {

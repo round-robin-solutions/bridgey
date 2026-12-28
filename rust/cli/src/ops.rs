@@ -21,6 +21,11 @@ pub struct Out {
 }
 
 impl Out {
+    #[cfg(test)]
+    pub fn for_tests(writer: OwnedWriteHalf) -> Out {
+        Out { writer }
+    }
+
     pub async fn event(&mut self, v: Value) {
         let mut line = v.to_string();
         line.push('\n');
@@ -87,13 +92,18 @@ impl Daemon {
         let first = tokio::time::timeout(Duration::from_secs(10), read_line_max(&mut reader, 512 * 1024)).await.ok().flatten();
         if let Some(req) = first {
             let cmd = req["cmd"].as_str().unwrap_or("").to_string();
-            let args = req["args"].clone();
+            let mut args = req["args"].clone();
+            // Batches between machines write their own line, one for each, with who ran them (machine/mod.rs).
+            let machine = matches!(cmd.as_str(), "machine-send" | "machine-get" | "machine-ls");
+            if machine && args.is_object() {
+                args["caller"] = caller(&req["caller"], peer);
+            }
             let result = self.clone().dispatch(&cmd, &args, &req, &mut reader, &mut out).await;
             let (outcome, device) = match &result {
                 Ok(v) => ("ok".to_string(), v["device"]["name"].as_str().map(str::to_string)),
                 Err(e) => (e.code.clone(), self.resolve(arg_str(&args, "device")).ok().map(|p| p.name)),
             };
-            if !matches!(cmd.as_str(), "status" | "devices" | "transfers" | "ping-daemon") {
+            if !machine && !matches!(cmd.as_str(), "status" | "devices" | "transfers" | "ping-daemon") {
                 crate::audit::record(
                     &self.paths,
                     json!({"at": now_ms(), "command": cmd, "device": device.or_else(|| args["device"].as_str().map(str::to_string)), "outcome": outcome, "argsHash": crate::audit::args_hash(&self.paths, &args), "caller": caller(&req["caller"], peer)}),
