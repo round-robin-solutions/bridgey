@@ -78,7 +78,8 @@ public sealed partial class AppTests : IDisposable
                 SelectSection(window, "General");
                 Shot(window, $"settings-general-{t}");
                 SelectSection(window, "About");
-                Assert.Contains("1.0", Find(window, "ShortVersion").Name);
+                // The About screen shows a real version; the number moves with each release, so match the shape, not "1.0".
+                Assert.Matches(@"\d+\.\d+", Find(window, "ShortVersion").Name);
                 Shot(window, $"settings-about-{t}");
                 SelectSection(window, "Updates");
                 Find(window, "CheckUpdates");
