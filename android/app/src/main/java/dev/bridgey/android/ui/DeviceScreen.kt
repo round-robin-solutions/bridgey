@@ -578,6 +578,8 @@ fun permissionVisual(feature: BridgeyFeature): Pair<ImageVector, Tint> = when (f
     BridgeyFeature.CALL_QUIET -> BridgeyIcons.MusicNote to Tint.BLUE
     BridgeyFeature.DIALER -> BridgeyIcons.Call to Tint.GREEN
     BridgeyFeature.SCREEN_CONTROL -> BridgeyIcons.DesktopMac to Tint.BLUE
+    BridgeyFeature.CONTACTS_SYNC -> BridgeyIcons.Contacts to Tint.GREEN
+    BridgeyFeature.CALL_HISTORY_SYNC -> BridgeyIcons.Update to Tint.GREEN
 }
 
 @Composable
@@ -599,6 +601,8 @@ fun permissionTitle(feature: BridgeyFeature): String = stringResource(
         BridgeyFeature.CALL_QUIET -> R.string.call_quiet_title
         BridgeyFeature.DIALER -> R.string.dialer_title
         BridgeyFeature.SCREEN_CONTROL -> R.string.feature_screen_control
+        BridgeyFeature.CONTACTS_SYNC -> R.string.phonebook_contacts_title
+        BridgeyFeature.CALL_HISTORY_SYNC -> R.string.phonebook_calls_title
     },
 )
 

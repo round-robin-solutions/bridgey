@@ -470,6 +470,16 @@ private fun CallsCard(state: SettingsState, actions: SettingsActions) {
             if (dialerOn) dialerMainRows(state.dialer, actions.dialer)
             choiceChips(R.string.dialer_title, state, actions, title = R.string.dialer_macs)
             if (dialerOn || state.featureOn(BridgeyFeature.CALLS)) callSpeakerRow(state.dialer, actions.dialer)
+            if (BuildGates.featureBuilt(BridgeyFeature.CONTACTS_SYNC)) {
+                featureSwitchRow(BridgeyFeature.CONTACTS_SYNC, state, actions)
+                if (state.featureOn(BridgeyFeature.CONTACTS_SYNC)) contactsNeededRow(state.dialer, actions.dialer)
+                choiceChips(R.string.phonebook_contacts_title, state, actions, title = R.string.phonebook_devices)
+            }
+            if (BuildGates.featureBuilt(BridgeyFeature.CALL_HISTORY_SYNC)) {
+                featureSwitchRow(BridgeyFeature.CALL_HISTORY_SYNC, state, actions)
+                if (state.featureOn(BridgeyFeature.CALL_HISTORY_SYNC)) callLogNeededRow(state.dialer, actions.dialer)
+                choiceChips(R.string.phonebook_calls_title, state, actions, title = R.string.phonebook_devices)
+            }
             featureSwitchRow(BridgeyFeature.CALL_QUIET, state, actions)
             if (state.featureOn(BridgeyFeature.CALL_QUIET)) callQuietAccessRows(state.callQuiet, actions.callQuiet)
             choiceChips(R.string.call_quiet_title, state, actions, title = R.string.call_quiet_devices)

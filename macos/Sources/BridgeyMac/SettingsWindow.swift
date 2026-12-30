@@ -1092,6 +1092,7 @@ extension BridgeyFeature {
         case .remoteInput: L10n.text("feature.remoteInput.detail", fallback: "Let a device you allow move the pointer, type and change slides")
         case .macActions: L10n.text("feature.macActions.detail", fallback: "Lock, sleep, volume, apps and Shortcuts from a phone you allow")
         case .dialer: L10n.text("calls.window.detail", fallback: "A keypad, your phone\u{2019}s contacts and recent calls. Calls go through the phone.")
+        case .contactsSync, .callHistorySync: L10n.text("phonebook.copy", fallback: "Keeps a copy on this Mac")
         }
     }
 }

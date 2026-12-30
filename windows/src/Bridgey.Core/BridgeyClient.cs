@@ -55,6 +55,8 @@ public enum BridgeyEventKind : uint
     PhoneFiles = 34,
     /// <summary>The phone's screen, as <see cref="Sms"/>.</summary>
     Screen = 35,
+    /// <summary>Contacts and call history kept here, as <see cref="Sms"/>.</summary>
+    Phonebook = 37,
     /// <summary>
     /// Not from the library: BridgeyClient folds the four file events into one per change, with the whole transfer as
     /// <see cref="TransferInfo"/> JSON in Text and its <see cref="TransferState"/> in Status. Id = transfer.
@@ -69,6 +71,7 @@ public enum PhoneArea : uint
     Calls = 2,
     PhoneFiles = 3,
     Screen = 4,
+    Phonebook = 6,
 }
 
 /// <summary>This PC's activity for presence.state (bridgey_set_presence).</summary>

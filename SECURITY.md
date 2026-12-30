@@ -105,6 +105,11 @@ Logs and diagnostics leave out clipboard text, messages, notifications, codes an
 - **Calls:** a paired computer can start a call without a tap on the phone only after you turn on Calls and allow
   Android's Phone permission. Numbers are checked, requests are rate limited, and emergency numbers are never dialled
   directly.
+- **Contacts and call history:** a computer keeps a copy only after you turn that switch on for it on the phone and for the
+  phone on the computer. Both are off by default, and servers and other phones never get them. The copy goes one way: a
+  computer cannot change your contacts or history. It is kept in files only your user can read, encrypted for your account
+  on Windows, and deleted when either switch goes off or you forget the phone. Deletion reaches a computer that is switched
+  off or away only when it next connects.
 - **Screen and control:** your own paired devices can see and control a shared screen without asking each time while
   **Unattended access** is on, which is the default. The phone shares its screen only after you turn sharing on there.
   Control needs separate permission from the operating system. The device being viewed always shows who is connected, with

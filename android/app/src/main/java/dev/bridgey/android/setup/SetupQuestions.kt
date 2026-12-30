@@ -68,6 +68,9 @@ enum class SetupSetting(val default: String) {
     FEATURE_BATTERY("true"),
     /** Text messages: off by default on every install. */
     FEATURE_SMS("false"),
+    /** Contacts, and call history, on computers: off by default on every install; each computer is allowed in Settings. */
+    FEATURE_CONTACTS_SYNC("false"),
+    FEATURE_CALL_HISTORY_SYNC("false"),
     /** Text messages > Send replies as SMS. */
     SMS_REPLY_AS_SMS("false"),
     SHOW_PREVIEWS("true"),
@@ -154,12 +157,23 @@ data class SetupFeature(
 
 object SetupFeatures {
     val all: List<SetupFeature> get() = built
-    private val built: List<SetupFeature> by lazy { everything.filter { it.id != "messages" || dev.bridgey.android.BuildGates.sms } }
+    private val built: List<SetupFeature> by lazy {
+        everything.filter {
+            when (it.id) {
+                "messages" -> dev.bridgey.android.BuildGates.sms
+                "contacts_sync" -> dev.bridgey.android.BuildGates.contacts
+                "call_history" -> dev.bridgey.android.BuildGates.callLog
+                else -> true
+            }
+        }
+    }
     private val everything: List<SetupFeature> = listOf(
         SetupFeature("clipboard", R.string.feature_clipboard, R.string.feature_clipboard_detail, listOf(SetupSetting.FEATURE_CLIPBOARD), "CLIPBOARD"),
         SetupFeature("notifications", R.string.settings_notifications, R.string.settings_notifications_detail, listOf(SetupSetting.FEATURE_NOTIFICATIONS), "NOTIFICATIONS"),
         SetupFeature("messages", R.string.feature_sms, R.string.feature_sms_detail, listOf(SetupSetting.FEATURE_SMS), "MESSAGES"),
         SetupFeature("calls", R.string.feature_calls, R.string.settings_calls_detail, listOf(SetupSetting.FEATURE_CALLS), "CALLS"),
+        SetupFeature("contacts_sync", R.string.phonebook_contacts_title, R.string.phonebook_contacts_detail, listOf(SetupSetting.FEATURE_CONTACTS_SYNC), "CALLS"),
+        SetupFeature("call_history", R.string.phonebook_calls_title, R.string.phonebook_calls_detail, listOf(SetupSetting.FEATURE_CALL_HISTORY_SYNC), "CALLS"),
         SetupFeature("files", R.string.feature_files, R.string.feature_files_detail, listOf(SetupSetting.FEATURE_FILES), "FILES"),
         SetupFeature("remote", R.string.settings_remote_control, R.string.settings_remote_detail, listOf(SetupSetting.FEATURE_REMOTE_INPUT), "REMOTE_CONTROL"),
         SetupFeature("media", R.string.feature_media, R.string.settings_media_detail, listOf(SetupSetting.FEATURE_MEDIA), "MEDIA"),
@@ -368,7 +382,11 @@ object SetupQuestions {
         SetupPermission(PermissionKind.DO_NOT_DISTURB, listOf("notifications"), { it.on(SetupSetting.FOCUS_FOLLOW) }, listOf(off(SetupSetting.FOCUS_FOLLOW)), runtime = false),
         // Text messages stays off without SMS access; without contacts it shows numbers instead of names.
         SetupPermission(PermissionKind.SMS, listOf("messages"), { it.on(SetupSetting.FEATURE_SMS) }, listOf(off(SetupSetting.FEATURE_SMS)), runtime = true),
-        SetupPermission(PermissionKind.CONTACTS, listOf("messages"), { it.on(SetupSetting.FEATURE_SMS) }, runtime = true),
+        // Contacts and call history on computers stay off without their own access.
+        SetupPermission(PermissionKind.CONTACTS, listOf("messages", "contacts_sync"), { it.on(SetupSetting.FEATURE_SMS) || it.on(SetupSetting.FEATURE_CONTACTS_SYNC) },
+            listOf(off(SetupSetting.FEATURE_CONTACTS_SYNC)), runtime = true),
+        SetupPermission(PermissionKind.CALL_LOG, listOf("call_history"), { it.on(SetupSetting.FEATURE_CALL_HISTORY_SYNC) },
+            listOf(off(SetupSetting.FEATURE_CALL_HISTORY_SYNC)), runtime = true),
         SetupPermission(PermissionKind.BATTERY, emptyList(), { e -> SetupFeatures.all.any { SetupFeatures.isOn(it, e) } },
             runtime = false),
     )

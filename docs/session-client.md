@@ -29,6 +29,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 | Self-update for direct downloads (the channel feed's `windows` and `linux` entries; size, SHA-256 and the release key's Ed25519 signature) | Play/APK updater | Sparkle | none | yes (`update.rs`: `check_platform` and `verify_file`, `bridgey_update_check` and `bridgey_update_verify` in the C ABI, no client needed) |
 | Text messages (`sms_draft1`: conversations, sync, sends, MMS pictures, contacts, Mark as read, Block on phone) | phone side | yes | none | yes, the desktop side (`sms.rs`): the Mac's sync rules and cache, kept in the host's storage |
 | The Calls window (`dialer_draft1`: status, contact search, recent calls, calls through the phone or its WhatsApp) and calls (`calls.request`) | phone side | yes | none | yes, the desktop side (`calls.rs`): the Mac's search, list and SIM rules; memory only |
+| Contacts and call history kept on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`) | phone side | yes | none | yes, the desktop side (`phonebook.rs`): the Mac's sync, cache and number rules; the caches are in the host's storage |
 | Phone files (`files_browse_draft1`: places, folders, photos and recent documents, thumbnails) and folders from the phone (`folders_draft1` receiving, `into` downloads) and to it (`into` uploads) | phone side | yes | none | yes, the desktop side (`phone_files.rs`, `folders.rs`): files to the folder being browsed; no folder journal or resume yet |
 | The phone's screen and control of it (`screen_draft1`, `phone_control_draft1`: requests, the stream, frames, acknowledgements, control input on the shared contract) | phone side | yes | `rust/proto` contract only | yes, the viewer and controller side (`screen.rs`); frames go to the host through `bridgey_screen_frame`, never the event queue |
 | A Mac's screen and control of it (`screen_control_draft1`, `display.*`: requests, the stream, frames, acknowledgements, control input on the shared contract) | viewer | source | `rust/proto` contract only | yes, the viewer and controller side (`display.rs`); frames go to the host through `bridgey_screen_frame`; this device says it is a viewer and controller, never a source or an input host |
@@ -98,6 +99,14 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   is typed: a typed number, contacts, then recent calls once per number), `call` (`address`, `subId`, `prefer` ask,
   sim1 or sim2), `whatsapp` (`dataId`, `video`). Events: `changed`, `call` (sent, started, confirm, refused with its
   reason, or no_answer).
+- Contacts and call history (area 6, `phonebook.rs`) follows the Mac: when the phone says it may be read, and after each
+  change, pages load from the last cursor until there are no more, then photos, eight at a time. At most 10,000 contacts,
+  1,000 photos and the newest 1,000 calls per phone are kept in the host's storage under `contacts-<device>`,
+  `contact-photos-<device>` and `calllog-<device>`. The host turns each key on per device, never as a default. Ops:
+  `state`, `search`, `recents`, `name`, `photo`, `refresh`. Events: `changed`, `photos`. The other areas use it by
+  themselves: conversations, recent calls and a notification title that is only a number carry the contact's name, and
+  `rows` (area 2) and `contacts` (area 1) answer from the copy, with the phone away too. `kept` in the Calls `state` says
+  which copies there are.
 - Phone files (area 3, `phone_files.rs`) asks in two lanes with the phone's budgets (browse: 4 in flight and 40 per
   10 s; media: 4 active and 60 per 10 s), and each answer must start within 8 s. Ops: `status`, `places`, `list`
   (`placeId`, `path`, `cursor`, `sort`, `descending`), `media` (`media`, `files` or `recent`), `thumbnails` (up to 64
@@ -196,6 +205,9 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   `src/calls/tests.rs`, with the Mac's list and SIM rules. `tests/calls.rs` runs a session against a simulated phone:
   recent calls, a contact search, the SIM question, a call started, a WhatsApp call waiting for a tap, an emergency
   number refused, a call request when only `calls` is on, and an agent that never gets calls.
+- Contacts and call history: every group of `contacts-sync-v1.json` is checked in `src/phonebook/tests.rs`.
+  `tests/phonebook.rs` runs a session against a simulated phone: names, calls and search with the phone away, a switch off
+  deleting only its own copy, and nothing kept until chosen.
 - Phone files: every group of `browse-v1.json` (pages, download answers, thumbnails, previews and ranges read; media
   lists and cancels written), the `browseRef` group of `protocol-v1.json`, and `folders-v1.json` (portable names, paths,
   conflict names, case clashes, the manifest digest, a manifest's pages and the receiver's checks) are checked in

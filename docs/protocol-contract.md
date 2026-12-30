@@ -130,6 +130,11 @@ the tables at the end of this page are generated from it with
 - Media of every device (`media_peers_draft1`): [`protocol/test-vectors/media-peers-v1.json`](../protocol/test-vectors/media-peers-v1.json)
   (written by `protocol/tools/media_vectors.py`) pins which `media.state` payloads a viewer keeps and which media commands a
   player's device runs; Android (`PhoneMediaTest`) and the Mac (`MediaDevicesTests`) check it.
+- Contacts and call history on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`):
+  [`protocol/test-vectors/contacts-sync-v1.json`](../protocol/test-vectors/contacts-sync-v1.json) (written by
+  `protocol/tools/contacts_vectors.py`) pins the requests, statuses and pages, the ranges of calls still on the phone, when two
+  written numbers are one and what a search finds; Android (`PhonebookProtocolTest`), the Mac (`PhonebookTests`) and
+  `rust/client` check it.
 - Phone files: [`protocol/test-vectors/browse-v1.json`](../protocol/test-vectors/browse-v1.json) (written by
   `protocol/tools/browse_vectors.py`) pins the listing pages, download, thumbnail, preview and range answers and the
   media requests; Android (`BrowseVectorsTest`) and the Mac (`BrowseVectorsTests`) check it.
@@ -160,7 +165,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 18 draft; message kinds 30 core, 130 extension, 47 draft.
+v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 20 draft; message kinds 30 core, 130 extension, 57 draft.
 
 ### Feature keys
 
@@ -218,6 +223,8 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 | `remote_edit_draft1` | edition-draft | draft | no | false |
 | `machine_files_draft1` | edition-draft | draft | no | false |
 | `media_peers_draft1` | edition-draft | draft | no | false |
+| `contacts_sync_draft1` | edition-draft | draft | no | false |
+| `call_history_sync_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
 
@@ -244,7 +251,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 
 ### Messages
 
-207 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
+217 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
 
 #### `pairing.*`
 
@@ -2410,5 +2417,116 @@ Between two installs of the bridgey command only. For every request the receiver
 - `error`: with ok false: {code ([a-z_]{1,32}), message (at most 1,000 characters)}
 
 The other fields depend on the op (docs/protocol.md, Files between machines). An answer whose id nobody waits for is ignored.
+
+#### `contacts.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `contacts.status` | edition-draft | draft | phone-to-mac | contacts_sync_draft1 | yes | messageId | 256 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.changed` | edition-draft | draft | phone-to-mac | contacts_sync_draft1 | yes | messageId | 256 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.sync` | edition-draft | draft | mac-to-phone | contacts_sync_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.page` | edition-draft | draft | phone-to-mac | contacts_sync_draft1 | yes | messageId | 40,960 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.photos` | edition-draft | draft | mac-to-phone | contacts_sync_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.photos_result` | edition-draft | draft | phone-to-mac | contacts_sync_draft1 | yes | messageId | 40,960 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+
+`contacts.status`
+
+- `version`: integer, 1
+- `access`: on | off | unavailable: READ_CONTACTS allowed, not allowed, or not in this build (an unknown value reads as off)
+
+Sent after each features.update that shows the key on both sides, and when the permission changes. With on the computer syncs; with anything else it deletes its copy.
+
+`contacts.changed`
+
+- `version`: integer, 1
+
+Something changed on the phone: the computer syncs from its cursor. At most one every 5 seconds.
+
+`contacts.sync`
+
+- `version`: integer, 1
+- `requestId`: string, UUID
+- `since`: optional string, 1 to 128 printable ASCII characters: the cursor of the last page, exactly as the phone sent it (absent: from the start)
+- `limit`: integer, 1 to 200
+
+Answered by `contacts.page`.
+
+At most 60 in 10 seconds per computer, counted with contacts.photos for contacts; more are answered with error rate_limited, and the computer waits 10 seconds.
+
+`contacts.page`
+
+- `version`: integer, 1
+- `requestId`: string, echoes the request
+- `contacts`: array of at most 200 {id (integer, at least 1), name (1 to 128), starred (optional boolean), numbers (1 to 8 {address (1 to 64), label (optional, at most 32)}), photo (optional string, 1 to 32: changes when the photo does)}, new or changed since the cursor; an invalid contact is dropped
+- `removed`: array of at most 2,000 integers: contacts that are gone or have no number left (missing reads as none; an invalid one is dropped)
+- `cursor`: string, 1 to 128 printable ASCII characters, required without error: where the next sync starts. Opaque to the computer
+- `more`: boolean: ask again from cursor now
+- `reset`: boolean: the cursor is not this phone's any more, so the computer deletes its copy and starts without one; the page is then empty
+- `error`: optional: disabled | permission | unavailable | rate_limited (an unknown one reads as unavailable; the page is then empty and has no cursor)
+
+Changes in the order they happened, so a page never skips one and an interrupted copy goes on where it stopped. A computer keeps at most 10,000 contacts.
+
+`contacts.photos`
+
+- `version`: integer, 1
+- `requestId`: string, UUID
+- `ids`: array of 1 to 8 different integers, at least 1: contacts whose photo the computer does not have yet
+
+Answered by `contacts.photos_result`.
+
+One request at a time. A computer keeps at most 1,000 photos, starred contacts first.
+
+`contacts.photos_result`
+
+- `version`: integer, 1
+- `requestId`: string, echoes the request
+- `photos`: array of at most 8 {id, photo (the contact's photo value), data (base64 JPEG, at most 3,072 bytes and 96 by 96 pixels)}; a contact without a photo is left out, an invalid entry is dropped
+- `error`: optional, as contacts.page (photos is then empty)
+
+#### `calllog.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `calllog.status` | edition-draft | draft | phone-to-mac | call_history_sync_draft1 | yes | messageId | 256 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `calllog.changed` | edition-draft | draft | phone-to-mac | call_history_sync_draft1 | yes | messageId | 256 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `calllog.sync` | edition-draft | draft | mac-to-phone | call_history_sync_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `calllog.page` | edition-draft | draft | phone-to-mac | call_history_sync_draft1 | yes | messageId | 40,960 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+
+`calllog.status`
+
+- `version`: integer, 1
+- `access`: on | off | unavailable: READ_CALL_LOG allowed, not allowed, or not in this build (an unknown value reads as off)
+
+Sent after each features.update that shows the key on both sides, and when the permission changes. With on the computer syncs; with anything else it deletes its copy.
+
+`calllog.changed`
+
+- `version`: integer, 1
+
+Something changed on the phone: the computer syncs from its cursor. At most one every 5 seconds.
+
+`calllog.sync`
+
+- `version`: integer, 1
+- `requestId`: string, UUID
+- `since`: optional string, 1 to 128 printable ASCII characters: the cursor of the last page, exactly as the phone sent it (absent: from the start)
+- `limit`: integer, 1 to 200
+
+Answered by `calllog.page`.
+
+At most 60 in 10 seconds per computer, counted with contacts.photos for contacts; more are answered with error rate_limited, and the computer waits 10 seconds.
+
+`calllog.page`
+
+- `version`: integer, 1
+- `requestId`: string, echoes the request
+- `calls`: array of at most 200 {id (integer, at least 1), address (at most 64; empty for a private or unknown number), name (optional, at most 128), type: incoming | outgoing | missed | rejected | blocked | voicemail (an unknown type reads as incoming), date (Unix ms), duration (seconds, at least 0), sim (optional, at most 64: the SIM's label, on a phone with two)}, new or changed since the cursor; an invalid call is dropped
+- `present`: with more false only: array of at most 1,000 [first, last] ranges of call ids, ascending and apart, that the phone still has among its newest 1,000 calls. The computer deletes every call outside them; missing deletes nothing, and a malformed list makes the page malformed
+- `cursor`: string, 1 to 128 printable ASCII characters, required without error: where the next sync starts. Opaque to the computer
+- `more`: boolean: ask again from cursor now
+- `reset`: boolean: the cursor is not this phone's any more, so the computer deletes its copy and starts without one; the page is then empty
+- `error`: optional: disabled | permission | unavailable | rate_limited (an unknown one reads as unavailable; the page is then empty and has no cursor)
+
+Android keeps no list of deleted calls, so present says what is left. A computer keeps the newest 1,000 calls.
 
 <!-- END GENERATED -->

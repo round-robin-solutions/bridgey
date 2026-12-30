@@ -246,6 +246,7 @@
 "setup.a.messages.no" = "No, load them from the phone each time";
 "setup.bundle.messages" = "Read and answer your phone’s texts here.";
 "reset.item.textMessages" = "Text messages kept on this Mac (your phone keeps them)";
+"reset.item.phonebook" = "Contacts and call history kept on this Mac";
 "setup.a.updates.earlyAuto" = "Early, all devices update automatically";
 "setup.a.updates.newestAuto" = "Newest every day, all devices update automatically";
 "setup.summary.sync" = "Settings stay the same on your devices";

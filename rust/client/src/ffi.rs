@@ -138,6 +138,8 @@ pub enum BridgeyEventKind {
     Screen = 35,
     /// A Mac's screen (BRIDGEY_PHONE_AREA_DISPLAY), as Sms.
     Display = 36,
+    /// Contacts and call history kept here (BRIDGEY_PHONE_AREA_PHONEBOOK), as Sms.
+    Phonebook = 37,
 }
 
 /// Which of the phone's own features a `bridgey_phone` command is for.
@@ -154,6 +156,8 @@ pub enum BridgeyPhoneArea {
     Screen = 4,
     /// A Mac's screen and control of it (`screen_control_draft1`): this device as the viewer and controller.
     Display = 5,
+    /// The phone's contacts and call history kept here (`contacts_sync_draft1`, `call_history_sync_draft1`).
+    Phonebook = 6,
 }
 
 /// Bytes owned by the library: UTF-8, NUL-terminated for convenience, `len` without the NUL. `ptr` is NULL when
@@ -383,6 +387,7 @@ fn to_c(event: Event) -> BridgeyEvent {
                 crate::phone::Area::PhoneFiles => K::PhoneFiles,
                 crate::phone::Area::Screen => K::Screen,
                 crate::phone::Area::Display => K::Display,
+                crate::phone::Area::Phonebook => K::Phonebook,
             };
             (kind, 0, id, Some(device_id), Some(what), Some(json), None)
         }
@@ -1042,6 +1047,7 @@ pub unsafe extern "C" fn bridgey_phone(handle: u64, area: u32, device_id: *const
             3 => crate::phone::Area::PhoneFiles,
             4 => crate::phone::Area::Screen,
             5 => crate::phone::Area::Display,
+            6 => crate::phone::Area::Phonebook,
             _ => return give(crate::phone::error("invalid").to_string()),
         };
         let (Ok(Some(id)), Ok(Some(command))) = (arg(device_id), arg(command)) else { return give(crate::phone::error("invalid").to_string()) };

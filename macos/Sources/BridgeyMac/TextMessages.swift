@@ -118,6 +118,10 @@ final class TextMessages: ObservableObject {
     var isAvailable: (_ phoneID: String) -> Bool = { _ in false }
     /// Settings > Text messages > Keep conversations on this Mac.
     var keepOnDisk: () -> Bool = { true }
+    /// The name for a number from the contacts kept on this Mac (Phonebook), for conversations the phone sent without one.
+    var nameFor: (_ phoneID: String, _ address: String) -> String? = { _, _ in nil }
+    /// New message: the contacts kept on this Mac that match.
+    var keptContacts: (_ phoneID: String, _ query: String) -> [SmsContact] = { _, _ in [] }
     /// A reply from a notification did not go (the Mac says so in a notification).
     var onReplyFailed: (SmsOutgoing) -> Void = { _ in }
     var now: () -> Date = Date.init
@@ -136,6 +140,8 @@ final class TextMessages: ObservableObject {
     private var failedImages: Set<String> = []
     private var saveScheduled: Set<String> = []
     private var contactsRequest: String?
+    /// Names that came from `nameFor`, by phone and address: shown, never written with the conversations.
+    private var lentNames: [String: [String: String]] = [:]
     private var contactsAsked = ""
     /// The bytes behind `images`, for Quick Look, Save and drags; in memory only, and gone with them.
     private var imageData: [String: Data] = [:]
@@ -217,6 +223,7 @@ final class TextMessages: ObservableObject {
         disconnected(phoneID)
         phones.removeValue(forKey: phoneID)
         management.removeValue(forKey: phoneID)
+        lentNames.removeValue(forKey: phoneID)
         drafts.removeValue(forKey: phoneID)
         SmsPictureFiles.clear(phoneID: phoneID)
         SmsLinks.forgetAll()
@@ -255,7 +262,7 @@ final class TextMessages: ObservableObject {
     /// Keep conversations on this Mac changed: off deletes the files (memory stays for this run).
     func keepOnDiskChanged(_ keep: Bool) {
         if keep {
-            for (id, phone) in phones { store.save(phone.cache, for: id) }
+            for (id, phone) in phones { store.save(saved(id, phone.cache), for: id) }
         } else {
             store.deleteCaches()
         }
@@ -277,6 +284,40 @@ final class TextMessages: ObservableObject {
         if keepOnDisk(), let cache = store.load(phoneID) { phone.cache = cache }
         phones[phoneID] = phone
         if management[phoneID] == nil, let saved = store.loadManagement(phoneID) { management[phoneID] = saved }
+        namesChanged(phoneID)
+    }
+
+    /// Conversations or contacts changed: a number the phone gave no name for shows the contact's, or its own again.
+    func namesChanged(_ phoneID: String) {
+        guard var threads = phones[phoneID]?.cache.threads, !threads.isEmpty else { return }
+        let before = threads
+        let old = lentNames[phoneID] ?? [:]
+        var lent: [String: String] = [:]
+        for thread in threads.indices {
+            for index in threads[thread].participants.indices {
+                let participant = threads[thread].participants[index]
+                // A name the phone sent stays.
+                if let name = participant.name, name != old[participant.address] { continue }
+                let name = nameFor(phoneID, participant.address)
+                threads[thread].participants[index].name = name
+                lent[participant.address] = name
+            }
+        }
+        lentNames[phoneID] = lent
+        if threads != before { update(phoneID) { $0.cache.threads = threads } }
+    }
+
+    /// The conversations as they are written: without the names lent by contacts, which have a switch of their own.
+    private func saved(_ phoneID: String, _ cache: SmsCache) -> SmsCache {
+        guard let lent = lentNames[phoneID], !lent.isEmpty else { return cache }
+        var copy = cache
+        for thread in copy.threads.indices {
+            for index in copy.threads[thread].participants.indices {
+                let participant = copy.threads[thread].participants[index]
+                if let name = participant.name, lent[participant.address] == name { copy.threads[thread].participants[index].name = nil }
+            }
+        }
+        return copy
     }
 
     // MARK: Receiving
@@ -668,6 +709,15 @@ final class TextMessages: ObservableObject {
         if let previous = contactsRequest { pending.removeValue(forKey: previous) }
         contactsRequest = nil
         contactsQuery = nil
+        // The contacts kept here answer at once, with the phone away too; the phone is asked only when they have nobody.
+        let asked = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let kept = asked.isEmpty ? [] : keptContacts(phoneID, asked)
+        if !kept.isEmpty {
+            contactResults = Array(kept.prefix(20))
+            contactsQuery = asked
+            contactsSearching = false
+            return
+        }
         let id = newRequestID()
         guard let payload = SmsRequests.contacts(id, query: query),
               request(SmsKinds.contacts, payload, as: .contacts(phoneID: phoneID), id: id) else {
@@ -918,6 +968,7 @@ final class TextMessages: ObservableObject {
     /// After the cache changed: what this Mac deleted stays out of it, and archives, tombstones and
     /// read points that newer messages or the phone ended go.
     private func applyManagement(_ phoneID: String) {
+        namesChanged(phoneID)
         guard var manage = management[phoneID], !manage.isEmpty else { return }
         manage.reconcile(with: data(phoneID).cache)
         update(phoneID) { phone in
@@ -949,14 +1000,14 @@ final class TextMessages: ObservableObject {
             guard let self else { return }
             self.saveScheduled.remove(phoneID)
             guard self.keepOnDisk(), let phone = self.phones[phoneID] else { return }
-            self.store.save(phone.cache, for: phoneID)
+            self.store.save(self.saved(phoneID, phone.cache), for: phoneID)
         }
     }
 
     /// Saves now (tests, and before the app quits).
     func flush() {
         guard keepOnDisk() else { return }
-        for id in saveScheduled { if let phone = phones[id] { store.save(phone.cache, for: id) } }
+        for id in saveScheduled { if let phone = phones[id] { store.save(saved(id, phone.cache), for: id) } }
         saveScheduled.removeAll()
     }
 }

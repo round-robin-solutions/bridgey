@@ -163,6 +163,11 @@
                                     <Ellipse Fill="{ThemeResource BrandTintBlueBrush}" />
                                     <TextBlock Text="{x:Bind Initials, Mode=OneWay}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                FontFamily="{StaticResource BrandHeadingFont}" FontWeight="SemiBold" Foreground="{ThemeResource BrandTintBlueInkBrush}" />
+                                    <Ellipse Visibility="{x:Bind HasPhoto, Mode=OneWay}">
+                                        <Ellipse.Fill>
+                                            <ImageBrush ImageSource="{x:Bind views:MessagesPage.Picture(Photo), Mode=OneWay}" Stretch="UniformToFill" />
+                                        </Ellipse.Fill>
+                                    </Ellipse>
                                 </Grid>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                                     <TextBlock Text="{x:Bind Title, Mode=OneWay}" Foreground="{ThemeResource BrandOnBrush}" FontWeight="SemiBold"
@@ -182,14 +187,14 @@
                                             AutomationProperties.Name="WhatsApp video call" ToolTipService.ToolTip="WhatsApp video call">
                                         <FontIcon Glyph="&#xE714;" FontSize="14" />
                                     </Button>
-                                    <Button Style="{StaticResource RowAction}" Click="{x:Bind Call}" Visibility="{x:Bind CanCall, Mode=OneWay}"
+                                    <Button Style="{StaticResource RowAction}" Click="{x:Bind Call}" Visibility="{x:Bind CanCallNow, Mode=OneWay}"
                                             Background="{ThemeResource BrandTintGreenBrush}" AutomationProperties.Name="Call" ToolTipService.ToolTip="Call (Enter)">
                                         <FontIcon Glyph="&#xE717;" FontSize="14" Foreground="{ThemeResource BrandTintGreenInkBrush}" />
                                     </Button>
                                 </StackPanel>
                                 <Grid.ContextFlyout>
                                     <MenuFlyout>
-                                        <MenuFlyoutItem Text="Call" Click="{x:Bind Call}" IsEnabled="{x:Bind CanCall, Mode=OneWay}" />
+                                        <MenuFlyoutItem Text="Call" Click="{x:Bind Call}" IsEnabled="{x:Bind CanCallNow, Mode=OneWay}" />
                                         <MenuFlyoutItem Text="Copy number" Click="OnCopyNumber" Tag="{x:Bind Number, Mode=OneWay}" IsEnabled="{x:Bind CanCall, Mode=OneWay}" />
                                         <MenuFlyoutItem Text="Open in WhatsApp on this PC" Click="OnWhatsAppHere" Tag="{x:Bind Number, Mode=OneWay}" IsEnabled="{x:Bind CanCall, Mode=OneWay}" />
                                     </MenuFlyout>

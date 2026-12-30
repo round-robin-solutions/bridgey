@@ -385,6 +385,21 @@ class PairingCoordinator(
         diagnose = { outcome -> diagnostics.record("dialer", "call", outcome = outcome) },
     )
 
+    /**
+     * Contacts and call history kept on computers (drafts `contacts_sync_draft1`, `call_history_sync_draft1`): each its own
+     * switch and permission per computer. Protocol 2 only, never for servers or other phones.
+     */
+    val phonebook = dev.bridgey.android.phonebook.PhonebookServer(
+        source = dev.bridgey.android.phonebook.PhonebookProvider(appContext),
+        scope = scope,
+        localEnabled = ::phonebookAllowed,
+        peers = { book -> registry.connectedIds().filter { phonebookAvailable(it, book) } },
+        send = ::sendPhonebookPayload,
+    )
+
+    /** Computers that last heard whether each may be read (on at both ends). */
+    private val phonebookPeers = java.util.Collections.newSetFromMap(ConcurrentHashMap<Pair<String, dev.bridgey.android.phonebook.Book>, Boolean>())
+
     /** Macs that last heard this phone's Calls window status (the feature on at both ends). */
     private val dialerPeers = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
@@ -930,6 +945,7 @@ class PairingCoordinator(
                 phoneControlPolicy()
                 smsAvailabilityChanged()
                 dialerAvailabilityChanged()
+                phonebookAvailabilityChanged()
                 // Files turned on while the computer is connected: what waits for it can go.
                 registry.connectedIds().forEach { id -> scope.launch { waitingFiles.deviceReady(id) } }
                 scope.launch(Dispatchers.Main.immediate) { callQuietPolicyChanged(); phoneMedia.peersChanged() }
@@ -1593,6 +1609,7 @@ class PairingCoordinator(
         recordFocus(focusSync.forget(deviceId))
         settingsSync.forget(deviceId)
         dialer.forget(deviceId)
+        phonebook.forget(deviceId)
         phoneControlForget(deviceId)
         autoClipboardTracker.clear(deviceId)
         clearClipboardCache()
@@ -4021,6 +4038,7 @@ class PairingCoordinator(
         updates?.disconnected(deviceId)
         if (smsPeers.remove(deviceId)) sms.peerGone(deviceId)
         if (dialerPeers.remove(deviceId)) dialer.peerGone(deviceId)
+        dev.bridgey.android.phonebook.Book.entries.forEach { if (phonebookPeers.remove(deviceId to it)) phonebook.peerGone(deviceId, it) }
         health.disconnected(deviceId, reason, System.currentTimeMillis())
         syncConnectPeers()
         // The power state at the moment of the drop: Doze, screen, saver, standby bucket, exemption.
@@ -4639,6 +4657,7 @@ class PairingCoordinator(
             "calls.request" -> receiveCallRequest(current, message)
             // Every kind in DialerKinds.fromMac (DialerProtocolTest checks this line lists them all).
             "dialer.contacts", "dialer.recents", "dialer.call" -> receiveDialerMessage(current, message)
+            in dev.bridgey.android.phonebook.PhonebookKinds.fromComputer -> receivePhonebookMessage(current, message)
             "find.start" -> {
                 if (current.agent && !admitAgentRequest(
                         current, message, dev.bridgey.android.agents.AgentGrant.RING,
@@ -6038,6 +6057,8 @@ class PairingCoordinator(
             settings.isEnabled(BridgeyFeature.CALL_QUIET, current.remoteDeviceId) && current.envelopeKey != null)
         // Calls window: protocol 2 only, like call quieting.
         featureValues.put(BridgeyFeature.DIALER.key, dialerAllowed(current.remoteDeviceId))
+        // Contacts and call history on computers: protocol 2 only, each allowed for this computer, never for a phone.
+        dev.bridgey.android.phonebook.Book.entries.forEach { featureValues.put(phonebookFeature(it).key, phonebookAllowed(current.remoteDeviceId, it)) }
         // Draft, edition only: images, files and long text through clipboard offers.
         featureValues.put(
             CLIPBOARD_FILES_FEATURE_KEY,
@@ -6148,7 +6169,10 @@ class PairingCoordinator(
         val phoneControl = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.control.PHONE_CONTROL_FEATURE_KEY)
         registry.update(deviceId) { state ->
             state.copy(
-                remoteFeatures = received + (BridgeyFeature.SCREEN_CONTROL to screenControl),
+                remoteFeatures = received + (BridgeyFeature.SCREEN_CONTROL to screenControl) +
+                    (BridgeyFeature.CONTACTS_SYNC to decodeFeatureFlag(plaintext, dev.bridgey.android.phonebook.CONTACTS_SYNC_FEATURE_KEY)) +
+                    (BridgeyFeature.CALL_HISTORY_SYNC to decodeFeatureFlag(plaintext, dev.bridgey.android.phonebook.CALL_HISTORY_SYNC_FEATURE_KEY)),
+                remotePhone = decodeFeatureFlag(plaintext, NOTIFICATION_APP_OFF_FEATURE_KEY),
                 remoteClipboardFiles = drafts[CLIPBOARD_FILES_FEATURE_KEY] == true,
                 remoteFolders = drafts[dev.bridgey.android.folders.FOLDERS_FEATURE_KEY] == true,
                 remotePlaces = drafts[dev.bridgey.android.folders.PLACES_FEATURE_KEY] == true,
@@ -6243,6 +6267,15 @@ class PairingCoordinator(
             dialer.peerReady(deviceId)
         } else if (dialerPeers.remove(deviceId)) {
             dialer.peerGone(deviceId)
+        }
+        // Contacts and call history: each map that shows a key on both sides is answered with whether they may be read.
+        dev.bridgey.android.phonebook.Book.entries.forEach { book ->
+            if (phonebookAvailable(deviceId, book)) {
+                phonebookPeers.add(deviceId to book)
+                phonebook.peerReady(deviceId, book)
+            } else if (phonebookPeers.remove(deviceId to book)) {
+                phonebook.peerGone(deviceId, book)
+            }
         }
         // Connect anywhere: where this phone can be reached, and the pair check, once per map.
         if (connectAvailable(deviceId)) sendConnectAddresses(current)
@@ -6438,7 +6471,11 @@ class PairingCoordinator(
     }
 
     /** Permissions or SIMs may have changed (the app came to the front): the Macs hear a changed status. */
-    fun smsPermissionsChanged() = sms.refresh()
+    fun smsPermissionsChanged() {
+        sms.refresh()
+        // Text messages asks for contacts too.
+        phonebook.refresh()
+    }
 
     /** sms.* to one Mac, only while its latest map shows sms_draft1. Pages and images use the media lane. */
     private fun sendSmsPayload(deviceId: String, kind: String, payload: JSONObject): Boolean {
@@ -6495,7 +6532,10 @@ class PairingCoordinator(
     }
 
     /** Permissions or SIMs may have changed (the app came to the front): the Macs hear a changed status. */
-    fun dialerPermissionsChanged() = dialer.refresh()
+    fun dialerPermissionsChanged() {
+        dialer.refresh()
+        phonebook.refresh()
+    }
 
     /** dialer.* to one Mac, only while its latest map shows dialer_draft1. Result pages use the media lane. */
     private fun sendDialerPayload(deviceId: String, kind: String, payload: JSONObject): Boolean {
@@ -6523,6 +6563,55 @@ class PairingCoordinator(
         // A Mac that asks while it is not allowed here hears the map again (and the request is refused).
         if (!dialerAllowed(current.remoteDeviceId)) sendFeatureState(current)
         dialer.receive(current.remoteDeviceId, message.kind, data)
+    }
+
+    // MARK: Contacts and call history on computers (drafts contacts_sync_draft1, call_history_sync_draft1)
+
+    private fun phonebookFeature(book: dev.bridgey.android.phonebook.Book): BridgeyFeature = when (book) {
+        dev.bridgey.android.phonebook.Book.CONTACTS -> BridgeyFeature.CONTACTS_SYNC
+        dev.bridgey.android.phonebook.Book.CALLS -> BridgeyFeature.CALL_HISTORY_SYNC
+    }
+
+    /** The switch is on, [deviceId] is allowed, on protocol 2, and it is neither a server nor another phone. */
+    private fun phonebookAllowed(deviceId: String, book: dev.bridgey.android.phonebook.Book): Boolean =
+        !isAgent(deviceId) && settings.isEnabled(phonebookFeature(book), deviceId) &&
+            registry.session(deviceId)?.envelopeKey != null && registry.state(deviceId)?.remotePhone != true
+
+    /** Allowed here, and the computer's latest map shows the key. */
+    private fun phonebookAvailable(deviceId: String, book: dev.bridgey.android.phonebook.Book): Boolean =
+        phonebookAllowed(deviceId, book) && registry.state(deviceId)?.remoteFeatures?.get(phonebookFeature(book)) == true
+
+    private fun phonebookAvailabilityChanged() {
+        dev.bridgey.android.phonebook.Book.entries.forEach { book ->
+            val available = registry.connectedIds().filter { phonebookAvailable(it, book) }.toSet()
+            available.filter { phonebookPeers.add(it to book) }.forEach { phonebook.peerReady(it, book) }
+            phonebookPeers.filter { it.second == book && it.first !in available }.forEach { peer ->
+                phonebookPeers.remove(peer)
+                phonebook.peerGone(peer.first, book)
+            }
+        }
+        phonebook.refresh()
+    }
+
+    /** contacts.* and calllog.* to one computer, only while its latest map shows that key. Pages use the media lane. */
+    private fun sendPhonebookPayload(deviceId: String, book: dev.bridgey.android.phonebook.Book, kind: String, payload: JSONObject): Boolean {
+        val current = registry.session(deviceId) ?: return false
+        if (current.agent || current.pairingKey == null || registry.state(deviceId)?.remoteFeatures?.get(phonebookFeature(book)) != true) return false
+        val data = payload.toString().toByteArray(Charsets.UTF_8)
+        return if (kind == book.statusKind || kind == book.changedKind) sendEncrypted(current, kind, data) else sendEncryptedLow(current, kind, data)
+    }
+
+    /** A computer's request: decrypted and replay-checked here; malformed or undecryptable ones are dropped. */
+    private fun receivePhonebookMessage(current: Session, message: Message) {
+        if (current.agent || !registry.isActive(current) || message.sessionId != current.id) return
+        val key = current.pairingKey ?: return
+        val id = message.messageId ?: return
+        if (!current.acceptMessageId(id)) return
+        val data = Crypto.decrypt(key, message.nonce ?: return, message.ciphertext ?: return) ?: return
+        val book = if (message.kind == dev.bridgey.android.phonebook.PhonebookKinds.CALLS_SYNC) dev.bridgey.android.phonebook.Book.CALLS else dev.bridgey.android.phonebook.Book.CONTACTS
+        // A computer that asks while it is not allowed here hears the map again (and the request is refused).
+        if (!phonebookAllowed(current.remoteDeviceId, book)) sendFeatureState(current)
+        phonebook.receive(current.remoteDeviceId, message.kind, data)
     }
 
     // MARK: Connect anywhere (draft connect_draft1)

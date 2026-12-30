@@ -45,6 +45,8 @@ enum SetupSetting: String, CaseIterable {
     case featureMessages, smsKeepOnMac
     // Calls
     case featureCalls, phoneLinks, ringForCalls, pauseForCalls, shortcutCall
+    /// Settings > Contacts and Call history: off until chosen; each phone is allowed in Settings.
+    case featureContactsSync, featureCallHistorySync
     // Files
     case featureFiles, receiveFolder, folderIncludeHidden, folderIncludeSystem, folderReceiveMode, folderConflict
     case tagReceivedFiles, cameraCopyToClipboard, sendImageMode, sendOptionsDetail, menuBarDropMode
@@ -164,6 +166,10 @@ enum SetupFeatures {
                      on: [.on(.featureMessages)], off: [.off(.featureMessages)], main: .featureMessages, pane: .messages),
         SetupFeature(id: "calls", title: SettingsPane.calls.title, detail: BridgeyFeature.calls.subtitle,
                      on: [.on(.featureCalls)], off: [.off(.featureCalls)], main: .featureCalls, pane: .calls),
+        SetupFeature(id: "contacts_sync", title: BridgeyFeature.contactsSync.title, detail: BridgeyFeature.contactsSync.subtitle,
+                     on: [.on(.featureContactsSync)], off: [.off(.featureContactsSync)], main: .featureContactsSync, pane: .calls),
+        SetupFeature(id: "call_history", title: BridgeyFeature.callHistorySync.title, detail: BridgeyFeature.callHistorySync.subtitle,
+                     on: [.on(.featureCallHistorySync)], off: [.off(.featureCallHistorySync)], main: .featureCallHistorySync, pane: .calls),
         SetupFeature(id: "files", title: SettingsPane.files.title, detail: BridgeyFeature.files.subtitle,
                      on: [.on(.featureFiles)], off: [.off(.featureFiles)], main: .featureFiles, pane: .files),
         SetupFeature(id: "remote", title: SettingsPane.remoteControl.title, detail: BridgeyFeature.remoteInput.subtitle,
@@ -664,6 +670,8 @@ extension SetupFacts {
             .focusShare: bool(model.focusSync.share),
             .focusFollow: bool(model.focusSync.follow),
             .featureCalls: feature(.calls),
+            .featureContactsSync: feature(.contactsSync),
+            .featureCallHistorySync: feature(.callHistorySync),
             .ringForCalls: bool(model.ringForCalls),
             .pauseForCalls: bool(model.pauseForCalls),
             .featureFiles: feature(.files),

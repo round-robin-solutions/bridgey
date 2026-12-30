@@ -2206,3 +2206,7 @@
 "cliphistory.settings.detail" = "Отправленные и полученные текст и изображения хранятся 7 дней. Пароли, коды и файлы не сохраняются.";
 "cliphistory.settings.clear" = "Очистить…";
 "cliphistory.open" = "Открыть";
+"phonebook.contacts.title" = "Контакты";
+"phonebook.history.title" = "Журнал звонков";
+"phonebook.copy" = "Хранит копию на этом Mac";
+"calls.away" = "Чтобы позвонить, подключите %@.";

@@ -134,7 +134,7 @@ final class LocalDataResetTests: XCTestCase {
     }
 
     func testItemsAndKeptListsMatchTheChoices() {
-        XCTAssertEqual(LocalDataReset.items(.activity), [.activityStream, .notificationHistory, .diagnostics, .remoteAudit, .transferHistory, .macActionsAudit, .textMessages])
+        XCTAssertEqual(LocalDataReset.items(.activity), [.activityStream, .notificationHistory, .diagnostics, .remoteAudit, .transferHistory, .macActionsAudit, .textMessages, .phonebook])
         XCTAssertEqual(LocalDataReset.items(.caches), [.codeModel, .clipboardCache, .folderJournals, .otherCaches])
         XCTAssertEqual(LocalDataReset.items(.settings), [.settings])
         let everything = Set(LocalDataReset.items(.everything))

@@ -128,14 +128,14 @@ predating this message are treated as enabling the original v1 features for
 compatibility; the later `calls`, `ping`, `links`, and `media` features are disabled unless a peer
 advertises them explicitly. Draft keys (`clipboard_files_draft1`, `remote_input_draft1`,
 `sms_codes_draft1`, `email_codes_draft1`, `mac_actions_draft1`, `links_open_draft1`, `focus_sync_draft1`, `camera_draft1`, `updates_draft1`,
-`screen_draft1`, `screen_control_draft1`, `connect_draft1`, `files_fast_draft1`, `files_resume_draft1`, `lan_first_draft1`, `lan_first_draft2`, `dialer_draft1`, and for agent devices `agent_draft1`, `notify_draft1`,
+`screen_draft1`, `screen_control_draft1`, `connect_draft1`, `files_fast_draft1`, `files_resume_draft1`, `lan_first_draft1`, `lan_first_draft2`, `dialer_draft1`, `contacts_sync_draft1`, `call_history_sync_draft1`, and for agent devices `agent_draft1`, `notify_draft1`,
 `ask_draft1`, `clipboard_request_draft1`, `agent_codes_draft1`, `agents_mirror_draft1` and `codes_detect_draft1`, and from phones
 `notification_app_off_draft1`) are optional booleans described in their own sections; a missing draft key means `false`. Macs also send
 `handoff_takeover_draft1` (always `true`): settings sync sends the Mac-only `handoff.takeover` setting only to peers that
 show it. They send `remote_edit_draft1` while remote control is on and granted to that device. Phones, Macs and computers
 send `media_peers_draft1` while Media is on for that device ([Media of every device](#media-of-every-device-media_peers_draft1)).
 
-**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 51, and a sender
+**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 54, and a sender
 sends only listed keys). A receiver reads every key it knows from any map that fits in a frame, however many other keys
 it holds, and never closes the session because a map is larger: Android and the Mac look up each key they know, and
 `rust/client` reads every listed key first and keeps unknown ones, for its host app, only until it holds 128. Keys over
@@ -3037,7 +3037,9 @@ lets an app open a screen from the background only in a few cases, so when Bridg
 the phone posts a notification that opens the call when tapped (`confirm`). Every call started
 from a Mac, by either route, is an entry in the phone's activity stream.
 
-**Contacts and recent calls.** `dialer.contacts` searches by name or number with the provider's own
+**Contacts and recent calls.** (Keeping them on the computer is a separate choice:
+[contacts and call history on a computer](#draft-contacts-and-call-history-on-a-computer-contacts_sync_draft1-call_history_sync_draft1).)
+`dialer.contacts` searches by name or number with the provider's own
 filter and answers at most 20 contacts, each with up to 8 numbers and its WhatsApp rows (the row IDs
 the Mac sends back in `dialer.call`, and the WhatsApp number). `dialer.recents` reads the newest
 calls from `CallLog.Calls` (at most 50), with the type, time, duration and the SIM. Both are read
@@ -3047,6 +3049,65 @@ window is open. Names and numbers are never logged on either side.
 **On the Mac.** "Open in WhatsApp on this Mac" opens WhatsApp Desktop's chat for that number
 (`whatsapp://send?phone=`) when an app on the Mac handles that scheme; the call is then started
 there, and its audio is the Mac's. Nothing about it goes to the phone.
+
+## Draft: contacts and call history on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`)
+
+Status: **Draft, edition only.** A computer keeps a copy of the phone's contacts, and of its newest calls, so names show and
+search works while the phone is away. One way, from the phone: a computer never changes the phone's contacts or history,
+and there is no message that could. Placing a call still needs the phone. The full contract is in `protocol/messages.json`
+(`contacts.*`, `calllog.*`); shared vectors: `protocol/test-vectors/contacts-sync-v1.json`.
+
+**Two choices.** Each key is its own switch, off by default at both ends, and each end also allows the other device by name.
+A device sets a key only for a peer it allows, on a protocol 2 session. A phone never sets them for an agent device or for
+another phone (a peer that shows `notification_app_off_draft1`); a computer never sets them for a computer or an agent
+device. Each side checks its own switch again before it answers or keeps anything. Settings sync does not carry them. The
+Play build declares neither `READ_CONTACTS` nor `READ_CALL_LOG`, does not offer the switches and never sets the keys.
+
+**What is shared.** For a contact with a phone number: the name, up to 8 numbers with their labels, starred, and a small
+photo. For a call: the number, the name the phone shows, the direction, the time, the length and, on a phone with two SIMs,
+the SIM's label. Nothing else, and no contact without a number.
+
+**Messages.** Encrypted like `sms.*` (`messageId` in the replay window, `version: 1`); requests carry a `requestId` (UUID)
+that the answer echoes.
+
+| Message | Direction | Meaning |
+| --- | --- | --- |
+| `contacts.status`, `calllog.status` | phone to computer | `access`: `on`, `off` or `unavailable`. Sent after each map that shows the key on both sides, and when the permission changes |
+| `contacts.changed`, `calllog.changed` | phone to computer | something changed; at most one every 5 seconds |
+| `contacts.sync` / `contacts.page` | computer asks, phone answers | contacts new or changed `since` a cursor, and the IDs that are gone (`removed`) |
+| `contacts.photos` / `contacts.photos_result` | computer asks, phone answers | up to 8 photos, each a JPEG of at most 3,072 bytes and 96 by 96 pixels |
+| `calllog.sync` / `calllog.page` | computer asks, phone answers | calls new or changed `since` a cursor, and on the last page the IDs still on the phone (`present`) |
+
+**Paging and the cursor.** A page has at most 200 entries and 40 KiB of plaintext. `more: true` means ask again from the new
+cursor now, so a first copy and a later sync are the same loop, and one that was interrupted goes on where it stopped. The
+cursor is text the phone wrote and only the phone reads: 1 to 128 printable ASCII characters. When it means nothing to the
+phone any more (another contacts database, a clock put back, more than 29 days or 500 deletions ago), the page says
+`reset: true` with no entries, and the computer deletes its copy and starts without a cursor. A computer accepts one reset
+per run.
+
+**On the phone.** Contacts are read in the order Android last changed them (`CONTACT_LAST_UPDATED_TIMESTAMP`, then ID), and
+deletions from Android's own list of deleted contacts, which it keeps for 30 days. The cursor also holds when Android
+created the contacts database. Android has no list of deleted calls, so the last `calllog.page` carries `present`: the IDs of
+the newest 1,000 calls as ascending `[first, last]` ranges. The computer deletes every call outside them. The phone keeps
+nothing, and watches for changes only while a computer that keeps a copy is connected.
+
+**Photos.** A contact's `photo` value changes when its picture does. After the names, the computer asks for the pictures it
+does not have, one request at a time, starred contacts first.
+
+**What a computer keeps.** Per phone, at most 10,000 contacts, 1,000 photos and the newest 1,000 calls, protected as that app
+protects its text message cache: files with permissions 0600 on the Mac and Linux, DPAPI on Windows. A copy is deleted at
+once when its switch or that phone's permission goes off on the computer, when the phone's map stops showing the key, when
+`access` is not `on`, when the phone is forgotten, and from Reset.
+The switch is the only delete control. Names that contacts lend to text conversations are not written with those
+conversations.
+
+**Limits.** At most 60 `contacts.*` requests and 60 `calllog.sync` requests in 10 seconds per computer; more are answered
+with `rate_limited`, and the computer waits 10 seconds.
+
+**Matching.** Two written numbers are the same when their last 10 digits are, or all their digits when there are fewer. Text
+with anything but digits, spaces and `+-()./`, or with fewer than 3 or more than 20 digits, is not a number, so a sender name
+is never looked up. A search finds a contact when every word typed starts a word of the name, or when at least two typed
+digits are in one of its numbers. Names and numbers are never logged on either side.
 
 ## Activity-aware notification routing (edition draft)
 

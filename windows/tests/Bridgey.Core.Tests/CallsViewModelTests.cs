@@ -43,6 +43,40 @@ public sealed class CallsViewModelTests
     private List<JsonNode> Commands(string op) =>
         _client.PhoneCommands.Where(c => c.Area == PhoneArea.Calls).Select(c => JsonNode.Parse(c.Command)!).Where(c => c["op"]!.GetValue<string>() == op).ToList();
 
+    /// <summary>Each copy needs its own switch and that phone's allowance; neither turns on the other.</summary>
+    [Fact]
+    public void Contacts_and_call_history_are_kept_only_for_an_allowed_phone()
+    {
+        var (model, _) = Connected();
+        var phone = model.Devices.Single();
+        phone.ContactsAllowed = true;
+        Assert.DoesNotContain($"feature {Phone} {SettingsViewModel.ContactsKey} True", _client.Calls);
+        model.Settings.ContactsSync = true;
+        Assert.Contains($"feature {Phone} {SettingsViewModel.ContactsKey} True", _client.Calls);
+        Assert.DoesNotContain($"feature {Phone} {SettingsViewModel.CallHistoryKey} True", _client.Calls);
+        _client.State.Devices[0].Local[SettingsViewModel.ContactsKey] = true;
+        phone.Switches.Single(s => s.Key == SettingsViewModel.ContactsKey).IsOn = false;
+        Assert.Contains($"feature {Phone} {SettingsViewModel.ContactsKey} False", _client.Calls);
+        Assert.False(phone.ContactsAllowed);
+    }
+
+    /// <summary>With the phone away the page shows what is kept here, and nothing can be called.</summary>
+    [Fact]
+    public void A_phone_that_is_away_shows_what_is_kept_and_cannot_call()
+    {
+        _settings.CallsAllowed.Add(Phone);
+        _client.State.Devices.Add(new SnapshotDevice { DeviceId = Phone, Name = "Pixel 9", Platform = "android", Local = new() { ["dialer_draft1"] = true, ["calls"] = true } });
+        _client.PhoneAnswers["state"] = """{"ok":true,"available":false,"upstream":false,"kept":{"contacts":true,"history":true},"contacts":{"kept":true},"history":{"kept":true}}""";
+        _client.PhoneAnswers["rows"] = Rows;
+        var model = new MainViewModel(_client, new SettingsViewModel(_settings, _ => { }, "Test PC"), new InlineDispatcher(), new FakeClipboard(), new FakeAlerts());
+        var calls = model.Calls;
+        Assert.Equal(Phone, calls.PhoneId);
+        Assert.Equal(["c:7", "r:500"], calls.Rows.Select(r => r.RowId));
+        Assert.False(calls.CanCall);
+        Assert.All(calls.Rows, r => Assert.False(r.CanCallNow));
+        Assert.Equal("Connect Pixel 9 to call.", calls.AudioText);
+    }
+
     [Fact]
     public void An_allowed_phone_shows_contacts_recent_calls_and_its_SIMs()
     {

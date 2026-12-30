@@ -62,6 +62,8 @@ struct SettingsCardView: View {
         case .messages: TextMessagesCard(model: model, actions: actions)
         case .calls: CallsCard(model: model, actions: actions)
         case .callsWindow: CallsWindowCard(model: model, actions: actions)
+        case .contacts: PhonebookCard(card: .contacts, book: .contacts, model: model, actions: actions)
+        case .callHistory: PhonebookCard(card: .callHistory, book: .history, model: model, actions: actions)
         case .callQuiet: CallMediaSettingsCard(model: model, actions: actions)
         case .remoteControl: RemoteControlCard(model: model, actions: actions)
         case .macScreen: MacScreenSettingsCard(model: model, actions: actions)

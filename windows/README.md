@@ -119,13 +119,14 @@ The settings that change the app's behaviour are in Settings:
 - Away from home: Connect away from home, on, and its status;
 - Text messages, off, and Keep conversations on this PC (on);
 - the Calls window, off, the phones it may call through (each off until allowed), Call from (Ask each time), Show
-  WhatsApp calls (on) and Recent calls (last 20);
+  WhatsApp calls (on) and Recent calls (last 20); Contacts and Call history, each off and each with the phones whose copy
+  this PC keeps (encrypted for the Windows user);
 - Remote control: Show phone screens, off;
 - Links (on) and Open links right away (on), Browser extensions (off: the extension's native messaging host for
   Chrome, Edge, Brave and Firefox, [docs](../docs/browser-extensions.md)), Media controls (off), Battery, Find device
   and Ping (on);
 - for each paired device, its own Clipboard, Files, Battery, Find device, Ping, Notifications, Links, Media controls,
-  Text messages, Calls window and Phone screen switches;
+  Text messages, Calls window, Contacts, Call history and Phone screen switches;
 - Updates: the channel (the build's own: Beta for a beta), Check for updates when Bridgey opens (on, at most every
   six hours), Check now and Install;
 - start at sign-in, on by default;

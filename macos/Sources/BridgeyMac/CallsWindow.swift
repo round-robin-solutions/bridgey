@@ -48,6 +48,10 @@ struct CallsModel {
     var askingSim: CallsTarget?
     var showWhatsApp = true
     var whatsAppOnMac = false
+    /// The phone is away, so what is kept here shows and nothing can be called.
+    var away = false
+    /// A contact's photo, where contacts are kept on this Mac.
+    var photo: (Int) -> NSImage? = { _ in nil }
     /// Text messages is on for this phone, so numbers offer Message.
     var canMessage = false
     var calling: CallsTarget?
@@ -120,7 +124,7 @@ enum CallsWindowController {
     static func show(pairing: PairingCoordinator, phoneID: String? = nil) {
         if let phoneID { selection.selectPhone(phoneID) }
         if window == nil {
-            let root = CallsLiveView(pairing: pairing, calls: pairing.phoneCalls, settings: pairing.observedSettings, selection: selection)
+            let root = CallsLiveView(pairing: pairing, calls: pairing.phoneCalls, phonebook: pairing.phonebook, settings: pairing.observedSettings, selection: selection)
             let created = NSWindow(contentViewController: NSHostingController(rootView: root))
             created.title = L10n.text("calls.window", fallback: "Calls")
             created.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -179,6 +183,7 @@ private final class CallsWindowDelegate: NSObject, NSWindowDelegate {
 private struct CallsLiveView: View {
     @ObservedObject var pairing: PairingCoordinator
     @ObservedObject var calls: PhoneCalls
+    @ObservedObject var phonebook: Phonebook
     @ObservedObject var settings: BridgeySettings
     @ObservedObject var selection: CallsSelection
     @AppStorage("settings.reduceMotion") private var reduceMotion = false
@@ -200,7 +205,7 @@ private struct CallsLiveView: View {
             if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
             keyMonitor = nil
         }
-        .onChange(of: pairing.callsPhones.map(\.id)) { _ in reconcile() }
+        .onChange(of: pairing.callsWindowPhones.map(\.id)) { _ in reconcile() }
         .onChange(of: selection.focusToken) { _ in
             // A newly shown window starts at the newest call.
             if selection.query.isEmpty { selection.selection = nil }
@@ -230,22 +235,29 @@ private struct CallsLiveView: View {
     }
 
     private func reconcile() {
-        let phones = pairing.callsPhones
+        let phones = pairing.callsWindowPhones
         if phones.first(where: { $0.id == selection.phoneID }) == nil { selection.selectPhone(phones.first?.id) }
         if let phoneID, pairing.callsAvailable(for: phoneID) { calls.loadRecents(phoneID) }
     }
 
     private var model: CallsModel {
         var model = CallsModel()
-        model.phones = pairing.callsPhones.map { CallsPhoneItem(id: $0.id, name: $0.name) }
+        model.phones = pairing.callsWindowPhones
         model.phoneID = phoneID
         model.phoneName = model.phones.first { $0.id == phoneID }?.name ?? ""
         model.availability = phoneID.map(pairing.callsAvailability(for:)) ?? .noPhone
         let data = phoneID.map(calls.data) ?? CallsPhoneData()
         model.status = data.status
         model.query = selection.query
-        let contacts = calls.contactsQuery == selection.query.trimmingCharacters(in: .whitespacesAndNewlines) ? calls.contacts : []
-        model.rows = callsRows(query: selection.query, contacts: contacts, recents: data.recents, limit: settings.callsRecentCount)
+        model.away = data.status == nil
+        let typed = selection.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var contacts = calls.contactsQuery == typed ? calls.contacts : []
+        // Until the phone answers, and while it is away: the contacts kept here.
+        if contacts.isEmpty, !typed.isEmpty, let phoneID {
+            contacts = phonebook.search(typed, phoneID: phoneID, limit: DialerLimits.contacts).map(\.dialer)
+        }
+        if let phoneID { model.photo = { [phonebook] in phonebook.photo($0, phoneID: phoneID) } }
+        model.rows = callsRows(query: selection.query, contacts: contacts, recents: phoneID.map(pairing.knownRecents) ?? [], limit: settings.callsRecentCount)
         model.selection = selection.selection
         model.simPreference = settings.callsSim
         model.pickedSim = selection.pickedSim ?? callsInitialSim(preference: settings.callsSim, sims: model.sims)
@@ -307,6 +319,7 @@ private struct CallsLiveView: View {
     }
 
     private func callNumber(_ number: String) {
+        guard !model.away else { return }
         let sims = phoneID.map(calls.data)?.status?.sims ?? []
         switch callsSimDecision(preference: settings.callsSim, sims: sims, picked: selection.pickedSim) {
         case .phoneDefault: send(number, subId: nil)
@@ -363,7 +376,7 @@ private struct CallsLiveView: View {
                 }
                 return true
             }
-            if flags.isEmpty, let number = current.primaryNumber, current.calling == nil {
+            if flags.isEmpty, let number = current.primaryNumber, current.calling == nil, !current.away {
                 callNumber(number)
                 return true
             }
@@ -601,10 +614,10 @@ private struct CallButton: View {
                         }
                     }
                     .frame(width: 60, height: 60)
-                    .opacity(model.primaryNumber == nil ? 0.4 : 1)
+                    .opacity(model.primaryNumber == nil || model.away ? 0.4 : 1)
                 }
                 .buttonStyle(PressScaleStyle())
-                .disabled(model.primaryNumber == nil || model.calling != nil)
+                .disabled(model.primaryNumber == nil || model.calling != nil || model.away)
                 .help(L10n.text("calls.call.help", fallback: "Call (Return)"))
                 .accessibilityLabel(L10n.text("calls.call", fallback: "Call"))
                 .transition(.opacity)
@@ -704,6 +717,8 @@ private struct CallsList: View {
             if model.status?.contacts == .unavailable { return L10n.text("calls.empty.contactsUnavailable", fallback: "Type a number to call it.") }
             return model.searching ? "" : L10n.text("calls.empty.noMatch", fallback: "No contacts match.")
         }
+        // The line below already says to connect the phone.
+        if model.away { return "" }
         switch model.status?.recents {
         case .off?: return String(format: L10n.text("calls.empty.recentsOff", fallback: "Allow Call history in Bridgey on %@ to see recent calls here."), phone)
         case .unavailable?: return String(format: L10n.text("calls.empty.recentsUnavailable", fallback: "%@ doesn\u{2019}t share recent calls. Type a number or a name."), phone)
@@ -734,6 +749,14 @@ private struct CallsList: View {
                 }
                 .id(notice.id)
                 .transition(reduce ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
+            } else if model.away {
+                HStack(spacing: 8) {
+                    Image(systemName: "iphone.slash").foregroundStyle(c.on2)
+                    Text(String(format: L10n.text("calls.away", fallback: "Connect %@ to call."), model.phoneName))
+                        .font(BrandFont.body(12)).foregroundStyle(c.on2).lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .transition(.opacity)
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "speaker.wave.2").foregroundStyle(c.on2)
@@ -798,7 +821,12 @@ private struct CallsRowView: View {
             Circle().fill(row.isMissed ? c.warn.opacity(0.14) : c.tb)
             switch row {
             case .number: Image(systemName: "phone.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(c.tbi)
-            case let .contact(contact): Text(callsInitials(contact.name)).font(BrandFont.body(13, .semibold)).foregroundStyle(c.tbi)
+            case let .contact(contact):
+                if let photo = model.photo(contact.id) {
+                    Image(nsImage: photo).resizable().scaledToFill().frame(width: 34, height: 34).clipShape(Circle())
+                } else {
+                    Text(callsInitials(contact.name)).font(BrandFont.body(13, .semibold)).foregroundStyle(c.tbi)
+                }
             case let .recent(call):
                 if let name = call.name { Text(callsInitials(name)).font(BrandFont.body(13, .semibold)).foregroundStyle(row.isMissed ? c.warn : c.tbi) } else {
                     Image(systemName: "person.fill").font(.system(size: 14)).foregroundStyle(row.isMissed ? c.warn : c.tbi)
@@ -825,7 +853,7 @@ private struct CallsRowView: View {
         case let .recent(call):
             HStack(spacing: 5) {
                 Image(systemName: call.type.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(row.isMissed ? c.warn : c.on2)
-                Text(([call.type.outcome, call.name != nil ? call.address : nil, callsRelativeTime(call.at, now: model.now), callsDuration(call.duration)] as [String?])
+                Text(([call.type.outcome, call.name != nil ? call.address : nil, callsRelativeTime(call.at, now: model.now), callsDuration(call.duration), call.sim] as [String?])
                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
                     .font(BrandFont.body(11)).foregroundStyle(row.isMissed ? c.warn : c.on2).lineLimit(1)
                 if model.showsSims, let sub = call.subId, let slot = model.sims.first(where: { $0.subId == sub })?.slot {
@@ -854,7 +882,7 @@ private struct CallsRowView: View {
             if let number = row.number, messages(number) {
                 RowAction(symbol: "message", help: L10n.text("calls.message", fallback: "Message"), tint: .message) { actions.message(number) }
             }
-            if let number = row.number {
+            if let number = row.number, !model.away {
                 RowAction(symbol: "phone.fill", help: L10n.text("calls.call.help", fallback: "Call (Return)"), tint: .call) { actions.callNumber(number) }
             }
         }
@@ -867,7 +895,9 @@ private struct CallsRowView: View {
     private var menu: [PopUpMenuItem] {
         var items: [PopUpMenuItem] = []
         func add(_ name: String, _ number: String) {
-            items.append(PopUpMenuItem(title: String(format: L10n.text("calls.menu.call", fallback: "Call %@"), name), symbol: "phone") { actions.callNumber(number) })
+            if !model.away {
+                items.append(PopUpMenuItem(title: String(format: L10n.text("calls.menu.call", fallback: "Call %@"), name), symbol: "phone") { actions.callNumber(number) })
+            }
             if messages(number) {
                 items.append(PopUpMenuItem(title: String(format: L10n.text("calls.menu.message", fallback: "Message %@"), name), symbol: "message") { actions.message(number) })
             }
@@ -895,7 +925,7 @@ private struct CallsRowView: View {
             })
         }
         if let number = row.number {
-            items.append(.separator)
+            if !items.isEmpty { items.append(.separator) }
             items.append(PopUpMenuItem(title: L10n.text("calls.menu.copy", fallback: "Copy Number"), symbol: "doc.on.doc") { actions.copyNumber(number) })
         }
         return items

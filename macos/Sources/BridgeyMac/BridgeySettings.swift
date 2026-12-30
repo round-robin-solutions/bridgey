@@ -22,6 +22,10 @@ enum BridgeyFeature: String, CaseIterable, Identifiable {
     /// Draft, edition only: the Calls window (keypad, contacts, recent calls) through a phone you allow.
     /// Off by default, granted per phone (docs/protocol.md, "Draft: Calls window").
     case dialer = "dialer_draft1"
+    /// Draft, edition only: a phone's contacts, and its call history, kept on this Mac (Phonebook.swift). Each is a switch
+    /// of its own, off by default and granted per phone.
+    case contactsSync = "contacts_sync_draft1"
+    case callHistorySync = "call_history_sync_draft1"
 
     var id: String { rawValue }
     var title: String {
@@ -40,15 +44,19 @@ enum BridgeyFeature: String, CaseIterable, Identifiable {
         case .remoteInput: L10n.text("settings.remoteControl", fallback: "Remote control")
         case .macActions: L10n.text("settings.macActions", fallback: "Mac actions")
         case .dialer: L10n.text("calls.window.title", fallback: "Calls window")
+        case .contactsSync: L10n.text("phonebook.contacts.title", fallback: "Contacts")
+        case .callHistorySync: L10n.text("phonebook.history.title", fallback: "Call history")
         }
     }
 
     /// Off by default and granted per device: the global switch alone allows nothing.
-    var needsDeviceGrant: Bool { self == .remoteInput || self == .macActions || self == .callQuiet || self == .dialer }
+    var needsDeviceGrant: Bool {
+        [.remoteInput, .macActions, .callQuiet, .dialer, .contactsSync, .callHistorySync].contains(self)
+    }
 }
 
 func featureEnabledByLegacyPeer(_ feature: BridgeyFeature) -> Bool {
-    ![.calls, .ping, .links, .media, .remoteInput, .macActions, .callQuiet, .dialer].contains(feature)
+    ![.calls, .ping, .links, .media, .remoteInput, .macActions, .callQuiet, .dialer, .contactsSync, .callHistorySync].contains(feature)
 }
 
 /// Remote control: on for this Mac and explicitly granted to the device; a missing grant is off.

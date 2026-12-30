@@ -187,6 +187,8 @@ enum BridgeyEventKind
   BRIDGEY_EVENT_KIND_SCREEN = 35,
   // A Mac's screen (BRIDGEY_PHONE_AREA_DISPLAY), as Sms.
   BRIDGEY_EVENT_KIND_DISPLAY = 36,
+  // Contacts and call history kept here (BRIDGEY_PHONE_AREA_PHONEBOOK), as Sms.
+  BRIDGEY_EVENT_KIND_PHONEBOOK = 37,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -234,6 +236,8 @@ enum BridgeyPhoneArea
   BRIDGEY_PHONE_AREA_SCREEN = 4,
   // A Mac's screen and control of it (`screen_control_draft1`): this device as the viewer and controller.
   BRIDGEY_PHONE_AREA_DISPLAY = 5,
+  // The phone's contacts and call history kept here (`contacts_sync_draft1`, `call_history_sync_draft1`).
+  BRIDGEY_PHONE_AREA_PHONEBOOK = 6,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L

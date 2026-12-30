@@ -155,7 +155,7 @@ fn anna() -> Contact {
 }
 
 fn recent(id: i64, address: &str, name: Option<&str>, kind: &str, date: i64) -> Recent {
-    Recent { id, address: address.into(), name: name.map(str::to_string), kind: kind.into(), date, duration: 0, sub_id: None }
+    Recent { id, address: address.into(), name: name.map(str::to_string), kind: kind.into(), date, duration: 0, sub_id: None, sim: None }
 }
 
 fn sample_recents() -> Vec<Recent> {

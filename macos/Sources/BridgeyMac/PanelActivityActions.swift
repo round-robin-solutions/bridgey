@@ -68,7 +68,9 @@ struct PanelActivityActions {
 
     func callBack(_ item: ActivityItem) {
         guard let deviceID = item.deviceID else { return }
-        if let number = item.callBackNumber(recents: pairing.phoneCalls.data(deviceID).recents) {
+        // A caller the phone sent as a number shows the kept contact's name, so the contact answers when no recent call does.
+        let known = item.callBackNumber(recents: pairing.knownRecents(deviceID))
+        if let number = known ?? item.preview.flatMap({ pairing.phonebook.onlyNumber(of: $0, phoneID: deviceID) }) {
             pairing.startCall(number: number, deviceID: deviceID)
         } else {
             openCalls(item)

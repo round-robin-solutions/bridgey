@@ -2233,6 +2233,10 @@ impl Inner {
                     };
                     notification.code = crate::codes::find(&fields, &notification.title, &notification.application_name);
                 }
+                // A text or call from a number the phone showed no name for: the contact kept here (phonebook.rs).
+                if let Some(name) = crate::phonebook::name_for(self, &device_id, &notification.title) {
+                    notification.title = name;
+                }
                 self.emit(Event::Notification { device_id, notification: Box::new(notification) });
             }
             "notifications.remove" => {

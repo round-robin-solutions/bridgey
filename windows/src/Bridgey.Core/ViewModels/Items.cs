@@ -138,6 +138,28 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
         }
     }
 
+    /// <summary>This PC may keep this phone's contacts (Settings > Calls; each phone off until allowed).</summary>
+    public bool ContactsAllowed
+    {
+        get => owner.Settings.IsPhonebookAllowed(SettingsViewModel.ContactsKey, Id);
+        set => AllowPhonebook(SettingsViewModel.ContactsKey, value);
+    }
+
+    /// <summary>This PC may keep this phone's call history.</summary>
+    public bool CallHistoryAllowed
+    {
+        get => owner.Settings.IsPhonebookAllowed(SettingsViewModel.CallHistoryKey, Id);
+        set => AllowPhonebook(SettingsViewModel.CallHistoryKey, value);
+    }
+
+    internal void AllowPhonebook(string key, bool on)
+    {
+        if (on == owner.Settings.IsPhonebookAllowed(key, Id)) return;
+        owner.Settings.SetPhonebookAllowed(key, Id, on);
+        Raise(nameof(ContactsAllowed));
+        Raise(nameof(CallHistoryAllowed));
+    }
+
     /// <summary>Files on at both ends and the device lets this PC browse it (files_browse_draft1).</summary>
     public bool PhoneFilesReady
     {
@@ -219,13 +241,19 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
         new(owner, id, "media", "Media controls"),
         new(owner, id, "sms_draft1", "Text messages"),
         new(owner, id, "dialer_draft1", "Calls window"),
+        new(owner, id, SettingsViewModel.ContactsKey, "Contacts"),
+        new(owner, id, SettingsViewModel.CallHistoryKey, "Call history"),
         new(owner, id, "screen_draft1", "Phone screen"),
     ];
 
     internal void ShowSwitches(Dictionary<string, bool> local)
     {
-        // The Calls window switch is the phone's allowance; the key itself is on only while Settings > Calls is on too.
-        foreach (var s in Switches) s.Show(s.Key == "dialer_draft1" ? CallsAllowed : local.TryGetValue(s.Key, out var on) && on);
+        // The Calls window, Contacts and Call history switches are the phone's allowance; the key itself is on only while
+        // the switch in Settings > Calls is on too.
+        foreach (var s in Switches)
+            s.Show(s.Key == "dialer_draft1" ? CallsAllowed
+                : SettingsViewModel.PhonebookKeys.Contains(s.Key) ? owner.Settings.IsPhonebookAllowed(s.Key, Id)
+                : local.TryGetValue(s.Key, out var on) && on);
     }
 
     /// <summary>This PC's own Clipboard switch for this device (Settings > Devices).</summary>

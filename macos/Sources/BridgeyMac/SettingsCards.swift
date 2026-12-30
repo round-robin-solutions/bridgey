@@ -57,7 +57,7 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
     // Sharing
     case clipboard, files, media, links
     // Phone
-    case notifications, codes, focus, messages, calls, callsWindow, callQuiet
+    case notifications, codes, focus, messages, calls, callsWindow, contacts, callHistory, callQuiet
     // Control
     case remoteControl, macScreen, phoneScreen, macActions
     // Privacy
@@ -71,7 +71,7 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
         switch self {
         case .thisMac, .pairedDevices, .pair, .tailscale, .away, .battery, .find, .ping: .devices
         case .clipboard, .files, .media, .links: .sharing
-        case .notifications, .codes, .focus, .messages, .calls, .callsWindow, .callQuiet: .phone
+        case .notifications, .codes, .focus, .messages, .calls, .callsWindow, .contacts, .callHistory, .callQuiet: .phone
         case .remoteControl, .macScreen, .phoneScreen, .macActions: .control
         case .activity, .permissions, .logging, .reset: .privacy
         case .updates, .general, .sync, .about, .developer: .app
@@ -99,6 +99,8 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
         case .messages: L10n.text("sms.title", fallback: "Text messages")
         case .calls: L10n.text("settings.calls", fallback: "Calls")
         case .callsWindow: L10n.text("calls.window.title", fallback: "Calls window")
+        case .contacts: BridgeyFeature.contactsSync.title
+        case .callHistory: BridgeyFeature.callHistorySync.title
         case .callQuiet: L10n.text("callMedia.title", fallback: "Quiet media during calls")
         case .remoteControl: L10n.text("settings.remoteControl", fallback: "Remote control")
         case .macScreen: MacScreenSettings.cardTitle
@@ -136,6 +138,8 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
         case .messages: "message"
         case .calls: "phone"
         case .callsWindow: "circle.grid.3x3"
+        case .contacts: "person.crop.circle"
+        case .callHistory: "clock.arrow.circlepath"
         case .callQuiet: "speaker.slash"
         case .remoteControl: "cursorarrow.rays"
         case .macScreen: "display"
@@ -156,7 +160,7 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
     var tint: TileTint {
         switch self {
         case .thisMac, .pairedDevices, .pair, .tailscale, .away, .clipboard, .media, .links, .find, .ping: .blue
-        case .battery, .files, .messages, .calls, .callsWindow, .phoneScreen: .green
+        case .battery, .files, .messages, .calls, .callsWindow, .contacts, .callHistory, .phoneScreen: .green
         case .notifications, .codes, .focus, .callQuiet, .remoteControl, .macScreen, .macActions, .updates: .purple
         case .activity, .permissions, .logging, .reset, .general, .sync, .about, .developer: .neutral
         }
@@ -179,7 +183,7 @@ extension SettingsPane {
         case .clipboard: [.clipboard]
         case .notifications: [.notifications, .codes, .focus]
         case .messages: [.messages]
-        case .calls: [.calls, .callsWindow, .callQuiet]
+        case .calls: [.calls, .callsWindow, .contacts, .callHistory, .callQuiet]
         case .files: [.files]
         case .media: [.media, .links, .battery, .find, .ping, .macActions]
         case .remoteControl: [.remoteControl, .macScreen, .phoneScreen]
@@ -655,6 +659,17 @@ enum DeviceChoices {
             return DeviceChoiceChip(id: device.id, name: device.name, isOn: granted, anchor: BridgeyFeature.dialer.title,
                               note: phoneOff ? String(format: L10n.text("calls.window.phone.off", fallback: "Allow this Mac in Bridgey on %@: Settings > Notifications and calls"), device.name) : nil,
                               set: { actions.setForDevice(device.id, .dialer, $0) })
+        }
+    }
+
+    /// The phones whose contacts, or call history, this Mac may keep: never a Mac or a server.
+    static func phonebook(_ book: PhonebookBook, _ model: SettingsModel, _ actions: SettingsActions) -> [DeviceChoiceChip] {
+        model.trustedDevices.filter { !model.restrictedDevices.contains($0.id) && !model.macDevices.contains($0.id) }.map { device in
+            let granted = model.deviceFeatures[device.id]?[book.feature] == true
+            let phoneOff = granted && model.phoneFeatures[device.id]?[book.feature] == false
+            return DeviceChoiceChip(id: device.id, name: device.name, isOn: granted, anchor: book.feature.title,
+                              note: phoneOff ? String(format: L10n.text("calls.state.phoneOff", fallback: "Allow this Mac on %@"), device.name) : nil,
+                              set: { actions.setForDevice(device.id, book.feature, $0) })
         }
     }
 
