@@ -104,6 +104,23 @@ final class PanelTests: XCTestCase {
         XCTAssertEqual(model.dockItems, [.messages, .calls, .transfers])
     }
 
+    /// The mark is in the menus while Quiet media during calls is on, and the panel shows it only while a call is marked.
+    func testACallIsMarkedInAMenuAndEndedInThePanel() throws {
+        XCTAssertTrue(CallMark.menu(enabled: false, active: false, set: { _ in }).isEmpty)
+        var marks: [Bool] = []
+        for active in [false, true] {
+            let items = CallMark.menu(enabled: true, active: active) { marks.append($0) }
+            XCTAssertEqual(items.map(\.checked), [active])
+            try XCTUnwrap(items.first).action()
+        }
+        XCTAssertEqual(marks, [true, false])
+        var model = PanelModel()
+        model.callMediaEnabled = true
+        XCTAssertFalse(model.hasMedia)
+        model.callMediaManual = true
+        XCTAssertTrue(model.hasMedia)
+    }
+
     /// The bug: a click on a Mac's chip took Messages and Calls off the panel until the phone was clicked again.
     func testMessagesAndCallsStayWhileAnyPhoneHasThem() {
         XCTAssertEqual(PanelModel.phone(among: ["oneplus", "pixel"], picked: "pixel"), "pixel")

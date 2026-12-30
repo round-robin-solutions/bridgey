@@ -350,6 +350,42 @@ struct PopUpMenuButton<Label: View>: View {
     }
 }
 
+/// A button with a menu of its own: held down, right-clicked, or with VoiceOver's Show Menu. A plain click does `action`.
+struct HoldMenuButton<Label: View>: View {
+    let action: () -> Void
+    let items: () -> [PopUpMenuItem]
+    @ViewBuilder let label: Label
+    @State private var anchor = BridgeyMenuAnchor()
+    @State private var hold: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            // The release that ends the hold is not a click.
+            if anchor.openedByPress { anchor.openedByPress = false } else { action() }
+        } label: {
+            label
+        }
+        .buttonStyle(MenuPressStyle(scales: true, onPress: { pressed($0) }))
+        .menuAnchor(anchor)
+        .popUpContextMenu(more: true, items)
+    }
+
+    @MainActor private func pressed(_ down: Bool) {
+        hold?.cancel()
+        guard down else {
+            // After the click's own action, whichever of the two comes first.
+            DispatchQueue.main.async { anchor.openedByPress = false }
+            return
+        }
+        hold = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, !BridgeyMenu.shared.isOpen else { return }
+            anchor.openedByPress = true
+            PopUpMenuPresenter.show(items(), from: anchor)
+        }
+    }
+}
+
 private struct MenuPressStyle: ButtonStyle {
     let scales: Bool
     let onPress: (Bool) -> Void

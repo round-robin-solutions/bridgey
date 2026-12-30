@@ -1993,7 +1993,9 @@
 "callMedia.limits" = "Разрешите каждое устройство в разделе «Устройства». Music и Spotify управляются отдельно; другие приложения могут иметь ограничения. Звук звонка защищён. Для звонков Mac без интеграции используйте отметку ниже.";
 "callMedia.manual" = "Статус звонка на этом Mac";
 "callMedia.manual.detail" = "Ручная отметка для FaceTime, Zoom и звонков в браузере. Она никогда не отвечает на настоящий звонок и не завершает его.";
-"callMedia.manual.short" = "Звонок на этом Mac";
+"callMedia.marked" = "На звонке";
+"callMedia.marked.end" = "Завершить";
+"callMedia.menu" = "Я на звонке";
 "callMedia.mode" = "Во время звонка";
 "callMedia.mode.mute" = "Только без звука";
 "callMedia.mode.pause" = "Только пауза";

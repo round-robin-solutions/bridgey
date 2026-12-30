@@ -315,6 +315,9 @@ earbuds.
   the phone's loudspeaker, unless a headset is connected. WhatsApp decides its own sound.
 - **Quiet media during calls:** a switch in the phone's **Calls** card. What is playing pauses when a call starts and resumes after
   it, on the phone and on the Macs you allow under it. It asks for the access it needs when you turn it on.
+  For a call on the Mac itself, such as FaceTime or Zoom, right-click Bridgey's menu bar icon and choose **I'm on a Call**. The
+  panel's **Calls** button has it too: right-click it, or press and hold. The panel then shows **On a call**; choose **End**
+  when you are done.
 - **Phone links on a Mac:** **Settings > Phone > Calls > More options > Phone links > Use Bridgey** sends `tel:` links from your
   browser to Bridgey.
 
