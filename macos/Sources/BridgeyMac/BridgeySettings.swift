@@ -206,8 +206,8 @@ final class BridgeySettings: ObservableObject {
     @Published private(set) var updateForwarders: Set<String> = []
     nonisolated static let updateForwardersKey = "updates.mayForward"
 
-    /// Never a server, a restricted device or one paired by link.
-    func canForwardUpdates(_ deviceID: String) -> Bool { !isAgent(deviceID) && invitedDevices[deviceID] == nil }
+    /// Never a server, a restricted device, a guest or one paired by link.
+    func canForwardUpdates(_ deviceID: String) -> Bool { !isAgent(deviceID) && invitedDevices[deviceID] == nil && guestOpen(deviceID) == nil }
 
     func setForwardsUpdates(_ deviceID: String, _ on: Bool) {
         if on {
@@ -218,6 +218,8 @@ final class BridgeySettings: ObservableObject {
         }
         defaults.set(updateForwarders.sorted(), forKey: Self.updateForwardersKey)
     }
+    /// Set by the coordinator: nil for a permanent device, else whether that guest's link is open.
+    var guestOpen: (_ deviceID: String) -> Bool? = { _ in nil }
 
     func isAgent(_ deviceID: String?) -> Bool { deviceID.map(agentDevices.contains) ?? false }
 
@@ -597,6 +599,8 @@ final class BridgeySettings: ObservableObject {
     func isEnabled(_ feature: BridgeyFeature, for deviceID: String?) -> Bool {
         // A server paired with this Mac gets nothing (an agent device: everything off).
         if isAgent(deviceID) { return false }
+        // A guest has files and links, whatever the switches say, and nothing else (Guests.swift).
+        if let open = deviceID.flatMap(guestOpen) { return open && (feature == .files || feature == .links) }
         if feature.needsDeviceGrant {
             return effectiveGrantEnabled(
                 globalEnabled: globalFeatures[feature] == true,

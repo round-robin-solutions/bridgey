@@ -9,13 +9,14 @@
 use crate::crypto::{self, Ephemeral, SigningKey};
 use crate::fast::{self, Pacer};
 use crate::features::{self, FeatureMap};
+use crate::guest::{self, Phase as GuestPhase};
 use crate::resume::{self, Running};
 use crate::transfer::{self, FILE_CHUNK, MAX_CHUNK_IN, QUICK_MAX};
 use crate::wire::{read_frames, AbortOnDrop, Message, ReadFrame, MAX_FRAME, READ_BUDGET, READ_QUEUE};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -108,6 +109,8 @@ pub struct Authenticated {
     /// This end dialled.
     pub dialled: bool,
     pub peer: SocketAddr,
+    /// This end's address on the connection.
+    pub local: Option<IpAddr>,
     pub handle: Handle,
 }
 
@@ -139,6 +142,15 @@ pub enum Event {
     FindAck { device_id: String, ringing: bool },
     /// An encrypted message the client decodes itself (notifications, codes, quick results), already opened.
     Payload { device_id: String, kind: &'static str, plain: Vec<u8> },
+    /// A guest's file waits for the person: answer with `Handle::answer_guest_file`. Without an answer in two minutes, or
+    /// when the guest gives up, `FileFailed` follows with the same transfer ID.
+    GuestFile { transfer: u64, device_id: String, name: String, size: u64 },
+    /// A guest reached the limit on files (guest.rs).
+    GuestLimit { device_id: String },
+    /// Text sent over a guest link, for the person to read or copy.
+    GuestText { device_id: String, text: String },
+    /// The other device chose guest: how long is left, or 0 when it ended it.
+    GuestState { device_id: String, seconds_left: u64 },
     /// A `quick.request` (a link, or a media command) that passed its checks and the session's sequence.
     Quick { device_id: String, request: crate::quick::Request },
     Closed { session: u64, device_id: Option<String>, reason: String, authenticated: bool, paired: bool, answered: bool },
@@ -158,6 +170,22 @@ pub trait Host: Send + Sync + 'static {
     fn event(&self, event: Event);
     /// A new ID for a transfer that came in.
     fn next_id(&self) -> u64;
+    /// The guest link with this device (guest.rs), or None for a permanent device.
+    fn guest(&self, _device_id: &str) -> Option<GuestPhase> {
+        None
+    }
+    /// This guest's files wait for the person's answer.
+    fn guest_asks(&self, _device_id: &str) -> bool {
+        true
+    }
+    /// A file of this size is inside what the guest may still send; `take` counts it.
+    fn guest_file(&self, _device_id: &str, _size: u64, _take: bool) -> bool {
+        false
+    }
+    /// A link or text from the guest is inside the rate.
+    fn guest_note(&self, _device_id: &str) -> bool {
+        false
+    }
     /// Where received files go; None refuses them.
     fn receive_dir(&self) -> Option<PathBuf>;
     /// Kept partials (files_resume_draft1): the one holding this content from this device, in `dir`, claimed for one
@@ -265,6 +293,12 @@ pub enum Command {
     EncryptedTransfer { kind: &'static str, plaintext: Vec<u8>, transfer_id: String },
     /// An outer-only message (`folders.cancel.ack`).
     Outer { kind: &'static str, transfer_id: String },
+    /// The person's answer to a guest's file.
+    GuestAnswer { transfer: u64, accept: bool },
+    /// Accept every file the guest is waiting on (Accept all was turned on).
+    GuestAcceptAll,
+    /// The guest's time is over: only files already moving go on.
+    GuestEnding,
     Close(&'static str),
     /// The session's own: a kept partial has been re-read.
     #[doc(hidden)]
@@ -341,6 +375,15 @@ impl Handle {
     pub fn send_outer(&self, kind: &'static str, transfer_id: String) -> bool {
         self.tx.try_send(Command::Outer { kind, transfer_id }).is_ok()
     }
+    pub fn answer_guest_file(&self, transfer: u64, accept: bool) -> bool {
+        self.tx.try_send(Command::GuestAnswer { transfer, accept }).is_ok()
+    }
+    pub fn accept_all_from_guest(&self) -> bool {
+        self.tx.try_send(Command::GuestAcceptAll).is_ok()
+    }
+    pub fn guest_ending(&self) -> bool {
+        self.tx.try_send(Command::GuestEnding).is_ok()
+    }
     pub fn close(&self, why: &'static str) {
         let _ = self.tx.try_send(Command::Close(why));
     }
@@ -384,6 +427,10 @@ struct State {
     remote_large: bool,
     /// The other device shows files_parallel_draft1.
     remote_parallel: bool,
+    /// The other device shows guest_draft1.
+    remote_guest: bool,
+    /// This session has been a guest link: once its record is gone, nothing passes any more.
+    guest: bool,
     local_confirmed: bool,
     remote_confirmed: bool,
     remote_identity: Option<String>,
@@ -427,6 +474,14 @@ struct Incoming {
 }
 
 
+
+/// A guest's offer waiting for the person.
+struct Ask {
+    transfer: u64,
+    name: String,
+    offer: Message,
+    deadline: Instant,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -482,6 +537,8 @@ struct Outgoing {
     chunk: usize,
     /// Offered `resumable` (files_resume_draft1 at both ends): the receiver may answer `files.resume`.
     resumable: bool,
+    /// The receiver said it is asking its person (`guest.wait`), which lengthens the wait once.
+    asked: bool,
 }
 
 /// A Connect anywhere tunnel the session runs on (the core's loopback bridge): its ID and TLS exporter.
@@ -542,6 +599,7 @@ struct Session {
     host: Arc<dyn Host>,
     handle: Handle,
     peer: SocketAddr,
+    local: Option<IpAddr>,
     reader: Option<BufReader<OwnedReadHalf>>,
     write: mpsc::UnboundedSender<(Vec<u8>, bool)>,
     /// Chunks queued for the socket, and a wake when one has gone.
@@ -549,6 +607,9 @@ struct Session {
     room: Arc<Notify>,
     st: State,
     incoming: HashMap<String, Incoming>,
+    /// A guest's files waiting for the person, and those just accepted (their transfer IDs), by the sender's ID.
+    asking: HashMap<String, Ask>,
+    approved: HashMap<String, u64>,
     /// Files in progress, in the order offered.
     active: Vec<Outgoing>,
     /// The peer's byte window for fast files (files_fast_draft1), shared by every fast file in progress.
@@ -580,6 +641,7 @@ async fn write_frames(mut write: tokio::net::tcp::OwnedWriteHalf, mut rx: mpsc::
 impl Session {
     fn new(session: u64, stream: TcpStream, role: Role, host: Arc<dyn Host>, handle: Handle, peer: SocketAddr) -> Session {
         let _ = stream.set_nodelay(true);
+        let local = stream.local_addr().ok().map(|a| a.ip());
         let (read, write) = stream.into_split();
         let (frames, rx) = mpsc::unbounded_channel();
         let in_flight = Arc::new(AtomicUsize::new(0));
@@ -592,11 +654,14 @@ impl Session {
             host,
             handle,
             peer,
+            local,
             reader: Some(BufReader::with_capacity(MAX_FRAME + 2, read)),
             write: frames,
             in_flight,
             room,
             incoming: HashMap::new(),
+            asking: HashMap::new(),
+            approved: HashMap::new(),
             active: Vec::new(),
             pacer: None,
             turn: 0,
@@ -621,6 +686,8 @@ impl Session {
                 remote_resume: false,
                 remote_large: false,
                 remote_parallel: false,
+                remote_guest: false,
+                guest: false,
                 local_confirmed: false,
                 remote_confirmed: false,
                 remote_identity: None,
@@ -688,7 +755,7 @@ impl Session {
                     None => std::future::pending().await,
                 }
             };
-            let transfer_deadline = self.active.iter().filter_map(|a| a.deadline).min();
+            let transfer_deadline = self.active.iter().filter_map(|a| a.deadline).chain(self.asking.values().map(|a| a.deadline)).min();
             let transfer_wait = async move {
                 match transfer_deadline {
                     Some(d) => tokio::time::sleep_until(d).await,
@@ -823,6 +890,23 @@ impl Session {
                 self.start_next().await
             }
             Command::CancelFile(transfer) => self.cancel_file(transfer).await,
+            Command::GuestAnswer { transfer, accept } => {
+                let id = self.asking.iter().find(|(_, a)| a.transfer == transfer).map(|(id, _)| id.clone());
+                match id {
+                    Some(id) if accept => self.accept_ask(&id).await,
+                    Some(id) => self.refuse_ask(&id, "declined").await,
+                    None => Step::Continue,
+                }
+            }
+            Command::GuestAcceptAll => {
+                for id in self.asking.keys().cloned().collect::<Vec<_>>() {
+                    if let Step::Close(r) = self.accept_ask(&id).await {
+                        return Step::Close(r);
+                    }
+                }
+                Step::Continue
+            }
+            Command::GuestEnding => self.guest_ending().await,
             Command::Checked(c) => self.checked(*c).await,
             Command::Checking(id) => {
                 // Still re-reading: the sender's wait for the answer starts again (files_resume_draft1).
@@ -918,8 +1002,29 @@ impl Session {
         text.into_bytes()
     }
 
-    /// Queues one frame for the socket, in order. Never waits.
+    /// The guest link this session is, if it is one. Its record gone, the link is over: the device must not fall back to
+    /// what a device without a record may do in the moment before the session closes.
+    fn guest_phase(&mut self) -> Option<GuestPhase> {
+        match self.host.guest(&self.st.remote_id) {
+            Some(phase) => {
+                self.st.guest = true;
+                Some(phase)
+            }
+            None if self.st.guest => Some(GuestPhase::Over),
+            None => None,
+        }
+    }
+
+    /// Queues one frame for the socket, in order. Never waits. On a guest link only the listed kinds leave.
     async fn send(&mut self, m: Message) -> Result<(), ()> {
+        if self.st.authenticated {
+            if let Some(phase) = self.guest_phase() {
+                let last = phase == GuestPhase::Over && matches!(m.kind.as_str(), guest::STATE | "pairing.cancel");
+                if !last && !guest::allowed(&m.kind, phase) {
+                    return Ok(());
+                }
+            }
+        }
         let frame = self.frame(m);
         self.write.send((frame, false)).map_err(|_| ())
     }
@@ -1020,6 +1125,7 @@ impl Session {
             invited: self.st.remote_platform.clone().filter(|_| self.invite().is_some()),
             dialled: self.initiated(),
             peer: self.peer,
+            local: self.local,
             handle: self.handle.clone(),
         };
         if !self.host.authenticated(auth) {
@@ -1297,7 +1403,7 @@ impl Session {
         if id.len() > 128 {
             return None;
         }
-        if matches!(m.kind.as_str(), "heartbeat.pong" | "ping.ack" | "clipboard.ack" | "clipboard.rejected" | "calls.started" | "calls.confirmation_required" | "calls.rejected") {
+        if matches!(m.kind.as_str(), "heartbeat.pong" | "ping.ack" | "clipboard.ack" | "clipboard.rejected" | "calls.started" | "calls.confirmation_required" | "calls.rejected" | guest::TEXT_ACK) {
             return Some(true);
         }
         // Screen stream messages stay out of the shared window (30 a second would push every other ID out); each stream
@@ -1332,6 +1438,19 @@ impl Session {
     }
 
     async fn application(&mut self, m: Message) -> Step {
+        // A guest link carries the kinds in guest.rs and nothing else, whatever either device's switches say. This runs
+        // before anything is decrypted or handled.
+        if let Some(phase) = self.guest_phase() {
+            if phase == GuestPhase::Over {
+                return Step::Close("guest_ended".into());
+            }
+            if !guest::allowed(&m.kind, phase) {
+                return match m.transfer_id.as_deref().filter(|_| m.kind == "files.offer") {
+                    Some(id) => self.outer("files.rejected", id, None).await,
+                    None => Step::Continue,
+                };
+            }
+        }
         match self.fresh(&m) {
             None if m.message_id.is_some() => return self.bad(),
             Some(false) => return Step::Continue,
@@ -1353,6 +1472,7 @@ impl Session {
                         self.st.remote_resume = features.get(resume::FEATURE);
                         self.st.remote_large = features.get(transfer::LARGE_FEATURE);
                         self.st.remote_parallel = features.get(transfer::PARALLEL_FEATURE);
+                        self.st.remote_guest = features.get(guest::FEATURE);
                         self.host.event(Event::Features { session: self.session, device_id, features });
                         Step::Continue
                     }
@@ -1395,6 +1515,41 @@ impl Session {
             "ping.ack" => {
                 if let Some(message_id) = m.message_id.clone() {
                     self.host.event(Event::PingAck { device_id, message_id });
+                }
+                Step::Continue
+            }
+            guest::STATE => {
+                if m.message_id.is_none() {
+                    return Step::Continue;
+                }
+                // A draft: a payload that does not open or decode is dropped and the session stays.
+                if let Some(seconds_left) = self.open(&m).as_deref().and_then(guest::decode_state) {
+                    self.host.event(Event::GuestState { device_id, seconds_left });
+                }
+                Step::Continue
+            }
+            guest::TEXT => {
+                let Some(message_id) = m.message_id.clone() else { return Step::Continue };
+                if !self.st.guest || !self.host.guest_note(&device_id) {
+                    return Step::Continue;
+                }
+                let Some(text) = self.open(&m).as_deref().and_then(guest::decode_text) else { return Step::Continue };
+                self.host.event(Event::GuestText { device_id, text });
+                self.plain(guest::TEXT_ACK, Some(message_id)).await
+            }
+            guest::TEXT_ACK => {
+                if let Some(message_id) = m.message_id.clone() {
+                    self.host.event(Event::ClipboardResult { device_id, message_id, delivered: true });
+                }
+                Step::Continue
+            }
+            guest::WAIT => {
+                // The person there is being asked: this offer waits for them, once, and never for longer.
+                if self.st.guest {
+                    if let Some(a) = self.active.iter_mut().find(|a| Some(&a.id) == m.transfer_id.as_ref() && a.stage == Stage::Offered && !a.asked) {
+                        a.asked = true;
+                        a.deadline = Some(Instant::now() + guest::ASK_WAIT);
+                    }
                 }
                 Step::Continue
             }
@@ -1456,13 +1611,24 @@ impl Session {
                 Step::Continue
             }
             "files.cancel" => {
-                // Only the outer transfer ID counts; an encrypted detail (a refusal's code, such as busy) is not needed.
+                // The outer transfer ID ends the file. The encrypted detail's code is read only on a guest link, to say
+                // whether the person there declined it or the guest limit was reached.
                 let Some(id) = m.transfer_id.clone() else { return Step::Continue };
                 let mut known = false;
+                let why = match self.open(&m).filter(|_| self.st.guest).and_then(|p| serde_json::from_slice::<Value>(&p).ok()) {
+                    Some(d) if d["code"] == "declined" => "declined_remote",
+                    Some(d) if d["code"] == "guest_limit" => "guest_limit",
+                    _ => "cancelled_remote",
+                };
+                if let Some(a) = self.asking.remove(&id) {
+                    known = true;
+                    self.ended(&id);
+                    self.file_failed(a.transfer, true, &a.name, "cancelled_remote");
+                }
                 if let Some(i) = self.active.iter().position(|a| a.id == id) {
                     known = true;
                     let a = self.take_active(i);
-                    self.file_failed(a.file.transfer, false, &a.file.name, "cancelled_remote");
+                    self.file_failed(a.file.transfer, false, &a.file.name, why);
                 }
                 if let Some(i) = self.incoming.remove(&id) {
                     known = true;
@@ -1758,6 +1924,7 @@ impl Session {
                 fast,
                 chunk,
                 resumable,
+                asked: false,
             };
             self.host.event(Event::FileProgress { transfer: a.file.transfer, device_id: self.st.remote_id.clone(), incoming: false, bytes: 0, total: a.file.size });
             self.active.push(a);
@@ -1885,6 +2052,11 @@ impl Session {
     /// Every file in progress whose wait ran out ends; the others carry on.
     async fn transfer_timeout(&mut self) -> Step {
         let now = Instant::now();
+        for id in self.asking.iter().filter(|(_, a)| a.deadline <= now).map(|(id, _)| id.clone()).collect::<Vec<_>>() {
+            if let Step::Close(r) = self.refuse_ask(&id, "not_answered").await {
+                return Step::Close(r);
+            }
+        }
         let mut i = 0;
         while i < self.active.len() {
             let unacknowledged = {
@@ -1937,11 +2109,58 @@ impl Session {
             }
             return self.start_next().await;
         }
+        let asked = self.asking.iter().find(|(_, a)| a.transfer == transfer).map(|(id, _)| id.clone());
+        if let Some(id) = asked {
+            return self.refuse_ask(&id, "declined").await;
+        }
         let id = self.incoming.iter().find(|(_, i)| i.transfer == transfer).map(|(id, _)| id.clone());
         if let Some(id) = id {
             let i = self.incoming.remove(&id).unwrap();
             self.drop_incoming(&id, i, "cancelled");
             return self.outer("files.cancel", &id, None).await;
+        }
+        Step::Continue
+    }
+
+    // MARK: guests (docs/protocol.md "Guests")
+
+    /// Refuses a file with a code in the encrypted detail of `files.cancel`; the outer message has no reason.
+    async fn refuse_file(&mut self, id: &str, code: &str) -> Step {
+        let detail = json!({"version": 1, "transferId": id, "code": code}).to_string();
+        self.encrypted_for("files.cancel", detail.as_bytes(), crypto::uuid4(), Some(id)).await
+    }
+
+    async fn accept_ask(&mut self, id: &str) -> Step {
+        let Some(ask) = self.asking.remove(id) else { return Step::Continue };
+        self.approved.insert(id.to_string(), ask.transfer);
+        self.file_offer(ask.offer).await
+    }
+
+    async fn refuse_ask(&mut self, id: &str, reason: &str) -> Step {
+        let Some(ask) = self.asking.remove(id) else { return Step::Continue };
+        self.ended(id);
+        self.file_failed(ask.transfer, true, &ask.name, reason);
+        self.refuse_file(id, "declined").await
+    }
+
+    /// The end time came: what has not started ends now, in both directions; files already moving have the grace period.
+    async fn guest_ending(&mut self) -> Step {
+        for (id, a) in std::mem::take(&mut self.asking) {
+            self.ended(&id);
+            self.file_failed(a.transfer, true, &a.name, "guest_ended");
+            if let Step::Close(r) = self.outer("files.cancel", &id, None).await {
+                return Step::Close(r);
+            }
+        }
+        for f in std::mem::take(&mut self.queue) {
+            self.file_failed(f.transfer, false, &f.name, "guest_ended");
+        }
+        while let Some(i) = self.active.iter().position(|a| a.stage == Stage::Offered) {
+            let a = self.take_active(i);
+            self.file_failed(a.file.transfer, false, &a.file.name, "guest_ended");
+            if let Step::Close(r) = self.outer("files.cancel", &a.id, None).await {
+                return Step::Close(r);
+            }
         }
         Step::Continue
     }
@@ -1976,7 +2195,7 @@ impl Session {
         if other_purpose || transfer_id != outer_id || !crypto::is_uuid(transfer_id) || name.is_empty() || size > limit {
             return self.outer("files.cancel", &outer_id, None).await;
         }
-        let taken = self.incoming.contains_key(transfer_id) || self.active.iter().any(|a| a.id == transfer_id) || self.ended.iter().any(|e| e == transfer_id);
+        let taken = self.incoming.contains_key(transfer_id) || self.asking.contains_key(transfer_id) || self.active.iter().any(|a| a.id == transfer_id) || self.ended.iter().any(|e| e == transfer_id);
         if taken {
             return self.outer("files.cancel", &outer_id, None).await;
         }
@@ -1987,6 +2206,32 @@ impl Session {
         if self.incoming.values().filter(|i| i.single == single).count() >= MAX_INCOMING {
             let detail = json!({"transferId": outer_id, "code": "busy"}).to_string();
             return self.encrypted_for("files.cancel", detail.as_bytes(), crypto::uuid4(), Some(&outer_id)).await;
+        }
+        // A guest sends single files, inside its limits, each accepted by the person unless they accepted them all.
+        let given = self.approved.remove(transfer_id);
+        if self.st.guest {
+            if in_folder.is_some() || dir.is_none() {
+                return self.outer("files.rejected", &outer_id, None).await;
+            }
+            let asks = given.is_none() && self.host.guest_asks(&device_id);
+            if !self.host.guest_file(&device_id, size, !asks) {
+                if let Some(transfer) = given {
+                    self.file_failed(transfer, true, name, "guest_limit");
+                }
+                self.ended(transfer_id);
+                self.host.event(Event::GuestLimit { device_id });
+                return self.refuse_file(&outer_id, "guest_limit").await;
+            }
+            if asks {
+                if self.asking.len() >= guest::MAX_ASKS {
+                    return self.refuse_file(&outer_id, "busy").await;
+                }
+                let (transfer, name) = (self.host.next_id(), transfer::safe_name(name));
+                self.asking.insert(outer_id.clone(), Ask { transfer, name: name.clone(), offer: m, deadline: Instant::now() + guest::ASK_WINDOW });
+                self.host.event(Event::GuestFile { transfer, device_id, name, size });
+                // A sender that knows guests waits for the answer; an older one gives up on its own and can send again.
+                return if self.st.remote_guest { self.outer(guest::WAIT, &outer_id, None).await } else { Step::Continue };
+            }
         }
         // A file of a folder (folders_draft1): the host's folder receiver says where it goes and under which name.
         let target = match in_folder {
@@ -2068,18 +2313,18 @@ impl Session {
         // only what is left of it.
         let arriving: u64 = self.incoming.values().map(|i| i.size.saturating_sub(i.received)).sum();
         if transfer::free_space(&dir).is_some_and(|free| free < size.saturating_add(arriving).saturating_add(transfer::FREE_SPACE_MARGIN)) {
-            self.host.event(Event::FileFailed { transfer: 0, device_id, incoming: true, name, reason: "storage".into() });
+            self.host.event(Event::FileFailed { transfer: given.unwrap_or(0), device_id, incoming: true, name, reason: "storage".into() });
             return self.outer("files.cancel", &outer_id, None).await;
         }
         let part = transfer::part_path(&dir, transfer_id);
         let file = match std::fs::create_dir_all(&dir).and_then(|_| std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&part)) {
             Ok(f) => f,
             Err(_) => {
-                self.host.event(Event::FileFailed { transfer: 0, device_id, incoming: true, name, reason: "storage".into() });
+                self.host.event(Event::FileFailed { transfer: given.unwrap_or(0), device_id, incoming: true, name, reason: "storage".into() });
                 return self.outer("files.cancel", &outer_id, None).await;
             }
         };
-        let transfer = target.as_ref().map(|t| t.transfer).unwrap_or_else(|| self.host.next_id());
+        let transfer = target.as_ref().map(|t| t.transfer).or(given).unwrap_or_else(|| self.host.next_id());
         let i = new(part, file, transfer, Phase::Receiving, 0);
         if resumable {
             // A record from the start, so a crash before the first checkpoint leaves no partial behind: the next start
@@ -2244,6 +2489,9 @@ impl Session {
     /// replays counts as a bad frame; an unknown kind whose tag verifies is skipped, and so are speed test bytes (this
     /// client never starts or accepts a test).
     async fn binary(&mut self, kind: u8, body: &[u8]) -> Step {
+        if self.guest_phase() == Some(GuestPhase::Over) {
+            return Step::Close("guest_ended".into());
+        }
         let Some(key) = self.st.fast_key else { return self.bad() };
         let frame = match fast::open_body(kind, body, &key, &self.st.remote_id) {
             Ok(f) => f,
@@ -2344,6 +2592,9 @@ impl Session {
                 self.drop_incoming(&id, i, why);
             }
         }
+        for (_, a) in std::mem::take(&mut self.asking) {
+            self.file_failed(a.transfer, true, &a.name, why);
+        }
         for a in std::mem::take(&mut self.active) {
             self.file_failed(a.file.transfer, false, &a.file.name, why);
         }
@@ -2387,7 +2638,7 @@ impl Session {
             (false, None)
         } else if !self.host.policy(&device_id).get("links") {
             (false, Some("links_disabled"))
-        } else if !transfer::valid_link(value) {
+        } else if !transfer::valid_link(value) || (self.st.guest && !self.host.guest_note(&device_id)) {
             (false, None)
         } else {
             self.host.event(Event::Link { device_id, url: value.to_string() });
@@ -2537,7 +2788,7 @@ mod tests {
         let session = include_str!("session.rs");
         let client = include_str!("client.rs");
         // The phone's own features (phone.rs), each in its own module.
-        let areas = [include_str!("sms.rs"), include_str!("calls.rs"), include_str!("phone_files.rs"), include_str!("screen.rs"), include_str!("display.rs"), include_str!("phonebook.rs"), include_str!("share.rs"), include_str!("media.rs")];
+        let areas = [include_str!("sms.rs"), include_str!("calls.rs"), include_str!("phone_files.rs"), include_str!("screen.rs"), include_str!("display.rs"), include_str!("phonebook.rs"), include_str!("share.rs"), include_str!("media.rs"), include_str!("guest.rs")];
         let mut code = format!("{}{}", &session[..session.find("#[cfg(test)]\nmod tests").unwrap()], client.split("#[cfg(test)]\nmod tests").next().unwrap());
         for area in areas {
             code.push_str(area.split("#[cfg(test)]\nmod tests").next().unwrap());

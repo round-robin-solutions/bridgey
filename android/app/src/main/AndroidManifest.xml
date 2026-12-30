@@ -176,6 +176,8 @@
             android:taskAffinity="${applicationId}.invite_scan" />
         <!-- Agent devices: answers, swipes and Deny on Bridgey's own notifications, and the grant expiry alarm. -->
         <receiver android:name=".agents.AgentActionReceiver" android:exported="false" />
+        <!-- Guests: Accept, Decline, Accept all and Copy on Bridgey's own notifications. -->
+        <receiver android:name=".guest.GuestActionReceiver" android:exported="false" />
         <activity
             android:name=".ClipboardCaptureActivity"
             android:documentLaunchMode="always"

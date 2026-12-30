@@ -92,6 +92,8 @@ enum PairingFailure: String, Equatable, CaseIterable {
     case rateLimited
     /// An invite: the other device could not be found, or it is paired with this Mac already.
     case inviteUnreached, alreadyPaired
+    /// A guest over the tailnet or from another network: guests need the same network.
+    case guestNetwork
 
     func message(peerName name: String) -> String {
         switch self {
@@ -135,6 +137,8 @@ enum PairingFailure: String, Equatable, CaseIterable {
             String(format: L10n.text("invite.alreadyPaired", fallback: "%@ is paired already."), name)
         case .rateLimited:
             String(format: L10n.text("pairing.failure.rateLimited", fallback: "%@ is refusing pairing for a minute after several attempts. Try again soon."), name)
+        case .guestNetwork:
+            String(format: L10n.text("pairing.failure.guestNetwork", fallback: "Guests need the same Wi-Fi. Join the one %@ is on, then pair again."), name)
         }
     }
 }

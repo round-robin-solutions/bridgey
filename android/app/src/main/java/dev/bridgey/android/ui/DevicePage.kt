@@ -88,6 +88,8 @@ internal fun deviceLiveCards(cards: List<LiveCard>, deviceId: String, ringing: B
             is LiveCard.Batch -> card.takeIf { it.deviceId == deviceId }?.copy(cancelAll = false)
             is LiveCard.Ringing -> card.takeIf { ringing }
             is LiveCard.Link -> card.takeIf { linkFrom == deviceId }
+            is LiveCard.GuestFile -> card.takeIf { it.ask.deviceId == deviceId }
+            is LiveCard.GuestText -> card.takeIf { it.text.deviceId == deviceId }
             is LiveCard.Media, is LiveCard.Reconnecting, is LiveCard.PairingRequest, is LiveCard.PairingReady, is LiveCard.UpdateAll -> null
         }
     }

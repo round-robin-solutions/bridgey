@@ -112,6 +112,7 @@ VECTORS = [
     ("protocol/test-vectors/contacts-sync-v1.json", None, ["contacts_sync_draft1", "call_history_sync_draft1"]),
     ("protocol/test-vectors/invite-v2.json", None, ["mesh_draft1"]),
     ("protocol/test-vectors/mesh-updates-v1.json", None, ["mesh_draft1"]),
+    ("protocol/test-vectors/guest-v1.json", None, ["guest_draft1"]),
     ("protocol/test-vectors/display-v1.json", None, ["screen_control_draft1"]),
     ("protocol/test-vectors/phone-control-v1.json", None, ["phone_control_draft1"]),
     ("rust/proto/test-vectors/screen-control-v1.json", None, ["screen_control_draft1"]),

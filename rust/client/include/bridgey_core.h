@@ -193,6 +193,17 @@ enum BridgeyEventKind
   BRIDGEY_EVENT_KIND_SHARE = 38,
   // What plays on a computer (BRIDGEY_PHONE_AREA_MEDIA), as Sms.
   BRIDGEY_EVENT_KIND_MEDIA = 39,
+  // A guest's file waits for the person: answer with bridgey_guest_answer. id = transfer, device_id, name, total = size.
+  // FileIncoming or FileFailed follows with the same id.
+  BRIDGEY_EVENT_KIND_GUEST_FILE = 40,
+  // Text over a guest link, to read or copy; never put on the clipboard by itself. device_id, text.
+  BRIDGEY_EVENT_KIND_GUEST_TEXT = 41,
+  // A guest link began or its end moved; the snapshot's `guest` has the time left. device_id.
+  BRIDGEY_EVENT_KIND_GUEST_CHANGED = 42,
+  // The guest reached the limit on files (once per guest link). device_id.
+  BRIDGEY_EVENT_KIND_GUEST_LIMIT = 43,
+  // A guest link ended and is deleted here. device_id, name, status = 1 when the other device ended it.
+  BRIDGEY_EVENT_KIND_GUEST_ENDED = 44,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -392,6 +403,40 @@ int32_t bridgey_pair(uint64_t handle,
 
 // The person's answer to the code: 1 it matches (pair), 0 it does not (cancel).
 int32_t bridgey_pair_confirm(uint64_t handle, uint64_t pairing, uint8_t accept);
+
+// The code matches, and the other device is a guest here for `seconds` (at least 60, at most 24 hours): it may send files,
+// links and text and get what this device sends it, nothing else, on this network only.
+int32_t bridgey_pair_confirm_guest(uint64_t handle, uint64_t pairing, uint32_t seconds);
+
+// Ends a guest link now and deletes the device here.
+//
+// # Safety
+// `device_id` is a NUL-terminated string valid for the call.
+int32_t bridgey_guest_end(uint64_t handle, const char *device_id);
+
+// An hour more for a guest chosen here. BRIDGEY_ERR_FEATURE_OFF when the other device chose guest.
+//
+// # Safety
+// `device_id` is a NUL-terminated string valid for the call.
+int32_t bridgey_guest_extend(uint64_t handle, const char *device_id);
+
+// The person's answer to a GuestFile event: accept 1 or 0. `all` 1 accepts every file from this guest until it ends.
+int32_t bridgey_guest_answer(uint64_t handle, uint64_t transfer, uint8_t accept, uint8_t all);
+
+// Accept every file from this guest without asking (1), or ask again (0).
+//
+// # Safety
+// `device_id` is a NUL-terminated string valid for the call.
+int32_t bridgey_guest_accept_all(uint64_t handle, const char *device_id, uint8_t on);
+
+// Sends text (1 to 32,768 bytes of UTF-8) over a guest link. The result is a ClipboardSent event with `*out_request`.
+//
+// # Safety
+// `device_id` and `text` are NUL-terminated strings valid for the call; `out_request` is NULL or valid.
+int32_t bridgey_guest_send_text(uint64_t handle,
+                                const char *device_id,
+                                const char *text,
+                                uint64_t *out_request);
 
 int32_t bridgey_pair_cancel(uint64_t handle, uint64_t pairing);
 

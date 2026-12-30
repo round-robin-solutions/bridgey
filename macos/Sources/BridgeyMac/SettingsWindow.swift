@@ -60,6 +60,8 @@ struct SettingsModel {
     /// Connected phones; more than one shows as a count.
     var connectedCount = 0
     var trustedDevices: [TrustedDeviceInfo] = []
+    /// Guests: in the list of devices with their time left, and in no feature's choices.
+    var guestDevices: [TrustedDeviceInfo] = []
     /// Devices that get nothing here (a server, or paired over the tailnet and not trusted yet).
     var restrictedDevices: Set<String> = []
     /// Devices paired by an invite, with the kind each signed.
@@ -292,6 +294,9 @@ struct SettingsActions {
     var openInvite: (String) -> Void = { _ in }
     var answerInvite: (Bool) -> Void = { _ in }
     var cancelInvite: () -> Void = {}
+    var extendGuest: (String) -> Void = { _ in }
+    var endGuest: (String) -> Void = { _ in }
+    var acceptAllFromGuest: (String, Bool) -> Void = { _, _ in }
     var retryDevice: (String) -> Void = { _ in }
     var lookForDevices: () -> Void = {}
     var openTailscaleSetup: () -> Void = {}
@@ -1113,6 +1118,37 @@ extension BridgeyFeature {
     }
 }
 
+/// A guest in the list of devices: its time left, Extend and End now.
+struct GuestDeviceCard: View {
+    let device: TrustedDeviceInfo
+    let model: SettingsModel
+    let actions: SettingsActions
+
+    var body: some View {
+        let ring = model.rings.first { $0.deviceID == device.id }
+        let own = ring?.guest?.own == true
+        SettingsCard {
+            HStack(spacing: 12) {
+                DeviceRingView(state: ring?.state ?? .offline, platform: ring?.platform, size: 36)
+                RowText(title: device.name, subtitle: ring?.guest?.left.text ?? L10n.text("guest.ending", fallback: "Guest, ending"))
+                if own {
+                    Button(L10n.text("guest.extend", fallback: "Extend 1 hour")) { actions.extendGuest(device.id) }
+                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                }
+                Button(L10n.text("guest.end", fallback: "End now")) { actions.endGuest(device.id) }
+                    .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+            }
+            .padding(.vertical, 8)
+            .settingsSearchAnchor(device.name)
+            if own {
+                SettingsToggle(title: L10n.text("guest.acceptAll.files", fallback: "Accept all files"), divider: false,
+                               isOn: ring?.guest?.acceptAll == true) { actions.acceptAllFromGuest(device.id, $0) }
+            }
+        }
+        .settingsSearchScope(device.id)
+    }
+}
+
 struct DeviceCard: View {
     let device: TrustedDeviceInfo
     let model: SettingsModel
@@ -1827,7 +1863,8 @@ struct LiveSettingsView: View {
         model.state = pairing.state
         model.pairingFlow = pairing.pairingFlow
         model.connectedCount = pairing.connectedPhones.count
-        model.trustedDevices = pairing.trustedDevices
+        model.trustedDevices = pairing.trustedDevices.filter { !pairing.isGuest($0.id) }
+        model.guestDevices = pairing.trustedDevices.filter { pairing.isGuest($0.id) }
         model.restrictedDevices = settings.agentDevices
         model.invitedDevices = settings.invitedDevices
         model.invite = pairing.inviteDisplay
@@ -1835,7 +1872,7 @@ struct LiveSettingsView: View {
         model.mayForwardUpdates = Set(pairing.trustedDevices.map(\.id).filter { settings.canForwardUpdates($0) && !pairing.isGuest($0) })
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,
                                   pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates, held: pairing.disconnectHold,
-                                  known: devicePlatforms(pairing))
+                                  known: devicePlatforms(pairing)).map(pairing.withGuest)
         model.speedPhones = pairing.speedPhones.map { SpeedPhone(id: $0.id, name: $0.name) }
         model.developerMenu = DeveloperMenu.shared.enabled
         model.transferPaths = model.developerMenu ? pairing.transferPaths : []
@@ -2088,6 +2125,9 @@ struct LiveSettingsView: View {
         actions.openInvite = { pairing.openInvite($0) }
         actions.answerInvite = { pairing.answerInvite($0) }
         actions.cancelInvite = { pairing.cancelInvite() }
+        actions.extendGuest = { pairing.extendGuest($0) }
+        actions.endGuest = { pairing.endGuest($0) }
+        actions.acceptAllFromGuest = { pairing.acceptAllFromGuest($0, on: $1) }
         actions.retryDevice = { pairing.retryNow(deviceID: $0) }
         actions.lookForDevices = { pairing.lookForDevices() }
         actions.openTailscaleSetup = { pairing.openTailscaleSetup() }

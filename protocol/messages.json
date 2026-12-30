@@ -133,7 +133,8 @@
     {"key": "media_peers_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Media controls in every direction between the person's own devices; no kinds of its own. Set while Media is on for that device; it counts on protocol 2 sessions only. A server never sets it, and nothing goes to or from a server or a restricted device. Only while both ends show it (and media): a phone sends media.state about its own player, a Mac shows the media.state of any device, and a Mac sends quick.request media to a device whose media.state it got in this session. Payloads, limits, sequence and replay are the frozen ones. Without it media stays what v1 has: a phone controls a computer's player."},
     {"key": "contacts_sync_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Contacts kept on a computer: names, numbers with labels, a small photo and starred, copied one way from the phone. The phone sets it while Contacts is on and that computer is allowed; the computer while its own switch is on and that phone is allowed. Protocol 2 only, off by default at both ends, never for agent devices or other phones. A computer deletes its copy when either end stops showing the key. Gates contacts.*"},
     {"key": "call_history_sync_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Call history kept on a computer: number, name, direction, time, length and SIM label of the newest 1,000 calls, copied one way from the phone. Set, allowed and deleted as contacts_sync_draft1, with switches of its own. Gates calllog.*"},
-    {"key": "mesh_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Update all passed on once: the device reads runId and forward in updates.start (docs/protocol.md, Update all, one step further). A capability, so always on; no kinds of its own. The same edition work brings invites v: 2, which need no key: a build that does not know them refuses the link. Their pairing.offer, pairing.answer and pairing.confirm carry one more envelope field, on that tunnel only: platform (string, at most 16 bytes), the sender's kind of device, android | macos | windows | linux | cli, signed in pairing.confirm (docs/protocol.md, Invites for every device). It is ignored everywhere else and is no part of the envelope tag, which pairing frames do not carry."}
+    {"key": "mesh_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Update all passed on once: the device reads runId and forward in updates.start (docs/protocol.md, Update all, one step further). A capability, so always on; no kinds of its own. The same edition work brings invites v: 2, which need no key: a build that does not know them refuses the link. Their pairing.offer, pairing.answer and pairing.confirm carry one more envelope field, on that tunnel only: platform (string, at most 16 bytes), the sender's kind of device, android | macos | windows | linux | cli, signed in pairing.confirm (docs/protocol.md, Invites for every device). It is ignored everywhere else and is no part of the envelope tag, which pairing frames do not carry."},
+    {"key": "guest_draft1", "status": "edition-draft", "v1": "draft", "requiredInMap": false, "missingMeans": "false", "note": "Guests: this device understands guest.state, guest.text, guest.text.ack and guest.wait (docs/protocol.md, Guests). A capability on protocol 2 sessions, which grants nothing by itself. A device becomes a guest only when a person chooses it with the pairing code. The side that chose guest enforces every limit itself, so it holds with peers that do not show the key. Servers never set it."}
   ],
   "messages": [
     { "kind": "pairing.offer", "status": "upstream-v1", "v1": "core", "direction": "either", "feature": null, "encrypted": false,
@@ -1217,6 +1218,25 @@
         "more": "boolean: ask again from cursor now", "reset": "boolean: the cursor is not this phone's any more, so the computer deletes its copy and starts without one; the page is then empty",
         "error": "optional: disabled | permission | unavailable | rate_limited (an unknown one reads as unavailable; the page is then empty and has no cursor)" },
       "notes": "Android keeps no list of deleted calls, so present says what is left. A computer keeps the newest 1,000 calls.",
+      "implemented": ["android", "macos", "client"] },
+    { "kind": "guest.state", "status": "edition-draft", "v1": "draft", "direction": "either", "feature": "guest_draft1", "encrypted": true, "replay": "messageId", "maxPlaintextBytes": 1024,
+      "outer": ["sessionId", "messageId", "nonce", "ciphertext"],
+      "payload": { "version": "integer, 1", "secondsLeft": "integer 0..86400: how long the sender keeps the receiver as a guest, rounded up; 0 only when the sender ended it" },
+      "notes": "From the side that chose guest: first on every session, before its features.update, so also to peers that ignore the kind; again after Extend; 0 when it ends. The receiver treats the sender as a guest link too, ends when it does and deletes the sender's record. It only ever takes access away. A payload out of range is ignored.",
+      "implemented": ["android", "macos", "client"] },
+    { "kind": "guest.text", "status": "edition-draft", "v1": "draft", "direction": "either", "feature": "guest_draft1", "encrypted": true, "replay": "messageId", "maxPlaintextBytes": 40960,
+      "outer": ["sessionId", "messageId", "nonce", "ciphertext"],
+      "payload": { "version": "integer, 1", "text": "string, 1 to 32,768 bytes of UTF-8" },
+      "reply": ["guest.text.ack"],
+      "notes": "Only on a guest link, in either direction. Shown to read, and copied only by the person: never put on the clipboard by the app. At most 20 links and texts a minute from one device; more are dropped. Text is never logged.",
+      "implemented": ["android", "macos", "client"] },
+    { "kind": "guest.text.ack", "status": "edition-draft", "v1": "draft", "direction": "either", "feature": "guest_draft1", "encrypted": false, "replay": "echoes messageId",
+      "outer": ["sessionId", "messageId"],
+      "notes": "The text with this messageId is shown.",
+      "implemented": ["android", "macos", "client"] },
+    { "kind": "guest.wait", "status": "edition-draft", "v1": "draft", "direction": "either", "feature": "guest_draft1", "encrypted": false, "replay": "none",
+      "outer": ["sessionId", "transferId"],
+      "notes": "Only on a guest link, for a files.offer: the receiver is asking its person, who has 120 seconds. The sender lengthens its wait for the answer once, to at least 120 and at most 130 seconds past this message. files.accept or files.cancel follows.",
       "implemented": ["android", "macos", "client"] }
   ]
 }

@@ -115,6 +115,10 @@ internal sealed class Alerts(Notifications notifications, Func<AppSettings> sett
         notifications.Show(builder, fileName, $"From {deviceName}");
     }
 
+    public void GuestWaiting(string title, string text) =>
+        // The answer is on Home: a click on the notification opens the window there.
+        notifications.Show(new AppNotificationBuilder().AddArgument("action", "guest").AddText(title).AddText(text), title, text, "guest", "guest");
+
     public void StartRinging(string deviceName)
     {
         Sounds.StartRinging();

@@ -329,6 +329,10 @@ impl App {
         let me = self.clone();
         glib::timeout_add_seconds_local(60, move || {
             me.push_battery();
+            // A guest's time left moves on.
+            if me.state.borrow().devices.iter().any(|d| d.guest.is_some()) {
+                me.refresh();
+            }
             glib::ControlFlow::Continue
         });
         // Activity (presence) every ten seconds and media players every two, on the D-Bus runtime.
@@ -492,7 +496,13 @@ impl App {
 
     pub fn send_text(self: &Rc<Self>, device: &str, text: &str, automatic: bool) {
         let name = self.state.borrow().name_of(device);
-        match self.core.client.send_clipboard(device, text) {
+        // A guest gets text to read, never the clipboard, and only when the person sends it.
+        let guest = self.state.borrow().device(device).is_some_and(|d| d.guest.is_some());
+        if guest && automatic {
+            return;
+        }
+        let sent = if guest { self.core.client.send_guest_text(device, text) } else { self.core.client.send_clipboard(device, text) };
+        match sent {
             Ok(request) => {
                 *self.last_sent.borrow_mut() = Some(text.to_string());
                 let preview = if self.settings.borrow().show_previews { crate::state::preview(text) } else { String::new() };
@@ -711,6 +721,11 @@ impl App {
             Effect::FileArrived { path, name, from } => {
                 if self.settings.borrow().file_notifications {
                     self.notifier.file(&name, &from, &path);
+                }
+            }
+            Effect::GuestNotice { title, body } => {
+                if !self.window().is_some_and(|w| w.is_active()) {
+                    self.notifier.plain(&title, &body);
                 }
             }
             Effect::MediaCommand { device_id, request_id, action, value } => {

@@ -127,6 +127,8 @@ data class DeviceState(
     val blocked: Map<BridgeyFeature, ActionBlock> = emptyMap(),
     /** It is away, and files for it can wait on this phone. */
     val filesWait: Boolean = false,
+    /** Paired for a while only: Extend and End now replace the actions and the switches. */
+    val guest: dev.bridgey.android.guest.GuestView? = null,
 )
 
 /** "Sync settings with this device": this side's switch, the global switch, and the other side's. */
@@ -165,6 +167,7 @@ class DeviceActions(
     val openChoice: (DeviceChoice) -> Unit = {},
     val live: LiveActions = LiveActions(),
     val timeline: TimelineActions = TimelineActions(),
+    val guest: GuestActions = GuestActions(),
 )
 
 /** Light mode band: status bar + 56 dp bar + 88 dp header + 16 dp. It shrinks to the bar as the page scrolls. */
@@ -216,8 +219,12 @@ fun DeviceScreen(
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp).fillMaxWidth(),
                         )
                     }
-                    QuickActionGroup(state, actions, Modifier.padding(top = if (connect) 12.dp else 24.dp))
-                    DeviceControls(state, actions, Modifier.padding(top = 8.dp))
+                    if (state.guest != null) {
+                        GuestPanel(state.guest, actions.guest, Modifier.padding(top = if (connect) 12.dp else 24.dp))
+                    } else {
+                        QuickActionGroup(state, actions, Modifier.padding(top = if (connect) 12.dp else 24.dp))
+                        DeviceControls(state, actions, Modifier.padding(top = 8.dp))
+                    }
                     state.screen?.takeIf { it.active }?.let { ScreenShareCard(it, state.ring.name, actions.stopScreen, Modifier.padding(top = 8.dp)) }
                     // Only while this Mac allows the phone and sent its list in this session.
                     state.macActions?.takeIf { BridgeyFeature.MAC_ACTIONS in state.available }?.let { catalog ->
@@ -225,7 +232,7 @@ fun DeviceScreen(
                     }
                     Spacer(Modifier.height(16.dp))
                 },
-                tabs = { DeviceTabs(tab, onTab = { tab = it }) },
+                tabs = { if (state.guest == null) DeviceTabs(tab, onTab = { tab = it }) },
             ) {
                 AnimatedContent(
                     targetState = tab,
@@ -302,7 +309,7 @@ private fun DeviceBar(state: DeviceState, actions: DeviceActions, title: String?
                         },
                     )
                 }
-                if (state.ring.trusted) {
+                if (state.ring.trusted && state.guest == null) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.device_forget, state.ring.name), color = BridgeyTheme.colors.warn) },
                         leadingIcon = { Icon(BridgeyIcons.Delete, null, tint = BridgeyTheme.colors.warn) },

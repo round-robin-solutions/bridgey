@@ -2283,3 +2283,30 @@
 "updateAll.via" = "другое устройство, через %@";
 "updateAll.fromVia" = "%1$@, через %2$@";
 "updates.forward" = "%@ может обновлять и другие мои устройства";
+
+/* Guests (Guests.swift) */
+"guest.pairAs" = "Связать как гостя";
+"guest.hour" = "1 час";
+"guest.fourHours" = "4 часа";
+"guest.midnight" = "До полуночи";
+"guest.left.minutes" = "Гость, осталось %d мин";
+"guest.left.hours" = "Гость, осталось %d ч";
+"guest.left.hoursMinutes" = "Гость, осталось %1$d ч %2$d мин";
+"guest.ending" = "Гость, завершается";
+"guest.extend" = "Продлить на 1 час";
+"guest.end" = "Завершить";
+"guest.acceptAll.files" = "Принимать все файлы";
+"guest.accept" = "Принять";
+"guest.decline" = "Отклонить";
+"guest.acceptAll" = "Принимать всё";
+"guest.file.title" = "%@ хочет отправить файл";
+"guest.limit" = "%@: предел для гостя: 2 ГБ на файл, 10 ГБ всего";
+"guest.limit.there" = "Превышен предел для гостя на %@";
+"guest.declined.there" = "Отклонено на %@";
+"guest.ended" = "Гостевая связь завершена";
+"guest.text.sent" = "Текст отправлен на %@";
+"guest.text.failed" = "%@ не получил текст";
+"pairing.failure.guestNetwork" = "Гостю нужна та же сеть Wi-Fi. Подключитесь к сети, где %@, и повторите сопряжение.";
+"stream.guest.started" = "Гостевая связь с %@";
+"stream.guest.text" = "Текст от %@";
+"stream.guest.ended" = "Гостевая связь с %@ завершена";

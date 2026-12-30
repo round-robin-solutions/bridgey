@@ -180,6 +180,9 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   (this client answers as a simulated phone and Mac, as the scripted peer's `--phone` and `--mac` do) and
   `bridgey_send_as_phone_for_tests` (what a phone sends: notifications, codes status, link and media requests), so a
   host's own tests can run real sessions where no peer process can be started (the iOS simulator).
+- Guests: `bridgey_pair_confirm_guest` in place of `bridgey_pair_confirm` pairs for a while. The library enforces the limits
+  and ends the link; the host shows `guest` from the snapshot (`secondsLeft`, `ending`, `own`, `acceptAll`), answers
+  `GuestFile` with `bridgey_guest_answer`, and shows `GuestText` to read. Event kinds 40 to 44.
 - Ownership: client handles are `uint64_t`, so a stopped or freed handle is refused rather than dereferenced.
   Strings in are borrowed for the call; strings and events out are freed by the library. Panics never cross.
 - Media will not use the event path. File bytes never do: the library reads and writes the files itself.
@@ -196,6 +199,9 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   names, cancels from either end, a dropped connection, two devices sending 24 MB to each other at once, battery
   and find device. `tests/files_resume.rs`: resuming after the sender or the receiver drops or restarts, and starting
   from zero when the source changed, the partial expired or was tampered with, a peer lacks the key, or on a cancel.
+- Guests (`guest.rs`, [protocol.md](protocol.md#draft-guests-guest_draft1)): the allow list, clock, start check, limits and
+  addresses against `guest-v1.json`. `tests/guest.rs` runs a guest link between two clients: a file that waits for its
+  answer, text, everything else refused, Extend and End now.
 - `protocol/test-vectors/session-client-files-v1.json` is a recorded session after pairing: battery both ways, find
   device, one file in binary frames and one in JSON chunks. `SessionClientFilesVectorTest.kt` and
   `SessionClientFilesVectorTests.swift` open every frame with the apps' own code (envelope tags, fast frame keys,
@@ -255,7 +261,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 - This device's own screen: `src/share/tests.rs` reads what it writes with the viewers' own decoders and checks the pacing and
   bit rate rules. `tests/share.rs` runs it against the shipped viewing side for both lanes: a request, frames, a turn, a
   refusal, Stop from either end and a disconnect, and also a device kept off, a limited session and a computer's player.
-- `protocol/messages.json` lists `client` for the 120 kinds it speaks; a test fails if the sources and the list
+- `protocol/messages.json` lists `client` for the 134 kinds it speaks; a test fails if the sources and the list
   differ.
 
 `include/bridgey_core.h` is generated: `BRIDGEY_WRITE_HEADER=1 cargo test -p bridgey-client --test header`. The

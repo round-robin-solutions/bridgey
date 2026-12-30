@@ -27,7 +27,17 @@ enum DeviceChipMenu {
     static func items(for ring: DeviceRing, offers: DeviceChipOffers, battery: RemoteBatteryStatus?, rediscovering: Bool, now: Date,
                       actions: PanelActions) -> [PopUpMenuItem] {
         var groups: [[PopUpMenuItem]] = []
-        if ring.state == .connected, let id = ring.deviceID {
+        if let guest = ring.guest, let id = ring.deviceID {
+            var guestItems: [PopUpMenuItem] = []
+            if guest.own {
+                guestItems.append(PopUpMenuItem(title: L10n.text("guest.acceptAll.files", fallback: "Accept all files"), checked: guest.acceptAll) {
+                    actions.acceptAllFromGuest(id, !guest.acceptAll)
+                })
+                guestItems.append(PopUpMenuItem(title: L10n.text("guest.extend", fallback: "Extend 1 hour"), symbol: "timer") { actions.extendGuest(id) })
+            }
+            guestItems.append(PopUpMenuItem(title: L10n.text("guest.end", fallback: "End now"), symbol: "xmark.circle", destructive: true) { actions.endGuest(id) })
+            groups = [guestItems]
+        } else if ring.state == .connected, let id = ring.deviceID {
             groups = connected(id, offers: offers, actions: actions)
         } else {
             var connect: [PopUpMenuItem] = []

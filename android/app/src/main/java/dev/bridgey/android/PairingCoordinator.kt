@@ -77,6 +77,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ensureActive
+import dev.bridgey.android.guest.GUEST_FEATURE_KEY
+import dev.bridgey.android.guest.GuestAsk
+import dev.bridgey.android.guest.GuestClock
+import dev.bridgey.android.guest.GuestKinds
+import dev.bridgey.android.guest.GuestPhase
+import dev.bridgey.android.guest.GuestRecord
+import dev.bridgey.android.guest.GuestRules
+import dev.bridgey.android.guest.GuestText
+import dev.bridgey.android.guest.GuestUsage
+import dev.bridgey.android.guest.GuestView
 import kotlin.coroutines.coroutineContext
 import org.json.JSONObject
 import org.json.JSONArray
@@ -104,7 +114,7 @@ sealed interface PairingState {
     ) : PairingState
 
     /** A prompted pairing finished; cleared by dismiss or the next pairing. */
-    data class Paired(val deviceId: String, val peerName: String) : PairingState
+    data class Paired(val deviceId: String, val peerName: String, val guest: Boolean = false) : PairingState
 
     /** The aggregate [PairingCoordinator.state] only: the selected device is connected. */
     data class Connected(val deviceId: String, val peerName: String) : PairingState
@@ -184,7 +194,10 @@ data class TrustedDevice(
     val byInvite: Boolean = false,
     /** Paired by an invite, and the person has not turned anything on yet: treated as an agent with nothing granted. */
     val restricted: Boolean = false,
+    /** When a guest ends (Unix ms); null for a permanent device. */
+    val guestEndsAt: Long? = null,
 ) {
+    val isGuest: Boolean get() = guestEndsAt != null
     val isAgent: Boolean get() = restricted || platform == dev.bridgey.android.agents.AGENT_PLATFORM
 }
 
@@ -202,6 +215,7 @@ enum class PeerActivity {
     /** Calls window: a WhatsApp call started, or a call waiting for a tap here. */
     WHATSAPP_CALL_STARTED, CALL_WAITING,
     PING_SENT, FIND_REMOTE_STARTED, FIND_PHONE_STARTED,
+    GUEST_STARTED, GUEST_TEXT, GUEST_ENDED,
 }
 
 data class PeerEvent(
@@ -615,6 +629,26 @@ class PairingCoordinator(
     private val inboundPairingLimiter = InboundPairingLimiter(SystemClock::elapsedRealtime)
     val trustedDeviceIds: StateFlow<Set<String>> = trust.trustedDeviceIds
     val trustedDevices: StateFlow<List<TrustedDevice>> = trust.trustedDevices
+
+    /** Guests (guest/Guests.kt): what each has used of its limits, files waiting for an answer, and the last text. */
+    private val guestUsage = ConcurrentHashMap<String, GuestUsage>()
+    private class PendingGuestFile(val session: Session, val ask: GuestAsk, val accept: () -> Unit) { @Volatile var timeout: Job? = null }
+    private val guestFiles = java.util.Collections.synchronizedMap(LinkedHashMap<String, PendingGuestFile>())
+    private val mutableGuestAsks = MutableStateFlow<List<GuestAsk>>(emptyList())
+    val guestAsks: StateFlow<List<GuestAsk>> = mutableGuestAsks.asStateFlow()
+    private val mutableGuestText = MutableStateFlow<GuestText?>(null)
+    val guestText: StateFlow<GuestText?> = mutableGuestText.asStateFlow()
+    private val mutableGuests = MutableStateFlow<Map<String, GuestView>>(emptyMap())
+
+    /** Every guest by device ID, for the screens. */
+    val guests: StateFlow<Map<String, GuestView>> = mutableGuests.asStateFlow()
+    private val guestsEnding = ConcurrentHashMap.newKeySet<String>()
+
+    /** Files this phone offered whose receiver said it is asking its person (`guest.wait`). */
+    private val guestWaits = ConcurrentHashMap.newKeySet<String>()
+    private val guestNotifier = dev.bridgey.android.guest.GuestNotifier(appContext).apply { inFront = { dialerInFront() } }
+    private var guestTicker: Job? = null
+
     @Volatile private var localDeviceName = localDeviceName
     private val mutableClipboardStatus = MutableStateFlow<String?>(null)
     val clipboardStatus: StateFlow<String?> = mutableClipboardStatus.asStateFlow()
@@ -855,6 +889,12 @@ class PairingCoordinator(
     var remoteInputListener: ((deviceId: String, kind: String, payload: ByteArray) -> Unit)? = null
 
     init {
+        settings.guestOpen = { id -> trust.guestPhase(id)?.let { it == GuestPhase.OPEN } }
+        // Guests whose time ran out while Bridgey was off: their record and key went as trust loaded, the rest goes now.
+        trust.endedAtStart.forEach { id ->
+            reconnect.forget(id)
+            health.forget(id)
+        }
         reconnect.isTrusted = { reconnecting && it in trust.trustedDeviceIds.value && !held.isHeld(it) }
         reconnect.isConnected = { registry.session(it) != null }
         reconnect.networks = { localNetworks() }
@@ -975,6 +1015,7 @@ class PairingCoordinator(
         callQuietRunning = true
         scope.launch(Dispatchers.Main.immediate) { callQuietPolicyChanged() }
         if (acceptJob != null) return
+        startGuestTicker()
         diagnostics.record("transport", "listener_started")
         startReconnecting()
         // Agent grants and questions whose time ran out while Bridgey was off end now (and their timers start).
@@ -1517,11 +1558,15 @@ class PairingCoordinator(
         publish()
     }
 
-    /** Codes match on the prompt shown with [token]; another pairing's prompt is never confirmed by it. */
-    fun confirm(token: String) {
+    /**
+     * Codes match on the prompt shown with [token]; another pairing's prompt is never confirmed by it. With [guestMillis]
+     * the other device is a guest here for that long. The check of the code is the same either way.
+     */
+    fun confirm(token: String, guestMillis: Long? = null) {
         scope.launch {
             val current = pairingSlot.withToken(token) { it.token } ?: return@launch
-            if (current.code == null || current.pairingKey == null) return@launch
+            if (current.code == null || current.pairingKey == null || current.localConfirmed) return@launch
+            current.guestMillis = guestMillis
             confirm(current)
             refreshVerification(current)
         }
@@ -1596,7 +1641,9 @@ class PairingCoordinator(
         deviceDisconnected(deviceId, "user_disconnect", current.agentSessionToken)
     }
 
-    fun forget(deviceId: String) {
+    fun forget(deviceId: String) = if (trust.guest(deviceId) != null) endGuest(deviceId) else forgetNow(deviceId)
+
+    private fun forgetNow(deviceId: String) {
         // An agent's grants, questions, requests and activity go with it.
         if (isAgent(deviceId)) agents.forget(deviceId)
         // Its partials go too, the one arriving now included (files_resume_draft1).
@@ -1720,6 +1767,7 @@ class PairingCoordinator(
             return
         }
         val id = target.remoteDeviceId
+        if (trust.guest(id) != null) return sendGuestText(target, (clip as? LocalClip.Text)?.text, onResult)
         when (clip) {
             LocalClip.Own -> onResult(ClipboardSendResult.EMPTY)
             is LocalClip.Text -> if (clipboardOffersAvailable(id) && clip.text.isNotEmpty() && (clip.sensitive || !textFitsLegacy(clip.text, clip.html))) {
@@ -2982,6 +3030,10 @@ class PairingCoordinator(
             val sequence = (raw as Number).toLong()
             if (!current.quickSequence.accept(payload.optString("feature"), sequence)) return
         }
+        // A guest's quick request is a link, within the rate; it is kept for the person and never opens by itself.
+        if (current.guest && message.kind == "quick.request" &&
+            (payload.optString("feature") != BridgeyFeature.LINKS.key || !guestUsage(current.remoteDeviceId).note(SystemClock.elapsedRealtime()))
+        ) return
         if (message.kind == "quick.request" && payload.optString("feature") == BridgeyFeature.MEDIA.key) {
             receivePhoneMediaCommand(current, payload)
             return
@@ -3352,6 +3404,7 @@ class PairingCoordinator(
         val target = sessionFor(deviceId)
         if (target == null) { onResult(ClipboardSendResult.NOT_CONNECTED); return }
         if (target.id != sessionId) { onResult(ClipboardSendResult.CONNECTION_LOST); return }
+        if (trust.guest(deviceId) != null) return sendGuestText(target, text, onResult)
         sendClipboardContent(text, html = null, target = target, explicitShare = true, onResult = onResult)
     }
 
@@ -3576,7 +3629,11 @@ class PairingCoordinator(
                 return@launch
             }
             // A resumable offer waits 120 seconds, and longer while the receiver says it is still re-reading its partial.
-            val answered = if (resume == null) withTimeoutOrNull(10_000) { accepted.await() } else {
+            val answered = if (resume == null) {
+                withTimeoutOrNull(10_000) { accepted.await() }
+                    // The other end is asking its person (guest.wait): one longer wait, never more.
+                    ?: if (transferId in guestWaits) withTimeoutOrNull(GuestRules.ASK_WAIT_MILLIS) { accepted.await() } else null
+            } else {
                 var got: Boolean? = null
                 while (got == null) {
                     val left = resume.waitUntil - nowMonotonicMillis()
@@ -3717,6 +3774,7 @@ class PairingCoordinator(
         job.invokeOnCompletion {
             outgoingFileJobs.remove(transferId, job)
             offeredFiles.remove(transferId)
+            guestWaits.remove(transferId)
             confirmingFiles.remove(transferId)
             connectedSession.personsFiles -= transferId
             outgoingResumes.remove(transferId)
@@ -3781,7 +3839,7 @@ class PairingCoordinator(
      * failed, the other end is told to stop, and the row says why, with Retry where this phone still has the file.
      */
     internal fun failStalledTransfers(nowMillis: Long) {
-        val tracked = incomingFiles.keys.toSet() + offeredFiles
+        val tracked = incomingFiles.keys.toSet() + offeredFiles - guestWaits
         for (transferId in TransferStall.stalledIds(mutableFileTransfers.value.values, tracked, nowMillis)) {
             // A timeout, not a cancel: a resumable partial stays for a later attempt (the sender is still told to stop).
             incomingFiles.remove(transferId)?.let { endIncoming(it, keep = true) }
@@ -4030,6 +4088,7 @@ class PairingCoordinator(
         scope.launch(Dispatchers.Main.immediate) { callQuietHub.disconnected(deviceId); phoneMedia.peersChanged() }
         dev.bridgey.android.connect.ConnectTiming.mark("app.disconnected", deviceId, reason)
         cancelTransfers(deviceId)
+        dropGuestFiles(deviceId)
         clipboardSessionEnded(deviceId)
         failPendingClips(deviceId)
         if (phoneRingingFrom == deviceId) stopPhoneRinging()
@@ -4088,6 +4147,7 @@ class PairingCoordinator(
             dialDeviceId?.let { id -> if (upgradeDial) lanUpgrade.dialEnded(id, upgraded = false, reason = "socket_setup") else reconnect.dialEnded(id) }
             return
         }
+        current.mayLeave = { kind -> guestMaySend(current, kind) }
         current.initiatedLocally = initiatedLocally
         current.dialDeviceId = dialDeviceId
         current.lanUpgrade = upgradeDial
@@ -4417,7 +4477,25 @@ class PairingCoordinator(
             }
             return
         }
+        // A guest link carries the kinds in GuestRules and nothing else, whatever either device's switches say. This runs
+        // before anything is decrypted or handled.
+        if (current.authenticated) guestPhase(current)?.let { phase ->
+            if (phase == GuestPhase.OVER) {
+                current.dropReason = "guest_ended"
+                current.close()
+                return
+            }
+            if (!GuestRules.allowed(message.kind, phase)) {
+                if (message.kind == "files.offer") current.send(Message(kind = "files.rejected", sessionId = current.id, transferId = message.transferId))
+                return
+            }
+        }
         when (message.kind) {
+            GuestKinds.STATE -> receiveGuestState(current, message)
+            GuestKinds.TEXT -> receiveGuestText(current, message)
+            GuestKinds.WAIT -> message.transferId?.let { id ->
+                if (current.guest && ownsTransfer(current, id) && pendingFileAccepts.containsKey(id)) guestWaits += id
+            }
             "calls.quiet_state", "calls.quiet_result" -> receiveCallQuiet(current, message)
             "quick.request", "quick.result", "media.state" -> receiveQuickPayload(current, message)
             "heartbeat.ping" -> {
@@ -4644,7 +4722,7 @@ class PairingCoordinator(
             "clipboard.fetch" -> receiveClipboardFetch(current, message)
             "clipboard.error" -> receiveClipboardError(current, message)
             // An answer settles only a send that went to this session's device.
-            "clipboard.ack" -> {
+            "clipboard.ack", GuestKinds.TEXT_ACK -> {
                 val messageId = message.messageId ?: return
                 takePendingClip(messageId, current.remoteDeviceId)?.let { callback ->
                     mutableClipboardStatus.value = appContext.getString(R.string.status_delivered)
@@ -4718,7 +4796,10 @@ class PairingCoordinator(
             "files.accept" -> message.transferId?.let {
                 if (folderSender.ownsFile(it)) folderSender.handleOuter(current.remoteDeviceId, message.kind, it, message.sequence)
                 else if (clipboardOutbox.handles(it)) clipboardOutbox.onAccepted(it)
-                else if (ownsTransfer(current, it)) pendingFileAccepts.remove(it)?.complete(true)
+                else if (ownsTransfer(current, it)) {
+                    guestWaits.remove(it)
+                    pendingFileAccepts.remove(it)?.complete(true)
+                }
             }
             "files.chunk.ack" -> message.transferId?.let {
                 if (folderSender.ownsFile(it) && registry.isActive(current) && message.sessionId == current.id) {
@@ -4875,6 +4956,14 @@ class PairingCoordinator(
      */
     private fun receiveFast(current: Session, payload: FastFramePayload) {
         if (!registry.isActive(current)) return
+        guestPhase(current)?.let { phase ->
+            if (phase == GuestPhase.OVER) {
+                current.dropReason = "guest_ended"
+                current.close()
+                return
+            }
+            if (payload.kind != FastFrame.CHUNK_KIND) return
+        }
         if (payload.kind == FastFrame.SPEED_KIND) {
             speedTest.receiveData(current.remoteDeviceId, payload)
             return
@@ -5208,7 +5297,7 @@ class PairingCoordinator(
         val payload = runCatching { JSONObject(plaintext.toString(Charsets.UTF_8)) }.getOrNull()
             ?: return fail(current, "Invalid file offer")
         // A file inside a folder transfer (4.6): the folder session checks it against the manifest. Agents send single files.
-        if (payload.has("folderTransferId") && current.agent) {
+        if (payload.has("folderTransferId") && (current.agent || current.guest)) {
             current.send(Message(kind = "files.rejected", sessionId = current.id, transferId = message.transferId))
             return
         }
@@ -5236,6 +5325,16 @@ class PairingCoordinator(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return fail(current, "Receiving files requires Android 10 or newer")
         }
+        if (current.guest) {
+            admitGuestFile(current, transferId, IncomingFileTransfer.sanitize(name), size) { takeOfferedFile(current, transferId, name, mimeType, size, hash, resumable = false) }
+            return
+        }
+        // files_resume_draft1: the sender marked it, both show the key on protocol 2, and it is more than one block.
+        takeOfferedFile(current, transferId, name, mimeType, size, hash, payload.opt("resumable") == true && FileResume.resumable(size) && current.resumeFiles)
+    }
+
+    /** A checked offer: makes room for the file and answers `files.accept`, or refuses it. */
+    private fun takeOfferedFile(current: Session, transferId: String, name: String, mimeType: String, size: Long, hash: String, resumable: Boolean) {
         // Single files land in Download/Bridgey through MediaStore: refuse up front when the file, what the files
         // already arriving still need, plus 64 MiB do not fit, instead of failing when the disk fills mid-way; and
         // refuse with busy past 4 files from one Mac or 8 in all. The answer is the existing outer files.cancel
@@ -5243,8 +5342,6 @@ class PairingCoordinator(
         // Mac can read; older Macs ignore it.
         val free = runCatching { dev.bridgey.android.folders.MediaStoreTreeStore(appContext.contentResolver).freeBytes() }.getOrNull()
         val deviceId = current.remoteDeviceId
-        // files_resume_draft1: the sender marked it, both show the key on protocol 2, and it is more than one block.
-        val resumable = payload.opt("resumable") == true && FileResume.resumable(size) && current.resumeFiles
         val (admission, transfer) = synchronized(incomingFiles) {
             // Only this device's partial of this very content, never a path or ID from the sender; its bytes are read
             // again and checked against the record before anything is offered. What it holds needs no new room.
@@ -5603,6 +5700,12 @@ class PairingCoordinator(
     private fun receiveFileCancel(current: Session, message: Message) {
         val transferId = message.transferId
         if (transferId == null || !ownsTransfer(current, transferId)) return
+        if (guestFiles[transferId]?.session === current) {
+            takeGuestFile(transferId)
+            markTransferCancelled(transferId)
+            current.send(Message(kind = "files.cancel.ack", sessionId = current.id, transferId = transferId))
+            return
+        }
         // A file this phone was sending did not arrive, whether the other end refused it or someone cancelled it there: it
         // ends as failed, with Retry. A cancel that comes after the end changes nothing.
         val row = mutableFileTransfers.value[transferId]
@@ -5618,6 +5721,8 @@ class PairingCoordinator(
             val reason = when (cancelCode(current, message)) {
                 dev.bridgey.android.folders.FolderCodes.INSUFFICIENT_SPACE -> R.string.ux_file_no_space_there
                 dev.bridgey.android.folders.FolderCodes.BUSY -> R.string.ux_file_busy_there
+                GUEST_DECLINED -> R.string.guest_declined_there
+                GUEST_LIMIT -> R.string.guest_limit_there
                 else -> R.string.file_status_refused
             }
             removeFileTransfer(transferId, appContext.getString(reason, current.peerName), TransferEnd.FAILED)
@@ -5837,7 +5942,7 @@ class PairingCoordinator(
 
     /** An offer over a tunnel: a plain reconnect, protocol 2, from a device this phone already trusts. */
     private fun tunnelOfferAllowed(message: Message): Boolean = dev.bridgey.android.connect.TunnelRules.offerAllowed(
-        trusted = message.deviceId?.let { trust.identityKey(it) != null } == true,
+        trusted = message.deviceId?.let(::tunnelTrusted) == true,
         committed = message.commitment != null || message.publicKey == null,
         protocolVersion = message.protocolVersion ?: 1L,
     )
@@ -5857,7 +5962,7 @@ class PairingCoordinator(
         }
         // A tunnel never prompts and never runs without envelope tags: it is a reconnect of a paired device.
         if (current.tunnel != null && current.invite == null && !dev.bridgey.android.connect.TunnelRules.sessionAllowed(
-                trusted = trust.identityKey(current.remoteDeviceId) != null,
+                trusted = tunnelTrusted(current.remoteDeviceId),
                 autoConfirms = PairingRules.autoConfirms(current.position(), trust.identityKey(current.remoteDeviceId) != null),
                 tagged = current.envelopeKey != null,
             )
@@ -5974,6 +6079,12 @@ class PairingCoordinator(
         // over the tailnet starts the same way, whatever the device says it is, until the person trusts it as theirs.
         // A new identity key counts as a first pairing, also under a device ID this phone already trusts (the ID is the
         // other device's own choice).
+        // A guest, new or known, connects on the same network only: never the tailnet, a tunnel or a public address.
+        val ends = current.guestMillis?.takeIf { current.prompted }?.let { GuestRules.endsAt(trust.guestClock.now(), it) }
+        val known = trust.guest(current.remoteDeviceId).takeUnless { current.prompted }
+        if ((ends != null || known != null) &&
+            (current.tunnel != null || current.invite != null || !GuestRules.sameNetwork(current.remoteAddress, current.localAddress))
+        ) return failHandshake(current, PairingFailure.GUEST_NETWORK, "Guest on another network")
         val viaTailnet = current.tunnel == null && current.invite == null && trust.identityKey(current.remoteDeviceId) != current.remoteIdentityKey &&
             current.remoteHost?.let { dev.bridgey.android.agents.isTailnetAddress(it) } == true
         // Restricted before it is trusted, so there is no moment, and no crash, that leaves it with the usual features.
@@ -5981,7 +6092,18 @@ class PairingCoordinator(
         trust.save(current.remoteDeviceId, current.peerName, current.remoteIdentityKey!!,
             // An invite `v: 2` stores the kind the device signed, and starts restricted all the same ([markInvited]).
             platform = current.remotePlatform.takeIf { current.invite?.second != null }
-                ?: if (current.invite != null || viaTailnet) dev.bridgey.android.agents.AGENT_PLATFORM else null)
+                ?: if (current.invite != null || viaTailnet) dev.bridgey.android.agents.AGENT_PLATFORM else null,
+            guest = ends?.let { GuestRecord(it, ownEndsAt = it, peerEndsAt = null, seenAt = trust.guestClock.now()) } ?: known)
+        current.guest = ends != null || known != null
+        if (current.prompted) {
+            // A pairing with a code starts over: nothing a guest had, or had before it became one, carries on.
+            guestUsage.remove(current.remoteDeviceId)
+            guestsEnding.remove(current.remoteDeviceId)
+            if (current.guest) {
+                connectStore.forget(current.remoteDeviceId)
+                settings.removeDevice(current.remoteDeviceId)
+            }
+        }
         if (viaTailnet) {
             trust.markTailnet(current.remoteDeviceId)
             agents.paired(current.remoteDeviceId)
@@ -6058,7 +6180,7 @@ class PairingCoordinator(
         val invited = current.invite != null
         pairingSlot.releaseIf(current) {
             // An invite pairing goes straight to the agent's permissions (agentPaired), which say it paired.
-            mutablePairingFlow.value = if (prompted && !invited) PairingState.Paired(current.remoteDeviceId, current.peerName) else PairingState.Idle
+            mutablePairingFlow.value = if (prompted && !invited) PairingState.Paired(current.remoteDeviceId, current.peerName, current.guest) else PairingState.Idle
         }
         if (invited) {
             endInvite(inviteRun)
@@ -6077,6 +6199,14 @@ class PairingCoordinator(
         // A device that just connected becomes the selection only when nothing was picked.
         publish()
         diagnostics.record("pairing", "connected")
+        if (current.guest) {
+            // Before anything else, the switches included, so the other side never opens up first. Every released version
+            // ignores a kind it does not know (docs/protocol-v1.md).
+            sendGuestState(current)
+            startGuestTicker()
+            if (prompted) activityListener?.invoke(PeerEvent(PeerActivity.GUEST_STARTED, current.remoteDeviceId, current.peerName))
+        }
+        publishGuests()
         sendFeatureState(current)
         syncConnectPeers()
         if (!current.agent) BridgeyNotificationListenerService.resendActiveCalls()
@@ -6091,6 +6221,14 @@ class PairingCoordinator(
             // An agent's map lists what Rahul granted it; agent.grants follows with the windows.
             val payload = JSONObject().put("version", 1).put("features", agentFeatureValues(current)).toString().toByteArray()
             if (sendEncrypted(current, "features.update", payload)) agents.sendGrants(current.remoteDeviceId)
+            return
+        }
+        guestPhase(current)?.let { phase ->
+            // The guest list, whole: files and links read off once the time is up.
+            val values = JSONObject()
+            BridgeyFeature.entries.forEach { values.put(it.key, false) }
+            GuestRules.SHOWN.forEach { values.put(it, phase == GuestPhase.OPEN || it == GUEST_FEATURE_KEY) }
+            sendEncrypted(current, "features.update", JSONObject().put("version", 1).put("features", values).toString().toByteArray())
             return
         }
         val featureValues = JSONObject()
@@ -6153,6 +6291,8 @@ class PairingCoordinator(
         featureValues.put(FILES_LARGE_FEATURE_KEY, current.envelopeKey != null)
         // Draft, edition only: up to 4 single files at once (FileSendQueue.kt). A capability, so always on.
         featureValues.put(FILES_PARALLEL_FEATURE_KEY, true)
+        // Draft, edition only: this phone understands guest.* messages (guest/Guests.kt). A capability, on protocol 2 only.
+        featureValues.put(GUEST_FEATURE_KEY, current.envelopeKey != null)
         // Draft, edition only: the agents mirror (agents.state, agents.grant_set, codes.found, codes.read). A capability.
         featureValues.put(dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY, true)
         // Draft, edition only: LAN first (LanFirst.kt). Capabilities, so always on: the duplicate rule both ends run
@@ -6178,18 +6318,21 @@ class PairingCoordinator(
         if (!registry.isActive(current) || message.sessionId != current.id) return
         val messageId = message.messageId ?: return
         if (!current.acceptMessageId(messageId)) return
-        val plaintext = Crypto.decrypt(
+        val received = Crypto.decrypt(
             current.pairingKey!!,
             message.nonce ?: return,
             message.ciphertext ?: return,
         ) ?: return fail(current, "Invalid encrypted feature state")
+        current.peerGuest = decodeFeatureFlag(received, GUEST_FEATURE_KEY)
+        // On a guest link everything outside the guest list reads off, so nothing below starts for it.
+        val plaintext = if (current.guest) GuestRules.maskFeatures(received) else received
         // Unknown keys are ignored; an unknown version keeps the previous state (docs/protocol-contract.md).
         val decoded = when (val state = decodeFeatureState(plaintext)) {
             FeatureStateDecoding.Invalid -> return fail(current, "Invalid feature state")
             FeatureStateDecoding.Ignored -> return
             is FeatureStateDecoding.State -> state
         }
-        val received = decoded.features
+        val features = decoded.features
         val drafts = decoded.drafts
         val lanFirst = decodeFeatureFlag(plaintext, LAN_FIRST_FEATURE_KEY)
         val deviceId = current.remoteDeviceId
@@ -6215,7 +6358,7 @@ class PairingCoordinator(
         val phoneControl = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.control.PHONE_CONTROL_FEATURE_KEY)
         registry.update(deviceId) { state ->
             state.copy(
-                remoteFeatures = received + (BridgeyFeature.SCREEN_CONTROL to screenControl) +
+                remoteFeatures = features + (BridgeyFeature.SCREEN_CONTROL to screenControl) +
                     (BridgeyFeature.CONTACTS_SYNC to decodeFeatureFlag(plaintext, dev.bridgey.android.phonebook.CONTACTS_SYNC_FEATURE_KEY)) +
                     (BridgeyFeature.CALL_HISTORY_SYNC to decodeFeatureFlag(plaintext, dev.bridgey.android.phonebook.CALL_HISTORY_SYNC_FEATURE_KEY)),
                 remotePhone = decodeFeatureFlag(plaintext, NOTIFICATION_APP_OFF_FEATURE_KEY),
@@ -6242,12 +6385,13 @@ class PairingCoordinator(
                 remoteMediaPeers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MEDIA_PEERS_FEATURE_KEY),
                 remoteShowsPlayers = !current.agent && decodeFeatureFlag(plaintext, dev.bridgey.android.media.MAC_ONLY_FEATURE_KEY),
                 remoteAgentsMirror = !current.agent && drafts[dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY] == true,
-                remoteInbox = current.agent && current.envelopeKey != null && current.peerLarge && received[BridgeyFeature.FILES] != false,
+                remoteInbox = current.agent && current.envelopeKey != null && current.peerLarge && features[BridgeyFeature.FILES] != false,
                 remoteCodesDetect = current.agent && drafts[dev.bridgey.android.agents.CODES_DETECT_FEATURE_KEY] == true,
-                battery = state.battery.takeIf { received[BridgeyFeature.BATTERY] != false },
-                ringing = state.ringing && received[BridgeyFeature.FIND_DEVICE] != false,
+                battery = state.battery.takeIf { features[BridgeyFeature.BATTERY] != false },
+                ringing = state.ringing && features[BridgeyFeature.FIND_DEVICE] != false,
             )
         }
+        if (current.guest) publishGuests()
         // Parallel files just came on: files waiting behind the one in progress may start now.
         if (current.parallelFiles && fileSendQueues.containsKey(deviceId)) startNextQueuedFile(deviceId)
         // LAN first: a device that can move to the LAN is tried now.
@@ -6274,12 +6418,12 @@ class PairingCoordinator(
         }
         presenceChanged()
         if (!clipboardOffersAvailable(deviceId)) clipboardOutbox.disconnected(deviceId)
-        if (received[BridgeyFeature.FILES] == false) stopFileQueue(deviceId, appContext.getString(R.string.file_status_off_on, current.peerName))
-        if (received[BridgeyFeature.FIND_DEVICE] == false && phoneRingingFrom == deviceId) stopPhoneRinging()
+        if (features[BridgeyFeature.FILES] == false) stopFileQueue(deviceId, appContext.getString(R.string.file_status_off_on, current.peerName))
+        if (features[BridgeyFeature.FIND_DEVICE] == false && phoneRingingFrom == deviceId) stopPhoneRinging()
         val isTarget = registry.target(selectedDeviceId) == deviceId
         scope.launch(Dispatchers.Main.immediate) { callQuietHub.peersChanged(); phoneMedia.peersChanged() }
-        if (isTarget && received[BridgeyFeature.CLIPBOARD] == false) mutableClipboardStatus.value = null
-        if (received[BridgeyFeature.PING] == false && pendingPing?.first == deviceId) clearPingStatus()
+        if (isTarget && features[BridgeyFeature.CLIPBOARD] == false) mutableClipboardStatus.value = null
+        if (features[BridgeyFeature.PING] == false && pendingPing?.first == deviceId) clearPingStatus()
         publish()
         quickActions.policyChanged()
         // The Mac (or this phone) no longer allows Mac actions: its list goes.
@@ -6731,7 +6875,7 @@ class PairingCoordinator(
         if (!core.running) return
         val now = System.currentTimeMillis()
         // A device the user disconnected here stays off every route, the relay included, until Connect.
-        val peers = trust.trustedDeviceIds.value.filterNot(held::isHeld).mapNotNull { id ->
+        val peers = trust.trustedDeviceIds.value.filterNot { held.isHeld(it) || trust.guest(it) != null }.mapNotNull { id ->
             val secret = connectStore.pairSecret(id) ?: return@mapNotNull null
             dev.bridgey.android.connect.ConnectPeer(
                 id = id,
@@ -6905,6 +7049,270 @@ class PairingCoordinator(
         publish()
     }
 
+    // MARK: Guests (docs/protocol.md "Guests", guest/Guests.kt)
+
+    /**
+     * The guest link [current] is, or null. A session that has been one stays one: with its record gone the link is over,
+     * and the device never falls back to what a device without a record may do before the socket closes.
+     */
+    private fun guestPhase(current: Session): GuestPhase? {
+        val phase = trust.guestPhase(current.remoteDeviceId)
+        if (phase != null) current.guest = true
+        return phase ?: if (current.guest) GuestPhase.OVER else null
+    }
+
+    /** Only the listed kinds leave on a guest link; after its end only the word that it ended. */
+    private fun guestMaySend(current: Session, kind: String): Boolean {
+        if (!current.guest && !current.authenticated) return true
+        val phase = guestPhase(current) ?: return true
+        return if (phase == GuestPhase.OVER) kind == GuestKinds.STATE || kind == "pairing.cancel" else GuestRules.allowed(kind, phase)
+    }
+
+    /** A tunnel is for permanent devices: guests work on the same network only. */
+    private fun tunnelTrusted(deviceId: String): Boolean = trust.identityKey(deviceId) != null && trust.guest(deviceId) == null
+
+    private fun guestUsage(deviceId: String): GuestUsage = guestUsage.getOrPut(deviceId) { GuestUsage() }
+
+    private fun publishGuests() {
+        mutableGuests.value = trust.trustedDevices.value.mapNotNull { device ->
+            val record = trust.guest(device.id) ?: return@mapNotNull null
+            device.id to GuestView(
+                device.id, device.name, record.expiresAt, ending = trust.guestPhase(device.id) != GuestPhase.OPEN,
+                own = record.ownEndsAt != null, acceptAll = guestUsage[device.id]?.acceptAll == true,
+                takesText = registry.session(device.id)?.peerGuest == true,
+            )
+        }.toMap()
+    }
+
+    /** How long is left, to the other device, when this phone chose guest. Rounded up: 0 only ever means it ended. */
+    private fun sendGuestState(current: Session) {
+        val end = trust.guest(current.remoteDeviceId)?.ownEndsAt ?: return
+        val seconds = ((end - trust.guestClock.now() + 999) / 1_000).coerceIn(1, GuestRules.MAX_MILLIS / 1_000)
+        sendEncrypted(current, GuestKinds.STATE, GuestRules.statePayload(seconds))
+    }
+
+    /**
+     * The other device chose guest: this side becomes a guest link too, ends when that one does (or earlier, by this
+     * side's own choice) and cleans up. It can only take away what that device had here.
+     */
+    private fun receiveGuestState(current: Session, message: Message) {
+        if (!registry.isActive(current) || message.sessionId != current.id || current.agent) return
+        if (!current.acceptMessageId(message.messageId ?: return)) return
+        val data = Crypto.decrypt(current.pairingKey ?: return, message.nonce ?: return, message.ciphertext ?: return) ?: return
+        val seconds = GuestRules.decodeState(data) ?: return
+        val deviceId = current.remoteDeviceId
+        if (seconds == 0L) {
+            if (trust.guest(deviceId) != null) endGuest(deviceId, byPeer = true)
+            return
+        }
+        val now = trust.guestClock.now()
+        val old = trust.guest(deviceId)
+        val peerEnd = GuestRules.endsAt(now, seconds * 1_000)
+        trust.setGuest(deviceId, GuestRecord(GuestRules.earliest(old?.ownEndsAt, peerEnd)!!, old?.ownEndsAt, peerEnd, now))
+        current.guest = true
+        if (old == null) {
+            connectStore.forget(deviceId)
+            settings.removeDevice(deviceId)
+            syncConnectPeers()
+            sendFeatureState(current)
+            activityListener?.invoke(PeerEvent(PeerActivity.GUEST_STARTED, deviceId, current.peerName))
+        }
+        startGuestTicker()
+        publishGuests()
+    }
+
+    private fun receiveGuestText(current: Session, message: Message) {
+        if (!registry.isActive(current) || message.sessionId != current.id || !current.guest) return
+        val messageId = message.messageId ?: return
+        if (!current.acceptMessageId(messageId)) return
+        if (!guestUsage(current.remoteDeviceId).note(SystemClock.elapsedRealtime())) return
+        val data = Crypto.decrypt(current.pairingKey ?: return, message.nonce ?: return, message.ciphertext ?: return) ?: return
+        val text = GuestRules.decodeText(data) ?: return
+        val shown = GuestText(messageId, current.remoteDeviceId, current.peerName, text)
+        mutableGuestText.value = shown
+        guestNotifier.text(shown)
+        activityListener?.invoke(PeerEvent(PeerActivity.GUEST_TEXT, current.remoteDeviceId, current.peerName))
+        current.send(Message(kind = GuestKinds.TEXT_ACK, sessionId = current.id, messageId = messageId))
+    }
+
+    /** The person copied the guest's text here, or dismissed it. Copied text is not sent on by Automatic clipboard. */
+    fun guestTextDone(id: String, copy: Boolean) {
+        val text = mutableGuestText.value?.takeIf { it.id == id } ?: return
+        if (copy) {
+            val clip = android.content.ClipData.newPlainText("Bridgey", text.text)
+            runCatching { appContext.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip) }
+            recordOwnCopy(text.text)
+        }
+        mutableGuestText.compareAndSet(text, null)
+        guestNotifier.cancelText()
+    }
+
+    /** Text to a guest, or over a guest link to the device that chose it: to read there, never onto its clipboard. */
+    private fun sendGuestText(target: Session, text: String?, onResult: (ClipboardSendResult) -> Unit) {
+        if (text.isNullOrEmpty()) return onResult(if (text == null) ClipboardSendResult.DISABLED else ClipboardSendResult.EMPTY)
+        if (text.toByteArray(Charsets.UTF_8).size > GuestRules.MAX_TEXT_BYTES) return onResult(ClipboardSendResult.TOO_LARGE)
+        // An older Bridgey has no guest text: a file or a link still reaches it.
+        if (!target.peerGuest) return onResult(ClipboardSendResult.DISABLED)
+        scope.launch {
+            val messageId = UUID.randomUUID().toString()
+            pendingClipboardSends[messageId] = PendingClipSend(target.remoteDeviceId, onResult)
+            if (!sendEncrypted(target, GuestKinds.TEXT, GuestRules.textPayload(text), messageId)) {
+                takePendingClip(messageId)?.invoke(ClipboardSendResult.CONNECTION_LOST)
+                return@launch
+            }
+            delay(10_000)
+            takePendingClip(messageId)?.invoke(ClipboardSendResult.NO_ACKNOWLEDGEMENT)
+        }
+    }
+
+    /**
+     * A guest's file: inside its limits, and accepted by the person unless this side did not choose guest or Accept all is
+     * on. [accept] then takes the file as any other.
+     */
+    private fun admitGuestFile(current: Session, transferId: String, name: String, size: Long, accept: () -> Unit) {
+        val deviceId = current.remoteDeviceId
+        if (trust.guest(deviceId)?.ownEndsAt == null) return accept()
+        val usage = guestUsage(deviceId)
+        if (!usage.fits(size)) return refuseForLimit(current, transferId, usage)
+        if (usage.acceptAll) return if (usage.take(size)) accept() else refuseForLimit(current, transferId, usage)
+        if (synchronized(guestFiles) { guestFiles.values.count { it.ask.deviceId == deviceId } } >= GuestRules.MAX_ASKS) {
+            return refuseGuestFile(current, transferId, dev.bridgey.android.folders.FolderCodes.BUSY)
+        }
+        val pending = PendingGuestFile(current, GuestAsk(transferId, deviceId, current.peerName, name, size)) {
+            if (usage.take(size)) accept() else refuseForLimit(current, transferId, usage)
+        }
+        guestFiles[transferId] = pending
+        pending.timeout = scope.launch {
+            delay(GuestRules.ASK_WINDOW_MILLIS)
+            answerGuestFile(transferId, accept = false)
+        }
+        // A sender that knows guests waits for the answer; an older one gives up on its own and can send again.
+        if (current.peerGuest) current.send(Message(kind = GuestKinds.WAIT, sessionId = current.id, transferId = transferId))
+        guestFilesChanged()
+    }
+
+    private fun refuseForLimit(current: Session, transferId: String, usage: GuestUsage) {
+        if (usage.tellLimit()) mutableFileTransferStatus.value = appContext.getString(R.string.guest_limit, current.peerName)
+        refuseGuestFile(current, transferId, GUEST_LIMIT)
+    }
+
+    private fun refuseGuestFile(current: Session, transferId: String, code: String) {
+        markTransferCancelled(transferId)
+        sendEncrypted(current, "files.cancel", JSONObject().put("version", 1).put("transferId", transferId).put("code", code).toString().toByteArray(), transferId = transferId)
+    }
+
+    private fun takeGuestFile(transferId: String): PendingGuestFile? = guestFiles.remove(transferId)?.also {
+        it.timeout?.cancel()
+        guestFilesChanged()
+    }
+
+    private fun guestFilesChanged() {
+        val asks = synchronized(guestFiles) { guestFiles.values.map { it.ask } }
+        mutableGuestAsks.value = asks
+        guestNotifier.asks(asks)
+    }
+
+    /** Accept or Decline on a guest's file. */
+    fun answerGuestFile(transferId: String, accept: Boolean) {
+        val pending = takeGuestFile(transferId) ?: return
+        scope.launch {
+            if (!registry.isActive(pending.session)) return@launch
+            if (accept && guestPhase(pending.session) == GuestPhase.OPEN) pending.accept()
+            else refuseGuestFile(pending.session, transferId, GUEST_DECLINED)
+        }
+    }
+
+    /** Accept all from this guest, until its link ends: the files waiting now too. The limits still hold. */
+    fun acceptAllFromGuest(deviceId: String, on: Boolean) {
+        if (trust.guest(deviceId)?.ownEndsAt == null) return
+        guestUsage(deviceId).acceptAll = on
+        publishGuests()
+        if (on) mutableGuestAsks.value.filter { it.deviceId == deviceId }.forEach { answerGuestFile(it.transferId, accept = true) }
+    }
+
+    private fun dropGuestFiles(deviceId: String) {
+        mutableGuestAsks.value.filter { it.deviceId == deviceId }.forEach { takeGuestFile(it.transferId) }
+    }
+
+    /** An hour more, at most 24 hours from now, for a guest chosen on this phone. */
+    fun extendGuest(deviceId: String) {
+        val record = trust.guest(deviceId) ?: return
+        val now = trust.guestClock.now()
+        val own = GuestRules.extended(now, record.ownEndsAt ?: return)
+        trust.setGuest(deviceId, record.copy(expiresAt = GuestRules.earliest(own, record.peerEndsAt)!!, ownEndsAt = own, seenAt = now))
+        val wasEnding = guestsEnding.remove(deviceId)
+        startGuestTicker()
+        publishGuests()
+        scope.launch {
+            val current = registry.session(deviceId) ?: return@launch
+            sendGuestState(current)
+            if (wasEnding) sendFeatureState(current)
+        }
+    }
+
+    /** End now, or the end of its time: the other device hears it, then the record, the key and everything kept for it go. */
+    fun endGuest(deviceId: String, byPeer: Boolean = false) {
+        val name = knownName(deviceId) ?: return
+        scope.launch {
+            if (trust.guest(deviceId) == null) return@launch
+            if (!byPeer) registry.session(deviceId)?.takeIf { it.peerGuest }?.let { sendEncrypted(it, GuestKinds.STATE, GuestRules.statePayload(0)) }
+            dropGuestFiles(deviceId)
+            forgetNow(deviceId)
+            guestUsage.remove(deviceId)
+            guestsEnding.remove(deviceId)
+            mutableGuestText.value?.takeIf { it.deviceId == deviceId }?.let { guestTextDone(it.id, copy = false) }
+            publishGuests()
+            diagnostics.record("pairing", "guest_ended", if (byPeer) "there" else "here", device = deviceId)
+            activityListener?.invoke(PeerEvent(PeerActivity.GUEST_ENDED, deviceId, name))
+        }
+    }
+
+    /**
+     * Runs while there are guests: remembers the time each minute, starts the grace period of a guest whose time is up,
+     * and ends it once nothing is moving or the grace period is over. The session refuses new things from the end time on
+     * by itself, also while this phone was asleep.
+     */
+    private fun startGuestTicker() = synchronized(guestUsage) {
+        if (guestTicker?.isActive == true) return@synchronized
+        guestTicker = scope.launch {
+            while (isActive) {
+                val ids = trust.guestIds()
+                if (ids.isEmpty()) break
+                val now = trust.guestClock.now()
+                trust.guestsSeen(now)
+                ids.forEach { id ->
+                    when (trust.guestPhase(id)) {
+                        GuestPhase.OPEN -> Unit
+                        GuestPhase.ENDING -> guestEnding(id)
+                        else -> endGuest(id)
+                    }
+                }
+                publishGuests()
+                val next = ids.mapNotNull { trust.guest(it)?.expiresAt }.minOrNull()?.minus(now) ?: 0L
+                delay(if (next <= 0) 2_000L else next.coerceIn(1_000L, 30_000L))
+            }
+        }
+    }
+
+    private fun guestEnding(deviceId: String) {
+        val current = registry.session(deviceId) ?: return endGuest(deviceId)
+        if (guestsEnding.add(deviceId)) {
+            mutableGuestAsks.value.filter { it.deviceId == deviceId }.forEach { answerGuestFile(it.transferId, accept = false) }
+            val ended = appContext.getString(R.string.guest_ended)
+            stopFileQueue(deviceId, ended)
+            // Offered and not accepted yet: it never started.
+            pendingFileAccepts.keys.filter { transferDevices[it] == deviceId }.forEach { id ->
+                outgoingFileJobs.remove(id)?.cancel()
+                pendingFileAccepts.remove(id)?.complete(false)
+                abandonOffered(id)
+                removeFileTransfer(id, ended, TransferEnd.FAILED)
+            }
+            sendFeatureState(current)
+            return
+        }
+        if (mutableFileTransfers.value.values.none { it.active && transferDevices[it.id] == deviceId }) endGuest(deviceId)
+    }
+
     /** Set by the application: an agent's grants changed (See battery: the battery goes out at once). */
     @Volatile var agentGrantsChanged: () -> Unit = {}
 
@@ -7051,7 +7459,7 @@ class PairingCoordinator(
     }
 
     /** A guest never counts for Update all or settings sync, and never uses an invite. */
-    fun isGuest(deviceId: String): Boolean = trust.guest(deviceId)
+    fun isGuest(deviceId: String): Boolean = trust.guest(deviceId) != null
 
     /** What decides whether a start from [deviceId] may be passed on to this phone's other devices. */
     fun forwardFacts(deviceId: String) = dev.bridgey.android.updates.ForwardFacts(
@@ -7405,6 +7813,10 @@ class PairingCoordinator(
         const val LOW_PRIORITY_MAX_WAIT_MILLIS = 2_000
         const val LOW_PRIORITY_CHUNK_GAP_MILLIS = 2L
         const val MAX_DROPPED_FRAMES = 16
+
+        /** Codes in the encrypted detail of files.cancel on a guest link. */
+        const val GUEST_DECLINED = "declined"
+        const val GUEST_LIMIT = "guest_limit"
     }
 
     private class Session(
@@ -7430,6 +7842,19 @@ class PairingCoordinator(
 
         /** This end's address of the socket, for the speed test's link facts (which interface carries the session). */
         val localAddress: java.net.InetAddress? get() = runCatching { socket.localAddress }.getOrNull()
+        val remoteAddress: java.net.InetAddress? get() = runCatching { socket.inetAddress }.getOrNull()
+
+        /** Which kinds may leave now (a guest link carries few), asked for every message. */
+        @Volatile var mayLeave: ((String) -> Boolean)? = null
+
+        /** This session is, or has been, a guest link (guest/Guests.kt). */
+        @Volatile var guest = false
+
+        /** Codes match was tapped as a guest, for this long. */
+        @Volatile var guestMillis: Long? = null
+
+        /** The peer's latest features.update shows guest_draft1. */
+        @Volatile var peerGuest = false
 
         /** The session key and both device IDs, once the session is authenticated on protocol 2 (FastTransfer.kt). */
         class BinaryContext(val key: ByteArray, val local: String, val remote: String)
@@ -7634,6 +8059,7 @@ class PairingCoordinator(
         fun sendFast(kind: Int, id: String, sequence: Long, plaintext: ByteArray, length: Int = plaintext.size): Boolean {
             // Binary frames carry this phone's files and speed tests: to an agent only a file the person sent it.
             if (agent && (kind != FastFrame.CHUNK_KIND || id !in personsFiles)) return false
+            if (guest && (kind != FastFrame.CHUNK_KIND || mayLeave?.invoke("files.chunk") == false)) return false
             val context = binaryContext ?: return false
             // One frame buffer per sending thread, reused for every chunk (no 256 KiB garbage per chunk).
             val needed = runCatching { fastFrameSize(id, length) }.getOrElse { return false }
@@ -7657,6 +8083,7 @@ class PairingCoordinator(
 
         private fun write(message: Message): Boolean = synchronized(writeLock) {
             if (closed) return@synchronized false
+            if (mayLeave?.invoke(message.kind) == false) return@synchronized false
             // The phone never pushes its own clipboard, notifications, texts or settings to an agent, and files only
             // when the person sent them.
             if (agent && !dev.bridgey.android.agents.phoneMaySendToAgent(message.kind) &&
@@ -8170,6 +8597,10 @@ private class AndroidIdentity(context: Context) {
 
 private class AndroidTrustRegistry(context: Context) {
     private val preferences = context.getSharedPreferences("bridgey.trust", Context.MODE_PRIVATE)
+
+    /** Guests deleted at this start: their time ran out while Bridgey was off, or the clock moved back. */
+    val endedAtStart: List<String> = dropEndedGuests(System.currentTimeMillis())
+    val guestClock = GuestClock(System::currentTimeMillis, SystemClock::elapsedRealtime, seenAt = guestIds().maxOfOrNull { guest(it)?.seenAt ?: 0L } ?: 0L)
     private val mutableIds = MutableStateFlow(loadIds())
     val trustedDeviceIds: StateFlow<Set<String>> = mutableIds.asStateFlow()
     private val mutableDevices = MutableStateFlow(loadDevices())
@@ -8179,13 +8610,15 @@ private class AndroidTrustRegistry(context: Context) {
 
     /**
      * [platform] when known at pairing: the agent platform for a device paired by invite (never the invite's own `p`);
-     * a later save without it keeps the stored one.
+     * a later save without it keeps the stored one. [guest] goes in with the key, in one write: a crash never leaves a
+     * guest behind as a permanent device. Without it the device is permanent.
      */
-    fun save(deviceId: String, name: String, identityKey: String, platform: String?) {
+    fun save(deviceId: String, name: String, identityKey: String, platform: String?, guest: GuestRecord? = null) {
         preferences.edit()
             .putString("peer.$deviceId.name", name)
             .putString("peer.$deviceId.identityKey", identityKey)
             .apply { platform?.let { putString("peer.$deviceId.platform", it) } }
+            .putGuest(deviceId, guest)
             .apply()
         mutableIds.value = loadIds()
         mutableDevices.value = loadDevices()
@@ -8215,9 +8648,6 @@ private class AndroidTrustRegistry(context: Context) {
         preferences.edit().putBoolean("peer.$deviceId.mayForward", on).apply()
     }
 
-    /** Guest pairing's own field, read by name: a guest never counts for Update all, settings sync or invites. */
-    fun guest(deviceId: String): Boolean = runCatching { preferences.getBoolean("peer.$deviceId.guest", false) }.getOrDefault(true)
-
     fun pairedOverTailnet(deviceId: String): Boolean = preferences.getBoolean("peer.$deviceId.tailnet", false)
 
     /** Trust as my device: no longer an agent here; the next session is an ordinary paired device. */
@@ -8237,12 +8667,58 @@ private class AndroidTrustRegistry(context: Context) {
             .remove("peer.$deviceId.protocol")
             .remove("peer.$deviceId.platform")
             .remove("peer.$deviceId.lanFirst")
+            .putGuest(deviceId, null)
             .apply()
         mutableIds.value = loadIds()
         mutableDevices.value = loadDevices()
     }
 
-    fun identityKey(deviceId: String): String? = preferences.getString("peer.$deviceId.identityKey", null)
+    /** The pinned key. A guest past its end time is a stranger, also before the ticker deletes it. */
+    fun identityKey(deviceId: String): String? =
+        preferences.getString("peer.$deviceId.identityKey", null).takeIf { guestPhase(deviceId).let { it == null || it == GuestPhase.OPEN } }
+
+    /** The guest record of [deviceId], or null for a permanent device (a record without `guest`). */
+    fun guest(deviceId: String): GuestRecord? {
+        if (!preferences.getBoolean("peer.$deviceId.guest", false)) return null
+        fun time(key: String): Long? = preferences.getLong("peer.$deviceId.$key", 0L).takeIf { it > 0 }
+        // Without an end time the record is damaged: over since 1970.
+        return GuestRecord(time("expiresAt") ?: 0L, time("ownEndsAt"), time("peerEndsAt"), time("guestSeenAt") ?: 0L)
+    }
+
+    fun guestPhase(deviceId: String): GuestPhase? = guest(deviceId)?.let { GuestRules.phase(guestClock.now(), it.expiresAt) }
+
+    fun guestIds(): List<String> = loadIds().filter { preferences.getBoolean("peer.$it.guest", false) }
+
+    fun setGuest(deviceId: String, guest: GuestRecord) {
+        if (preferences.getString("peer.$deviceId.identityKey", null) == null) return
+        preferences.edit().putGuest(deviceId, guest).apply()
+        mutableDevices.value = loadDevices()
+    }
+
+    /** The time this phone has seen, once a minute, so a clock moved back while Bridgey is off ends a guest. */
+    fun guestsSeen(now: Long) {
+        val stale = guestIds().filter { now - (guest(it)?.seenAt ?: 0L) >= 60_000L }
+        if (stale.isEmpty()) return
+        preferences.edit().apply { stale.forEach { putLong("peer.$it.guestSeenAt", now) } }.apply()
+    }
+
+    private fun android.content.SharedPreferences.Editor.putGuest(deviceId: String, guest: GuestRecord?): android.content.SharedPreferences.Editor {
+        fun put(key: String, value: Long?) = if (value == null) remove("peer.$deviceId.$key") else putLong("peer.$deviceId.$key", value)
+        if (guest == null) remove("peer.$deviceId.guest") else putBoolean("peer.$deviceId.guest", true)
+        put("expiresAt", guest?.expiresAt)
+        put("ownEndsAt", guest?.ownEndsAt)
+        put("peerEndsAt", guest?.peerEndsAt)
+        put("guestSeenAt", guest?.seenAt)
+        return this
+    }
+
+    private fun dropEndedGuests(wall: Long): List<String> {
+        val ended = guestIds().filter { id -> guest(id)!!.let { GuestRules.overAtStart(wall, it.expiresAt, it.seenAt) } }
+        if (ended.isEmpty()) return ended
+        val prefixes = ended.map { "peer.$it." }
+        preferences.edit().apply { preferences.all.keys.filter { key -> prefixes.any(key::startsWith) }.forEach { remove(it) } }.commit()
+        return ended
+    }
 
     /** `cli` for an agent device; null for Macs and phones paired on the local network. */
     fun platform(deviceId: String): String? = preferences.getString("peer.$deviceId.platform", null)
@@ -8273,6 +8749,7 @@ private class AndroidTrustRegistry(context: Context) {
         TrustedDevice(
             id, preferences.getString("peer.$id.name", null) ?: "Unknown device", preferences.getString("peer.$id.platform", null),
             byInvite = preferences.getString("peer.$id.pairedBy", null) == "invite", restricted = restrictedInvite(id),
+            guestEndsAt = guest(id)?.expiresAt,
         )
     }.sortedBy { it.name.lowercase() }
 }

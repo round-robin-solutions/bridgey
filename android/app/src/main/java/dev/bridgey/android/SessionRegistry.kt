@@ -112,6 +112,9 @@ enum class PairingFailure {
     BUSY,
     RATE_LIMITED,
     INVALID,
+
+    /** A guest over the tailnet or from another network: guests need the same network. */
+    GUEST_NETWORK,
 }
 
 /**

@@ -612,6 +612,7 @@ fun ringStateLabel(state: RingState): String = stringResource(
 /** A ring's one-line status: "Reconnecting…" or "Retrying…" while a dropped device is retried, else its route. */
 @Composable
 fun ringStatusLabel(ring: DeviceRing): String = when {
+    ring.guest != null -> guestLabel(ring.guest)
     ring.state == RingState.CONNECTED && ring.route != null -> connectRouteLabel(ring.route)
     !ring.canRetry -> ringStateLabel(ring.state)
     ring.reconnect?.disconnectedByUser == true -> stringResource(R.string.ring_disconnected_by_you)

@@ -1,0 +1,46 @@
+{
+  "name": "guest-v1",
+  "note": "Guests (guest_draft1, docs/protocol.md \"Guests\"). Every platform checks its own copy of the rules against this file. Times are milliseconds.",
+  "feature": "guest_draft1",
+  "limits": {"fileBytes": 2147483648, "files": 200, "totalBytes": 10737418240, "graceMs": 120000, "maxMs": 86400000, "clockSlackMs": 120000, "textBytes": 32768, "notesPerMinute": 20, "asks": 4},
+  "allowed": {
+    "open": ["heartbeat.ping", "heartbeat.pong", "features.update", "files.offer", "files.accept", "files.chunk", "files.chunk.ack", "files.complete", "files.complete.ack", "files.rejected", "files.cancel", "files.cancel.ack", "quick.request", "quick.result", "guest.state", "guest.text", "guest.text.ack", "guest.wait", "pairing.cancel"],
+    "ending": ["heartbeat.ping", "heartbeat.pong", "files.chunk", "files.chunk.ack", "files.complete", "files.complete.ack", "files.rejected", "files.cancel", "files.cancel.ack", "guest.state", "pairing.cancel"]
+  },
+  "shown": ["files", "links", "guest_draft1", "files_fast_draft1", "files_parallel_draft1"],
+  "start": [
+    {"name": "time left", "wall": 1800000000000, "expiresAt": 1800003600000, "seenAt": 1799999990000, "over": false},
+    {"name": "ended while Bridgey was off", "wall": 1800003600000, "expiresAt": 1800003600000, "seenAt": 1800000000000, "over": true},
+    {"name": "clock moved back an hour while Bridgey was off", "wall": 1799996400000, "expiresAt": 1800003600000, "seenAt": 1800000000000, "over": true},
+    {"name": "clock corrected by a minute", "wall": 1799999940000, "expiresAt": 1800003600000, "seenAt": 1800000000000, "over": false},
+    {"name": "end further away than any guest link", "wall": 1800000000000, "expiresAt": 1800172800000, "seenAt": 1800000000000, "over": true}
+  ],
+  "clock": [
+    {"name": "steady", "steps": [{"wall": 1000000, "counter": 500, "now": 1000000}, {"wall": 1060000, "counter": 60500, "now": 1060000}]},
+    {"name": "moved back an hour, then ten minutes pass", "steps": [{"wall": 5000000, "counter": 0, "now": 5000000}, {"wall": 1400000, "counter": 1000, "now": 5001000}, {"wall": 2000000, "counter": 601000, "now": 5601000}]},
+    {"name": "moved forward ends early", "steps": [{"wall": 1000000, "counter": 0, "now": 1000000}, {"wall": 9000000, "counter": 1000, "now": 9000000}]},
+    {"name": "asleep for an hour with the clock moved back", "steps": [{"wall": 5000000, "counter": 0, "now": 5000000}, {"wall": 5000000, "counter": 3600000, "now": 8600000}]}
+  ],
+  "networks": [
+    {"peer": "192.168.1.20", "local": "192.168.1.4", "same": true},
+    {"peer": "10.4.0.9", "local": "10.4.7.1", "same": true},
+    {"peer": "169.254.10.2", "local": null, "same": true},
+    {"peer": "fe80::1", "local": null, "same": true},
+    {"peer": "::ffff:192.168.1.20", "local": "::ffff:192.168.1.4", "same": true},
+    {"peer": "100.101.102.103", "local": "100.101.102.9", "same": false},
+    {"peer": "fd7a:115c:a1e0::9", "local": "fd7a:115c:a1e0::4", "same": false},
+    {"peer": "203.0.113.9", "local": "192.168.1.4", "same": false},
+    {"peer": "203.0.113.9", "local": "203.0.113.40", "same": true},
+    {"peer": "2001:db8:1:2::9", "local": "2001:db8:1:2::4", "same": true},
+    {"peer": "2001:db8:1:3::9", "local": "2001:db8:1:2::4", "same": false}
+  ],
+  "messages": [
+    {"kind": "guest.state", "plaintext": "{\"version\":1,\"secondsLeft\":3600}", "secondsLeft": 3600},
+    {"kind": "guest.state", "plaintext": "{\"version\":1,\"secondsLeft\":0}", "secondsLeft": 0},
+    {"kind": "guest.state", "plaintext": "{\"version\":1,\"secondsLeft\":86401}", "secondsLeft": null},
+    {"kind": "guest.state", "plaintext": "{\"version\":1,\"secondsLeft\":-1}", "secondsLeft": null},
+    {"kind": "guest.state", "plaintext": "{\"version\":2,\"secondsLeft\":60}", "secondsLeft": null},
+    {"kind": "guest.text", "plaintext": "{\"version\":1,\"text\":\"Platform 4\"}", "text": "Platform 4"},
+    {"kind": "guest.text", "plaintext": "{\"version\":1,\"text\":\"\"}", "text": null}
+  ]
+}

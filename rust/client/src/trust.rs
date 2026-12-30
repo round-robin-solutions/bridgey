@@ -175,6 +175,20 @@ pub struct TrustedDevice {
     /// The person chose Turn on the usual features for a device paired by an invite: it follows the defaults from then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub usual_features: bool,
+    /// Paired for a while only (guest.rs). A record without the field is a permanent device.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guest: bool,
+    /// When a guest ends (Unix ms): the earlier of the two choices below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+    /// The end chosen on this device, and the one the other device chose (`guest.state`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_ends_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_ends_at: Option<u64>,
+    /// The latest time this device saw while the guest was paired, so a clock moved back while Bridgey is off ends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest_seen_at: Option<u64>,
 }
 
 /// One of a device's own addresses (connect.addresses): an IP, `lan`, `vpn` or `public6`, and the VPN's name.
@@ -210,9 +224,17 @@ impl TrustedDevice {
         self.paired_by.as_deref() == Some("invite")
     }
 
-    /// The local policy for this device: defaults overlaid with its own switches. A device paired by an invite has no
-    /// defaults until the person turns on the usual features, and a server paired by one gets nothing at all.
+    /// The local policy for this device: defaults overlaid with its own switches. A guest gets the guest list only,
+    /// whatever either says. A device paired by an invite has no defaults until the person turns on the usual features, and
+    /// a server paired by one gets nothing at all.
     pub fn policy(&self, defaults: &FeatureMap) -> FeatureMap {
+        if self.guest {
+            let mut map = FeatureMap::all_off();
+            for key in crate::guest::SHOWN {
+                map.set(key, true);
+            }
+            return map;
+        }
         if self.by_invite() && self.platform.as_deref() == Some("cli") {
             return FeatureMap::all_off();
         }
@@ -228,6 +250,10 @@ impl TrustedDevice {
 struct TrustRecord {
     version: u32,
     devices: Vec<TrustedDevice>,
+    /// Guests, apart from the devices: a build from before guests skips this list, so going back to one never turns a
+    /// guest into a permanent device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    guests: Vec<TrustedDevice>,
 }
 
 /// The trusted devices, saved after every change.
@@ -236,14 +262,18 @@ pub struct TrustStore {
 }
 
 impl TrustStore {
-    pub fn load(storage: &dyn Storage) -> Result<TrustStore, String> {
-        let devices = match storage.load("trust")? {
+    /// The stored devices, less the guests whose time is over (`now`, the wall clock in ms): those are deleted here,
+    /// before anything can connect.
+    pub fn load(storage: &dyn Storage, now: u64) -> Result<TrustStore, String> {
+        let devices: Vec<TrustedDevice> = match storage.load("trust")? {
             None => Vec::new(),
             Some(bytes) => {
                 let record: TrustRecord = serde_json::from_slice(&bytes).map_err(|_| "stored trust is unreadable".to_string())?;
                 record
                     .devices
                     .into_iter()
+                    .filter(|d| !d.guest)
+                    .chain(record.guests.into_iter().filter(|d| d.guest))
                     .filter(|d| crypto::is_uuid(&d.device_id) && d.protocol >= 2)
                     .map(|mut d| {
                         d.device_id = d.device_id.to_ascii_lowercase();
@@ -252,11 +282,20 @@ impl TrustStore {
                     .collect()
             }
         };
-        Ok(TrustStore { devices })
+        let before = devices.len();
+        let devices: Vec<TrustedDevice> =
+            devices.into_iter().filter(|d| !d.guest || d.expires_at.is_some_and(|end| !crate::guest::over_at_start(now, end, d.guest_seen_at.unwrap_or(d.paired_at_ms)))).collect();
+        let ended = devices.len() != before;
+        let store = TrustStore { devices };
+        if ended {
+            store.save(storage)?;
+        }
+        Ok(store)
     }
 
     pub fn save(&self, storage: &dyn Storage) -> Result<(), String> {
-        let record = TrustRecord { version: 1, devices: self.devices.clone() };
+        let (guests, devices) = self.devices.iter().cloned().partition(|d| d.guest);
+        let record = TrustRecord { version: 1, devices, guests };
         storage.store("trust", &serde_json::to_vec(&record).unwrap())
     }
 
@@ -274,7 +313,8 @@ impl TrustStore {
 
     /// Adds or replaces (a new pairing with a code replaces the pin and keeps the device's switches).
     pub fn put(&mut self, mut device: TrustedDevice) {
-        if let Some(old) = self.get(&device.device_id) {
+        // A guest starts with nothing, and what a guest had never carries over to a permanent device.
+        if let Some(old) = self.get(&device.device_id).filter(|old| !old.guest && !device.guest) {
             for (k, v) in &old.features {
                 device.features.entry(k.clone()).or_insert(*v);
             }
@@ -347,7 +387,7 @@ mod tests {
     #[test]
     fn trust_round_trips_and_repairing_keeps_switches() {
         let storage = MemoryStorage::default();
-        let mut store = TrustStore::load(&storage).unwrap();
+        let mut store = TrustStore::load(&storage, 0).unwrap();
         let id = crypto::uuid4();
         let device = |key: &str| TrustedDevice {
             device_id: id.clone(),
@@ -364,17 +404,50 @@ mod tests {
             learned: vec![],
             paired_by: None,
             usual_features: false,
+            guest: false,
+            expires_at: None,
+            own_ends_at: None,
+            peer_ends_at: None,
+            guest_seen_at: None,
         };
         store.put(device("k1"));
         store.get_mut(&id).unwrap().features.insert("clipboard".into(), false);
         store.save(&storage).unwrap();
-        let mut again = TrustStore::load(&storage).unwrap();
+        let mut again = TrustStore::load(&storage, 0).unwrap();
         assert_eq!(again.get(&id).unwrap().identity_key, "k1");
         again.put(device("k2"));
         assert_eq!(again.get(&id).unwrap().identity_key, "k2");
         assert_eq!(again.get(&id).unwrap().features.get("clipboard"), Some(&false));
         assert!(again.remove(&id));
         assert!(again.get(&id).is_none());
+    }
+
+    /// protocol/test-vectors/migrations/core: a record from before guests, and one with a guest in it.
+    #[test]
+    fn older_records_stay_permanent_and_an_ended_guest_is_deleted_at_start() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../protocol/test-vectors/migrations/core");
+        let storage = MemoryStorage::default();
+        storage.store("trust", &std::fs::read(format!("{dir}/trust.1.1.json")).unwrap()).unwrap();
+        let old = TrustStore::load(&storage, 1_800_000_000_000).unwrap();
+        assert_eq!(old.all().len(), 2);
+        assert!(old.all().iter().all(|d| !d.guest && d.expires_at.is_none()), "nobody becomes a guest by updating");
+
+        storage.store("trust", &std::fs::read(format!("{dir}/trust.guest.json")).unwrap()).unwrap();
+        let now = TrustStore::load(&storage, 1_800_000_060_000).unwrap();
+        assert_eq!(now.all().len(), 2);
+        let guest = now.all().iter().find(|d| d.guest).unwrap();
+        assert_eq!(guest.expires_at, Some(1_800_003_600_000));
+        assert!(!guest.policy(&FeatureMap::all_off()).get("clipboard"));
+        // Other code finds guests by these names (invites, Update all, settings sync): a rename would let them through.
+        now.save(&storage).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&storage.load("trust").unwrap().unwrap()).unwrap();
+        assert_eq!((&written["guests"][0]["guest"], &written["guests"][0]["expiresAt"]), (&serde_json::json!(true), &serde_json::json!(1_800_003_600_000u64)));
+
+        let later = TrustStore::load(&storage, 1_800_003_600_000).unwrap();
+        assert!(later.all().iter().all(|d| !d.guest));
+        let stored = String::from_utf8(storage.load("trust").unwrap().unwrap()).unwrap();
+        assert!(!stored.contains("guest"), "the key is gone from the disk too");
+        assert_eq!(later.all().len(), 1, "the permanent device stays");
     }
 
     #[test]
@@ -394,6 +467,11 @@ mod tests {
             learned: vec![],
             paired_by: None,
             usual_features: false,
+            guest: false,
+            expires_at: None,
+            own_ends_at: None,
+            peer_ends_at: None,
+            guest_seen_at: None,
         };
         for i in 0..6 {
             d.remember(KnownAddress { host: format!("10.0.0.{i}"), port: 42458, source: "outbound".into(), last_seen_ms: i });

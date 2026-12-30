@@ -132,6 +132,8 @@ Beta 2). The iOS app runs the same client but its first slice enables only pairi
 | `media_peers_draft1` | draft | after the freeze | Android, Mac, Windows, Linux (rust/client) | `media-peers-v1.json` | Added after the freeze under its own key: the Mac shows and controls what plays on phones and other computers, with the frozen `quick.request` and `media.state`; no messages of its own |
 | `contacts_sync_draft1` | draft | after the freeze | Android, Mac, Windows, Linux (rust/client) | `contacts-sync-v1.json` | Added after the freeze under its own key: a phone's contacts kept on a computer, one way |
 | `call_history_sync_draft1` | draft | after the freeze | Android, Mac, Windows, Linux (rust/client) | `contacts-sync-v1.json` | Added after the freeze under its own key: a phone's newest calls kept on a computer, one way |
+| `mesh_draft1` | draft | after the freeze | Android, Mac | `invite-v2.json`, `mesh-updates-v1.json` | Added after the freeze under its own key: Update all passed on once, in two more fields of `updates.start`. Invites `v: 2` need no key |
+| `guest_draft1` | draft | after the freeze | Android, Mac, Windows, Linux (rust/client) | `guest-v1.json` | Added after the freeze under its own key: a device paired for a while. `guest.state` also goes to peers without the key, which ignore it |
 
 ### Message kinds
 

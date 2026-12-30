@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guest_pair_as">Связать как гостя</string>
+    <string name="guest_hour">1 час</string>
+    <string name="guest_four_hours">4 часа</string>
+    <string name="guest_midnight">До полуночи</string>
+    <string name="guest_left_minutes">Гость, осталось %1$d мин</string>
+    <string name="guest_left_hours">Гость, осталось %1$d ч</string>
+    <string name="guest_left_hours_minutes">Гость, осталось %1$d ч %2$d мин</string>
+    <string name="guest_ending">Гость, завершается</string>
+    <string name="guest_extend">Продлить на 1 час</string>
+    <string name="guest_end">Завершить</string>
+    <string name="guest_accept_all_files">Принимать все файлы</string>
+    <string name="guest_accept">Принять</string>
+    <string name="guest_decline">Отклонить</string>
+    <string name="guest_accept_all">Принимать всё</string>
+    <string name="guest_file_title">%1$s хочет отправить файл</string>
+    <string name="guest_file_detail">%1$s, %2$s</string>
+    <string name="guest_limit">%1$s: предел для гостя: 2 ГБ на файл, 10 ГБ всего</string>
+    <string name="guest_limit_there">Превышен предел для гостя на %1$s</string>
+    <string name="guest_declined_there">Отклонено на %1$s</string>
+    <string name="guest_ended">Гостевая связь завершена</string>
+    <string name="guest_channel">Гости</string>
+    <string name="pairing_failed_guest_network">Гостю нужна та же сеть Wi-Fi. Подключитесь к сети, где %1$s, и повторите сопряжение.</string>
+    <string name="stream_guest_started">Гостевая связь с %1$s</string>
+    <string name="stream_guest_text">Текст от %1$s</string>
+    <string name="stream_guest_ended">Гостевая связь с %1$s завершена</string>
+</resources>

@@ -352,7 +352,7 @@ pub fn render(app: &Rc<App>) {
     p.update_button.set_label(button);
     p.update_button.set_sensitive(sensitive);
 
-    let signature = format!("{:?}", st.devices.iter().map(|d| (&d.id, &d.name, d.connected, &d.local)).collect::<Vec<_>>());
+    let signature = format!("{:?}", st.devices.iter().map(|d| (&d.id, &d.name, d.connected, &d.local, &d.guest)).collect::<Vec<_>>());
     if *p.devices_drawn.borrow() == signature {
         return;
     }
@@ -366,6 +366,20 @@ pub fn render(app: &Rc<App>) {
         p.device_rows.borrow_mut().push(row.upcast());
     }
     for d in &st.devices {
+        // A guest has no switches: its time left, and End now.
+        if let Some(g) = &d.guest {
+            let row = adw::ActionRow::builder().title(esc(&d.name)).subtitle(g.text()).build();
+            let end = text_button(t("guest.end"));
+            end.set_valign(gtk::Align::Center);
+            let (me, id) = (app.clone(), d.id.clone());
+            end.connect_clicked(move |_| {
+                let _ = me.core.client.end_guest(&id);
+            });
+            row.add_suffix(&end);
+            p.devices_group.add(&row);
+            p.device_rows.borrow_mut().push(row.upcast());
+            continue;
+        }
         let row = adw::ExpanderRow::builder().title(esc(&d.name)).subtitle(if d.connected { t("device.connected") } else { t("device.not_connected") }).build();
         for (key, title) in PER_DEVICE {
             let s = adw::SwitchRow::builder().title(t(title)).active(d.local_on(key)).build();

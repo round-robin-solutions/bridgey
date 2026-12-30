@@ -23,6 +23,13 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
     private string _status = "Not connected";
     private int? _battery;
     private bool _charging;
+    private bool _isGuest;
+    private bool _guestOwn;
+    private bool _guestTextReady;
+    private bool _guestAcceptAll;
+    private bool _guestEnding;
+    private DateTime _guestEnds;
+    private string _guestText = "";
 
     public string Id { get; } = id;
 
@@ -48,10 +55,10 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
     /// Only an Android phone answers for messages, calls and its screen. Computers show the same feature keys because
     /// they use those features. Null: a device whose kind is not known.
     /// </summary>
-    public bool MayBePhone => Platform is null or "" or "android";
+    public bool MayBePhone => !_isGuest && Platform is null or "" or "android";
 
     /// <summary>An iPhone or iPad shares its screen as a phone does (view only), and does nothing else a phone does here.</summary>
-    public bool MayShareScreen => MayBePhone || Platform == "ios";
+    public bool MayShareScreen => MayBePhone || (!_isGuest && Platform == "ios");
 
     public bool IsConnected
     {
@@ -72,7 +79,10 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
     public bool ClipboardReady
     {
         get => _clipboardReady;
-        set => Set(ref _clipboardReady, value);
+        set
+        {
+            if (Set(ref _clipboardReady, value)) Raise(nameof(CanSendText));
+        }
     }
 
     public bool PingReady
@@ -85,7 +95,10 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
     public bool FilesReady
     {
         get => _filesReady;
-        set => Set(ref _filesReady, value);
+        set
+        {
+            if (Set(ref _filesReady, value)) Raise(nameof(FoldersReady));
+        }
     }
 
     /// <summary>Both ends allow find device, so this PC can ring it.</summary>
@@ -283,6 +296,86 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
         get => _status;
         set => Set(ref _status, value);
     }
+
+    /// <summary>Paired for a while only: it sends files, links and text, and nothing else works.</summary>
+    public bool IsGuest
+    {
+        get => _isGuest;
+        private set
+        {
+            if (!Set(ref _isGuest, value)) return;
+            Raise(nameof(IsPermanent));
+            Raise(nameof(FoldersReady));
+            Raise(nameof(CanExtendGuest));
+        }
+    }
+
+    public bool IsPermanent => !_isGuest;
+
+    /// <summary>This PC chose guest, so Extend and Accept all are here. Otherwise the other device decides.</summary>
+    public bool CanExtendGuest => _isGuest && _guestOwn;
+
+    /// <summary>"Guest, 48 min left".</summary>
+    public string GuestText
+    {
+        get => _guestText;
+        private set => Set(ref _guestText, value);
+    }
+
+    /// <summary>The guest's Bridgey takes text sent to it (1.2 or newer).</summary>
+    public bool GuestTextReady
+    {
+        get => _guestTextReady;
+        set
+        {
+            if (Set(ref _guestTextReady, value)) Raise(nameof(CanSendText));
+        }
+    }
+
+    /// <summary>Text can go: to the clipboard of a paired device, or to a guest to read.</summary>
+    public bool CanSendText => ClipboardReady || GuestTextReady;
+
+    /// <summary>A guest gets single files only.</summary>
+    public bool FoldersReady => FilesReady && !_isGuest;
+
+    public bool GuestAcceptAll
+    {
+        get => _guestAcceptAll;
+        set
+        {
+            if (Set(ref _guestAcceptAll, value)) owner.SetGuestAcceptAll(this, value);
+        }
+    }
+
+    internal void ShowGuest(SnapshotGuest? guest, DateTime now)
+    {
+        _guestOwn = guest?.Own ?? false;
+        _guestEnding = guest?.Ending ?? false;
+        _guestEnds = now.AddSeconds(guest?.SecondsLeft ?? 0);
+        if (_guestAcceptAll != (guest?.AcceptAll ?? false))
+        {
+            _guestAcceptAll = !_guestAcceptAll;
+            Raise(nameof(GuestAcceptAll));
+        }
+        IsGuest = guest is not null;
+        Raise(nameof(CanExtendGuest));
+        TickGuest(now);
+    }
+
+    /// <summary>The time left moves on. Only the words: bridgey_core ends the guest by its own clock.</summary>
+    internal void TickGuest(DateTime now) => GuestText = _isGuest ? DescribeGuest(_guestEnds - now, _guestEnding) : "";
+
+    public static string DescribeGuest(TimeSpan left, bool ending)
+    {
+        if (ending || left <= TimeSpan.Zero) return "Guest, ending";
+        var minutes = (int)Math.Ceiling(left.TotalMinutes);
+        if (minutes < 60) return $"Guest, {minutes} min left";
+        return minutes % 60 == 0 ? $"Guest, {minutes / 60} h left" : $"Guest, {minutes / 60} h {minutes % 60} min left";
+    }
+
+    public void ExtendGuest() => owner.ExtendGuest(this);
+
+    public void EndGuest() => owner.EndGuest(this);
 
     public string Initial => string.IsNullOrWhiteSpace(_name) ? "?" : char.ToUpperInvariant(_name.TrimStart()[0]).ToString();
 
