@@ -222,6 +222,30 @@ and restores every `settings.*` key there.
 | | | Adds `unattended` (Unattended access, a Boolean; missing reads as on, any other value, null included, as off) and `off` entries (an explicit Off; written without `key` when it stands for an entry that did not decode); a Mac without an entry, or with one for another key, is Default. An entry that does not decode is Off for that Mac whatever its key; a file that cannot be read, or has another version, turns the switch off and keeps every device ID it still names as Off | Unattended access (26 Nov) | `phone-control/phone-control-grants.malformed.json` |
 | Other preferences | `bridgey.places` (Beta 10, 552f197), `bridgey.remote` (Beta 9, 24a55f7), `bridgey.screenshot` (Beta 11, 3ba3f65), `bridgey_codes` (Beta 13, 9e23012) | Owned by the Files, remote control and codes features; `bridgey.screenshot` is not read since 27 December 2026, only cleared by Reset | As listed | None yet (deferred) |
 
+## Reset > Everything and the stored keys
+
+Compared for 1.2: every key and file either app writes, against what Reset > Everything clears (`LocalDataReset` on both). On
+the Mac Everything removes the whole `in.roundrobin.bridgey` folders and the `settings.`, `media.`, `shortcuts.`,
+`setup.`, `send.` and `phoneFiles.` defaults; a new store on the phone, or a new key outside those prefixes on the Mac, has to
+be added to `LocalDataReset` and to this page. These have no row above:
+
+| Where | What it holds | Reset > Everything |
+| --- | --- | --- |
+| Mac defaults `agents.directDevices` (IDs), `agents.invitedDevices` (`{id: kind}`), `updates.mayForward` (IDs) | Servers and restricted devices; devices paired by link; devices that may pass updates on | Cleared with the pairings since 1.2. Reset > Settings keeps them: clearing them there would lift restrictions |
+| Mac defaults `protocolPin.<id>`, `lanFirstPeer.<id>`, `sync.answers`, `reconnect.heldDevices` | The protocol each device is held to, network habits, first-sync answers, devices disconnected by hand | Cleared |
+| Mac defaults `updates.remoteStart`, `updates.autoUpdateAll`, `updates.updateAllRun`, `updates.updateAllLater`, `updates.auto*`, `updates.pendingInstall`, `updates.notApplied`, `panel.layout`, `whatsNew.*`, `legacyPreferencesMigrated`, `reset.pending` | Update choices and records, the panel's layout, what was shown | Cleared |
+| Mac defaults `developer.menu`; phone `bridgey_developer` | The hidden developer menu is on | Cleared since 1.2 |
+| Mac defaults `install.defaultsGeneration`; phone `bridgey.install` | Which feature defaults this install started with | Kept on purpose: a reset goes back to this install's own defaults |
+| Mac defaults `handoff.prior`, `findMac.restoreVolume`; phone `noBackupFilesDir/call-media-mute.json` | A system setting, volume or sound to put back | Kept until it is put back |
+| Mac defaults `trust.defaultsMigrated` | The oldest trust keys were imported | Kept; names no device |
+| Mac `Messages/`, `Phonebook/`, `ClipboardHistory/`, `connect-v1.json`, `connect-core-state.json`, `agents-state.json`, `agents-codes-activity.json` | Text messages, contacts and calls, copied items, Connect away from home, servers' activity | Cleared. The first three, the clipboard cache and `notification-history.json` stay out of Time Machine since 1.2 |
+| Phone `bridgey.trust`: `peer.<id>.platform`, `tailnet`, `pairedBy`, `inviteRestricted`, `mayForward`, `protocol`, `lanFirst` | What each trusted device is and may do | Cleared with the file |
+| Phone `bridgey.agents`, `bridgey.agents.grants`, `noBackupFilesDir/agents/` | What each server may do, its questions and its log | Cleared |
+| Phone `bridgey.connect`; Keystore `bridgey.connect.wrap.v1`, `bridgey.connect.node.p256.v1`; `noBackupFilesDir/connect-core-state.json` | Connect away from home | Cleared |
+| Phone `bridgey.sync`, `bridgey.sync.answers`, `bridgey.setup`, `bridgey.whats_new`, `bridgey.updates.run`, `bridgey.sms.asked` | Settings sync, setup, what was shown, the last update run, permissions asked for | Cleared |
+| Phone `noBackupFilesDir/file-resume.json` | Single files that can go on: names, sizes and the device each came from | Cleared since 1.2 |
+| Phone `noBackupFilesDir/waiting-files.json`, `filesDir/shared-files/` | Files that wait for a device | Cleared |
+
 ## Known gaps (to close before 1.0)
 
 - On the Mac, notification history, the remote control audit and the reconnect address book are

@@ -237,12 +237,15 @@ struct LocalDataReset {
     static let identityKeys = ["deviceID", "settings.codes.installId"]
     /// Upstream's pre-file trust records, imported once by MacTrustRegistry.
     /// Settings sync's first-connect answers go with the trusted devices (Reset > Settings keeps them).
-    static let trustKeys = ["trustedDeviceIDs", "sync.answers"]
+    /// So do which devices are servers, were paired by link or may pass updates on: without the pairings a device starts
+    /// over, and clearing them with the settings alone would lift the restrictions of devices still paired.
+    static let trustKeys = ["trustedDeviceIDs", "sync.answers", BridgeySettings.agentDevicesKey, BridgeySettings.invitedDevicesKey,
+                            BridgeySettings.updateForwardersKey]
     static let trustPrefixes = ["trusted.", "protocolPin.", LanFirstMemory.prefix]
     static let addressPrefixes = ["reconnect."]
     /// Update all keeps its last run and the version that did not apply (UpdateAllProtocol.swift) as records,
     /// and automatic updates their waits and Laters, their last run and an accepted automatic start.
-    static let recordKeys = ["settings.codes.model.acceptance", "legacyPreferencesMigrated", pendingKey,
+    static let recordKeys = ["settings.codes.model.acceptance", "legacyPreferencesMigrated", pendingKey, DeveloperMenu.key,
                              UpdateAllCoordinator.runKey, UpdateAllPostponement.defaultsKey, UpdateAttemptStore.pendingKey, UpdateAttemptStore.notAppliedKey,
                              AutoUpdateCoordinator.memoryKey, AutoUpdateCoordinator.lastRunKey, AutoUpdateCoordinator.markerKey]
     static let recordPrefixes = ["whatsNew.", "SU"]
