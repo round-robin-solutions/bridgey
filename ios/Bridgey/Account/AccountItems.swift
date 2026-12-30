@@ -27,6 +27,8 @@ struct AccountStatus: Equatable {
     var write = false
     /// The list is too large for the box, which only a listed device doing harm brings about.
     var full = false
+    /// This device started a list of its own, and the account does not have its copy yet.
+    var startedAgain = false
     /// The recovery key has been shown and nobody has said yet that they have it. The library keeps it until then.
     var mustSaveKey: Bool { state == .on && recovery == .unsaved }
 
@@ -44,6 +46,7 @@ struct AccountStatus: Equatable {
         keyMissing = json["keyMissing"] as? Bool ?? false
         write = json["write"] as? Bool ?? false
         full = json["full"] as? Bool ?? false
+        startedAgain = json["startedAgain"] as? Bool ?? false
     }
 }
 
@@ -63,7 +66,15 @@ struct AccountDevice: Identifiable, Equatable {
     var name: String
     var platform: String?
     var addedAt: Date?
+    /// The device that added it, which may be gone, and what it was called.
     var addedBy: String?
+    var addedByName: String?
+    /// `start`, `account`, `tailscale` or `recovery`.
+    var via: String?
+    /// The one that added it took itself off, and this one stayed.
+    var adderLeft = false
+    /// Another row of the same answer claims the same device ID.
+    var same = false
     var isSelf = false
 
     init?(_ json: [String: Any]) {
@@ -75,7 +86,29 @@ struct AccountDevice: Identifiable, Equatable {
         platform = json["platform"] as? String
         addedAt = Date(ms: json["addedAt"])
         addedBy = json["addedBy"] as? String
+        addedByName = json["addedByName"] as? String
+        via = json["via"] as? String
+        adderLeft = json["adderLeft"] as? Bool ?? false
+        same = json["same"] as? Bool ?? false
         isSelf = json["self"] as? Bool ?? false
+    }
+
+    /// Who added it, and when.
+    var origin: String {
+        let day = addedAt?.formatted(date: .abbreviated, time: .omitted) ?? ""
+        if let addedByName, adderLeft { return String(localized: "Added by \(addedByName), which left by itself") }
+        if let addedByName { return String(localized: "Added by \(addedByName), \(day)") }
+        return switch via {
+        case "start": String(localized: "The first device, \(day)")
+        case "recovery": String(localized: "Added with the recovery key, \(day)")
+        default: String(localized: "Added \(day)")
+        }
+    }
+
+    /// For one that claims the ID of another device.
+    var claim: String {
+        if let addedByName { return String(localized: "A second \(name), added by \(addedByName). Not trusted.") }
+        return String(localized: "A second \(name). Not trusted.")
     }
 
     static func list(_ json: Any?) -> [AccountDevice] { (json as? [[String: Any]] ?? []).compactMap(AccountDevice.init) }
@@ -146,7 +179,10 @@ struct AccountRestore: Equatable {
     var devices: [AccountDevice] = []
     /// Taken off, by whomever.
     var removed: [AccountDevice] = []
+    /// Claims to the ID of a device this one knows. They can't come along.
+    var doubles: [AccountDevice] = []
     var lastChange: Date?
+    /// The `entry` of each: two devices can claim one ID.
     var keep: Set<String> = []
 }
 
@@ -159,6 +195,8 @@ struct AccountRemoval: Equatable {
     }
 
     var id: String
+    /// For a second device under an ID: which of them.
+    var entry: String?
     var name: String
     var phase = Phase.also
     var brought: [AccountDevice] = []
@@ -203,6 +241,19 @@ struct AccountAdded: Codable, Equatable, Identifiable {
     var id: String { entry }
 }
 
+/// A device that left by itself. What it had added stays, unless the person says otherwise.
+struct AccountLeft: Codable, Equatable, Identifiable {
+    struct Brought: Codable, Equatable, Identifiable {
+        var id: String
+        var name: String
+    }
+
+    /// Its entry.
+    var id: String
+    var name: String
+    var brought: [Brought]
+}
+
 /// What the app itself remembers about the list, beside the sign-in in the app's part of the Keychain.
 struct AccountMemory: Codable, Equatable {
     /// Entries the person has been told of; nil until this device is on a list.
@@ -214,8 +265,10 @@ struct AccountMemory: Codable, Equatable {
     var restartedBy: String?
     /// The account had a box: when it is gone, the person is asked before a new one is made.
     var hadBox = false
-    /// This device started a list of its own, and the account still holds the box of the one before.
-    var replacesBox = false
+    /// Claims to another device's ID that the person has read about.
+    var readClaims: [String] = []
+    /// Devices that took themselves off, with those they had added and nobody has decided about yet.
+    var left: [AccountLeft] = []
     var wentBackAt: Date?
     /// The daily reminder to save the recovery key is set.
     var reminding = false
@@ -239,11 +292,11 @@ struct AccountOpFault: Error, Equatable {
         case "length": return String(localized: "The key has 28 characters.")
         case "characters", "check": return String(localized: "There’s a typing mistake in the key.")
         case "wrong_key": return String(localized: "That isn’t this account’s recovery key.")
-        case "cannot_open": return String(localized: "The key doesn’t open the saved copy.")
-        case "no_box": return String(localized: "This account has no saved copy.")
+        case "cannot_open": return String(localized: "The key doesn’t open the copy on your account.")
+        case "no_box": return String(localized: "There is no copy on your account.")
         case "no_key": return String(localized: "Open Bridgey on another of your devices to finish.")
         case "other_list": return String(localized: "This account belongs to a different list of devices.")
-        case "remove_first": return String(localized: "The list has this device with an older key. Remove it on another device, then try again.")
+        case "remove_first": return String(localized: "Remove the old one first.")
         case "too_many": return String(localized: "The list holds 20 devices. Remove one first.")
         case "full": return String(localized: "The list has no room left.")
         case "restricted": return String(localized: "Servers, guests and limited devices can’t join.")

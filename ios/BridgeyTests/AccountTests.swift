@@ -87,9 +87,9 @@ final class AccountModelTests: XCTestCase {
     private var account: AccountModel!
     private var model: AppModel!
 
-    private func answer(_ state: String, via: [String] = ["account"], members: [[String: Any]] = [], write: Bool = false, recovery: String = "set") -> [String: Any] {
-        ["ok": true, "status": ["state": state, "via": via, "devices": members.count, "recovery": recovery, "unconfirmed": false, "keyMissing": false, "write": write],
-         "trust": ["members": members, "waiting": [], "removed": []]]
+    private func answer(_ state: String, via: [String] = ["account"], members: [[String: Any]] = [], write: Bool = false, recovery: String = "set", again: Bool = false, doubles: [[String: Any]] = []) -> [String: Any] {
+        ["ok": true, "status": ["state": state, "via": via, "devices": members.count, "recovery": recovery, "unconfirmed": false, "keyMissing": false, "write": write, "startedAgain": again],
+         "trust": ["members": members, "doubles": doubles, "waiting": [], "removed": []]]
     }
 
     private func member(_ id: String, _ entry: String, by: String? = nil, me: Bool = false) -> [String: Any] {
@@ -391,37 +391,110 @@ final class AccountModelTests: XCTestCase {
         begin(answer("on", members: both))
         signedIn()
         client.phoneAnswers["recovery.new"] = ["ok": true, "recoveryKey": "7K2M-Q9XR-4TBV-H3WN-8PDC-J5FY-6Z0A", "asked": [Self.phone]]
-        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "z", me: true)], write: true, recovery: "unsaved")
+        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "z", me: true)], write: true, recovery: "unsaved", again: true)
         await account.newRecoveryKey(oldKey: nil)
         XCTAssertLessThan(ops().firstIndex(of: "box.call")!, ops().firstIndex(of: "recovery.new")!)
         XCTAssertEqual(commands("box.call").first?["body"] as? String, #"{"revision":"1"}"#)
         await account.sync()
         XCTAssertFalse(service.calls.contains("signed delete"), "nothing is lost by stopping here")
         XCTAssertTrue(service.writes.isEmpty)
-        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "z", me: true)], write: true)
+        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "z", me: true)], write: true, again: true)
         await account.saved(lastFour: "6Z0A")
         XCTAssertEqual(Array(service.calls.prefix(2)), ["signed delete", "write"])
     }
 
-    /// The signed deletion is gone with the app: a fresh sign-in takes its place, and is never asked for out of nowhere.
-    func testTheOldBoxGoesAfterAFreshSignInWhenTheSignatureIsLost() async {
-        begin(answer("on", members: [member(FakeClient().deviceID, "a", me: true)], write: true))
-        var memory = AccountMemory()
-        memory.replacesBox = true
-        try? vault.store("memory", JSONEncoder().encode(memory))
-        service.refuses["delete"] = .signInAgain
+    /// Left before the new copy was written: the library knows the one of the list before, and it goes only on a yes.
+    func testTheEarlierCopyIsReplacedOnlyOnAYes() async {
+        begin(answer("on", members: [member(FakeClient().deviceID, "a", me: true)], write: true, again: true))
         signedIn()
-        let again = AccountModel(enabled: true, service: service, vault: vault, lock: lock, reminder: reminder)
-        again.attach(model)
-        again.clientChanged(client)
-        await again.sync()
-        XCTAssertTrue(again.needsSignIn)
-        XCTAssertNil(again.sheet)
-        await again.saveNow()
-        XCTAssertEqual(again.sheet, .signInAgain)
-        await again.signInAgain(password: "secret")
-        XCTAssertEqual(service.calls.filter { ["again", "delete", "write"].contains($0) }.prefix(3), ["again", "delete", "write"])
-        XCTAssertFalse(again.needsSignIn)
+        client.phoneAnswers["box.read"] = ["ok": true, "earlier": true, "call": ["method": "DELETE", "path": "/v1/account", "body": #"{"revision":"1"}"#, "writer": "w", "signature": "s"]]
+        await account.sync()
+        XCTAssertNotNil(account.earlier)
+        XCTAssertNil(account.deleted)
+        XCTAssertTrue(service.writes.isEmpty && !service.calls.contains("signed delete"))
+        // The service no longer takes that signature: a fresh sign-in does the same.
+        service.refuses = ["signed delete": .notListed, "delete": .signInAgain]
+        await account.replaceEarlier()
+        XCTAssertEqual(account.sheet, .signInAgain)
+        XCTAssertTrue(service.writes.isEmpty)
+        await account.signInAgain(password: "secret")
+        XCTAssertEqual(Array(service.calls.filter { ["again", "delete", "signed delete", "write"].contains($0) }.prefix(3)), ["again", "delete", "write"])
+        XCTAssertNil(account.earlier)
+    }
+
+    // MARK: After the second look (contract A17)
+
+    /// A second device under one ID is shown, never listed, and Remove names it by its entry. The real one is not touched.
+    func testASecondDeviceUnderOneIDIsNotTrusted() async {
+        var claim = member(Self.phone, "x", by: Self.mac)
+        (claim["name"], claim["addedByName"]) = ("Study Mac", "Phone")
+        begin(answer("on", via: ["tailscale"], members: both, doubles: [claim]))
+        XCTAssertEqual(account.members.map(\.entry), ["a", "b", "c"])
+        XCTAssertEqual(account.openClaims.map(\.claim), ["A second Study Mac, added by Phone. Not trusted."])
+        account.closeClaim(account.doubles[0])
+        event("same_id", #"{"entry":"x"}"#, device: Self.phone)
+        XCTAssertTrue(account.openClaims.isEmpty, "said once")
+        XCTAssertEqual(account.doubles.count, 1, "and it stays in the list")
+        await account.remove(Self.phone, entry: "x", name: "Study Mac")
+        XCTAssertEqual(commands("remove").first?["entry"] as? String, "x")
+        XCTAssertNil(commands("remove").first?["deviceId"])
+        event("join_request", device: Self.phone)
+        XCTAssertEqual(account.shown?.kind, .join, "the real one may still ask")
+    }
+
+    /// Two that claim one ID: at most one comes along to a list started again.
+    func testOnlyOneOfTwoThatClaimAnIDComesAlong() async {
+        begin(answer("on", members: both))
+        signedIn()
+        let twins: [[String: Any]] = ["m1", "m2"].map { ["deviceId": Self.phone, "entry": $0, "name": "Study Mac", "same": true] }
+        client.phoneAnswers["restore"] = ["ok": true, "devices": [twins[0]], "removed": [twins[1]], "doubles": [["deviceId": Self.pc, "entry": "d", "name": "Studio PC"]]]
+        await account.openWithKey("KEY", clean: true)
+        guard case let .restore(found) = account.step else { return XCTFail("nothing to start from") }
+        XCTAssertEqual(found.doubles.map(\.entry), ["d"])
+        account.keep(found.devices[0], true)
+        account.keep(found.removed[0], true)
+        guard case let .restore(chosen) = account.step else { return XCTFail("still choosing") }
+        XCTAssertEqual(chosen.keep, ["m2"])
+    }
+
+    /// What a device that left had added stays until the person says otherwise, also after Bridgey was closed.
+    func testADeviceThatLeftIsAskedAbout() {
+        begin(answer("on", members: both))
+        event("removed", "{\"name\":\"Phone\",\"entry\":\"p\",\"left\":true,\"brought\":[{\"deviceId\":\"\(Self.pc)\",\"name\":\"Tablet\"},{\"deviceId\":\"gone\",\"name\":\"Old\"}]}", device: Self.mac)
+        XCTAssertEqual(account.memory.left.first?.brought.map(\.name), ["Tablet"], "only those still there")
+        let again = AccountModel(enabled: true, service: nil, vault: vault, lock: lock, reminder: reminder)
+        XCTAssertEqual(again.memory.left.count, 1)
+        account.keepBrought(Self.pc)
+        XCTAssertTrue(account.memory.left.isEmpty)
+        XCTAssertTrue(commands("remove").isEmpty)
+    }
+
+    /// A stolen device can ask "Join?" so that the deleted copy is not noticed. Both are shown.
+    func testAJoinQuestionDoesNotHideTheDeletedCopy() async {
+        begin(answer("on", members: both))
+        signedIn()
+        client.phoneAnswers["box.read"] = ["ok": false, "error": "other_list"]
+        client.phoneAnswers["box.deleted"] = ["ok": true, "found": deletedBox, "asked": ["deviceId": Self.mac, "name": "Study Mac"]]
+        await account.sync()
+        XCTAssertEqual(account.asks.map(\.kind), [.again])
+        XCTAssertNotNil(account.deleted)
+        account.open(account.asks[0])
+        account.openDeleted()
+        XCTAssertEqual(account.sheet, .deleted)
+        account.closeSheet()
+        XCTAssertEqual(account.sheet, .ask(account.asks[0]), "back to the question")
+    }
+
+    /// One yes from the lock is for one Remove, not for the next device.
+    func testTheLockIsAskedForEachRemove() async {
+        begin(answer("on", via: ["tailscale"], members: both))
+        client.phoneAnswers["remove"] = ["ok": false, "error": "brought", "devices": [["deviceId": Self.pc, "name": "Studio PC"]]]
+        await account.remove(Self.phone, name: "Pixel 9")
+        client.phoneAnswers["remove"] = ["ok": true]
+        await account.removeWithThose()
+        XCTAssertEqual(lock.asked, 1)
+        await account.remove(Self.pc, name: "Studio PC")
+        XCTAssertEqual(lock.asked, 2)
     }
 
     /// Another device started the list again: never put in front of anybody, and closing it is no answer.
@@ -470,17 +543,17 @@ final class AccountModelTests: XCTestCase {
     func testStartingAgainTakesOnlyTheChosenDevices() async {
         begin(answer("on", members: both))
         signedIn()
-        client.phoneAnswers["restore"] = ["ok": true, "devices": [["deviceId": client.deviceID, "name": "Me"], ["deviceId": Self.phone, "name": "Pixel 9"]],
-                                          "removed": [["deviceId": Self.pc, "name": "Studio PC"]], "recoveryKey": "NEW", "write": ["body": "{}", "writer": "w", "signature": "s"]]
+        client.phoneAnswers["restore"] = ["ok": true, "devices": [["deviceId": Self.phone, "entry": "p1", "name": "Pixel 9"]],
+                                          "removed": [["deviceId": Self.pc, "entry": "s1", "name": "Studio PC"]], "recoveryKey": "NEW", "write": ["body": "{}", "writer": "w", "signature": "s"]]
         await account.openWithKey("KEY", clean: true)
         guard case let .restore(found) = account.step else { return XCTFail("nothing to start from") }
-        XCTAssertEqual(found.devices.map(\.id), [Self.phone], "this device is on it anyway")
+        XCTAssertEqual(found.devices.map(\.id), [Self.phone])
         XCTAssertEqual(found.removed.map(\.id), [Self.pc])
         XCTAssertTrue(found.keep.isEmpty)
-        account.keep(Self.pc, true)
+        account.keep(found.removed[0], true)
         client.phoneAnswers["status"] = answer("on", members: both, recovery: "unsaved")
         await account.restore()
-        XCTAssertEqual(commands("restore").last?["keep"] as? [String], [Self.pc])
+        XCTAssertEqual(commands("restore").last?["keep"] as? [String], ["s1"], "by membership, not by device")
         XCTAssertEqual(commands("restore").last?["revision"] as? String, "1")
         XCTAssertEqual(account.recoveryKey, "NEW")
     }

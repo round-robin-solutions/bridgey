@@ -32,6 +32,8 @@ final class AccountModel: ObservableObject, SessionFeature {
     private static let memoryKey = "memory"
     /// A yes from the screen lock counts this long, while the other device answers.
     static let unlockLasts: TimeInterval = 120
+    /// The same between the steps of one thing, such as the two calls of one Remove.
+    static let sameThing: TimeInterval = 60
 
     /// This build has accounts. Without them the library is not asked, nothing is kept and nothing shows.
     let enabled: Bool
@@ -45,6 +47,8 @@ final class AccountModel: ObservableObject, SessionFeature {
 
     @Published private(set) var status = AccountStatus()
     @Published private(set) var members: [AccountDevice] = []
+    /// Claims to the ID of another device. Never trusted, only shown.
+    @Published private(set) var doubles: [AccountDevice] = []
     /// The session library has accounts.
     @Published private(set) var available = false
     /// The stored list can't be read, or a newer Bridgey wrote it. Nothing is offered that would replace it.
@@ -77,6 +81,8 @@ final class AccountModel: ObservableObject, SessionFeature {
     @Published private(set) var signingInAgain = false
     /// Something for the account waits for a fresh sign-in.
     @Published private(set) var needsSignIn = false
+    /// The account still has the copy of the list this device left by starting again, and the call that deletes it.
+    @Published private(set) var earlier: AccountCall?
     @Published private(set) var conflict = false
     /// Every change stays on the list, and it has no room for more.
     @Published private(set) var full = false
@@ -100,7 +106,10 @@ final class AccountModel: ObservableObject, SessionFeature {
     private var afterSignInAgain: (@MainActor () async throws -> Void)?
     /// Signed by the list this device has left, to delete its box once the new recovery key is saved. In memory only.
     private var deletion: AccountCall?
-    private var lastUnlock: Date?
+    /// What the lock was opened for last, and when.
+    private var lastUnlock: (what: String, at: Date)?
+    /// That call was refused: only a fresh sign-in deletes the copy.
+    private var earlierUnsigned = false
     /// Work with the account goes one after the other.
     private var line: Task<Void, Never>?
     private var syncWaits = false
@@ -198,6 +207,16 @@ final class AccountModel: ObservableObject, SessionFeature {
             let again = json["again"] as? Bool == true
             guard let id, again || status.state != .on, again || !declined.contains(id) else { break }
             ask(AccountAsk(kind: again ? .again : .invited, key: id, name: json["name"] as? String ?? app?.device(id)?.name, platform: json["platform"] as? String ?? app?.device(id)?.platform))
+        case "removed":
+            // It went by itself and said that what it had added stays. The person may see that otherwise.
+            let brought = (json["brought"] as? [[String: Any]] ?? []).compactMap { b in
+                (b["deviceId"] as? String).map { AccountLeft.Brought(id: $0, name: b["name"] as? String ?? String(localized: "A device")) }
+            }
+            guard json["left"] as? Bool == true, !brought.isEmpty, let entry = json["entry"] as? String else { break }
+            remember { m in
+                if !m.left.contains(where: { $0.id == entry }) { m.left.append(AccountLeft(id: entry, name: json["name"] as? String ?? String(localized: "A device"), brought: brought)) }
+            }
+            prune()
         case "declined":
             // On the device that asked to join its state is off again; on the other, one it had asked said no.
             if let id, asked.remove(id) != nil {
@@ -263,7 +282,10 @@ final class AccountModel: ObservableObject, SessionFeature {
         if self.status != status { self.status = status }
         let members = status.state == .on ? AccountDevice.list((answer["trust"] as? [String: Any])?["members"]) : []
         if self.members != members { self.members = members }
+        let doubles = status.state == .on ? AccountDevice.list((answer["trust"] as? [String: Any])?["doubles"]) : []
+        if self.doubles != doubles { self.doubles = doubles }
         reviewMembers()
+        prune()
         settle()
     }
 
@@ -274,7 +296,7 @@ final class AccountModel: ObservableObject, SessionFeature {
             let mine = members.first(where: \.isSelf)?.id
             if let known = new.known {
                 for m in members where !m.isSelf && !known.contains(m.entry) && !madeHere.contains(m.entry) && (m.addedBy == nil || m.addedBy != mine) {
-                    new.added.append(AccountAdded(entry: m.entry, deviceID: m.id, name: m.name, by: name(m.addedBy)))
+                    new.added.append(AccountAdded(entry: m.entry, deviceID: m.id, name: m.name, by: m.addedByName ?? name(m.addedBy)))
                 }
             }
             new.known = members.map(\.entry)
@@ -288,6 +310,15 @@ final class AccountModel: ObservableObject, SessionFeature {
         new.onlyHere.removeAll { id in members.contains { $0.id == id } || (!paired.isEmpty && !paired.contains(id)) }
         asked.subtract(members.map(\.id))
         remember(new)
+    }
+
+    /// Questions about devices that are gone answer themselves.
+    private func prune() {
+        remember { m in
+            for i in m.left.indices { m.left[i].brought.removeAll { b in !members.contains { $0.id == b.id } } }
+            m.left.removeAll(where: \.brought.isEmpty)
+            m.readClaims.removeAll { entry in !doubles.contains { $0.entry == entry } }
+        }
     }
 
     /// Moves on from a screen whose wait is over.
@@ -352,19 +383,20 @@ final class AccountModel: ObservableObject, SessionFeature {
     }
 
     /// Asks for Face ID or the passcode, right before an op that needs it.
-    private func unlock(_ reason: String) async throws {
+    /// `what`: the one thing it is for, whose next step it still counts for.
+    private func unlock(_ reason: String, for what: String = "") async throws {
         lastUnlock = nil
         switch await lock.unlock(reason) {
-        case .unlocked: lastUnlock = Date()
+        case .unlocked: lastUnlock = (what, Date())
         case .cancelled: throw AccountFault.cancelled
         case .noPasscode: throw AccountOpFault(code: "no_passcode")
         }
     }
 
     /// The same, for the next step of one thing: the yes given a moment ago counts.
-    private func stillUnlocked(_ reason: String) async throws {
-        if let lastUnlock, Date().timeIntervalSince(lastUnlock) < Self.unlockLasts { return }
-        try await unlock(reason)
+    private func stillUnlocked(_ reason: String, for what: String) async throws {
+        if let lastUnlock, lastUnlock.what == what, Date().timeIntervalSince(lastUnlock.at) < Self.sameThing { return }
+        try await unlock(reason, for: what)
     }
 
     /// Work with the account, after whatever is under way with it.
@@ -510,6 +542,8 @@ final class AccountModel: ObservableObject, SessionFeature {
             } else if status.recovery == .none {
                 // Tailscale began the list. A recovery key makes it another one, and the others are asked.
                 step = .newList
+            } else if status.startedAgain {
+                try await inLine { try await self.push() }
             } else if status.recovery == .set {
                 await lost("no_box")
             }
@@ -532,9 +566,8 @@ final class AccountModel: ObservableObject, SessionFeature {
         let answer = try perform("start", ["via": way.rawValue])
         remember {
             $0.hadBox = false
-            $0.replacesBox = false
         }
-        (boxMissing, deleted, otherBox) = (false, nil, false)
+        (boxMissing, deleted, otherBox, earlier) = (false, nil, false, nil)
         if way == .account { try show(answer["recoveryKey"]) } else { step = .overview }
     }
 
@@ -631,20 +664,17 @@ final class AccountModel: ObservableObject, SessionFeature {
             }
             guard let service else { return }
             guard signedIn else { throw AccountFault.signedOut }
-            try await unlock(String(localized: "Make a new recovery key"))
+            try await unlock(String(localized: "Make a new recovery key"), for: "key")
             try await inLine {
                 // Only the list that is there now can sign its box away, so that comes first. It is sent once the new key is
                 // saved: whoever stops before that has lost nothing.
                 let old = try await service.box()
-                try await self.stillUnlocked(String(localized: "Make a new recovery key"))
+                try await self.stillUnlocked(String(localized: "Make a new recovery key"), for: "key")
                 let call = try old.map { try self.sign("DELETE", "/v1/account", body: Self.text(["revision": $0.revision])) }
                 let key = try self.perform("recovery.new", ["unlocked": true])["recoveryKey"]
                 self.deletion = call
-                self.remember {
-                    $0.replacesBox = old != nil
-                    $0.hadBox = false
-                }
-                (self.deleted, self.boxMissing, self.otherBox, self.lastRevision) = (nil, false, false, nil)
+                self.remember { $0.hadBox = false }
+                (self.deleted, self.boxMissing, self.otherBox, self.earlier, self.lastRevision) = (nil, false, false, nil, nil)
                 try self.show(key)
             }
         }
@@ -696,24 +726,23 @@ final class AccountModel: ObservableObject, SessionFeature {
         if let box { fields["box"] = box.box } else { fields["keep"] = [String]() }
         if let revision { fields["revision"] = revision }
         let answer = try perform("restore", fields)
-        let me = client?.deviceID
-        return AccountRestore(key: key, box: box, revision: revision, clean: clean, devices: AccountDevice.list(answer["devices"]).filter { !clean || $0.id != me },
-                              removed: AccountDevice.list(answer["removed"]).filter { $0.id != me }, lastChange: Date(ms: answer["lastChange"]))
+        return AccountRestore(key: key, box: box, revision: revision, clean: clean, devices: AccountDevice.list(answer["devices"]),
+                              removed: AccountDevice.list(answer["removed"]), doubles: AccountDevice.list(answer["doubles"]), lastChange: Date(ms: answer["lastChange"]))
     }
 
     /// From the devices that were found to a list started again with those that are chosen.
     func startCleanInstead() {
         guard case var .restore(found) = step else { return }
-        let me = client?.deviceID
         found.clean = true
-        found.devices.removeAll { $0.id == me }
         failure = nil
         step = .restore(found)
     }
 
-    func keep(_ id: String, _ on: Bool) {
+    /// Of two that claim one ID at most one comes along.
+    func keep(_ device: AccountDevice, _ on: Bool) {
         guard case var .restore(found) = step else { return }
-        if on { found.keep.insert(id) } else { found.keep.remove(id) }
+        for other in found.devices + found.removed where other.id == device.id { found.keep.remove(other.entry) }
+        if on { found.keep.insert(device.entry) }
         step = .restore(found)
     }
 
@@ -722,7 +751,7 @@ final class AccountModel: ObservableObject, SessionFeature {
     func restore() async {
         guard case .restore = step else { return }
         await attempt {
-            try await unlock(String(localized: "Restore your devices"))
+            try await unlock(String(localized: "Restore your devices"), for: "restore")
             try await signedInFreshly { try await self.inLine { try await self.bringBack() } }
         }
         if !status.mustSaveKey, status.state == .on { await sync() }
@@ -730,7 +759,7 @@ final class AccountModel: ObservableObject, SessionFeature {
 
     private func bringBack() async throws {
         guard case let .restore(found) = step, let service else { return }
-        try await stillUnlocked(String(localized: "Restore your devices"))
+        try await stillUnlocked(String(localized: "Restore your devices"), for: "restore")
         var fields: [String: Any] = ["recoveryKey": found.key, "accept": true, "unlocked": true]
         if let box = found.box { fields["box"] = box.box }
         if let revision = found.revision { fields["revision"] = revision }
@@ -749,12 +778,9 @@ final class AccountModel: ObservableObject, SessionFeature {
             // Now it is this device's, and its status and devices are read after it.
             try perform("box.wrote", ["revision": revision])
             app?.cancelPairing()
-            remember {
-                $0.hadBox = true
-                $0.replacesBox = false
-            }
+            remember { $0.hadBox = true }
             lastRevision = revision
-            (full, conflict, boxMissing, otherBox, deleted) = (false, false, false, false, nil)
+            (full, conflict, boxMissing, otherBox, deleted, earlier) = (false, false, false, false, nil, nil)
             if found.clean { try show(answer["recoveryKey"]) } else { step = .overview }
         case .changed:
             _ = command("restore.cancel")
@@ -796,9 +822,10 @@ final class AccountModel: ObservableObject, SessionFeature {
     }
 
     private func pull() async throws {
-        // Until the old list's box is gone there is nothing of ours to read.
-        guard let service, service.session != nil, status.state == .on, !memory.replacesBox, !status.mustSaveKey || memory.hadBox else { return }
+        // Before the key is saved nothing is said about the copy of a list that was left.
+        guard let service, service.session != nil, status.state == .on, deletion == nil, !status.mustSaveKey || memory.hadBox else { return }
         guard let box = try await service.box() else {
+            earlier = nil
             let answer = command("box.none")
             if answer["lost"] as? Bool == true || memory.hadBox { await lost("no_box") }
             return
@@ -814,6 +841,12 @@ final class AccountModel: ObservableObject, SessionFeature {
     private func take(_ box: AccountBox) throws {
         let answer = try perform("box.read", ["box": box.box, "revision": box.revision, "writers": box.writers, "recoveryWriter": box.recoveryWriter ?? NSNull()])
         lastRevision = box.revision
+        if answer["earlier"] as? Bool == true {
+            // Nothing was taken from it. It goes when the person says so.
+            (earlier, earlierUnsigned) = (AccountCall(answer["call"]), false)
+            return
+        }
+        earlier = nil
         // Ours is there again, if it was gone. Where only its writers were changed, the library says so again.
         if ["no_box", "other_list", "not_listed", "cannot_open"].contains(lostWhy) { (deleted, lostWhy) = (nil, nil) }
         (otherBox, boxMissing) = (false, false)
@@ -832,22 +865,13 @@ final class AccountModel: ObservableObject, SessionFeature {
     /// Writes the box while it is out of date. A first one waits until the recovery key is saved.
     private func push() async throws {
         guard let service, service.session != nil else { return }
-        if memory.replacesBox, !status.mustSaveKey, status.state == .on {
-            do {
-                try await service.deleteBox(deletion)
-            } catch AccountFault.notListed, AccountFault.changed {
-                // Written to since it was signed. A fresh sign-in can still delete it.
-                deletion = nil
-                try await service.deleteBox(nil)
-            }
+        if let signed = deletion, !status.mustSaveKey, status.state == .on {
+            // The last step of starting again. Written to since it was signed, or Bridgey closed meanwhile: then it is asked about.
+            do { try await service.deleteBox(signed) } catch AccountFault.notListed, AccountFault.changed {}
             deletion = nil
-            remember {
-                $0.replacesBox = false
-                $0.hadBox = false
-            }
         }
         for _ in 0..<4 {
-            guard status.state == .on, status.account, status.write, !boxMissing, !otherBox, deleted == nil, !memory.replacesBox,
+            guard status.state == .on, status.account, status.write, !boxMissing, !otherBox, deleted == nil, earlier == nil,
                   !status.mustSaveKey || memory.hadBox else { return }
             let answer = command("box.write")
             guard answer["ok"] as? Bool == true, let write = answer["write"] as? [String: Any] else { return }
@@ -877,12 +901,16 @@ final class AccountModel: ObservableObject, SessionFeature {
         let answer = command("box.deleted", ["boxes": boxes])
         guard answer["ok"] as? Bool == true else { return }
         lostWhy = why
+        // A device that started again may be why. A stolen one can ask as well, so its question comes first and hides nothing.
+        if let asked = answer["asked"] as? [String: Any], let id = asked["deviceId"] as? String {
+            ask(AccountAsk(kind: .again, key: id, name: asked["name"] as? String, platform: app?.device(id)?.platform))
+        }
         deleted = AccountDeletedBox(answer["found"] as? [String: Any])
-        if deleted == nil, why == "no_box" { boxMissing = !asks.contains { $0.kind == .again } }
+        if deleted == nil, why == "no_box" { boxMissing = true }
     }
 
     private func lookForDeletedBox(why: String) async {
-        guard deleted == nil, !memory.replacesBox else { return }
+        guard deleted == nil, !status.startedAgain else { return }
         try? await inLine { if self.deleted == nil { await self.lost(why) } }
     }
 
@@ -939,6 +967,32 @@ final class AccountModel: ObservableObject, SessionFeature {
         } catch { otherBox = error is AccountOpFault }
     }
 
+    /// The person said that the copy of the list before may go. It can be put back for 7 days.
+    func replaceEarlier() async {
+        await attempt {
+            try await signedInFreshly {
+                try await self.inLine {
+                    guard let service = self.service, let call = self.earlier else { return }
+                    do {
+                        try await service.deleteBox(self.earlierUnsigned ? nil : call)
+                    } catch AccountFault.changed {
+                        // Written to since: read it again, for a call that fits.
+                        try await self.pull()
+                        throw AccountFault.changed
+                    } catch AccountFault.notListed {
+                        self.earlierUnsigned = true
+                        try await service.deleteBox(nil)
+                    } catch AccountFault.signInAgain {
+                        self.earlierUnsigned = true
+                        throw AccountFault.signInAgain
+                    }
+                    self.earlier = nil
+                    try await self.push()
+                }
+            }
+        }
+    }
+
     /// The person said to make the account's copy again.
     func makeNewCopy() async {
         await attempt {
@@ -957,7 +1011,7 @@ final class AccountModel: ObservableObject, SessionFeature {
     }
 
     private func lookNow() async throws {
-        guard let service, service.session != nil, status.state == .on, status.account, !memory.replacesBox else { return }
+        guard let service, service.session != nil, status.state == .on, status.account, !status.startedAgain else { return }
         let answer = try await service.send(sign("GET", "/v1/approvals"))
         let waiting = (answer["approvals"] as? [[String: Any]] ?? []).filter { $0["state"] as? String == "waiting" }
         asks.removeAll { ask in ask.kind == .request && ask.id != shown?.id && !waiting.contains { $0["id"] as? String == ask.key } }
@@ -1211,11 +1265,12 @@ final class AccountModel: ObservableObject, SessionFeature {
     }
 
     /// Takes a device off for all of them. When it brought others, nothing happens until the person has said which go too.
-    func remove(_ id: String, name: String) async {
+    /// `entry`: of a second device under that ID, which alone goes.
+    func remove(_ id: String, entry: String? = nil, name: String) async {
         removal = nil
         await attempt {
-            try await unlock(String(localized: "Remove a device"))
-            try await takeOff(id, name: name, keep: nil)
+            try await unlock(String(localized: "Remove a device"), for: "remove \(entry ?? id)")
+            try await takeOff(id, entry: entry, name: name, keep: nil)
         }
     }
 
@@ -1227,13 +1282,14 @@ final class AccountModel: ObservableObject, SessionFeature {
     func removeWithThose() async {
         guard let asked = removal, asked.phase == .also else { return }
         await attempt {
-            try await stillUnlocked(String(localized: "Remove a device"))
-            try await takeOff(asked.id, name: asked.name, keep: asked.brought.map(\.id).filter { !asked.going.contains($0) })
+            try await stillUnlocked(String(localized: "Remove a device"), for: "remove \(asked.entry ?? asked.id)")
+            try await takeOff(asked.id, entry: asked.entry, name: asked.name, keep: asked.brought.map(\.id).filter { !asked.going.contains($0) })
         }
     }
 
-    private func takeOff(_ id: String, name: String, keep: [String]?) async throws {
-        var fields: [String: Any] = ["deviceId": id, "unlocked": true]
+    private func takeOff(_ id: String, entry: String?, name: String, keep: [String]?) async throws {
+        var fields: [String: Any] = ["unlocked": true]
+        if let entry { fields["entry"] = entry } else { fields["deviceId"] = id }
         if let keep { fields["keep"] = keep }
         let answer = command("remove", fields)
         refresh()
@@ -1243,11 +1299,11 @@ final class AccountModel: ObservableObject, SessionFeature {
             // Those this device itself stands on stay whatever is said, so they are no question.
             let needed = Set((answer["devices"] as? [[String: Any]] ?? []).filter { $0["needed"] as? Bool == true }.compactMap { $0["deviceId"] as? String })
             let brought = AccountDevice.list(answer["devices"]).filter { !needed.contains($0.id) }
-            removal = AccountRemoval(id: id, name: name, brought: brought, going: Set(brought.map(\.id)))
+            removal = AccountRemoval(id: id, entry: entry, name: name, brought: brought, going: Set(brought.map(\.id)))
             return
         }
         // Not to be asked about again when they try to come back.
-        declined.insert(id)
+        if entry == nil { declined.insert(id) }
         if let going = removal?.going { declined.formUnion(going) }
         guard signedIn, status.account else {
             removal = nil
@@ -1255,7 +1311,7 @@ final class AccountModel: ObservableObject, SessionFeature {
         }
         // At once: until the box says so, the service still takes the removed device's word.
         try? await inLine { try await self.push() }
-        removal = AccountRemoval(id: id, name: name, phase: .signOutOthers)
+        removal = AccountRemoval(id: id, entry: entry, name: name, phase: .signOutOthers)
     }
 
     /// Ends the sign-in on every other device, the removed one's with them. They stay on the list.
@@ -1290,6 +1346,7 @@ final class AccountModel: ObservableObject, SessionFeature {
     /// What was known of the account's box, when this device is no longer signed in to it.
     private func clearAccount() {
         (boxMissing, otherBox, wentBack, needsSignIn, deletedOpen, deleted, lastRevision) = (false, false, false, false, false, nil, nil)
+        (earlier, deletion) = (nil, nil)
     }
 
     /// Only the sign-in ends. The list, the pairings and what the other devices tell this one stay.
@@ -1321,6 +1378,19 @@ final class AccountModel: ObservableObject, SessionFeature {
     }
 
     // MARK: Notices
+
+    /// Claims nobody has read about yet.
+    var openClaims: [AccountDevice] { doubles.filter { !memory.readClaims.contains($0.entry) } }
+
+    func closeClaim(_ claim: AccountDevice) { remember { $0.readClaims.append(claim.entry) } }
+
+    /// What a device that left had added stays: nothing to do but to stop asking.
+    func keepBrought(_ id: String) {
+        remember { m in
+            for i in m.left.indices { m.left[i].brought.removeAll { $0.id == id } }
+            m.left.removeAll(where: \.brought.isEmpty)
+        }
+    }
 
     func closeRestarted() { remember { $0.restartedBy = nil } }
 

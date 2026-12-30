@@ -318,7 +318,7 @@ struct AccountStoreView: View {
         List {
             Section("With an account") {
                 Text("Your email, sign-in times and IP addresses")
-                Text("How many devices you have, and the size and times of your saved copy")
+                Text("How many devices you have, and the size and times of the copy on your account")
                 Text("Your devices and settings, locked with a key only your devices have")
             }
             .listRowBackground(c.s1)

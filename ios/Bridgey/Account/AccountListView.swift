@@ -21,6 +21,7 @@ struct AccountListView: View {
             attention
             Section {
                 ForEach(account.members) { device in row(device) }
+                ForEach(account.doubles, id: \.entry) { claim in double(claim) }
             } header: { Text("Your devices") }
                 .listRowBackground(c.s1)
             if !account.others.isEmpty {
@@ -109,7 +110,7 @@ struct AccountListView: View {
         }
         if let found = account.deleted {
             Section {
-                Text("Your Bridgey box was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)).").foregroundStyle(c.on)
+                Text("The copy on your account was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)).").foregroundStyle(c.on)
                 Button("Answer") { account.openDeleted() }.accessibilityIdentifier("account.deletedAnswer")
             }
             .listRowBackground(c.s1)
@@ -126,8 +127,11 @@ struct AccountListView: View {
         if account.needsSignIn {
             fix(String(localized: "Sign in again to save your devices."), "Sign in") { Task { await account.saveNow() } }
         }
+        if account.earlier != nil {
+            fix(String(localized: "This account still has your earlier list."), "Replace it") { Task { await account.replaceEarlier() } }
+        }
         if account.boxMissing {
-            fix(String(localized: "The saved copy in your account is gone."), "Save it again") { Task { await account.makeNewCopy() } }
+            fix(String(localized: "The copy on your account is gone."), "Save it again") { Task { await account.makeNewCopy() } }
         }
     }
 
@@ -139,7 +143,7 @@ struct AccountListView: View {
     /// One thing at a time, the most serious first.
     private var trouble: String? {
         if account.conflict { return String(localized: "Two devices started a new list at once. Remove this \(ThisDevice.model) here, then join again.") }
-        if account.wentBack { return String(localized: "The saved copy in your account keeps going back to an older one.") }
+        if account.wentBack { return String(localized: "The copy on your account keeps going back to an older one.") }
         if account.status.keyMissing { return AccountOpFault(code: "no_key").text }
         if account.status.unconfirmed { return String(localized: "Not compared with another of your devices yet.") }
         return nil
@@ -164,6 +168,8 @@ struct AccountListView: View {
                     Text("This \(ThisDevice.model)").font(.footnote).foregroundStyle(c.on2)
                 } else if account.needsPairing.contains(device.id) {
                     Text("Forget it, then pair it again").font(.footnote).foregroundStyle(c.warn)
+                } else if device.adderLeft {
+                    Text(device.origin).font(.footnote).foregroundStyle(c.on2)
                 }
             }
             Spacer(minLength: 8)
@@ -175,6 +181,25 @@ struct AccountListView: View {
                     .accessibilityLabel("Remove \(device.name)")
                     .accessibilityIdentifier("account.remove")
             }
+        }
+    }
+
+    /// A second device under the ID of another one, and whoever added it.
+    private func double(_ claim: AccountDevice) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(claim.claim).font(.subheadline.weight(.medium)).foregroundStyle(c.warn).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 20) {
+                Button("Remove") { removing = RemoveTarget(id: claim.id, entry: claim.entry, name: claim.name) }
+                    .accessibilityLabel("Remove the second \(claim.name)")
+                    .accessibilityIdentifier("account.removeDouble")
+                if let adder = account.members.first(where: { $0.id == claim.addedBy && !$0.isSelf }) {
+                    Button("Remove \(adder.name)") { removing = RemoveTarget(id: adder.id, name: adder.name) }
+                        .accessibilityIdentifier("account.removeAdder")
+                }
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(c.warn)
+            .frame(minHeight: 44)
         }
     }
 
@@ -253,10 +278,29 @@ struct AccountCards: View {
                 .accessibilityIdentifier("card.accountAgain")
             }
             if let found = account.deleted, found.key == nil {
-                card("tray", .purple, String(localized: "Your Bridgey box was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)).")) {
+                card("tray", .purple, String(localized: "The copy on your account was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)).")) {
                     Button("Answer") { account.openDeleted() }.buttonStyle(PillButtonStyle(kind: .tonal))
                 }
                 .accessibilityIdentifier("card.accountDeleted")
+            }
+            ForEach(account.openClaims, id: \.entry) { claim in
+                card("exclamationmark.triangle", .neutral, claim.claim) {
+                    Button("OK") { account.closeClaim(claim) }.buttonStyle(PillButtonStyle(kind: .tonal))
+                    Button("Remove") { removing = RemoveTarget(id: claim.id, entry: claim.entry, name: claim.name) }
+                        .buttonStyle(PillButtonStyle(kind: .danger))
+                        .accessibilityLabel("Remove the second \(claim.name)")
+                }
+                .accessibilityIdentifier("card.accountDouble")
+            }
+            ForEach(account.memory.left) { left in
+                ForEach(left.brought) { brought in
+                    card("laptopcomputer.and.iphone", .blue, String(localized: "\(left.name) left your devices"), String(localized: "It had added \(brought.name).")) {
+                        Button("Keep") { account.keepBrought(brought.id) }.buttonStyle(PillButtonStyle(kind: .tonal)).accessibilityLabel("Keep \(brought.name)")
+                        Button("Remove \(brought.name)") { removing = RemoveTarget(id: brought.id, name: brought.name) }
+                            .buttonStyle(PillButtonStyle(kind: .danger))
+                    }
+                    .accessibilityIdentifier("card.accountLeft")
+                }
             }
             if let by = account.memory.restartedBy {
                 card("key", .purple, String(localized: "\(by.isEmpty ? String(localized: "One of your devices") : by) made a new recovery key"), String(localized: "The old one no longer works.")) {
@@ -274,6 +318,7 @@ struct AccountCards: View {
             }
         }
         .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: account.memory)
+        .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: account.doubles)
         .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: again)
         .modifier(RemoveDeviceDialog(device: $removing) { model.notice = $0 })
     }

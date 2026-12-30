@@ -143,7 +143,7 @@ private struct AccountDeletedView: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        AccountPage(symbol: "tray", tint: .purple, title: String(localized: "Your Bridgey box was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)). Put it back?"), failure: account.failure) {
+        AccountPage(symbol: "tray", tint: .purple, title: String(localized: "The copy on your account was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)). Put it back?"), failure: account.failure) {
             AccountDeviceBox {
                 ForEach(Array(found.devices.enumerated()), id: \.offset) { _, name in
                     Text(name).font(.body).foregroundStyle(c.on).frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
@@ -192,6 +192,14 @@ struct AccountAskView: View {
         case .asking:
             AccountPage(symbol: DeviceRingView.symbol(ask.platform), title: question, detail: from) {
                 if ask.kind == .join { scope }
+                if ask.kind == .again, let found = account.deleted {
+                    // A stolen device can ask so that this is not seen.
+                    VStack(spacing: 10) {
+                        Text("The copy on your account was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)).").font(.subheadline).foregroundStyle(c.on2)
+                        Button("Put it back") { account.openDeleted() }.buttonStyle(PillButtonStyle(kind: .tonal)).accessibilityIdentifier("account.askPutBack")
+                    }
+                    .multilineTextAlignment(.center)
+                }
             } actions: {
                 HStack(spacing: 10) {
                     notMe

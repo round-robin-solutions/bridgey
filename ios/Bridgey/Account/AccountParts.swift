@@ -206,15 +206,16 @@ struct RemoveDeviceDialog: ViewModifier {
     @EnvironmentObject private var account: AccountModel
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Remove \(device?.name ?? "")?", isPresented: Binding(get: { device != nil }, set: { if !$0 { device = nil } }), titleVisibility: .visible, presenting: device) { device in
+        content.confirmationDialog(device?.entry == nil ? "Remove \(device?.name ?? "")?" : "Remove the second \(device?.name ?? "")?", isPresented: Binding(get: { device != nil }, set: { if !$0 { device = nil } }), titleVisibility: .visible, presenting: device) { device in
             Button("Remove", role: .destructive) {
                 Task {
-                    await account.remove(device.id, name: device.name)
+                    await account.remove(device.id, entry: device.entry, name: device.name)
                     if let failure = account.failure { failed(failure) }
                 }
             }
-        } message: { _ in
-            Text("Devices that are off trust it until they next connect. It keeps what it has received.")
+        } message: { device in
+            // Nobody trusts a second claim to an ID.
+            if device.entry == nil { Text("Devices that are off trust it until they next connect. It keeps what it has received.") }
         }
     }
 }
@@ -233,7 +234,7 @@ struct AccountTick: View {
                 DeviceRingView(state: .offline, platform: device.platform, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.name).font(.body).foregroundStyle(c.on).lineLimit(1)
-                    if let detail { Text(detail).font(.footnote).foregroundStyle(c.on2) }
+                    if let detail { Text(detail).font(.footnote).foregroundStyle(c.on2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 8)
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? c.pri : c.on2)
@@ -264,5 +265,7 @@ struct AccountDeviceBox<Content: View>: View {
 
 struct RemoveTarget: Equatable {
     var id: String
+    /// Of a second device under that ID.
+    var entry: String?
     var name: String
 }

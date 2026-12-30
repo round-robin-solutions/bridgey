@@ -260,7 +260,7 @@ struct AccountJoinView: View {
         Button("Cancel") { account.stopJoining() }.buttonStyle(PillButtonStyle(kind: .outline, fill: true))
     }
 
-    /// Only an account has a saved copy to open.
+    /// Only an account has a copy to open.
     @ViewBuilder private var useKey: some View {
         if account.signedIn {
             Button("Use my recovery key") {
@@ -306,15 +306,20 @@ struct AccountRestoreView: View {
     var body: some View {
         AccountPage(tint: .green, title: found.clean ? String(localized: "Which devices come along?") : String(localized: "Restore these devices?"), detail: detail, failure: account.failure) {
             if found.clean {
-                if !found.devices.isEmpty || !found.removed.isEmpty {
+                if !rows.isEmpty {
                     AccountDeviceBox {
-                        ForEach(found.devices) { tick($0) }
-                        ForEach(found.removed) { tick($0, detail: String(localized: "Removed")) }
+                        ForEach(rows, id: \.first?.entry) { group in
+                            if group.contains(where: \.same) {
+                                Text("Two devices claim to be this one. Tick only the one you know.")
+                                    .font(.footnote.weight(.medium)).foregroundStyle(c.warn).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                            }
+                            ForEach(group, id: \.entry) { tick($0) }
+                        }
                     }
                 }
             } else {
                 AccountDeviceBox {
-                    ForEach(found.devices) { device in
+                    ForEach(found.devices, id: \.entry) { device in
                         HStack(spacing: 12) {
                             DeviceRingView(state: .offline, platform: device.platform, size: 36)
                             Text(device.name).font(.body).foregroundStyle(c.on).lineLimit(1)
@@ -325,6 +330,7 @@ struct AccountRestoreView: View {
                     }
                 }
             }
+            ForEach(found.doubles, id: \.entry) { Text($0.claim).font(.footnote).foregroundStyle(c.warn).multilineTextAlignment(.center) }
         } actions: {
             Button { Task { await account.restore() } } label: { AccountBusyLabel(found.clean ? "Start again" : "Restore", busy: account.busy) }
                 .buttonStyle(PillButtonStyle(kind: .gradient, fill: true))
@@ -338,8 +344,18 @@ struct AccountRestoreView: View {
         .disabled(account.busy)
     }
 
-    private func tick(_ device: AccountDevice, detail: String? = nil) -> some View {
-        AccountTick(device: device, detail: detail, on: found.keep.contains(device.id)) { account.keep(device.id, $0) }
+    /// One row for each membership. Those that claim the same ID stand together, whether listed or removed.
+    private var rows: [[AccountDevice]] {
+        var groups: [[AccountDevice]] = []
+        for device in found.devices + found.removed {
+            if let i = groups.firstIndex(where: { $0[0].id == device.id }) { groups[i].append(device) } else { groups.append([device]) }
+        }
+        return groups
+    }
+
+    private func tick(_ device: AccountDevice) -> some View {
+        let off = found.removed.contains { $0.entry == device.entry }
+        return AccountTick(device: device, detail: off ? String(localized: "Removed") + " · " + device.origin : device.origin, on: found.keep.contains(device.entry)) { account.keep(device, $0) }
     }
 
     private var detail: String? {
