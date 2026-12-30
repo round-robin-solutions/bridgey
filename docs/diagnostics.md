@@ -84,7 +84,7 @@ Categories seen in the code, with example events (not a complete list):
 | `transfer` | `send_started`, `send_completed` (Android), `interrupted`, `retry_started`, `cancelled` |
 | `folder` (Android) | the end state of a folder transfer, with its end code |
 | `clipboard` | `text_received`, `rich_received`, `offer_sent`, `offer_received`, `paste_fetched`, `paste_failed` (with the reason, Mac), `item_pasted` |
-| `notification` | `dismiss_requested`, `dismiss_sent`, `action_requested`, `reply_requested`, `removed_remotely`, and on the Mac `code_read` (outcome: found, none, or a failure reason), `code_copied`, `code_copied_auto` |
+| `notification` | `dismiss_requested`, `dismiss_sent`, `action_requested`, `reply_requested`, `removed_remotely`, and on the Mac `code_read` (outcome: found, none, or a failure reason), `code_copied`, `code_copied_auto`, and for watched email accounts `mailbox_code_read` (as `code_read`) and `mail_account` (outcome: the account's state, never its address or server) |
 | `call` and `calls` | call state changes with a short reason, and the result of a call request |
 | `remote` | remote control session start and end, with a short detail |
 | `power` (Android) | screen off, Doze entered and similar, with the `power` token as detail |

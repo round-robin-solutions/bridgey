@@ -110,7 +110,8 @@ cargo test --manifest-path rust/Cargo.toml -p bridgey-cli
 cargo build --manifest-path rust/Cargo.toml -p bridgey-cli
 ```
 
-Use `-p bridgey-client` for the session client and `-p bridgey-connect` for the connection core.
+Use `-p bridgey-client` for the session client, `-p bridgey-connect` for the connection core and `-p bridgey-mail` for the
+mailbox part.
 
 ### Browser extension, codes relay and scripts
 

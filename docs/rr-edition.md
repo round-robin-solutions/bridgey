@@ -307,6 +307,10 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
   stricter check that needs a code word and turns away promo codes. Codes are listed newest first by
   the phone's post time with their age; the same code by SMS and email, or from two mail apps, is one
   card; a newer code from the same service marks the older one "Older, replaced".
+- **Email accounts** (Mac, More options, none until added): the Mac watches a mailbox itself over IMAP with an app password,
+  read-only, for codes the phone gets no notification for ([codes-from-email.md](codes-from-email.md#email-accounts-on-this-computer)).
+  `rust/mail` does the watching. Microsoft accounts need `MICROSOFT_MAIL_CLIENT_ID` in `rr-edition.properties`; while it is empty the
+  option is hidden.
 - **Mac, Settings > Phone > Codes from messages:** "Show codes from text messages" is off
   by default. Only an SMS that looks like it has a code (from the phone's default SMS app, not
   hidden by Android) is read. **Read codes** picks the engine:

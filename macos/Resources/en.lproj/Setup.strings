@@ -69,7 +69,7 @@
 "reset.item.otherCaches" = "Other caches (notification icons, phone thumbnails, optimised copies, downloaded updates)";
 "reset.item.records" = "Setup, What’s new and update records, and the code model terms you accepted";
 "reset.item.remoteAudit" = "Remote control audit log";
-"reset.item.settings" = "Every setting: feature switches, per-device settings, update channel, logging switches, folder destinations, send and drop options, Mac actions lists, Focus, battery alerts and camera options. Setup runs again.";
+"reset.item.settings" = "Every setting: feature switches, per-device settings, update channel, logging switches, folder destinations, send and drop options, Mac actions lists, Focus, battery alerts, camera options, and email accounts. Setup runs again.";
 "reset.item.transfers" = "Transfer history, and sends that wait for a device";
 "reset.item.trusted" = "Trusted devices";
 "reset.keeps" = "Keeps";

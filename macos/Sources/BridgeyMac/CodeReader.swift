@@ -164,9 +164,13 @@ func codeCandidate(packageName: String, smsDefaultApp: Bool?, redacted: Bool?, t
         return looksLikeCodeText(joined) ? .sms(joined) : nil
     }
     guard emailCodes, emailApp == true, knownMailPackages.contains(packageName) else { return nil }
-    let source = preview.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } ?? text
-    guard let trimmed = readableCodeText(source) else { return nil }
-    // The same join as text messages; then the email-only pre-check (EmailCodeRules.swift), which includes the gate.
+    return mailCodeCandidate(preview.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } ?? text)
+}
+
+/// A mail's text, from a notification's preview or from a mailbox this Mac watches (MailWatcher.swift): the same join
+/// as text messages, then the email-only pre-check (EmailCodeRules.swift), which includes the gate.
+func mailCodeCandidate(_ text: String) -> CodeCandidate? {
+    guard let trimmed = readableCodeText(text) else { return nil }
     let joined = codeReadText(trimmed)
     return emailCodePrecheck(joined) ? .email(joined) : nil
 }

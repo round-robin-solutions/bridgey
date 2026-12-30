@@ -12,6 +12,8 @@ The result is a JSON array with `sender`, `code` and `expiresInSeconds`. It cont
 
 Codes expire after 10 minutes by default, adjustable from 1 to 30 minutes. Older phone messages have their age deducted. Duplicate notifications never extend expiry; an older phone message cannot replace a newer one. Switching off or saving changed rules or duration clears all retained codes. Quitting loses them; reopening restores only the settings.
 
+Codes from [email accounts](user-guide.md#codes-from-your-email-accounts) watched on this Mac are included. For them the blocked-sender list also matches the sender's address.
+
 The blocked-sender list starts with bank and payment app names and common Indian bank SMS sender abbreviations. Each line matches part of the notification sender, app name or package name, ignoring punctuation and case. Edit the list and save, or choose **Use defaults** and save. The list cannot identify every financial sender; add unfamiliar names before requesting their codes.
 
 The store is separate from notification history, live copy cards, phone-agent grants and settings sync. It only receives codes already accepted by the existing reader. History redaction and existing code-reader behavior stay as they were. This setting adds no phone or network messages, and it does not change existing grants.

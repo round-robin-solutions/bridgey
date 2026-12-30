@@ -63,6 +63,7 @@ build, pair again.
 | Transfer history (Mac) | Every entry | 2,000 entries, 30 days |
 | Clipboard cache | Items still in date | 24 hours, 2 GB |
 | Clipboard history (phone) | Every item still in date, and every pinned item | 7 days, 500 items, 200 MB; pinned items stay |
+| Email accounts watched for codes (Mac) | Every account and its password | 10 accounts; on another Mac the passwords have to be typed again |
 | On-device code model, its paused download and the terms acceptance (Mac) | Always | None |
 
 Not covered: the diagnostics logs (`diagnostics.json` on both, a bounded ring that may be reset),
@@ -166,6 +167,7 @@ and restores every `settings.*` key there.
 | Phone files caches | `~/Library/Caches/in.roundrobin.bridgey/PhoneFiles/` (thumbnails named by SHA-256, `listings/`, `originals/`) and `SendOptimized/` (optimised copies by content hash) | Rebuildable caches, no fixture | 0.8.0-rr.1 (5894544, 7a81a0c) | names pinned in `MigrationFiles2Tests` |
 | Clipboard cache | `.../in.roundrobin.bridgey/ClipboardCache/<offerId>/<index>/<name>`, `.handed-out`, `outgoing/` | Folders and files only, no index file | Beta 5 (e19c4bf) | built in the test |
 | Code model | `.../in.roundrobin.bridgey/Models/installed.json`, `download.json`, `bridgey-otp-v<N>.gguf(.part)` | `installed.json`: `{version, name, size, sha256, fileName, installedAt}`; `download.json`: `{manifest, userPaused}`; ISO 8601 dates | Beta 13 (d2c9129) | `models/` |
+| Email accounts watched for codes | `.../in.roundrobin.bridgey/mail-accounts-v1.json` (0600, folder 0700, no backup, never synced); no file without accounts | `{version: 1, key?: base64 Secure Enclave blob, accounts: [{account: {id, provider, user, host, port, paused}, sealed? or secret?}]}`; `sealed` is `<base64 one-time public key>.<base64 ChaChaPoly box>`, `secret` only on a Mac without a Secure Enclave. An entry that does not decode is dropped on its own; a file that cannot be read reads as no accounts | 1.2 | `mail-accounts/mail-accounts-v1.json` |
 | Screen grants (which phones may see this Mac) | `.../in.roundrobin.bridgey/screen-grants-v1.json` (0600, folder 0700, no backup, never synced) | `{version: 1, grants: {id: {mode (ask, always), key (hex SHA-256 of the identity key)}}}`, sorted keys; Off was stored by removing the entry | 1.0 Beta 5 (2b43d450) | `screen-grants/screen-grants.1.0.0-beta.5.json` |
 | | | Adds `unattended` (Unattended access, a Boolean; missing reads as on) and `off` entries (an explicit Off); a device without an entry, or with one for another key, is Default. An entry that does not decode is Off for that device whatever its key; a file that cannot be read turns the switch off and keeps every device ID it still names as Off; `unattended` null reads as off | Unattended access (26 Nov) | `screen-grants/screen-grants.bad-entries.json` |
 

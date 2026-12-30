@@ -81,6 +81,19 @@ for your login password. Any program running as you can read this file and could
 `~/.ssh`. FileVault protects it when the Mac is off. If it may have been copied, forget the Mac on each device and pair
 again. More in [docs/rr-mac-signing.md](docs/rr-mac-signing.md).
 
+### Email accounts watched for codes
+
+A Mac can watch a mailbox for one-time codes. It is off until you add an account.
+
+- **An app password opens the whole mailbox**, for reading, sending and deleting. Bridgey opens the inbox read-only and marks
+  nothing as read. It looks only at mail that arrives while it watches, at most the first 64 KiB of each, and keeps none of it.
+- **Connections** always use TLS and always check the certificate. No setting turns that off.
+- **Passwords** are in `mail-accounts-v1.json`, next to the file above, with the same protection and not in the Keychain for the
+  same reason. Each one is also encrypted with a key held by the Mac's Secure Enclave, so a copy of the file does not work on
+  another computer. A program running as you on this Mac can still get at them.
+- **Mail stays on the Mac.** It never goes to a Round Robin server, the cloud reader, a phone or an agent device. If you turned on
+  **Let local agents read codes**, programs on this Mac can read the codes, except from the senders blocked there.
+
 ## What leaves your devices
 
 There is no account, telemetry, advertising identifier or analytics.
@@ -94,6 +107,7 @@ There is no account, telemetry, advertising identifier or analytics.
 - **Cloud reading of codes** is off unless you choose it, on the Mac or on the phone. It sends the sender and at most 600
   characters of the message through Round Robin's relay to Cloudflare Workers AI. The relay keeps no logs. Email previews
   never go there: they go to your own paired devices, inside the encrypted session.
+- **Email accounts**, if you add any on a Mac, connect straight to your email provider.
 - **Update checks and downloads** go to GitHub, which sees your address.
 
 Logs and diagnostics leave out clipboard text, messages, notifications, codes and keys.

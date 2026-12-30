@@ -103,6 +103,8 @@ struct SettingsModel {
     /// Also read codes in email (on until chosen).
     var codesEmail = true
     var codesFloat: CodeFloatSetting = .default
+    /// Email accounts (MailAccountsView.swift). Never synced.
+    var mailAccounts = MailAccountsDisplay()
     var localAgentCodeOptions = LocalAgentCodeOptions()
     var localAgentCodesUnavailable = false
     /// The build has a relay address (rr-edition.properties OTP_PROXY_URL).
@@ -289,6 +291,7 @@ struct SettingsActions {
     var setCodesEmail: (Bool) -> Void = { _ in }
     var setCodesFloat: (CodeFloatSetting) -> Void = { _ in }
     var setLocalAgentCodes: (LocalAgentCodeOptions) -> Void = { _ in }
+    var mailAccounts = MailAccountsActions()
     var setCodesEngine: (CodeEngine) -> Void = { _ in }
     /// Records the acceptance of the model's terms, then downloads the newest model.
     var acceptAndDownloadCodeModel: () -> Void = {}
@@ -1708,6 +1711,7 @@ struct LiveSettingsView: View {
     @ObservedObject var connect: ConnectAnywhere
     @ObservedObject var agentsMirror: AgentsMirror
     @ObservedObject var localAgentCodes: LocalAgentCodes
+    @ObservedObject var mail: MailWatcher
     @ObservedObject var browserSupport: BrowserSupport
     @ObservedObject var clipboardHistory: ClipboardHistory
     @State private var group: SettingsGroup = .devices
@@ -1741,6 +1745,7 @@ struct LiveSettingsView: View {
         connect = pairing.connect
         agentsMirror = pairing.agentsMirror
         localAgentCodes = pairing.localAgentCodes
+        mail = pairing.mail
         browserSupport = pairing.browserSupport
         clipboardHistory = pairing.clipboardHistory
     }
@@ -1839,6 +1844,8 @@ struct LiveSettingsView: View {
         model.codesEmail = settings.codesEmail
         model.codesFloat = settings.codesFloat
         model.localAgentCodeOptions = localAgentCodes.options
+        model.mailAccounts = MailAccountsDisplay(available: mail.available, accounts: mail.accounts, states: mail.states,
+                                                 providers: mail.providers, setup: mail.setup)
         model.browserSupport = browserSupport.display
         model.localAgentCodesUnavailable = localAgentCodes.unavailable
         model.codesAvailable = CodeRelay.baseURL != nil
@@ -2066,6 +2073,10 @@ struct LiveSettingsView: View {
         actions.setCodesEmail = { settings.setCodesEmail($0) }
         actions.setCodesFloat = { settings.setCodesFloat($0) }
         actions.setLocalAgentCodes = { localAgentCodes.set($0) }
+        actions.mailAccounts = MailAccountsActions(
+            check: { mail.check($0, replacing: $1) }, signIn: { mail.signIn($0, replacing: $1) }, endSetup: { mail.endSetup() },
+            copyCode: { mail.copySignInCode($0) },
+            setPaused: { mail.setPaused($1, id: $0) }, retry: { mail.retry($0) }, remove: { mail.remove($0) })
         actions.installBrowserSupport = { browserSupport.install() }
         actions.removeBrowserSupport = { browserSupport.remove() }
         actions.openBrowserGuide = { NSWorkspace.shared.open(BrowserSupport.guideURL) }
