@@ -265,7 +265,8 @@ def build():
         "members": [MAC.name, PHONE.name, PC.name],
         "state": {"version": 1, "mode": "on", "account": True, "tailscale": False, "seed": url(MAC.seed), "list": url(list_), "lock": lock, "lockOut": url(out), "keys": [url(K[1])],
                   "recoveryUnsaved": False, "unconfirmed": False, "since": 0, "expect": None, "helpers": [], "joins": {}, "invited": {}, "forgotten": [], "dropped": [], "repaired": [],
-                  "seats": {d.uuid(): url(d.member) for d in (MAC, PHONE, PC)}, "last": None, "pieces": None, "writer": None,
+                  "seats": {d.uuid(): {"key": std(d.key), "member": url(d.member), "name": d.name, "at": NOW, "by": None if d is MAC else url(MAC.member), "byName": None if d is MAC else MAC.name,
+                                          "via": "start" if d is MAC else "account"} for d in (MAC, PHONE, PC)}, "doubles": [], "refused": {}, "last": None, "pieces": None, "writer": None,
                   "settings": {k: settings[k] for k in ("display.reduce_motion", "files.folder_conflict")}, "own": own, "pending": False,
                   "server": {"revision": "cmV2aXNpb24tMDAwMDAwMQ", "state": "", "data": "", "key": "", "recovery": url(PAPER.write), "marks": []}, "writing": None, "extra": []},
     }

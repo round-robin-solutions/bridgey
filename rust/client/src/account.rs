@@ -431,7 +431,14 @@ impl Inner {
                 }
                 // Here for a while only. When that ends it comes back as what the list says.
                 Some(d) if d.guest => {}
-                Some(d) if d.account_scope() == Some("all") => {}
+                Some(d) if d.account_scope() == Some("all") => {
+                    // The list made it, before it had heard from the device itself what it is called.
+                    let name = crate::session::sanitized_name(m["name"].as_str());
+                    if d.account.as_deref() == Some("list") && d.name != name {
+                        self.account_edit(&id, |d| d.name = name.clone());
+                        self.emit(Event::TrustChanged { device_id: id.clone(), name, trusted: true });
+                    }
+                }
                 Some(d) => {
                     // Paired here before, or checked just now.
                     let checked = d.waiting();

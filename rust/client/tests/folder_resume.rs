@@ -174,6 +174,37 @@ fn a_folder_goes_on_after_the_receiver_restarts() {
     stop(p);
 }
 
+/// The device is back before it noticed that the old connection broke, or takes another folder: it answers `busy` and never
+/// says when it is free. The folder is offered again until it is taken, and `busy` does not start its 24 hours again.
+#[test]
+fn a_busy_device_is_asked_again_and_the_day_runs_on() {
+    let p = setup("busy");
+    let updated = || {
+        let v: Value = serde_json::from_slice(&p.storage_a.load("folder-sends").unwrap().unwrap()).unwrap();
+        v["folders"][0]["updated"].as_u64().unwrap()
+    };
+    send_until_cut(&p);
+    p.a.client.set_busy_retry_for_tests(Duration::from_millis(100), Duration::from_millis(200));
+    p.b.client.set_folders_busy_for_tests(true);
+    p.b.client.set_lan_for_tests(false);
+    folder_event(&p.a, "upload", "paused");
+    let interrupted = updated();
+    p.a.client.set_send_limit_for_tests(0);
+    p.b.client.set_lan_for_tests(true);
+    p.a.client.network_changed();
+    // More often than a folder that merely stopped is tried again.
+    for _ in 0..6 {
+        p.a.clear();
+        folder_event(&p.a, "upload", "paused");
+    }
+    assert_eq!(updated(), interrupted);
+    p.b.client.set_folders_busy_for_tests(false);
+    let done = folder_event(&p.a, "upload", "done");
+    assert_eq!(done["already"], json!(100_000 + 3 * MIB));
+    arrived(&p);
+    stop(p);
+}
+
 #[test]
 fn files_that_changed_meanwhile_go_whole_and_finished_ones_stay() {
     let mut p = setup("changed");
