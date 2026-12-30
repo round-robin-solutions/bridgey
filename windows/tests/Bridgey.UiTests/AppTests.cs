@@ -643,6 +643,33 @@ public sealed partial class AppTests : IDisposable
     {
         try { Capture.Screen().ToFile(Path.Combine(_shots, name + ".png")); }
         catch (Exception) { }
+        try { HowItDied(name); }
+        catch (Exception) { }
+    }
+
+    /// <summary>When the app is gone: its exit code and Windows' own error reports, in logs/ beside the screenshots.</summary>
+    private void HowItDied(string name)
+    {
+        if (_app is null || !_app.HasExited) return;
+        // Windows writes the report a little after the process ends.
+        Thread.Sleep(5_000);
+        var query = new ProcessStartInfo("powershell.exe")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            ArgumentList =
+            {
+                "-NoProfile", "-Command",
+                "Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue | "
+                + "Where-Object { $_.ProviderName -in @('Application Error', '.NET Runtime', 'Windows Error Reporting') } | Select-Object -First 6 | "
+                + "ForEach-Object { \"--- $($_.TimeCreated) $($_.ProviderName)`n$($_.Message)\" }",
+            },
+        };
+        using var report = Process.Start(query)!;
+        var text = report.StandardOutput.ReadToEnd();
+        report.WaitForExit(20_000);
+        var logs = Directory.CreateDirectory(Path.Combine(_shots, "..", "logs")).FullName;
+        File.WriteAllText(Path.Combine(logs, $"{name}-app-died.log"), $"The app exited with 0x{_app.ExitCode:X8}\n{text}\n{AppLog()}");
     }
 
     private static T WaitFor<T>(Func<T?> probe, string what) where T : class
