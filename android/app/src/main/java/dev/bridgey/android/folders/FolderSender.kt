@@ -84,12 +84,18 @@ class FolderSender(
         var cancelled = false
         var interruptedAt = 0L
 
+        /** Times in a row its device answered `busy`: each makes the next wait longer. */
+        var busyAnswers = 0
+
         /** The manifest before changed files got their new hash, for a receiver that only takes the first one. */
         var original: FolderSendPlan? = null
     }
 
     private val items = LinkedHashMap<String, Item>()
     private val fileOwners = ConcurrentHashMap<String, String>()
+
+    /** By device: the next try after it answered `busy`. */
+    private val busyRetries = HashMap<String, Cancellable>()
 
     fun owns(folderTransferId: String?): Boolean = folderTransferId != null && synchronized(this) { items.containsKey(folderTransferId) }
 
@@ -173,6 +179,16 @@ class FolderSender(
     fun deviceReady(deviceId: String) {
         expire()
         startNext(deviceId)
+    }
+
+    /**
+     * The device took nothing because it was busy. It never says when it is free again, so this phone asks by itself, less
+     * often each time. The 24 hours a folder may wait go on meanwhile.
+     */
+    private fun tryAgainLater(item: Item) = synchronized(this) {
+        val wait = minOf(BUSY_RETRY_MILLIS shl minOf(item.busyAnswers++, 10), BUSY_RETRY_MAX_MILLIS)
+        busyRetries.remove(item.deviceId)?.cancel()
+        busyRetries[item.deviceId] = scheduler.schedule(wait) { prepare { deviceReady(item.deviceId) } }
     }
 
     private fun startNext(deviceId: String) {
@@ -294,6 +310,7 @@ class FolderSender(
 
         override fun accepted(session: FolderSendSession, accept: FolderAcceptPayload) {
             item.everAccepted = true
+            item.busyAnswers = 0
             item.original = null
             if (!item.journaled) item.plan?.let { journal(item, it) }
             if (item.journaled) runCatching { journals?.markAccepted(item.id) }
@@ -313,10 +330,13 @@ class FolderSender(
                 val link = if (outcome.code == FolderCodes.RESUME_UNAVAILABLE && useOriginal(item)) linkFor(item.deviceId) else null
                 if (link != null) return startSession(item, link)
                 // It still holds the connection that broke, or takes another folder: this one keeps its place.
-                if (outcome.code == FolderCodes.BUSY) return waitAgain(item, session)
+                if (outcome.code == FolderCodes.BUSY) {
+                    waitAgain(item, session, since = item.interruptedAt)
+                    return tryAgainLater(item)
+                }
             }
             when (outcome) {
-                FolderSendOutcome.Interrupted -> waitAgain(item, session)
+                FolderSendOutcome.Interrupted -> waitAgain(item, session, since = clock())
                 is FolderSendOutcome.Done -> end(item, if (outcome.result.complete) FolderEnd.COMPLETE else FolderEnd.INCOMPLETE, null, here = false)
                 FolderSendOutcome.Unconfirmed -> end(item, FolderEnd.INCOMPLETE, FolderCodes.TIMEOUT, here = false)
                 is FolderSendOutcome.Rejected -> end(item, FolderEnd.CANCELLED, outcome.code, here = false)
@@ -329,9 +349,9 @@ class FolderSender(
             if (outcome != FolderSendOutcome.Interrupted) startNext(item.deviceId)
         }
 
-        private fun waitAgain(item: Item, session: FolderSendSession) = synchronized(this@FolderSender) {
+        private fun waitAgain(item: Item, session: FolderSendSession, since: Long) = synchronized(this@FolderSender) {
             item.state = State.INTERRUPTED
-            item.interruptedAt = clock()
+            item.interruptedAt = since
             item.session = session
             emit(item, force = true, end = FolderEnd.INTERRUPTED, resumable = true)
         }
@@ -433,6 +453,7 @@ class FolderSender(
             synchronized(this) { items.remove(item.id) }
             item.releaseTree?.let(listener::releaseTree)
         }
+        synchronized(this) { busyRetries.remove(deviceId)?.cancel() }
         journals?.deleteForPeer(deviceId)?.forEach { record -> record.header.releaseTree?.let(listener::releaseTree) }
     }
 
@@ -551,5 +572,7 @@ class FolderSender(
 
     private companion object {
         const val EMIT_INTERVAL_MILLIS = 250L
+        const val BUSY_RETRY_MILLIS = 5_000L
+        const val BUSY_RETRY_MAX_MILLIS = 60_000L
     }
 }
