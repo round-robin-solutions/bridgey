@@ -30,6 +30,7 @@ final class SettingsSearchScreenshots: XCTestCase {
         model.rings = deviceRings(trusted: trusted, peers: [], state: model.state)
         model.globalFeatures = Dictionary(uniqueKeysWithValues: BridgeyFeature.allCases.map { ($0, !$0.needsDeviceGrant) })
         model.codesEnabled = true
+        model.codeModel.manifest = CodeModelManifest.pinned.first
         model.codesEmail = true
         model.shortVersion = "0.2.0"
         model.versionDescription = "0.2.0 (beta 22)"

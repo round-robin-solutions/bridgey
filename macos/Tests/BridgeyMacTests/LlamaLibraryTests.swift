@@ -33,5 +33,7 @@ final class LlamaLibraryTests: XCTestCase {
         display.needsNewerMacOS = true
         XCTAssertEqual(CodeModelText.detail(display), "Needs macOS 13.3 or later")
         XCTAssertEqual(LlamaLibrary.shared != nil, localCodeModelSupported())
+        // Before the download the row says how big it is: the pinned file's own size.
+        XCTAssertEqual(CodeModelText.detail(CodeModelDisplay(manifest: CodeModelManifest.pinned[0])), "253 MB")
     }
 }
