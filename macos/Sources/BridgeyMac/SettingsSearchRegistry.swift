@@ -78,6 +78,9 @@ enum SettingsSearchRegistry {
     static let away = ["hotspot", "relay", "tailscale", "tailnet", "vpn", "internet", "mobile data", "cellular", "4g", "5g", "away",
                        "outside", "точка доступа", "ретранслятор", "удалённо", "мобильный интернет"]
     static let tailscaleSetup = ["tailscale", "tailnet", "vpn", "private network", "sign in", "login", "войти", "частная сеть"]
+    static let account = ["account", "sign in", "login", "google", "email", "tailscale", "restore", "new phone", "new mac", "my devices",
+                          "аккаунт", "учётная запись", "войти", "восстановить", "новый телефон"]
+    static let recoveryKey = ["recovery", "backup key", "restore", "ключ восстановления"]
     static let updates = ["update", "upgrade", "version", "beta", "channel", "release", "обновление", "версия", "бета"]
     static let clipboard = ["copy", "paste", "universal clipboard", "копировать", "вставить", "буфер обмена"]
     static let notifications = ["alerts", "mirror", "уведомления", "оповещения"]
@@ -191,6 +194,15 @@ enum SettingsSearchRegistry {
             row("devices.pairInvite", .pair, section: pairCard, L10n.text("invite.title", fallback: "Pair by invite"), nil, pair + ["invite", "link", "qr code"]),
             row("devices.tailscaleSetup", .tailscale, L10n.text("tailscale.status.notInstalled", fallback: "Set up Tailscale"),
                 nil, tailscaleSetup, anchor: "Tailscale"),
+
+            // Account (AccountViews.swift)
+            row("account", .account, AccountText.title, nil, account, visible: { $0.account.available }),
+            row("account.key", .account, more: true, AccountText.newKey, nil, recoveryKey,
+                visible: { $0.account.listed && $0.account.status.recovery != "none" }),
+            row("account.copy", .account, more: true, AccountText.saveCopy, nil, ["export", "экспорт", "копия"], visible: { $0.account.listed }),
+            row("account.stored", .account, more: true, AccountText.stored, nil, ["privacy", "конфиденциальность"], visible: { $0.account.listed }),
+            row("account.delete", .account, more: true, AccountText.delete, nil, ["close account", "удалить"],
+                visible: { $0.account.listed && $0.account.signedIn }),
 
             // Clipboard
             feature(.clipboard, .clipboard, .clipboard, clipboard),

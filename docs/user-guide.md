@@ -2,13 +2,14 @@
 
 Bridgey by Round Robin connects your Android phone, Macs, Windows PCs, Linux computers and servers. They talk over your
 own Wi-Fi, and away from home through Round Robin's connect service, which is on by default
-([how it works](#connect-away-from-home)). There is no account, and no iPhone or iPad app yet.
+([how it works](#connect-away-from-home)). It works without an account; [one is optional](#account). There is no iPhone or iPad
+app yet.
 
 Contents: [what works where](#what-works-where), [install](#install), [pair](#pair-two-devices),
 [clipboard and files](#send-the-clipboard-and-files), [browser](#send-from-your-browser), [notifications](#notifications),
 [calls](#calls), [codes from messages](#codes-from-messages), [text messages](#text-messages),
 [remote control and screens](#remote-control), [media](#media-on-all-your-devices),
-[connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates), [permissions](#permissions),
+[connect away from home](#connect-away-from-home), [account](#account), [updates](#update-channels-and-updates), [permissions](#permissions),
 [reset](#reset-local-data), [uninstall](#uninstall), [troubleshooting](#troubleshooting).
 
 ## What works where
@@ -38,6 +39,7 @@ This is what each computer can do with your phone in version 1.2.
 | Clipboard history | Yes | No | No |
 | [Update all](#update-all) | Yes | No | No |
 | [Pair by invite](#pair-a-device-that-is-somewhere-else) | Yes | Yes | Yes |
+| [Account and Continue with Tailscale](#account) | Yes | Yes | Yes |
 
 The phone has its own clipboard history and notification history. Which phones and computers Bridgey has been tried on is in
 [compatibility](compatibility.md).
@@ -543,6 +545,51 @@ can try to pair, and the code is how you tell.
 
 Everything is off for a device paired this way. Choose **Turn on the usual features** to treat it like your other devices, or
 turn on what you want one by one. Its page always says **Paired by link**.
+
+## Account
+
+### On the Mac
+
+Open **Settings > Devices > Account**. Bridgey does everything without it.
+
+**Turn it on**
+
+- **Continue with Tailscale** needs [Tailscale](tailscale-setup.md) on this Mac, connected. Nothing is stored with us, and there is no recovery key.
+- **Google, or an email address and a password.** Google opens in your browser. A new address gets a six-digit code to type in. A build without
+  account servers shows only Tailscale.
+- With an account, Bridgey shows your **recovery key** once. Copy it or save it as a PDF, then type its last four characters. We cannot recover it
+  for you. The window never appears in a screen recording or on a phone that shows this Mac's screen, and the copied key is not sent to your other
+  devices.
+- Devices you had already paired can join too. Say yes on each one; it needs no code.
+
+**Restore a Mac.** Choose **Restore from my other devices** on setup's first screen, or **I already have an account** in Settings. Sign in, then open
+Bridgey on a device you have. Compare the six digits and say yes on both. With no device left, choose **Use My Recovery Key**. Bridgey shows the devices
+it found before it changes anything. Your settings come back; macOS asks for its own permissions again.
+
+**When a new device asks,** a window opens on this Mac. Bridgey looks when it opens, when the network comes back and every 5 minutes. On Tailscale it
+looks for a new device for 10 minutes after you open Bridgey or its panel. Compare the code, then choose **All my devices** or **Only this Mac**. **Not Me**
+refuses it, and stops new requests through your account for a day.
+
+A device added this way starts with the usual features. Remote control, Mac actions and this Mac's screen stay off for it until you turn them on in
+**Settings > Control**.
+
+**Lost or stolen device.** Click **Remove** next to it. Your other devices forget it when they are next online, and trust it until then. It keeps what it
+already received.
+
+**A new recovery key you did not make** shows at the top of Account, with the device that made it and the day the old key stops. Click **Remove** there if you do
+not know why.
+
+Adding, removing, restoring and making a recovery key ask for Touch ID or your Mac's password, and do not work while a phone controls this Mac.
+
+**More options** has:
+
+- **New Recovery Key:** the old one works for 7 more days, or stops at once if you type it.
+- **Save a Copy:** a readable file with your devices, your settings and what our servers hold. No keys.
+- **What We Store.**
+- **Delete Account:** the account and its box go at once, and from our backups within 14 days. If you signed in with Google, it opens the browser to
+  confirm.
+
+**Sign Out** keeps this Mac on the list. To take it off, click **Remove** next to **This Mac**. Devices you paired with a code stay paired.
 
 ## Update channels and updates
 

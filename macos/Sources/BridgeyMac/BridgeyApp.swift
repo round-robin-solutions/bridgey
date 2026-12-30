@@ -63,6 +63,7 @@ struct BridgeyApp: App {
             pairing?.openSettingsPane?(.devices)
             pairing?.openInvite(link)
         }
+        AccountWindows.shared.start(account: pairing.account, settings: settings)
         MenuBarHost.start(discovery: discovery, pairing: pairing, settings: settings, updater: updater, openSettings: settingsWindow.show)
         SetupCenter.shared.configure(discovery: discovery, pairing: pairing, settings: settings, updater: updater,
                                      openSettings: settingsWindow.show)
@@ -135,6 +136,7 @@ enum MenuBarHost {
             controller?.presentation.refreshClipboard()
             // Conversations kept for a phone that is away keep the Messages button.
             pairing.loadKeptMessages()
+            pairing.account.wake(opened: true)
         }
         status = controller
         MenuBarDropController.shared.attach(pairing: pairing, status: controller)

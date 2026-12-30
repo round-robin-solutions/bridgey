@@ -167,8 +167,10 @@ struct LocalDataLocations {
         case .settings: [support.appendingPathComponent(MailAccountStore.fileName)]
         // The identity key and the trusted phones share trust-v3.json.
         case .trustedDevices: [support.appendingPathComponent(MacPairingStore.fileName)]
-        // Connect anywhere's node key and pair secrets (connect-v1.json) go with the identity.
-        case .identityKeys: [support.appendingPathComponent(MacPairingStore.fileName), support.appendingPathComponent(ConnectStore.fileName)]
+        // Connect anywhere's node key and pair secrets (connect-v1.json) go with the identity, and so do this Mac's place on
+        // the person's list and its sign-in (account-v1.json).
+        case .identityKeys: [support.appendingPathComponent(MacPairingStore.fileName), support.appendingPathComponent(ConnectStore.fileName),
+                             support.appendingPathComponent(AccountStore.fileName)]
         // Connect anywhere's relay round trips and warm relay (docs/connect-anywhere-latency.md).
         case .reconnectAddresses: [support.appendingPathComponent(ConnectStore.coreStateFileName)]
         case .appRecords: []

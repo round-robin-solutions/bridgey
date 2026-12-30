@@ -108,13 +108,15 @@ struct ReplyReceipts {
 enum BridgeyNotice: Equatable {
     case openPanel
     case openTransfers
+    /// Settings > Devices > Account.
+    case openAccount
     case copyReply(UnsentReply)
     case openReply(UnsentReply)
     /// Closed without choosing anything.
     case dismissed
 
     static let userInfoKey = "bridgeyNotice"
-    static let panel = "panel", transfers = "transfers", reply = "reply"
+    static let panel = "panel", transfers = "transfers", reply = "reply", account = "account"
     static let replyCategory = "bridgey.reply.unsent"
     static let copyActionIdentifier = "bridgey.reply.copy"
 
@@ -125,6 +127,7 @@ enum BridgeyNotice: Equatable {
         switch kind {
         case panel where clicked: return .openPanel
         case transfers where clicked: return .openTransfers
+        case account where clicked: return .openAccount
         case reply:
             guard let unsent = UnsentReply(userInfo: userInfo) else { return .dismissed }
             if actionIdentifier == copyActionIdentifier { return .copyReply(unsent) }
@@ -182,6 +185,8 @@ extension PairingCoordinator {
             MenuBarHost.openPanel()
         case .openTransfers:
             showFileTransferWindow(history: true)
+        case .openAccount:
+            openSettingsPane?(.account)
         case let .copyReply(reply):
             UnsentReplyText.copy(reply.text)
         case let .openReply(reply):

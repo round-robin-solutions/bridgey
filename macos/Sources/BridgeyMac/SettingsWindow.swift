@@ -12,7 +12,7 @@ import SwiftUI
 /// the notification's userInfo), setup's More options and the test hooks name them. Each maps to a group and the
 /// card it scrolls to (SettingsCards.swift).
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case thisMac, devices, clipboard, notifications, messages, calls, files, media, remoteControl, privacy, updates, general, about
+    case thisMac, devices, account, clipboard, notifications, messages, calls, files, media, remoteControl, privacy, updates, general, about
     /// Were Privacy sub-pages; now cards in Privacy.
     case permissions, reset
     /// Was a Devices sub-page; now a card in Devices.
@@ -27,6 +27,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .thisMac: L10n.text("settings.thisMac", fallback: "This Mac")
         case .devices: L10n.text("settings.devicesPermissions", fallback: "Devices and permissions")
+        case .account: AccountText.title
         case .clipboard: L10n.text("settings.clipboard", fallback: "Clipboard")
         case .notifications: L10n.text("settings.notifications", fallback: "Notifications")
         case .messages: L10n.text("sms.title", fallback: "Text messages")
@@ -222,6 +223,8 @@ struct SettingsModel {
     var connectAway = false
     var connect = ConnectDisplay()
     var tailscaleSetup = TailscaleSetupDisplay()
+    /// Devices > Account (AccountViews.swift).
+    var account = AccountDisplay()
     /// Devices > Agents on <phone> (agents_mirror_draft1, AgentsView.swift).
     var agents = AgentsDisplay()
 
@@ -300,6 +303,7 @@ struct SettingsActions {
     var retryDevice: (String) -> Void = { _ in }
     var lookForDevices: () -> Void = {}
     var openTailscaleSetup: () -> Void = {}
+    var account = AccountActions()
     var checkTailscale: () -> Void = {}
     var enableNotifications: () -> Void = {}
     var setHistoryEnabled: (Bool) -> Void = { _ in }
@@ -1767,6 +1771,7 @@ struct LiveSettingsView: View {
     @ObservedObject var phoneScreen: PhoneScreen
     @ObservedObject var macScreen: MacScreenShare
     @ObservedObject var connect: ConnectAnywhere
+    @ObservedObject var account: AccountController
     @ObservedObject var agentsMirror: AgentsMirror
     @ObservedObject var localAgentCodes: LocalAgentCodes
     @ObservedObject var mail: MailWatcher
@@ -1801,6 +1806,7 @@ struct LiveSettingsView: View {
         macScreen = pairing.macScreen
         settingsSync = pairing.settingsSync
         connect = pairing.connect
+        account = pairing.account
         agentsMirror = pairing.agentsMirror
         localAgentCodes = pairing.localAgentCodes
         mail = pairing.mail
@@ -1861,7 +1867,7 @@ struct LiveSettingsView: View {
         var model = SettingsModel()
         model.deviceName = settings.deviceName
         model.state = pairing.state
-        model.pairingFlow = pairing.pairingFlow
+        model.pairingFlow = pairing.pairingCard
         model.connectedCount = pairing.connectedPhones.count
         model.trustedDevices = pairing.trustedDevices.filter { !pairing.isGuest($0.id) }
         model.guestDevices = pairing.trustedDevices.filter { pairing.isGuest($0.id) }
@@ -1991,6 +1997,7 @@ struct LiveSettingsView: View {
         model.phoneSettingsSync = Dictionary(pairing.connectedPhones.filter(\.state.featureStateReceived).map { ($0.id, $0.state.remoteSettingsSync) },
                                              uniquingKeysWith: { $1 })
         model.tailscaleSetup = pairing.tailscaleSetup
+        model.account = AccountDisplay(account)
         model.connectAway = settings.connectAway
         model.agents = AgentsDisplay(phones: agentsMirror.phones, pending: agentsMirror.pending, codeReads: agentsMirror.codeReads,
                                      live: pairing.agentsMirrorPhones)
@@ -2132,6 +2139,7 @@ struct LiveSettingsView: View {
         actions.lookForDevices = { pairing.lookForDevices() }
         actions.openTailscaleSetup = { pairing.openTailscaleSetup() }
         actions.checkTailscale = { Task { await pairing.refreshTailnet() } }
+        actions.account = account.actions
         actions.enableNotifications = { pairing.enableNotifications() }
         actions.setShareActivityStatus = { settings.setShareActivityStatus($0) }
         actions.setHistoryEnabled = { settings.setNotificationHistoryEnabled($0) }
