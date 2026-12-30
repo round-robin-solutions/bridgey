@@ -89,6 +89,29 @@ final class AccountModelTests: XCTestCase {
         model.handle(CoreEvent(kind: .account, deviceID: device, name: name, text: json))
     }
 
+    /// The library keeps a restore aside until the account has its box. A write that fails leaves this device as it was.
+    func testARestoreCountsOnlyOnceTheAccountHasItsBox() async {
+        begin(answer("off", via: []))
+        service.session = AccountSession(refreshToken: "r", idToken: nil, email: "me@example.com", method: .password)
+        service.stored = AccountBox(revision: "1", box: "B")
+        client.phoneAnswers["recovery.check"] = ["ok": true]
+        client.phoneAnswers["restore"] = ["ok": true, "devices": [], "write": ["body": "{}", "writer": "w", "signature": "s"]]
+        client.phoneAnswers["box.wrote"] = ["ok": true]
+        await account.openWithKey("KEY", clean: false)
+        guard case .restore = account.step else { return XCTFail("nothing to restore") }
+        service.writeResults = [.notAWriter]
+        await account.restore()
+        XCTAssertEqual(commands("restore.cancel").count, 1)
+        XCTAssertTrue(commands("box.wrote").isEmpty)
+        XCTAssertNotNil(account.failure)
+        guard case .restore = account.step else { return XCTFail("the same screen can be tried again") }
+        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "a", me: true)])
+        await account.restore()
+        XCTAssertEqual(commands("box.wrote").first?["revision"] as? String, "new")
+        XCTAssertEqual(account.status.state, .on, "read after box.wrote")
+        XCTAssertEqual(account.step, .overview)
+    }
+
     /// The box is written only after the key has been saved, and never while it is on the screen.
     func testANewAccountShowsTheKeyBeforeAnythingIsWritten() async {
         begin(answer("off", via: []))

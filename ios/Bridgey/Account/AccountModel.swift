@@ -552,37 +552,75 @@ final class AccountModel: ObservableObject, SessionFeature {
         return AccountRestore(key: key, box: box, clean: clean, devices: AccountDevice.list(answer["devices"]), lastChange: Date(ms: answer["lastChange"]))
     }
 
+    /// The library holds what a restore made until `box.wrote`, so nothing here changes before the account has taken the box:
+    /// after any failure this device is as it was, and the same screen can be tried again.
     func restore() async {
         guard case let .restore(found) = step else { return }
         await attempt {
             try await unlock(String(localized: "Restore your devices"))
-            var fields: [String: Any] = ["recoveryKey": found.key, "box": found.box.box, "revision": found.box.revision, "accept": true, "unlocked": true]
-            if found.clean { fields["clean"] = true }
-            let answer = try perform("restore", fields)
-            app?.cancelPairing()
-            remember {
-                $0.restoredWithKey = true
-                // An older copy's keys may not write over the present one, so that one goes first.
-                $0.hadBox = found.savedAt == nil
-                $0.mustStartFresh = found.savedAt != nil
-                $0.refusedAt = nil
-            }
-            lastRevision = found.box.revision
-            full = false
-            conflict = false
-            if found.clean { try show(answer["recoveryKey"]) } else { step = .overview }
-            guard found.savedAt == nil, let service, let write = answer["write"] as? [String: Any] else { return }
-            // Restored whatever happens next: a write that fails now goes with the next sync.
-            if case let .written(revision)? = try? await send(write, service) {
-                _ = command("box.wrote", ["revision": revision])
-                lastRevision = revision
-                refresh()
-            } else if found.clean {
-                // Only the key that is over now could have written there.
-                remember { $0.mustStartFresh = true }
+            guard let service else { return }
+            // An older copy's keys may not write over the present one, so that one goes first.
+            var replace = found.savedAt != nil
+            while true {
+                var fields: [String: Any] = ["recoveryKey": found.key, "box": found.box.box, "accept": true, "unlocked": true]
+                if found.clean { fields["clean"] = true }
+                // Without a revision it makes the first box, in place of the one that goes.
+                if !replace { fields["revision"] = found.box.revision }
+                let answer = try perform("restore", fields)
+                let result: BoxWriteResult
+                do {
+                    guard let write = answer["write"] as? [String: Any] else { throw AccountOpFault(code: "") }
+                    result = try await putRestored(write, service, replace: replace)
+                } catch {
+                    _ = command("restore.cancel")
+                    throw error
+                }
+                switch result {
+                case let .written(revision):
+                    try restored(found, revision: revision, key: answer["recoveryKey"])
+                    return
+                case .changed:
+                    _ = command("restore.cancel")
+                    // Somebody wrote meanwhile: what is there now is shown first.
+                    guard let box = try await service.box() else { throw AccountOpFault(code: "no_box") }
+                    step = .restore(try look(into: box, key: found.key, clean: found.clean))
+                    return
+                case .notAWriter:
+                    _ = command("restore.cancel")
+                    // Only a key that is over now could have written there.
+                    guard found.clean, !replace else { throw AccountOpFault(code: "cannot_open") }
+                    replace = true
+                }
             }
         }
         if recoveryKey == nil, status.state == .on { await sync() }
+    }
+
+    /// `replace`: the account's copy goes first. From then on it has none, so a write that got lost is sent again.
+    private func putRestored(_ write: [String: Any], _ service: AccountServing, replace: Bool) async throws -> BoxWriteResult {
+        guard replace else { return try await send(write, service) }
+        try await service.startFresh()
+        for _ in 0..<2 {
+            do { return try await send(write, service) } catch AccountFault.cancelled { throw AccountFault.cancelled } catch {
+                try await Task.sleep(for: .seconds(2))
+            }
+        }
+        return try await send(write, service)
+    }
+
+    /// The account has the box: `box.wrote` makes the list this device's, and its status and devices are read after it.
+    private func restored(_ found: AccountRestore, revision: String, key: Any?) throws {
+        try perform("box.wrote", ["revision": revision])
+        app?.cancelPairing()
+        remember {
+            $0.restoredWithKey = true
+            $0.hadBox = true
+            $0.mustStartFresh = false
+            $0.refusedAt = nil
+        }
+        lastRevision = revision
+        (full, conflict, boxMissing) = (false, false, false)
+        if found.clean { try show(key) } else { step = .overview }
     }
 
     // MARK: The box
