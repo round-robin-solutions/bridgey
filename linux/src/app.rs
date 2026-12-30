@@ -233,6 +233,9 @@ impl App {
         if !changed.is_empty() {
             self.phone(bridgey_core::phone::Area::Settings, "", &serde_json::json!({"op": "set", "values": changed}));
         }
+        if before.muted_apps != after.muted_apps {
+            crate::account::share_own(self);
+        }
         if before.device_name != after.device_name {
             let _ = c.set_device_name(&crate::core::device_name(&after));
         }
@@ -723,6 +726,7 @@ impl App {
         let snap = self.core.client.snapshot();
         self.state.borrow_mut().load_snapshot(&snap);
         self.apply_phonebook();
+        crate::account::share_own(self);
         self.queue_render();
     }
 
@@ -735,13 +739,12 @@ impl App {
     fn clear_allowances(self: &Rc<Self>, id: &str) {
         let known = {
             let s = self.settings.borrow();
-            s.phonebook().iter().any(|(_, _, allowed)| allowed.iter().any(|a| a == id)) || s.account_only_here.iter().any(|a| a == id)
+            s.phonebook().iter().any(|(_, _, allowed)| allowed.iter().any(|a| a == id))
         };
         if known {
             self.update_settings(|s| {
                 s.contacts_sync_allowed.retain(|a| a != id);
                 s.call_history_sync_allowed.retain(|a| a != id);
-                s.account_only_here.retain(|a| a != id);
             });
         }
     }

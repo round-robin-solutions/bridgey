@@ -644,6 +644,7 @@ public sealed class Snapshot
     public List<SnapshotNearby> Nearby { get; set; } = new();
     public string? ReceiveDir { get; set; }
     public List<TransferInfo> Transfers { get; set; } = new();
+    public List<SnapshotWaiting> Waiting { get; set; } = new();
     public SnapshotConnect? Connect { get; set; }
     public SnapshotInvite? Invite { get; set; }
 }
@@ -721,6 +722,17 @@ public sealed class SnapshotDevice
     public bool UsualFeatures { get; set; } = true;
     /// <summary>Null for a permanent device.</summary>
     public SnapshotGuest? Guest { get; set; }
+    /// <summary>"all" on the person's list, "device" approved for this PC only, else null.</summary>
+    public string? AccountScope { get; set; }
+}
+
+/// <summary>A file that was cut off and goes on by itself.</summary>
+public sealed class SnapshotWaiting
+{
+    public ulong Transfer { get; set; }
+    public string DeviceId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public long Size { get; set; }
 }
 
 /// <summary>The invite made or being joined on this PC: never its link.</summary>

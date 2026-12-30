@@ -91,12 +91,9 @@ pub struct AppSettings {
     pub last_update_check: u64,
     pub fast_transfers: bool,
     pub setup_done: bool,
-    /// Devices approved with Only this computer (device IDs): the Account page offers Trust on all my devices.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub account_only_here: Vec<String>,
-    /// The replaced recovery key notice the person closed, by the time its old key stops (Unix ms).
+    /// When Bridgey last asked to save the recovery key (Unix ms): at most once a day.
     #[serde(skip_serializing_if = "is_default")]
-    pub account_key_notice_seen: i64,
+    pub account_key_asked_at: u64,
     /// The service ended this computer's sign-in, not the person: the Account page offers to sign in again.
     #[serde(skip_serializing_if = "is_default")]
     pub account_sign_in_ended: bool,
@@ -157,8 +154,7 @@ impl Default for AppSettings {
             last_update_check: 0,
             fast_transfers: true,
             setup_done: false,
-            account_only_here: Vec::new(),
-            account_key_notice_seen: 0,
+            account_key_asked_at: 0,
             account_sign_in_ended: false,
             account_went_back_at: 0,
         }

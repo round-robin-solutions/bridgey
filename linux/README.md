@@ -48,7 +48,8 @@ the page shows, and `src/accounts.rs` the two services: sign-in and the locked b
 `core/signin.json` in the data folder, for the owner only, like the pairing data. Before the list changes, polkit asks for the
 person's own password (`data/in.roundrobin.bridgey.policy`, installed by the packages), so a source build or a desktop without a
 polkit agent can show the list but not change it. While `ACCOUNTS_SIGN_IN_URL` and `ACCOUNTS_BOX_URL` in
-`rr-edition.properties` are empty, Google and email are hidden and Tailscale works.
+`rr-edition.properties` are empty, Google and email are hidden and Tailscale works. A computer that is set up again gets its
+muted apps and each device's switches back from the list, except for screens, calls, contacts and call history.
 
 ## What each desktop allows
 

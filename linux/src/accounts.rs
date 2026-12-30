@@ -8,7 +8,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use bridgey_core::{crypto, Storage};
@@ -45,6 +45,29 @@ impl Default for Options {
 pub struct LockedBox {
     pub sealed: String,
     pub revision: String,
+    /// Everything the service said about it, for the session client.
+    pub answer: Value,
+    /// The signed call that puts it back first, for one that was deleted.
+    pub put_back: Option<Signed>,
+}
+
+/// A call to the box service that the session client signed, sent byte for byte.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signed {
+    pub method: &'static str,
+    pub path: String,
+    pub body: String,
+    pub writer: String,
+    pub signature: String,
+}
+
+impl Signed {
+    /// One the session client made whole.
+    pub fn read(call: &Value) -> Option<Signed> {
+        let method = ["GET", "PUT", "POST", "DELETE"].into_iter().find(|m| call["method"] == *m)?;
+        let part = |k: &str| call[k].as_str().unwrap_or_default().to_string();
+        Some(Signed { method, path: text(call, "path")?, body: part("body"), writer: part("writer"), signature: part("signature") })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +108,7 @@ pub struct Reply {
 }
 
 type Transport = Box<dyn Fn(&Request) -> Result<Reply, String> + Send + Sync>;
+type Core = Box<dyn Fn(Value) -> Value + Send + Sync>;
 
 pub struct Service {
     sign_in: String,
@@ -98,6 +122,8 @@ pub struct Service {
     ended: AtomicBool,
     /// One box job at a time, and the revision last read or written.
     revision: Mutex<Option<String>>,
+    /// The session client, which signs the calls that only a listed device may make.
+    core: OnceLock<Core>,
 }
 
 fn base(url: &str) -> String {
@@ -117,6 +143,14 @@ fn http() -> Transport {
         .into();
     Box::new(move |r| {
         let answer = match &r.body {
+            // A deletion signed with its revision carries a body too.
+            Some((kind, text)) if r.method == "DELETE" => {
+                let mut q = agent.delete(&r.url).force_send_body().header("content-type", *kind);
+                for (name, value) in &r.headers {
+                    q = q.header(*name, value.as_str());
+                }
+                q.send(text.as_str())
+            }
             Some((kind, text)) => {
                 let mut q = if r.method == "PUT" { agent.put(&r.url) } else { agent.post(&r.url) };
                 q = q.header("content-type", *kind);
@@ -124,6 +158,13 @@ fn http() -> Transport {
                     q = q.header(*name, value.as_str());
                 }
                 q.send(text.as_str())
+            }
+            None if r.method == "POST" => {
+                let mut q = agent.post(&r.url);
+                for (name, value) in &r.headers {
+                    q = q.header(*name, value.as_str());
+                }
+                q.send_empty()
             }
             None => {
                 let mut q = if r.method == "DELETE" { agent.delete(&r.url) } else { agent.get(&r.url) };
@@ -181,14 +222,15 @@ fn expect(reply: Reply) -> Result<Value, String> {
     match reply.status {
         200..=299 => Ok(reply.body),
         500.. => Err("unavailable".into()),
-        _ => Err(text(&reply.body, "code").or_else(|| text(&reply.body, "error")).unwrap_or_else(|| "unavailable".into())),
+        // The two services write this one differently.
+        _ => Err(text(&reply.body, "code").or_else(|| text(&reply.body, "error")).map(|c| if c == "SIGN_IN_AGAIN" { "sign_in_again".into() } else { c }).unwrap_or_else(|| "unavailable".into())),
     }
 }
 
-/// The address in the ID token, for the screen only. It came straight from the token endpoint over TLS.
-fn email_in(id_token: &str) -> String {
+/// The address (for the screen) or the person in the ID token, which came straight from the token endpoint over TLS.
+fn claim_in(id_token: &str, claim: &str) -> String {
     let claims = id_token.split('.').nth(1).and_then(crypto::unb64url).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-    claims.and_then(|c| text(&c, "email")).unwrap_or_default()
+    claims.and_then(|c| text(&c, claim)).unwrap_or_default()
 }
 
 /// The authorisation code in the browser's return, when it answers our own request to the right service.
@@ -257,7 +299,11 @@ impl Service {
 
     fn with(sign_in: &str, boxes: &str, store: Box<dyn Storage>, transport: Transport) -> Service {
         let kept = store.load(STORE_KEY).ok().flatten().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|v| v["refresh"].is_string());
-        Service { sign_in: base(sign_in), boxes: base(boxes), store, transport, kept: Mutex::new(kept), access: Mutex::default(), refreshing: Mutex::default(), ended: AtomicBool::new(false), revision: Mutex::default() }
+        Service { sign_in: base(sign_in), boxes: base(boxes), store, transport, kept: Mutex::new(kept), access: Mutex::default(), refreshing: Mutex::default(), ended: AtomicBool::new(false), revision: Mutex::default(), core: OnceLock::new() }
+    }
+
+    pub fn set_core(&self, core: impl Fn(Value) -> Value + Send + Sync + 'static) {
+        let _ = self.core.set(Box::new(core));
     }
 
     /// False while the edition names no services: Google and email are hidden.
@@ -306,6 +352,36 @@ impl Service {
 
     fn form(&self, path: &str, pairs: &[(&str, &str)]) -> Request {
         Request { method: "POST", url: format!("{}{path}", self.issuer()), headers: vec![], body: Some(("application/x-www-form-urlencoded", fields(pairs))) }
+    }
+
+    fn signed(&self, call: &Signed) -> Request {
+        Request {
+            method: call.method,
+            url: format!("{}{}", self.boxes, call.path),
+            headers: vec![("bridgey-writer", call.writer.clone()), ("bridgey-signature", call.signature.clone())],
+            body: (!call.body.is_empty()).then(|| ("application/json", call.body.clone())),
+        }
+    }
+
+    /// A call for listed devices, signed for this very method, path and body. The session client signs it, or says that
+    /// this computer is on no list.
+    pub fn sign(&self, method: &'static str, path: String, body: String) -> Result<Signed, String> {
+        let core = self.core.get().ok_or("unavailable")?;
+        let answer = core(json!({"op": "box.call", "method": method, "path": path, "body": body}));
+        if answer["ok"] != true {
+            return Err("not_a_writer".into());
+        }
+        let part = |k: &str| answer[k].as_str().unwrap_or_default().to_string();
+        Ok(Signed { method, path, body, writer: part("writer"), signature: part("signature") })
+    }
+
+    fn listed(&self, method: &'static str, path: String, body: Option<Value>) -> Result<Value, String> {
+        let call = self.sign(method, path, body.map(|b| b.to_string()).unwrap_or_default())?;
+        self.send_signed(&call)
+    }
+
+    pub fn send_signed(&self, call: &Signed) -> Result<Value, String> {
+        expect(self.authorised(|| self.signed(call))?)
     }
 
     fn boxed(&self, method: &'static str, path: &str, body: Option<Value>) -> Request {
@@ -478,22 +554,48 @@ impl Service {
             "/oauth2/token",
             &[("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier), ("redirect_uri", redirect), ("client_id", CLIENT), ("resource", &self.boxes)],
         ))?)?;
-        let email = text(&answer, "id_token").map(|t| email_in(&t)).unwrap_or_default();
+        let claim = |c: &str| text(&answer, "id_token").map(|t| claim_in(&t, c)).unwrap_or_default();
+        let record = json!({"email": claim("email"), "person": claim("sub"), "browser": browser});
+        let before = {
+            // Nothing else touches the sign-in while one takes the place of another.
+            let _one = self.refreshing.lock().unwrap();
+            let before = self.kept.lock().unwrap().clone();
+            if before.as_ref().is_some_and(|b| b["person"] != record["person"]) {
+                // Asked to sign in again, and somebody else did: this computer stays with the account it has.
+                self.revoke(&answer, "refresh_token");
+                return Err("other_person".into());
+            }
+            self.take(&answer, record, None)?;
+            before
+        };
         *self.revision.lock().unwrap() = None;
-        self.take(&answer, json!({"email": email, "browser": browser}), None).map(|_| ())
+        // The new one is saved; the one it replaces would stay until it runs out.
+        if let Some(before) = before {
+            self.revoke(&before, "refresh");
+        }
+        Ok(())
+    }
+
+    /// Ends one sign-in at the service, when it can be reached.
+    fn revoke(&self, record: &Value, key: &str) {
+        if let Some(refresh) = text(record, key) {
+            let _ = self.send(self.form("/oauth2/revoke", &[("token", &refresh), ("token_type_hint", "refresh_token"), ("client_id", CLIENT)]));
+        }
     }
 
     /// Ends this sign-in here in any case, and at the service when it can be reached.
     pub fn sign_out(&self) {
         let kept = self.kept.lock().unwrap().clone();
         self.forget();
-        *self.revision.lock().unwrap() = None;
-        let Some(kept) = kept.filter(|_| self.available()) else { return };
-        let _ = self.send(self.form("/oauth2/revoke", &[("token", &text(&kept, "refresh").unwrap_or_default()), ("token_type_hint", "refresh_token"), ("client_id", CLIENT)]));
-        if let Some(id) = text(&kept, "id") {
-            let url = format!("{}/oauth2/end-session?{}", self.issuer(), fields(&[("id_token_hint", &id), ("client_id", CLIENT)]));
-            let _ = self.send(Request { method: "GET", url, headers: vec![], body: None });
+        self.reset();
+        if let Some(kept) = kept.filter(|_| self.available()) {
+            self.revoke(&kept, "refresh");
         }
+    }
+
+    /// Ends every sign-in but this one. Without a password only within ten minutes of signing in, else `sign_in_again`.
+    pub fn sign_out_others(&self) -> Result<(), String> {
+        expect(self.authorised(|| self.native("sign-out", json!({"client_id": CLIENT, "keep_this": true})))?).map(|_| ())
     }
 
     /// Deletes the account and, through the sign-in service, the box.
@@ -528,58 +630,51 @@ impl Service {
         }
     }
 
-    /// Sends what the session client signed, byte for byte.
+    /// Another list, another account or a box put back: what was read before says nothing any more.
+    pub fn reset(&self) {
+        *self.revision.lock().unwrap() = None;
+    }
+
     fn put(&self, write: &Value) -> Result<Wrote, String> {
         let part = |k: &str| write[k].as_str().unwrap_or_default().to_string();
-        let reply = self.authorised(|| Request {
-            method: "PUT",
-            url: format!("{}/v1/box", self.boxes),
-            headers: vec![("bridgey-writer", part("writer")), ("bridgey-signature", part("signature"))],
-            body: Some(("application/json", part("body"))),
-        })?;
+        let call = Signed { method: "PUT", path: "/v1/box".into(), body: part("body"), writer: part("writer"), signature: part("signature") };
+        let reply = self.authorised(|| self.signed(&call))?;
         match reply.status {
             412 => Ok(Wrote::Changed),
-            403 if reply.body["error"] == "not_a_writer" => Ok(Wrote::NotAWriter),
+            403 if matches!(reply.body["error"].as_str(), Some("not_a_writer" | "recovery_key_only")) => Ok(Wrote::NotAWriter),
             _ => text(&expect(reply)?, "revision").map(Wrote::Written).ok_or_else(|| "unavailable".into()),
         }
     }
 
-    /// The versions the service still has, newest first, until `opens` takes one.
-    pub fn older(&self, opens: impl Fn(&LockedBox) -> Option<Value>) -> Result<Option<(LockedBox, Value)>, String> {
-        let list = expect(self.authorised(|| self.boxed("GET", "/v1/box/versions", None))?)?;
-        for revision in list["versions"].as_array().into_iter().flatten().filter_map(|v| text(v, "revision")) {
-            let reply = self.authorised(|| self.boxed("GET", &format!("/v1/box/versions/{}", encode(&revision)), None))?;
-            if reply.status == 404 {
-                continue;
-            }
-            let version = locked(&expect(reply)?)?;
-            if let Some(found) = opens(&version) {
-                return Ok(Some((version, found)));
-            }
-        }
-        Ok(None)
+    /// The boxes somebody deleted that the service still has, as it answers.
+    pub fn deleted(&self) -> Result<Vec<Value>, String> {
+        Ok(expect(self.authorised(|| self.boxed("GET", "/v1/box/deleted", None))?)?["boxes"].as_array().cloned().unwrap_or_default())
     }
 
-    /// Start fresh: the box and its versions go, the sign-in stays. Only after the person said so.
-    pub fn delete_box(&self) -> Result<(), String> {
-        expect(self.authorised(|| self.boxed("DELETE", "/v1/account", None))?)?;
+    /// Deletes the box of a list that this computer has left behind; the sign-in stays. Signed by a listed device, or
+    /// without `call` only within ten minutes of signing in (`sign_in_again`). Only after the person said so.
+    pub fn delete_box(&self, call: Option<&Signed>) -> Result<(), String> {
+        expect(self.authorised(|| call.map_or_else(|| self.boxed("DELETE", "/v1/account", None), |c| self.signed(c)))?)?;
         std::thread::sleep(AFTER_DELETION);
         let old = self.access.lock().unwrap().as_ref().map(|(t, _)| t.clone());
         self.token(old.as_deref()).map(|_| ())
     }
 
     /// Brings the box and this computer together. The session client merges, decides and signs; this moves bytes and
-    /// answers 412 by reading again. With `key_unsaved` the first box waits for the recovery key to be saved.
+    /// answers 412 by reading again. With `key_unsaved` a box under that key waits until it is saved.
     pub fn sync(&self, core: &dyn Fn(Value) -> Value, mut write: bool, key_unsaved: bool) -> Result<BoxState, String> {
         let mut revision = self.revision.lock().unwrap();
         let mut state = BoxState::Fine;
         for _ in 0..4 {
             let found = self.read_box(revision.as_deref())?;
             if let Found::Box(b) = &found {
-                let read = core(json!({"op": "box.read", "box": b.sealed, "revision": b.revision}));
+                let read = core(b.read("box.read"));
                 if read["ok"] != true {
                     let error = read["error"].as_str().unwrap_or("invalid");
-                    return if error == "other_list" { Ok(BoxState::OtherList) } else { Err(error.into()) };
+                    return if matches!(error, "other_list" | "not_listed" | "cannot_open") { Ok(BoxState::Lost) } else { Err(error.into()) };
+                }
+                if read["earlier"] == true {
+                    return Ok(BoxState::Earlier(Signed::read(&read["call"])));
                 }
                 *revision = Some(b.revision.clone());
                 if read["rolledBack"] == true {
@@ -587,19 +682,15 @@ impl Service {
                 }
                 write |= read["write"] == true;
             }
-            if !write {
+            // There was one, and it was deleted. Never made again without asking.
+            if found == Found::None && core(json!({"op": "box.none"}))["lost"] == true {
+                return Ok(BoxState::Lost);
+            }
+            if !write || key_unsaved {
                 return Ok(state);
             }
             let made = core(json!({"op": "box.write"}));
             if made["ok"] != true || !made["write"].is_object() {
-                return Ok(state);
-            }
-            let first = is_first(made["write"]["body"].as_str().unwrap_or_default());
-            // Our box names an earlier one, and there is none: it was deleted. Never made again without asking.
-            if found == Found::None && !first {
-                return Ok(BoxState::Gone);
-            }
-            if first && key_unsaved {
                 return Ok(state);
             }
             match self.put(&made["write"])? {
@@ -635,7 +726,7 @@ impl Service {
     }
 
     pub fn approvals(&self) -> Result<Vec<Approval>, String> {
-        let body = expect(self.authorised(|| self.boxed("GET", "/v1/approvals", None))?)?;
+        let body = self.listed("GET", "/v1/approvals".into(), None)?;
         Ok(body["approvals"].as_array().into_iter().flatten().filter_map(approval).collect())
     }
 
@@ -650,13 +741,12 @@ impl Service {
 
     /// Lets the asking device know that this one is on its way. It adds nobody.
     pub fn answer(&self, id: &str) -> Result<(), String> {
-        let reply = json!({"reply": crypto::b64url(br#"{"v":1}"#)});
-        expect(self.authorised(|| self.boxed("POST", &format!("/v1/approvals/{}/answer", encode(id)), Some(reply.clone())))?).map(|_| ())
+        self.listed("POST", format!("/v1/approvals/{}/answer", encode(id)), Some(json!({"reply": crypto::b64url(br#"{"v":1}"#)}))).map(|_| ())
     }
 
     /// Not me: the service refuses new requests for a day.
     pub fn decline(&self, id: &str) -> Result<(), String> {
-        expect(self.authorised(|| self.boxed("POST", &format!("/v1/approvals/{}/decline", encode(id)), Some(json!({}))))?).map(|_| ())
+        self.listed("POST", format!("/v1/approvals/{}/decline", encode(id)), None).map(|_| ())
     }
 
     pub fn withdraw(&self, id: &str) -> Result<(), String> {
@@ -665,32 +755,40 @@ impl Service {
 }
 
 /// What bringing the locked box and this computer together came to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum BoxState {
     /// Both have the same, or there was nothing to do.
     Fine,
-    /// The service had a box before and has none now. Only the person decides to make it again.
-    Gone,
-    /// The account's box belongs to another list of devices.
-    OtherList,
+    /// The box is gone, or is not this list's any more. The session client says so with `box_lost`; nothing is written.
+    Lost,
     /// The service lacks what it had before.
     WentBack,
+    /// The box is of the list this computer left behind when it started again. The call takes it away.
+    Earlier(Option<Signed>),
 }
 
-fn locked(body: &Value) -> Result<LockedBox, String> {
+impl LockedBox {
+    /// To the session client, with everything the service said about it.
+    fn read(&self, op: &str) -> Value {
+        let mut command = json!({"op": op, "box": self.sealed, "revision": self.revision});
+        for key in ["writers", "recoveryWriter"] {
+            if let Some(v) = self.answer.get(key) {
+                command[key] = v.clone();
+            }
+        }
+        command
+    }
+}
+
+pub fn locked(body: &Value) -> Result<LockedBox, String> {
     match (text(body, "box"), text(body, "revision")) {
-        (Some(sealed), Some(revision)) => Ok(LockedBox { sealed, revision }),
+        (Some(sealed), Some(revision)) => Ok(LockedBox { sealed, revision, answer: body.clone(), put_back: None }),
         _ => Err("unavailable".into()),
     }
 }
 
 fn approval(a: &Value) -> Option<Approval> {
     Some(Approval { id: text(a, "id")?, state: text(a, "state")?, offer: text(a, "offer").unwrap_or_default() })
-}
-
-/// A write that makes the first box: `previous` is there and null.
-fn is_first(body: &str) -> bool {
-    serde_json::from_str::<Value>(body).ok().and_then(|b| b.get("previous").map(Value::is_null)).unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -789,7 +887,7 @@ mod tests {
         assert_eq!(callback_query("POST /oauth/callback?code=1 HTTP/1.1"), None);
     }
 
-    /// A box that disappeared is not made again by itself, and the first box waits for the recovery key.
+    /// A box that disappeared is not made again by itself, and a box under a new recovery key waits until it is saved.
     #[test]
     fn the_box_is_written_only_when_it_may_be() {
         let script = |call: &str, _: &str| match call {
@@ -797,14 +895,82 @@ mod tests {
             "PUT /v1/box" => (200, json!({"revision": "v1"})),
             _ => (404, json!({"error": "no_box"})),
         };
-        let core = |previous: &'static str| move |c: Value| if c["op"] == "box.write" { json!({"ok": true, "write": {"body": format!("{{\"previous\":{previous}}}"), "writer": "w", "signature": "s"}}) } else { json!({"ok": true}) };
+        let core = |lost: bool| {
+            move |c: Value| match c["op"].as_str() {
+                Some("box.write") => json!({"ok": true, "write": {"body": "{}", "writer": "w", "signature": "s"}}),
+                Some("box.none") => json!({"ok": true, "lost": lost}),
+                _ => json!({"ok": true}),
+            }
+        };
         let puts = |log: &Log| log.lock().unwrap().iter().filter(|(c, _)| c == "PUT /v1/box").count();
 
         let (s, log) = service(true, script);
-        assert_eq!(s.sync(&core("\"v0\""), true, false), Ok(BoxState::Gone));
-        assert_eq!(s.sync(&core("null"), true, true), Ok(BoxState::Fine));
+        assert_eq!(s.sync(&core(true), true, false), Ok(BoxState::Lost));
+        assert_eq!(s.sync(&core(false), true, true), Ok(BoxState::Fine));
         assert_eq!(puts(&log), 0);
-        assert_eq!(s.sync(&core("null"), true, false), Ok(BoxState::Fine));
+        assert_eq!(s.sync(&core(false), true, false), Ok(BoxState::Fine));
         assert_eq!(puts(&log), 1);
+    }
+
+    /// The whole answer goes to the session client, which sees from it who may write the box now.
+    #[test]
+    fn a_box_of_another_list_is_lost_and_read_whole() {
+        let (s, log) = service(true, |call, _| if call.ends_with("token") { (200, tokens()) } else { (200, json!({"box": "b", "revision": "v1", "writers": ["w1"], "recoveryWriter": "r1"})) });
+        let seen = Mutex::new(Value::Null);
+        let core = |c: Value| {
+            *seen.lock().unwrap() = c;
+            json!({"ok": false, "error": "not_listed"})
+        };
+        assert_eq!(s.sync(&core, true, false), Ok(BoxState::Lost));
+        assert_eq!(*seen.lock().unwrap(), json!({"op": "box.read", "box": "b", "revision": "v1", "writers": ["w1"], "recoveryWriter": "r1"}));
+        assert!(!log.lock().unwrap().iter().any(|(c, _)| c.starts_with("PUT")));
+    }
+
+    /// Bridgey was closed before the earlier list's box was replaced: nothing is written over it.
+    #[test]
+    fn the_box_of_the_earlier_list_is_left_alone() {
+        let (s, log) = service(true, |call, _| if call.ends_with("token") { (200, tokens()) } else { (200, json!({"box": "b", "revision": "v1"})) });
+        let core = |_| json!({"ok": true, "earlier": true, "call": {"method": "DELETE", "path": "/v1/account", "body": "{}", "writer": "w", "signature": "s"}});
+        let Ok(BoxState::Earlier(Some(call))) = s.sync(&core, true, false) else { panic!() };
+        assert_eq!((call.method, call.path.as_str()), ("DELETE", "/v1/account"));
+        assert!(!log.lock().unwrap().iter().any(|(c, _)| c.starts_with("PUT") || c.starts_with("DELETE")));
+    }
+
+    #[test]
+    fn calls_for_listed_devices_are_signed_by_the_session_client() {
+        let (s, log) = service(true, |call, _| if call.ends_with("token") { (200, tokens()) } else { (200, json!({"approvals": []})) });
+        s.set_core(|c| if c["path"] == "/v1/approvals" { json!({"ok": true, "writer": "w", "signature": "s"}) } else { json!({"ok": false, "error": "off"}) });
+        assert_eq!(s.approvals(), Ok(vec![]));
+        assert_eq!(s.decline("a1"), Err("not_a_writer".into()));
+        assert!(!log.lock().unwrap().iter().any(|(c, _)| c.ends_with("/decline")));
+    }
+
+    /// Asked to sign in again, and somebody else did: the account stays. The same person's new sign-in ends the old one.
+    #[test]
+    fn signing_in_again_stays_with_the_same_person() {
+        for (person, kept, ended) in [("p1", "r1", "r0"), ("p2", "r0", "r1")] {
+            let token = format!("h.{}.s", crypto::b64url(json!({"sub": person, "email": "a@example.test"}).to_string().as_bytes()));
+            let (s, log) = service(false, move |call, body| match call {
+                "POST /native/v1/authorize" => {
+                    let asked: Value = serde_json::from_str(body).unwrap();
+                    (200, json!({"authorization_code": "c1", "state": asked["state"], "iss": "https://auth.example.test/api/auth"}))
+                }
+                "POST /api/auth/oauth2/token" => (200, json!({"access_token": "a1", "refresh_token": "r1", "id_token": token, "expires_in": 300})),
+                _ => (200, Value::Null),
+            });
+            *s.kept.lock().unwrap() = Some(json!({"refresh": "r0", "person": "p1"}));
+            assert_eq!(s.password("a@example.test", "x").err().as_deref(), (person == "p2").then_some("other_person"));
+            assert_eq!(s.kept.lock().unwrap().as_ref().unwrap()["refresh"], kept);
+            let log = log.lock().unwrap();
+            let revoked: Vec<_> = log.iter().filter(|(c, _)| c.ends_with("/revoke")).collect();
+            assert!(revoked.len() == 1 && revoked[0].1.contains(&format!("token={ended}&")));
+        }
+    }
+
+    #[test]
+    fn both_services_ask_for_a_new_sign_in_with_one_word() {
+        let refused = |body: Value| expect(Reply { status: 403, body }).unwrap_err();
+        assert_eq!(refused(json!({"code": "SIGN_IN_AGAIN"})), "sign_in_again");
+        assert_eq!(refused(json!({"error": "sign_in_again"})), "sign_in_again");
     }
 }

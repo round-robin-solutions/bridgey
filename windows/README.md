@@ -44,7 +44,8 @@ device with the six digits and All my devices or Only this PC, restoring this PC
 `bridgey_core` holds the list and makes and checks every signature; the app asks for Windows Hello or the Windows password
 first and carries the locked box to the service. The sign-in is kept in `signin.dat`, encrypted with DPAPI like the pairing
 data. Google opens the browser and comes back to a loopback address with PKCE. While `ACCOUNTS_SIGN_IN_URL` and
-`ACCOUNTS_BOX_URL` in `rr-edition.properties` are empty, Google and email are hidden and Tailscale works.
+`ACCOUNTS_BOX_URL` in `rr-edition.properties` are empty, Google and email are hidden and Tailscale works. A PC that is set up
+again gets its muted apps and each device's switches back from the list, except for screens, calls, contacts and call history.
 
 Files go from the device card's **Send files**, by dragging them onto the window or a device card, from the
 notification area menu, or from Explorer: right-click, **Send to**, **Bridgey**. Received files go to

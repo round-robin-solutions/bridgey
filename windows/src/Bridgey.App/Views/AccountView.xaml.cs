@@ -1,6 +1,7 @@
 using Bridgey.Platform;
 using Bridgey.ViewModels;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 
@@ -34,6 +35,14 @@ public sealed partial class AccountView : UserControl
             shown = Account.Card;
             if (!Account.ShowsCard) return;
             Motion.Enter(CardPanel, rise: 8, milliseconds: 180);
+            // Nothing is answered by the next key: the keyboard leaves the buttons for the page.
+            IsTabStop = shown.Careful;
+            if (shown.Careful)
+            {
+                AutomationProperties.SetName(this, $"{shown.Title} {shown.Text}");
+                Focus(FocusState.Programmatic);
+                return;
+            }
             DispatcherQueue.TryEnqueue(() =>
             {
                 Control target = shown.HasSecretField ? CardSecret : shown.HasPlainField ? CardField : shown.HasPrimary ? CardPrimary : CardSecondary;

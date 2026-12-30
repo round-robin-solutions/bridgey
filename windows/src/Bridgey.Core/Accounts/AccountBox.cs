@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Bridgey.Accounts;
@@ -8,12 +7,12 @@ public enum BoxState
 {
     /// <summary>Both have the same, or there was nothing to do.</summary>
     Fine,
-    /// <summary>The service had a box before and has none now. Only the person decides to make it again.</summary>
-    Gone,
-    /// <summary>The account's box belongs to another list of devices.</summary>
-    OtherList,
+    /// <summary>The box is gone, or is not this list's any more. bridgey_core says so with box_lost; nothing is written.</summary>
+    Lost,
     /// <summary>The service lacks what it had before.</summary>
     WentBack,
+    /// <summary>The box is of the list this PC left behind when it started again. <see cref="AccountBox.Replaces"/> takes it away.</summary>
+    Earlier,
 }
 
 /// <summary>
@@ -25,8 +24,11 @@ public sealed class AccountBox(Func<JsonObject, JsonObject> core, AccountService
     private readonly SemaphoreSlim _one = new(1, 1);
     private string? _revision;
 
+    /// <summary>With <see cref="BoxState.Earlier"/>: the signed call that deletes the earlier list's box.</summary>
+    public JsonObject? Replaces { get; private set; }
+
     /// <summary>Reads the box when it changed, and writes ours when bridgey_core says the box lacks something.</summary>
-    /// <param name="keyUnsaved">The recovery key is not saved yet: the first box waits for it.</param>
+    /// <param name="keyUnsaved">The recovery key is not saved yet: a box under it waits.</param>
     public async Task<BoxState> CheckAsync(bool write, bool keyUnsaved)
     {
         await _one.WaitAsync();
@@ -38,20 +40,27 @@ public sealed class AccountBox(Func<JsonObject, JsonObject> core, AccountService
                 var (box, same) = await service.BoxAsync(_revision);
                 if (box is not null)
                 {
-                    var read = core(new JsonObject { ["op"] = "box.read", ["box"] = box.Box, ["revision"] = box.Revision });
-                    if (!Is(read, "ok")) return AccountService.Text(read["error"]) == "other_list" ? BoxState.OtherList : throw new AccountException(AccountService.Text(read["error"]) ?? "invalid");
+                    var read = core(Read("box.read", box));
+                    if (!Is(read, "ok"))
+                    {
+                        var error = AccountService.Text(read["error"]) ?? "invalid";
+                        return error is "other_list" or "not_listed" or "cannot_open" ? BoxState.Lost : throw new AccountException(error);
+                    }
+                    if (Is(read, "earlier"))
+                    {
+                        Replaces = read["call"]?.DeepClone() as JsonObject;
+                        return BoxState.Earlier;
+                    }
                     _revision = box.Revision;
                     if (Is(read, "rolledBack")) state = BoxState.WentBack;
                     write |= Is(read, "write");
                 }
-                if (!write) return state;
+                // There was one, and it was deleted. Never made again without asking.
+                else if (!same && Is(core(new JsonObject { ["op"] = "box.none" }), "lost")) return BoxState.Lost;
+                if (!write || keyUnsaved) return state;
                 var made = core(new JsonObject { ["op"] = "box.write" });
                 if (!Is(made, "ok") || made["write"] is not JsonObject w) return state;
-                var body = AccountService.Text(w["body"]) ?? "";
-                // Our box names an earlier one, and there is none: it was deleted. Never made again without asking.
-                if (box is null && !same && !First(body)) return BoxState.Gone;
-                if (keyUnsaved && First(body)) return state;
-                var (result, revision) = await service.WriteBoxAsync(body, AccountService.Text(w["writer"]) ?? "", AccountService.Text(w["signature"]) ?? "");
+                var (result, revision) = await WriteAsync(w);
                 if (result == BoxWrite.Written)
                 {
                     Wrote(revision!);
@@ -72,12 +81,15 @@ public sealed class AccountBox(Func<JsonObject, JsonObject> core, AccountService
         await _one.WaitAsync();
         try
         {
-            var (result, revision) = await service.WriteBoxAsync(AccountService.Text(write["body"]) ?? "", AccountService.Text(write["writer"]) ?? "", AccountService.Text(write["signature"]) ?? "");
+            var (result, revision) = await WriteAsync(write);
             if (result == BoxWrite.Written) Wrote(revision!);
             return result;
         }
         finally { _one.Release(); }
     }
+
+    private Task<(BoxWrite Result, string? Revision)> WriteAsync(JsonObject w) =>
+        service.WriteBoxAsync(AccountService.Text(w["body"]) ?? "", AccountService.Text(w["writer"]) ?? "", AccountService.Text(w["signature"]) ?? "");
 
     private void Wrote(string revision)
     {
@@ -85,14 +97,17 @@ public sealed class AccountBox(Func<JsonObject, JsonObject> core, AccountService
         core(new JsonObject { ["op"] = "box.wrote", ["revision"] = revision });
     }
 
-    /// <summary>Another account, or signed out: what was read before says nothing any more.</summary>
-    public void Reset() => _revision = null;
-
-    internal static bool First(string body)
+    /// <summary>A box to bridgey_core, with everything the service said about it.</summary>
+    internal static JsonObject Read(string op, LockedBox box)
     {
-        try { return JsonNode.Parse(body) is JsonObject o && o.ContainsKey("previous") && o["previous"] is null; }
-        catch (JsonException) { return false; }
+        var command = new JsonObject { ["op"] = op, ["box"] = box.Box, ["revision"] = box.Revision };
+        foreach (var key in new[] { "writers", "recoveryWriter" })
+            if (box.Answer.ContainsKey(key)) command[key] = box.Answer[key]?.DeepClone();
+        return command;
     }
 
-    internal static bool Is(JsonNode? node, string key) => node?[key] is JsonValue v && v.TryGetValue<bool>(out var on) && on;
+    /// <summary>Another account, another list, or signed out: what was read before says nothing any more.</summary>
+    public void Reset() => _revision = null;
+
+    internal static bool Is(JsonNode? node, string key) => (node as JsonObject)?[key] is JsonValue v && v.TryGetValue<bool>(out var on) && on;
 }
