@@ -976,8 +976,7 @@ supports it, and a device that was offline or still differs shows it, with Apply
 rule that sync never turns a feature on.
 
 **What syncs.** An allowlist of 28 schema 1 keys, the same on both platforms. A device that has no
-such setting stores the record and relays it, so a phone carries a Mac-only setting between two
-Macs.
+such setting stores the record.
 
 | Key | Android | Mac | Needs here |
 | --- | --- | --- | --- |
@@ -1035,7 +1034,8 @@ asks "Use the same settings as <device>?":
   chosen (`changedAt 1, version 1`) without being sent, so a later connect does not quietly take
   the other device's value.
 
-A device is new when it has never synced with any device. When both are new, the phone asks;
+A device is new when it has never synced with any device. When both are new, the phone asks
+(between two Macs, the one with the lower device ID);
 when neither is, nobody asks and the rules below apply at once. Until the answer neither side
 takes anything from the other's first snapshot, and nothing syncs with that device. If nothing
 differs there is no question. The answer is kept per device (Forget and Reset > Everything clear
@@ -1082,11 +1082,13 @@ Reduce motion turned off"). The changes are stored as tokens, never free text. A
 turns a feature on is in the activity stream only; it notifies (a notification on the phone, a
 banner on the Mac) only when this device must give a permission for it.
 
-**More than one device.** A phone paired with two Macs passes one Mac's change to the other. Macs
-can also pair with each other (on the same network, or over the tailnet), and then sync directly as
-well; a change that reaches a device twice is applied once, because only a winning record is applied
-and relayed. Every device relays to every device it syncs with, so
-a Mac with two phones is the hub between them in the same way. A device whose sync is off on either
+**More than one device.** Macs that are paired with each other (on the same network, over the tailnet or
+by invite) sync directly, with no phone in between. A device passes a change made elsewhere on to its other
+devices only for `activity.previews`, `display.reduce_motion`, `files.folder_include_hidden` and
+`files.folder_include_system`; every other setting goes between the two devices that share it
+([why](mesh-and-codes.md#44-settings-sync-without-a-hub)). Servers, guests and devices paired by an invite
+never take part in passing on. A change that reaches a device twice is applied once, because only a
+winning record is applied and passed on. A device whose sync is off on either
 side is left out. When a device comes back after missing changes, it shows "Different on <device>"
 for each setting that still differs, and Apply to all on either side settles it.
 

@@ -2,6 +2,7 @@
 
 use crate::crypto::{b64url, unb64url};
 use bridgey_connect_proto::derive;
+use bridgey_connect_proto::invite as second;
 use serde_json::Value;
 
 pub const LIFETIME_S: u64 = 600;
@@ -12,11 +13,33 @@ pub struct Invite {
     pub control_url: String,
     pub name: String,
     pub expires_s: u64,
+    /// An invite `v: 2`, for any device: everything about it comes from the shared code.
+    pub second: Option<second::Invite>,
 }
 
 impl Invite {
     pub fn new(control_url: &str, name: &str, now_ms: u64) -> Invite {
-        Invite { secret: crate::crypto::random::<32>(), control_url: control_url.into(), name: name.chars().take(64).collect(), expires_s: now_ms / 1000 + LIFETIME_S }
+        Invite { secret: crate::crypto::random::<32>(), control_url: control_url.into(), name: name.chars().take(64).collect(), expires_s: now_ms / 1000 + LIFETIME_S, second: None }
+    }
+
+    /// An invite any of the person's own devices can join (`bridgey pair --any`): `v: 2`.
+    pub fn for_any(control_url: &str, name: &str, now_ms: u64) -> Option<Invite> {
+        second::Invite::new(crate::crypto::random::<32>(), control_url, name, "cli", now_ms).map(Invite::from_second)
+    }
+
+    fn from_second(i: second::Invite) -> Invite {
+        Invite { secret: i.secret, control_url: i.control_url.clone(), name: i.name.clone(), expires_s: i.expires_s, second: Some(i) }
+    }
+
+    /// Reads a link of either version for `bridgey pair --join`. Neither falls back to the other.
+    pub fn read(text: &str, own_control_url: &str, now_ms: u64) -> Result<Invite, &'static str> {
+        match second::Invite::read(text, own_control_url, now_ms) {
+            Ok(i) => Ok(Invite::from_second(i)),
+            Err(second::InviteError::Version1) => Self::parse(text, now_ms),
+            Err(second::InviteError::Expired) => Err("expired"),
+            Err(second::InviteError::OtherService) => Err("it is for another control service"),
+            Err(second::InviteError::Invalid) => Err("not a Bridgey invite"),
+        }
     }
 
     pub fn json(&self) -> String {
@@ -26,6 +49,9 @@ impl Invite {
     }
 
     pub fn link(&self) -> String {
+        if let Some(i) = &self.second {
+            return i.link();
+        }
         format!("bridgey://pair#{}", b64url(self.json().as_bytes()))
     }
 
@@ -34,10 +60,16 @@ impl Invite {
     }
 
     pub fn label(&self) -> String {
+        if let Some(i) = &self.second {
+            return i.label();
+        }
         format!("invite:{}", self.rdv())
     }
 
     pub fn hash(&self) -> String {
+        if let Some(i) = &self.second {
+            return i.hash();
+        }
         derive::invite_hash(&self.secret)
     }
 
@@ -75,7 +107,7 @@ impl Invite {
         if now_ms > 0 && (expires_ms < now_ms || expires_ms > now_ms + LIFETIME_S * 1000 + 60_000) {
             return Err("expired");
         }
-        Ok(Invite { secret, control_url, name, expires_s })
+        Ok(Invite { secret, control_url, name, expires_s, second: None })
     }
 }
 

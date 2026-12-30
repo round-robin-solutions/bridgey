@@ -70,6 +70,7 @@ class UpdateAllCoordinator(
     private val notifier: AutoUpdateNotifier? = null,
 ) : UpdatesPeerHost {
     private val gate = UpdateStartGate(clock)
+    private val seenRuns = SeenRuns(clock)
     private val preferences = context.getSharedPreferences("bridgey.updates.run", Context.MODE_PRIVATE)
     private val machine: UpdateRunMachine
     private val mutableState = MutableStateFlow(UpdateAllState(now = clock()))
@@ -145,7 +146,8 @@ class UpdateAllCoordinator(
     private fun planPeers(): List<PeerUpdateInfo> {
         val connections = pairing.connections.value.associateBy { it.deviceId }
         val trusted = pairing.trustedDevices.value
-        val ids = (trusted.map { it.id } + connections.keys).distinct()
+        // A guest is never part of Update all.
+        val ids = (trusted.map { it.id } + connections.keys).distinct().filterNot(pairing::isGuest)
         return ids.map { id ->
             val connection = connections[id]
             PeerUpdateInfo(
@@ -169,11 +171,14 @@ class UpdateAllCoordinator(
         if (machine.run?.finished == false) return
         val plan = currentPlan()
         if (plan.targets.isEmpty()) return
-        machine.start(plan, UUID.randomUUID().toString())
+        machine.start(plan, newRun())
         lookBusy()
         publish()
         startTicker()
     }
+
+    /** The run's ID goes to every device it reaches, so its echo is known here too. */
+    private fun newRun(): String = UUID.randomUUID().toString().also(seenRuns::started)
 
     fun retry(deviceId: String) {
         machine.retry(deviceId)
@@ -333,7 +338,7 @@ class UpdateAllCoordinator(
             if (machine.run?.finished == false) return null
             val plan = planUpdateAll(localStatus(), localName, planPeers(), clock(), refreshBefore)
             if (plan.targets.isEmpty() || !plan.visible) return null
-            machine.start(plan, UUID.randomUUID().toString(), auto = true)
+            machine.start(plan, newRun(), auto = true)
             publish()
             startTicker()
             // The updater may already hold this build, verified: its state does not change, so the run hears it now.
@@ -368,6 +373,7 @@ class UpdateAllCoordinator(
     }
 
     override fun startReceived(deviceId: String, start: UpdateStart): UpdateRefusal? {
+        if (pairing.isGuest(deviceId)) return UpdateRefusal.DISABLED
         val updateState = updater.state.value
         return gate.decide(
             deviceId,
@@ -385,13 +391,34 @@ class UpdateAllCoordinator(
 
     override fun startAccepted(deviceId: String, start: UpdateStart) {
         scope.launch {
-            val name = peerName(deviceId)
+            val mesh = seenRuns.decide(deviceId, start, pairing.forwardFacts(deviceId))
+            // The same run by another way: this phone is on it already.
+            if (mesh == MeshStart.Seen) return@launch
+            val name = startedByName(deviceId, start)
             controller.peerStartAccepted(deviceId, name, start, updater.installedVersionCode)
             if (start.auto) notifier?.startedBy(name)
             // This phone's own run is going: it installs this phone's update last, after its countdown.
             if (machine.run?.finished == false) return@launch
             updater.startFromPeer(start.retry)
+            if (mesh == MeshStart.UpdateAndForward) passOn(deviceId, start)
         }
+    }
+
+    /** One hop: this phone's own devices get the same run at once, while it updates itself. Each result shows here. */
+    private fun passOn(from: String, start: UpdateStart) {
+        val plan = forwardPlan(planUpdateAll(localStatus(), localName, planPeers(), clock(), refreshBefore = clock()), from)
+        if (plan.targets.isEmpty()) return
+        machine.start(plan, start.runId ?: return, auto = start.auto, relayed = true)
+        publish()
+        startTicker()
+    }
+
+    /** Who to name: the authenticated sender, and the device behind it only when that one said so itself. */
+    private fun startedByName(deviceId: String, start: UpdateStart): String {
+        val name = peerName(deviceId)
+        if (start.runId == null || start.forward) return name
+        val starter = seenRuns.starter(start.runId)?.takeIf { it != deviceId }
+        return if (starter != null) context.getString(R.string.mesh_update_from_via, peerName(starter), name) else context.getString(R.string.mesh_update_via, name)
     }
 
     override fun resultReceived(deviceId: String, result: UpdateResult) {

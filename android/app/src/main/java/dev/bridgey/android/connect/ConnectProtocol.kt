@@ -230,4 +230,8 @@ object TunnelRules {
      * agent devices). It carries exactly one first pairing, which this phone dialled with a protocol 2 commitment.
      */
     fun inviteSessionAllowed(initiatedLocally: Boolean, committed: Boolean, tagged: Boolean): Boolean = initiatedLocally && committed && tagged
+
+    /** The same on an invite `v: 2` this phone made: it answers the one committed offer, from a device it does not trust yet. */
+    fun madeInviteOfferAllowed(trusted: Boolean, committed: Boolean, protocolVersion: Long): Boolean =
+        !trusted && committed && protocolVersion >= MIN_PROTOCOL
 }

@@ -56,6 +56,12 @@ It aims for:
 - **On the local network** the apps use TCP. Feature content is encrypted with AES-GCM. There is no TLS on the local
   network, so routing headers and some acknowledgements and heartbeats can be read there. With protocol 2 every message
   after pairing carries an HMAC over its headers and sender, so they cannot be changed, replayed or reflected.
+- **Pairing by invite** connects two of your own devices that are in different places. The link holds a random secret, works
+  once and ends after 10 minutes or when you cancel it. Both devices still show a six-digit code to compare. Both sign every
+  byte of the link and which kind of device each one is, so a changed link cannot pair. A device paired this way starts with
+  everything off and always shows that it was paired by link. **Someone who gets hold of the link** can try to pair in your
+  place, or use the invite up. They cannot read anything, and they get in only if you confirm a code that your own second
+  device is not showing. Send the link only to yourself.
 - **Away from home** the same session runs inside QUIC with TLS 1.3, and both identity keys sign that channel.
 - **Old versions:** a first pairing with a protocol 1 device (Bridgey by Round Robin 0.9 and older, and the original
   Bridgey) is refused. Pairs made earlier still reconnect.
@@ -109,7 +115,8 @@ Logs and diagnostics leave out clipboard text, messages, notifications, codes an
   **Unattended access** is on, which is the default. The phone shares its screen only after you turn sharing on there.
   Control needs separate permission from the operating system. The device being viewed always shows who is connected, with
   Stop. Servers never get this access. See [screen sharing](docs/screen-sharing.md).
-- **Settings sync** is on by default, and asks before the first sync between two devices. A paired device can turn a
+- **Settings sync** is on by default, and asks before the first sync between two devices. Only four display and folder
+  preferences are passed on to a third device. A paired device can turn a
   feature on or off here. It cannot grant a permission, change what one device may do, read keys or open the phone's
   storage. See [settings sync](docs/folders-and-settings-sync.md).
 
@@ -124,6 +131,9 @@ One device can ask the devices connected to it to update.
   release key's signature on the other platforms.
 - **Only paired devices can ask**, at most once every 30 seconds and five times an hour. **Let paired devices start updates
   on this device** is on by default. Turn it off to refuse every request.
+- **One step further.** A device can pass your request on, once, to its own paired devices. That needs a switch on that device
+  for the one that asked, off by default. Servers, guests and devices paired by link never have it, and a run that comes back is ignored.
+- **A device that gets stuck** is given up on after a few minutes, so it cannot hold up the others.
 - **A failed update is not repeated.** A device that starts again on its old version refuses that version until a person
   chooses Retry.
 - **Automatic updates of all devices** are on by default for Beta and Nightly, and off for Stable. They wait while a device
@@ -134,7 +144,7 @@ One device can ask the devices connected to it to update.
 ## Servers and the `bridgey` command
 
 - **A server starts with no access.** The phone gives each server nothing until you turn on each permission. The
-  phone treats every device paired by an invite link as a server, whatever the link says.
+  phone treats every device paired by a server's invite link as a server, whatever the link says.
 - **Detecting codes on a server** happens only on a server you allow on the phone. The phone sends it a code message only
   while no Mac is reading codes, and accepts one answer within 30 seconds.
 - **Pairing over Tailscale** still needs the code on both ends. The new device stays restricted until you choose **Trust as

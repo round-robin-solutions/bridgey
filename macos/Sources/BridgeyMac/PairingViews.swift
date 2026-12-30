@@ -24,6 +24,9 @@ enum PairingCopy {
     }
     static var checkTitle: String { L10n.text("pairing.check.title", fallback: "Check the code") }
     static func alsoOn(_ name: String) -> String { String(format: L10n.text("pairing.check.alsoOn", fallback: "This code is also on %@."), name) }
+    static func invited(_ name: String, platform: String) -> String {
+        String(format: L10n.text("invite.check", fallback: "Pair only if %1$@, %2$@, shows the same code."), name, MeshInvites.kindName(platform))
+    }
     static func waitingTitle(_ name: String) -> String { String(format: L10n.text("pairing.waiting.title", fallback: "Waiting for %@\u{2026}"), name) }
     static var waitingDetail: String { L10n.text("pairing.waiting.detail", fallback: "Tap Codes match there too.") }
     static func remoteConfirmedTitle(_ name: String) -> String { String(format: L10n.text("pairing.remoteConfirmed.title", fallback: "%@ confirmed"), name) }
@@ -145,7 +148,7 @@ struct PairingFlowContent: View {
         case (false, false):
             title(PairingCopy.checkTitle)
             PairingCodeText(code: prompt.code, size: codeSize)
-            detail(PairingCopy.alsoOn(name))
+            detail(prompt.invitedPlatform.map { PairingCopy.invited(name, platform: $0) } ?? PairingCopy.alsoOn(name))
             decision(prompt)
         case (true, false):
             title(PairingCopy.waitingTitle(name), live: true)

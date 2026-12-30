@@ -30,6 +30,8 @@ struct PhoneLinkState: Equatable {
     var remoteLinksOpen = false
     /// The phone advertised `updates_draft1` (Update all), and its latest `updates.status`.
     var remoteUpdates = false
+    /// The device showed mesh_draft1: it reads runId and forward in updates.start.
+    var remoteMesh = false
     var updateStatus: PeerUpdateStatus?
     /// The phone advertised `screen_draft1`: it shares its screen with this Mac.
     var remoteScreen = false
@@ -88,6 +90,8 @@ enum PairingFailure: String, Equatable, CaseIterable {
     /// The other device was not accepting pairings and Allow pairing was not tapped there within two minutes.
     case notAllowed
     case rateLimited
+    /// An invite: the other device could not be found, or it is paired with this Mac already.
+    case inviteUnreached, alreadyPaired
 
     func message(peerName name: String) -> String {
         switch self {
@@ -125,6 +129,10 @@ enum PairingFailure: String, Equatable, CaseIterable {
             String(format: L10n.text("pairing.failure.noAnswer", fallback: "%@ did not answer. If it runs an older Bridgey, update it to 0.10 or newer, then pair again."), name)
         case .notAllowed:
             String(format: L10n.text("pairing.failure.notAllowed", fallback: "%@ did not allow pairing in time. Open Bridgey there and tap Allow pairing, then try again."), name)
+        case .inviteUnreached:
+            String(format: L10n.text("invite.unreached", fallback: "Could not reach %@. Make a new invite there."), name)
+        case .alreadyPaired:
+            String(format: L10n.text("invite.alreadyPaired", fallback: "%@ is paired already."), name)
         case .rateLimited:
             String(format: L10n.text("pairing.failure.rateLimited", fallback: "%@ is refusing pairing for a minute after several attempts. Try again soon."), name)
         }

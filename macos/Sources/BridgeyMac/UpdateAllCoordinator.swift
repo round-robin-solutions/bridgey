@@ -80,6 +80,7 @@ final class UpdateAllCoordinator: ObservableObject {
     weak var auto: AutoUpdateCoordinator?
     private let defaults: UserDefaults
     private var gate = UpdateStartGate()
+    private var seenRuns = SeenUpdateRuns()
     private var lastSent: [String: PeerUpdateStatus] = [:]
     private var lastSentAt: [String: Date] = [:]
     private var trailingSend: Set<String> = []
@@ -196,7 +197,8 @@ final class UpdateAllCoordinator: ObservableObject {
     // MARK: A phone asks this Mac to update
 
     private func receiveStart(from id: String, _ request: UpdateStartRequest) -> UpdateStartResult {
-        guard let updater else { return UpdateStartResult(requestID: request.requestID, refusal: .manual) }
+        guard let updater, let pairing else { return UpdateStartResult(requestID: request.requestID, refusal: .manual) }
+        guard !pairing.isGuest(id) else { return UpdateStartResult(requestID: request.requestID, refusal: .disabled) }
         let decision = gate.decide(deviceID: id, retry: request.retry, now: Date(), allowed: remoteStartAllowed,
                                    updaterAvailable: updater.isAvailable, notApplied: updater.notApplied != nil,
                                    canStart: updater.canStartForPeer, auto: request.auto, personBusy: auto?.busy.current)
@@ -205,15 +207,50 @@ final class UpdateAllCoordinator: ObservableObject {
             // A run of this Mac's own is going: it carries on and installs this Mac last, after its phones.
             let ownRun = run.map { !$0.finished && !$0.dismissed } ?? false
             let automatic = request.auto
+            let settings = pairing.observedSettings
+            let mesh = seenRuns.decide(from: id, request, mayForward: settings.updateForwarders.contains(id) && settings.canForwardUpdates(id), now: Date())
+            // The same run by another way: this Mac is on it already.
+            guard mesh != .seen else { return UpdateStartResult(requestID: request.requestID) }
+            let name = startedByName(id, request, pairing: pairing)
             // After the answer is on its way: the phone hears "accepted" before the first progress.
             DispatchQueue.main.async { [weak self] in
                 if !ownRun { updater.startForPeer(retry: request.retry) }
-                if automatic { self?.auto?.peerStarted(by: id) }
+                if automatic { self?.auto?.peerStarted(by: id, name: name) }
+                if !ownRun, mesh == .updateAndForward { self?.passOn(request, from: id) }
             }
             return UpdateStartResult(requestID: request.requestID)
         case let .refuse(reason):
             return UpdateStartResult(requestID: request.requestID, refusal: reason)
         }
+    }
+
+    /// One hop: this Mac's own devices get the same run at once, while it updates itself. Each result shows here.
+    private func passOn(_ request: UpdateStartRequest, from sender: String) {
+        guard let runID = request.runID else { return }
+        let date = Date()
+        var plan = plan(now: date, refreshBefore: date)
+        plan.entries.removeAll { $0.isLocal || $0.id == sender }
+        guard let started = UpdateRun.start(plan: plan, now: date, auto: request.auto, relayed: runID,
+                                            newID: { UUID().uuidString.lowercased() }) else { return }
+        send(started, now: date)
+        runChanged()
+    }
+
+    private func send(_ started: (run: UpdateRun, starts: [(deviceID: String, request: UpdateStartRequest)]), now: Date) {
+        run = started.run
+        for (id, request) in started.starts where pairing?.sendUpdatesStart(request, to: id) != true {
+            run?.disconnected(id, now: now)
+        }
+    }
+
+    /// Who to name: the authenticated sender, and the device behind it only when that one said so itself.
+    private func startedByName(_ id: String, _ request: UpdateStartRequest, pairing: PairingCoordinator) -> String {
+        let name = pairing.phoneName(id)
+        guard let runID = request.runID, !request.forward else { return name }
+        guard let starter = seenRuns.starter(runID), starter != id else {
+            return String(format: L10n.text("updateAll.via", fallback: "another device, via %@"), name)
+        }
+        return String(format: L10n.text("updateAll.fromVia", fallback: "%1$@, via %2$@"), pairing.phoneName(starter), name)
     }
 
     // MARK: Update all from this Mac
@@ -222,12 +259,13 @@ final class UpdateAllCoordinator: ObservableObject {
         guard let pairing, let local = localStatus else { return UpdatePlan() }
         var phones: [UpdateAllPhone] = []
         var seen = Set<String>()
-        for phone in pairing.connectedPhones {
+        // A guest is never part of Update all.
+        for phone in pairing.connectedPhones where !pairing.isGuest(phone.id) {
             seen.insert(phone.id)
             phones.append(UpdateAllPhone(id: phone.id, name: phone.name, connected: true, supportsUpdates: phone.state.remoteUpdates,
                                          status: phone.state.updateStatus, isComputer: isComputer(phone.id, phone.state)))
         }
-        for device in pairing.trustedDevices where !seen.contains(device.id) {
+        for device in pairing.trustedDevices where !seen.contains(device.id) && !pairing.isGuest(device.id) {
             phones.append(UpdateAllPhone(id: device.id, name: device.name, connected: false, supportsUpdates: false, status: nil,
                                          isComputer: isComputer(device.id, nil)))
         }
@@ -267,16 +305,14 @@ final class UpdateAllCoordinator: ObservableObject {
     /// when there was nothing to update.
     @discardableResult
     func startAll(auto automatic: Bool = false, refreshBefore: Date? = nil) -> UpdateRun? {
-        guard let pairing, let updater else { return nil }
+        guard pairing != nil, let updater else { return nil }
         previewOpen = false
         let date = Date()
         let plan = plan(now: date, refreshBefore: refreshBefore)
         guard let started = UpdateRun.start(plan: plan, now: date, auto: automatic, newID: { UUID().uuidString.lowercased() }) else { return nil }
         if automatic { auto?.runStarted(plan: plan) }
-        run = started.run
-        for (id, request) in started.starts {
-            if !pairing.sendUpdatesStart(request, to: id) { run?.disconnected(id, now: date) }
-        }
+        seenRuns.started(started.run.id, now: date)
+        send(started, now: date)
         if started.run.local != nil {
             // This Mac downloads now and installs last.
             switch updater.flow {

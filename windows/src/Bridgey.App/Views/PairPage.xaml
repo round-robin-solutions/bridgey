@@ -65,6 +65,35 @@
                                 AutomationProperties.AutomationId="PairByAddress" />
                     </Grid>
                 </StackPanel>
+
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Or pair by invite" Style="{StaticResource BrandSectionTitle}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MaxWidth="360" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Text="{x:Bind Pairing.InviteText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 PlaceholderText="Link" AutomationProperties.Name="Invite link" AutomationProperties.AutomationId="InviteText" />
+                        <Button Grid.Column="1" Content="Pair" Click="OnUseInvite" IsEnabled="{x:Bind Pairing.CanUseInvite, Mode=OneWay}"
+                                AutomationProperties.AutomationId="UseInvite" />
+                        <Button Grid.Column="2" Content="Make an invite" Click="OnMakeInvite" AutomationProperties.AutomationId="MakeInvite" />
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- An invite made here: the code, when it ends, the link, Cancel. -->
+            <StackPanel x:Name="InvitePanel" Spacing="16" Visibility="{x:Bind Pairing.IsInvite, Mode=OneWay}">
+                <Border Background="White" CornerRadius="12" Width="240" Height="240" HorizontalAlignment="Left">
+                    <Canvas x:Name="InviteCode" Width="240" Height="240" AutomationProperties.Name="QR code of the invite"
+                            AutomationProperties.AutomationId="InviteCode" />
+                </Border>
+                <TextBlock Text="{x:Bind Pairing.InviteEnds, Mode=OneWay}" Style="{StaticResource BrandSecondary}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Copy link" Style="{StaticResource AccentButtonStyle}" Click="OnCopyInvite" AutomationProperties.AutomationId="CopyInvite" />
+                    <Button Content="Cancel" Click="OnCancel" />
+                </StackPanel>
             </StackPanel>
 
             <!-- Connecting, or waiting for the other device to allow pairing. -->

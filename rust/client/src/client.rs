@@ -227,6 +227,8 @@ struct State {
     opened_links: HashMap<String, Instant>,
     /// The last media.state sent to each device and when.
     media_sent: HashMap<String, (String, Instant)>,
+    /// The invite made or being joined here, at most one.
+    invite: Option<crate::invite::Pending>,
 }
 
 /// A file to hash before it is offered.
@@ -242,6 +244,8 @@ struct HashJob {
 /// Connect away from home: the core's node while the setting is on, and what it reports.
 #[derive(Default)]
 struct Connect {
+    /// The control service in use, which an invite must name.
+    control_url: Option<String>,
     node: Option<Arc<bridgey_connect::node::Node>>,
     /// off, disabled (no control service: learned addresses only), connecting, unreachable, online.
     presence: String,
@@ -396,6 +400,10 @@ impl Client {
         Ok(Client { inner, runtime: Mutex::new(Some(runtime)) })
     }
 
+    pub(crate) fn inner(&self) -> &Inner {
+        &self.inner
+    }
+
     pub fn device_id(&self) -> &str {
         &self.inner.local.device_id
     }
@@ -524,6 +532,9 @@ impl Client {
     }
 
     pub fn cancel_pairing(&self, pairing: u64) -> Result<(), ClientError> {
+        if self.inner.end_invite(pairing, "cancelled") {
+            return Ok(());
+        }
         let mut st = self.inner.state.lock().unwrap();
         if let Some(a) = st.pairing.as_mut().filter(|a| a.id == pairing) {
             a.cancelled = true;
@@ -738,6 +749,10 @@ impl Client {
     /// Turns one of this device's switches on or off, for one trusted device or (without one) as the default.
     /// Connected devices get the new map at once.
     pub fn set_feature(&self, device_id: Option<&str>, key: &str, on: bool) -> Result<(), ClientError> {
+        if device_id.is_some_and(|id| self.inner.trust.lock().unwrap().get(id).is_some_and(|d| d.by_invite() && d.platform.as_deref() == Some("cli"))) {
+            // A server gets nothing here, whoever invited it.
+            return Err(ClientError::FeatureOff);
+        }
         if key.is_empty() || key.len() > 64 || !key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
             return Err(ClientError::InvalidArgument("feature key"));
         }
@@ -1139,12 +1154,48 @@ impl Inner {
         self.port.load(Ordering::Relaxed) as u16
     }
 
-    fn check(&self) -> Result<(), ClientError> {
+    pub(crate) fn check(&self) -> Result<(), ClientError> {
         if self.stopped.load(Ordering::SeqCst) {
             Err(ClientError::Stopped)
         } else {
             Ok(())
         }
+    }
+
+    pub(crate) fn invite_slot<T>(&self, f: impl FnOnce(&mut Option<crate::invite::Pending>) -> T) -> T {
+        f(&mut self.state.lock().unwrap().invite)
+    }
+
+    pub(crate) fn device_name(&self) -> String {
+        self.local.name()
+    }
+
+    pub(crate) fn platform(&self) -> &str {
+        &self.platform
+    }
+
+    pub(crate) fn close_unauthenticated(&self, session: u64) {
+        if let Some(l) = self.state.lock().unwrap().sessions.get(&session).filter(|l| !l.authenticated) {
+            l.handle.close("cancelled");
+        }
+    }
+
+    /// Turn on the usual features, for a device paired by an invite.
+    pub(crate) fn usual_features(&self, device_id: &str) -> Result<(), &'static str> {
+        let id = {
+            let mut trust = self.trust.lock().unwrap();
+            let d = trust.get_mut(device_id).filter(|d| d.by_invite()).ok_or("unknown")?;
+            if d.platform.as_deref() == Some("cli") {
+                return Err("server");
+            }
+            d.usual_features = true;
+            let id = d.device_id.clone();
+            trust.save(self.storage.as_ref()).map_err(|_| "storage")?;
+            id
+        };
+        self.send_policy(&id);
+        self.phone_features_changed(&id);
+        Ok(())
     }
 
     pub(crate) fn emit(&self, event: Event) {
@@ -1227,9 +1278,10 @@ impl Inner {
 
     fn pairing_session(&self, pairing: u64) -> Option<Handle> {
         let st = self.state.lock().unwrap();
-        let session = match st.pairing.as_ref().filter(|a| a.id == pairing) {
-            Some(a) => a.adopted.or(a.session)?,
-            None => pairing,
+        let session = match (st.pairing.as_ref().filter(|a| a.id == pairing), st.invite.as_ref().filter(|i| i.id == pairing)) {
+            (Some(a), _) => a.adopted.or(a.session)?,
+            (None, Some(i)) => i.session?,
+            (None, None) => pairing,
         };
         st.sessions.get(&session).filter(|l| !l.authenticated).map(|l| l.handle.clone())
     }
@@ -1569,6 +1621,8 @@ impl Inner {
                     "remote": st.remote.get(&d.device_id).map(FeatureMap::to_json),
                     "battery": st.battery.get(&d.device_id).map(|(level, charging)| json!({"level": level, "charging": charging})),
                     "away": d.pair_secret.is_some(),
+                    "pairedBy": d.paired_by,
+                    "usualFeatures": !d.by_invite() || d.usual_features,
                     "ringing": st.ringing.contains(&d.device_id),
                 })
             })
@@ -1595,6 +1649,7 @@ impl Inner {
             "platform": self.platform,
             "port": self.port(),
             "allowPairingSeconds": armed,
+            "invite": st.invite.as_ref().map(crate::invite::Pending::to_json),
             "defaults": defaults.to_json(),
             "devices": devices,
             "nearby": nearby,
@@ -1754,6 +1809,12 @@ impl session::Host for Inner {
         let device = auth.device_id.clone();
         let (attempt, watch) = {
             let mut st = self.state.lock().unwrap();
+            if auth.invited.is_some() {
+                // An invite cancelled or expired while the code was up pairs nothing.
+                if st.invite.take_if(|i| i.session == Some(auth.session) && i.live()).is_none() {
+                    return false;
+                }
+            }
             // One session per device: when both ends dialled, keep the one dialled by the lower device ID (the newer
             // one if the same side dialled both), unless the live one has gone silent; then the new one wins.
             if let Some(&old) = st.connected.get(&device) {
@@ -1800,7 +1861,10 @@ impl session::Host for Inner {
                 let mut d = TrustedDevice {
                     device_id: device.clone(),
                     name: auth.name.clone(),
-                    platform: self.platform_hint(&device),
+                    // By invite: the kind it signed, never the link's word or a discovery hint.
+                    platform: auth.invited.clone().or_else(|| self.platform_hint(&device)),
+                    paired_by: auth.invited.as_ref().map(|_| "invite".to_string()),
+                    usual_features: false,
                     identity_key: auth.identity_key.clone(),
                     protocol: 2,
                     paired_at_ms: now_ms(),
@@ -1811,7 +1875,10 @@ impl session::Host for Inner {
                     learned_port: None,
                     learned: vec![],
                 };
-                d.remember(address);
+                // A tunnel's address is this device's own loopback bridge.
+                if auth.invited.is_none() {
+                    d.remember(address);
+                }
                 trust.put(d);
             } else if let Some(d) = trust.get_mut(&device) {
                 d.name = auth.name.clone();
@@ -1874,7 +1941,8 @@ impl session::Host for Inner {
             }
         }
         match event {
-            session::Event::Code { session, device_id, name, code } => {
+            session::Event::Code { session, device_id, name, code, platform } => {
+                self.invite_code_shown(session, &name, platform);
                 let pairing = {
                     let mut st = self.state.lock().unwrap();
                     let attempt = st.sessions.get_mut(&session).map(|l| {
@@ -2018,6 +2086,9 @@ impl Inner {
             self.emit(answer(what, request, device, SendStatus::Failed));
         }
         // An offer this end answered that ended before pairing finished.
+        if !authenticated {
+            self.invite_session_ended(session, &reason);
+        }
         if !authenticated && paired && answered && !live.dialled && live.attempt.is_none() {
             self.emit(Event::PairingFinished { pairing: session, device_id: device_id.clone(), name: None, ok: false, reason: reason.clone() });
         }
@@ -2297,6 +2368,7 @@ impl Inner {
         {
             let mut c = self.connect.lock().unwrap();
             c.node = Some(node);
+            c.control_url = control_url.map(str::trim).filter(|u| !u.is_empty()).map(str::to_string);
             c.presence = if has_control { "connecting" } else { "disabled" }.into();
         }
         let me = self.me.clone();
@@ -2334,6 +2406,13 @@ impl Inner {
         }
     }
 
+    /// The control service the running node uses, or None while Connect away from home is off or has none.
+    pub(crate) fn connect_service(&self) -> Option<String> {
+        let c = self.connect.lock().unwrap();
+        c.node.as_ref()?;
+        c.control_url.clone()
+    }
+
     fn emit_connect_state(&self) {
         let (state, online) = {
             let c = self.connect.lock().unwrap();
@@ -2344,9 +2423,11 @@ impl Inner {
 
     /// The core's list of paired devices: those with a pair secret, their learned addresses, and whether a session
     /// is up already (then the node does not race for one).
-    fn sync_peers(&self) {
+    pub(crate) fn sync_peers(&self) {
         let Some(node) = self.connect.lock().unwrap().node.clone() else { return };
         let connected: HashSet<String> = self.state.lock().unwrap().connected.keys().cloned().collect();
+        // Before the trust lock: everything else takes the state's lock first.
+        let invite = self.invite_peer();
         let list: Vec<bridgey_connect::node::PeerConfig> = self
             .trust
             .lock()
@@ -2364,8 +2445,10 @@ impl Inner {
                     addresses,
                     connected: connected.contains(&d.device_id),
                     invite: false,
+                    invite_version: 0,
                 })
             })
+            .chain(invite)
             .collect();
         let _guard = self.rt.enter();
         if let Err(e) = node.set_peers(list) {
@@ -2412,6 +2495,14 @@ impl Inner {
         let token = e["token"].as_str().unwrap_or("").to_string();
         let exporter = e["exporter"].as_str().unwrap_or("").to_string();
         let quic_client = e["quicClient"].as_bool().unwrap_or(false);
+        if let Some(label) = e["peer"].as_str().filter(|p| p.starts_with(bridgey_connect_proto::invite::LABEL_PREFIX)) {
+            let session = self.next_id();
+            match self.claim_invite(label, quic_client, session) {
+                Some((id, invite)) => self.run_tunnel(node, session, port, token, tunnel, exporter, if quic_client { Role::Pair } else { Role::Accept }, quic_client, Some(id), None, Some(invite)),
+                None => node.close_tunnel(&tunnel),
+            }
+            return;
+        }
         let peer = e["peer"].as_str().map(|p| p.to_ascii_lowercase()).filter(|p| self.trust.lock().unwrap().get(p).is_some());
         let role = match (quic_client, &peer) {
             (true, Some(p)) => Role::Reconnect { device_id: p.clone() },
@@ -2421,22 +2512,28 @@ impl Inner {
             }
             (false, _) => Role::Accept,
         };
+        self.run_tunnel(node, self.next_id(), port, token, tunnel, exporter, role, quic_client, None, peer, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_tunnel(&self, node: &Arc<bridgey_connect::node::Node>, session: u64, port: u16, token: String, tunnel: String, exporter: String, role: Role, quic_client: bool, attempt: Option<u64>, peer: Option<String>, invite: Option<session::InviteTunnel>) {
         let me = self.arc();
         let node = node.clone();
         self.rt.spawn(async move {
             use tokio::io::AsyncWriteExt;
             let Ok(Ok(mut stream)) = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(("127.0.0.1", port))).await else {
                 node.close_tunnel(&tunnel);
+                me.invite_session_ended(session, "unreachable");
                 return;
             };
             if stream.write_all(format!("{token}\n").as_bytes()).await.is_err() {
                 node.close_tunnel(&tunnel);
+                me.invite_session_ended(session, "unreachable");
                 return;
             }
-            let session = me.next_id();
-            let handle = session::spawn_on(session, stream, role, me.clone(), Some(session::Tunnel { id: tunnel.clone(), exporter }));
+            let handle = session::spawn_on(session, stream, role, me.clone(), Some(session::Tunnel { id: tunnel.clone(), exporter, invite }));
             me.connect.lock().unwrap().tunnels.insert(session, tunnel);
-            me.register(session, handle, quic_client, None, peer, None);
+            me.register(session, handle, quic_client, attempt, peer, None);
         });
     }
 

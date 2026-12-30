@@ -29,6 +29,8 @@ struct PairingPrompt: Equatable {
     var token: String = ""
     var localConfirmed = false
     var remoteConfirmed = false
+    /// With an invite: the kind of device the other end says it is, which its confirm must sign.
+    var invitedPlatform: String?
 }
 
 /// A device that tried to pair while this Mac was not accepting pairings (shown for two minutes).
@@ -1250,7 +1252,8 @@ final class PairingCoordinator: ObservableObject {
                 deviceID: deviceID,
                 identityKey: identityKey
             ),
-            signature: identity.sign(authTranscript(current))
+            signature: identity.sign(authTranscript(current)),
+            platform: current.ownInvitePlatform
         ))
         publishPrompt(current)
         completeIfConfirmed(current)
@@ -1258,6 +1261,7 @@ final class PairingCoordinator: ObservableObject {
 
     /// Cancels the pairing in progress (`cancelled`), or closes its failure or success card. Connected phones stay connected.
     func cancel() {
+        endInvite()
         endAllowWait()
         endPairingSession(reason: .cancelled)
         pairingFlow = .idle
@@ -1421,6 +1425,7 @@ final class PairingCoordinator: ObservableObject {
 
     /// Shows `reason` for the user's pairing; never touches connected phones.
     private func failPairing(_ reason: PairingFailure, peerName: String? = nil, detail: String? = nil) {
+        endInvite()
         let name = peerName ?? pairingSession?.peerName ?? lastPairingPeer?.peerName ?? "Bridgey device"
         endAllowWait()
         pairingSession = nil
@@ -3324,6 +3329,7 @@ final class PairingCoordinator: ObservableObject {
                 }
             case "pairing.offer":
                 guard PairingRules.acceptsOffer(current.position) else { return }
+                if current.invite != nil { return answerInviteOffer(message, in: current) }
                 // A reconnect meant for another device (it dialled an address that is now ours):
                 // close without a pairing prompt.
                 if let target = message.targetDeviceId, target.lowercased() != deviceID.lowercased() {
@@ -3446,7 +3452,16 @@ final class PairingCoordinator: ObservableObject {
                     current.close()
                     return
                 }
-                if current.tunnel != nil, trustedIdentityKey(message.deviceId ?? "") == nil {
+                if let invite = current.invite {
+                    // Another kind of device than the link named, or one this Mac trusts already: no code at all.
+                    guard let platform = MeshInvites.accepted(message.platform, expected: invite.platform),
+                          let id = message.deviceId, id.lowercased() != deviceID.lowercased() else { throw PairingError.invalidMessage }
+                    guard trustedIdentityKey(id) == nil else {
+                        current.failure = .alreadyPaired
+                        throw PairingError.invalidMessage
+                    }
+                    current.remotePlatform = platform
+                } else if current.tunnel != nil, trustedIdentityKey(message.deviceId ?? "") == nil {
                     current.dropReason = "untrusted_tunnel"
                     current.close()
                     return
@@ -3480,6 +3495,8 @@ final class PairingCoordinator: ObservableObject {
                       let identityKey = message.identityKey,
                       let proof = message.proof,
                       let signature = message.signature else { throw PairingError.invalidMessage }
+                // The kind it signs is the kind it showed before the code; the signature below covers both.
+                if current.invite != nil, message.platform == nil || message.platform != current.remotePlatform { throw PairingError.invalidMessage }
                 guard trustedIdentityKey(remoteID).map({ $0 == identityKey }) ?? true else {
                     current.failure = .identityChanged
                     throw PairingError.invalidMessage
@@ -3594,6 +3611,7 @@ final class PairingCoordinator: ObservableObject {
                     link.remoteCamera = draftKeys[cameraFeatureKey] == true
                     link.remoteLinksOpen = draftKeys[linksOpenFeatureKey] == true
                     link.remoteUpdates = draftKeys[updatesFeatureKey] == true
+                    link.remoteMesh = decodeFeatureFlag(plaintext, meshFeatureKey)
                     if !link.remoteUpdates { link.updateStatus = nil }
                     link.remoteScreen = draftKeys[screenFeatureKey] == true
                     link.remoteScreenControl = screenControl
@@ -4370,6 +4388,7 @@ final class PairingCoordinator: ObservableObject {
         record.roundTrips = HeartbeatRoundTrips()
         healthRecords[id] = record
         macActions.disconnected(deviceID: id)
+        if current.invite != nil { endInvite() }
         if pairingSession === current {
             pairingSession = nil
             // A pairing the user confirmed says so; a reconnect the user started just connects.
@@ -4444,6 +4463,8 @@ final class PairingCoordinator: ObservableObject {
         features[cameraFeatureKey] = settings.isEnabled(.files, for: current.remoteDeviceID)
         // Draft, edition only: Update all. Always on; whether phones may start this Mac's update is in updates.status.
         features[updatesFeatureKey] = true
+        // Draft, edition only: invites any device can join, and Update all passed on once. A capability, so always on.
+        features[meshFeatureKey] = true
         // Draft, edition only: this Mac shows phone screens (Show phone screens, off by default).
         features[screenFeatureKey] = phoneScreen.enabled
         // Draft, edition only: this Mac can control a phone inside its screen stream, while it shows phone screens.
@@ -4459,7 +4480,7 @@ final class PairingCoordinator: ObservableObject {
         // Draft, edition only: the Calls window, while it is on and allowed for this phone, protocol 2 only.
         features[dialerFeatureKey] = callsAdvertised(to: current)
         // Draft, edition only: settings sync, while the global and this phone's switches are on.
-        features[settingsSyncFeatureKey] = settingsSync.advertised(for: current.remoteDeviceID)
+        features[settingsSyncFeatureKey] = settingsSync.advertised(for: current.remoteDeviceID) && !isGuest(current.remoteDeviceID)
         // Draft, edition only: Connect anywhere, while its switch is on and the core runs.
         features[connectFeatureKey] = connectAdvertised
         // Draft, edition only: binary chunk frames and a byte window (FastTransfer.swift). A capability, so always on.
@@ -4715,8 +4736,18 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func authenticateOrPrompt(_ current: Session) {
-        // A tunnel never prompts and never runs without envelope tags: it is a reconnect of a paired phone.
-        if current.tunnel != nil {
+        if current.invite != nil {
+            // The one first pairing an invite allows: committed on either side, protocol 2, a device not trusted yet.
+            guard TunnelRules.inviteAllowed(trusted: trustedIdentityKey(current.remoteDeviceID) != nil,
+                                            committed: current.committed || current.remoteCommitment != nil,
+                                            protocolVersion: current.envelopeKey == nil ? 1 : current.remoteProtocol) else {
+                current.failure = .invalid
+                current.dropReason = "tunnel_refused"
+                current.close()
+                return
+            }
+        } else if current.tunnel != nil {
+            // A tunnel never prompts and never runs without envelope tags: it is a reconnect of a paired phone.
             let trusted = trustedIdentityKey(current.remoteDeviceID) != nil
             guard TunnelRules.sessionAllowed(trusted: trusted, autoConfirms: PairingRules.autoConfirms(trusted: trusted, current.position),
                                              tagged: current.envelopeKey != nil) else {
@@ -4773,7 +4804,8 @@ final class PairingCoordinator: ObservableObject {
     private func publishPrompt(_ current: Session) {
         guard pairingSession === current, let token = current.token, let code = current.code, !current.authenticated else { return }
         let prompt = PairingPrompt(peerName: current.peerName, code: code, token: token,
-                                   localConfirmed: current.localConfirmed, remoteConfirmed: current.remoteConfirmed)
+                                   localConfirmed: current.localConfirmed, remoteConfirmed: current.remoteConfirmed,
+                                   invitedPlatform: current.remotePlatform)
         guard pairingFlow != .verification(prompt) else { return }
         pairingFlow = .verification(prompt)
         publish()
@@ -4816,8 +4848,13 @@ final class PairingCoordinator: ObservableObject {
             : [current.remoteDeviceID, deviceID, current.remoteEphemeralKey, current.localEphemeralKey]
         // A tunnel binds the signatures to its QUIC connection (bridgey-auth-v2, docs/protocol.md).
         if let exporter = current.tunnel?.exporter {
-            return ConnectCrypto.transcriptV2(sessionID: current.id, initiator: fields[0], responder: fields[1],
-                                              initiatorKey: fields[2], responderKey: fields[3], exporter: exporter)
+            let transcript = ConnectCrypto.transcriptV2(sessionID: current.id, initiator: fields[0], responder: fields[1],
+                                                        initiatorKey: fields[2], responderKey: fields[3], exporter: exporter)
+            guard let invite = current.invite else { return transcript }
+            // An invite binds its link and both kinds of device too.
+            let own = MeshInvites.ownPlatform, theirs = current.remotePlatform ?? ""
+            return MeshInvites.transcript(tunnel: transcript, hash: invite.hash, initiator: current.initiatedLocally ? own : theirs,
+                                          responder: current.initiatedLocally ? theirs : own)
         }
         return Data((["bridgey-auth-v1", current.id] + fields).joined(separator: "\0").utf8)
     }
@@ -4892,7 +4929,13 @@ final class PairingCoordinator: ObservableObject {
 
     /// Settings > Devices > Trust as my device: a device paired over the tailnet gets this Mac's switches like any other.
     /// A device whose own map says it is a server is restricted again at its next features.update.
-    func trustAsMyDevice(_ deviceID: String) {
+    /// Paired by an invite: Turn on the usual features, or with `chooseEach` every switch for it starts off. Never for a
+    /// server.
+    func trustAsMyDevice(_ deviceID: String, chooseEach: Bool = false) {
+        guard settings.invitedDevices[deviceID] != "cli" else { return }
+        if chooseEach {
+            for feature in BridgeyFeature.allCases { settings.setForDevice(deviceID, feature: feature, enabled: false) }
+        }
         settings.unmarkAgent(deviceID)
         objectWillChange.send()
         if let current = registry.session(for: deviceID) {
@@ -5185,7 +5228,170 @@ final class PairingCoordinator: ObservableObject {
             return ConnectPeer(id: device.id, side: ConnectCrypto.side(local: deviceID, remote: device.id), pairSecret: secret,
                                addresses: connect.store.addresses(device.id), connected: registry.session(for: device.id) != nil)
         }
-        connect.setPeers(peers)
+        // An invite made or opened here: the core looks for its one rendezvous ID. The end that joins is side 0.
+        let invited = inviteRun.map { run in
+            ConnectPeer(id: run.invite.label, side: run.invite.madeHere ? 1 : 0, pairSecret: run.invite.secret, addresses: [],
+                        connected: run.used, invite: true)
+        }
+        connect.setPeers(peers + (invited.map { [$0] } ?? []))
+    }
+
+    // MARK: Invites `v: 2` (MeshInvites.swift)
+
+    /// What the invite row and sheet show.
+    @Published private(set) var inviteDisplay = MeshInviteDisplay()
+    private var inviteRun: InviteRun?
+    private struct InviteRun {
+        let invite: MeshInvite
+        /// Its one tunnel came: the invite is used, whatever the answer.
+        var used = false
+        var expiry: DispatchWorkItem?
+    }
+
+    /// Make an invite for one of the person's own devices: 10 minutes, used up by the first device that answers it. A new
+    /// one replaces it.
+    func makeInvite() {
+        guard connectAdvertised, identity != nil, let url = ConnectAnywhere.controlURL,
+              let invite = MeshInvites.make(controlURL: url, name: deviceName) else {
+            inviteDisplay.problem = .needsConnect
+            return
+        }
+        startInvite(invite, for: max(0, invite.expiresAt.timeIntervalSinceNow))
+        inviteDisplay.made = invite
+    }
+
+    /// A link typed here or opened from another app: read it, then ask before anything connects.
+    func openInvite(_ link: String) {
+        guard connectAdvertised, identity != nil, let url = ConnectAnywhere.controlURL else {
+            inviteDisplay = MeshInviteDisplay(made: inviteDisplay.made, problem: .needsConnect)
+            return
+        }
+        switch MeshInvites.read(link, controlURL: url) {
+        case let .failure(problem): inviteDisplay.problem = problem
+        case let .success(invite):
+            guard invite.label != inviteRun?.invite.label else {
+                inviteDisplay.problem = .invalid
+                return
+            }
+            inviteDisplay = MeshInviteDisplay(made: inviteDisplay.made, asking: invite)
+        }
+    }
+
+    func answerInvite(_ pair: Bool) {
+        guard let invite = inviteDisplay.asking else { return }
+        inviteDisplay.asking = nil
+        guard pair else { return }
+        startInvite(invite, for: min(MeshInvites.reachWithin, max(0, invite.expiresAt.timeIntervalSinceNow)))
+        pairingFlow = .connecting(invite.name)
+        publish()
+    }
+
+    /// Cancel on the invite's sheet: the link stops working at once.
+    func cancelInvite() {
+        // Its sheet also closes when a device answers: that pairing goes on.
+        guard let run = inviteRun, run.invite.madeHere, !run.used else { return }
+        endInvite()
+    }
+
+    private func startInvite(_ invite: MeshInvite, for wait: TimeInterval) {
+        cancel()
+        crossedTarget = nil
+        lastPairingPeer = nil
+        let expiry = DispatchWorkItem { [weak self] in
+            guard let self, self.inviteRun?.invite.label == invite.label, self.inviteRun?.used == false else { return }
+            self.endInvite()
+            if !invite.madeHere { self.failPairing(.inviteUnreached, peerName: invite.name) }
+        }
+        inviteRun = InviteRun(invite: invite, expiry: expiry)
+        inviteDisplay = MeshInviteDisplay()
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: expiry)
+        diagnostics.record(category: "pairing", event: invite.madeHere ? "invite_made" : "invite_started")
+        connectSync()
+    }
+
+    private func endInvite() {
+        guard let run = inviteRun else { return }
+        run.expiry?.cancel()
+        inviteRun = nil
+        inviteDisplay.made = nil
+        connectSync()
+    }
+
+    /// The invite's one tunnel. Anything else that carries an invite's label is closed.
+    private func acceptInviteTunnel(_ tunnel: ConnectTunnel) {
+        guard identity != nil, settings.connectAway, let run = inviteRun, tunnel.peer == run.invite.label, !run.used,
+              tunnel.quicClient != run.invite.madeHere, Date() < run.invite.expiresAt,
+              let port = NWEndpoint.Port(rawValue: tunnel.port) else {
+            BridgeyLog.transport.notice("connect invite tunnel refused")
+            connect.command(["c": "close", "tunnel": tunnel.id])
+            return
+        }
+        let invite = run.invite
+        inviteRun?.used = true
+        run.expiry?.cancel()
+        inviteDisplay.made = nil
+        connectSync()
+        let connection = NWConnection(host: NWEndpoint.Host("127.0.0.1"), port: port, using: .tcp)
+        let current = Session(connection: connection, peerName: invite.madeHere ? "Bridgey device" : invite.name)
+        // The label names no device: who is there is what the pairing finds out.
+        current.tunnel = ConnectTunnel(id: tunnel.id, port: tunnel.port, token: tunnel.token, exporter: tunnel.exporter, route: tunnel.route,
+                                       relay: tunnel.relay, vpn: tunnel.vpn, quicClient: tunnel.quicClient, peer: nil)
+        current.invite = invite
+        current.initiatedLocally = tunnel.quicClient
+        current.tagSender = deviceID
+        if tunnel.quicClient {
+            current.id = UUID().uuidString.lowercased()
+            current.privateKey = P256.KeyAgreement.PrivateKey()
+            current.localEphemeralKey = current.privateKey!.publicKey.x963Representation.base64EncodedString()
+            current.committed = true
+        }
+        registry.addPending(current, initiatedLocally: tunnel.quicClient)
+        pairingSession = current
+        scheduleConnectionTimeout(for: current)
+        configure(current) { [weak self, weak current] in
+            guard let self, let current else { return }
+            current.connection.send(content: Data((tunnel.token + "\n").utf8), completion: .contentProcessed { _ in })
+            guard tunnel.quicClient else { return }
+            current.send(PairingMessage(
+                kind: "pairing.offer",
+                sessionId: current.id,
+                deviceId: self.deviceID,
+                deviceName: self.deviceName,
+                commitment: SessionSecurity.commitment(sessionID: current.id, publicKey: current.localEphemeralKey),
+                protocolVersion: SessionSecurity.protocolVersion,
+                platform: current.ownInvitePlatform
+            ))
+        }
+    }
+
+    /// The one offer on the tunnel of an invite made here: a committed first pairing from a device this Mac does not trust
+    /// yet, that says which kind of device it is. Anything else closes the tunnel, and the invite is used.
+    private func answerInviteOffer(_ message: PairingMessage, in current: Session) {
+        let id = message.deviceId ?? ""
+        let trusted = trustedIdentityKey(id) != nil
+        guard current.invite?.madeHere == true, !id.isEmpty, id.lowercased() != deviceID.lowercased(),
+              let platform = MeshInvites.accepted(message.platform, expected: nil),
+              TunnelRules.inviteAllowed(trusted: trusted, committed: message.publicKey == nil && message.commitment != nil,
+                                        protocolVersion: message.protocolVersion ?? 1),
+              inboundPairingLimiter.tryAcquire() else {
+            current.failure = trusted ? .alreadyPaired : .invalid
+            current.dropReason = "untrusted_tunnel"
+            current.close()
+            return
+        }
+        current.id = message.sessionId
+        current.peerName = sanitizedPeerName(message.deviceName, fallback: "Bridgey device")
+        current.remoteDeviceID = id
+        current.remoteProtocol = message.protocolVersion ?? 1
+        current.remotePlatform = platform
+        let key = P256.KeyAgreement.PrivateKey()
+        current.privateKey = key
+        current.localEphemeralKey = key.publicKey.x963Representation.base64EncodedString()
+        current.remoteCommitment = message.commitment
+        current.send(PairingMessage(
+            kind: "pairing.answer", sessionId: current.id, deviceId: deviceID, deviceName: deviceName,
+            publicKey: current.localEphemeralKey, protocolVersion: SessionSecurity.protocolVersion, platform: current.ownInvitePlatform
+        ))
     }
 
     /// A tunnel is up: run a session on its loopback bridge, exactly as on a LAN socket. The QUIC
@@ -5200,6 +5406,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func acceptTunnel(_ tunnel: ConnectTunnel) {
+        if tunnel.peer?.hasPrefix(MeshInvites.labelPrefix) == true { return acceptInviteTunnel(tunnel) }
         guard identity != nil, settings.connectAway, tunnel.peer.map({ disconnectHold.holds($0) }) != true,
               let port = NWEndpoint.Port(rawValue: tunnel.port) else {
             connect.command(["c": "close", "tunnel": tunnel.id])
@@ -5811,6 +6018,13 @@ final class PairingCoordinator: ObservableObject {
 
     private func quickActionsStatus(_ text: String) { quickActions.showStatus(text) }
 
+    /// Guest pairing's own field on the trust record, read by name while that field may not exist: a guest never counts for
+    /// Update all or settings sync, and never uses an invite.
+    func isGuest(_ deviceID: String) -> Bool {
+        guard let device = trustRegistry.devices.first(where: { $0.id == deviceID }) else { return false }
+        return Mirror(reflecting: device).children.first { $0.label == "guest" || $0.label == "isGuest" }?.value as? Bool ?? false
+    }
+
     // MARK: Update all (draft updates_draft1)
 
     /// A phone's features.update showed `updates_draft1`: send it this Mac's status now.
@@ -5839,6 +6053,12 @@ final class PairingCoordinator: ObservableObject {
     @discardableResult
     func sendUpdatesStart(_ request: UpdateStartRequest, to deviceID: String) -> Bool {
         guard phoneSupportsUpdates(deviceID), let current = registry.session(for: deviceID) else { return false }
+        // Only a device that shows mesh_draft1 hears which run this is.
+        var request = request
+        if registry.state(for: deviceID)?.remoteMesh != true {
+            request.runID = nil
+            request.forward = false
+        }
         return sendQuickPayload(kind: "updates.start", payload: request.payload, to: current)
     }
 
@@ -5894,7 +6114,15 @@ final class PairingCoordinator: ObservableObject {
         }
         settingsSync.remoteEnabled = { [weak self] id in self?.registry.state(for: id)?.remoteSettingsSync == true }
         settingsSync.peerIsMac = { [weak self] id in self?.registry.state(for: id)?.remoteHandoffTakeover == true }
-        settingsSync.connectedPhones = { [weak self] in self?.registry.connectedIDs ?? [] }
+        // Never a guest or a restricted device; and one paired by link takes no part in relays.
+        settingsSync.connectedPhones = { [weak self] in
+            guard let self else { return [] }
+            return self.registry.connectedIDs.filter { !self.settings.isAgent($0) && !self.isGuest($0) }
+        }
+        settingsSync.relaysWith = { [weak self] id in
+            guard let self else { return false }
+            return !self.settings.isAgent(id) && !self.isGuest(id) && self.settings.invitedDevices[id] == nil
+        }
         settingsSync.peerName = { [weak self] id in self?.settingsSyncPeerName(id) ?? "" }
         // Permissions are never granted remotely: a synced feature that is on here but lacks one waits.
         // Focus sharing needs no permission on the Mac (the Focus filter and the Shortcuts action report it).
@@ -6936,6 +7164,11 @@ final class PairingCoordinator: ObservableObject {
         // A first pairing over the tailnet starts restricted, whatever the device says it is: everything off until the
         // person taps Trust as my device (Settings > Devices). Being on the tailnet grants nothing by itself.
         // A new identity key counts too, also under a device ID this Mac already trusts (the ID is the other device's choice).
+        // Paired by an invite: the kind it signed is kept apart, and it starts the same way, whatever it is.
+        if current.invite != nil, let platform = current.remotePlatform {
+            settings.markInvited(current.remoteDeviceID, platform: platform)
+            settings.markAgent(current.remoteDeviceID)
+        }
         if trustedIdentityKey(current.remoteDeviceID) != identityKey, current.tunnel == nil, let host = current.remoteHost, TailnetStatus.isTailnet(host) {
             settings.markAgent(current.remoteDeviceID)
             sendFeatureState(to: current)
@@ -7322,6 +7555,11 @@ final class Session {
     var heartbeatSupported = false
     /// Connect anywhere: the QUIC tunnel this session runs on (nil for today's TCP).
     var tunnel: ConnectTunnel?
+    /// The one tunnel of an invite `v: 2`, and the kind of device the other end says it is.
+    var invite: MeshInvite?
+    var remotePlatform: String?
+    /// This Mac's kind, on the pairing frames of an invite only.
+    var ownInvitePlatform: String? { invite == nil ? nil : MeshInvites.ownPlatform }
     /// A LAN first upgrade dial (LanFirst.swift) to a device that is already connected over a tunnel or VPN.
     var lanUpgrade = false
     /// connect.setup: this side's contribution while an exchange is open.

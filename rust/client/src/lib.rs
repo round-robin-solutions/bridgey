@@ -16,6 +16,7 @@ mod discovery;
 pub mod events;
 pub mod fast;
 pub mod features;
+pub mod invite;
 pub mod ffi;
 pub mod folders;
 pub mod notifications;

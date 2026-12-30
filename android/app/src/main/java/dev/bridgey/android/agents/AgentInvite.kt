@@ -23,6 +23,9 @@ const val INVITE_SKEW_MILLIS = 60_000L
 /** The core's label for an invite peer: `invite:<rdv>`. */
 const val INVITE_PEER_PREFIX = "invite:"
 
+/** The same for a `v: 2` invite: `invite2:<rdv>`. */
+const val MESH_INVITE_PEER_PREFIX = "invite2:"
+
 class AgentInvite(
     /** The 32 random bytes; never logged or shown. */
     val secret: ByteArray,
@@ -31,9 +34,11 @@ class AgentInvite(
     val name: String,
     val platform: String,
     val expiresAtMillis: Long,
+    /** Set for an invite `v: 2` (MeshInvite.kt); null for a server's `v: 1` invite. */
+    val second: SecondInvite? = null,
 ) {
     val rdv: String = inviteRdv(secret)
-    val peerLabel: String get() = INVITE_PEER_PREFIX + rdv
+    val peerLabel: String get() = second?.label ?: (INVITE_PEER_PREFIX + rdv)
 }
 
 sealed interface InviteParse {

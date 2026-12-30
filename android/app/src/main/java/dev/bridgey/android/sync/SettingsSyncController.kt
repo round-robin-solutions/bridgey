@@ -71,6 +71,8 @@ class SettingsSyncController(
         fun connected(): Collection<String>
         /** The device's latest features.update shows settings_sync_draft1 true. */
         fun remoteOn(deviceId: String): Boolean
+        /** A device of one's own in full: not paired by link, not a server, not a guest. */
+        fun relaysWith(deviceId: String): Boolean = true
     }
 
     /** What a received settings.* message means for the session. */
@@ -108,6 +110,7 @@ class SettingsSyncController(
         this.settings = settings
         engine = SettingsSyncEngine(
             localDeviceId, clock, PreferencesStore(), settings, { mutableSwitches.value.excluded }, AnswerStore(), isPhone,
+            relaysWith = { transport?.relaysWith(it) ?: false },
         )
         publish()
     }
@@ -236,7 +239,15 @@ class SettingsSyncController(
                 diagnostics("payload_rejected", SettingsErrorCodes.UNSUPPORTED_SCHEMA, deviceId)
                 return
             }
-            is SettingsPayloadDecoding.Records -> decoded
+            is SettingsPayloadDecoding.Records -> {
+                val latest = clock() + SETTINGS_FUTURE_LIMIT_MILLIS
+                val sane = decoded.records.filterValues { it.changedAt <= latest }
+                if (sane.size != decoded.records.size) {
+                    send(deviceId, SettingsSyncKinds.ERROR, settingsErrorPayload(SettingsErrorCodes.INVALID_MESSAGE))
+                    diagnostics("record_refused", "far_ahead", deviceId)
+                }
+                decoded.copy(records = sane)
+            }
         }
         val receipt = if (kind == SettingsSyncKinds.SNAPSHOT) {
             current.receiveSnapshot(deviceId, records.records, records.waiting, records.first, records.new)

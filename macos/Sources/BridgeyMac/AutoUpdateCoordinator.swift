@@ -420,9 +420,9 @@ final class AutoUpdateCoordinator: ObservableObject {
     }
 
     /// Another device started this Mac's update automatically (`updates.start` with `auto`, accepted).
-    func peerStarted(by deviceID: String) {
-        guard let pairing, let updater else { return }
-        let name = pairing.phoneName(deviceID)
+    /// `name`: who to say it was (the sender, or the device behind it when that one said so itself).
+    func peerStarted(by deviceID: String, name: String) {
+        guard let updater else { return }
         lastPeerStart = clock()
         save(AutoPeerMarker(fromBuild: updater.buildNumber, by: name, at: clock()), Self.markerKey)
         record(.updateAutoStartedBy, deviceID: deviceID, device: name, content: nil)
@@ -551,12 +551,14 @@ extension UpdateRunFailure {
         case .noAnswer: "no_answer"
         case .lostConnection: "lost_connection"
         case .noReturn: "no_return"
+        case .timedOut: "timed_out"
+        case .notConfirmed: "not_confirmed"
         }
     }
 
     init?(wireKey: String) {
         guard let match = [UpdateRunFailure.disabled, .rateLimited, .manual, .busy, .other, .check, .download, .safety, .installer,
-                           .cancelled, .noAnswer, .lostConnection, .noReturn].first(where: { $0.wireKey == wireKey }) else { return nil }
+                           .cancelled, .noAnswer, .lostConnection, .noReturn, .timedOut, .notConfirmed].first(where: { $0.wireKey == wireKey }) else { return nil }
         self = match
     }
 }

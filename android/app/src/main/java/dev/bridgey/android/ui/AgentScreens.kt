@@ -104,6 +104,10 @@ data class AgentPageState(
     val now: Long,
     /** Paired over the tailnet and restricted until trusted: shows Trust as my device. */
     val overTailnet: Boolean = false,
+    /** Paired by an invite `v: 2`: a permanent label. */
+    val byInvite: Boolean = false,
+    /** A device of one's own paired by an invite, with everything off: what to turn on is all its page offers. */
+    val inviteRestricted: Boolean = false,
     /** Why it cannot take a file from this phone now; null when it can. */
     val filesBlocked: ServerFilesBlock? = null,
     /** Files on their way to or from it. */
@@ -120,6 +124,8 @@ class AgentPageActions(
     val export: () -> Unit = {},
     val clear: () -> Unit = {},
     val trustAsDevice: () -> Unit = {},
+    /** Turn on the usual features (false) or start with every switch off (true), for a device paired by an invite. */
+    val liftInvite: (chooseEach: Boolean) -> Unit = {},
     val sendFile: () -> Unit = {},
     /** Says why Send file cannot run. */
     val explain: (String) -> Unit = {},
@@ -166,7 +172,7 @@ fun AgentDeviceScreen(state: AgentPageState, actions: AgentPageActions, snackbar
             ) { shown ->
                 val padding = PaddingValues(bottom = navBottom + 24.dp)
                 when (shown) {
-                    AgentTab.PERMISSIONS -> AgentPermissions(state, padding, onTrust = actions.trustAsDevice, onSwitch = { grant, on ->
+                    AgentTab.PERMISSIONS -> AgentPermissions(state, padding, onTrust = actions.trustAsDevice, onLift = actions.liftInvite, onSwitch = { grant, on ->
                         if (on) asking = grant else actions.setGrant(grant, false, null)
                     }, onPreset = { askingPreset = it })
                     AgentTab.ACTIVITY -> AgentActivity(state, padding, actions.live, actions.export) { clearing = true }
@@ -283,7 +289,8 @@ private fun AgentHeader(state: AgentPageState) {
                 modifier = Modifier.semantics { heading() },
             )
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusPill(stringResource(R.string.agent_badge), BridgeyIcons.Terminal, Tint.PURPLE)
+                if (state.byInvite) StatusPill(stringResource(R.string.mesh_paired_by_link), BridgeyIcons.Link, Tint.PURPLE)
+                else StatusPill(stringResource(R.string.agent_badge), BridgeyIcons.Terminal, Tint.PURPLE)
                 RoutePill(state.ring.state, ringStatusLabel(state.ring), state.ring.route)
             }
             state.info.os?.takeIf { it.isNotBlank() }?.let { os ->
@@ -341,6 +348,7 @@ private fun AgentPermissions(
     onSwitch: (AgentGrant, Boolean) -> Unit,
     onPreset: (GrantPreset) -> Unit,
     onTrust: () -> Unit = {},
+    onLift: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     var confirmTrust by remember { mutableStateOf(false) }
@@ -374,6 +382,28 @@ private fun AgentPermissions(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).testTag("agent-trust-as-device"),
                 ) {}
             }
+        }
+        if (state.inviteRestricted) {
+            // Not a server: the agent permissions below would mean nothing to it.
+            item(key = "lift") {
+                RowGroup {
+                    row { shape ->
+                        ListRow(
+                            shape = shape, title = stringResource(R.string.mesh_usual), detail = null,
+                            icon = BridgeyIcons.CheckCircle, tint = Tint.GREEN, onClick = { onLift(false) }, role = Role.Button,
+                            modifier = Modifier.testTag("mesh-usual-features"),
+                        ) {}
+                    }
+                    row { shape ->
+                        ListRow(
+                            shape = shape, title = stringResource(R.string.mesh_choose), detail = null,
+                            icon = BridgeyIcons.Devices, tint = Tint.BLUE, onClick = { onLift(true) }, role = Role.Button,
+                            modifier = Modifier.testTag("mesh-choose-features"),
+                        ) {}
+                    }
+                }
+            }
+            return@LazyColumn
         }
         if (state.showPresets) {
             item(key = "presets") {
@@ -657,7 +687,6 @@ fun InviteEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
     ListRow(
         shape = RoundedCornerShape(16.dp),
         title = stringResource(R.string.agent_invite_title),
-        detail = stringResource(R.string.agent_invite_detail),
         icon = BridgeyIcons.Public,
         tint = Tint.PURPLE,
         compact = true,
@@ -684,6 +713,8 @@ fun InviteDialog(
     readClipboard: () -> String,
     onScan: () -> Unit,
     onDismiss: () -> Unit,
+    /** Make an invite here instead; false when Connect away from home is off. */
+    onMake: () -> Boolean = { false },
 ) {
     val colors = BridgeyTheme.colors
     var text by rememberSaveable { mutableStateOf(initial.orEmpty()) }
@@ -712,9 +743,8 @@ fun InviteDialog(
         text = {
             Column(Modifier.semantics { testTagsAsResourceId = true }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (confirming != null) {
-                    Text(stringResource(R.string.agent_invite_confirm_body), style = BridgeyType.bodyText, color = colors.onSurfaceVariant)
+                    Text(stringResource(if (confirming.second != null) R.string.mesh_invite_confirm_body else R.string.agent_invite_confirm_body), style = BridgeyType.bodyText, color = colors.onSurfaceVariant)
                 } else {
-                    Text(stringResource(R.string.agent_invite_paste), style = BridgeyType.bodyText, color = colors.onSurfaceVariant)
                     OutlinedTextField(
                         value = text,
                         onValueChange = { text = it.take(2_048); problem = null },
@@ -728,6 +758,11 @@ fun InviteDialog(
                         TonalPillButton(stringResource(R.string.agent_invite_scan), onScan, Modifier.testTag("agent-invite-scan"), tint = Tint.PURPLE)
                         TonalPillButton(stringResource(R.string.agent_invite_paste_button), { text = readClipboard().take(2_048); problem = null }, tint = Tint.NEUTRAL)
                     }
+                    TonalPillButton(
+                        stringResource(R.string.mesh_invite_make),
+                        { if (onMake()) onDismiss() else problem = InviteProblem.NEEDS_CONNECT },
+                        Modifier.testTag("mesh-invite-make"),
+                    )
                 }
                 AnimatedVisibility(
                     visible = problem != null,

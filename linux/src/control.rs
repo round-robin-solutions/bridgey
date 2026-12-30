@@ -63,6 +63,7 @@ fn state(app: &Rc<App>) -> Value {
         "pairing": match &st.pairing {
             None => json!(null),
             Some(Pairing::Waiting { name, .. }) => json!({"state": "waiting", "name": name}),
+            Some(Pairing::Invite { made, .. }) => json!({"state": if made.is_some() { "invite" } else { "joining" }}),
             Some(Pairing::Code { code, name, .. }) => json!({"state": "code", "code": code, "name": name}),
             Some(Pairing::Done { name }) => json!({"state": "done", "name": name}),
             Some(Pairing::Failed { reason }) => json!({"state": "failed", "reason": reason}),

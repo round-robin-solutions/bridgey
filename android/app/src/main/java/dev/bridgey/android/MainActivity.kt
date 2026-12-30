@@ -720,6 +720,7 @@ private fun BridgeyApp(
     var pairDialog by rememberSaveable { mutableStateOf(false) }
     // Remote pairing by invite: null hidden, "" the paste field, else the link that opened Bridgey.
     var inviteDialog by rememberSaveable { mutableStateOf<String?>(null) }
+    var forwardChanges by remember { mutableStateOf(0) }
     var presetsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var askOpen by remember { mutableStateOf<Pair<String, String>?>(null) }
     val agentChanges by pairing.agents.changes.collectAsStateWithLifecycle()
@@ -1173,6 +1174,8 @@ private fun BridgeyApp(
                                 runningActions = macRunning.filter { it.first == ring.deviceId }.map { it.second }.toSet(),
                                 health = remember(healthTick, now, ring.deviceId, isConnected) { ring.deviceId?.let(pairing::healthOf) },
                                 screen = screenState.takeIf { it.deviceId == ring.deviceId },
+                                byInvite = ring.deviceId?.let(pairing::pairedByInvite) == true,
+                                mayForward = remember(ring.deviceId, forwardChanges) { ring.deviceId?.takeIf(pairing::canForward)?.let { pairing.forwardFacts(it).mayForward } },
                                 sync = ring.deviceId?.let { id ->
                                     dev.bridgey.android.ui.DeviceSyncState(
                                         on = syncUi.switches.devices[id] != false,
@@ -1219,6 +1222,7 @@ private fun BridgeyApp(
                                 stopScreen = { screenHub?.stop(dev.bridgey.android.screen.ScreenStopReason.USER) },
                                 runMacAction = { id, value -> ring.deviceId?.let { pairing.macActions.run(it, id, value) } },
                                 setSync = { on -> ring.deviceId?.let { pairing.settingsSync.setDeviceEnabled(it, on) } },
+                                setMayForward = { on -> ring.deviceId?.let { pairing.setMayForward(it, on); forwardChanges++ } },
                                 openChoice = { choice -> ring.deviceId?.let { showDeviceChoice(choice, it) } },
                                 live = liveActionsFor(route.deviceId),
                                 timeline = timeline.copy(devicePages = emptySet()),
@@ -1754,7 +1758,7 @@ private fun BridgeyApp(
         dev.bridgey.android.ui.InviteDialog(
             initial = link.ifEmpty { null },
             parse = { text ->
-                when (val result = dev.bridgey.android.agents.parseInvite(text, agentHooks.controlUrl, System.currentTimeMillis())) {
+                when (val result = dev.bridgey.android.agents.MeshInvites.read(text, agentHooks.controlUrl, System.currentTimeMillis())) {
                     is dev.bridgey.android.agents.InviteParse.Ok ->
                         if (pairing.inviteReady()) result.invite to null else null to dev.bridgey.android.ui.InviteProblem.NEEDS_CONNECT
                     dev.bridgey.android.agents.InviteParse.Expired -> null to dev.bridgey.android.ui.InviteProblem.EXPIRED
@@ -1769,7 +1773,13 @@ private fun BridgeyApp(
                 context.startActivity(android.content.Intent(context, dev.bridgey.android.agents.InviteScanActivity::class.java))
             },
             onDismiss = { inviteDialog = null },
+            onMake = { pairing.makeInvite(agentHooks.controlUrl) },
         )
+    }
+    val madeInvite by pairing.madeInvite.collectAsStateWithLifecycle()
+    // Gone as soon as a device answers; the code has its own sheet.
+    madeInvite?.let { made ->
+        dev.bridgey.android.ui.MadeInviteDialog(made, onShare = { dev.bridgey.android.ui.shareInvite(context, made.link) }, onCancel = pairing::cancelInvite)
     }
 
     askOpen?.let { open ->
@@ -1881,6 +1891,8 @@ private fun AgentRoute(
             grants = grants,
             activity = activity,
             showPresets = showPresets,
+            byInvite = remember(deviceId, changes) { pairing.pairedByInvite(deviceId) },
+            inviteRestricted = remember(deviceId, changes) { pairing.inviteRestricted(deviceId) },
             folderName = dev.bridgey.android.agents.agentFolderName(ring.name),
             now = now,
             overTailnet = remember(deviceId, changes) { pairing.pairedOverTailnet(deviceId) },
@@ -1897,6 +1909,7 @@ private fun AgentRoute(
             export = { export.launch("bridgey-activity-${dev.bridgey.android.agents.agentFolderName(ring.name)}.json") },
             clear = { Thread { hub.clearActivity(deviceId) }.start() },
             trustAsDevice = { pairing.trustAsMyDevice(deviceId); back() },
+            liftInvite = { chooseEach -> pairing.liftInviteRestriction(deviceId, chooseEach) },
             sendFile = sendFile,
             explain = explain,
             live = liveActions,

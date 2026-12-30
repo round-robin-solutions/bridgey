@@ -168,6 +168,13 @@ pub struct TrustedDevice {
     pub learned_port: Option<u16>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub learned: Vec<LearnedAddress>,
+    /// `invite` for a device paired by an invite `v: 2` (mesh_draft1). A fact of its own, kept for good, never folded
+    /// into the platform: everything is off for such a device until the person turns it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paired_by: Option<String>,
+    /// The person chose Turn on the usual features for a device paired by an invite: it follows the defaults from then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub usual_features: bool,
 }
 
 /// One of a device's own addresses (connect.addresses): an IP, `lan`, `vpn` or `public6`, and the VPN's name.
@@ -199,9 +206,17 @@ impl TrustedDevice {
         self.addresses.truncate(ADDRESSES_PER_DEVICE);
     }
 
-    /// The local policy for this device: defaults overlaid with its own switches.
+    pub fn by_invite(&self) -> bool {
+        self.paired_by.as_deref() == Some("invite")
+    }
+
+    /// The local policy for this device: defaults overlaid with its own switches. A device paired by an invite has no
+    /// defaults until the person turns on the usual features, and a server paired by one gets nothing at all.
     pub fn policy(&self, defaults: &FeatureMap) -> FeatureMap {
-        let mut map = defaults.clone();
+        if self.by_invite() && self.platform.as_deref() == Some("cli") {
+            return FeatureMap::all_off();
+        }
+        let mut map = if self.by_invite() && !self.usual_features { FeatureMap::all_off() } else { defaults.clone() };
         for (key, on) in &self.features {
             map.set(key, *on);
         }
@@ -309,6 +324,27 @@ mod tests {
     }
 
     #[test]
+    fn a_device_paired_by_an_invite_gets_nothing_until_the_person_turns_it_on() {
+        let mut defaults = FeatureMap::all_off();
+        defaults.set("clipboard", true);
+        let record = |platform: &str| -> TrustedDevice {
+            serde_json::from_value(serde_json::json!({"deviceId": crypto::uuid4(), "name": "x", "platform": platform, "identityKey": "k", "protocol": 2, "pairedAtMs": 1, "pairedBy": "invite"})).unwrap()
+        };
+        let mut pc = record("windows");
+        assert!(!pc.policy(&defaults).get("clipboard"));
+        pc.features.insert("files".into(), true);
+        assert!(pc.policy(&defaults).get("files") && !pc.policy(&defaults).get("clipboard"));
+        pc.usual_features = true;
+        assert!(pc.policy(&defaults).get("clipboard"));
+        // A server never gets anything here, whatever a record says.
+        let mut server = record("cli");
+        server.usual_features = true;
+        server.features.insert("files".into(), true);
+        assert!(!server.policy(&defaults).get("clipboard") && !server.policy(&defaults).get("files"));
+        assert!(serde_json::to_string(&pc).unwrap().contains("\"pairedBy\":\"invite\""));
+    }
+
+    #[test]
     fn trust_round_trips_and_repairing_keeps_switches() {
         let storage = MemoryStorage::default();
         let mut store = TrustStore::load(&storage).unwrap();
@@ -326,6 +362,8 @@ mod tests {
             pair_secret: None,
             learned_port: None,
             learned: vec![],
+            paired_by: None,
+            usual_features: false,
         };
         store.put(device("k1"));
         store.get_mut(&id).unwrap().features.insert("clipboard".into(), false);
@@ -354,6 +392,8 @@ mod tests {
             pair_secret: None,
             learned_port: None,
             learned: vec![],
+            paired_by: None,
+            usual_features: false,
         };
         for i in 0..6 {
             d.remember(KnownAddress { host: format!("10.0.0.{i}"), port: 42458, source: "outbound".into(), last_seen_ms: i });

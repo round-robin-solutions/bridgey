@@ -50,6 +50,8 @@ data class ConnectPeer(
     val addresses: List<LearnedAddress>,
     val connected: Boolean,
     val invite: Boolean = false,
+    /** With [invite]: 2 for an invite any device can join, with derivation labels of its own; else a server's. */
+    val inviteVersion: Int = 1,
 )
 
 sealed interface ConnectStatus {
@@ -164,7 +166,7 @@ class ConnectAnywhere(
                 .put("side", peer.side)
                 .put("pairSecret", Base64.getEncoder().encodeToString(peer.pairSecret))
                 .put("connected", peer.connected)
-                .apply { if (peer.invite) put("invite", true) }
+                .apply { if (peer.invite) put("invite", true).put("inviteVersion", peer.inviteVersion) }
                 .put("addresses", JSONArray(peer.addresses.map { address ->
                     JSONObject().put("a", address.a).put("p", address.port).put("kind", address.kind).apply { address.vpn?.let { put("vpn", it) } }
                 }))

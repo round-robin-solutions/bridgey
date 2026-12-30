@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -118,6 +119,10 @@ data class DeviceState(
     val screen: dev.bridgey.android.screen.ScreenShareState? = null,
     /** Settings sync with this device; null hides the row. */
     val sync: DeviceSyncState? = null,
+    /** Paired by an invite `v: 2`: a permanent label. */
+    val byInvite: Boolean = false,
+    /** May start updates for this phone's other devices; null where it never may. */
+    val mayForward: Boolean? = null,
     /** Why the features that are not [available] are not. */
     val blocked: Map<BridgeyFeature, ActionBlock> = emptyMap(),
     /** It is away, and files for it can wait on this phone. */
@@ -155,6 +160,7 @@ class DeviceActions(
     /** Runs one Mac action; the value only for volume_set. */
     val runMacAction: (String, Int?) -> Unit = { _, _ -> },
     val setSync: (Boolean) -> Unit = {},
+    val setMayForward: (Boolean) -> Unit = {},
     /** Opens the Settings card that holds one of this device's choices, at its chip. */
     val openChoice: (DeviceChoice) -> Unit = {},
     val live: LiveActions = LiveActions(),
@@ -329,6 +335,7 @@ private fun DeviceHeader(state: DeviceState) {
                 modifier = Modifier.semantics { heading() },
             )
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.byInvite) StatusPill(stringResource(R.string.mesh_paired_by_link), BridgeyIcons.Link, Tint.PURPLE)
                 RoutePill(state.ring.state, ringStatusLabel(state.ring), state.ring.route)
                 state.battery?.let { battery ->
                     val description = stringResource(
@@ -554,6 +561,16 @@ private fun PermissionsList(state: DeviceState, actions: DeviceActions, contentP
                             onClickLabel = stringResource(R.string.device_permissions_change),
                             searchable = false,
                         ) { Icon(BridgeyIcons.ChevronRight, null, tint = BridgeyTheme.colors.onSurfaceVariant) }
+                    }
+                }
+                state.mayForward?.let { on ->
+                    row { shape ->
+                        ListRow(
+                            shape = shape, title = stringResource(R.string.mesh_forward), detail = null,
+                            icon = BridgeyIcons.Sync, tint = if (on) Tint.BLUE else Tint.NEUTRAL, compact = true,
+                            onClick = { actions.setMayForward(!on) }, role = Role.Switch, searchable = false,
+                            modifier = Modifier.testTag("mesh-forward"),
+                        ) { BridgeySwitch(checked = on, onCheckedChange = null) }
                     }
                 }
             }

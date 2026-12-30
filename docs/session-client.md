@@ -225,6 +225,26 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 `include/bridgey_core.h` is generated: `BRIDGEY_WRITE_HEADER=1 cargo test -p bridgey-client --test header`. The
 recorded session is regenerated with `BRIDGEY_WRITE_VECTORS=1 cargo test -p bridgey-client --lib vectors`.
 
+## Invites
+
+`Client::invite` (C: `bridgey_invite`, JSON in and out) pairs with a device that is somewhere else, by an invite `v: 2`
+([protocol.md](protocol.md#invites-for-every-device)). It needs Connect away from home on, with a control service.
+
+| `op` | Answer |
+| --- | --- |
+| `make` | `id`, `link`, `qr` (rows of `0` and `1`, no quiet zone), `expiresAt` (Unix ms). It replaces an earlier invite |
+| `accept` with `link` | `id`, `name`, `platform`: what the link says, for the screen before the code |
+| `cancel` with `id` | The invite stops working at once |
+| `usual` with `deviceId` | The device follows this one's usual switches from now on. Refused for a server |
+
+A refusal is `{"ok":false,"error":...}`: `connect_off`, `invalid`, `version_1` (a server's invite, for a phone), `expired`,
+`other_service`, `own`, `unknown` or `server`. `id` is the pairing ID that `PairingCode`, `PairingFinished`,
+`bridgey_pair_confirm` and `bridgey_pair_cancel` use. The snapshot has `invite` (`id`, `joining`, `expiresAt`, `name`, `platform`,
+`codeShown`, never the link), and each device has `pairedBy` and `usualFeatures`. Reasons that only an invite gives:
+`invite_expired`, `invite_unreached`, `already_paired`, `invite_platform`.
+
+Never log the link: it is the invite.
+
 ## Not covered yet
 
 - This device's own screen on the phone (`screen_control_draft1`, `display.*`), with Windows as the source. It needs
@@ -238,6 +258,5 @@ recorded session is regenerated with `BRIDGEY_WRITE_VECTORS=1 cargo test -p brid
 - A live pairing with the shipping apps on real devices or an emulator; the checks above are on the wire format
   and shared code.
 - Tailnet discovery (Tailscale's own addresses are learned through `connect.addresses`).
-- Remote pairing by invite (the agent CLI's); pairing stays on the local network.
 - Clipboard files, sending folders with a root, resuming a folder, and resuming a file.
 - Link-local IPv6 addresses from DNS-SD are skipped (no scope ID is tracked).

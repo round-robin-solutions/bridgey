@@ -180,11 +180,19 @@ struct UpdateStartRequest: Equatable {
     let requestID: String
     var retry = false
     var auto = false
+    /// mesh_draft1: the Update all this start belongs to, the same on every device it reaches.
+    var runID: String?
+    /// mesh_draft1: from the device that started the run, which may be passed on once. A copy passed on has it false.
+    var forward = false
 
     var payload: [String: Any] {
         var payload: [String: Any] = ["version": 1, "requestId": requestID]
         if retry { payload["retry"] = true }
         if auto { payload["auto"] = true }
+        if let runID {
+            payload["runId"] = runID
+            if forward { payload["forward"] = true }
+        }
         return payload
     }
 
@@ -202,6 +210,9 @@ struct UpdateStartRequest: Equatable {
         case let .value(auto): request.auto = auto
         case .absent: break
         }
+        // A malformed runId or forward never costs the update itself: it only means "do not pass on".
+        request.runID = updateRequestID(object["runId"])
+        request.forward = request.runID != nil && jsonBool(object["forward"]) == true
         return request
     }
 }

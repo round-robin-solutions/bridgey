@@ -146,6 +146,8 @@ enum UpdateRunFailure: String, Codable, Equatable {
     case check, download, safety, installer, cancelled
     // Seen from here.
     case noAnswer, lostConnection, noReturn
+    // Connected, but its update stopped getting anywhere, or nobody confirmed it there.
+    case timedOut, notConfirmed
 }
 
 enum UpdateRunStep: Codable, Equatable {
@@ -208,6 +210,8 @@ struct UpdateRunItem: Codable, Equatable, Identifiable {
     var requestID: String?
     /// Optional so runs saved by older builds still load.
     var isComputer: Bool? = nil
+    /// The last time it got further: a new step, or more of the download. Optional for the same reason.
+    var movedAt: Date? = nil
 
     var canRetry: Bool {
         guard !isLocal else { return false }
@@ -219,6 +223,7 @@ struct UpdateRunItem: Codable, Equatable, Identifiable {
 
     fileprivate mutating func move(_ next: UpdateRunStep, now: Date) {
         if next.kind != step.kind { stepSince = now }
+        if next != step { movedAt = now }
         step = next
     }
 }
@@ -235,6 +240,11 @@ struct UpdateRun: Codable, Equatable {
     static let answerTimeout: TimeInterval = 20
     static let lostAfter: TimeInterval = 180
     static let returnTimeout: TimeInterval = 900
+    /// A device that stays connected but does not get on with its step (docs/protocol.md "Update all"). Without these a
+    /// run never ended, and every later one was answered "blocked".
+    static let checkLimit: TimeInterval = 180
+    static let stallLimit: TimeInterval = 600
+    static let deviceLimit: TimeInterval = 1800
     /// A saved run is shown again after a relaunch only this long after its last change.
     static let expiry: TimeInterval = 1800
 
@@ -248,6 +258,8 @@ struct UpdateRun: Codable, Equatable {
     /// Started by Update all devices automatically or the command line, not by a click here: phones are
     /// told so, and this Mac's restart waits 60 seconds. Optional so runs saved by older builds still load.
     var auto: Bool?
+    /// Another device's run, passed on once by this Mac: its starts are never passed on again.
+    var relayed: Bool?
     /// Someone is busy (a call, a screen share, ...): this Mac's restart waits. Not saved.
     var hold: UpdateBusy?
     /// While held: the next look (every few minutes in an automatic run, at once otherwise).
@@ -258,7 +270,7 @@ struct UpdateRun: Codable, Equatable {
     var countdownLength: TimeInterval { isAuto ? AutoUpdateRules.countdown : Self.countdown }
 
     private enum CodingKeys: String, CodingKey {
-        case id, startedAt, items, countdownUntil, updatedAt, dismissed, auto
+        case id, startedAt, items, countdownUntil, updatedAt, dismissed, auto, relayed
     }
 
     var phones: [UpdateRunItem] { items.filter { !$0.isLocal } }
@@ -266,7 +278,8 @@ struct UpdateRun: Codable, Equatable {
 
     /// Starts every phone at once (one `updates.start` each); this Mac's item starts downloading.
     /// `auto`: nobody clicked Update all (the setting, or the command line).
-    static func start(plan: UpdatePlan, now: Date, auto: Bool = false, newID: () -> String) -> (run: UpdateRun, starts: [(deviceID: String, request: UpdateStartRequest)])? {
+    /// `relayed`: the ID of another device's run this Mac passes on, once.
+    static func start(plan: UpdatePlan, now: Date, auto: Bool = false, relayed: String? = nil, newID: () -> String) -> (run: UpdateRun, starts: [(deviceID: String, request: UpdateStartRequest)])? {
         let targets = plan.targets
         guard !targets.isEmpty else { return nil }
         var starts: [(String, UpdateStartRequest)] = []
@@ -284,7 +297,13 @@ struct UpdateRun: Codable, Equatable {
                                  step: entry.isLocal ? .downloading(nil) : .starting, startedAt: now, stepSince: now, requestID: requestID,
                                  isComputer: entry.isComputer)
         }
-        return (UpdateRun(id: newID(), startedAt: now, items: items, updatedAt: now, auto: auto ? true : nil), starts)
+        // Every start says which run it is, and only this Mac's own run may be passed on.
+        let runID = relayed ?? newID()
+        for index in starts.indices {
+            starts[index].1.runID = runID
+            starts[index].1.forward = relayed == nil
+        }
+        return (UpdateRun(id: runID, startedAt: now, items: items, updatedAt: now, auto: auto ? true : nil, relayed: relayed == nil ? nil : true), starts)
     }
 
     private mutating func change(_ id: String, now: Date, _ transform: (inout UpdateRunItem) -> Void) {
@@ -474,12 +493,19 @@ struct UpdateRun: Codable, Equatable {
                    now.timeIntervalSince(lost) >= Self.lostAfter {
                     item.disconnectedAt = nil
                     item.move(.failed(.lostConnection), now: now)
+                } else if let why = Self.stalled(item, now: now) {
+                    item.move(.failed(why), now: now)
                 }
             }
             if item != items[index] {
                 items[index] = item
                 updatedAt = now
             }
+        }
+        // This Mac's own update has the same limits, except while it waits for the others or for Later.
+        if let index = items.firstIndex(where: \.isLocal), let why = Self.stalled(items[index], now: now) {
+            items[index].move(.failed(why), now: now)
+            updatedAt = now
         }
         if let index = items.firstIndex(where: \.isLocal), items[index].step == .ready, phonesSettled, hold == nil {
             if let until = countdownUntil {
@@ -495,6 +521,20 @@ struct UpdateRun: Codable, Equatable {
             }
         }
         return effects
+    }
+
+    /// Why a device is given up on now, or nil while it still gets on. A late success still turns its row to done.
+    private static func stalled(_ item: UpdateRunItem, now: Date) -> UpdateRunFailure? {
+        // Disconnected has its own limit.
+        guard item.disconnectedAt == nil else { return nil }
+        let still = now.timeIntervalSince(max(item.movedAt ?? item.stepSince, item.stepSince))
+        let overall = now.timeIntervalSince(item.startedAt) >= deviceLimit
+        switch item.step {
+        case .checking: return still >= checkLimit || overall ? .timedOut : nil
+        case .downloading, .installing: return still >= stallLimit || overall ? .timedOut : nil
+        case .needsUser: return still >= stallLimit ? .notConfirmed : nil
+        default: return nil
+        }
     }
 
     /// Later during the countdown: this Mac installs when Bridgey quits.
@@ -523,6 +563,7 @@ struct UpdateRun: Codable, Equatable {
         let request = UpdateStartRequest(requestID: newID(), retry: true)
         items[index].requestID = request.requestID
         items[index].startedAt = now
+        items[index].movedAt = now
         items[index].disconnectedAt = nil
         items[index].move(.starting, now: now)
         updatedAt = now
@@ -659,6 +700,8 @@ enum UpdateAllText {
         case .noAnswer: L10n.text("updateAll.failure.noAnswer", fallback: "no answer")
         case .lostConnection: L10n.text("updateAll.failure.lost", fallback: "the connection was lost")
         case .noReturn: L10n.text("updateAll.failure.noReturn", fallback: "it didn\u{2019}t come back")
+        case .timedOut: L10n.text("updateAll.failure.timedOut", fallback: "it took too long")
+        case .notConfirmed: L10n.text("updateAll.failure.notConfirmed", fallback: "nobody confirmed it there")
         }
     }
 

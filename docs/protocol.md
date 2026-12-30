@@ -1053,8 +1053,8 @@ runs, on which channel, and where its own update stands; **Update all** on one d
 connected device to update itself, and updates the device you are using last. "All" means every
 device connected to the one you are using: from a phone every connected Mac, from a Mac every
 connected phone and every connected Mac it is paired with (Macs pair with each other on the same
-network since 0.10.0-rr.1-beta.19, and over the tailnet since phase 2 of mesh-and-codes.md). Devices
-reached only through another device are not included (one hop is designed, not built).
+network since 0.10.0-rr.1-beta.19, and over the tailnet since phase 2 of mesh-and-codes.md). A device
+allowed to may pass the run on [one step further](#update-all-one-step-further-mesh_draft1).
 
 **Negotiation.** `features.update` gains `updates_draft1`: the device sends `updates.status` and
 understands `updates.start`. Edition builds that have the feature always advertise it; whether this
@@ -1137,7 +1137,12 @@ waits through a 10-second countdown with **Later**; a peer that was asked instal
 without asking. A peer that drops while `ready` or `installing` is restarting; when it reconnects,
 its first `updates.status` decides: `build` at or above the `targetBuild` it was installing means
 done, the same `build` as before means "Update didn't apply" (never retried on its own). A peer
-whose current step has run for 3 minutes is marked as taking longer than usual. In an automatic run
+whose current step has run for 3 minutes is marked as taking longer than usual. A connected peer that
+gets no further (no new step and no more of the download) is given up on after 3 minutes of `checking`
+or 10 minutes of any other step, and after 30 minutes in all; one that waits for its person after 10. The
+run says so for that device and goes on, and a late success still turns its row to done. The same limits
+hold for this device's own update, except while it is ready and waits for the others. A device asked to
+update installs without asking for the same 30 minutes. In an automatic run
 the countdown is 60 seconds. In any run, the device's own restart waits while any connected device
 reports `busy` (a call above all): a countdown in progress stops, and starts again from the beginning
 once nobody is busy (looked at every 5 minutes in an automatic run).
@@ -1152,6 +1157,29 @@ a newer build (`available`, `downloading` or `ready`) and allows remote starts. 
 run while one is going, or within 10 minutes of accepting another device's start while that update is
 under way. An automatic run also asks each device that reported `current` from a check older than the
 moment this device found the build to check again (a target with no known version).
+
+#### Update all, one step further (`mesh_draft1`)
+
+Status: **Draft, edition only.** The design is in [mesh-and-codes.md](mesh-and-codes.md#45-update-all-without-a-hub).
+`features.update` gains `mesh_draft1`, always on: the device reads two more optional fields of `updates.start`.
+
+| Field | Meaning |
+| --- | --- |
+| `runId` | UUID of the run, the same on every device it reaches. Anything else reads as absent |
+| `forward` | `true` from the device that started the run. Read only with a `runId`; anything but `true` is false |
+
+A bad value never drops the message: the device still updates itself. Both are sent only to a peer that shows the key.
+Retry sends neither.
+
+- A device that accepts a start with `forward: true` passes the run on only if **Can also update my other devices** is on
+  there for the sender. It is off by default, and never available for a server, a guest or a device paired by an invite.
+- Passing on means one `updates.start` with the same `runId`, without `forward`, to each of its own connected peers that
+  has something to update, never back to the sender. Those peers never pass it on.
+- It starts its own update at the same time, and follows the devices it asked in a run of its own, with a result for each.
+- A `runId` seen in the last hour (at most 64 are kept) is answered `accepted`: nothing starts twice, nothing is passed on.
+- Everything else is as before for every start: the receiver's own switch, the rate limits, `busy`, `not_applied`, and an
+  install only through its own signed updater.
+- "Started by" names the authenticated sender. The device behind it is named only if it sent the same `runId` itself.
 
 ### Phone screen to Mac (`screen_draft1`)
 
@@ -1940,13 +1968,19 @@ records for `kept` keys unless already sent to that peer; unknown keys and inval
 one; an unsupported schema is answered `settings.error` `{schema, code, maxSchema}`
 (`unsupported_schema`), and a payload that fails validation `invalid_message`.
 
+A record that arrives with a `changedAt` more than a year ahead of the receiver's clock is not stored or passed on, and is
+answered `invalid_message`; the other records in the message still count. A record goes on to a third device only for
+`activity.previews`, `display.reduce_motion`, `files.folder_include_hidden` and `files.folder_include_system`, and
+never to or from a server, a guest or a device paired by an invite; every other key goes between the two devices that
+share it. When both sides of a first connect are new, the phone asks; between two Macs, the one with the lower device ID.
+
 As built in v0.10 ([section 8.4](folders-and-settings-sync.md#84-as-built-v010-2026-10-27)):
 28 keys sync, feature switches included (`feature.<key>`, `clipboard.automatic`,
 `clipboard.files`, `focus.share`, `focus.follow`, `codes.enabled`) next to the four preferences and
 the two folder switches `files.folder_include_hidden` and `files.folder_include_system`;
 per-device grants and overrides, permissions, pairing, paths and the file access guards never
-sync. Live updates apply when they win by the rule above and are relayed to the device's other
-peers, so a phone with two Macs carries one Mac's change to the other. A snapshot never overwrites
+sync. Live updates apply when they win by the rule above, and the four relayed keys go on to the
+device's other peers. A snapshot never overwrites
 a chosen value: a setting the receiver never chose (`version` 0) takes the sender's, and two
 different chosen values stay as they are until Apply to all on either device. Snapshots and updates
 may carry `waiting` (keys that are on but wait for a permission on the sender). More than 20
@@ -2361,11 +2395,38 @@ phone and in the terminal.
    forgets it after the first pairing, the expiry, or Ctrl-C.
 
 The phone stores the new device with platform `cli`, always (never from the invite's `p`, which only ever is `cli` in
-this version), and every grant off. The phone and `bridgey` refuse an invite whose `p` is not `cli`. Invites for other
-device kinds are designed as `v: 2` (own derivation labels `bridgey-invite-rdv-v2` and `bridgey-invite-signal-v2`, no
-`v: 1` fallback, the received fragment bytes hashed into the transcript, the kind from the signed `pairing.confirm`,
-`pairedBy: invite` stored apart): [mesh-and-codes.md](mesh-and-codes.md) section 4.1. Builds that check `v == 1`
-refuse them.
+this version), and every grant off. The phone and `bridgey` refuse a `v: 1` invite whose `p` is not `cli`.
+
+### Invites for every device
+
+Status: **Draft, edition only** (`v: 2`). A phone, a Mac, a Windows or Linux computer and the `bridgey` command make and
+accept them. The links are made and read by one implementation, `rust/proto/src/invite.rs`; the vectors are in
+`protocol/test-vectors/invite-v2.json`. Everything not said here is as for a `v: 1` invite above.
+
+1. **The link.** `bridgey://pair#<fragment>`, the fragment being base64url without padding of
+   `{"v":2,"s":"<base64url secret, 32 bytes>","c":"<control URL>","n":"<name>","p":"<kind>","x":<expiry, Unix seconds>}`.
+   `p` is one of `android`, `macos`, `windows`, `linux`, `cli`. Refused: a key given twice, missing or unknown, another
+   `p`, another control URL than the reader's own, a link over 1,024 bytes, an expiry past or more than 11 minutes ahead.
+2. **Its own keys.** `rdv = base64url(HMAC-SHA256(secret, "bridgey-invite-rdv-v2")[0..16])`, and signalling is sealed with
+   `HKDF-SHA256(secret, salt "", info "bridgey-invite-signal-v2", 32)`. The core's peer has `invite: true`,
+   `inviteVersion: 2` and the label `invite2:<rdv>`. Neither version falls back to the other.
+3. **The pairing.** The joiner is side 0 and commits. `pairing.offer`, `pairing.answer` and `pairing.confirm` carry one
+   more envelope field, `platform`: the sender's kind of device, from the same list. The joiner ends the pairing
+   unless the answer's kind is the link's `p`. Each end shows the other's name and kind with the six digits.
+4. **What is signed.** Each `pairing.confirm` signs the tunnel's `bridgey-auth-v2` transcript, then `\0` and
+   `base64(SHA-256(fragment))`, `\0` and the joiner's kind, `\0` and the inviter's kind. The fragment is hashed exactly as
+   made or received, so a link changed anywhere on the way cannot pair. The confirm's `platform` must be the one the
+   same device showed before the code.
+5. **One use.** The tunnel carries one committed offer from a device not paired yet. An offer from a paired device, a second
+   offer or a reconnect ends it. Once a code has shown, the invite is used whatever the answer. The Windows and Linux app
+   and `bridgey` allow up to five tunnels, or the invite's time, before a code shows; the phone and the Mac allow one. Cancel
+   ends the invite at once.
+6. **After pairing.** Each end stores the kind the other signed and, apart from it, that it was paired by an invite
+   (`pairedBy`). Everything is off for it: on the phone and the Mac it is treated as a server with nothing granted, on Windows and
+   Linux every switch for it reads off. The person turns on the usual features or chooses them one by one. A `cli` device
+   stays a server, with what a server can get on that device today.
+
+Builds before this refuse the link, since they check `v == 1`.
 
 ### Negotiation
 

@@ -26,6 +26,8 @@ struct PairingMessage: Codable {
     var tag: String? = nil
     /// In pairing.cancel: why, one of PairingCancelReason (absent from older peers).
     var reason: String? = nil
+    /// Only in the pairing frames of an invite `v: 2`: the sender's kind of device, signed in pairing.confirm.
+    var platform: String? = nil
 }
 
 enum PairingError: Error { case invalidMessage, cancelled }

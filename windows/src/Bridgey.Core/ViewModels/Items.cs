@@ -17,6 +17,8 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
     private bool _phoneFilesReady;
     private bool _screenReady;
     private bool _away;
+    private bool _byLink;
+    private bool _usualOff;
     private bool _clipboardAllowed = true;
     private string _status = "Not connected";
     private int? _battery;
@@ -275,6 +277,22 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
     public void Ping() => owner.Ping(this);
 
     public void Forget() => owner.Forget(this);
+
+    /// <summary>Paired by an invite: a permanent label.</summary>
+    public bool ByLink
+    {
+        get => _byLink;
+        set => Set(ref _byLink, value);
+    }
+
+    /// <summary>Everything is still off for it, and it may get the usual features.</summary>
+    public bool UsualOff
+    {
+        get => _usualOff;
+        set => Set(ref _usualOff, value);
+    }
+
+    public void TurnOnUsualFeatures() => owner.UsualFeatures(this);
 
     public override string ToString() => Name;
 }

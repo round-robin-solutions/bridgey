@@ -37,11 +37,12 @@ const REPLAY_WINDOW: usize = 256;
 pub enum Mode {
     /// A paired device; `expected` is the device the core reached (the tunnel's peer).
     Reconnect { expected: Option<String> },
-    /// One first pairing from an invite; the value is base64(SHA-256(invite secret)).
-    Invite { invite_hash: String },
+    /// One first pairing from an invite; the value is base64(SHA-256(invite secret)), or for an invite `v: 2` the hash of
+    /// its link, with `second` set.
+    Invite { invite_hash: String, second: Option<Second> },
     /// The joining end of an invite (`bridgey pair --join LINK`): this end commits, reveals and is the initiator, as
     /// the phone is. Its person compares the code too.
-    Join { invite_hash: String },
+    Join { invite_hash: String, second: Option<Second> },
     /// Pairing over the tailnet (docs/mesh-and-codes.md, phase 2): this end dialled another device's address over
     /// plain TCP and makes a normal protocol 2 first pairing as the initiator (commit, reveal, the code at both ends).
     Dial,
@@ -54,7 +55,24 @@ pub enum Mode {
     MachineListen,
 }
 
+/// An invite `v: 2` (docs/protocol.md "Invites for every device"): both ends say which kind of device they are and sign
+/// both kinds. The joining end holds the inviter to the kind its link named.
+#[derive(Clone, Debug, Default)]
+pub struct Second {
+    pub expected: Option<String>,
+}
+
+/// What this install signs as its own kind.
+const OWN_PLATFORM: &str = "cli";
+
 impl Mode {
+    fn second(&self) -> Option<&Second> {
+        match self {
+            Mode::Invite { second, .. } | Mode::Join { second, .. } => second.as_ref(),
+            _ => None,
+        }
+    }
+
     /// A first pairing over plain TCP: the transcript is `bridgey-auth-v1`, as on the local network.
     pub fn direct(&self) -> bool {
         matches!(self, Mode::Dial | Mode::Listen) || self.machine()
@@ -92,6 +110,8 @@ pub struct AuthPeer {
     pub device_id: String,
     pub name: String,
     pub identity_key: String,
+    /// The kind of device it signed, with an invite `v: 2` only.
+    pub platform: Option<String>,
 }
 
 pub enum Outgoing {
@@ -194,6 +214,8 @@ struct State {
     initiated: bool,
     eph: Ephemeral,
     remote_eph: String,
+    /// The kind the other end of an invite `v: 2` says it is.
+    remote_platform: Option<String>,
     remote_id: String,
     remote_name: String,
     remote_protocol: i64,
@@ -261,6 +283,7 @@ async fn run(mut spec: Spec, local: Arc<Local>, pins: PinLookup, events: mpsc::U
         initiated: spec.quic_client,
         eph: Ephemeral::generate(),
         remote_eph: String::new(),
+        remote_platform: None,
         remote_id: String::new(),
         remote_name: String::new(),
         remote_protocol: 1,
@@ -282,7 +305,7 @@ async fn run(mut spec: Spec, local: Arc<Local>, pins: PinLookup, events: mpsc::U
         held: None,
     };
     let invite_hash = match &spec.mode {
-        Mode::Invite { invite_hash } | Mode::Join { invite_hash } => Some(invite_hash.clone()),
+        Mode::Invite { invite_hash, .. } | Mode::Join { invite_hash, .. } => Some(invite_hash.clone()),
         Mode::Reconnect { .. } | Mode::Dial | Mode::Listen | Mode::MachineDial | Mode::MachineListen => None,
     };
     if spec.quic_client && spec.mode.commits() {
@@ -290,6 +313,7 @@ async fn run(mut spec: Spec, local: Arc<Local>, pins: PinLookup, events: mpsc::U
         offer.device_id = Some(local.device_id.clone());
         offer.device_name = Some(local.name());
         offer.commitment = Some(crypto::commitment(&st.id, &st.eph.public));
+        offer.platform = spec.mode.second().map(|_| OWN_PLATFORM.into());
         offer.protocol_version = Some(crypto::PROTOCOL_VERSION);
         write_frame(&mut write, &offer).await.map_err(|_| fail("send"))?;
     } else if spec.quic_client {
@@ -488,6 +512,16 @@ enum Step {
     Close(String),
 }
 
+/// The kind of device the other end of an invite `v: 2` says it is; None on every other path, where the field is ignored.
+fn theirs(spec: &Spec, m: &Message) -> Result<Option<String>, ()> {
+    let Some(second) = spec.mode.second() else { return Ok(None) };
+    let platform = m.platform.clone().filter(|p| bridgey_connect_proto::invite::known_platform(p)).ok_or(())?;
+    match &second.expected {
+        Some(expected) if *expected != platform => Err(()),
+        _ => Ok(Some(platform)),
+    }
+}
+
 fn transcript(st: &State, local: &Local, spec: &Spec, invite_hash: &Option<String>) -> Vec<u8> {
     let (init_id, resp_id, init_eph, resp_eph) = if st.initiated {
         (local.device_id.as_str(), st.remote_id.as_str(), st.eph.public.as_str(), st.remote_eph.as_str())
@@ -500,6 +534,11 @@ fn transcript(st: &State, local: &Local, spec: &Spec, invite_hash: &Option<Strin
     }
     let exporter = spec.exporter.as_str();
     let mut fields = vec!["bridgey-auth-v2", &st.id, init_id, resp_id, init_eph, resp_eph, exporter];
+    if let (Some(h), Some(_)) = (invite_hash, spec.mode.second()) {
+        let theirs = st.remote_platform.as_deref().unwrap_or("");
+        let (initiator, responder) = if st.initiated { (OWN_PLATFORM, theirs) } else { (theirs, OWN_PLATFORM) };
+        return bridgey_connect_proto::invite::transcript(fields.join("\0").as_bytes(), h, initiator, responder);
+    }
     if let Some(h) = invite_hash {
         fields.push(h);
     }
@@ -522,6 +561,7 @@ async fn confirm(st: &mut State, local: &Local, invite_hash: &Option<String>, sp
     m.identity_key = Some(local.identity_public.clone());
     m.proof = Some(crypto::confirmation_proof(&key, &st.id, &local.device_id, &local.identity_public));
     m.signature = Some(crypto::b64(&local.identity.sign(&transcript(st, local, spec, invite_hash))));
+    m.platform = spec.mode.second().map(|_| OWN_PLATFORM.into());
     write_frame(write, &m).await.map_err(|_| "send_failed".to_string())
 }
 
@@ -531,7 +571,7 @@ fn complete(st: &mut State, spec: &Spec, events: &mpsc::UnboundedSender<Event>, 
     }
     st.authenticated = true;
     let handle = Handle { local_id: spec.local_id, tx: tx.clone() };
-    let peer = AuthPeer { device_id: st.remote_id.clone(), name: st.remote_name.clone(), identity_key: st.remote_identity.clone().unwrap_or_default() };
+    let peer = AuthPeer { device_id: st.remote_id.clone(), name: st.remote_name.clone(), identity_key: st.remote_identity.clone().unwrap_or_default(), platform: st.remote_platform.clone() };
     let _ = events.send(Event::Authenticated { local_id: spec.local_id, peer, handle, invite: matches!(spec.mode, Mode::Invite { .. } | Mode::Join { .. }), direct: spec.mode.direct(), tunnel: spec.tunnel.clone() });
     None
 }
@@ -618,6 +658,8 @@ async fn receive(
                 (Mode::Reconnect { expected }, false, false) if trusted && expected.as_ref().is_none_or(|e| remote_id.eq_ignore_ascii_case(e)) => {}
                 (Mode::Reconnect { .. }, _, _) => return Step::Close("tunnel_untrusted".into()),
             }
+            let Ok(platform) = theirs(spec, &m) else { return Step::Close("invite_platform".into()) };
+            st.remote_platform = platform;
             st.id = m.session_id.clone();
             st.remote_id = remote_id;
             st.remote_name = sanitized_name(m.device_name.as_deref());
@@ -627,6 +669,7 @@ async fn receive(
             answer.device_name = Some(local.name());
             answer.public_key = Some(st.eph.public.clone());
             answer.protocol_version = Some(crypto::PROTOCOL_VERSION);
+            answer.platform = spec.mode.second().map(|_| OWN_PLATFORM.into());
             st.answered = true;
             if let Some(revealed) = m.public_key.clone() {
                 st.remote_eph = revealed;
@@ -692,6 +735,8 @@ async fn receive(
             if m.protocol_version.unwrap_or(1) < crypto::PROTOCOL_VERSION {
                 return Step::Close("needs_protocol_2".into());
             }
+            let Ok(platform) = theirs(spec, &m) else { return Step::Close("invite_platform".into()) };
+            st.remote_platform = platform;
             st.remote_id = remote_id;
             st.remote_name = sanitized_name(m.device_name.as_deref());
             st.remote_eph = remote_eph;
@@ -737,6 +782,10 @@ async fn receive(
                 }
             } else if matches!(spec.mode, Mode::Reconnect { .. }) {
                 return Step::Close("not_trusted".into());
+            }
+            // The kind it signs is the kind it showed before the code; the signature covers both.
+            if spec.mode.second().is_some() && (m.platform.is_none() || m.platform != st.remote_platform) {
+                return Step::Close("invite_platform".into());
             }
             let key = st.key.unwrap();
             if !crypto::proof_matches(&key, &st.id, &remote_id, &identity_key, &proof) || !crypto::verify_signature(&identity_key, &transcript(st, local, spec, invite_hash), &signature) {
@@ -915,18 +964,37 @@ mod tailnet_pairing_tests {
     /// the joining end pairs nothing, and a joiner without the invite's secret cannot authenticate.
     #[tokio::test]
     async fn the_joining_end_is_as_strict_as_the_inviting_end() {
-        for (secret, accept, pairs) in [("s", true, true), ("s", false, false), ("other", true, false)] {
+        // An invite `v: 2` also holds the inviter to the kind its link named: an edited `p` pairs nothing.
+        let named = |p: &str| Some(Second { expected: Some(p.into()) });
+        let any = Some(Second::default());
+        for (secret, accept, pairs, second, joining) in [
+            ("s", true, true, None, None),
+            ("s", false, false, None, None),
+            ("other", true, false, None, None),
+            ("s", true, true, any.clone(), named("cli")),
+            ("other", true, false, any.clone(), named("cli")),
+        ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let inviting = tokio::spawn(async move {
                 let (stream, _) = listener.accept().await.unwrap();
-                side(local("a"), spec(2, Mode::Invite { invite_hash: "s".into() }, stream), true).await
+                side(local("a"), spec(2, Mode::Invite { invite_hash: "s".into(), second }, stream), true).await
             });
-            let join = side(local("b"), spec(1, Mode::Join { invite_hash: secret.into() }, TcpStream::connect(addr).await.unwrap()), accept).await;
+            let join = side(local("b"), spec(1, Mode::Join { invite_hash: secret.into(), second: joining }, TcpStream::connect(addr).await.unwrap()), accept).await;
             let invite = inviting.await.unwrap();
             assert!(join.0.is_some() && join.0 == invite.0, "the same code at both ends");
             assert_eq!((join.1.is_some(), invite.1.is_some()), (pairs, pairs), "{secret} {accept}");
         }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let inviting = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            side(local("a"), spec(2, Mode::Invite { invite_hash: "s".into(), second: any }, stream), true).await
+        });
+        let join = side(local("b"), spec(1, Mode::Join { invite_hash: "s".into(), second: named("macos") }, TcpStream::connect(addr).await.unwrap()), true).await;
+        assert!(join.0.is_none() && join.1.is_none(), "no code for a link that names another kind");
+        assert!(inviting.await.unwrap().1.is_none());
     }
 
     /// Runs the shared session client's event pump on a thread: confirms its code, returns (code, connected peer).

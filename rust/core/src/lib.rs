@@ -4,6 +4,7 @@
 pub mod addrs;
 pub mod ffi;
 pub mod ice;
+pub mod invite;
 pub mod mux;
 pub mod node;
 pub mod quic;

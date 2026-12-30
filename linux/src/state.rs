@@ -27,6 +27,10 @@ pub struct Device {
     pub ringing: bool,
     /// Connect away from home is set up with it.
     pub away: bool,
+    /// Paired by an invite: a permanent label.
+    pub by_link: bool,
+    /// Everything is off for it until the person turns on the usual features (never offered for a server).
+    pub usual_off: bool,
     pub local: HashMap<String, bool>,
     pub remote: HashMap<String, bool>,
 }
@@ -93,10 +97,20 @@ impl PhoneNotice {
 pub enum Pairing {
     /// The other device has not allowed pairing yet; the client retries for two minutes.
     Waiting { pairing: u64, name: String },
+    /// An invite: made here (its link, QR rows and end), or somebody else's being joined.
+    Invite { pairing: u64, name: String, made: Option<MadeInvite> },
     /// Compare the code and confirm.
     Code { pairing: u64, device_id: String, name: String, code: String },
     Done { name: String },
     Failed { reason: String },
+}
+
+/// Never logged: the link is the invite.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MadeInvite {
+    pub link: String,
+    pub qr: Vec<String>,
+    pub ends_at_ms: i64,
 }
 
 /// What the desktop should do after an event.
@@ -249,6 +263,8 @@ impl State {
                 battery: d["battery"].as_object().and_then(|b| Some((b.get("level")?.as_u64()?.min(100) as u8, b.get("charging")?.as_bool()?))),
                 ringing: d["ringing"].as_bool().unwrap_or(false),
                 away: d["away"].as_bool().unwrap_or(false),
+                by_link: d["pairedBy"] == "invite",
+                usual_off: d["usualFeatures"] == false && d["platform"] != "cli",
                 local: map(d.get("local")),
                 remote: map(d.get("remote")),
                 id,
@@ -525,6 +541,9 @@ pub fn pairing_reason(reason: &str) -> &'static str {
         "code_timeout" | "cancelled_remote:timeout" => t("pair.failed.timeout"),
         "cancelled_remote:cancelled" => t("pair.failed.cancelled_there"),
         "identity_changed" => t("pair.failed.identity"),
+        "invite_expired" => t("invite.expired"),
+        "invite_unreached" => t("invite.unreached"),
+        "already_paired" | "cancelled_remote:already_paired" => t("invite.already_paired"),
         _ => t("pair.failed.other"),
     }
 }

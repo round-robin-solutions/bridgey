@@ -34,6 +34,7 @@ This is what each computer can do with your phone in version 1.1.
 | [Browser extension](#send-from-your-browser) | Yes | Yes | No |
 | Clipboard history | Yes | No | No |
 | [Update all](#update-all) | Yes | No | No |
+| [Pair by invite](#pair-a-device-that-is-somewhere-else) | Yes | Yes | Yes |
 
 The phone has its own clipboard history and notification history. Which phones and computers Bridgey has been tried on is in
 [compatibility](compatibility.md).
@@ -413,6 +414,23 @@ Your paired devices stay connected when they are not on the same Wi-Fi, with no 
 If you already use Tailscale, Bridgey can use that private network too, and it does not depend on the switch above. See
 [Connect Bridgey through Tailscale](tailscale-setup.md).
 
+## Pair a device that is somewhere else
+
+An invite pairs two of your own devices that are not on the same network. Both need Bridgey 1.2 or later, with Connect away
+from home on.
+
+1. On one device choose **Make an invite**: under **Pair a device** on the phone, Windows and Linux, and in
+   **Settings > Devices > Pair a new device** on the Mac. On a server, run `bridgey pair --any`.
+2. On the other device open the link, paste it in the same place, or scan the QR code with the phone. On a server, run
+   `bridgey pair --join "LINK"`.
+3. Check that both screens show the same six digits, then confirm on both.
+
+The invite works once and ends after 10 minutes. **Cancel** ends it at once. Send the link only to yourself: anyone who has it
+can try to pair, and the code is how you tell.
+
+Everything is off for a device paired this way. Choose **Turn on the usual features** to treat it like your other devices, or
+turn on what you want one by one. Its page always says **Paired by link**.
+
 ## Update channels and updates
 
 Bridgey updates itself. Open **Settings > App > Updates** on the phone, the Mac or Linux, or **Settings > Updates** on Windows.
@@ -444,6 +462,14 @@ included; update those on the computer itself.
    **Later** to restart it when you are ready.
 3. Watch each device's progress. A device that fails shows **Retry**. "Waiting for you on Pixel 8" means the phone wants a tap: open the
    notification there.
+
+A device that stops getting anywhere is given up on after 3 to 10 minutes and says "it took too long", or "nobody confirmed it there" when it
+waited for a tap. The others carry on. If it finishes later, its row changes to updated.
+
+**Devices one step away.** A Mac or phone can pass Update all on to the devices paired with it. Turn on **Can also update my other
+devices** there for the device you start from: on a Mac in **Settings > App > Updates > More options**, on the phone as **Update my
+other devices too** on that device's page. It is off until you do. Each device's result shows on the one that passed the request on. It is not
+offered for servers or for devices paired by link.
 
 Each device stays on its own channel. If a device starts again on its old version, Bridgey says "Update didn't apply" and does not try that
 version again by itself. To stop other devices from starting updates on one device, turn off **Let paired devices start updates on this phone**

@@ -214,4 +214,10 @@ enum TunnelRules {
 
     /// Both ends, before confirming: a trusted phone, confirmed without a prompt, with envelope tags.
     static func sessionAllowed(trusted: Bool, autoConfirms: Bool, tagged: Bool) -> Bool { trusted && autoConfirms && tagged }
+
+    /// The exception: the one tunnel of an invite `v: 2` made or opened here. It carries exactly one committed first
+    /// pairing with a device this Mac does not trust yet, and never a reconnect.
+    static func inviteAllowed(trusted: Bool, committed: Bool, protocolVersion: Int64) -> Bool {
+        !trusted && committed && protocolVersion >= minProtocol
+    }
 }

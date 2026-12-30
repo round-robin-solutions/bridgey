@@ -84,6 +84,9 @@ pub struct Peer {
     /// another one that takes its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paired_node: Option<String>,
+    /// `invite` for a device paired by an invite `v: 2`, whatever kind it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paired_by: Option<String>,
 }
 
 impl Peer {

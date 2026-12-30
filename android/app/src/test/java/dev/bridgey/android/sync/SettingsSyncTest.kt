@@ -323,11 +323,32 @@ class SettingsSyncTest {
         net.link(phone, a)
         net.link(phone, b)
         net.pump()
+        a.edit(SyncKey.REDUCE_MOTION, true)
+        net.pump()
+        assertEquals(true, phone[SyncKey.REDUCE_MOTION])
+        assertEquals(true, b[SyncKey.REDUCE_MOTION])
+        assertEquals(a.sync.record(SyncKey.REDUCE_MOTION), b.sync.record(SyncKey.REDUCE_MOTION))
+        // Only four preferences cross a device they were not made on; the rest go between the two that share them.
         a.edit(SyncKey.FOLDER_CONFLICT, "merge")
         net.pump()
         assertEquals("merge", phone[SyncKey.FOLDER_CONFLICT])
-        assertEquals("merge", b[SyncKey.FOLDER_CONFLICT])
-        assertEquals(a.sync.record(SyncKey.FOLDER_CONFLICT), b.sync.record(SyncKey.FOLDER_CONFLICT))
+        assertTrue(b[SyncKey.FOLDER_CONFLICT] != "merge")
+        assertEquals(4, RelayedSyncKeys.size)
+    }
+
+    @Test fun aRecordFromFarInTheFutureIsNeitherStoredNorPassedOn() {
+        clear("phone", "a", "b")
+        val net = Net()
+        val phone = Device("phone", "OnePlus 11", net)
+        val a = Device("a", "Work Mac", net)
+        net.link(phone, a)
+        net.pump()
+        now += SETTINGS_FUTURE_LIMIT_MILLIS + 60_000
+        a.edit(SyncKey.REDUCE_MOTION, true)
+        now -= SETTINGS_FUTURE_LIMIT_MILLIS + 60_000
+        net.pump()
+        assertEquals(false, phone[SyncKey.REDUCE_MOTION])
+        assertTrue(net.log.any { it.from == "phone" && it.kind == SettingsSyncKinds.ERROR })
     }
 
     @Test fun anAdoptionNeverOverwritesAChoiceOnAMacWhoseSnapshotHasNotArrived() {
@@ -502,7 +523,7 @@ class SettingsSyncTest {
         assertEquals(SyncRecord(false, 0, 0, ""), again.sync.record(SyncKey.CALLS))
     }
 
-    @Test fun aStoreAndRelayKeyReachesTheOtherMacThroughThePhone() {
+    @Test fun aFeatureSwitchThePhoneOnlyStoresGoesNoFurther() {
         clear("phone", "a", "b")
         val net = Net()
         val phone = Device("phone", "OnePlus 11", net)
@@ -514,7 +535,7 @@ class SettingsSyncTest {
         net.pump()
         a.edit(SyncKey.CODES, true)
         net.pump()
-        assertEquals(true, b[SyncKey.CODES])
+        assertEquals(false, b[SyncKey.CODES])
         assertEquals(true, phone.sync.record(SyncKey.CODES)!!.value)
         // Nothing to show on the phone for a setting it does not have.
         assertTrue(phone.synced.isEmpty())
@@ -674,7 +695,7 @@ class SettingsSyncTest {
         assertEquals(listOf(SyncKey.SMS), phone.turnedOn)
     }
 
-    @Test fun updateAllDevicesAutomaticallyIsRelayedBeforeAnyDeviceHasIt() {
+    @Test fun updateAllDevicesAutomaticallyIsKeptButNotPassedOn() {
         clear("phone", "a", "b")
         val net = Net()
         val phone = Device("phone", "OnePlus 11", net)
@@ -686,7 +707,7 @@ class SettingsSyncTest {
         net.pump()
         a.edit(SyncKey.AUTO_UPDATE_ALL, true)
         net.pump()
-        assertEquals(true, b[SyncKey.AUTO_UPDATE_ALL])
+        assertEquals(false, b[SyncKey.AUTO_UPDATE_ALL])
         assertEquals(true, phone.sync.record(SyncKey.AUTO_UPDATE_ALL)!!.value)
     }
 

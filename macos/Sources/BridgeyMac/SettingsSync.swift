@@ -34,6 +34,8 @@ enum SettingsSyncLimits {
     static let maximumWaiting = 32
     static let maximumChangedByBytes = 128
     static let maximumInteger: Int64 = 9_007_199_254_740_991
+    /// A record stamped further ahead of this Mac's clock than this is broken or hostile: not stored, not passed on.
+    static let futureMillis: Int64 = 365 * 24 * 60 * 60 * 1000
     /// Local edits wait this long, so a burst of changes goes out as one update.
     static let debounce: TimeInterval = 0.5
     /// At most this many settings.* messages from one device per window; more are dropped.
@@ -613,6 +615,11 @@ final class SettingsSyncEngine {
     var localWaiting: () -> [SyncKey] = { [] }
     /// The peer is a Mac that applies the keys only Macs share (SyncKey.onlyBetweenMacs).
     var peerIsMac: (_ peer: String) -> Bool = { _ in false }
+    /// A device of one's own in full, which may take part in relays: not one paired by link, not a server, not a guest.
+    /// Those hear only what changed here, and what they send is never passed on.
+    var relaysWith: (_ peer: String) -> Bool = { _ in true }
+    /// Which device each record arrived from; none for one made here.
+    private var origins: [SyncKey: String] = [:]
     private let clock: () -> Int64
     private let save: ([SyncKey: SyncRecord]) -> Void
     private var peers: [String: Peer] = [:]
@@ -677,6 +684,14 @@ final class SettingsSyncEngine {
         peerIsMac(peer) ? excluded : excluded.union(SyncKey.onlyBetweenMacs)
     }
 
+    /// Whether a changed record may go to `peer`: anything made here, or back to where it came from. A record from another
+    /// device crosses this Mac only when it is one of the four preferences in `SyncKey.relayed`.
+    private func mayGo(_ key: SyncKey, _ record: SyncRecord, to peer: String) -> Bool {
+        let changedBy = record.changedBy.isEmpty || record.changedBy == localDeviceID ? nil : record.changedBy
+        guard let origin = origins[key] ?? changedBy else { return true }
+        return origin == peer || (SyncKey.relayed.contains(key) && relaysWith(peer) && relaysWith(origin))
+    }
+
     private func shared(_ peer: String) -> [SyncKey: SyncRecord] {
         let skipped = skipped(peer)
         return records.filter { !skipped.contains($0.key) }
@@ -699,6 +714,7 @@ final class SettingsSyncEngine {
             let value = setting.read()
             guard key.accepts(value) else { continue }
             records[key] = stampLocalEdit(current, value: value, now: clock(), device: localDeviceID)
+            origins[key] = nil
             stamped.append(key)
         }
         if !stamped.isEmpty { save(records) }
@@ -718,6 +734,7 @@ final class SettingsSyncEngine {
         let value = localValue(key)
         let stamped = stampLocalEdit(base, value: value, now: clock(), device: localDeviceID)
         records[key] = stamped
+        origins[key] = nil
         save(records)
         // Apply to all is a choice: a setting that followed its default here keeps this value from now on.
         if let setting = settings[key], setting.followsDefault() == true { setting.write(value) }
@@ -767,6 +784,7 @@ final class SettingsSyncEngine {
             case .adopt:
                 if settings[key] != nil && !alreadyMeans(key, remote.value) { receipt.changes[key] = remote.value }
                 records[key] = remote
+                origins[key] = peer
                 receipt.applied.append(key)
             case .different:
                 // Nothing changes, and the next flush must not push this value over theirs: Apply to all decides.
@@ -815,6 +833,7 @@ final class SettingsSyncEngine {
                 // Only what changes here makes an activity entry; a key this device only stores and relays does not.
                 if settings[key] != nil && !alreadyMeans(key, remote.value) { receipt.changes[key] = remote.value }
                 records[key] = remote
+                origins[key] = peer
                 receipt.applied.append(key)
             } else if order < 0 {
                 receipt.kept.append(key)
@@ -842,7 +861,8 @@ final class SettingsSyncEngine {
         guard var state = peers[peer], state.ready else { return nil }
         let waiting = waitingList
         var out: [SyncKey: SyncRecord] = [:]
-        for (key, record) in shared(peer) where (state.sent[key] != record.stamp && state.received[key] != record.stamp) || state.echo.contains(key) {
+        for (key, record) in shared(peer)
+            where (state.sent[key] != record.stamp && state.received[key] != record.stamp && mayGo(key, record, to: peer)) || state.echo.contains(key) {
             out[key] = record
         }
         let answered = state.sendAnswered
@@ -864,6 +884,7 @@ final class SettingsSyncEngine {
         for key in differingKeys(peer) {
             if !record(key).chosen {
                 records[key] = SyncRecord(value: localValue(key), changedAt: 1, version: 1, changedBy: localDeviceID)
+                origins[key] = nil
                 pinned = true
             }
             // Keep mine on a setting that follows its default: what it does here becomes its choice.
@@ -905,6 +926,7 @@ final class SettingsSyncEngine {
         for key in differingKeys(peer) {
             if use, let known = state.known[key] {
                 records[key] = known
+                origins[key] = peer
                 receipt.applied.append(key)
                 if settings[key] != nil { receipt.changes[key] = known.value }
                 state.echo.insert(key)
@@ -1066,6 +1088,11 @@ final class SettingsSyncController: ObservableObject {
     var peerIsMac: (_ deviceID: String) -> Bool {
         get { engine.peerIsMac }
         set { engine.peerIsMac = newValue }
+    }
+    /// A device of one's own in full: not paired by link, not a server, not a guest.
+    var relaysWith: (_ deviceID: String) -> Bool {
+        get { engine.relaysWith }
+        set { engine.relaysWith = newValue }
     }
 
     let engine: SettingsSyncEngine
@@ -1394,12 +1421,19 @@ final class SettingsSyncController: ObservableObject {
             case .unsupportedSchema:
                 _ = send(deviceID, SettingsSyncKinds.error, settingsErrorPayload("unsupported_schema"), UUID().uuidString.lowercased())
                 onEvent("rejected", "unsupported_schema", deviceID)
-            case let .payload(payload):
+            case var .payload(payload):
+                let latest = clock() + SettingsSyncLimits.futureMillis
+                let sane = payload.records.filter { $0.value.changedAt <= latest }
+                if sane.count != payload.records.count {
+                    payload.records = sane
+                    _ = send(deviceID, SettingsSyncKinds.error, settingsErrorPayload("invalid_message"), UUID().uuidString.lowercased())
+                    onEvent("rejected", "far_ahead", deviceID)
+                }
                 var asker = SettingsAsker.none
                 if kind == SettingsSyncKinds.snapshot {
                     // Decided from the flags this Mac sent in its own snapshot, so both sides agree.
                     let sent = engine.sentFlags(deviceID) ?? (answers[deviceID] == nil, answers.isEmpty)
-                    asker = settingsAsker(localFirst: sent.first, localNew: sent.new, isPhone: isPhone,
+                    asker = settingsAsker(localFirst: sent.first, localNew: sent.new, isPhone: isPhone || asksFirst(deviceID),
                                           remoteFirst: payload.first, remoteNew: payload.new)
                     if asker == .none && answers[deviceID] == nil { storeAnswer("auto", for: deviceID) }
                 }
@@ -1437,6 +1471,12 @@ final class SettingsSyncController: ObservableObject {
         default:
             break
         }
+    }
+
+    /// Two Macs that are both new to settings sync: neither is a phone, so each used to wait for the other to ask and
+    /// nothing ever synced without a phone. The one with the lower device ID asks. An older Mac still waits, which fits.
+    private func asksFirst(_ deviceID: String) -> Bool {
+        engine.peerIsMac(deviceID) && engine.localDeviceID.lowercased() < deviceID.lowercased()
     }
 
     private func announce(_ receipt: SettingsSyncReceipt, from deviceID: String) {
@@ -1510,6 +1550,8 @@ extension SyncKey {
     static let storeOnlyOnMac: Set<SyncKey> = [.featureCamera]
     /// Never sent to a phone, and never taken from one: they mean something on a Mac only.
     static let onlyBetweenMacs: Set<SyncKey> = [.handoffTakeover]
+    /// The only settings a change passes on through a device it was not made on (docs/mesh-and-codes.md 4.4).
+    static let relayed: Set<SyncKey> = [.activityPreviews, .reduceMotion, .folderIncludeHidden, .folderIncludeSystem]
 }
 
 /// What a synced folder destination does on this Mac.

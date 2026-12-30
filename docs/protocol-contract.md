@@ -160,7 +160,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 18 draft; message kinds 30 core, 130 extension, 47 draft.
+v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 19 draft; message kinds 30 core, 130 extension, 47 draft.
 
 ### Feature keys
 
@@ -218,6 +218,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 | `remote_edit_draft1` | edition-draft | draft | no | false |
 | `machine_files_draft1` | edition-draft | draft | no | false |
 | `media_peers_draft1` | edition-draft | draft | no | false |
+| `mesh_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
 
@@ -1156,6 +1157,10 @@ Sent once after each features.update that shows the key on both sides, then on e
 - `requestId`: string, UUID
 - `retry`: boolean, optional, default false: the person tapped Retry for this device
 - `auto`: boolean, optional, default false: started automatically (nobody tapped Update all); the receiver names the device that started it
+- `runId`: string, UUID, optional (mesh_draft1): the Update all this start belongs to, the same on every device it reaches; anything else reads as absent
+- `forward`: boolean, optional, default false (mesh_draft1): the receiver may pass the run on once; read only with a runId
+
+Outside the frozen v1 shape (gated by a draft key): `runId`, `forward`.
 
 Answered by `updates.result`.
 

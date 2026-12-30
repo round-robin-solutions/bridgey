@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Invites between one's own devices, and Update all passed on (docs/mesh-and-codes.md). -->
+<resources>
+    <string name="mesh_invite_make">Make an invite</string>
+    <string name="mesh_invite_made_title">Invite a device</string>
+    <string name="mesh_invite_made_time">Ends in %1$s</string>
+    <string name="mesh_invite_share">Send link</string>
+    <string name="mesh_invite_qr">QR code of the invite</string>
+    <string name="mesh_invite_confirm_body">Only if you made this invite yourself.</string>
+    <string name="mesh_check_body">Pair only if %1$s, %2$s, shows the same code.</string>
+    <string name="mesh_kind_android">a phone or tablet</string>
+    <string name="mesh_kind_macos">a Mac</string>
+    <string name="mesh_kind_windows">a Windows PC</string>
+    <string name="mesh_kind_linux">a Linux computer</string>
+    <string name="mesh_kind_cli">a server</string>
+    <string name="mesh_already_paired">%1$s is paired already.</string>
+    <string name="mesh_paired_by_link">Paired by link</string>
+    <string name="mesh_usual">Turn on the usual features</string>
+    <string name="mesh_choose">Choose features</string>
+    <string name="mesh_update_timed_out">it took too long</string>
+    <string name="mesh_update_not_confirmed">nobody confirmed it there</string>
+    <string name="mesh_update_via">another device, via %1$s</string>
+    <string name="mesh_update_from_via">%1$s, via %2$s</string>
+    <string name="mesh_forward">Update my other devices too</string>
+</resources>

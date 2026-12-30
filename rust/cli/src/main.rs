@@ -120,7 +120,10 @@ enum Command {
         /// Print only the link
         #[arg(long)]
         link_only: bool,
-        /// Pair with another of your machines: the link its bridgey pair shows
+        /// Make an invite a phone or a computer with Bridgey 1.2 or later can join, from anywhere
+        #[arg(long, conflicts_with_all = ["join", "to", "allow"])]
+        any: bool,
+        /// Pair with another of your devices: the link it shows
         #[arg(long, value_name = "LINK")]
         join: Option<String>,
         /// Pair over your tailnet with a device that allowed pairing: its tailnet name, address or address:port
@@ -576,9 +579,9 @@ async fn execute(ctx: &Ctx, command: Command) -> Result<(Value, String), CliErro
         Command::Allow { folder, remove } => machine_cli::allow(ctx, folder, remove).await,
         Command::Get { paths, files, silent } => machine_cli::get(ctx, paths, &files, silent).await,
         Command::Ls { path, silent } => machine_cli::ls(ctx, &path, silent).await,
-        Command::Pair { name, link_only, join, to, allow } => {
+        Command::Pair { name, link_only, any, join, to, allow } => {
             let allow_ms = allow.as_deref().map(ms).transpose()?;
-            pair(ctx, name, link_only, join, to, allow_ms).await
+            pair(ctx, name, link_only, any, join, to, allow_ms).await
         }
         Command::Tailnet => {
             let peers = tailnet::status().map_err(|e| CliError::new("unreachable", e))?;
@@ -920,7 +923,8 @@ async fn ask(ctx: &Ctx, a: AskArgs) -> Result<(Value, String), CliError> {
 }
 
 /// Pairing talks to the daemon both ways: it shows the invite, then the code, and sends the person's answer.
-async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<String>, to: Option<String>, allow_ms: Option<u64>) -> Result<(Value, String), CliError> {
+#[allow(clippy::too_many_arguments)]
+async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, any: bool, join: Option<String>, to: Option<String>, allow_ms: Option<u64>) -> Result<(Value, String), CliError> {
     let name = match name {
         Some(n) => {
             let mut c = ctx.config.clone();
@@ -940,7 +944,7 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
     // An invite may be answered by a phone or by another machine (--join).
     let other = "the other device";
     let mut conn = client::connect(&ctx.paths, true).await?;
-    conn.send(&json!({"cmd": "pair", "args": {"name": name, "linkOnly": link_only, "join": join, "to": to, "allowMs": allow_ms}, "caller": audit::caller()})).await.map_err(|e| CliError::new("failed", e.to_string()))?;
+    conn.send(&json!({"cmd": "pair", "args": {"name": name, "linkOnly": link_only, "any": any, "join": join, "to": to, "allowMs": allow_ms}, "caller": audit::caller()})).await.map_err(|e| CliError::new("failed", e.to_string()))?;
     let (reader, mut writer) = conn.split();
     let mut conn_reader = reader;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
@@ -987,6 +991,10 @@ async fn pair(ctx: &Ctx, name: Option<String>, link_only: bool, join: Option<Str
                     let mut err = std::io::stderr();
                     if let Some(qr) = v["qr"].as_str() {
                         let _ = writeln!(err, "\n{qr}");
+                    }
+                    if any {
+                        let _ = writeln!(err, "On the other device: Bridgey, Pair a device, Use an invite, then scan this code or paste the link:\n\n  {}\n\nOn another machine: bridgey pair --join \"LINK\"\n\nThe invite works once, for 10 minutes. Send it only to yourself. Waiting for the other device...", v["link"].as_str().unwrap_or(""));
+                        continue;
                     }
                     let _ = writeln!(err, "On the phone: Bridgey, Devices, \"Pair a device away from this network\", then scan this code or paste the link:\n\n  {}\n\nOn another machine: bridgey pair --join \"LINK\"\n\nThe invite works once, for 10 minutes. Waiting for the other device...", v["link"].as_str().unwrap_or(""));
                 }

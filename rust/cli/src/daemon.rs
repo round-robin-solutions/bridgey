@@ -641,11 +641,11 @@ impl Daemon {
                         .iter()
                         .filter_map(|a| Some(Learned { a: a["a"].as_str()?.to_string(), p: p.learned.port, kind: a["kind"].as_str().unwrap_or("").to_string(), vpn: a["vpn"].as_str().map(str::to_string) }))
                         .collect();
-                    Some(PeerConfig { id: p.device_id.clone(), side: derive::side(&self.local.device_id, &p.device_id), pair_secret: secret, addresses, connected: st.sessions.contains_key(&p.device_id), invite: false })
+                    Some(PeerConfig { id: p.device_id.clone(), side: derive::side(&self.local.device_id, &p.device_id), pair_secret: secret, addresses, connected: st.sessions.contains_key(&p.device_id), invite: false, invite_version: 0 })
                 })
                 .collect();
             for (label, i) in &st.invites {
-                list.push(PeerConfig { id: label.clone(), side: if i.joining { 0 } else { 1 }, pair_secret: crypto::b64(&i.invite.secret), addresses: vec![], connected: i.session.is_some(), invite: true });
+                list.push(PeerConfig { id: label.clone(), side: if i.joining { 0 } else { 1 }, pair_secret: crypto::b64(&i.invite.secret), addresses: vec![], connected: i.session.is_some(), invite: true, invite_version: if i.invite.second.is_some() { 2 } else { 1 } });
             }
             list
         };
@@ -692,15 +692,16 @@ impl Daemon {
         let quic_client = e["quicClient"].as_bool().unwrap_or(false);
         let local_id = self.next_local.fetch_add(1, Ordering::Relaxed);
         let mode = match &peer {
-            Some(label) if label.starts_with("invite:") => {
+            Some(label) if label.starts_with("invite:") || label.starts_with(bridgey_connect_proto::invite::LABEL_PREFIX) => {
                 let mut st = self.st.lock().unwrap();
                 match st.invites.get_mut(label) {
                     Some(i) if i.session.is_none() && quic_client == i.joining => {
                         i.session = Some(local_id);
                         let hash = i.invite.hash();
                         let joining = i.joining;
+                        let second = i.invite.second.as_ref().map(|s| session::Second { expected: joining.then(|| s.platform.clone()) });
                         st.invite_sessions.insert(local_id, label.clone());
-                        if joining { Mode::Join { invite_hash: hash } } else { Mode::Invite { invite_hash: hash } }
+                        if joining { Mode::Join { invite_hash: hash, second } } else { Mode::Invite { invite_hash: hash, second } }
                     }
                     _ => {
                         drop(st);
@@ -794,14 +795,17 @@ impl Daemon {
                     }
                 }
                 if invite {
+                    let signed = peer.platform.as_deref().map(|p| if p == "android" { "phone" } else { p });
                     let label = st.invite_sessions.remove(&local_id);
                     // This end joined another install's invite: the peer is a server, not a phone.
+                    // With an invite `v: 2` the kind is the one it signed.
                     let joined = label.as_ref().and_then(|l| st.invites.get(l)).is_some_and(|i| i.joining);
+                    let platform = signed.unwrap_or(if joined { "cli" } else { "phone" }).to_string();
                     let now = now_ms();
                     let previous = st.trust.peers.get(&peer.device_id).cloned();
                     st.trust.peers.insert(
                         peer.device_id.clone(),
-                        Peer { device_id: peer.device_id.clone(), name: peer.name.clone(), platform: if joined { "cli".into() } else { "phone".into() }, identity_key: peer.identity_key.clone(), paired_at: now, last_seen_at: now, ..previous.unwrap_or_default() },
+                        Peer { device_id: peer.device_id.clone(), name: peer.name.clone(), platform, paired_by: peer.platform.as_ref().map(|_| "invite".into()), identity_key: peer.identity_key.clone(), paired_at: now, last_seen_at: now, ..previous.unwrap_or_default() },
                     );
                     let _ = st.trust.save(&self.paths);
                     if let Some(i) = label.and_then(|l| st.invites.remove(&l)) {
@@ -1267,7 +1271,10 @@ impl Daemon {
     /// A new invite to show, or (`join`) someone else's invite to answer.
     pub fn start_invite(&self, join: Option<Invite>) -> (Invite, mpsc::UnboundedReceiver<InviteEvent>) {
         let joining = join.is_some();
-        let invite = join.unwrap_or_else(|| Invite::new(&self.config.control_url(), &self.local.name(), now_ms()));
+        self.begin_invite(join.unwrap_or_else(|| Invite::new(&self.config.control_url(), &self.local.name(), now_ms())), joining)
+    }
+
+    pub fn begin_invite(&self, invite: Invite, joining: bool) -> (Invite, mpsc::UnboundedReceiver<InviteEvent>) {
         let (tx, rx) = mpsc::unbounded_channel();
         self.st.lock().unwrap().invites.insert(invite.label(), PendingInvite { invite: invite.clone(), joining, to_client: tx, session: None });
         self.sync_peers();

@@ -100,7 +100,7 @@ fun deviceRings(
             else -> RingState.OFFLINE
         }
         val route = connections.firstOrNull { it.deviceId == device.id }?.state?.connectRoute
-        DeviceRing(device.id, device.id, device.name, ringState, trusted = true, platform = devicePlatform(device.platform, peer?.platformHint, device.name), peer = peer, reconnect = retry, route = route)
+        DeviceRing(device.id, device.id, device.name, ringState, trusted = true, platform = if (device.isAgent) dev.bridgey.android.agents.AGENT_PLATFORM else devicePlatform(device.platform, peer?.platformHint, device.name), peer = peer, reconnect = retry, route = route)
     }.toMutableList()
     connections.filter { it.deviceId !in trustedIds }.forEach { connected ->
         val peer = peers.firstOrNull { it.deviceIdHint == connected.deviceId }

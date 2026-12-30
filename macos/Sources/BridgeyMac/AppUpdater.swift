@@ -391,7 +391,9 @@ final class AppUpdater: ObservableObject {
     }
 
     /// The minutes a phone's request keeps this Mac in "install without asking" mode.
-    static let peerRequestWindow: TimeInterval = 600
+    /// As long as the device that asked waits (UpdateRun.deviceLimit). It was ten minutes: a download that took longer
+    /// then waited for a click nobody knew about, and the other device's run never ended.
+    static let peerRequestWindow: TimeInterval = 1800
 
     /// Sparkle can take a phone's request now: it can check, or an update is already on its way.
     var canStartForPeer: Bool {

@@ -2206,3 +2206,36 @@
 "cliphistory.settings.detail" = "Text and images sent or received, for 7 days. Passwords, codes and files are never kept.";
 "cliphistory.settings.clear" = "Clear…";
 "cliphistory.open" = "Open";
+
+/* Invites between one's own devices, and Update all passed on (docs/mesh-and-codes.md). */
+"invite.title" = "Pair by invite";
+"invite.link" = "Link";
+"invite.make" = "Make an invite";
+"invite.made.title" = "Invite a device";
+"invite.endsIn" = "Ends in %@";
+"invite.copy" = "Copy link";
+"invite.copied" = "Copied";
+"invite.qr" = "QR code of the invite";
+"invite.confirm.title" = "Pair with %@?";
+"invite.confirm.body" = "Only if you made this invite yourself.";
+"invite.check" = "Pair only if %1$@, %2$@, shows the same code.";
+"invite.kind.android" = "a phone or tablet";
+"invite.kind.macos" = "a Mac";
+"invite.kind.windows" = "a Windows PC";
+"invite.kind.linux" = "a Linux computer";
+"invite.kind.cli" = "a server";
+"invite.invalid" = "This is not a Bridgey invite.";
+"invite.expired" = "This invite has ended. Make a new one.";
+"invite.needsConnect" = "Turn on Connect away from home first.";
+"invite.server" = "Open this link on your phone.";
+"invite.otherService" = "This invite is for another connection service.";
+"invite.unreached" = "Could not reach %@. Make a new invite there.";
+"invite.alreadyPaired" = "%@ is paired already.";
+"invite.pairedByLink" = "Paired by link";
+"invite.usual" = "Turn on the usual features";
+"invite.choose" = "Choose features";
+"updateAll.failure.timedOut" = "it took too long";
+"updateAll.failure.notConfirmed" = "nobody confirmed it there";
+"updateAll.via" = "another device, via %@";
+"updateAll.fromVia" = "%1$@, via %2$@";
+"updates.forward" = "%@ can also update my other devices";

@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Bridgey.ViewModels;
 
@@ -9,6 +11,8 @@ public enum PairingState
     Connecting,
     /// <summary>The other device has not allowed pairing yet; Bridgey keeps trying for two minutes.</summary>
     Waiting,
+    /// <summary>An invite made on this PC waits for the other device.</summary>
+    Invite,
     Code,
     Done,
     Failed,
@@ -38,6 +42,7 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
             if (!Set(ref _state, value)) return;
             Raise(nameof(IsChoosing));
             Raise(nameof(IsBusy));
+            Raise(nameof(IsInvite));
             Raise(nameof(IsCode));
             Raise(nameof(IsDone));
             Raise(nameof(IsFailed));
@@ -47,6 +52,7 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
 
     public bool IsChoosing => _state == PairingState.Choose;
     public bool IsBusy => _state is PairingState.Connecting or PairingState.Waiting;
+    public bool IsInvite => _state == PairingState.Invite;
     public bool IsCode => _state == PairingState.Code;
     public bool IsDone => _state == PairingState.Done;
     public bool IsFailed => _state == PairingState.Failed;
@@ -56,6 +62,7 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
         PairingState.Choose => "Pair a device",
         PairingState.Connecting => $"Connecting to {_peerName}",
         PairingState.Waiting => $"Allow pairing on {_peerName}",
+        PairingState.Invite => "Invite a device",
         PairingState.Code => "Check the code",
         PairingState.Done => $"Paired with {_peerName}",
         _ => "Not paired",
@@ -154,6 +161,89 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
         }
     }
 
+    private string _inviteText = "";
+
+    /// <summary>A link typed or pasted, from another device's Make an invite.</summary>
+    public string InviteText
+    {
+        get => _inviteText;
+        set
+        {
+            if (Set(ref _inviteText, value)) Raise(nameof(CanUseInvite));
+        }
+    }
+
+    public bool CanUseInvite => !string.IsNullOrWhiteSpace(_inviteText);
+
+    /// <summary>The invite made here: its link and its QR code row by row ("1" is dark). Never logged.</summary>
+    public string InviteLink { get; private set; } = "";
+    public IReadOnlyList<string> InviteRows { get; private set; } = [];
+    public string InviteEnds { get; private set; } = "";
+
+    public void MakeInvite()
+    {
+        if (Invite(new JsonObject { ["op"] = "make" }) is not { } answer) return;
+        InviteLink = answer["link"]?.GetValue<string>() ?? "";
+        InviteRows = answer["qr"] is JsonArray rows ? [.. rows.Select(r => r?.GetValue<string>() ?? "")] : [];
+        InviteEnds = $"Ends at {DateTimeOffset.FromUnixTimeMilliseconds(answer["expiresAt"]?.GetValue<long>() ?? 0).ToLocalTime():t}";
+        Raise(nameof(InviteRows));
+        Raise(nameof(InviteEnds));
+        State = PairingState.Invite;
+    }
+
+    public void UseInvite()
+    {
+        if (!CanUseInvite || Invite(new JsonObject { ["op"] = "accept", ["link"] = _inviteText.Trim() }) is not { } answer) return;
+        InviteText = "";
+        PeerName = answer["name"]?.GetValue<string>() ?? "the other device";
+        State = PairingState.Connecting;
+    }
+
+    /// <summary>The answer, or null after showing why not.</summary>
+    private JsonNode? Invite(JsonObject command)
+    {
+        Code = "";
+        Message = "";
+        try
+        {
+            var answer = JsonNode.Parse(client.Invite(command.ToJsonString()));
+            if (answer?["ok"]?.GetValue<bool>() == true)
+            {
+                _pairing = answer["id"]?.GetValue<ulong>();
+                return answer;
+            }
+            Fail(answer?["error"]?.GetValue<string>() switch
+            {
+                "connect_off" => "Turn on Connect away from home first.",
+                "expired" => "This invite has ended. Make a new one.",
+                "other_service" => "This invite is for another connection service.",
+                "version_1" => "Open this link on your phone.",
+                _ => "This is not a Bridgey invite.",
+            });
+        }
+        catch (Exception e) when (e is BridgeyException or JsonException)
+        {
+            Fail("Pairing didn't finish. Try again.");
+        }
+        return null;
+    }
+
+    /// <summary>What the other device says it is, with an invite; its confirm has to sign the same.</summary>
+    private string CodeMessage(ulong pairing)
+    {
+        var invite = client.Snapshot().Invite;
+        if (invite is null || invite.Id != pairing || invite.Platform is null) return $"Check that {_peerName} shows the same code.";
+        var kind = invite.Platform switch
+        {
+            "macos" => "a Mac",
+            "windows" => "a Windows PC",
+            "linux" => "a Linux computer",
+            "cli" => "a server",
+            _ => "a phone or tablet",
+        };
+        return $"Pair only if {_peerName}, {kind}, shows the same code.";
+    }
+
     public void Confirm()
     {
         if (_pairing is not { } p) return;
@@ -216,7 +306,7 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
                 _pairing = e.Id;
                 PeerName = e.Name ?? "the other device";
                 Code = FormatCode(e.Text ?? "");
-                Message = $"Check that {_peerName} shows the same code.";
+                Message = CodeMessage(e.Id);
                 State = PairingState.Code;
                 break;
             case BridgeyEventKind.PairingFinished when _pairing == e.Id || (_state == PairingState.Code && e.Status != 0):
@@ -249,6 +339,9 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
         "cancelled_remote:busy" or "refused:busy" => $"{peer} is pairing with another device. Try again in a moment.",
         "cancelled_remote:rate_limited" => "Too many tries. Wait a minute, then try again.",
         "code_timeout" or "cancelled_remote:timeout" => "The code wasn't confirmed in time.",
+        "invite_expired" => "This invite has ended. Make a new one.",
+        "invite_unreached" => $"Bridgey couldn't reach {peer}. Make a new invite there.",
+        "already_paired" or "cancelled_remote:already_paired" => "That device is paired already.",
         "cancelled_remote:cancelled" => $"Pairing was cancelled on {peer}.",
         _ => "Pairing didn't finish. Try again.",
     };

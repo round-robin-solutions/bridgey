@@ -133,7 +133,15 @@ data class UpdateStatus(
  * updates.start: update yourself now. [retry] only when the person tapped Retry for this device;
  * [auto] when nobody tapped Update all (Update all devices automatically started it).
  */
-data class UpdateStart(val requestId: String, val retry: Boolean, val auto: Boolean = false)
+data class UpdateStart(
+    val requestId: String,
+    val retry: Boolean,
+    val auto: Boolean = false,
+    /** mesh_draft1: the Update all this start belongs to, the same on every device it reaches. */
+    val runId: String? = null,
+    /** mesh_draft1: from the device that started the run, which may be passed on once. A copy passed on has it false. */
+    val forward: Boolean = false,
+)
 
 enum class UpdateResultStatus(val wire: String) { ACCEPTED("accepted"), REFUSED("refused") }
 
@@ -219,7 +227,9 @@ fun parseUpdateStart(payload: JSONObject): UpdateStart? {
     val requestId = wireUuid(payload.opt("requestId")) ?: return null
     val retry = optional(payload, "retry") { it as? Boolean }.getOrElse { return null } ?: false
     val auto = optional(payload, "auto") { it as? Boolean }.getOrElse { return null } ?: false
-    return UpdateStart(requestId, retry, auto)
+    // A malformed runId or forward never costs the update itself: it only means "do not pass on".
+    val runId = wireUuid(payload.opt("runId"))
+    return UpdateStart(requestId, retry, auto, runId, forward = runId != null && payload.opt("forward") == true)
 }
 
 /** An updates.start plaintext: at most 512 bytes of strict JSON. Null when malformed (dropped, no answer). */
@@ -232,6 +242,8 @@ fun updateStartPayload(start: UpdateStart): JSONObject = JSONObject().apply {
     put("requestId", start.requestId)
     if (start.retry) put("retry", true)
     if (start.auto) put("auto", true)
+    start.runId?.let { put("runId", it) }
+    if (start.runId != null && start.forward) put("forward", true)
 }
 
 fun parseUpdateResult(payload: JSONObject): UpdateResult? {

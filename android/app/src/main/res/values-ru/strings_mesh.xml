@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mesh_invite_make">Создать приглашение</string>
+    <string name="mesh_invite_made_title">Пригласить устройство</string>
+    <string name="mesh_invite_made_time">Осталось %1$s</string>
+    <string name="mesh_invite_share">Отправить ссылку</string>
+    <string name="mesh_invite_qr">QR-код приглашения</string>
+    <string name="mesh_invite_confirm_body">Только если вы сами создали это приглашение.</string>
+    <string name="mesh_check_body">Подтверждайте, только если на %1$s (%2$s) тот же код.</string>
+    <string name="mesh_kind_android">телефон или планшет</string>
+    <string name="mesh_kind_macos">Mac</string>
+    <string name="mesh_kind_windows">ПК с Windows</string>
+    <string name="mesh_kind_linux">компьютер с Linux</string>
+    <string name="mesh_kind_cli">сервер</string>
+    <string name="mesh_already_paired">%1$s уже сопряжено.</string>
+    <string name="mesh_paired_by_link">Сопряжено по ссылке</string>
+    <string name="mesh_usual">Включить обычные функции</string>
+    <string name="mesh_choose">Выбрать функции</string>
+    <string name="mesh_update_timed_out">это заняло слишком много времени</string>
+    <string name="mesh_update_not_confirmed">на нём никто не подтвердил</string>
+    <string name="mesh_update_via">другое устройство, через %1$s</string>
+    <string name="mesh_update_from_via">%1$s, через %2$s</string>
+    <string name="mesh_forward">Обновлять и другие мои устройства</string>
+</resources>
