@@ -1,8 +1,9 @@
 # Codes from email
 
 Design record from 31 October 2026. **Phase 1 is released**: the Mac reads one-time codes from the mail notifications
-the phone already mirrors. In place of Phase 2 (the Gmail API), the Mac can watch a mailbox itself:
-[Email accounts on this computer](#email-accounts-on-this-computer).
+the phone already mirrors. Since 1.2 the phone can read the same notifications itself
+([mesh-and-codes.md](mesh-and-codes.md#the-phone-as-a-reader-12)). In place of Phase 2 (the Gmail API), the Mac can watch a
+mailbox itself: [Email accounts on this computer](#email-accounts-on-this-computer).
 
 **Decisions**, which win over the recommendations below:
 

@@ -66,10 +66,11 @@
     <string name="setup_q_notification_apps_context">Bridgey оставит их уведомления на этом телефоне, чтобы на компьютере они не приходили дважды.</string>
     <string name="setup_q_notification_apps_summary">Остаются на телефоне</string>
     <string name="setup_a_notification_apps_none">Ни одного из них</string>
-    <string name="setup_q_codes_title">Показывать коды из SMS на других устройствах?</string>
-    <string name="setup_q_codes_context">Android скрывает одноразовые коды от других приложений, пока телефон не связан с устройством поблизости. Коды читает само другое устройство или облако, как вы выберете там.</string>
-    <string name="setup_q_codes_summary">Коды из сообщений на других устройствах</string>
+    <string name="setup_q_codes_title">Нужны коды из SMS, готовые к копированию?</string>
+    <string name="setup_q_codes_context">Android скрывает одноразовые коды от других приложений, пока телефон не связан с устройством поблизости.</string>
+    <string name="setup_q_codes_summary">Коды из сообщений</string>
     <string name="setup_a_codes_yes">Да, связать с устройством</string>
+    <string name="setup_a_codes_here">Да, и показывать их на этом телефоне</string>
 
     <string name="setup_q_calls_title">Вы принимаете звонки на компьютере?</string>
     <string name="setup_q_calls_context">На компьютере видно, кто звонит, а отвечать и отклонять можно с него.</string>

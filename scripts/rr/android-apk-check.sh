@@ -1,5 +1,5 @@
 # Checks a Bridgey by Round Robin release APK (sourced by build-android.sh and sign-android.sh, not executed).
-# check_release_apk <apk> <signed|unsigned>: the Connect anywhere core for both ABIs, the package, versionCode and
+# check_release_apk <apk> <signed|unsigned>: the Connect anywhere core and the code reader for both ABIs, the package, versionCode and
 # versionName (BRIDGEY_BUILD_NUMBER, BRIDGEY_VERSION_NAME), native libraries aligned to 16 KB pages, and for a signed
 # APK every signer being the Round Robin release key. Sets BUILD_TOOLS and BADGING.
 
@@ -27,6 +27,7 @@ check_release_apk() {
   fi
   for abi in arm64-v8a x86_64; do
     unzip -l "$apk" "lib/$abi/libbridgey_connect.so" >/dev/null 2>&1 || die "the APK has no Connect anywhere core for $abi (lib/$abi/libbridgey_connect.so)"
+    unzip -l "$apk" "lib/$abi/libbridgey_codes.so" >/dev/null 2>&1 || die "the APK has no code reader for $abi (lib/$abi/libbridgey_codes.so)"
   done
   "$BUILD_TOOLS/zipalign" -c -P 16 4 "$apk" >/dev/null 2>&1 || die "the APK's native libraries are not aligned to 16 KB pages"
   BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$apk" | head -n 1)

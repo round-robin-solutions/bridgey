@@ -10,6 +10,7 @@
 //! - [`email`]: the email-only pre-check and the second-pass snippets.
 //! - [`guard`]: accepts the model's code only if it is literally in the message and looks like a code.
 //! - [`prompt`]: the prompt the model was trained on and its JSON answer.
+//! - [`rules`]: the reader that needs no model: a code only when the wording leaves no doubt.
 //! - [`service`]: the service a code is from ("HDFC Bank"), and the key that folds the same service.
 //! - [`candidate`]: which forwarded notifications the reader may look at, and which text it reads.
 //! - [`reader`]: one message through the model and the guard within the 2 second budget.
@@ -27,6 +28,7 @@ pub mod guard;
 pub mod llama;
 pub mod prompt;
 pub mod reader;
+pub mod rules;
 pub mod service;
 pub mod text;
 mod utf16;

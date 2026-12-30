@@ -74,10 +74,11 @@
     <string name="setup_q_notification_apps_context">Bridgey keeps their notifications on this phone, so they don\'t show up twice on your computer.</string>
     <string name="setup_q_notification_apps_summary">Kept on this phone</string>
     <string name="setup_a_notification_apps_none">None of these</string>
-    <string name="setup_q_codes_title">Do you want codes from text messages shown on your other devices?</string>
-    <string name="setup_q_codes_context">Android hides one-time codes from other apps until this phone is linked to a nearby device. The other device reads them, or the cloud does, as you choose there.</string>
-    <string name="setup_q_codes_summary">Codes from messages on your other devices</string>
+    <string name="setup_q_codes_title">Do you want codes from text messages ready to copy?</string>
+    <string name="setup_q_codes_context">Android hides one-time codes from other apps until this phone is linked to a nearby device.</string>
+    <string name="setup_q_codes_summary">Codes from messages</string>
     <string name="setup_a_codes_yes">Yes, link a device</string>
+    <string name="setup_a_codes_here">Yes, and show them on this phone too</string>
 
     <!-- Calls -->
     <string name="setup_q_calls_title">Do you take calls on your computer?</string>

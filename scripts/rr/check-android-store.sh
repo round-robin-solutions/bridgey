@@ -82,5 +82,6 @@ for artifact in (bundle, qa):
         prefix = "base/" if artifact.suffix == ".aab" else ""
         for abi in ("arm64-v8a", "x86_64"):
             assert f"{prefix}lib/{abi}/libbridgey_connect.so" in names, f"connection core absent for {abi} in {artifact}"
+            assert f"{prefix}lib/{abi}/libbridgey_codes.so" in names, f"code reader absent for {abi} in {artifact}"
 print("Play permissions/receivers and both native-core artifacts verified")
 PY

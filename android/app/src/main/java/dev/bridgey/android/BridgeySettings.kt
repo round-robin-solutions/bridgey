@@ -189,6 +189,11 @@ data class BridgeySettingsState(
      * synced. Text messages only; email previews never go to the cloud.
      */
     val cloudCodes: Boolean = false,
+    /**
+     * Notifications > Codes > Show codes on this phone (docs/mesh-and-codes.md, "The phone as a reader"): off until
+     * chosen, never synced. Finds codes in the text messages and mail this phone mirrors, on the phone.
+     */
+    val phoneCodes: Boolean = false,
     val shareAlwaysAsk: Boolean = false,
     val lastSharedMac: String? = null,
 ) {
@@ -480,6 +485,11 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(cloudCodes = enabled)
     }
 
+    fun setPhoneCodes(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_PHONE_CODES, enabled).apply()
+        mutableState.value = mutableState.value.copy(phoneCodes = enabled)
+    }
+
     /** The times of the last hour's cloud reads, so the hourly limit survives a restart. */
     val cloudHistory: dev.bridgey.android.agents.CloudHistory = object : dev.bridgey.android.agents.CloudHistory {
         override fun load(): List<Long> = preferences.getString(KEY_CLOUD_HISTORY, null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
@@ -634,6 +644,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
             connectAwayChoice = if (preferences.contains(KEY_CONNECT_AWAY)) preferences.getBoolean(KEY_CONNECT_AWAY, true) else null,
             emailCodesChoice = if (preferences.contains(KEY_EMAIL_CODES)) preferences.getBoolean(KEY_EMAIL_CODES, true) else null,
             cloudCodes = preferences.getBoolean(KEY_CLOUD_CODES, false),
+            phoneCodes = preferences.getBoolean(KEY_PHONE_CODES, false),
             shareAlwaysAsk = preferences.getBoolean("share.alwaysAsk", false),
             lastSharedMac = preferences.getString("share.lastMac", null),
         )
@@ -668,6 +679,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         internal const val KEY_CONNECT_AWAY = "connect.away"
         internal const val KEY_EMAIL_CODES = "codes.email"
         private const val KEY_CLOUD_CODES = "codes.cloud_when_no_mac"
+        private const val KEY_PHONE_CODES = "codes.on_phone"
         private const val KEY_CLOUD_INSTALL_ID = "codes.cloud_install_id"
         private const val KEY_CLOUD_HISTORY = "codes.cloud_history"
         private const val KEY_CLOUD_INSTALL_ID_AT = "codes.cloud_install_id_at"

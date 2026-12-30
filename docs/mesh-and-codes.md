@@ -4,8 +4,8 @@ Design record. Phases 1 and 2 are released (app 0.10 Beta 22 and CLI 0.2.0, 4 No
 This includes server code detection, the phone's opt-in SMS cloud fallback and
 pairing over the tailnet ([Phase 2](#phase-2-2026-11-04)). Full mesh invites (`v: 2`),
 one-hop Update all and email for servers remain deferred. The design and baseline below
-also describe future work; the phone's local-model measurements are a prototype, not a
-shipped local-phone reader. See [phase 1 as built](#as-built-phase-1-2026-11-04).
+also describe future work. The phone reads codes itself since 1.2
+([The phone as a reader](#the-phone-as-a-reader-12)). See [phase 1 as built](#as-built-phase-1-2026-11-04).
 
 The problem: with every Mac asleep or away, nothing found codes and some devices could not pair. The aim is that any
 device can pair with any other and none is central. Two changes:
@@ -40,6 +40,7 @@ The crate `bridgey-codes` is the code reader every device shares, ported line by
 | `prompt` | `CodeModelPrompt` | The trained prompt; only a string code counts |
 | `service` | `codeServiceKey`, `codeSender` | The broker's key for a bare number is the sender lowercased |
 | `candidate` | `codeCandidate` | Which notification is read and which text |
+| `rules` | none | The reader that needs no model (1.2): a code only when the wording leaves no doubt, else "not sure" |
 | `reader` | `CodeReader` | One budget for all passes; a mail gets up to two snippet passes |
 | `engine` | `LocalCodeEngine` | Own thread, loads on first use, unloads after 15 idle minutes, `shutdown` before exit |
 | `llama` (feature) | LlamaRunner.swift | Raw llama.cpp calls through `llama-cpp-sys-2` 0.1.161 (pinned): 512-token context, greedy, the model's chat template, stops when the JSON closes. Features `metal` (Apple GPU) and `android` (libc++ linked in) |
@@ -91,9 +92,10 @@ The phone decides per message:
 
 | Order | Detector | When | What leaves the phone |
 | --- | --- | --- | --- |
-| 1 | The phone itself (phase 2) | It has the model | Nothing |
+| 1 | The phone itself (1.2) | Always when codes are wanted here: the rules, then the model if it was downloaded | Nothing |
 | 2 | A connected Mac reading codes for this phone (`sms_codes_draft1`, and this phone forwards it notifications) | Always, as today | The notification, as today |
-| 3 | One connected server with Detect codes | Only when 1 and 2 are not available, and only while some server has Read codes on | One code text message, to one device |
+| 3 | One connected server with Detect codes | Only when 1 could not read the message and 2 is not there, and only while some server has Read codes on | One code text message, to one device |
+| 4 | The cloud | Only when 1 to 3 could not, and only if the person turned it on | One code text message, to Round Robin's relay and Cloudflare |
 
 Options considered:
 
@@ -142,7 +144,8 @@ emulator (arm64, 4 vCPUs on an M4 Mac, 2.5 GB RAM), with the same model:
 | Storage | 253 MB | 253 MB | One download, Wi-Fi only |
 
 That would be fast enough and cheap enough for a phone with 8 GB or more, with no message text leaving it. Real-device
-numbers (thermal state, a cold flash read) were never taken: phase 2 chose the cloud read below instead.
+numbers (thermal state, a cold flash read) were never taken. Phase 2 chose the cloud read below; 1.2 builds the
+phone's reader on these numbers ([The phone as a reader](#the-phone-as-a-reader-12)).
 
 ### 3.5 Privacy
 
@@ -334,7 +337,7 @@ fragment hash and the signed `platform` in the transcript, `pairedBy`); `updates
 
 ## Phase 2 (2026-11-04)
 
-The phone reads codes **over cloud**, not with an on-device model; devices on the same
+Phase 2 had the phone read codes **over cloud**, not with an on-device model; devices on the same
 tailnet **pair with each other directly**; Detect codes defaults to **Until I turn it off**. One-hop Update all, Mac
 invites (`v: 2`) and email for servers are deferred.
 
@@ -344,7 +347,7 @@ When no Mac reads codes and no server with Detect codes is connected, the phone 
 Round Robin's relay ([services/otp-proxy](../services/otp-proxy/README.md), Cloudflare Workers AI, Llama
 3.2 3B), the same request the Mac's Cloud engine sends.
 
-- **The order: a Mac, then a server, then the cloud.** A Mac with Codes from messages reads on its own model and sees
+- **The order: this phone (since 1.2), a Mac, then a server, then the cloud.** A Mac with Codes from messages reads on its own model and sees
   the text anyway. A server with Detect codes is one of the person's own machines, chosen for this job. The cloud is a
   third party (Cloudflare), so it comes last: the phone uses it only when no server is connected at all, and only
   while some server has Read codes on (the codes are for servers; the phone shows the text message itself).
@@ -419,6 +422,66 @@ publish its account state or peer list to other apps.
 
 "How long?" for Detect codes lists "Until I turn it off" first; the other windows stay.
 
+## The phone as a reader (1.2)
+
+The phone reads the code messages it mirrors itself, with no computer, server or cloud. Two things may want the
+codes: **Show codes on this phone** (off until chosen, never synced) and any server with Read codes. While neither is
+on, nothing is read here.
+
+**What is read.** Text messages from the default SMS app, and mail from Gmail, Outlook, Proton Mail and Spark while Also
+read codes in email is on: the same notifications, gates and previews as before (never a summary, a call or text Android
+hid). It needs no SMS permission, so the Google Play build reads the same notifications and nothing more.
+
+**Rules first** (`rust/codes/src/rules.rs`, no download). They answer only when one number is named as the code by a
+fixed phrase ("OTP is 482913", "482913 is your Acme code", "Код: 482913"), no other unexplained number is left, and no
+word says expired, used, wrong, promotion, delivery and the like. They know English and Russian; any other script, and
+romanised Hindi or Urdu, is left to the model, because the words for "expired" are not known there. Codes with letters
+are left to the model too. Measured with a Python prototype of the same patterns on synthetic messages:
+
+| Set | Codes answered | Wrong code | Code shown for a no-code message |
+| --- | --- | --- | --- |
+| hard, hard2, hard3, hard4 (900) | 145 of 480 | 0 | 0 |
+| generated (16,600) | 2,522 of 9,131 | 0 | 0 |
+| mail previews (896) | 168 of 440 | 0 | 0 |
+
+The patterns were tuned on the hard sets and on part of the generated ones, so those are not blind numbers.
+
+**The model second** (Read codes on this phone, optional). For a message the rules are not certain about, the same model
+file as the Mac (253 MB, pinned in the build with its SHA-256) through the same Rust reader, by JNI
+(`libbridgey_codes.so`, loaded at the first code-like message):
+
+- **Download:** once, after the Gemma terms are accepted, over Wi-Fi unless mobile data is allowed in the dialog. It
+  resumes after a break or a restart, is checked before use, fetched once more if damaged, and can be cancelled or
+  deleted. It is in no-backup storage; Reset > Everything deletes it.
+- **Memory:** offered on phones with 4 GB or more (3.4 GB as Android reports it), and loaded only while Android is not
+  low on memory and 500 MB are free above its low-memory line. The model takes about 310 MB while it reads.
+- **One message at a time**, at most 8 seconds with loading. The model is freed after the last waiting message, so the
+  next message loads it again (about 1 second on the emulator). A read past its time is dropped; the work already
+  started ends by itself and then frees the memory.
+- **A read that ends the app** twice in a row switches the model off until it is deleted and downloaded again, so one
+  bad file cannot close Bridgey at every code.
+- **The guard** runs in Rust and again in Kotlin: a code that is not in the message as written is refused.
+
+The arm64 result of [section 3.4](#34-the-phone-as-a-reader-phase-2-measurements) stands: one wrong code in the 200
+messages of hard2, which the guard cannot catch because the number is in the message. No real phone has been measured.
+
+**The order** (`AgentHub.smsCandidate`). This phone; a connected Mac that reads codes, which gets the notification
+anyway; one server with Detect codes; the cloud. The next one is asked only when the phone could not read the message
+(no library, no model for an unsure message, too little memory, a failure). "Read, and there is no code" ends it, so
+less text leaves the phone than before. Mail is read on the phone and by Macs only, never by a server or the cloud.
+
+**What happens with a code.** With Show codes on this phone on, a silent notification "Code 482913 from Acme" with Copy
+code, one for each service, for ten minutes; the lock screen shows no code, and the copy is marked sensitive, so
+automatic clipboard and the clipboard history skip it. Servers with Read codes get it through the broker as before.
+Computers get the notification and read it themselves as before, so no new message or feature key was needed;
+`codes.result` `readers` now counts this phone too.
+
+**Android 15 and later** hide code messages from Bridgey until the phone is linked to a nearby device. The phone cannot
+read what is hidden, and does not try; Settings says so and offers the same link as before.
+
+**Processors.** The model runner is built for arm64. x86_64 (emulators, a few Chromebooks) gets the rules alone unless the
+build is made with `-Pbridgey.codesModel=all`.
+
 ## As built (phase 1, 2026-11-04)
 
 Phase 1 answers "what if all Macs are offline" with a server that detects codes. Built:
@@ -449,8 +512,8 @@ no server reads it either. The app warms the model up after its own download, so
 
 **Not built in phase 1, and why:**
 
-- The phone does not read codes itself: it was measured (section 3.4), not shipped, because the arm64 run gave one
-  wrong code on hard2.
+- The phone did not read codes itself: it was measured (section 3.4), not shipped, because the arm64 run gave one
+  wrong code on hard2. It does since 1.2.
 - No new pairing kinds: Mac and Mac pairing on the local network already works; remote pairing for Macs, Mac grants
   for servers and the mesh relays are phase 2 and 3 (sections 4 and 8). Phase 1's question needs none of them.
 - The Mac and the phone do not call the Rust reader yet; their copies are held to it by the shared vectors.

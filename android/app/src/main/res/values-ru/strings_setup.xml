@@ -130,6 +130,7 @@
     <string name="reset_item_trusted">Доверенные устройства</string>
     <string name="reset_item_identity">Ключи этого телефона</string>
     <string name="reset_item_reconnect">Адреса для переподключения</string>
+    <string name="reset_item_code_model">Модель для кодов</string>
     <string name="reset_item_codes">Связь для кодов из сообщений</string>
     <string name="reset_item_whats_new">История «Что нового»</string>
     <string name="reset_keep_pairings">Связи с устройствами</string>

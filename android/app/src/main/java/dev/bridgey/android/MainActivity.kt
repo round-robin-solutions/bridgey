@@ -171,6 +171,7 @@ private class CodesHooks(
     val pickedTarget: String?,
     val pickTarget: (String) -> Unit,
     val linkRecord: dev.bridgey.android.codes.CodeLinkRecord,
+    val model: dev.bridgey.android.codes.CodeModelStore?,
 )
 
 class MainActivity : ComponentActivity() {
@@ -310,6 +311,7 @@ class MainActivity : ComponentActivity() {
                         pickedTarget = pickedLinkTarget,
                         pickTarget = { pickedLinkTarget = it },
                         linkRecord = dev.bridgey.android.codes.CodeLinkRecord(this),
+                        model = bridgey.codeModelOrNull,
                     ),
                     setup = setupHooks,
                     agentHooks = AgentHooks(
@@ -716,6 +718,7 @@ private fun BridgeyApp(
     val batteryPromptShown by uiPreferences.batteryPromptShown.collectAsStateWithLifecycle()
     val codeAccessStatus by codes.access.status.collectAsStateWithLifecycle()
     val companionLink by codes.linker.state.collectAsStateWithLifecycle()
+    val codeModelState = codes.model?.state?.collectAsStateWithLifecycle()?.value ?: dev.bridgey.android.codes.CodeModelState.NotBuilt
     val codeTestState by dev.bridgey.android.codes.CodeTestSession.state.collectAsStateWithLifecycle()
     val syncUi by pairing.settingsSync.ui.collectAsStateWithLifecycle()
     var permissionPrompt by remember { mutableStateOf<PermissionPrompt?>(null) }
@@ -1334,6 +1337,8 @@ private fun BridgeyApp(
                                 linkedMac = remember(companionLink) { codes.linkRecord.linked() },
                                 emailCodes = settingsState.emailCodes,
                                 cloudCodes = settingsState.cloudCodes,
+                                phoneCodes = settingsState.phoneCodes,
+                                model = codeModelState,
                             ),
                             setup = dev.bridgey.android.ui.SetupSettingsState(oem = setup.oem),
                             focus = FocusSettingsState(settingsState.focusShare, settingsState.focusFollow, dndAccess),
@@ -1528,6 +1533,14 @@ private fun BridgeyApp(
                                 },
                                 setEmailCodes = settings::setEmailCodes,
                                 setCloudCodes = settings::setCloudCodes,
+                                setPhoneCodes = settings::setPhoneCodes,
+                                downloadModel = { mobileData ->
+                                    // Asking for the model is asking for codes here, so nobody downloads it and sees nothing.
+                                    settings.setPhoneCodes(true)
+                                    codes.model?.download(mobileData)
+                                },
+                                deleteModel = { codes.model?.delete() },
+                                openUrl = { runCatching { uriHandler.openUri(it) } },
                             ),
                         )
                     when (route) {

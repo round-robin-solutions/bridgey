@@ -43,6 +43,7 @@ enum class SetupSetting(val default: String) {
     /** Apps whose notifications stay on the phone (they have a Mac app). A comma list of packages. */
     HIDDEN_NOTIFICATION_APPS(""),
     CODES_LINK("false"),
+    CODES_ON_PHONE("false"),
     APP_NOTIFICATIONS("false"),
     FOCUS_SHARE("false"),
     FOCUS_FOLLOW("false"),
@@ -291,9 +292,10 @@ object SetupQuestions {
             title = R.string.setup_q_codes_title, context = R.string.setup_q_codes_context, summary = R.string.setup_q_codes_summary,
             answers = listOf(
                 SetupAnswer(Answers.YES, R.string.setup_a_codes_yes, changes = listOf(on(SetupSetting.CODES_LINK))),
-                SetupAnswer(Answers.NO, R.string.setup_a_no, changes = listOf(off(SetupSetting.CODES_LINK))),
+                SetupAnswer(Answers.BOTH, R.string.setup_a_codes_here, changes = listOf(on(SetupSetting.CODES_LINK), on(SetupSetting.CODES_ON_PHONE))),
+                SetupAnswer(Answers.NO, R.string.setup_a_no, changes = listOf(off(SetupSetting.CODES_LINK), off(SetupSetting.CODES_ON_PHONE))),
             ),
-            settingsPage = "NOTIFICATIONS", covers = setOf(SetupSetting.CODES_LINK),
+            settingsPage = "NOTIFICATIONS", covers = setOf(SetupSetting.CODES_LINK, SetupSetting.CODES_ON_PHONE),
             asks = { it.paired && it.facts.codesLinkApplies && !it.facts.granted.contains(PermissionKind.COMPANION_LINK) },
         ),
         SetupQuestion(

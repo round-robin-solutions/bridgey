@@ -188,6 +188,11 @@ private struct RemoteNotificationPayload: Codable {
     var presentation: NotificationPresentation? = nil
     /// Opaque identity of a new message in a reused conversation notification, never a call.
     var eventId: String? = nil
+    /// Set on this Mac, never by the phone: `title` as the phone sent it, before a contact's name took its place.
+    /// Codes go by it, so a sender is the same one here, on the phone and in the blocked list, and a contact's name
+    /// never goes to the cloud reader or to a server.
+    var sentTitle: LenientText? = nil
+    var codeTitle: String { sentTitle?.value ?? title }
 }
 
 private struct RemoteNotificationActionPayload: Codable {
@@ -5591,7 +5596,7 @@ final class PairingCoordinator: ObservableObject {
         // Email is always read by the model on this Mac, even when Cloud reads text messages; never the cloud.
         let reader = codeReader(engine: candidate.isEmail ? .local : settings.codesEngine, local: codeModel.engine,
                                 relay: CodeRelay.baseURL, installID: settings.codesInstallID)
-        let sender = candidate.isEmail ? codeSender(title: payload.title, applicationName: payload.applicationName) : payload.title
+        let sender = candidate.isEmail ? codeSender(title: payload.codeTitle, applicationName: payload.applicationName) : payload.codeTitle
         codeReads[identifier] = Task { @MainActor [weak self] in
             let outcome = await reader.read(text: candidate.text, sender: sender, channel: candidate.isEmail ? .email : .sms)
             guard let self, !Task.isCancelled,
@@ -5637,19 +5642,19 @@ final class PairingCoordinator: ObservableObject {
             recordNotificationHistory(payload, deviceID: deviceID, codeShown: true)
             if notificationSessionCurrent(ticket, deviceID: deviceID) {
                 sendCodesFound(payload, code: code, channel: channel,
-                               sender: codeSender(title: payload.title, applicationName: payload.applicationName), to: deviceID)
+                               sender: codeSender(title: payload.codeTitle, applicationName: payload.applicationName), to: deviceID)
             }
             return
         }
         let now = Date()
         pruneCodes(now: now)
         codeArrivals += 1
-        let sender = codeSender(title: payload.title, applicationName: payload.applicationName)
+        let sender = codeSender(title: payload.codeTitle, applicationName: payload.applicationName)
         let posted = CodeCards.postedAt(phoneMillis: payload.timestamp, receivedAt: now)
         // Separate local-only opt-in. No new wire messages, history fields or agent grants.
         let localPosted = payload.timestamp > 0 ? Date(timeIntervalSince1970: Double(payload.timestamp) / 1000) : now
         localAgentCodes.store.retain(code: code, sender: sender,
-                                    identities: [payload.title, payload.applicationName, payload.packageName],
+                                    identities: [payload.title, payload.codeTitle, payload.applicationName, payload.packageName],
                                     posted: posted, age: max(0, now.timeIntervalSince(localPosted)))
         let source = CodeSource(channel: channel, app: payload.applicationName)
         switch CodeCards.arrival(code: code, serviceKey: codeServiceKey(sender), posted: posted, arrival: codeArrivals,
@@ -8437,9 +8442,9 @@ extension PairingCoordinator {
 
     /// A text or call from a number the phone showed no name for: the contact kept here.
     fileprivate func named(_ payload: RemoteNotificationPayload, from deviceID: String) -> RemoteNotificationPayload {
-        guard let name = phonebook.name(for: payload.title, phoneID: deviceID) else { return payload }
         var copy = payload
-        copy.title = name
+        copy.sentTitle = LenientText(payload.title)
+        if let name = phonebook.name(for: payload.title, phoneID: deviceID) { copy.title = name }
         return copy
     }
 }

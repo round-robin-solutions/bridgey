@@ -141,6 +141,7 @@ internal fun BridgeyApplication.runResetHook(hook: ResetHook) {
         ResetHook.CLEAR_CONNECTION_HEALTH -> pairing.clearConnectionHealth()
         ResetHook.CLEAR_MAC_ACTION_CATALOGS -> pairing.macActions.clearCatalogs()
         ResetHook.RELEASE_FOCUS -> pairing.releaseFocus()
+        ResetHook.DELETE_CODE_MODEL -> codeModelOrNull?.delete()
         // Files that wait for a computer outlive Reset settings, so they keep their access.
         ResetHook.RELEASE_FOLDER_GRANTS -> contentResolver.persistedUriPermissions.filterNot { pairing.waitingFiles.owns(it.uri) }.forEach { permission ->
             val flags = (if (permission.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
@@ -184,6 +185,7 @@ internal fun setupFacts(context: Context, settings: SettingsState, paired: Boole
         put(SetupSetting.NOTIFICATION_ACCESS, settings.notificationAccessEnabled.toString())
         put(SetupSetting.APP_NOTIFICATIONS, settings.appNotificationsEnabled.toString())
         put(SetupSetting.CODES_LINK, settings.codes.linked.toString())
+        put(SetupSetting.CODES_ON_PHONE, settings.codes.phoneCodes.toString())
         put(SetupSetting.FOCUS_SHARE, settings.focus.share.toString())
         put(SetupSetting.FOCUS_FOLLOW, settings.focus.follow.toString())
         put(SetupSetting.SMS_REPLY_AS_SMS, settings.messages.replyAsSms.toString())
@@ -252,6 +254,7 @@ internal fun applySetupChange(
         SetupSetting.FEATURE_CONTACTS_SYNC -> setGlobal(BridgeyFeature.CONTACTS_SYNC, on)
         SetupSetting.FEATURE_CALL_HISTORY_SYNC -> setGlobal(BridgeyFeature.CALL_HISTORY_SYNC, on)
         SetupSetting.SMS_REPLY_AS_SMS -> settings.setSmsReplyAsSms(on)
+        SetupSetting.CODES_ON_PHONE -> settings.setPhoneCodes(on)
         SetupSetting.AUTO_CLIPBOARD -> settings.setAutoClipboardGlobal(on)
         SetupSetting.DIRECT_CALLS -> settings.setDirectCallsEnabled(on)
         SetupSetting.FOCUS_SHARE -> settings.setFocusShare(on)
@@ -438,7 +441,6 @@ internal fun SetupRoute(
             PermissionKind.CAMERA -> listOf(Manifest.permission.CAMERA)
             PermissionKind.SMS -> listOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS)
             PermissionKind.CONTACTS -> listOf(Manifest.permission.READ_CONTACTS)
-            PermissionKind.CALL_LOG -> listOf(Manifest.permission.READ_CALL_LOG)
             PermissionKind.CALL_LOG -> listOf(Manifest.permission.READ_CALL_LOG)
             else -> emptyList()
         }

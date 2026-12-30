@@ -64,6 +64,9 @@ class StorageNamesTest {
         assertEquals("bridgey.notification_history.wrap.v1", KeystoreHistoryKeys.ALIAS)
         assertEquals("document-index.json", TreeDocumentIndex.FILE_NAME)
         assertEquals("waiting-files.json", dev.bridgey.android.sharing.WaitingFiles.FILE_NAME)
+        assertEquals("code-model", dev.bridgey.android.codes.CodeModelStore.DIRECTORY)
+        assertEquals("bridgey.code_model", dev.bridgey.android.codes.CodeModelStore.PREFERENCES)
+        assertSource("BridgeySettings.kt", "KEY_PHONE_CODES = \"codes.on_phone\"")
         assertSource("browse/TreeDocumentIndex.kt", "File(context.applicationContext.noBackupFilesDir, FILE_NAME)")
         assertSource("BridgeySettings.kt", "KEY_FILES_ALLOW_BROWSE = \"files.allow_browse\"", "KEY_FOLDER_ALLOW_REPLACE = \"files.folder_allow_replace\"")
         // No longer settings, but a choice to share less is still read.
