@@ -13,7 +13,8 @@ Code: `rust/accounts`. It needs Postgres 18 and a sign-in service that issues Op
 | The person's ID at the sign-in service, the day of last use, when the box was first made | Until deleted |
 | The box, at most 64 KB, and the public keys that may replace it (20 devices and a recovery key) | Until deleted |
 | The four boxes before it, and the newest box of each day, oldest dropped first above 1 MB in all | 30 days after each was replaced |
-| A new device's request and the answer to it | 15 minutes |
+| A box deleted on its own, with its versions and keys; the 3 that were in use longest | 7 days, or until the account is deleted |
+| A new device's request, the answer to it, and a SHA-256 of the sign-in that asked | 15 minutes |
 | "Not me": no new requests until a time | Until deleted. It has no effect after a day |
 | Times of the last hour's writes and requests | 1 hour |
 | How many emails about an unused account were sent, and the day of the last | Until the account is used again |
@@ -26,6 +27,20 @@ No email address, name or device name is stored. Requests are not logged. Errors
 An account with no call for 24 months gets an email, a second one 30 days later, and is deleted 30 days after that. This
 service only asks for the emails. The sign-in service checks its own record of last use, sends them, deletes the account on
 the day and then has the box deleted here. An account that never made a box is not known here at all.
+
+## Who may do what
+
+A device that was removed may still be signed in, so a token alone only lets it read the locked box.
+
+| To | It takes |
+| --- | --- |
+| Write the box; see, answer or decline a request | The signature of a key the box lists |
+| Delete the box | The same, or a sign-in within 10 minutes |
+| Ask for approval; make a first box | A sign-in within the hour |
+| Put a deleted box back | The signature of a key that box lists, and a sign-in within 10 minutes if there is another box |
+
+The sign-in service puts the time of the sign-in in each token as `signed_in_at`. Without it none of these sign-ins count. When a
+person deletes their account there, everything here goes at once and cannot be put back.
 
 ## Limits
 
@@ -79,7 +94,7 @@ The `backup` container makes one encrypted backup a day in the `backups` volume 
 even when new ones fail. It turns unhealthy when the newest is over 26 hours old, so watch its health.
 
 A copy kept elsewhere must also be deleted within 14 days of being made. So must disk snapshots: people are told that a
-deletion is complete by then.
+deletion is complete by then. A box deleted on its own is in backups for up to 21 days, because it is kept for 7 first.
 
 ### Restoring
 

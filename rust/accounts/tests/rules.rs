@@ -55,7 +55,7 @@ impl Realm {
 
     fn claims(&self, subject: &str) -> Value {
         let now = unix_ms() / 1_000;
-        json!({ "iss": self.issuer, "aud": [AUDIENCE, format!("{}/oauth2/userinfo", self.issuer)], "sub": subject, "azp": "phone", "client_id": "phone", "iat": now, "exp": now + 300 })
+        json!({ "iss": self.issuer, "aud": [AUDIENCE, format!("{}/oauth2/userinfo", self.issuer)], "sub": subject, "azp": "phone", "client_id": "phone", "sid": "this sign-in", "signed_in_at": now, "iat": now, "exp": now + 300 })
     }
 
     fn sign(&self, header: Value, claims: &Value) -> String {
@@ -65,6 +65,14 @@ impl Realm {
 
     fn token(&self, subject: &str) -> String {
         self.sign(header(), &self.claims(subject))
+    }
+
+    /// The token of another device of the same person, signed in some minutes ago and refreshed since.
+    fn signed_in(&self, subject: &str, minutes_ago: i64) -> String {
+        let mut claims = self.claims(subject);
+        claims["sid"] = json!(format!("signed in {minutes_ago} minutes ago"));
+        claims["signed_in_at"] = json!(unix_ms() / 1_000 - minutes_ago * 60);
+        self.sign(header(), &claims)
     }
 }
 
@@ -113,6 +121,18 @@ impl Service {
 
     async fn call(&self, method: &str, path: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
         let request = request(method, path, token).body(body.map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
+        let (status, _, value) = self.raw(request).await;
+        (status, value)
+    }
+
+    /// A call signed by a device's write key.
+    async fn signed(&self, method: &str, path: &str, token: &str, device: &Device, body: Option<Value>) -> (StatusCode, Value) {
+        let text = body.map_or_else(String::new, |b| b.to_string());
+        let request = request(method, path, token)
+            .header("bridgey-writer", device.public())
+            .header("bridgey-signature", device.sign_bytes(&format!("bridgey-accounts-call-v1\n{method} {path}\n{text}")))
+            .body(Body::from(text))
+            .unwrap();
         let (status, _, value) = self.raw(request).await;
         (status, value)
     }
@@ -173,7 +193,10 @@ impl Device {
     }
 
     fn sign(&self, body: &str) -> String {
-        let message = format!("bridgey-accounts-write-v1\n{body}");
+        self.sign_bytes(&format!("bridgey-accounts-write-v1\n{body}"))
+    }
+
+    fn sign_bytes(&self, message: &str) -> String {
         match self {
             Device::P256(k) => encode(k.sign(&SystemRandom::new(), message.as_bytes()).unwrap().as_ref()),
             Device::Ed25519(k) => encode(k.sign(message.as_bytes()).as_ref()),
@@ -356,12 +379,12 @@ async fn approvals_introduce_and_add_nobody() {
     assert_eq!(status, 201);
     let path = format!("/v1/approvals/{}", asked["id"].as_str().unwrap());
     assert_eq!(s.call("POST", "/v1/approvals", &token, Some(offer.clone())).await.0, 409, "one at a time");
-    assert_eq!(s.call("GET", "/v1/approvals", &token, None).await.1["approvals"][0]["offer"], offer["offer"]);
+    assert_eq!(s.signed("GET", "/v1/approvals", &token, &phone, None).await.1["approvals"][0]["offer"], offer["offer"]);
     let reply = json!({ "reply": encode(b"here I am") });
-    assert_eq!(s.call("POST", &format!("{path}/answer"), &token, Some(reply.clone())).await.0, 204);
+    assert_eq!(s.signed("POST", &format!("{path}/answer"), &token, &phone, Some(reply.clone())).await.0, 204);
     let seen = s.call("GET", &path, &token, None).await.1;
     assert_eq!((&seen["state"], &seen["reply"]), (&json!("answered"), &reply["reply"]));
-    assert_eq!(s.call("POST", &format!("{path}/decline"), &token, None).await.0, 409, "an answer is final");
+    assert_eq!(s.signed("POST", &format!("{path}/decline"), &token, &phone, None).await.0, 409, "an answer is final");
     assert_eq!(s.call("GET", "/v1/box", &token, None).await.1, before, "the service added nobody");
 
     // Gone after 15 minutes, even before the clean-up runs.
@@ -371,7 +394,7 @@ async fn approvals_introduce_and_add_nobody() {
     s.sql("update approval set expires_at = now()").await;
     let second = format!("/v1/approvals/{}", second["id"].as_str().unwrap());
     assert_eq!(s.call("GET", &second, &token, None).await.0, 404);
-    assert_eq!(s.call("POST", &format!("{second}/answer"), &token, Some(reply)).await.0, 404);
+    assert_eq!(s.signed("POST", &format!("{second}/answer"), &token, &phone, Some(reply)).await.0, 404);
 
     // Five an hour, cancelled ones included.
     for _ in 3..=5 {
@@ -386,10 +409,11 @@ async fn approvals_introduce_and_add_nobody() {
 async fn not_me_blocks_for_a_day() {
     let s = Service::start().await;
     let token = s.realm.token("anna");
-    s.first_box(&token, &[&Device::new()]).await;
+    let phone = Device::new();
+    s.first_box(&token, &[&phone]).await;
     let offer = json!({ "offer": encode(b"let me in") });
     let id = s.call("POST", "/v1/approvals", &token, Some(offer.clone())).await.1["id"].as_str().unwrap().to_string();
-    assert_eq!(s.call("POST", &format!("/v1/approvals/{id}/decline"), &token, None).await.0, 204);
+    assert_eq!(s.signed("POST", &format!("/v1/approvals/{id}/decline"), &token, &phone, None).await.0, 204);
     assert_eq!(s.call("GET", &format!("/v1/approvals/{id}"), &token, None).await.1["state"], "declined");
     let blocked = (StatusCode::FORBIDDEN, json!({ "error": "approvals_blocked" }));
     assert_eq!(s.call("POST", "/v1/approvals", &token, Some(offer.clone())).await, blocked);
@@ -436,6 +460,7 @@ async fn tokens_for_anything_else_are_refused_alike() {
         ("another app under its other name", with("azp", json!("other-app"))),
         ("expired", with("exp", json!(now - 6))),
         ("no expiry", without("exp")),
+        ("no sign-in", without("sid")),
         ("from the future", with("iat", json!(now + 60))),
         ("an ID token", headed(json!({ "alg": "EdDSA", "kid": "k1" }))),
         ("a logout token", headed(json!({ "typ": "logout+jwt", "alg": "EdDSA", "kid": "k1" }))),
@@ -467,12 +492,13 @@ async fn one_person_never_reaches_another() {
     let unknown = encode(&[0u8; 16]);
     for id in [&id, &unknown] {
         assert_eq!(s.call("GET", &format!("/v1/approvals/{id}"), &ben, None).await, nothing);
-        assert_eq!(s.call("POST", &format!("/v1/approvals/{id}/answer"), &ben, Some(json!({ "reply": encode(b"me") }))).await, nothing);
-        assert_eq!(s.call("POST", &format!("/v1/approvals/{id}/decline"), &ben, None).await, nothing);
+        assert_eq!(s.signed("POST", &format!("/v1/approvals/{id}/answer"), &ben, &thief, Some(json!({ "reply": encode(b"me") }))).await, nothing);
+        assert_eq!(s.signed("POST", &format!("/v1/approvals/{id}/decline"), &ben, &thief, None).await, nothing);
         assert_eq!(s.call("DELETE", &format!("/v1/approvals/{id}"), &ben, None).await.0, 204);
     }
     for revision in [&revision, &unknown] {
         assert_eq!(s.call("GET", &format!("/v1/box/versions/{revision}"), &ben, None).await, nothing);
+        assert_eq!(s.signed("POST", &format!("/v1/box/deleted/{revision}/restore"), &ben, &thief, None).await, nothing);
     }
     assert_eq!(s.write(&ben, &thief, &content(Some(&revision), b"over", &[&thief])).await.0, 412);
     assert!(!s.call("GET", "/v1/export", &ben, None).await.1.to_string().contains(&revision));
@@ -543,16 +569,23 @@ async fn deletion_leaves_nothing_and_cannot_be_undone_by_an_old_token() {
     let held = s.call("GET", "/v1/export", &old, None).await.1;
     assert_eq!((held["boxes"].as_array().unwrap().len(), held["approvals"].as_array().unwrap().len(), held["writers"].as_array().unwrap().len()), (2, 1, 1));
 
+    // A deleted box that is still kept goes with the account as well.
+    assert_eq!(s.call("DELETE", "/v1/account", &old, None).await.0, 204);
+    assert_eq!(s.call("GET", "/v1/box", &old, None).await.0, 410);
+    s.sql("update deletion set deleted_at = deleted_at - interval '2 minutes'").await;
+    s.first_box(&old, &[&phone]).await;
+
     // A write in flight and the deletion: whichever comes first, nothing is left.
     let late = content(None, b"late", &[&phone]);
-    let (deleted, _) = tokio::join!(s.call("DELETE", "/v1/account", &old, None), s.write(&old, &phone, &late));
-    assert_eq!(deleted.0, 204);
+    let (deleted, _) = tokio::join!(s.internal("anna-0123456789", INTERNAL), s.write(&old, &phone, &late));
+    assert_eq!(deleted, 204);
     let client = s.app.client().await.unwrap();
     for table in client.query("select table_name::text from information_schema.tables where table_schema = 'public'", &[]).await.unwrap() {
         let table: String = table.get(0);
         let rows: i64 = client.query_one(&format!("select count(*) from {table}"), &[]).await.unwrap().get(0);
-        let expected = i64::from(table == "schema_migration" || table == "deletion");
-        assert_eq!(rows, expected, "{table}");
+        if table != "schema_migration" {
+            assert_eq!(rows, i64::from(table == "deletion"), "{table}");
+        }
     }
     let named: i64 = client.query_one("select count(*) from deletion d where d::text like '%anna-0123456789%'", &[]).await.unwrap().get(0);
     assert_eq!(named, 0, "the deletion record does not name the person");
@@ -561,8 +594,9 @@ async fn deletion_leaves_nothing_and_cannot_be_undone_by_an_old_token() {
     assert_eq!(s.write(&old, &phone, &late).await, gone);
     assert_eq!(s.call("GET", "/v1/box", &old, None).await, gone);
     // Signing in again later starts fresh.
-    s.sql("update deletion set deleted_at = deleted_at - interval '10 seconds'").await;
+    s.sql("update deletion set deleted_at = deleted_at - interval '2 minutes'").await;
     let fresh = s.realm.token("anna-0123456789");
+    assert_eq!(s.call("GET", "/v1/box/deleted", &fresh, None).await.1, json!({ "boxes": [] }));
     assert_eq!(s.call("GET", "/v1/box", &fresh, None).await, (StatusCode::NOT_FOUND, json!({ "error": "no_box" })));
     assert_eq!(s.write(&fresh, &phone, &late).await.0, 200);
 
@@ -576,6 +610,119 @@ async fn deletion_leaves_nothing_and_cannot_be_undone_by_an_old_token() {
     s.sql("update deletion set deleted_at = deleted_at - interval '15 days'").await;
     upkeep::tidy(&*s.app.client().await.unwrap()).await.unwrap();
     assert_eq!(s.count("select count(*) from deletion").await, 0);
+}
+
+/// The Mac is removed from the box, and is still signed in: an old sign-in with fresh tokens.
+#[tokio::test]
+async fn a_removed_device_that_is_still_signed_in_can_only_look() {
+    let s = Service::start().await;
+    let (anna, removed, late) = (s.realm.token("anna"), s.realm.signed_in("anna", 61), s.realm.signed_in("anna", 30));
+    let (phone, mac) = (Device::new(), Device::new());
+    let first = s.first_box(&anna, &[&phone, &mac]).await;
+    let now = s.write(&anna, &phone, &content(Some(&first), b"without the Mac", &[&phone])).await.1["revision"].as_str().unwrap().to_string();
+    let (not_listed, sign_in_again) = ((StatusCode::FORBIDDEN, json!({ "error": "not_a_writer" })), (StatusCode::FORBIDDEN, json!({ "error": "sign_in_again" })));
+
+    // The box: not without a signature, not with its own, and not half an hour after signing in.
+    for token in [&removed, &late] {
+        assert_eq!(s.call("DELETE", "/v1/account", token, None).await, sign_in_again);
+        assert_eq!(s.signed("DELETE", "/v1/account", token, &mac, Some(json!({ "revision": now }))).await, not_listed);
+    }
+    // Requests: it takes up no place, reads no offer, answers nothing, cancels nothing and presses no "Not me".
+    let offer = json!({ "offer": encode(b"find me") });
+    assert_eq!(s.call("POST", "/v1/approvals", &removed, Some(offer.clone())).await, sign_in_again);
+    let id = s.call("POST", "/v1/approvals", &late, Some(offer)).await.1["id"].as_str().unwrap().to_string();
+    let path = format!("/v1/approvals/{id}");
+    assert_eq!(s.call("GET", "/v1/approvals", &removed, None).await, not_listed);
+    assert_eq!(s.signed("GET", "/v1/approvals", &removed, &mac, None).await, not_listed);
+    assert_eq!(s.call("GET", &path, &removed, None).await.0, 404);
+    let reply = json!({ "reply": encode(b"to nowhere") });
+    assert_eq!(s.call("POST", &format!("{path}/answer"), &removed, Some(reply.clone())).await, not_listed);
+    assert_eq!(s.signed("POST", &format!("{path}/answer"), &removed, &mac, Some(reply.clone())).await, not_listed);
+    assert_eq!(s.call("POST", &format!("{path}/decline"), &removed, None).await, not_listed);
+    assert_eq!(s.signed("POST", &format!("{path}/decline"), &removed, &mac, None).await, not_listed);
+    assert_eq!(s.call("DELETE", &path, &removed, None).await.0, 204);
+    assert_eq!(s.call("GET", &path, &late, None).await.1["state"], "waiting", "the device that asked still waits");
+    // A listed device's signature for one call is no good for another.
+    let forged = request("POST", &format!("{path}/decline"), &removed)
+        .header("bridgey-writer", phone.public())
+        .header("bridgey-signature", phone.sign_bytes(&format!("bridgey-accounts-call-v1\nPOST {path}/answer\n")))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(s.raw(forged).await.0, 403);
+    // The listed phone needs no recent sign-in for any of it.
+    assert_eq!(s.signed("POST", &format!("{path}/answer"), &removed, &phone, Some(reply)).await.0, 204);
+
+    // The phone deletes the box, for the version it has seen. The Mac does not get to make the next one.
+    assert_eq!(s.signed("DELETE", "/v1/account", &removed, &phone, Some(json!({ "revision": first }))).await.0, 412);
+    assert_eq!(s.signed("DELETE", "/v1/account", &removed, &phone, Some(json!({ "revision": now }))).await.0, 204);
+    s.sql("update deletion set deleted_at = deleted_at - interval '2 minutes'").await;
+    assert_eq!(s.write(&removed, &mac, &content(None, b"mine now", &[&mac])).await, sign_in_again);
+    assert_eq!(s.signed("POST", &format!("/v1/box/deleted/{now}/restore"), &removed, &mac, None).await, not_listed);
+    assert_eq!(s.write(&removed, &phone, &content(None, b"a new start", &[&phone])).await.0, 200);
+}
+
+#[tokio::test]
+async fn a_deleted_box_comes_back_for_seven_days() {
+    let s = Service::start().await;
+    let (anna, old) = (s.realm.token("anna"), s.realm.signed_in("anna", 11));
+    let (phone, recovery, thief) = (Device::new(), Device::recovery(), Device::new());
+    let mut body = content(None, b"first", &[&phone]);
+    body["recoveryWriter"] = json!(recovery.public());
+    let first = s.write(&anna, &phone, &body).await.1["revision"].as_str().unwrap().to_string();
+    body["previous"] = json!(first);
+    let real = s.write(&anna, &phone, &body).await.1["revision"].as_str().unwrap().to_string();
+    s.sql("update account set created_at = now() - interval '1 month'").await;
+    let before = s.call("GET", "/v1/box", &anna, None).await.1;
+    let past = || s.sql("update deletion set deleted_at = deleted_at - interval '2 minutes'");
+
+    // Someone with the password deletes it and makes boxes of their own, again and again. The real one stays.
+    for _ in 0..5 {
+        assert_eq!(s.call("DELETE", "/v1/account", &anna, None).await.0, 204);
+        past().await;
+        s.first_box(&anna, &[&thief]).await;
+    }
+    assert_eq!(s.count("select count(*) from deleted_box").await, 3);
+    let kept = s.call("GET", "/v1/box/deleted", &old, None).await.1["boxes"].as_array().unwrap().clone();
+    let entry = kept.iter().find(|b| b["revision"] == real.as_str()).expect("the real box is kept");
+    assert_eq!((&entry["box"], &entry["recoveryWriter"]), (&before["box"], &json!(recovery.public())));
+    assert_eq!(entry["keptUntil"].as_i64().unwrap() - entry["deletedAt"].as_i64().unwrap(), 7 * 86_400_000);
+    assert!(s.call("GET", "/v1/export", &anna, None).await.1["deletedBoxes"].to_string().contains(&real));
+
+    // Back, over another box: a key the real one lists, from someone who has just signed in. Both, not one.
+    let path = format!("/v1/box/deleted/{real}/restore");
+    assert_eq!(s.call("POST", &path, &anna, None).await.0, 403);
+    assert_eq!(s.signed("POST", &path, &anna, &thief, None).await.1["error"], "not_a_writer");
+    assert_eq!(s.signed("POST", &path, &old, &recovery, None).await.1["error"], "sign_in_again");
+    assert_eq!(s.signed("POST", &path, &anna, &recovery, None).await.0, 200);
+    assert_eq!(s.call("GET", "/v1/box", &anna, None).await.1, before, "the same box, keys and revision");
+    assert_eq!(s.call("GET", "/v1/box/versions", &anna, None).await.1["versions"].as_array().unwrap().len(), 2, "and its versions");
+    assert_eq!(s.count("select count(*) from deletion").await, 0, "so restoring a backup does not delete it again");
+    body["previous"] = json!(real);
+    let real = s.write(&anna, &phone, &body).await.1["revision"].as_str().unwrap().to_string();
+
+    // With no other box in the way the listed key is enough. After 7 days it is gone.
+    assert_eq!(s.call("DELETE", "/v1/account", &anna, None).await.0, 204);
+    past().await;
+    let path = format!("/v1/box/deleted/{real}/restore");
+    assert_eq!(s.signed("POST", &path, &old, &phone, None).await.0, 200);
+    assert_eq!(s.call("DELETE", "/v1/account", &anna, None).await.0, 204);
+    s.sql("update deletion set deleted_at = deleted_at - interval '2 minutes'; update deleted_box set deleted_at = deleted_at - interval '7 days'").await;
+    assert_eq!(s.signed("POST", &path, &anna, &phone, None).await.0, 404);
+    assert_eq!(s.call("GET", "/v1/box/deleted", &anna, None).await.1, json!({ "boxes": [] }));
+    upkeep::tidy(&*s.app.client().await.unwrap()).await.unwrap();
+    assert_eq!(s.count("select (select count(*) from deleted_box) + (select count(*) from deleted_version) + (select count(*) from deleted_writer)").await, 0);
+}
+
+#[tokio::test]
+async fn a_token_that_does_not_say_when_is_never_recent() {
+    let s = Service::start().await;
+    let phone = Device::new();
+    for signed_in_at in [Value::Null, json!(unix_ms() / 1_000 + 60)] {
+        let mut claims = s.realm.claims("anna");
+        claims["signed_in_at"] = signed_in_at;
+        let token = s.realm.sign(header(), &claims);
+        assert_eq!(s.write(&token, &phone, &content(None, b"first", &[&phone])).await.1["error"], "sign_in_again");
+    }
 }
 
 /// The sign-in service's internal API: what it was asked, and what it answers next.
@@ -691,7 +838,7 @@ async fn unused_accounts_are_emailed_twice_and_never_deleted_from_here() {
     fake.answers(404, json!({ "error": "no_such_user" }));
     upkeep::unused(&mut client, &sign_in).await.unwrap();
     assert_eq!(s.count("select count(*) from account").await, 0);
-    s.sql("update deletion set deleted_at = deleted_at - interval '10 seconds'").await;
+    s.sql("update deletion set deleted_at = deleted_at - interval '2 minutes'").await;
     s.first_box(&token, &[&Device::new()]).await;
     s.sql(&state(2, 60)).await;
     fake.answers(200, json!({}));
