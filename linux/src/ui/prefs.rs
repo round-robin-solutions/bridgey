@@ -57,6 +57,34 @@ fn group(title: &str, description: &str) -> adw::PreferencesGroup {
     g
 }
 
+/// Contacts or Call history: its switch, and under it the phones it is allowed for.
+fn phonebook(app: &Rc<App>, title: &str, get: fn(&AppSettings) -> bool, set: fn(&mut AppSettings, bool), allowed: fn(&mut AppSettings) -> &mut Vec<String>) -> adw::ExpanderRow {
+    let on = get(&app.settings.borrow());
+    let row = adw::ExpanderRow::builder().title(title).subtitle(t("calls.settings.copy")).show_enable_switch(true).enable_expansion(on).expanded(on).build();
+    let me = app.clone();
+    row.connect_enable_expansion_notify(move |r| me.update_settings(|s| set(s, r.enables_expansion())));
+    let phones: Vec<(String, String)> = {
+        let st = app.state.borrow();
+        st.devices.iter().filter(|d| d.may_be_phone()).map(|d| (d.id.clone(), st.name_of(&d.id))).collect()
+    };
+    for (id, name) in phones {
+        let chosen = allowed(&mut app.settings.borrow().clone()).contains(&id);
+        let phone = adw::SwitchRow::builder().title(esc(&name)).active(chosen).build();
+        let me = app.clone();
+        phone.connect_active_notify(move |r| {
+            me.update_settings(|s| {
+                let list = allowed(s);
+                list.retain(|a| a != &id);
+                if r.is_active() {
+                    list.push(id.clone());
+                }
+            })
+        });
+        row.add_row(&phone);
+    }
+    row
+}
+
 fn page(title: &str, icon: &str, name: &str) -> adw::PreferencesPage {
     adw::PreferencesPage::builder().title(title).icon_name(icon).name(name).build()
 }
@@ -202,6 +230,8 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     let calls = group(t("nav.calls"), "");
     calls.add(&switch(app, t("calls.settings.window"), "", |s| s.calls_window, |s, v| s.calls_window = v));
     calls.add(&switch(app, t("calls.settings.show_whatsapp"), "", |s| s.calls_show_whatsapp, |s, v| s.calls_show_whatsapp = v));
+    calls.add(&phonebook(app, t("calls.settings.contacts"), |s| s.contacts_sync, |s, v| s.contacts_sync = v, |s| &mut s.contacts_sync_allowed));
+    calls.add(&phonebook(app, t("calls.settings.history"), |s| s.call_history_sync, |s, v| s.call_history_sync = v, |s| &mut s.call_history_sync_allowed));
     phone.add(&calls);
     let screen = group("", "");
     screen.add(&switch(app, t("screen.settings_switch"), "", |s| s.show_phone_screens, |s, v| s.show_phone_screens = v));
@@ -427,7 +457,7 @@ pub fn render(app: &Rc<App>) {
         b.update_property(&[gtk::accessible::Property::Label(&tf("forget.title", &[&d.name]))]);
         let (me, id) = (app.clone(), d.id.clone());
         b.connect_clicked(move |_| {
-            let _ = me.core.client.forget(&id);
+            me.forget(&id);
             me.refresh();
         });
         forget.add_suffix(&b);

@@ -379,7 +379,7 @@ fn forget(app: &Rc<App>, id: &str, name: &str) {
     let (me, id) = (app.clone(), id.to_string());
     dialog.connect_response(None, move |_, r| {
         if r == "forget" {
-            let _ = me.core.client.forget(&id);
+            me.forget(&id);
             me.refresh();
         }
     });

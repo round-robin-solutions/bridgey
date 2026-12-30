@@ -196,10 +196,12 @@ fn typed(app: &Rc<App>, p: &Rc<Page>) {
         id.remove();
     }
     let text = c.to.text().to_string();
+    // Contacts kept on this computer answer without the phone.
+    let kept = p.state.borrow().device.clone().is_some_and(|d| app.contacts_kept(&d));
     let look = {
         let mut st = p.state.borrow_mut();
         st.picked = None;
-        let look = is_name(&text) && st.contacts && st.ready;
+        let look = is_name(&text) && (kept || (st.contacts && st.ready));
         st.found = if look { Found::Searching } else { Found::Nothing };
         look
     };
@@ -209,7 +211,12 @@ fn typed(app: &Rc<App>, p: &Rc<Page>) {
             page.compose.search.borrow_mut().take();
             let device = page.state.borrow().device.clone();
             if let Some(device) = device {
-                me.phone(Area::Sms, &device, &json!({"op": "contacts", "query": text.trim()}));
+                let answer = me.phone(Area::Sms, &device, &json!({"op": "contacts", "query": text.trim()}));
+                // Nobody kept here matches, and the phone is not there to ask.
+                if answer["ok"] != true {
+                    page.state.borrow_mut().found = Found::People(vec![]);
+                    draw_contacts(&page);
+                }
             }
         });
         *c.search.borrow_mut() = Some(id);

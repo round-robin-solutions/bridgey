@@ -73,6 +73,12 @@ pub struct AppSettings {
     pub calls_show_whatsapp: bool,
     /// The SIM Calls uses on a phone with two: sim1, sim2 or ask. Chosen on the Calls page.
     pub calls_sim: String,
+    /// Contacts and Call history: a phone's copies kept on this computer. Off until chosen, and each only for the phones
+    /// (device IDs) in its own list.
+    pub contacts_sync: bool,
+    pub contacts_sync_allowed: Vec<String>,
+    pub call_history_sync: bool,
+    pub call_history_sync_allowed: Vec<String>,
     /// Phones may show their screen here and be controlled from it (`screen_draft1`, `phone_control_draft1`). Off until chosen.
     pub show_phone_screens: bool,
     pub connect_away: bool,
@@ -121,6 +127,10 @@ impl Default for AppSettings {
             calls_window: false,
             calls_show_whatsapp: true,
             calls_sim: "ask".into(),
+            contacts_sync: false,
+            contacts_sync_allowed: Vec::new(),
+            call_history_sync: false,
+            call_history_sync_allowed: Vec::new(),
             show_phone_screens: false,
             connect_away: true,
             update_channel: String::new(),
@@ -150,6 +160,15 @@ impl AppSettings {
             ("calls", self.calls_window),
             ("screen_draft1", self.show_phone_screens),
             ("phone_control_draft1", self.show_phone_screens),
+        ]
+    }
+
+    /// Contacts and Call history: the key, its switch and the phones it is allowed for. Set for each phone, never as a
+    /// default (`App::apply_phonebook`).
+    pub fn phonebook(&self) -> [(&'static str, bool, &[String]); 2] {
+        [
+            ("contacts_sync_draft1", self.contacts_sync, &self.contacts_sync_allowed),
+            ("call_history_sync_draft1", self.call_history_sync, &self.call_history_sync_allowed),
         ]
     }
 

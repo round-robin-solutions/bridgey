@@ -433,12 +433,12 @@ in [sms-call-policy.md](sms-call-policy.md).
 
 ### Contacts and call history on a computer (draft protocol)
 
-A copy of the phone's contacts, and of its newest calls, on a Mac or Windows PC, so names show and search works
-with the phone away (`rust/client` has the desktop side for Linux too). Wire format: `contacts_sync_draft1` and `call_history_sync_draft1` in `docs/protocol.md`.
+A copy of the phone's contacts, and of its newest calls, on a Mac, a Windows PC or a Linux computer, so names show and
+search works with the phone away. Wire format: `contacts_sync_draft1` and `call_history_sync_draft1` in `docs/protocol.md`.
 
 - **Two choices, off until chosen, per device on both sides.** Phone: Settings > Notifications and calls > Calls > Contacts on
   computers, and Call history on computers, then the computers under Allowed computers. Mac: Settings > Phone > Contacts, and
-  Call history, then each phone. Windows: Settings > Calls. Never offered to servers, agent devices or other phones.
+  Call history, then each phone. Windows: Settings > Calls. Linux: Settings > Phone. Never offered to servers, agent devices or other phones.
 - **One way.** A computer never edits the phone's contacts or history. Calling still needs the phone.
 - **Privacy.** The copy is protected as each app protects its text message cache, and deleted when either switch goes off, the
   permission goes or the phone is forgotten. Names and numbers are never logged.

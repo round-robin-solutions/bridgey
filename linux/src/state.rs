@@ -53,7 +53,7 @@ impl Device {
 }
 
 /// A guest link, as the snapshot had it at `read`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Guest {
     seconds_left: u64,
     ending: bool,

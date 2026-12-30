@@ -33,7 +33,9 @@ the decoders: `gstreamer1.0-libav` and `gstreamer1.0-plugins-bad` on Debian and 
 window there: a keypad, the phone's contacts and recent calls, its SIMs and its WhatsApp. The phone places every call, so
 the sound stays on it, and it refuses emergency numbers. A call that comes in shows as a desktop notification with the
 phone's own buttons, and as a card over every page. The desktop entry offers Bridgey for `tel:` links without making it
-the default; a link opens Calls with the number filled in and never dials by itself.
+the default; a link opens Calls with the number filled in and never dials by itself. With **Contacts** or **Call history** on
+under Settings > Phone for a phone, rust/client keeps that copy in owner-only files, and Calls and new messages use it while
+the phone is away.
 
 ## What each desktop allows
 

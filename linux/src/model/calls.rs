@@ -29,6 +29,8 @@ pub enum View {
     /// Calls are off on this computer (for this phone).
     OffHere,
     NotConnected,
+    /// The phone is away, with its contacts or call history kept on this computer: they show, and nothing can be called.
+    Kept,
     /// Connected a moment ago: the phone has not said what it allows yet.
     Connecting,
     /// The phone does not allow this computer to call.
@@ -42,15 +44,21 @@ impl View {
     pub fn can_call(self) -> bool {
         matches!(self, View::NumbersOnly | View::Ready)
     }
+
+    /// There is a list to show.
+    pub fn has_list(self) -> bool {
+        self.can_call() || self == View::Kept
+    }
 }
 
-pub fn view(device: Option<&Device>) -> View {
+/// `kept`: this computer has a copy of the phone's contacts or call history.
+pub fn view(device: Option<&Device>, kept: bool) -> View {
     let Some(d) = device else { return View::NoPhone };
     let on = |key: &str| d.remote.get(key) == Some(&true);
     if !d.local_on(DIALER) && !d.local_on(CALLS) {
         View::OffHere
     } else if !d.connected {
-        View::NotConnected
+        if kept { View::Kept } else { View::NotConnected }
     } else if d.remote.is_empty() {
         View::Connecting
     } else if d.ready(DIALER) {
@@ -80,13 +88,14 @@ pub fn pick(devices: &[Device], chosen: Option<&str>) -> Option<String> {
         .map(|d| d.id.clone())
 }
 
-/// The phones to choose between: those that can call now and the one shown; every phone while none can.
-pub fn choices<'a>(devices: &'a [Device], shown: Option<&str>) -> Vec<&'a Device> {
+/// The phones to choose between: those that can call now, those away with something `kept` here and the one shown; every
+/// phone while none can.
+pub fn choices<'a>(devices: &'a [Device], shown: Option<&str>, kept: &dyn Fn(&Device) -> bool) -> Vec<&'a Device> {
     let phones: Vec<&Device> = devices.iter().filter(|d| is_phone(d)).collect();
     if !phones.iter().any(|d| d.calls_ready()) {
         return phones;
     }
-    phones.into_iter().filter(|d| d.calls_ready() || Some(d.id.as_str()) == shown).collect()
+    phones.into_iter().filter(|d| d.calls_ready() || Some(d.id.as_str()) == shown || kept(d)).collect()
 }
 
 // ---- What the phone says (the core's `state`) ----
@@ -102,6 +111,9 @@ pub struct Sim {
 pub struct PhoneState {
     /// The phone has said what it allows (dialer.status).
     pub known: bool,
+    /// What this computer keeps of the phone, also while it is away.
+    pub kept_contacts: bool,
+    pub kept_history: bool,
     pub contacts: String,
     pub recents: String,
     pub whatsapp: bool,
@@ -132,6 +144,8 @@ impl PhoneState {
         let p = &v["phone"];
         PhoneState {
             known: p.is_object(),
+            kept_contacts: flag(&v["kept"]["contacts"]),
+            kept_history: flag(&v["kept"]["history"]),
             contacts: text(&p["contacts"]),
             recents: text(&p["recents"]),
             whatsapp: flag(&p["whatsapp"]),
@@ -261,6 +275,8 @@ pub struct Row {
     pub kind: Kind,
     pub title: String,
     pub detail: String,
+    /// The contact's ID, for its photo.
+    pub contact: Option<i64>,
     /// What Call on this row dials.
     pub number: Option<String>,
     /// Every number of a contact that has several: (label, number).
@@ -284,14 +300,14 @@ fn row(v: &Value, now: &glib::DateTime) -> Row {
     let id = text(&v["rowId"]);
     let number = some_text(&v["number"]);
     let address = text(&v["address"]);
-    let empty = Row { id, kind: Kind::Number, title: String::new(), detail: String::new(), number, numbers: vec![], voice: None, video: None, missed: false, icon: None };
+    let empty = Row { id, kind: Kind::Number, title: String::new(), detail: String::new(), contact: None, number, numbers: vec![], voice: None, video: None, missed: false, icon: None };
     match v["kind"].as_str() {
         Some("number") => Row { title: tf("calls.row.number", &[&address]), ..empty },
         Some("contact") => {
             let numbers: Vec<(String, String)> = v["numbers"].as_array().into_iter().flatten().map(|n| (text(&n["label"]), text(&n["address"]))).collect();
             let whatsapp = |key: &str| v["whatsapp"].as_array().into_iter().flatten().find_map(|w| w[key].as_i64());
             let detail = numbers.first().map(|(label, number)| join(&[label, number])).unwrap_or_else(|| t("calls.row.whatsapp_only").to_string());
-            Row { kind: Kind::Contact, title: text(&v["name"]), detail, voice: whatsapp("voice"), video: whatsapp("video"), numbers: if numbers.len() > 1 { numbers } else { vec![] }, ..empty }
+            Row { kind: Kind::Contact, title: text(&v["name"]), detail, contact: v["id"].as_i64(), voice: whatsapp("voice"), video: whatsapp("video"), numbers: if numbers.len() > 1 { numbers } else { vec![] }, ..empty }
         }
         _ => {
             let title = some_text(&v["name"]).or_else(|| some_text(&v["address"])).unwrap_or_else(|| t("calls.row.private").to_string());
@@ -303,7 +319,7 @@ fn row(v: &Value, now: &glib::DateTime) -> Row {
                 "voicemail" => (t("calls.type.voicemail"), "call-incoming-symbolic", false),
                 _ => (t("calls.type.incoming"), "call-incoming-symbolic", false),
             };
-            let detail = join(&[word, &relative(v["date"].as_i64().unwrap_or(0), now), &duration(v["duration"].as_i64().unwrap_or(0))]);
+            let detail = join(&[word, &relative(v["date"].as_i64().unwrap_or(0), now), &duration(v["duration"].as_i64().unwrap_or(0)), v["sim"].as_str().unwrap_or("")]);
             Row { kind: Kind::Recent, title, detail, missed, icon: Some(icon), ..empty }
         }
     }
@@ -356,6 +372,10 @@ pub enum Empty {
 pub fn empty(view: View, s: &PhoneState, query: &str, phone: &str) -> Empty {
     if view == View::NumbersOnly {
         return Empty::Text(tf("calls.empty.numbers_only", &[phone]));
+    }
+    if view == View::Kept {
+        let (kept, text) = if query.trim().is_empty() { (s.kept_history, "calls.empty.no_recents") } else { (s.kept_contacts, "calls.empty.no_match") };
+        return Empty::Text(if kept { t(text).to_string() } else { String::new() });
     }
     if !s.known {
         return Empty::Loading;
@@ -509,8 +529,12 @@ mod tests {
 
     #[test]
     fn each_phone_says_why_it_cannot_call() {
-        let v = |d: &Device| view(Some(d));
-        assert_eq!(view(None), View::NoPhone);
+        let v = |d: &Device| view(Some(d), false);
+        assert_eq!(view(None, false), View::NoPhone);
+        // Kept contacts or calls show with the phone away, and only then.
+        assert_eq!(view(Some(&device("a", false, &["dialer_draft1", "calls"], &[])), true), View::Kept);
+        assert!(!View::Kept.can_call() && View::Kept.has_list());
+        assert_eq!(view(Some(&device("a", true, &["dialer_draft1", "calls"], &["ping"])), true), View::OffOnPhone);
         assert_eq!(v(&device("a", true, &[], &["dialer_draft1", "calls"])), View::OffHere);
         assert_eq!(v(&device("a", false, &["dialer_draft1", "calls"], &[])), View::NotConnected);
         assert_eq!(v(&device("a", true, &["dialer_draft1", "calls"], &[])), View::Connecting);
@@ -527,9 +551,13 @@ mod tests {
         assert_eq!(pick(&devices, None).as_deref(), Some("ready"));
         assert_eq!(pick(&devices, Some("away")).as_deref(), Some("away"));
         assert_eq!(pick(&devices, Some("forgotten")).as_deref(), Some("ready"));
-        let ids = |shown| choices(&devices, shown).iter().map(|d| d.id.clone()).collect::<Vec<_>>();
+        let ids = |shown| choices(&devices, shown, &|_| false).iter().map(|d| d.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(Some("ready")), ["ready"]);
         assert_eq!(ids(Some("away")), ["ready", "away"]);
+        assert_eq!(choices(&devices, Some("ready"), &|d| d.id == "away").len(), 2, "a phone with something kept here stays in the list");
+        let guest = Device { guest: Some(Default::default()), ..device("guest", true, &keys, &keys) };
+        let iphone = Device { platform: Some("ios".into()), ..device("iphone", true, &keys, &keys) };
+        assert_eq!(pick(&[guest, iphone], None), None, "neither a guest nor an iPhone is called through");
     }
 
     #[test]

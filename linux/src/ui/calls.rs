@@ -476,8 +476,35 @@ fn phone_state(app: &App, id: &str) -> PhoneState {
 /// The phone shown, when a call may go to it now.
 fn ready_phone(app: &App) -> Option<(String, View)> {
     let id = with(app, |c| c.page.borrow().phone.clone()).flatten()?;
-    let view = model::view(app.state.borrow().device(&id));
+    let view = model::view(app.state.borrow().device(&id), false);
     (view.can_call() && !phone_state(app, &id).calling).then_some((id, view))
+}
+
+/// Something of this phone is kept here to show while it is away.
+fn kept(app: &App, d: &crate::state::Device) -> bool {
+    let away = !d.connected && d.may_be_phone() && d.local_on(model::DIALER);
+    away && {
+        let s = phone_state(app, &d.id);
+        s.kept_contacts || s.kept_history
+    }
+}
+
+/// Contacts or calls kept here changed, or photos arrived: drawn again, the rows too.
+pub fn on_phonebook(app: &Rc<App>, device_id: &str, _what: &str) {
+    with(app, |c| {
+        let mut page = c.page.borrow_mut();
+        if page.phone.as_deref() == Some(device_id) {
+            page.drawn.list.clear();
+        }
+    });
+}
+
+/// The contact's photo, where contacts are kept on this computer.
+fn photo(app: &App, contact: i64) -> Option<gdk::Texture> {
+    let id = with(app, |c| c.page.borrow().phone.clone()).flatten()?;
+    let answer = app.phone(Area::Phonebook, &id, &json!({"op": "photo", "id": contact}));
+    let bytes = glib::base64_decode(answer["data"].as_str()?);
+    gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()
 }
 
 fn call_number(app: &Rc<App>, number: &str, sim: Option<i64>) {
@@ -629,7 +656,7 @@ fn menu_actions(app: &Rc<App>) -> gio::SimpleActionGroup {
     group
 }
 
-fn menu_model(row: &Row, whatsapp: bool) -> gio::Menu {
+fn menu_model(row: &Row, whatsapp: bool, can_call: bool) -> gio::Menu {
     let item = |menu: &gio::Menu, text: &str, action: &str, value: glib::Variant| {
         let i = gio::MenuItem::new(Some(text), None);
         i.set_action_and_target_value(Some(action), Some(&value));
@@ -637,11 +664,11 @@ fn menu_model(row: &Row, whatsapp: bool) -> gio::Menu {
     };
     let calls = gio::Menu::new();
     if row.numbers.is_empty() {
-        if let Some(n) = &row.number {
+        if let Some(n) = row.number.as_ref().filter(|_| can_call) {
             item(&calls, t("calls.call"), "calls.call", n.to_variant());
         }
     }
-    for (kind, number) in &row.numbers {
+    for (kind, number) in row.numbers.iter().filter(|_| can_call) {
         let text = if kind.is_empty() { number.clone() } else { format!("{kind} · {number}") };
         item(&calls, &tf("calls.call_name", &[&text]), "calls.call", number.to_variant());
     }
@@ -669,7 +696,8 @@ fn open_menu(app: &Rc<App>, row: &gtk::ListBoxRow, at: Option<(f64, f64)>) {
     let Some(data) = row_at(app, row.index()) else { return };
     let whatsapp = shows_whatsapp(app);
     let Some((root, list)) = with(app, |c| (c.root.clone(), c.list.clone())) else { return };
-    let model = menu_model(&data, whatsapp);
+    let can_call = ready_phone(app).is_some();
+    let model = menu_model(&data, whatsapp, can_call);
     if data.number.is_none() && !(whatsapp && (data.voice.is_some() || data.video.is_some())) {
         return;
     }
@@ -727,10 +755,10 @@ fn draw(app: &Rc<App>, c: &Calls) {
         shown
     };
     let device = shown.as_deref().and_then(|id| st.device(id));
-    let view = model::view(device);
+    let view = model::view(device, device.is_some_and(|d| kept(app, d)));
     let name = shown.as_deref().map(|id| st.name_of(id)).unwrap_or_default();
 
-    let phones: Vec<(String, String)> = model::choices(&st.devices, shown.as_deref()).iter().map(|d| (d.id.clone(), st.name_of(&d.id))).collect();
+    let phones: Vec<(String, String)> = model::choices(&st.devices, shown.as_deref(), &|d| kept(app, d)).iter().map(|d| (d.id.clone(), st.name_of(&d.id))).collect();
     c.filling.set(true);
     if c.page.borrow().drawn.phones != phones {
         c.picker.set_model(Some(&gtk::StringList::new(&phones.iter().map(|p| p.1.as_str()).collect::<Vec<_>>())));
@@ -742,10 +770,10 @@ fn draw(app: &Rc<App>, c: &Calls) {
     c.filling.set(false);
     c.picker.set_visible(phones.len() > 1);
 
-    c.status.set_visible(!view.can_call());
-    c.body.set_visible(view.can_call());
+    c.status.set_visible(!view.has_list());
+    c.body.set_visible(view.has_list());
     draw_status(c, view, &name);
-    let state = match shown.as_deref().filter(|_| view.can_call()) {
+    let state = match shown.as_deref().filter(|_| view.has_list()) {
         Some(id) => {
             let s = ask(app, c, id, view);
             draw_page(app, c, id, view, &s, &name);
@@ -753,13 +781,13 @@ fn draw(app: &Rc<App>, c: &Calls) {
         }
         None => PhoneState::default(),
     };
-    draw_messages(app, c, &state);
+    draw_messages(app, c, &state, (view == View::Kept).then(|| tf("calls.away", &[&name])));
 }
 
 /// Why the phone can't call now, and what to do about it.
 fn draw_status(c: &Calls, view: View, name: &str) {
     let title = match view {
-        View::Ready | View::NumbersOnly => return,
+        View::Ready | View::NumbersOnly | View::Kept => return,
         View::NoPhone => t("calls.pair_first").to_string(),
         View::OffHere => tf("calls.state.off_here", &[name]),
         View::NotConnected => tf("calls.notice.not_connected", &[name]),
@@ -824,7 +852,7 @@ fn draw_page(app: &Rc<App>, c: &Calls, id: &str, view: View, s: &PhoneState, nam
     let answer = app.phone(Area::Calls, id, &json!({"op": "rows", "query": query, "limit": model::RECENTS}));
     let rows = now.map(|n| model::rows(&answer, &n)).unwrap_or_default();
     let whatsapp = view == View::Ready && s.whatsapp && app.settings.borrow().calls_show_whatsapp;
-    draw_rows(app, c, rows, whatsapp);
+    draw_rows(app, c, rows, whatsapp, view.can_call());
 
     let bare = c.page.borrow().rows.is_empty();
     let why = model::empty(view, s, &query, name);
@@ -841,11 +869,11 @@ fn draw_page(app: &Rc<App>, c: &Calls, id: &str, view: View, s: &PhoneState, nam
     c.empty.set_visible(bare && !text.is_empty());
     c.retry.set_visible(bare && retry);
 
-    c.call.set_sensitive(!s.calling && primary(c).is_some());
+    c.call.set_sensitive(view.can_call() && !s.calling && primary(c).is_some());
 }
 
-fn draw_rows(app: &Rc<App>, c: &Calls, rows: Vec<Row>, whatsapp: bool) {
-    let signature = format!("{rows:?}{whatsapp}");
+fn draw_rows(app: &Rc<App>, c: &Calls, rows: Vec<Row>, whatsapp: bool, can_call: bool) {
+    let signature = format!("{rows:?}{whatsapp}{can_call}");
     if c.page.borrow().drawn.list == signature {
         return;
     }
@@ -859,7 +887,8 @@ fn draw_rows(app: &Rc<App>, c: &Calls, rows: Vec<Row>, whatsapp: bool) {
     }
     widgets::clear_list(&c.list);
     for r in &rows {
-        c.list.append(&row_widget(app, r, whatsapp));
+        let photo = r.contact.and_then(|id| photo(app, id));
+        c.list.append(&row_widget(app, r, whatsapp, can_call, photo));
     }
     c.list.set_visible(!rows.is_empty());
     let again = selected.and_then(|id| rows.iter().position(|r| r.id == id)).and_then(|i| c.list.row_at_index(i as i32));
@@ -878,12 +907,13 @@ fn draw_rows(app: &Rc<App>, c: &Calls, rows: Vec<Row>, whatsapp: bool) {
     }
 }
 
-fn row_widget(app: &Rc<App>, r: &Row, whatsapp: bool) -> gtk::ListBoxRow {
+fn row_widget(app: &Rc<App>, r: &Row, whatsapp: bool, can_call: bool, photo: Option<gdk::Texture>) -> gtk::ListBoxRow {
     let line = gtk::Box::builder().spacing(10).build();
     line.add_css_class("activity-row");
     let letters = r.kind != Kind::Number && r.title.chars().next().is_some_and(char::is_alphabetic) && (r.kind == Kind::Contact || r.number.is_some());
     let avatar = adw::Avatar::new(36, Some(&r.title), letters);
     avatar.set_icon_name(Some(if r.kind == Kind::Number { "call-start-symbolic" } else { "avatar-default-symbolic" }));
+    avatar.set_custom_image(photo.as_ref());
     avatar.set_valign(gtk::Align::Center);
     line.append(&avatar);
 
@@ -930,7 +960,7 @@ fn row_widget(app: &Rc<App>, r: &Row, whatsapp: bool) -> gtk::ListBoxRow {
             }
         });
     }
-    if let Some(number) = r.number.clone() {
+    if let Some(number) = r.number.clone().filter(|_| can_call) {
         let me = app.clone();
         let name = if r.kind == Kind::Number { r.title.clone() } else { tf("calls.call_name", &[&r.title]) };
         let b = button("call-start-symbolic", t("calls.call"), &name);
@@ -943,10 +973,11 @@ fn row_widget(app: &Rc<App>, r: &Row, whatsapp: bool) -> gtk::ListBoxRow {
 }
 
 /// "Call from which SIM?" and what happened to the last call.
-fn draw_messages(app: &Rc<App>, c: &Calls, s: &PhoneState) {
+/// `away`: the phone is not here, so what shows is what this computer keeps.
+fn draw_messages(app: &Rc<App>, c: &Calls, s: &PhoneState, away: Option<String>) {
     let page = c.page.borrow();
     let asking = page.asking.is_some();
-    let signature = format!("{:?}{:?}", page.notice, asking.then_some(&s.sims));
+    let signature = format!("{:?}{:?}{away:?}", page.notice, asking.then_some(&s.sims));
     if page.drawn.messages == signature {
         return;
     }
@@ -968,6 +999,9 @@ fn draw_messages(app: &Rc<App>, c: &Calls, s: &PhoneState) {
         b
     };
     let mut focus = None;
+    if let Some(text) = &away {
+        card(text, false);
+    }
     if asking {
         let b = card(t("calls.sim.question"), false);
         let choices = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).column_spacing(6).row_spacing(6).max_children_per_line(4).halign(gtk::Align::End).build();
@@ -1098,7 +1132,7 @@ pub fn test_state(app: &App) -> Value {
     with(app, |c| {
         let page = c.page.borrow();
         json!({
-            "ok": true, "phone": page.phone, "view": format!("{:?}", model::view(page.phone.as_deref().and_then(|id| app.state.borrow().device(id).cloned()).as_ref())),
+            "ok": true, "phone": page.phone, "view": format!("{:?}", page.phone.as_deref().and_then(|id| app.state.borrow().device(id).cloned()).map_or(View::NoPhone, |d| model::view(Some(&d), kept(app, &d)))),
             "query": c.entry.text().to_string(), "canCall": c.call.is_sensitive(), "askingSim": page.asking.is_some(),
             "sim": c.sim.selected(), "notice": page.notice.as_ref().map(|n| n.text.clone()), "good": page.notice.as_ref().map(|n| n.good),
             "rows": page.rows.iter().map(|r| json!({"title": r.title, "detail": r.detail, "number": r.number, "voice": r.voice, "video": r.video})).collect::<Vec<_>>(),

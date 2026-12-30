@@ -217,6 +217,9 @@ impl App {
                 let _ = c.set_feature(None, k, new);
             }
         }
+        if before.phonebook() != after.phonebook() {
+            self.apply_phonebook();
+        }
         if before.device_name != after.device_name {
             let _ = c.set_device_name(&crate::core::device_name(&after));
         }
@@ -685,7 +688,20 @@ impl App {
     pub fn refresh(self: &Rc<Self>) {
         let snap = self.core.client.snapshot();
         self.state.borrow_mut().load_snapshot(&snap);
+        self.apply_phonebook();
         self.queue_render();
+    }
+
+    /// A forgotten device leaves no allowance behind for a pairing later.
+    pub fn forget(self: &Rc<Self>, id: &str) {
+        let _ = self.core.client.forget(id);
+        let known = self.settings.borrow().phonebook().iter().any(|(_, _, allowed)| allowed.iter().any(|a| a == id));
+        if known {
+            self.update_settings(|s| {
+                s.contacts_sync_allowed.retain(|a| a != id);
+                s.call_history_sync_allowed.retain(|a| a != id);
+            });
+        }
     }
 
     pub fn on_event(self: &Rc<Self>, e: Event) {

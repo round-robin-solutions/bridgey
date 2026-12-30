@@ -2,6 +2,7 @@
 
 pub const STRINGS: &[(&str, &str, &str)] = &[
     ("nav.calls", "Calls", "Звонки"),
+    ("calls.away", "Connect {0} to call.", "Чтобы позвонить, подключите {0}."),
     ("calls.call", "Call", "Позвонить"),
     ("calls.call_name", "Call {0}", "Позвонить: {0}"),
     ("calls.card.call", "Phone call on {0}", "Звонок на {0}"),
@@ -54,6 +55,9 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("calls.row.number", "Call {0}", "Позвонить: {0}"),
     ("calls.row.private", "Private number", "Скрытый номер"),
     ("calls.row.whatsapp_only", "WhatsApp", "WhatsApp"),
+    ("calls.settings.contacts", "Contacts", "Контакты"),
+    ("calls.settings.copy", "Keeps a copy on this computer", "Хранит копию на этом компьютере"),
+    ("calls.settings.history", "Call history", "Журнал звонков"),
     ("calls.settings.show_whatsapp", "Show WhatsApp calls", "Показывать звонки WhatsApp"),
     ("calls.settings.window", "Calls window", "Окно звонков"),
     ("calls.sim", "SIM {0}", "SIM {0}"),
