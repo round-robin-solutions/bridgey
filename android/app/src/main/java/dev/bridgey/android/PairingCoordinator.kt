@@ -6138,6 +6138,8 @@ class PairingCoordinator(
 
     private fun confirm(current: Session) {
         if (current.localConfirmed || current.closed) return
+        // The other end may finish as soon as it hears this, so what has to come first is done before it goes.
+        if (current.remoteConfirmed) tellAccount(current)
         current.localConfirmed = true
         val identityKey = identity.publicKey()
         current.send(
@@ -6176,7 +6178,23 @@ class PairingCoordinator(
         return (listOf("bridgey-auth-v1", current.id) + fields).joinToString("\u0000").toByteArray()
     }
 
-    @Synchronized private fun completeIfConfirmed(current: Session) {
+    /**
+     * People compared a code with this device, whatever for: the list hears it before the pairing is written down, or an old
+     * removal would take the device away again. Never under this coordinator's lock: the list's answer needs it.
+     */
+    private fun tellAccount(current: Session) {
+        if (!current.prompted || current.accountTold) return
+        account?.paired(accountPeer(current))
+        current.accountTold = true
+    }
+
+    private fun completeIfConfirmed(current: Session) {
+        if (!current.localConfirmed || !current.remoteConfirmed || current.authenticated) return
+        tellAccount(current)
+        finishConfirmed(current)
+    }
+
+    @Synchronized private fun finishConfirmed(current: Session) {
         if (!current.localConfirmed || !current.remoteConfirmed || current.authenticated) return
         // Trusted when it confirmed by itself, and taken off since (a removal on the list, a Forget): it does not come back.
         if (!current.prompted && trust.identityKey(current.remoteDeviceId) != current.remoteIdentityKey) {
@@ -8141,6 +8159,9 @@ class PairingCoordinator(
 
         /** Not paired: a computer that may check this phone, and send it the list. Only account.* passes. */
         @Volatile var accountOnly = false
+
+        /** The list knows that this session's code was compared. */
+        @Volatile var accountTold = false
 
         /** The lists were compared on this session. */
         @Volatile var accountGreeted = false

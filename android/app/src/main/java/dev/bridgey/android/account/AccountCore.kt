@@ -48,12 +48,20 @@ class AccountCore(
         return runCatching { store.write(KeystoreAccountStore.STATE, next) }.onSuccess { state = next }.isSuccess
     }
 
-    private fun call(cmd: JSONObject): AccountReply {
+    /** There is a list, or was one, on this phone. False also while its file cannot be opened. */
+    val kept: Boolean @Synchronized get() = load() && state != null
+
+    private fun load(): Boolean {
         if (!loaded) {
             // Kept as it is when it cannot be opened: a new state in its place would lose the list.
-            state = runCatching { store.read(KeystoreAccountStore.STATE) }.getOrElse { return AccountReply.Refused(STATE) }
+            state = runCatching { store.read(KeystoreAccountStore.STATE) }.getOrElse { return false }
             loaded = true
         }
+        return true
+    }
+
+    private fun call(cmd: JSONObject): AccountReply {
+        if (!load()) return AccountReply.Refused(STATE)
         val me = self()
         val first = JSONObject()
             .put("c", "account")

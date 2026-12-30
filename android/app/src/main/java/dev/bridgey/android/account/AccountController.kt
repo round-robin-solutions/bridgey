@@ -227,6 +227,10 @@ class AccountController(
         if ((reply as? AccountReply.Refused)?.error == "conflict") ui.update { it.copy(conflict = true) }
     }
 
+    override fun paired(peer: AccountPeer) {
+        if (core.kept) op("paired") { put("device", device(peer)) }
+    }
+
     override fun codeCompared(peer: AccountPeer) {
         compared[peer.deviceId] = peer.pin to clock()
         val step = joinStep()

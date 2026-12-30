@@ -56,6 +56,12 @@ interface AccountLink {
     fun peerReady(peer: AccountPeer, shows: Boolean)
     fun received(peer: AccountPeer, kind: String, plaintext: String)
 
+    /**
+     * People compared a code with [peer], and its pairing is about to be written down. Returns once the list knows, so that no
+     * earlier removal takes the new pairing away. Called without the coordinator's lock.
+     */
+    fun paired(peer: AccountPeer)
+
     /** Both people compared the code. Called while the coordinator holds its lock: it must not call back. */
     fun codeCompared(peer: AccountPeer)
     fun forgotten(deviceId: String)
