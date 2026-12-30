@@ -207,6 +207,10 @@ impl Inner {
         self.account.shows.load(Ordering::Relaxed)
     }
 
+    pub(crate) fn account_joining(&self) -> bool {
+        *self.account.mode.lock().unwrap() == "joining"
+    }
+
     fn account_device(&self, device_id: &str) -> Option<TrustedDevice> {
         self.trust.lock().unwrap().get(device_id).cloned()
     }
@@ -292,6 +296,10 @@ impl Inner {
         self.account_news(news);
         if let Some(settings) = settings {
             crate::settings_sync::list_changed(self, settings);
+        }
+        if was["state"] == "joining" && status["state"] != "joining" {
+            // A question about one device's settings waited for this.
+            phone::emit(self, Area::Settings, "", "question", 0, json!({}));
         }
         if status != was {
             phone::emit(self, Area::Account, "", "status", 0, status.clone());

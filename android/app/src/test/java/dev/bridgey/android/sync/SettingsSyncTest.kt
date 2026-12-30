@@ -555,6 +555,20 @@ class SettingsSyncTest {
         assertNull(a.sync.ui.value.row(SyncKey.MEDIA))
     }
 
+    @Test fun aDeviceJustSetUpTakesTheListWithoutAQuestion() {
+        clear("a", "new")
+        val net = Net()
+        val a = Device("a", "Work Mac", net)
+        a.edit(SyncKey.CALLS, true)
+        val list = FakeList()
+        list.join(a)
+        val new = Device("new", "New Mac", net)
+        list.join(new)
+        assertTrue(new.sync.ui.value.questions.isEmpty())
+        assertEquals(true, new[SyncKey.CALLS])
+        assertEquals("nothing of its own goes out", setOf(SyncKey.CALLS.key), list.keys())
+    }
+
     @Test fun joiningTheListAsksOnce() {
         clear("a", "b")
         val net = Net()

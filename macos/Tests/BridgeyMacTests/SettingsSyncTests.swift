@@ -775,6 +775,17 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNil(list.records["feature.media"])
     }
 
+    func testAMacJustSetUpTakesTheListWithoutAQuestion() {
+        let net = Net(self), list = FakeList()
+        net.add(macA, clock: 5000); net.add(macB, clock: 5000)
+        net.edit(macA, .featureCalls, .bool(true))
+        list.join(macA, net.controllers[macA]!)
+        list.join(macB, net.controllers[macB]!)
+        XCTAssertEqual(net.controllers[macB]!.questions, [])
+        XCTAssertEqual(net.values[macB]![.featureCalls], .bool(true))
+        XCTAssertEqual(list.records.keys.sorted(), ["feature.calls"], "nothing of its own goes out")
+    }
+
     func testJoiningTheListAsksOnceAndAKeptValueShows() {
         let net = Net(self), list = FakeList()
         net.add(macA, clock: 5000); net.add(macB, clock: 5000)

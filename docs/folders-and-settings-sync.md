@@ -1175,7 +1175,9 @@ apps connect it with `ListSettings` (Android, Mac) and `settings_sync::list_chan
 - A signed value never goes to a device outside the list, and a value from outside is never signed. A listed device passes nothing on
   by the rule above.
 - `own`'s `keeps` holds the values this device keeps different, so the others can show them.
-- Joining asks "Use the same settings as your other devices?" once. What only the new device chose goes to the others.
+- Joining asks "Use the same settings as your other devices?" once, and not at all on a device where nobody has chosen anything yet, as
+  on one just set up: it takes the list's settings. What only the new device chose goes to the others. The question about one device
+  alone waits while this one joins, and goes when both are on the list.
 - A record that stops counting, because its signer was removed, changes nothing by itself.
 
 **Windows and Linux** share the settings they have a switch for: 15 of the 28, and the rest are stored and passed on. The Calls window is not one:

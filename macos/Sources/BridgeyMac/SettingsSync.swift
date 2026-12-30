@@ -1126,6 +1126,9 @@ final class SettingsSyncEngine {
         return local.changedAt > max(listed.changedAt, notes.settled[key] ?? 0) && !alreadyMeans(key, listed.value)
     }
 
+    /// Nobody has chosen a setting on this device yet, as on one just set up: it takes the list's without a question.
+    var untouched: Bool { !SyncKey.allCases.contains { !SyncKey.control.contains($0) && record($0).chosen && notes.origins[$0] == nil } }
+
     /// Listed settings whose value here differs: what this device keeps for itself (`own`'s `keeps`).
     func keeps(against listed: [SyncKey: ListedRecord]) -> [SyncKey: SyncValue] {
         let keys = listed.keys.filter { !SyncKey.control.contains($0) && settings[$0] != nil && !alreadyMeans($0, listed[$0]!.value) }
@@ -1277,6 +1280,8 @@ struct ListSettings {
     var put: (_ values: [String: Any]) -> Void
     /// `own.put` with these `keeps`, beside the name, switches and apps the accounts part writes there.
     var keep: (_ values: [String: Any]) -> Void
+    /// This device is asking to join a list, which soon settles what one device alone would ask.
+    var joining: () -> Bool = { false }
 }
 
 /// Settings sync on this Mac: the switches, Only on this Mac, storage under `settings.sync.*` (so Reset >
@@ -1586,9 +1591,14 @@ final class SettingsSyncController: ObservableObject {
         defaults.set(all, forKey: Self.answersKey)
     }
 
-    private func setQuestions(_ list: [String]) {
-        guard list != questions else { return }
-        questions = list
+    /// Every open question. One about a single device waits while this one joins a list, and goes once both are on it.
+    private var openQuestions: [String] = []
+
+    private func setQuestions(_ open: [String]) {
+        openQuestions = open
+        let shown = list?.joining() == true ? [] : open.filter { $0 == Self.listQuestion || !engine.listed($0) }
+        guard shown != questions else { return }
+        questions = shown
         onQuestionsChange()
     }
 
@@ -1598,7 +1608,7 @@ final class SettingsSyncController: ObservableObject {
         guard engine.isAsking(deviceID) else { return }
         let receipt = engine.answer(deviceID, use: use)
         storeAnswer(use ? "use" : "keep", for: deviceID)
-        setQuestions(questions.filter { $0 != deviceID })
+        setQuestions(openQuestions.filter { $0 != deviceID })
         onEvent("first_connect", use ? "use" : "keep", deviceID)
         announce(receipt, from: deviceID)
         flush()
@@ -1612,6 +1622,7 @@ final class SettingsSyncController: ObservableObject {
         defer { changed() }
         // No accounts part, or not started yet: that says nothing about the list.
         guard let list else { return }
+        setQuestions(openQuestions)
         guard list.on() else {
             // Off the list: every value stays. Joining one again asks again.
             defaults.removeObject(forKey: Self.listSeenKey)
@@ -1625,8 +1636,8 @@ final class SettingsSyncController: ObservableObject {
         guard enabled else { return }
         let seen = defaults.dictionary(forKey: Self.listSeenKey) as? [String: String]
         if seen == nil {
-            // The first time on this list. Nothing that differs: no question.
-            setListAsking(engine.keeps(against: listed.records).keys.contains { !excluded.contains($0) })
+            // The first time on this list. Nothing that differs, or nothing chosen here yet: no question.
+            setListAsking(!engine.untouched && engine.keeps(against: listed.records).keys.contains { !excluded.contains($0) })
             if listAsking { return }
         }
         let fresh = listed.records.filter { seen?[$0.key.rawValue] != Self.stamp($0.value) }
@@ -1663,7 +1674,7 @@ final class SettingsSyncController: ObservableObject {
 
     private func setListAsking(_ asking: Bool) {
         listAsking = asking
-        let others = questions.filter { $0 != Self.listQuestion }
+        let others = openQuestions.filter { $0 != Self.listQuestion }
         setQuestions(asking ? others + [Self.listQuestion] : others)
     }
 
@@ -1711,7 +1722,7 @@ final class SettingsSyncController: ObservableObject {
     func sessionEnded(_ deviceID: String) {
         engine.stop(deviceID)
         // An open question goes with the session; the next one asks again.
-        setQuestions(questions.filter { $0 != deviceID })
+        setQuestions(openQuestions.filter { $0 != deviceID })
         failed.remove(deviceID)
         arrivals.removeValue(forKey: deviceID)
         rateErrorSent.removeValue(forKey: deviceID)
@@ -1793,7 +1804,7 @@ final class SettingsSyncController: ObservableObject {
                         _ = engine.answer(deviceID, use: true)
                         storeAnswer("use", for: deviceID)
                     } else {
-                        setQuestions(questions.filter { $0 != deviceID } + [deviceID])
+                        setQuestions(openQuestions.filter { $0 != deviceID } + [deviceID])
                     }
                 }
                 announce(receipt, from: deviceID)

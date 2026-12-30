@@ -698,6 +698,11 @@ impl Engine {
         listed.is_none_or(|l| local.changed_at > l.changed_at.max(self.kept.settled.get(key).copied().unwrap_or(0)) && !self.same(key, &l.value))
     }
 
+    /// Nobody has chosen a setting on this device yet, as on one just set up: it takes the list's without a question.
+    fn untouched(&self) -> bool {
+        !self.kept.records.iter().any(|(k, r)| r.chosen() && !CONTROL.contains(&k.as_str()) && !self.kept.origins.contains_key(k))
+    }
+
     /// Listed settings whose value here differs.
     fn keeps(&self) -> Map<String, Value> {
         let records = self.list.iter().flat_map(|l| &l.records);
@@ -717,7 +722,7 @@ impl Engine {
             return changes;
         }
         if self.kept.seen.is_none() {
-            self.list_asking = self.keeps().keys().any(|k| !self.pinned(k));
+            self.list_asking = !self.untouched() && self.keeps().keys().any(|k| !self.pinned(k));
             if self.list_asking {
                 return changes;
             }
@@ -1061,8 +1066,10 @@ pub(crate) fn command(inner: &Inner, command: &Value) -> Value {
         Some("state") => {
             let names: BTreeMap<String, String> = inner.trust.lock().unwrap().all().iter().map(|d| (d.device_id.clone(), d.name.clone())).collect();
             let name = |id: &str| names.get(id).cloned().unwrap_or_default();
+            let joining = inner.account_joining();
             let (rows, mut questions, asking) = with(inner, |e, _| {
-                let open: Vec<Value> = e.peers.iter().filter(|(_, p)| p.phase == Phase::Asking).map(|(id, _)| json!({"deviceId": id, "name": name(id)})).collect();
+                // The list settles what a device on it would ask, and soon also while this one is joining.
+                let open: Vec<Value> = e.peers.iter().filter(|(id, p)| p.phase == Phase::Asking && !joining && !e.on_list(id)).map(|(id, _)| json!({"deviceId": id, "name": name(id)})).collect();
                 (e.rows(&name), open, e.list_asking)
             });
             if asking {
@@ -1313,6 +1320,18 @@ mod tests {
 
     fn list(settings: Value, own: Value) -> Option<ListData> {
         Some(ListData::read(&json!({"settings": settings, "own": own}), BTreeMap::from([("b".to_string(), "Office PC".to_string())])))
+    }
+
+    #[test]
+    fn a_device_where_nothing_was_chosen_takes_the_list_without_a_question() {
+        let shared = json!({"feature.media": {"value": true, "changedAt": NOW, "version": 1, "deviceId": "b"}});
+        let mut a = device("a");
+        assert_eq!(a.list_changed(list(shared.clone(), json!({})), NOW)["feature.media"], json!(true));
+        assert!(!a.list_asking && a.list_work().put.is_empty());
+        // One choice made here is enough to be asked.
+        let mut b = device("c");
+        b.set(&object(json!({"feature.links": true})), NOW);
+        assert!(b.list_changed(list(shared, json!({})), NOW).is_empty() && b.list_asking);
     }
 
     #[test]

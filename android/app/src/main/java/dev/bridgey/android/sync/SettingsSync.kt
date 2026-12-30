@@ -534,7 +534,7 @@ class SettingsSyncEngine(
     @Synchronized fun answer(peerId: String): String? = answered[peerId]
 
     /** Devices whose first-connect question is open. */
-    @Synchronized fun questions(): List<String> = peers.filter { it.value.asking }.keys.toList()
+    @Synchronized fun questions(): List<String> = peers.filter { (id, peer) -> peer.asking && !listed(id) }.keys.toList()
 
     /** Forget device: its first-connect answer goes too. */
     @Synchronized fun forget(peerId: String) {
@@ -912,6 +912,10 @@ class SettingsSyncEngine(
         if (listed == null) return true
         return local.changedAt > maxOf(listed.changedAt, settled[key] ?: 0) && !sameHere(key, local.value, listed.value)
     }
+
+    /** Nobody has chosen a setting on this device yet, as on one just set up: it takes the list's without a question. */
+    @Synchronized fun untouched(): Boolean =
+        SyncKey.entries.none { it !in ControlSyncKeys && records.getValue(it).chosen && origins[it] == null }
 
     /** Listed settings whose value here differs: what this device keeps for itself (`own`'s `keeps`). */
     @Synchronized fun keeps(listed: Map<SyncKey, ListedRecord>): Map<SyncKey, Any> =

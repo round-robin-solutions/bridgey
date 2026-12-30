@@ -58,6 +58,8 @@ interface ListSettings {
     fun put(values: Map<String, Any>)
     /** `own.put` with these `keeps`, beside the name, switches and apps the accounts part writes there. */
     fun keep(values: Map<String, Any>)
+    /** This device is asking to join a list, which soon settles what one device alone would ask. */
+    fun joining(): Boolean = false
 }
 
 /** What Settings and the device pages show about sync. */
@@ -238,8 +240,8 @@ class SettingsSyncController(
         if (!mutableSwitches.value.enabled) return publish()
         val seen = seenOnList()
         if (seen == null) {
-            // The first time on this list. Nothing that differs: no question.
-            listAsking = current.keeps(listed.records).keys.any { it !in mutableSwitches.value.excluded }
+            // The first time on this list. Nothing that differs, or nothing chosen here yet: no question.
+            listAsking = !current.untouched() && current.keeps(listed.records).keys.any { it !in mutableSwitches.value.excluded }
             if (listAsking) return publish()
         }
         val fresh = listed.records.filter { (key, record) -> seen?.get(key.key) != stamp(record) }
@@ -458,7 +460,7 @@ class SettingsSyncController(
         val values = listed.records.mapValues { it.value.value }
         val onList = list?.takeIf { it.on() && !listAsking }?.others().orEmpty().associateWith { values + listed.keeps[it].orEmpty() }
         val status = engine?.status(onList).orEmpty()
-        val questions = engine?.questions().orEmpty().map { SyncQuestion(it, names(it)) }
+        val questions = (if (list?.joining() == true) emptyList() else engine?.questions().orEmpty()).map { SyncQuestion(it, names(it)) }
         mutableUi.value = SyncUiState(
             switches = mutableSwitches.value,
             questions = if (listAsking) questions + SyncQuestion(SyncQuestion.LIST, "") else questions,
