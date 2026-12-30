@@ -213,12 +213,12 @@ impl Inner {
                 tokio::time::sleep(TICK).await;
                 let Some(inner) = me.upgrade() else { return };
                 ticks = ticks.wrapping_add(1);
-                if ticks % LOOK_EVERY == 0 {
+                if ticks.is_multiple_of(LOOK_EVERY) {
                     inner.account_ask_host_to_look();
                 }
                 // Once an hour: what is kept for a month ends here. Every minute while joining, which ends after ten.
                 let joining = *inner.account.mode.lock().unwrap() == "joining";
-                if (joining || ticks % 60 == 0) && inner.account_shows() {
+                if (joining || ticks.is_multiple_of(60)) && inner.account_shows() {
                     inner.account_run(&json!({"op": "status"}));
                 }
                 inner.account_look(false);

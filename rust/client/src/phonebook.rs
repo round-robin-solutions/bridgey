@@ -300,7 +300,10 @@ pub fn decode_calls_page(plain: &[u8]) -> Option<CallsPage> {
     let more = boolean(o.get("more")) == Some(true);
     let present = match o.get("present") {
         None | Some(Value::Null) => None,
-        Some(v) => Some(decode_ranges(v)?).filter(|_| !more),
+        Some(v) => {
+            let ranges = decode_ranges(v)?;
+            (!more).then_some(ranges)
+        }
     };
     Some(CallsPage {
         request_id,

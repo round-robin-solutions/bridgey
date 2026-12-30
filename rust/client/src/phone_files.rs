@@ -1173,7 +1173,7 @@ fn go_on(inner: &Inner, device_id: &str, id: &str) {
                 r.done_dirs.insert(i);
             }
         }
-        r.saved = if r.into { entries.iter().filter(|e| !e.path.contains('/')).filter_map(|e| Some(j.root.join(r.top_names.get(&e.path).unwrap_or(&e.path)))).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).collect() } else { vec![j.root.to_string_lossy().into_owned()] };
+        r.saved = if r.into { entries.iter().filter(|e| !e.path.contains('/')).map(|e| j.root.join(r.top_names.get(&e.path).unwrap_or(&e.path))).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).collect() } else { vec![j.root.to_string_lossy().into_owned()] };
         r.already = r.bytes;
         Some((r.marked, r.done.clone(), r.dirs.clone(), entries))
     });

@@ -74,13 +74,11 @@ fn phrases() -> &'static [Regex] {
 
 // What may follow the number: the end of the sentence, or a word that leaves the number the code. "OTP 482913 has
 // expired" and "OTP 482913 ka time khatam" stop here.
-pattern!(followed_by, format!(
-    r"(?i)^\s*(?:$|[.,;!)\]\n|]|[-–—] |(?:is|as|to|for|and|on|at|in|into|with|will|valid|within|when|before|expires|your|from|by|или|для|и|на|в|действ\w*|никому|это|–|-)(?![A-Za-z\x{{0400}}-\x{{04FF}}]))"
-));
+pattern!(followed_by, r"(?i)^\s*(?:$|[.,;!)\]\n|]|[-–—] |(?:is|as|to|for|and|on|at|in|into|with|will|valid|within|when|before|expires|your|from|by|или|для|и|на|в|действ\w*|никому|это|–|-)(?![A-Za-z\x{0400}-\x{04FF}]))");
 
 // Safety sentences and lifetimes, set aside before the refusal words are looked for ("If this was not you, ...").
 pattern!(set_aside,
-    r"(?i)(?:do not|don't|never|not to|dont)\s+(?:ever )?(?:share|disclose|tell|give|forward|reply|respond)[^.!\n]*|if (?:you|this) (?:did|was|were|have|do)(?:n't| not| n’t)[^.!\n]*|not (?:you|requested|done by you)[^.!\n]*|will never (?:ask|call)[^.!\n]*|valid (?:only )?(?:for|till|until)[^.!\n]*|expires? (?:in|at|after|on)[^.!\n]*|expiring in[^.!\n]*|never[ -]?share[^.!\n]*|не (?:сообщайте|говорите|показывайте|передавайте)[^.!\n]*|если (?:вы|это) не[^.!\n]*".to_string()
+    r"(?i)(?:do not|don't|never|not to|dont)\s+(?:ever )?(?:share|disclose|tell|give|forward|reply|respond)[^.!\n]*|if (?:you|this) (?:did|was|were|have|do)(?:n't| not| n’t)[^.!\n]*|not (?:you|requested|done by you)[^.!\n]*|will never (?:ask|call)[^.!\n]*|valid (?:only )?(?:for|till|until)[^.!\n]*|expires? (?:in|at|after|on)[^.!\n]*|expiring in[^.!\n]*|never[ -]?share[^.!\n]*|не (?:сообщайте|говорите|показывайте|передавайте)[^.!\n]*|если (?:вы|это) не[^.!\n]*"
 );
 
 pattern!(refusal, format!(
@@ -88,12 +86,10 @@ pattern!(refusal, format!(
 ));
 
 // The same in languages this reader does not otherwise know, by stem.
-pattern!(refusal_stem, "(?i)expir|caduc|vencid|abgelauf|ungültig|scadut|verlopen|périm|utilis|usado|usad|usato|gebruikt|benutzt|verwendet".to_string());
+pattern!(refusal_stem, "(?i)expir|caduc|vencid|abgelauf|ungültig|scadut|verlopen|périm|utilis|usado|usad|usato|gebruikt|benutzt|verwendet");
 
 // Romanised Hindi and Urdu: its refusal words are not known here.
-pattern!(romanised, format!(
-    r"(?i)(?<![A-Za-z])(?:hai|hain|ka|ki|ke|ko|kar|karo|karein|karen|kiya|ho|hua|gaya|gayi|nahi|nahin|na|ab|aap|aapka|aapki|apna|se|mein|yeh|ye|bhai|liye|wala|khatam|pehle|kisi|mat|purana|purani|naya|nayi|galat)(?![A-Za-z])"
-));
+pattern!(romanised, r"(?i)(?<![A-Za-z])(?:hai|hain|ka|ki|ke|ko|kar|karo|karein|karen|kiya|ho|hua|gaya|gayi|nahi|nahin|na|ab|aap|aapka|aapki|apna|se|mein|yeh|ye|bhai|liye|wala|khatam|pehle|kisi|mat|purana|purani|naya|nayi|galat)(?![A-Za-z])");
 
 // "Order code", "Country code": codes that sign nobody in.
 pattern!(other_kind, format!(
@@ -111,8 +107,8 @@ pattern!(labelled, format!(
     r"(?i)(?:{L}(?:rs|inr|usd|eur|gbp)\.? ?|[₹$€£] ?)[0-9][0-9,. ]*|{L}(?:ending(?: in| with)?|a/c|acct?|account|card|ref(?:erence)?|call|helpline|mobile|phone|number|order|txn|sms|dial)(?: (?:no|number|id|on|at))?[ .:#*xX+-]*[0-9][0-9 -]*[0-9]|{L}[0-9]{{3,4}} ?hrs{R}|{L}[0-9]{{1,2}} ?[A-Za-z]{{3,9}},? ?[0-9]{{4}}{R}|{L}[A-Za-z]{{3,9}} [0-9]{{1,2}}, [0-9]{{4}}{R}|[xX*]+[0-9]{{3,6}}|\+[0-9][0-9 -]{{7,16}}|{L}1[89]00 [0-9][0-9 ]{{5,9}}"
 ));
 pattern!(bare_number, format!("{BEFORE}{DIGITS}{AFTER}"));
-pattern!(year, "^(?:19|20)[0-9]{2}$".to_string());
-pattern!(prefix, "^[A-Za-z]{1,2}-".to_string());
+pattern!(year, "^(?:19|20)[0-9]{2}$");
+pattern!(prefix, "^[A-Za-z]{1,2}-");
 
 /// True when the pattern matches, and when it cannot tell (it gave up): a refusal must never be missed.
 fn refuses(pattern: &Regex, text: &str) -> bool {
