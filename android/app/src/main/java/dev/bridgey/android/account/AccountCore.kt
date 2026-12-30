@@ -10,7 +10,7 @@ sealed interface AccountReply {
     class Ok(val json: JSONObject) : AccountReply
 
     /** One of the contract's error words, or [AccountCore.UNAVAILABLE]. */
-    data class Refused(val error: String) : AccountReply
+    data class Refused(val error: String, /** What else it said: only `remove` with `brought`. */ val devices: List<AccountMember> = emptyList()) : AccountReply
 }
 
 /** This phone, as it pairs. */
@@ -76,7 +76,8 @@ class AccountCore(
             answer = ask(signed) ?: return AccountReply.Refused(UNAVAILABLE)
         }
         if (answer.optBoolean("ok")) return AccountReply.Ok(answer)
-        return AccountReply.Refused(answer.text("error")?.takeIf { it in ERRORS } ?: UNAVAILABLE)
+        val error = answer.text("error")?.takeIf { it in ERRORS } ?: UNAVAILABLE
+        return AccountReply.Refused(error, if (error == BROUGHT) answer.optJSONArray("devices").objects().mapNotNull(AccountMember::read) else emptyList())
     }
 
     private fun ask(call: JSONObject): JSONObject? = command(call.toString())?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -86,9 +87,12 @@ class AccountCore(
         const val UNAVAILABLE = "unavailable"
         const val STATE = "state"
 
+        /** The device to remove brought others: nothing happened, and the person says which of them go too. */
+        const val BROUGHT = "brought"
+
         private val ERRORS = setOf(
             "invalid", "needs_unlock", "off", "not_listed", "unknown_device", "restricted", "not_connected", "remove_first", "full",
-            "too_many", "length", "characters", "check", "wrong_key", "cannot_open", "no_key", "other_list", "conflict", "newer", "expired", STATE,
+            "too_many", "length", "characters", "check", "wrong_key", "cannot_open", "no_key", "other_list", "conflict", "newer", "expired", STATE, BROUGHT,
         )
     }
 }

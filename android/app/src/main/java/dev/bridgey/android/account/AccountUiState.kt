@@ -35,21 +35,47 @@ sealed interface AccountPage {
     data object TailscaleMissing : AccountPage
     data object TailscaleOff : AccountPage
 
-    /** The recovery key, shown once. Not a data class: it must never end up in a log line. */
+    /** The recovery key is not written down yet. Before everything else here, and there is no way round it. */
+    data object SaveKey : AccountPage
+
+    /** The recovery key itself. Not a data class: it must never end up in a log line. */
     class NewKey(val key: String) : AccountPage
     data object EnterKey : AccountPage
 
+    /** A new recovery key needs the present one. */
+    data object PresentKey : AccountPage
+
+    /** Without the present key the list starts again, and each other device asks its person. */
+    data object StartsAgain : AccountPage
+
+    /** What else goes with [name]: the devices it added, all of them unless the person says otherwise. */
+    data class Brought(val deviceId: String, val name: String, val devices: List<AccountMember>, val stay: Set<String> = emptySet()) : AccountPage
+
+    /** After Remove: other sign-ins of the account can end too. */
+    data object SignOutOthers : AccountPage
+
+    /** The service wants to know that it is the person, now. */
+    data class SignInAgain(val google: Boolean) : AccountPage
+
+    /** What a recovery key opened, before anything changes. */
+    data class Restore(val devices: List<AccountMember>, val removed: List<AccountMember>, val lastChange: Long) : AccountPage
+
     /**
-     * What a recovery key opened. [clean]: only this phone will be on the list. [older]: it opened an older copy.
-     * [replace]: the service does not know this key, so the copy there goes first.
+     * The list starts again with this phone and the devices the person names ([keep]). Nobody is ticked beforehand: one of
+     * them is why this is needed. [replace]: the copy on the account belongs to another key, and goes.
      */
-    data class Restore(val devices: List<AccountMember>, val lastChange: Long, val clean: Boolean, val older: Boolean = false, val replace: Boolean = false) : AccountPage
+    data class StartClean(
+        val devices: List<AccountMember>, val removed: List<AccountMember>, val from: CopyFrom, val keep: Set<String> = emptySet(), val replace: Boolean = false,
+    ) : AccountPage
     data class Join(val step: JoinStep) : AccountPage
 
     /** Signed in, and the account holds no devices yet. */
     data object Empty : AccountPage
     data object Manage : AccountPage
 }
+
+/** Which copy a recovery key opened: the present one, an older one, or what this phone holds itself. */
+enum class CopyFrom { NOW, OLDER, HERE }
 
 enum class ApprovalStep { ASKED, CONNECTING, CODE, FINISHING, QUESTION, STOPPED }
 
@@ -73,11 +99,22 @@ class Approval(
     ) = Approval(step, requestId, link, platform, name, code, token, peer, problem, pairing)
 }
 
-/** A paired device offers its list to this phone. */
-data class Invitation(val peer: AccountPeer)
+/** A paired device offers its list to this phone. [again]: it started the person's list again, and asks whether this phone follows. */
+data class Invitation(val peer: AccountPeer, val again: Boolean = false)
+
+/** A deleted copy that was this list's, and the call that puts it back. */
+class DeletedCopy(val revision: String, val deletedAt: Long, val devices: List<String>, val call: SignedCall)
 
 /** Something about the copy at the service that only the person can settle. */
-enum class BoxProblem { GONE, OTHER_LIST, CANNOT_OPEN, NOT_A_WRITER, WENT_BACK, REPLACE }
+enum class BoxProblem {
+    GONE, OTHER_LIST, CANNOT_OPEN, WENT_BACK,
+
+    /** The copy from before the list started again is still there. */
+    REPLACE,
+
+    /** The first copy goes up only right after signing in. */
+    SIGN_IN,
+}
 
 data class AccountUiState(
     /** This build has the accounts code. */
@@ -99,15 +136,22 @@ data class AccountUiState(
     val pages: List<AccountPage> = emptyList(),
     val approval: Approval? = null,
     val invitation: Invitation? = null,
-    /** The recovery key notice was closed; it stays on the account page. */
-    val noticeClosed: Long = 0L,
+    /** Asked to follow this phone to the list it started again, by device ID with their names. */
+    val following: Map<String, String> = emptyMap(),
+
+    /** Who made a new recovery key, until the person has read it. Empty: nobody knows. */
+    val restartedBy: String? = null,
+    val deleted: DeletedCopy? = null,
     val boxProblem: BoxProblem? = null,
     val conflict: Boolean = false,
     val busy: Boolean = false,
     val problem: AccountProblem? = null,
 ) {
+    /** The key has to be written down first: it is the only way back after a theft, and no device is added before. */
+    val keyFirst: Boolean get() = status.phase == AccountPhase.ON && status.recovery == RecoveryState.UNSAVED
+
     val page: AccountPage
-        get() = pages.lastOrNull() ?: when (status.phase) {
+        get() = if (keyFirst) (pages.lastOrNull() as? AccountPage.NewKey) ?: AccountPage.SaveKey else pages.lastOrNull() ?: when (status.phase) {
             AccountPhase.ON -> AccountPage.Manage
             AccountPhase.WAITING -> AccountPage.Join(JoinStep.Check)
             else -> AccountPage.Start
@@ -119,7 +163,5 @@ data class AccountUiState(
             (page as? AccountPage.Join)?.step.let { it != null && it !is JoinStep.Check && it !is JoinStep.Done }
 
     /** Paired for good and not on the list. */
-    val unlisted: List<AccountPaired> get() = members.mapTo(HashSet()) { it.deviceId }.let { listed -> paired.filterNot { it.restricted || it.peer.deviceId in listed } }
-
-    val openNotice: RecoveryNotice? get() = status.notice?.takeIf { it.endsAt != noticeClosed }
+    val unlisted: List<AccountPaired> get() = members.mapTo(HashSet()) { it.deviceId }.let { listed -> paired.filterNot { it.restricted || it.peer.deviceId in listed || it.peer.deviceId in following } }
 }

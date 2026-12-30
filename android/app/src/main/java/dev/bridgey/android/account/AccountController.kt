@@ -37,7 +37,15 @@ interface AccountNotices {
 
     /** This phone is off the list. */
     fun removed()
-    fun recoveryChanged(by: String, endsAt: Long)
+
+    /** A listed device started the person's list again, and asks whether this phone follows. */
+    fun startedAgain(name: String)
+
+    /** The recovery key is another one now. */
+    fun restarted(by: String)
+    fun saveKey()
+    fun keySaved()
+    fun copyDeleted()
 }
 
 /**
@@ -61,6 +69,7 @@ class AccountController(
     /** The phone sleeps, or Bridgey is off: nothing to look for now. */
     private val resting: () -> Boolean,
     private val scope: CoroutineScope,
+    private val notes: AccountNotes,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : AccountLink {
     private val ui = MutableStateFlow(AccountUiState(service = signIn != null))
@@ -122,6 +131,15 @@ class AccountController(
     private class Promise(val scope: AccountScope, val at: Long)
     @Volatile private var promise: Promise? = null
 
+    /** Why the box is not this list's any more, until that is settled. */
+    @Volatile private var lost: String? = null
+
+    /** The deletion of the box of the list this phone just left, signed while it could still sign it. Memory only. */
+    private var oldBox: SignedCall? = null
+
+    /** Waits for the person to sign in once more. */
+    @Volatile private var signingInAgain: CompletableDeferred<Unit>? = null
+
     /** A sign-up between its two pages, and a recovery key while it is being used. Memory only. */
     private var password: String? = null
     private var recoveryKey: String? = null
@@ -129,6 +147,7 @@ class AccountController(
     // MARK: running
 
     fun start() {
+        box?.signer = ::signed
         scope.launch(Dispatchers.IO) {
             val reply = op("status")
             ui.update { it.copy(available = (reply as? AccountReply.Refused)?.error != AccountCore.UNAVAILABLE, signedIn = signIn?.signedIn()) }
@@ -149,8 +168,12 @@ class AccountController(
     }
 
     private fun tick() {
-        // The core settles a replaced recovery key when it is asked; once a day is enough.
+        // Some things end with time (a request, a device that has to hear that it is off); once a day is enough.
         if (clock() - lastStatus >= STATUS_MILLIS) op("status")
+        if (ui.value.keyFirst && clock() - notes.reminded >= DAY_MILLIS) {
+            notes.reminded = clock()
+            notices.saveKey()
+        }
         look()
     }
 
@@ -169,16 +192,26 @@ class AccountController(
         json.optJSONObject("status")?.let { status = AccountStatus.read(it) }
         lastStatus = clock()
         val trust = json.optJSONObject("trust")?.let(AccountTrust::read)
-        val clashes = trust?.let(host::applyAccountTrust)
+        val applied = trust?.let(host::applyAccountTrust)
         val sends = accountSends(json)
-        if (sends.isNotEmpty()) scope.launch(sending) { sends.forEach(host::sendAccount) }
+        val over = applied?.over.orEmpty()
+        if (sends.isNotEmpty() || over.isNotEmpty()) scope.launch(sending) {
+            sends.forEach(host::sendAccount)
+            // Not before: the last thing sent may be that it is off.
+            host.closeAccountOnly(over)
+        }
+        val key = json.text("recoveryKey")
+        if (key != null) notes.reminded = clock()
         if (before.shows != status.phase.shows) scope.launch(sending) { host.advertiseAccount() }
         ui.update { old ->
             val members = trust?.members ?: old.members
             val listed = members.mapTo(HashSet()) { it.deviceId }
             old.copy(
-                status = status, members = members, clashes = clashes?.mapTo(HashSet()) { it.deviceId } ?: old.clashes,
+                status = status, members = members, clashes = applied?.clashes?.mapTo(HashSet()) { it.deviceId } ?: old.clashes,
                 asked = old.asked - listed, checking = old.checking - listed,
+                following = if (status.phase == AccountPhase.ON) old.following - listed else emptyMap(),
+                // Shown at once, and before anything else: see AccountUiState.keyFirst.
+                pages = if (key != null) listOf(AccountPage.NewKey(key)) else old.pages,
             )
         }
         refresh()
@@ -225,17 +258,23 @@ class AccountController(
         when (news.optString("what")) {
             "join_request" -> id?.let { asksToJoin(it, news.text("platform")) }
             "invited" -> ui.value.paired.firstOrNull { it.peer.deviceId == id && !it.restricted }?.let { from ->
-                ui.update { it.copy(invitation = Invitation(from.peer)) }
-                notices.invited(from.peer.name)
+                val again = news.optBoolean("again")
+                ui.update { it.copy(invitation = Invitation(from.peer, again)) }
+                if (again) notices.startedAgain(from.peer.name) else notices.invited(from.peer.name)
             }
-            "joined" -> joined(news.optString("scope") == AccountScope.DEVICE.wire, news.optBoolean("waiting"))
+            // It had come off, and the recovery key brought it back by itself: nothing to decide here.
+            "joined" -> if (!news.optBoolean("again")) joined(news.optString("scope") == AccountScope.DEVICE.wire, news.optBoolean("waiting"))
             "added" -> if (!news.optBoolean("here")) notices.added(news.optString("name"), nameOf(news.text("by")))
             "removed" -> if (id == host.self().deviceId) offTheList()
             // Not me there: to this phone's request, or to an invitation from here.
-            "declined" -> if (joinStep() is JoinStep.Answer) stopJoin(AccountProblem.DECLINED) else ui.update { it.copy(asked = it.asked - id.orEmpty()) }
+            "declined" -> if (joinStep() is JoinStep.Answer) stopJoin(AccountProblem.DECLINED) else ui.update { it.copy(asked = it.asked - id.orEmpty(), following = it.following - id.orEmpty()) }
             "expired" -> if (joinStep().let { it is JoinStep.Answer || it is JoinStep.Looking }) stopJoin(AccountProblem.NO_ANSWER)
             "reset" -> offTheList()
-            "recovery_changed" -> news.optLong("endsAt").takeIf { it > 0 }?.let { notices.recoveryChanged(nameOf(news.text("by")).orEmpty(), it) }
+            "restarted" -> nameOf(news.text("by")).orEmpty().let { by ->
+                ui.update { it.copy(restartedBy = by) }
+                notices.restarted(by)
+            }
+            "box_lost" -> boxLost(news.optString("why"))
             "conflict" -> ui.update { it.copy(conflict = true) }
             "own" -> takeOver()
         }
@@ -299,6 +338,9 @@ class AccountController(
 
     /** From the account page of a list that has no account yet. */
     fun openMakeAccount() = open(AccountPage.Start)
+    fun openNewKey() = open(AccountPage.PresentKey)
+    fun openStartsAgain() = open(AccountPage.StartsAgain)
+    fun closeRestarted() = ui.update { it.copy(restartedBy = null) }
 
     /** The welcome screen's way in. */
     fun openRestore() = ui.update { if (it.status.phase.free) it.copy(restoring = true, pages = emptyList(), problem = null) else it }
@@ -312,16 +354,26 @@ class AccountController(
     /** One step back on the account pages; false when the page itself closes. */
     fun back(): Boolean {
         val now = ui.value
+        // The last four characters are the only way on from the key; the page before it closes the account pages.
+        if (now.keyFirst) return now.page is AccountPage.NewKey
+        if (now.page is AccountPage.SignInAgain) {
+            signingInAgain?.cancel()
+            cancelWork()
+            ui.update { old -> old.copy(pages = old.pages.filterNot { it is AccountPage.SignInAgain }, problem = null) }
+            return true
+        }
         now.approval?.let { approval ->
             if (approval.step == ApprovalStep.CONNECTING || approval.step == ApprovalStep.CODE) host.cancelPairing()
             closeApproval()
             return true
         }
+        // Closing is no answer: a list started again is followed, or not, only by one of its two buttons.
+        if (now.invitation?.again == true || now.deleted != null) return false
         if (now.invitation != null) return true.also { ui.update { it.copy(invitation = null) } }
         if (now.pages.isEmpty()) return false
         cancelWork()
         if (now.page is AccountPage.Join) stopJoining()
-        if (now.page is AccountPage.EnterKey || now.page is AccountPage.Restore) recoveryKey = null
+        if (now.page is AccountPage.EnterKey) recoveryKey = null
         ui.update { it.copy(pages = it.pages.dropLast(1), problem = null) }
         return true
     }
@@ -329,6 +381,7 @@ class AccountController(
     /** The account pages closed. What waits for the other device's answer goes on. */
     fun left() {
         val now = ui.value
+        signingInAgain?.cancel()
         cancelWork()
         if ((now.page as? AccountPage.Join)?.step.let { it is JoinStep.Looking || it is JoinStep.Connecting || it is JoinStep.Code || it is JoinStep.Stopped }) stopJoining()
         if (now.approval?.step == ApprovalStep.CONNECTING || now.approval?.step == ApprovalStep.CODE) host.cancelPairing()
@@ -436,9 +489,56 @@ class AccountController(
 
     fun google() = task { browser.emit(signIn!!.googlePage()) }
 
+    /** Runs [call], and once more after the person signed in again when the service asks for that. */
+    private suspend fun <T> sure(call: () -> T): T = try {
+        call()
+    } catch (error: AccountException) {
+        if (error.problem != AccountProblem.SIGN_IN_AGAIN) throw error
+        signInAgain()
+        call()
+    }
+
+    private suspend fun signInAgain() {
+        val asked = CompletableDeferred<Unit>()
+        signingInAgain = asked
+        open(AccountPage.SignInAgain(signIn?.signedIn()?.google == true))
+        ui.update { it.copy(busy = false) }
+        try {
+            asked.await()
+        } finally {
+            if (signingInAgain === asked) signingInAgain = null
+            ui.update { old -> old.copy(pages = old.pages.filterNot { it is AccountPage.SignInAgain }) }
+        }
+        ui.update { it.copy(busy = true) }
+    }
+
+    /** The password on that page. What waits for it goes on. */
+    fun confirmSignIn(password: String) = answerSignIn { it.signInAgain(password) }
+
+    /** Google there. The browser answers through [returned]. */
+    fun confirmGoogle() {
+        val service = signIn ?: return
+        scope.launch(Dispatchers.IO) { browser.emit(service.googlePage()) }
+    }
+
+    private fun answerSignIn(call: (AccountSignIn) -> Unit) {
+        val service = signIn ?: return
+        val waiting = signingInAgain ?: return
+        ui.update { it.copy(busy = true, problem = null) }
+        scope.launch(Dispatchers.IO) {
+            try {
+                call(service)
+                waiting.complete(Unit)
+            } catch (error: AccountException) {
+                ui.update { it.copy(busy = false, problem = error.problem) }
+            }
+        }
+    }
+
     /** The browser came back to the app. */
     fun returned(uri: String) {
         val service = signIn ?: return
+        if (signingInAgain != null) return answerSignIn { it.returned(uri) }
         work?.cancel()
         work = null
         task {
@@ -458,10 +558,11 @@ class AccountController(
         when {
             stored != null && listed -> {
                 home()
-                pull(stored)
+                pull(stored, asked = true)
             }
             stored != null -> join(AccountWay.ACCOUNT)
-            listed && status.recovery == RecoveryState.NONE -> newRecoveryKey(null)
+            // An account has a recovery key, and a list gets one only by starting again.
+            listed && status.recovery == RecoveryState.NONE -> if (ui.value.members.any { !it.self }) replace(AccountPage.StartsAgain) else startAgain()
             listed -> {
                 home()
                 noBox()
@@ -476,9 +577,7 @@ class AccountController(
     fun startHere(way: AccountWay) = task { begin(way) }
 
     private fun begin(way: AccountWay) {
-        val answer = op("start") { put("via", way.wire) }.orFail()
-        val key = answer.text("recoveryKey")
-        ui.update { it.copy(pages = if (key == null) emptyList() else listOf(AccountPage.NewKey(key)), problem = null) }
+        if (op("start") { put("via", way.wire) }.orFail().text("recoveryKey") == null) home()
     }
 
     fun continueWithTailscale() {
@@ -506,91 +605,157 @@ class AccountController(
 
     // MARK: recovery key
 
-    /** The key was written down: its last four characters were typed back. */
+    /** The key was written down: its last four characters were typed back. The core forgets it now. */
     fun recoverySaved() = task {
         op("recovery.saved").orFail()
+        notices.keySaved()
         home()
-        writeNow()
+        if (notes.oldBox && signIn?.signedIn() != null) replaceBox() else writeNow()
     }
 
-    fun makeRecoveryKey(old: String?) = task { newRecoveryKey(old) }
-
-    private suspend fun newRecoveryKey(old: String?) {
-        old?.let { op("recovery.check") { put("recoveryKey", it) }.orFail() }
+    /** The key once more, for a phone where the page with it was closed. */
+    fun showKey() = task {
         unlock()
-        val answer = op("recovery.new") { put("unlocked", true); old?.let { put("oldKey", it) } }.orFail()
-        ui.update { it.copy(pages = listOf(AccountPage.NewKey(answer.getString("recoveryKey"))), problem = null) }
+        op("recovery.show") { put("unlocked", true) }.orFail()
     }
 
-    fun closeNotice() = ui.update { it.copy(noticeClosed = it.status.notice?.endsAt ?: 0L) }
-
-    /** Opens the box with a typed key, and shows what is in it before anything changes. */
-    fun enterKey(typed: String) = task {
-        op("recovery.check") { put("recoveryKey", typed) }.orFail()
-        val stored = box!!.read() ?: fail(AccountProblem.NOTHING_YET)
-        val answer = core.preview(restore(typed, stored))
-        val older = (answer as? AccountReply.Refused)?.takeIf { it.error == "wrong_key" || it.error == "cannot_open" }?.let { olderCopy(typed) }
-        val page = older ?: restorePage(answer.orFail(), clean = false, older = false)
-        recoveryKey = typed
-        open(page)
+    /** With the present key the list goes on and nobody is asked. */
+    fun replaceKey(present: String) = task {
+        op("recovery.check") { put("recoveryKey", present) }.orFail()
+        unlock()
+        op("recovery.new") { put("unlocked", true).put("oldKey", present) }.orFail()
     }
 
-    /** The newest older copy this key opens. From one of those only a clean list is right: it lacks what happened since. */
-    private fun olderCopy(typed: String): AccountPage.Restore? {
-        box!!.versions().drop(1).take(MAX_VERSIONS).forEach { revision ->
-            val stored = box.version(revision) ?: return@forEach
-            val answer = core.preview(restore(typed, stored) { put("clean", true) })
-            if (answer is AccountReply.Ok) return restorePage(answer.json, clean = true, older = true)
+    fun startListAgain() = task { startAgain() }
+
+    /**
+     * Without it nobody can tell the owner from a thief, so this phone starts a list of its own and the others are asked.
+     * The box of the list it leaves can only be deleted by a device of that list: that is signed before, and sent once the
+     * new key is written down. Whoever stops at the key has lost nothing.
+     */
+    private suspend fun startAgain() {
+        val others = ui.value.members.filterNot { it.self }.associate { it.deviceId to it.name }
+        val stored = if (status.recovery != RecoveryState.NONE && signIn?.signedIn() != null) box!!.read() else null
+        val deletion = stored?.let { signed("DELETE", "/v1/account", JSONObject().put("revision", it.revision).toString()) }
+        unlock()
+        // Written down first: after it, only this says that the box there is the old one.
+        if (stored != null) notes.oldBox = true
+        val answer = try {
+            op("recovery.new") { put("unlocked", true) }.orFail()
+        } catch (error: AccountException) {
+            notes.oldBox = false
+            throw error
         }
-        return null
+        oldBox = deletion
+        val asked = answer.optJSONArray("asked").strings().toSet()
+        ui.update { it.copy(following = others.filterKeys(asked::contains), boxProblem = null) }
     }
 
-    private fun restorePage(json: JSONObject, clean: Boolean, older: Boolean) =
-        AccountPage.Restore(json.optJSONArray("devices").objects().mapNotNull(AccountMember::read), json.optLong("lastChange"), clean, older)
+    /** Opens a copy with a typed key, and shows what is in it before anything changes. */
+    fun enterKey(typed: String) = task { tryKey(typed) }
 
-    private fun restore(typed: String, stored: StoredBox, more: JSONObject.() -> Unit = {}): JSONObject =
-        JSONObject().put("op", "restore").put("recoveryKey", typed).put("box", stored.box).apply { stored.revision.takeIf(String::isNotEmpty)?.let { put("revision", it) } }.apply(more)
+    private fun tryKey(typed: String) {
+        op("recovery.check") { put("recoveryKey", typed) }.orFail()
+        if (signIn?.signedIn() == null) fail(AccountProblem.SIGNED_OUT)
+        val service = box!!
+        // A phone that is on the list can only start it again.
+        val listed = status.phase == AccountPhase.ON
+        fun preview(stored: StoredBox?) = core.preview(restore(typed, stored) { if (listed || stored == null) put("clean", true) })
+        val stored = service.read()
+        val now = stored?.let(::preview)
+        recoveryKey = typed
+        if (now is AccountReply.Ok) return open(if (listed) startClean(now.json, CopyFrom.NOW) else restorePage(now.json))
+        // Not the copy there. What this phone holds or held, a deleted copy, then an older one.
+        (preview(null) as? AccountReply.Ok)?.let { return open(startClean(it.json, CopyFrom.HERE)) }
+        findDeleted(typed)?.let { found -> return ui.update { it.copy(deleted = found) } }
+        olderCopy(typed)?.let { return open(startClean(it, CopyFrom.OLDER)) }
+        recoveryKey = null
+        now?.orFail()
+        fail(AccountProblem.NOTHING_YET)
+    }
 
-    /** Only this phone: every other device has to join again. */
-    fun chooseClean(clean: Boolean) = ui.update { old ->
-        val page = old.page as? AccountPage.Restore ?: return@update old
-        old.copy(pages = old.pages.dropLast(1) + page.copy(clean = clean || page.older || page.replace))
+    private fun olderCopy(typed: String): JSONObject? = box!!.versions().drop(1).take(MAX_VERSIONS).firstNotNullOfOrNull { revision ->
+        box.version(revision)?.let { (core.preview(restore(typed, it) { put("clean", true) }) as? AccountReply.Ok)?.json }
+    }
+
+    private fun devices(json: JSONObject, name: String) = json.optJSONArray(name).objects().mapNotNull(AccountMember::read).filter { it.deviceId != host.self().deviceId }
+
+    private fun restorePage(json: JSONObject) = AccountPage.Restore(devices(json, "devices"), devices(json, "removed"), json.optLong("lastChange"))
+
+    private fun startClean(json: JSONObject, from: CopyFrom) = AccountPage.StartClean(devices(json, "devices"), devices(json, "removed"), from)
+
+    private fun restore(typed: String, stored: StoredBox?, more: JSONObject.() -> Unit = {}): JSONObject =
+        JSONObject().put("op", "restore").put("recoveryKey", typed).apply { stored?.into(this) }.apply(more)
+
+    /** Something was stolen: the list starts again with the devices the person still has. */
+    fun openStartClean() {
+        val page = ui.value.page as? AccountPage.Restore ?: return
+        open(AccountPage.StartClean(page.devices, page.removed, CopyFrom.NOW))
+    }
+
+    fun keepDevice(deviceId: String, on: Boolean) = ui.update { old ->
+        val page = old.page as? AccountPage.StartClean ?: return@update old
+        old.copy(pages = old.pages.dropLast(1) + page.copy(keep = if (on) page.keep + deviceId else page.keep - deviceId))
+    }
+
+    fun acceptRestore() {
+        val page = ui.value.page
+        val typed = recoveryKey ?: return home()
+        when (page) {
+            is AccountPage.Restore -> task { accept(typed, CopyFrom.NOW, keep = null) }
+            is AccountPage.StartClean -> task { if (page.replace) acceptOver(typed, page) else accept(typed, page.from, page.keep) }
+            else -> Unit
+        }
+    }
+
+    private fun JSONObject.accepting(keep: Set<String>?) {
+        put("accept", true).put("unlocked", true)
+        // An empty choice is a choice: this phone alone.
+        if (keep != null) put("keep", org.json.JSONArray(keep.toList()))
+    }
+
+    private fun copyFrom(from: CopyFrom, typed: String): StoredBox? = when (from) {
+        CopyFrom.NOW -> box!!.read() ?: fail(AccountProblem.NOTHING_YET)
+        CopyFrom.OLDER -> openable(typed) ?: fail(AccountProblem.NOTHING_YET)
+        CopyFrom.HERE -> null
     }
 
     /**
-     * Yes on the restore page. The answer counts only once the service took the box: on any failure it is thrown away, state
-     * included, and the next try starts with a new read.
+     * The answer counts only once the service took the box: on any failure it is thrown away, state included, and the next try
+     * starts with a new read.
      */
-    fun acceptRestore() {
-        val page = ui.value.page as? AccountPage.Restore ?: return
-        val typed = recoveryKey ?: return home()
-        task {
-            unlock()
-            repeat(MAX_TRIES) {
-                val stored = if (page.older) openable(typed) else box!!.read()
-                val answer = core.preview(restore(typed, stored ?: fail(AccountProblem.NOTHING_YET)) { put("clean", page.clean).put("accept", true).put("unlocked", true) })
-                val json = answer.orFail()
-                if (page.replace) {
-                    // The copy there belongs to a key this one cannot write over: it goes, and the clean list takes its
-                    // place. The clean list is kept first, or a crash between the two would leave nothing.
-                    accept(answer as AccountReply.Ok)
-                    ui.update { it.copy(boxProblem = BoxProblem.REPLACE) }
-                    restored(json)
-                    return@task replaceBox()
-                }
-                val (result, revision) = box!!.write(json.getJSONObject("write"))
-                when (result) {
-                    BoxWrite.WRITTEN -> {
-                        accept(answer as AccountReply.Ok)
-                        op("box.wrote") { put("revision", revision) }
-                        return@task restored(json)
-                    }
-                    BoxWrite.CHANGED -> Unit
-                    BoxWrite.NOT_A_WRITER -> return@task replace(page.copy(clean = true, replace = true))
+    private suspend fun accept(typed: String, from: CopyFrom, keep: Set<String>?) {
+        unlock()
+        repeat(MAX_TRIES) {
+            val answer = core.preview(restore(typed, copyFrom(from, typed)) { accepting(keep) })
+            val json = answer.orFail()
+            val (result, revision) = sure { box!!.write(json.getJSONObject("write")) }
+            if (result == BoxWrite.WRITTEN) {
+                commit(answer as AccountReply.Ok)
+                op("box.wrote") { put("revision", revision) }
+                return restored()
+            }
+            // The copy there belongs to another key, so this one can only take its place. That is asked first.
+            if (result == BoxWrite.NOT_A_WRITER || from == CopyFrom.HERE) {
+                val page = ui.value.page
+                return when (page) {
+                    is AccountPage.StartClean -> replace(page.copy(replace = true))
+                    is AccountPage.Restore -> replace(AccountPage.StartClean(page.devices, page.removed, from, replace = true))
+                    else -> Unit
                 }
             }
-            fail(AccountProblem.SERVER)
         }
+        fail(AccountProblem.SERVER)
+    }
+
+    /** The copy there goes, after the person said so. The new list is kept first: a crash in between must not leave nothing. */
+    private suspend fun acceptOver(typed: String, page: AccountPage.StartClean) {
+        unlock()
+        val answer = core.preview(restore(typed, copyFrom(page.from, typed)) { accepting(page.keep) })
+        answer.orFail()
+        notes.oldBox = true
+        commit(answer as AccountReply.Ok)
+        restored()
     }
 
     /** An older copy the key opens, to be written over what is there now. */
@@ -598,30 +763,36 @@ class AccountController(
         val now = box!!.read()?.revision.orEmpty()
         return box.versions().take(MAX_VERSIONS + 1).firstNotNullOfOrNull { revision ->
             box.version(revision)?.takeIf { core.preview(restore(typed, it) { put("clean", true) }) is AccountReply.Ok }
-        }?.let { StoredBox(now, it.box, it.writtenAt) }
+        }?.over(now)
     }
 
-    /** After a clean start whose copy could not go up: the old copy goes and the new one takes its place. */
+    /** The copy from before the list started again goes, and this list's own takes its place. */
     fun replaceCopy() = task { replaceBox() }
 
-    private fun replaceBox() {
-        box!!.deleteBox()
+    private suspend fun replaceBox() {
+        val service = box ?: return
+        ui.update { it.copy(boxProblem = BoxProblem.REPLACE) }
+        val deletion = oldBox
+        oldBox = null
+        // Signed as a device of the old list. If that no longer does, the person signs in again and it goes on their word.
+        if (deletion == null || !service.deleteBox(deletion)) sure { service.deleteBox(null) }
+        notes.oldBox = false
         op("box.gone").orFail()
         ui.update { it.copy(boxProblem = null) }
-        writeNow()
+        sure { writeBox() }
     }
 
-    private fun accept(answer: AccountReply.Ok) = synchronized(ops) {
+    private fun commit(answer: AccountReply.Ok) = synchronized(ops) {
         if (!core.keep(answer)) fail(AccountProblem.STATE)
         take(answer.json)
     }
 
-    private fun restored(json: JSONObject) {
+    private fun restored() {
         recoveryKey = null
         takesOver = true
         takeOver()
-        val key = json.text("recoveryKey")
-        ui.update { it.copy(pages = listOf(if (key != null) AccountPage.NewKey(key) else AccountPage.Join(JoinStep.Done("", deviceOnly = false))), problem = null) }
+        // A list started again shows its new key first.
+        if (!ui.value.keyFirst) ui.update { it.copy(pages = listOf(AccountPage.Join(JoinStep.Done("", deviceOnly = false))), problem = null) }
     }
 
     // MARK: joining, on this phone
@@ -783,7 +954,16 @@ class AccountController(
                 ui.update { it.copy(pages = listOf(AccountPage.Join(JoinStep.Answer(invitation.peer.name)))) }
                 awaitAnswer(invitation.peer.name)
             }
-            op("invite.answer") { put("device", device(invitation.peer)).put("yes", yes) }.orFail()
+            try {
+                op("invite.answer") { put("device", device(invitation.peer)).put("yes", yes) }.orFail()
+            } catch (error: AccountException) {
+                // Not answered: it is asked again.
+                answerTimer?.cancel()
+                ui.update { it.copy(invitation = invitation, pages = emptyList()) }
+                throw error
+            }
+            // The question about the copy waited for this one.
+            if (yes) lost = null else if (lost != null) lookForDeleted()
         }
     }
 
@@ -797,6 +977,7 @@ class AccountController(
         lastLook = clock()
         try {
             service.requests().firstOrNull()?.let(::requested)
+            if (lost != null) lookForDeleted()
             if (clock() - lastRead >= READ_MILLIS) {
                 lastRead = clock()
                 service.read()?.let(::pull) ?: noBox()
@@ -932,12 +1113,55 @@ class AccountController(
         ui.update { it.copy(asked = it.asked + deviceId) }
     }
 
+    /** Takes a device off for good. If it added others, nothing happens yet: the person says which of them go too. */
     fun remove(deviceId: String) = task {
         unlock()
-        op("remove") { put("deviceId", deviceId) }.orFail()
-        closeNotice()
-        writeNow()
+        val reply = op("remove") { put("deviceId", deviceId).put("unlocked", true) }
+        if (reply is AccountReply.Refused && reply.error == AccountCore.BROUGHT) {
+            // This phone itself stands on the needed ones: they stay whatever is chosen, so there is nothing to ask.
+            open(AccountPage.Brought(deviceId, nameOf(deviceId).orEmpty(), reply.devices.filterNot { it.needed }))
+            return@task
+        }
+        reply.orFail()
+        afterRemoval()
     }
+
+    fun stayBrought(deviceId: String, stays: Boolean) = ui.update { old ->
+        val page = old.page as? AccountPage.Brought ?: return@update old
+        old.copy(pages = old.pages.dropLast(1) + page.copy(stay = if (stays) page.stay + deviceId else page.stay - deviceId))
+    }
+
+    fun removeWithBrought() {
+        val page = ui.value.page as? AccountPage.Brought ?: return
+        task {
+            unlock()
+            op("remove") { put("deviceId", page.deviceId).put("keep", org.json.JSONArray(page.stay.toList())).put("unlocked", true) }.orFail()
+            afterRemoval()
+        }
+    }
+
+    /** Until the box is written, the service still takes the removed device's word: so that comes before anything else online. */
+    private suspend fun afterRemoval() {
+        home()
+        if (signIn?.signedIn() == null || AccountWay.ACCOUNT !in status.ways) return
+        writeJob?.cancel()
+        try {
+            writeBox()
+        } catch (_: AccountException) {
+            // Offline: it goes up as soon as there is a connection.
+            writeSoon()
+        }
+        currentCoroutineContext().ensureActive()
+        open(AccountPage.SignOutOthers)
+    }
+
+    /** They sign in again, and stay on the list. */
+    fun signOutOthers() = task {
+        sure { signIn!!.signOutOthers() }
+        home()
+    }
+
+    fun skipSignOut() = home()
 
     /** This phone leaves the list. Devices it compared a code with stay paired. */
     fun leave() = task {
@@ -1016,17 +1240,20 @@ class AccountController(
 
     // MARK: the box
 
-    /** Takes what the box has that this phone does not. */
-    private fun pull(stored: StoredBox) {
+    /** Signs a call that only a listed device may make. */
+    private fun signed(method: String, path: String, body: String): SignedCall? =
+        (op("box.call") { put("method", method).put("path", path).put("body", body) } as? AccountReply.Ok)?.json
+            ?.let { SignedCall(method, path, body, it.optString("writer"), it.optString("signature")) }
+
+    /** Takes what the box has that this phone does not. [asked]: the person just signed in, and hears why nothing came of it. */
+    private fun pull(stored: StoredBox, asked: Boolean = false) {
         lastRead = clock()
-        val reply = op("box.read") { put("box", stored.box).put("revision", stored.revision) }
+        val reply = core(stored)
         if (reply is AccountReply.Refused) {
-            val problem = when (reply.error) {
-                "other_list" -> BoxProblem.OTHER_LIST
-                "wrong_key", "cannot_open", "newer" -> BoxProblem.CANNOT_OPEN
-                else -> return
-            }
-            return ui.update { it.copy(boxProblem = problem) }
+            if (reply.error !in setOf("not_listed", "other_list", "cannot_open", "wrong_key")) return
+            if (notes.oldBox) return ui.update { it.copy(boxProblem = BoxProblem.REPLACE) }
+            if (asked) ui.update { it.copy(boxProblem = if (reply.error == "other_list") BoxProblem.OTHER_LIST else BoxProblem.CANNOT_OPEN) }
+            return boxLost(reply.error)
         }
         val back = (reply as AccountReply.Ok).json.optBoolean("rolledBack")
         // Once can be a restored backup. Twice within a day is worth saying.
@@ -1035,26 +1262,97 @@ class AccountController(
         ui.update { it.copy(boxProblem = if (again) BoxProblem.WENT_BACK else null) }
     }
 
-    /** The service has no box: the first is still to be written, or it was deleted. The core knows which when it writes. */
+    private fun core(stored: StoredBox): AccountReply = op("box.read") { stored.into(this) }
+
+    /** The service has no box. The core knows whether there was one, and says so with `box_lost`. */
     private fun noBox() {
-        if (status.write) writeNow() else boxGone()
+        val reply = op("box.none") as? AccountReply.Ok ?: return
+        if (!reply.json.optBoolean("lost") && status.write) writeNow()
     }
 
     private fun boxGone() = ui.update { it.copy(boxProblem = BoxProblem.GONE) }
+
+    /**
+     * A listed device that was stolen can delete the box and make another. Nothing is lost by that, since every device has the
+     * list, and the real one can be put back for 7 days. The person decides; nothing is put back or made anew by itself.
+     */
+    private fun boxLost(why: String) {
+        if (notes.oldBox) return
+        lost = why
+        scope.launch(Dispatchers.IO) { lookForDeleted() }
+    }
+
+    private fun lookForDeleted() {
+        val why = lost ?: return
+        if (status.phase != AccountPhase.ON || signIn?.signedIn() == null) return
+        val found = try {
+            findDeleted(null)
+        } catch (_: AccountException) {
+            // Looked for again the next time Bridgey opens or gets a network.
+            return
+        }
+        if (found != null) {
+            if (ui.value.deleted?.revision != found.revision) notices.copyDeleted()
+            return ui.update { it.copy(deleted = found, boxProblem = null) }
+        }
+        // The list was started again on another device: that is why it went, and that question comes first.
+        if (ui.value.invitation?.again == true) return
+        lost = null
+        if (why == "no_box") boxGone()
+    }
+
+    /** The newest deleted copy that was this list's, or that [typed] opens. */
+    private fun findDeleted(typed: String?): DeletedCopy? {
+        val boxes = box!!.deleted()
+        val found = (op("box.deleted") { put("boxes", boxes); typed?.let { put("recoveryKey", it) } } as? AccountReply.Ok)?.json?.optJSONObject("found") ?: return null
+        return DeletedCopy(found.optString("revision"), found.optLong("deletedAt"), found.optJSONArray("devices").strings(), SignedCall.read(found.getJSONObject("call")))
+    }
+
+    fun putBack() {
+        val copy = ui.value.deleted ?: return
+        task {
+            sure { box!!.putBack(copy.call) }
+            lost = null
+            ui.update { it.copy(deleted = null) }
+            // Found with a typed key: now that key opens it.
+            recoveryKey?.let { return@task tryKey(it) }
+            box!!.read()?.let(::pull)
+            // The list of devices, so that the one that did it can be removed.
+            home()
+        }
+    }
+
+    fun leaveDeleted() {
+        val copy = ui.value.deleted ?: return
+        recoveryKey = null
+        ui.update { it.copy(deleted = null) }
+        scope.launch(Dispatchers.IO) {
+            if (op("box.deleted") { put("no", copy.revision) } is AccountReply.Ok) lookForDeleted()
+        }
+    }
 
     private fun writeSoon() {
         if (box == null || writeJob?.isActive == true) return
         writeJob = scope.launch(Dispatchers.IO) {
             // Changes come in bursts, and the service takes 60 writes an hour.
             delay(maxOf(SETTLE_MILLIS, lastWrite + WRITE_SPACING_MILLIS - clock()))
-            runCatching { writeBox() }
+            writeQuietly()
         }
     }
 
     private fun writeNow() {
         writeJob?.cancel()
         writeJob = null
-        if (box != null) writeJob = scope.launch(Dispatchers.IO) { runCatching { writeBox() } }
+        if (box != null) writeJob = scope.launch(Dispatchers.IO) { writeQuietly() }
+    }
+
+    private fun writeQuietly() {
+        try {
+            writeBox()
+        } catch (error: AccountException) {
+            // Tried again with the next look, except for what only the person can do.
+            if (error.problem == AccountProblem.SIGN_IN_AGAIN) ui.update { it.copy(boxProblem = BoxProblem.SIGN_IN) }
+        }
     }
 
     private fun writeBox() {
@@ -1066,8 +1364,9 @@ class AccountController(
         if (signIn?.signedIn() == null || ui.value.boxProblem.let { it != null && it != BoxProblem.WENT_BACK }) return
         repeat(MAX_TRIES) {
             if (status.phase != AccountPhase.ON || !status.write) return
-            // The first box waits until the recovery key is written down.
-            if (status.recovery == RecoveryState.UNSAVED && service.read() == null) return
+            // Nothing goes up before the recovery key is written down, nor over the box of the list from before.
+            if (ui.value.keyFirst) return
+            if (notes.oldBox) return ui.update { it.copy(boxProblem = BoxProblem.REPLACE) }
             val write = (op("box.write") as? AccountReply.Ok)?.json?.optJSONObject("write") ?: return
             lastWrite = clock()
             val (result, revision) = service.write(write)
@@ -1077,11 +1376,15 @@ class AccountController(
                     return
                 }
                 BoxWrite.CHANGED -> {
-                    val stored = service.read() ?: return boxGone()
+                    val stored = service.read() ?: return noBox()
                     pull(stored)
                     if (ui.value.boxProblem.let { it != null && it != BoxProblem.WENT_BACK }) return
                 }
-                BoxWrite.NOT_A_WRITER -> return ui.update { it.copy(boxProblem = BoxProblem.NOT_A_WRITER) }
+                // Off the list, or the box is somebody else's now: reading it says which. Never tried again as it is.
+                BoxWrite.NOT_A_WRITER -> {
+                    service.read()?.let(::pull) ?: noBox()
+                    return
+                }
             }
         }
     }
@@ -1097,14 +1400,22 @@ class AccountController(
     fun makeNewCopy() = task {
         op("box.gone").orFail()
         ui.update { it.copy(boxProblem = null) }
-        writeNow()
+        sure { writeBox() }
+    }
+
+    /** The first copy goes up only right after signing in. */
+    fun signInForCopy() = task {
+        signInAgain()
+        ui.update { it.copy(boxProblem = null) }
+        writeBox()
     }
 
     // MARK: the account
 
     fun signOut() = task {
         signIn?.signOut()
-        ui.update { it.copy(boxProblem = null) }
+        lost = null
+        ui.update { it.copy(boxProblem = null, deleted = null) }
     }
 
     /** Someone with only Google confirms it in the browser. */

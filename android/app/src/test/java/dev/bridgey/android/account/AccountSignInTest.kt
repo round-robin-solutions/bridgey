@@ -31,8 +31,10 @@ class AccountSignInTest {
         answer(body?.toString(Charsets.UTF_8).orEmpty())
     }, { now })
 
-    private fun tokens(refresh: String) =
-        HttpReply(200, JSONObject().put("access_token", "a-$refresh").put("refresh_token", refresh).put("expires_in", 300).toString())
+    private fun tokens(refresh: String, person: String = "asha"): HttpReply {
+        val claims = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(JSONObject().put("sub", person).toString().toByteArray())
+        return HttpReply(200, JSONObject().put("access_token", "a-$refresh").put("refresh_token", refresh).put("expires_in", 300).put("id_token", "h.$claims.s").toString())
+    }
 
     private fun state(page: String) = page.substringAfter("&state=")
     private fun back(state: String, issuer: String = "https://auth.test/api/auth") = "$ACCOUNT_REDIRECT?code=c&state=$state&iss=" + URLEncoder.encode(issuer, "UTF-8")
@@ -102,6 +104,52 @@ class AccountSignInTest {
             assertEquals(AccountProblem.SIGNED_OUT, error.problem)
         }
         assertNull(signIn.signedIn())
+    }
+
+    @Test fun callsAtTheSameTimeShareOneRefresh() {
+        signIn.returned(back(state(signIn.googlePage())))
+        now += 301_000
+        calls.clear()
+        answer = {
+            Thread.sleep(50)
+            tokens("r2")
+        }
+        val got = java.util.Collections.synchronizedList(mutableListOf<String>())
+        List(4) { Thread { got += signIn.accessToken() }.apply { start() } }.forEach { it.join() }
+        assertEquals(List(4) { "a-r2" }, got)
+        assertEquals(1, calls.size)
+        // Two calls refused with the same token: the second one takes what the first one got.
+        answer = { tokens("r3") }
+        assertEquals("a-r3", signIn.accessToken(refused = "a-r2"))
+        assertEquals("a-r3", signIn.accessToken(refused = "a-r2"))
+        assertEquals(2, calls.size)
+    }
+
+    @Test fun signingInAgainEndsTheOldSignInOnceTheNewOneIsSaved() {
+        signIn.returned(back(state(signIn.googlePage())))
+        calls.clear()
+        answer = { body ->
+            if ("token=r1" in body) {
+                assertEquals("r2", JSONObject(store.files.getValue(KeystoreAccountStore.SESSION)).getString("refresh"))
+                HttpReply(200, "")
+            } else tokens("r2")
+        }
+        signIn.returned(back(state(signIn.googlePage())))
+        assertTrue(calls.last().first.endsWith("/oauth2/revoke") && "token=r1" in calls.last().second)
+    }
+
+    @Test fun signingInAgainAsSomebodyElseChangesNothing() {
+        signIn.returned(back(state(signIn.googlePage())))
+        calls.clear()
+        answer = { tokens("r2", person = "ravi") }
+        try {
+            signIn.returned(back(state(signIn.googlePage())))
+            fail("took another account")
+        } catch (error: AccountException) {
+            assertEquals(AccountProblem.OTHER_ACCOUNT, error.problem)
+        }
+        assertEquals("r1", JSONObject(store.files.getValue(KeystoreAccountStore.SESSION)).getString("refresh"))
+        assertTrue("token=r2" in calls.last().second)
     }
 
     @Test fun onlyHttpsAddressesCount() {

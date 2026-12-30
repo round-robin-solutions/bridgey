@@ -44,15 +44,22 @@ class AccountNotifier(private val context: Context) : AccountNotices {
 
     override fun removed() = post(REMOVED, context.getString(R.string.account_removed_notice))
 
-    override fun recoveryChanged(by: String, endsAt: Long) =
-        post(RECOVERY, recoveryTitle(context, by), context.getString(R.string.account_recovery_ends, accountDay(context, endsAt)))
+    override fun startedAgain(name: String) = post(INVITED, context.getString(R.string.account_again_title, name))
+
+    override fun restarted(by: String) = post(RESTARTED, restartedTitle(context, by), context.getString(R.string.account_restarted_detail))
+
+    override fun saveKey() = post(SAVE_KEY, context.getString(R.string.account_key_title))
+    override fun keySaved() = AppNotifications.cancel(context, SAVE_KEY)
+    override fun copyDeleted() = post(DELETED, context.getString(R.string.account_deleted_notice))
 
     companion object {
         private const val CHANNEL = "bridgey_account_v1"
         private const val REQUEST = 7_401
         private const val INVITED = 7_402
         private const val REMOVED = 7_403
-        private const val RECOVERY = 7_404
+        private const val RESTARTED = 7_404
+        private const val SAVE_KEY = 7_405
+        private const val DELETED = 7_406
     }
 }
 
@@ -65,7 +72,7 @@ internal fun requestTitle(platform: String?): Int = when (platform) {
     else -> R.string.account_request_device
 }
 
-internal fun recoveryTitle(context: Context, by: String): String =
-    if (by.isEmpty()) context.getString(R.string.account_recovery_changed) else context.getString(R.string.account_recovery_changed_by, by)
+internal fun restartedTitle(context: Context, by: String): String =
+    if (by.isEmpty()) context.getString(R.string.account_restarted) else context.getString(R.string.account_restarted_by, by)
 
 internal fun accountDay(context: Context, at: Long): String = DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE)

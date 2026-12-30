@@ -331,6 +331,7 @@ class BridgeyApplication : Application() {
             controlUrl = ::controlUrl,
             resting = { !isBridgeyEnabled || power.isDeviceIdleMode },
             scope = applicationScope,
+            notes = dev.bridgey.android.account.AccountNotes(store),
         )
         pairing.account = account
         account.start()

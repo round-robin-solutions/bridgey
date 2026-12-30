@@ -59,26 +59,22 @@ enum class AccountPhase(val wire: String) {
 
 enum class RecoveryState { NONE, UNSAVED, SET }
 
-/** A new recovery key made on another device: [deviceId] made it (null when it is off the list), and the old one ends at [endsAt]. */
-data class RecoveryNotice(val deviceId: String?, val name: String, val endsAt: Long)
-
 data class AccountStatus(
     val phase: AccountPhase = AccountPhase.OFF,
     val ways: Set<AccountWay> = emptySet(),
     val lastChange: Long = 0L,
     val recovery: RecoveryState = RecoveryState.NONE,
-    val notice: RecoveryNotice? = null,
     /** Restored with the recovery key alone, and not compared with another listed device yet. */
     val unconfirmed: Boolean = false,
     /** The box key has not arrived yet. */
     val keyMissing: Boolean = false,
     /** The box at the service is out of date. */
     val write: Boolean = false,
+    /** Too large for the box, which only a listed device doing harm brings about: nothing goes up until it is off. */
+    val full: Boolean = false,
 ) {
     companion object {
         fun read(json: JSONObject): AccountStatus {
-            val notice = json.optJSONObject("recoveryNotice")
-            val by = notice?.optJSONObject("by")
             return AccountStatus(
                 phase = AccountPhase.from(json.optString("state")),
                 ways = json.optJSONArray("via").strings().mapNotNullTo(HashSet()) { wire -> AccountWay.entries.firstOrNull { it.wire == wire } },
@@ -88,10 +84,10 @@ data class AccountStatus(
                     "unsaved" -> RecoveryState.UNSAVED
                     else -> RecoveryState.NONE
                 },
-                notice = notice?.let { RecoveryNotice(by?.text("deviceId"), by?.text("name").orEmpty(), it.optLong("endsAt")) },
                 unconfirmed = json.optBoolean("unconfirmed"),
                 keyMissing = json.optBoolean("keyMissing"),
                 write = json.optBoolean("write"),
+                full = json.optBoolean("full"),
             )
         }
     }
@@ -99,6 +95,20 @@ data class AccountStatus(
 
 /** A device ID with the identity key (standard base64) it is pinned to. */
 data class AccountPin(val deviceId: String, val key: String)
+
+/** Why a device that is not paired may still connect: for account.* and nothing else. */
+enum class WaitingWhy(val wire: String) {
+    /** A computer that can check this phone. */
+    HELPER("helper"),
+
+    /** This phone was asked to a list started again, or asked that device. The only one this phone dials. */
+    AGAIN("again"),
+
+    /** It is off the list, and only hears that. */
+    REMOVED("removed"),
+}
+
+data class AccountWaiting(val pin: AccountPin, val why: WaitingWhy)
 
 /** A device on the list. */
 data class AccountMember(
@@ -109,15 +119,18 @@ data class AccountMember(
     val addedAt: Long = 0L,
     val addedBy: String? = null,
     val self: Boolean = false,
+    /** Only in the answer to `remove`: this phone itself stands on it, so it stays. */
+    val needed: Boolean = false,
 ) {
     val pin: AccountPin get() = AccountPin(deviceId, key)
 
     companion object {
         fun read(json: JSONObject): AccountMember? {
             return AccountMember(
-                json.text("deviceId") ?: return null, json.text("key") ?: return null,
+                // Only the list itself names keys; a question about devices does not.
+                json.text("deviceId") ?: return null, json.optString("key"),
                 dev.bridgey.android.sanitizedPeerName(json.optString("name"), "Bridgey device"), json.optString("platform"),
-                json.optLong("addedAt"), json.text("addedBy"), json.optBoolean("self"),
+                json.optLong("addedAt"), json.text("addedBy"), json.optBoolean("self"), json.optBoolean("needed"),
             )
         }
     }
@@ -126,13 +139,17 @@ data class AccountMember(
 /** `trust`: the whole picture each time, so applying it twice changes nothing. */
 data class AccountTrust(
     val members: List<AccountMember> = emptyList(),
-    val waiting: List<AccountPin> = emptyList(),
+    val waiting: List<AccountWaiting> = emptyList(),
     val removed: List<AccountPin> = emptyList(),
 ) {
     companion object {
         fun read(json: JSONObject) = AccountTrust(
-            json.optJSONArray("members").objects().mapNotNull(AccountMember::read),
-            json.optJSONArray("waiting").objects().mapNotNull(::pin),
+            json.optJSONArray("members").objects().mapNotNull(AccountMember::read).filter { it.key.isNotEmpty() },
+            // A reason this build does not know (or `check`, which only computers have) opens nothing.
+            json.optJSONArray("waiting").objects().mapNotNull { waiting ->
+                val why = WaitingWhy.entries.firstOrNull { it.wire == waiting.optString("why") } ?: return@mapNotNull null
+                pin(waiting)?.let { AccountWaiting(it, why) }
+            },
             json.optJSONArray("removed").objects().mapNotNull(::pin),
         )
 

@@ -19,6 +19,9 @@ data class AccountPaired(
     val restricted: Boolean,
 )
 
+/** [clashes]: listed with another key than the one confirmed here. [over]: connected for account.* alone, and not awaited any more. */
+class AccountApplied(val clashes: List<AccountMember> = emptyList(), val over: List<String> = emptyList())
+
 /** What accounts need from the coordinator, which owns the sessions, the pairing records and the identity key. */
 interface AccountHost {
     val pairingFlow: StateFlow<PairingState>
@@ -28,8 +31,11 @@ interface AccountHost {
     /** Sends when the device is connected, and drops it otherwise. */
     fun sendAccount(message: AccountSend): Boolean
 
-    /** Makes the pairing records match the list, and answers the devices listed with another key than the one confirmed here. */
-    fun applyAccountTrust(trust: AccountTrust): List<AccountMember>
+    /** Makes the pairing records match the list. */
+    fun applyAccountTrust(trust: AccountTrust): AccountApplied
+
+    /** Ends the account.* connections of devices that have nothing left to hear. Called once what was to be sent has gone. */
+    fun closeAccountOnly(deviceIds: Collection<String>)
     fun accountPaired(): List<AccountPaired>
     fun advertiseAccount()
 

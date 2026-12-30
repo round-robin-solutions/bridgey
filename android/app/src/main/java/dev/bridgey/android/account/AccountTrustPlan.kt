@@ -23,7 +23,7 @@ data class TrustPlan(
     /** Listed with another key than the one a person confirmed here: that device has to pair again. */
     val clashes: List<AccountMember>,
     /** Devices to take account.* from and nothing else. */
-    val pins: List<AccountPin>,
+    val pins: List<AccountWaiting>,
 )
 
 /** The kinds of device a list can hold. There is none for a server or the bridgey command. */
@@ -38,7 +38,7 @@ val ACCOUNT_HELD_FEATURES = listOf(BridgeyFeature.SCREEN, BridgeyFeature.SCREEN_
 /** Section A9 of the accounts contract. A list never replaces a key a person confirmed, and never touches a guest. */
 fun trustPlan(records: List<AccountRecord>, trust: AccountTrust): TrustPlan {
     val removed = trust.removed.toSet()
-    val members = trust.members.filter { !it.self && it.platform in LISTED_PLATFORMS && it.pin !in removed }.associateBy { it.deviceId }
+    val members = trust.members.filter { !it.self && it.platform in LISTED_PLATFORMS }.associateBy { it.deviceId }
     val remove = records.filter { record ->
         AccountPin(record.deviceId, record.key) in removed ||
             // Off the list without a removal (a clean list, or this phone left): what only the list trusted goes.
@@ -54,6 +54,7 @@ fun trustPlan(records: List<AccountRecord>, trust: AccountTrust): TrustPlan {
         mark = same.filter { kept.getValue(it.deviceId).let { record -> !record.marked && !record.guest } }.map { it.deviceId },
         unmark = kept.values.filter { it.marked && members[it.deviceId]?.key != it.key }.map { it.deviceId },
         clashes = other,
-        pins = trust.waiting.filter { it.deviceId !in kept && it.deviceId !in members && it !in removed },
+        // Also one that is in `removed`: its pairing goes, and it may still come and hear why.
+        pins = trust.waiting.filter { it.pin.deviceId !in kept && it.pin.deviceId !in members },
     )
 }
