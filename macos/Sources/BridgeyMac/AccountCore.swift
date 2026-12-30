@@ -43,7 +43,9 @@ struct AccountMember: Equatable, Identifiable {
     var platform = ""
     var name = ""
     var addedAt: Date?
+    /// Always a device ID, maybe of one that has gone. `addedByName` is what to show.
     var addedBy: String?
+    var addedByName: String?
     /// The device that added it took itself off.
     var adderLeft = false
     var isSelf = false
@@ -65,6 +67,7 @@ struct AccountMember: Equatable, Identifiable {
                   name: sanitizedPeerName(json["name"] as? String, fallback: "Bridgey device"),
                   addedAt: jsonInteger(json["addedAt"]).map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) },
                   addedBy: (json["addedBy"] as? String)?.lowercased(), isSelf: jsonBool(json["self"]) == true)
+        addedByName = (json["addedByName"] as? String).map { sanitizedPeerName($0, fallback: "Bridgey device") }
         adderLeft = jsonBool(json["adderLeft"]) == true
     }
 }
@@ -178,6 +181,8 @@ struct AccountAnswer {
     /// Named in a question only, so without a key where the answer has none.
     var devices: [AccountNamed] { (json["devices"] as? [Any] ?? []).compactMap { AccountNamed($0) } }
     var removed: [AccountNamed] { (json["removed"] as? [Any] ?? []).compactMap { AccountNamed($0) } }
+    /// In the answer of `restore`: they claim the ID of a device this Mac knows with another key. Shown, never ticked.
+    var doubles: [AccountNamed] { (json["doubles"] as? [Any] ?? []).compactMap { AccountNamed($0) } }
     var lastChange: Date? { jsonInteger(json["lastChange"]).map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
 
     var send: [AccountMessage] {
@@ -200,8 +205,9 @@ struct AccountNamed: Equatable, Identifiable {
     let name: String
     var platform = ""
     var addedAt: Date?
-    /// Who added it: a name, or a device ID.
+    /// Always a device ID, maybe of one that has gone. `addedByName` is what to show.
     var addedBy: String?
+    var addedByName: String?
     /// Another one here has the same device ID, and only one of them can be real.
     var same = false
     /// It stays whatever the person says, because this Mac is on the list through it.
@@ -221,7 +227,8 @@ struct AccountNamed: Equatable, Identifiable {
         self.init(deviceID: id.lowercased(), entry: json["entry"] as? String, name: sanitizedPeerName(json["name"] as? String, fallback: "Bridgey device"),
                   platform: json["platform"] as? String ?? "")
         addedAt = jsonInteger(json["addedAt"]).map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
-        addedBy = json["addedBy"] as? String
+        addedBy = (json["addedBy"] as? String)?.lowercased()
+        addedByName = (json["addedByName"] as? String).map { sanitizedPeerName($0, fallback: "Bridgey device") }
         same = jsonBool(json["same"]) == true
         needed = jsonBool(json["needed"]) == true
     }

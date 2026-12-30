@@ -2353,7 +2353,7 @@
 "account.delete.open" = "Delete…";
 "account.delete.title" = "Delete your account?";
 "account.deleted.action" = "Put It Back";
-"account.deleted.title" = "Your Bridgey box was deleted on %@. Put it back?";
+"account.deleted.title" = "The copy on your account was deleted on %@. Put it back?";
 "account.differs" = "Its identity changed. Forget it, then pair it again.";
 "account.done.title" = "This Mac is on your list";
 "account.double" = "A second %@. Not trusted.";
@@ -2456,7 +2456,7 @@
 "account.state.reset" = "Your list was started again without this Mac";
 "account.state.waiting" = "Open Bridgey on one of your computers";
 "account.stored" = "What We Store";
-"account.stored.account" = "Your email address, your sign-ins with their IP addresses, and one locked box with your list of devices and their settings. We cannot open the box.";
+"account.stored.account" = "Your email address, your sign-ins with their IP addresses, and one locked copy of your list of devices and their settings. We cannot open it.";
 "account.stored.tailscale" = "Nothing. The list stays on your devices.";
 "account.tailscale" = "Continue with Tailscale";
 "account.tailscale.missing" = "Tailscale is not installed";

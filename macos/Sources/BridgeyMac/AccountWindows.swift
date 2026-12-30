@@ -763,6 +763,9 @@ private struct ReviewStep: View {
                              : L10n.text("account.clean.choose", fallback: "Which devices come along?"),
                          detail: choices.isEmpty ? nil : L10n.text("account.clean.detail", fallback: "The others have to join again.")) {
                 if !choices.isEmpty { AccountTicks(devices: choices, on: $keep) }
+                ForEach(review.doubles) { device in
+                    Text(AccountText.double(device.name, by: device.addedByName)).font(BrandFont.body(13)).multilineTextAlignment(.center)
+                }
                 buttons(AccountText.startAgain)
             }
         } else {
@@ -778,7 +781,7 @@ private struct ReviewStep: View {
 
     /// Who added it and when, which tells a new one apart from a device of the same name.
     private func choice(_ device: AccountNamed, off: Bool = false) -> AccountTick {
-        let lines = [off ? L10n.text("account.clean.removed", fallback: "Removed") : nil, AccountText.added(device.addedAt, by: device.addedBy),
+        let lines = [off ? L10n.text("account.clean.removed", fallback: "Removed") : nil, AccountText.added(device.addedAt, by: device.addedByName),
                      device.same ? L10n.text("account.clean.same", fallback: "Two devices claim to be this one. Tick only the one you know.") : nil]
         return AccountTick(device: device, detail: lines.compactMap { $0 }.joined(separator: "\n"), warning: device.same)
     }

@@ -395,10 +395,10 @@ final class AccountTests: XCTestCase {
         account.remove(device, keep: others.map(\.deviceID))
         try await until("offers to sign the others out") { account.step == .signOutOthers && !account.busy }
         XCTAssertEqual(world.asked["remove"]?["keep"] as? [String], [two])
-        XCTAssertEqual(world.log.prefix(2), ["lock", "remove"], "the lock again")
+        XCTAssertEqual(world.log.first, "remove", "one Remove, one lock")
         let put = try XCTUnwrap(world.log.firstIndex(of: "PUT /v1/box"))
         XCTAssertFalse(world.log.contains("POST /native/v1/sign-out"), "only on a yes")
-        XCTAssertGreaterThan(put, 1)
+        XCTAssertGreaterThan(put, 0)
         // The service's whole answer goes to the shared code.
         XCTAssertEqual(world.asked["box.read"]?["recoveryWriter"] as? String, "k")
         XCTAssertEqual(world.asked["box.read"]?["writers"] as? [String], ["w"])
@@ -609,11 +609,13 @@ final class AccountTests: XCTestCase {
     func testASecondDeviceWithOneIDIsShownAndRemovedByItsMembership() async throws {
         let world = World(), host = Host()
         world.trust["members"] = [["deviceId": one, "key": keyA, "name": "Study Mac"], ["deviceId": two, "key": keyB, "name": "Phone"]]
-        world.trust["doubles"] = [["entry": "e9", "deviceId": one, "name": "Study Mac", "platform": "macos", "addedBy": two, "addedAt": 1_000]]
+        world.trust["doubles"] = [["entry": "e9", "deviceId": one, "name": "Study Mac", "platform": "macos", "addedBy": two, "addedByName": "Phone", "addedAt": 1_000]]
         host.records = [MacTrustedDevice(id: one, name: "Study Mac", identityKey: keyA, account: true), MacTrustedDevice(id: two, name: "Phone", identityKey: keyB, account: true)]
         let account = try listed(world, host)
         XCTAssertEqual(host.records.map(\.identityKey), [keyA, keyB], "nothing changes because of it")
         let double = try XCTUnwrap(AccountDisplay(account).doubles.first)
+        XCTAssertEqual(double.addedBy, two)
+        XCTAssertEqual(double.addedByName, "Phone")
         account.removeDouble(double)
         try await until("asks the core") { world.asked["remove"] != nil && !account.busy }
         XCTAssertEqual(world.asked["remove"]?["entry"] as? String, "e9")

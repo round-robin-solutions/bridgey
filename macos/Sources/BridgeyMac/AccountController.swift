@@ -1225,6 +1225,9 @@ final class AccountController: ObservableObject {
 
     // MARK: Removing and leaving
 
+    /// The Remove whose second question is open, and when the person unlocked for it.
+    private var removing: (id: String, at: Date)?
+
     func remove(_ id: String) {
         guard let member = trust.members.first(where: { $0.id == id }) else { return }
         start { [self] in try await remove(AccountNamed(deviceID: id, name: member.name, platform: member.platform), keep: nil) }
@@ -1237,13 +1240,18 @@ final class AccountController: ObservableObject {
     func remove(_ device: AccountNamed, keep: [String]) { start { [self] in try await remove(device, keep: keep) } }
 
     private func remove(_ device: AccountNamed, keep: [String]?) async throws {
-        guard try await unlock(AccountText.reasonRemove) else { return }
+        // One Remove, one lock: the answer about what the device brought goes on the same yes, for a minute.
+        let goesOn = keep != nil && removing.map { $0.id == device.id && Date().timeIntervalSince($0.at) < 60 } == true
+        removing = nil
+        if !goesOn { guard try await unlock(AccountText.reasonRemove) else { return } }
+        let unlocked = Date()
         var fields: [String: Any] = ["unlocked": true]
         if let entry = device.entry { fields["entry"] = entry } else { fields["deviceId"] = device.deviceID }
         if let keep { fields["keep"] = keep }
         let answer = take(core.run("remove", fields))
         if !answer.ok, answer.error == "brought" {
             // Nothing has happened yet. One that this Mac is on the list through stays in any case.
+            if keep == nil { removing = (device.id, unlocked) }
             step = .brought(device, answer.devices.filter { !$0.needed })
             return
         }
@@ -1372,7 +1380,7 @@ final class AccountController: ObservableObject {
         let me = (host?.accountMe?["deviceId"] as? String)?.lowercased()
         // This Mac is on its own list in any case, so it is no choice.
         step = .review(AccountReview(devices: answer.devices.filter { !clean || $0.deviceID != me }, removed: answer.removed.filter { $0.deviceID != me },
-                                     lastChange: answer.lastChange, clean: clean))
+                                     doubles: answer.doubles, lastChange: answer.lastChange, clean: clean))
     }
 
     /// A clean list instead of joining the one the key opened.

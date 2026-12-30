@@ -51,6 +51,8 @@ struct AccountReview: Equatable {
     var devices: [AccountNamed]
     /// Taken off, by whomever: a thief may have done it, so they can come along to a list started again.
     var removed: [AccountNamed] = []
+    /// They claim the ID of a device this Mac knows with another key: they cannot come along.
+    var doubles: [AccountNamed] = []
     var lastChange: Date?
     /// Starts the list again with this Mac and the devices ticked. The others have to join again.
     var clean = false

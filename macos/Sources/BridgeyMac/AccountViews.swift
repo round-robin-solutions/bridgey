@@ -35,7 +35,7 @@ enum AccountText {
     }
 
     static func deleted(_ box: AccountDeletedBox) -> String {
-        String(format: L10n.text("account.deleted.title", fallback: "Your Bridgey box was deleted on %@. Put it back?"), day(box.deletedAt))
+        String(format: L10n.text("account.deleted.title", fallback: "The copy on your account was deleted on %@. Put it back?"), day(box.deletedAt))
     }
     static var cancel: String { PairingCopy.cancel }
 
@@ -111,7 +111,6 @@ struct AccountDisplay: Equatable {
     var unlisted: [AccountPaired] = []
     var differs: [AccountMember] = []
     /// What the devices that added these are called, by their ID.
-    var adders: [String: String] = [:]
     var doubles: [AccountNamed] = []
     var near: [AccountNear] = []
     var notices: [AccountNotice] = []
@@ -145,7 +144,6 @@ struct AccountDisplay: Equatable {
         unlisted = account.unlisted
         differs = account.differs
         notices = account.record.notices
-        for id in Set(members.compactMap(\.addedBy) + account.trust.doubles.compactMap(\.addedBy)) { adders[id] = account.name(of: id) }
         doubles = account.trust.doubles
         near = account.near
         if case let .again(_, name, _) = account.invitation { invitedBy = name }
@@ -346,15 +344,13 @@ struct AccountCard: View {
     }
 
     private func added(_ member: AccountMember) -> String? {
-        AccountText.added(member.addedAt, by: member.addedBy.flatMap { display.adders[$0] }, left: member.adderLeft)
+        AccountText.added(member.addedAt, by: member.addedByName, left: member.adderLeft)
     }
 
     /// It claims another device's ID. Off with it, and with the one that added it.
     private func double(_ device: AccountNamed) -> some View {
-        // A device ID where the list has one, or already a name.
-        let adder = display.members.first { $0.id == device.addedBy?.lowercased() } ?? display.members.first { $0.name == device.addedBy }
-        let by = adder?.name ?? device.addedBy.flatMap { display.adders[$0] ?? (UUID(uuidString: $0) == nil ? $0 : nil) }
-        return SettingsRow(title: AccountText.double(device.name, by: by)) {
+        let adder = display.members.first { $0.id == device.addedBy }
+        return SettingsRow(title: AccountText.double(device.name, by: device.addedByName)) {
             if let adder, !adder.isSelf {
                 Button(String(format: L10n.text("account.remove.label", fallback: "Remove %@"), adder.name)) { removing = adder }
                     .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
@@ -684,7 +680,7 @@ struct AccountStoredSheet: View {
             Text(AccountText.stored).font(BrandFont.heading(20)).foregroundStyle(c.on).accessibilityAddTraits(.isHeader)
             part("Tailscale", L10n.text("account.stored.tailscale", fallback: "Nothing. The list stays on your devices."))
             if hasServices {
-                part(AccountText.title, L10n.text("account.stored.account", fallback: "Your email address, your sign-ins with their IP addresses, and one locked box with your list of devices and their settings. We cannot open the box."))
+                part(AccountText.title, L10n.text("account.stored.account", fallback: "Your email address, your sign-ins with their IP addresses, and one locked copy of your list of devices and their settings. We cannot open it."))
             }
             HStack {
                 Spacer(minLength: 0)
