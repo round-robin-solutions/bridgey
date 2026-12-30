@@ -45,6 +45,7 @@ fn main() {
          pub const UPSTREAM_BASE: &str = {:?};\n\
          pub const REPOSITORY: &str = {:?};\n\
          pub const CONNECT_CONTROL_URL: &str = {:?};\n\
+         pub const ACCOUNTS_ENABLED: bool = {};\n\
          pub const ACCOUNTS_SIGN_IN_URL: &str = {:?};\n\
          pub const ACCOUNTS_BOX_URL: &str = {:?};\n\
          pub const UPDATE_FEED_BASE: &str = {:?};\n\
@@ -59,6 +60,7 @@ fn main() {
         get("EDITION_UPSTREAM_BASE"),
         get("GITHUB_REPO"),
         get("CONNECT_CONTROL_URL"),
+        get("ACCOUNTS_ENABLED") == "1",
         get("ACCOUNTS_SIGN_IN_URL"),
         get("ACCOUNTS_BOX_URL"),
         get("UPDATE_FEED_BASE_URL"),

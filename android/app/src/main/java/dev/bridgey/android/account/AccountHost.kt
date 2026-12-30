@@ -47,6 +47,9 @@ interface AccountHost {
     fun setPairSecret(deviceId: String, secret: ByteArray)
 }
 
+/** What `features.update` says about accounts, or null in a build without them ([link] is absent): then not even the key is sent. */
+internal fun accountAdvertised(link: AccountLink?, protocol2: Boolean): Boolean? = link?.let { protocol2 && it.shows }
+
 /** What the coordinator tells accounts. */
 interface AccountLink {
     /** This phone shows [ACCOUNT_FEATURE_KEY]. */

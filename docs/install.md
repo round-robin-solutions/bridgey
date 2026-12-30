@@ -1,7 +1,7 @@
 # Install Bridgey
 
-Install Bridgey on two or more of your devices, then [pair them](user-guide.md#pair-two-devices). It is free and
-needs no account.
+Install Bridgey on two or more of your devices, then [pair them](user-guide.md#pair-two-devices). It is free and has
+no account.
 
 | Device | What you need | File |
 | --- | --- | --- |

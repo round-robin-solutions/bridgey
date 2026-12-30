@@ -86,13 +86,15 @@ public sealed partial class AccountViewModel : ObservableObject
         public string Scope = "all";
     }
 
-    internal AccountViewModel(MainViewModel owner, IBridgeyClient client, SettingsViewModel settings, AccountService? service, IAccountHost? host)
+    internal AccountViewModel(MainViewModel owner, IBridgeyClient client, SettingsViewModel settings, AccountService? service, IAccountHost? host, bool? enabled = null)
     {
         _owner = owner;
         _client = client;
         _settings = settings;
         _service = service;
         _host = host;
+        Enabled = enabled ?? Edition.AccountsEnabled;
+        if (!Enabled) return;
         settings.MutedAppsChanged += ShareApps;
         if (service is null) return;
         _box = new AccountBox(Core, service);
@@ -104,9 +106,13 @@ public sealed partial class AccountViewModel : ObservableObject
         });
     }
 
+    /// <summary>This build has accounts and Continue with Tailscale (ACCOUNTS_ENABLED). Without them nothing here runs and nothing shows.</summary>
+    public bool Enabled { get; }
+
     /// <summary>Once the app is up: what bridgey_core has, and the box when there is an account.</summary>
     public void Start()
     {
+        if (!Enabled) return;
         Refresh();
         if (HasServices) _ = LoadOptionsAsync();
         // Bridgey was closed on the way to a list: a check by a computer still counts, anything else starts again.
@@ -118,6 +124,7 @@ public sealed partial class AccountViewModel : ObservableObject
     /// <summary>The page came on screen: devices on Tailscale are looked for only then.</summary>
     public void Opened()
     {
+        if (!Enabled) return;
         if (IsOn && Uses("tailscale")) Core(new JsonObject { ["op"] = "tailscale" });
     }
 
@@ -295,6 +302,7 @@ public sealed partial class AccountViewModel : ObservableObject
     /// <summary>A paired device came, went or changed its name.</summary>
     internal void DevicesChanged()
     {
+        if (!Enabled) return;
         if (IsOn) Changed();
     }
 
@@ -833,6 +841,7 @@ public sealed partial class AccountViewModel : ObservableObject
 
     internal void NearbyChanged()
     {
+        if (!Enabled) return;
         if (_joining is { With: null } && _card is { HasCode: false } card) card.Nearby = NearbyPicks();
     }
 
@@ -1083,6 +1092,7 @@ public sealed partial class AccountViewModel : ObservableObject
     /// <summary>Continue or Not me on the notification.</summary>
     public void AnswerFromNotice(string request, bool yes)
     {
+        if (!Enabled) return;
         if (_asks.All(q => q.Id != request)) return;
         if (yes) _host?.Show();
         var card = _asks.First(q => q.Id == request).Card;
@@ -1143,6 +1153,7 @@ public sealed partial class AccountViewModel : ObservableObject
     /// </summary>
     internal bool HandlePairing(BridgeyEvent e)
     {
+        if (!Enabled) return false;
         switch (e.Kind)
         {
             case BridgeyEventKind.PairingWaiting:
@@ -1568,6 +1579,7 @@ public sealed partial class AccountViewModel : ObservableObject
     /// <summary>Once a minute from the app: keeps a waiting PC reachable, tries a write again, and asks status every hour.</summary>
     public void Tick()
     {
+        if (!Enabled) return;
         if (_joining is { With: null } waiting)
         {
             AllowPairing();
@@ -1584,6 +1596,7 @@ public sealed partial class AccountViewModel : ObservableObject
 
     internal void Handle(BridgeyEvent e)
     {
+        if (!Enabled) return;
         if (e.Kind != BridgeyEventKind.Account) return;
         JsonNode? d = null;
         try { d = string.IsNullOrEmpty(e.Text) ? null : JsonNode.Parse(e.Text); }

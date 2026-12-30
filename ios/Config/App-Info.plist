@@ -30,6 +30,8 @@
 	<string>$(BRIDGEY_KEYCHAIN_GROUP)</string>
 	<key>BridgeyPrivateKeychainGroup</key>
 	<string>$(BRIDGEY_PRIVATE_KEYCHAIN_GROUP)</string>
+	<key>BridgeyAccountsEnabled</key>
+	<string>$(BRIDGEY_ACCOUNTS_ENABLED)</string>
 	<key>BridgeyAccountsSignInURL</key>
 	<string>$(BRIDGEY_ACCOUNTS_SIGN_IN_URL)</string>
 	<key>BridgeyAccountsBoxURL</key>

@@ -167,6 +167,8 @@ the shared client yet).
 
 ## Accounts and Continue with Tailscale
 
+**Not in any build yet:** `ACCOUNTS_ENABLED` in `rr-edition.properties` is 0, so the apps and the shared code are built without it.
+
 **Settings > Account** puts this device on the person's own signed list of devices, with an account or with Tailscale alone. Off
 until chosen. Setup only offers **Restore my devices**, for a list that is already there, and never asks for an account.
 

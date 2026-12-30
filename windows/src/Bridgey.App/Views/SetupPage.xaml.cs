@@ -9,7 +9,11 @@ public sealed partial class SetupPage : UserControl
 {
     public SettingsViewModel Settings => App.Model.Settings;
 
-    public SetupPage() => InitializeComponent();
+    public SetupPage()
+    {
+        InitializeComponent();
+        if (!App.Model.Account.Enabled) RestoreLink.Visibility = Visibility.Collapsed;
+    }
 
     private void OnContinue(object sender, RoutedEventArgs e)
     {

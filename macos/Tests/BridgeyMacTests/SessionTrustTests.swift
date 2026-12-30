@@ -203,6 +203,21 @@ final class SessionTrustTests: XCTestCase {
         assertNothingSaved()
     }
 
+    /// The record is gone and the account list still names the device: only that key goes on, and it is not saved.
+    func testADeviceOnlyTheAccountListNamesIsNotSaved() throws {
+        let key = P256.Signing.PrivateKey()
+        remember(key)
+        let waiting = try offered(code: false)
+        let another = try offered(code: false)
+        _ = trust.forget(phoneID)
+        trust.devices.setAccountOnly([AccountPeer(id: phoneID, key: publicKey(key))])
+        try trust.takeConfirm(try confirm(waiting, with: key), in: waiting, transcript: transcript(waiting))
+        XCTAssertTrue(trust.mayFinish(waiting), "it may check this Mac's list")
+        XCTAssertFalse(trust.save(waiting))
+        XCTAssertFalse(deliver(try confirm(another, with: P256.Signing.PrivateKey()), to: another))
+        XCTAssertTrue(savedDevices().devices.isEmpty, "the pairing file has a record")
+    }
+
     // MARK: Pairings with a code
 
     func testAPairingWithACodeSavesANewDevice() throws {

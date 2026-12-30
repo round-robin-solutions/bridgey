@@ -92,13 +92,21 @@ pub struct AppSettings {
     pub fast_transfers: bool,
     pub setup_done: bool,
     /// Devices approved with Only this computer (device IDs): the Account page offers Trust on all my devices.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub account_only_here: Vec<String>,
     /// The replaced recovery key notice the person closed, by the time its old key stops (Unix ms).
+    #[serde(skip_serializing_if = "is_default")]
     pub account_key_notice_seen: i64,
     /// The service ended this computer's sign-in, not the person: the Account page offers to sign in again.
+    #[serde(skip_serializing_if = "is_default")]
     pub account_sign_in_ended: bool,
     /// When the account's box last lacked something it had before (Unix ms).
+    #[serde(skip_serializing_if = "is_default")]
     pub account_went_back_at: u64,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Default for AppSettings {

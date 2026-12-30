@@ -182,8 +182,8 @@ final class AccountCore {
     /// One call to the shared code. Tests put a recorded one here.
     nonisolated(unsafe) static var command: ([String: Any]) -> [String: Any] = { ConnectLibrary.shared()?.command(0, $0) ?? [:] }
 
-    /// This build has the shared code. Tests say so themselves.
-    nonisolated(unsafe) static var available: () -> Bool = { ConnectLibrary.shared() != nil }
+    /// This build has accounts, and the shared code. Tests say so themselves.
+    nonisolated(unsafe) static var available: () -> Bool = { Edition.accountsEnabled && ConnectLibrary.shared() != nil }
 
     private let store: AccountStore
     /// This device as it pairs, and its identity key's signature (DER, base64). Nil while the pairing file cannot be read.

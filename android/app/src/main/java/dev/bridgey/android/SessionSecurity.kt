@@ -144,6 +144,14 @@ internal object PairingRules {
     fun autoConfirms(p: PairingPosition, trusted: Boolean) = trusted && !p.committed && !p.holdsRemoteCommitment
 
     /**
+     * Whether a device that proved [identityKey] may be connected and saved. A pairing that showed its code here
+     * ([codeShown]) may be new. Every other session is a reconnect: it needs the saved key, present and equal, and never
+     * makes a record.
+     */
+    fun mayTrust(codeShown: Boolean, savedKey: String?, identityKey: String) =
+        if (savedKey == null) codeShown else savedKey == identityKey
+
+    /**
      * What the dialled end does with a pairing.offer, before it answers or charges the limiter. Malformed (no device
      * ID, or neither a key nor a commitment, or a commitment from protocol 1) closes the connection. An offer without
      * a commitment from a device this end does not trust is refused: an older Bridgey ([OfferVerdict.NEEDS_PROTOCOL_2])

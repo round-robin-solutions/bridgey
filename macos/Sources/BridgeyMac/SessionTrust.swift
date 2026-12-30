@@ -39,11 +39,13 @@ struct SessionTrust {
                                                showedCode: current.showedCode)
     }
 
-    /// Saves the device of a session both ends confirmed. A session without a code never makes a new record.
+    /// Saves the device of a session both ends confirmed. A session without a code never makes a new record, also when the
+    /// account list still names the device.
     /// `guestUntil`: a guest from here on. A reconnect keeps a guest the guest it is; a code confirmed without choosing
     /// guest makes a permanent device of one that was a guest.
     func save(_ current: Session, guestUntil: Int64? = nil) -> Bool {
-        guard mayFinish(current), let identityKey = current.remoteIdentityKey else { return false }
+        guard mayFinish(current), let identityKey = current.remoteIdentityKey,
+              current.showedCode || !devices.isAccountOnly(current.remoteDeviceID) else { return false }
         return devices.remember(deviceID: current.remoteDeviceID, name: current.peerName, identityKey: identityKey,
                                 guestUntil: guestUntil, keepsGuest: !current.showedCode)
     }

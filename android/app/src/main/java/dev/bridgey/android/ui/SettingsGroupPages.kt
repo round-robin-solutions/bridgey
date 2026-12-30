@@ -56,7 +56,7 @@ internal fun cardsOn(group: SettingsGroup, state: SettingsState): List<SettingsC
         SettingsCard.CODES -> state.featureOn(BridgeyFeature.NOTIFICATIONS)
         SettingsCard.MESSAGES -> BuildGates.sms
         SettingsCard.UPDATES -> BuildGates.selfUpdate
-        SettingsCard.ACCOUNT -> state.accountBuilt
+        SettingsCard.ACCOUNT -> BuildGates.accounts && state.accountBuilt
         SettingsCard.DEVELOPER -> state.developerMenu
         else -> true
     }

@@ -29,6 +29,9 @@ mod hostile;
 #[cfg(test)]
 mod tests;
 
+/// Whether this build has accounts and Continue with Tailscale at all (`ACCOUNTS_ENABLED` in rr-edition.properties). Where it is
+/// off, the hosts of these rules (`rust/client`, `rust/core`) answer `unavailable` and do nothing else.
+pub const ENABLED: bool = env!("BRIDGEY_ACCOUNTS_ENABLED").as_bytes()[0] == b'1';
 /// The feature key (`features.update`), on only while a device is on a list, joining or waiting.
 pub const FEATURE: &str = "account_draft1";
 /// The largest plaintext of an `account.*` message.

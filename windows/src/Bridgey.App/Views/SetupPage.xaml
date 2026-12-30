@@ -19,7 +19,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Content="Continue" Style="{StaticResource AccentButtonStyle}" Click="OnContinue"
                             AutomationProperties.AutomationId="SetupContinue" />
-                    <HyperlinkButton Content="Restore this PC" Click="OnRestore" AutomationProperties.AutomationId="SetupRestore" />
+                    <HyperlinkButton x:Name="RestoreLink" Content="Restore this PC" Click="OnRestore" AutomationProperties.AutomationId="SetupRestore" />
                 </StackPanel>
             </StackPanel>
         </Border>

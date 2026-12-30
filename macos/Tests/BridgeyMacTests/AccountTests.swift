@@ -57,16 +57,18 @@ final class AccountTests: XCTestCase {
     private let keyA = Data("key a".utf8).base64EncodedString()
     private let keyB = Data("key b".utf8).base64EncodedString()
     private var realCommand: (([String: Any]) -> [String: Any])!
+    private var realAvailable: (() -> Bool)!
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("bridgey-account-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         realCommand = AccountCore.command
+        realAvailable = AccountCore.available
     }
 
     override func tearDownWithError() throws {
         AccountCore.command = realCommand
-        AccountCore.available = { ConnectLibrary.shared() != nil }
+        AccountCore.available = realAvailable
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -201,6 +203,31 @@ final class AccountTests: XCTestCase {
         try FileManager.default.removeItem(at: directory)
         try Data().write(to: directory)
         XCTAssertEqual(core.run("status").error, "not_saved")
+    }
+
+    /// `ACCOUNTS_ENABLED=0`: the shared code is never asked, nothing is stored or sent, and the features leave the key out. A test
+    /// bundle has no Info.plist of the app, so the switch reads as off here.
+    func testWithoutTheSwitchNothingRunsAndNothingIsAdvertised() {
+        XCTAssertFalse(Edition.accountsEnabled)
+        XCTAssertFalse(AccountCore.available())
+        var asked = 0
+        AccountCore.command = { _ in
+            asked += 1
+            return ["ok": true, "state": "s"]
+        }
+        let store = AccountStore(directory: directory, keys: software)
+        let host = Host()
+        let account = AccountController(store: store, services: nil)
+        account.attach(host)
+        account.wake(opened: true)
+        account.becameActive()
+        account.paired(AccountPeer(id: one, key: keyA))
+        account.receive(AccountKinds.invite, Data(#"{"version":1,"via":"account"}"#.utf8), from: AccountPeer(id: one, key: keyA))
+        XCTAssertNil(account.advertised, "not even as off")
+        XCTAssertEqual(asked, 0)
+        XCTAssertTrue(host.log.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
+        XCTAssertFalse(AccountDisplay(account).available)
     }
 
     func testARemovalIsCarriedOutBeforeAnythingIsSent() {

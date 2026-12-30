@@ -391,6 +391,7 @@ object SettingsSearchRegistry {
         entry.developerOnly && !developerMenu -> false
         entry.place.card == SettingsCard.MESSAGES && !dev.bridgey.android.BuildGates.sms -> false
         entry.place.card == SettingsCard.UPDATES && !dev.bridgey.android.BuildGates.selfUpdate -> false
+        entry.place.card == SettingsCard.ACCOUNT && !dev.bridgey.android.BuildGates.accounts -> false
         entry.id in setOf("permissions.sms", "permissions.contacts") && !dev.bridgey.android.BuildGates.sms -> false
         entry.id == "calls.contactsSync" && !dev.bridgey.android.BuildGates.contacts -> false
         entry.id == "calls.historySync" && !dev.bridgey.android.BuildGates.callLog -> false

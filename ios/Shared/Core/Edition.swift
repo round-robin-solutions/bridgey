@@ -44,7 +44,10 @@ enum Edition {
     /// The app's own Keychain group, which its extensions can't read: the signed list, its keys and the sign-in.
     static var privateKeychainGroup: String? { info("BridgeyPrivateKeychainGroup") }
 
-    /// Optional accounts (rr-edition.properties ACCOUNTS_SIGN_IN_URL and ACCOUNTS_BOX_URL). Either one missing: no Google
+    /// Accounts and Continue with Tailscale (rr-edition.properties ACCOUNTS_ENABLED). Off: nothing of them shows or runs.
+    static var accountsEnabled: Bool { info("BridgeyAccountsEnabled") == "1" }
+
+    /// The services behind accounts (rr-edition.properties ACCOUNTS_SIGN_IN_URL and ACCOUNTS_BOX_URL). Either one missing: no Google
     /// and no email, only Continue with Tailscale, which needs no service.
     static var accountServices: AccountServices? {
         AccountServices(signIn: info("BridgeyAccountsSignInURL"), box: info("BridgeyAccountsBoxURL"))

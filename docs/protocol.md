@@ -3151,6 +3151,9 @@ without a request.
 
 ## Draft: Accounts and Continue with Tailscale (`account_draft1`)
 
+**Not in any build yet:** `ACCOUNTS_ENABLED` in `rr-edition.properties` is 0, so the apps and the shared code are built without it.
+Such a build does not advertise the key, sends no `account.*` message and answers none.
+
 Status: **Draft, edition only.** Off until the person turns on an account or Continue with Tailscale. One implementation,
 `rust/proto/src/account/`, called by every platform; vectors in `protocol/test-vectors/account-v1.json`, written by
 `protocol/tools/account_vectors.py`, which shares no code with it.

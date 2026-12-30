@@ -75,42 +75,10 @@ Forgetting a device deletes its key and permissions and closes the connection. I
 it on both devices, since each one keeps its own record. Until you do, a compromised device can use everything you
 allowed it.
 
-## Your own devices
-
-An account and Continue with Tailscale are both off until you turn one on. With either, your devices keep a signed list of each
-other, so a yes on one adds a device for all and removing it once removes it everywhere.
-
-- **Your devices decide.** Every change is signed by a device on the list or by your recovery key, and every device checks
-  every signature. Our server, Tailscale, someone with your password, a guest, a server or an agent cannot add a device.
-- **Adding needs a person.** You compare six digits on both screens and unlock the device you approve on. **Only this device** keeps the new one off the list.
-- **With Tailscale** a computer also asks its own Tailscale whether the new device is yours. Shared and tagged machines
-  are refused. Being on your tailnet is never enough.
-- **A device added through the list** cannot see or control a screen, or run Mac actions, until you turn that on at each device. The list
-  never replaces a key that you confirmed with a code. Servers, guests and agents are never on it.
-- **The recovery key** can start the list again without any of your devices. The app shows it once, never sends it anywhere and does not keep it.
-- **Our server can** hide a recent change, show an old box or delete it. Devices never go back to an older list, compare lists when they
-  connect, and keep working without the box.
-- **A removed device** gets no new box key. What it signed that the remover had not seen stops counting, whatever date it claims. It cannot be
-  made to forget what it already received, and **a device that is offline trusts it until it hears of the removal.**
-
-What can still go wrong:
-
-- **Someone with your unlocked phone and its PIN** is you, as far as the list can tell. They can add a device or remove yours. Remove the
-  phone from another device as soon as you can: that cancels what it did that this device had not seen, and any new recovery key it
-  made in the last 7 days. Look through the device list for one you do not know. If they removed your devices first, use your recovery key, or start again.
-- **Someone with your recovery key and your sign-in** can add a device. All your devices show it. Make a new key and type the old one
-  to end it at once. Without the old one it keeps working for 7 days after another device shows the notice.
-- **A program that can read your files** on a computer can read the list and the box key, as it can the device's own key.
-- **Restoring with only the recovery key** cannot tell an old box from the latest one. The app shows the devices and the date first.
-- **If Tailscale or your tailnet's administrator** says a stranger's device is yours, only the six digits stand in the way.
-
 ## Where keys are kept
 
 Android keeps the identity key in Android Keystore. Windows encrypts it for your user account. Linux and the `bridgey`
 command keep it in files that only your user can read.
-
-With an account or Continue with Tailscale, the list, its box key and the sign-in are kept the same way on each device. On Android they are files
-encrypted with a key in the Keystore, left out of every backup. Your password is never kept.
 
 The Mac app keeps its key and its list of trusted devices in
 `~/Library/Application Support/in.roundrobin.bridgey/trust-v3.json`. Only your user can read the file, and Time Machine
@@ -135,7 +103,7 @@ A Mac can watch a mailbox for one-time codes. It is off until you add an account
 
 ## What leaves your devices
 
-There is no telemetry, advertising identifier or analytics. You never need an account.
+There is no account, telemetry, advertising identifier or analytics.
 
 - **Connect away from home** is on by default. It keeps a connection to `connect.roundrobin.in` and uses a relay, run by
   Cloudflare or Round Robin, only when your devices cannot reach each other directly. The service sees a random key and
@@ -143,11 +111,6 @@ There is no telemetry, advertising identifier or analytics. You never need an ac
   online. A relay sees both public addresses. Both see timing and size. Neither sees device names, identity keys, file
   names or content. Turn it off in Settings and it stays off. Details:
   [what each party sees](docs/connect-anywhere.md#54-what-each-party-sees).
-- **An account**, only if you make one. Our server keeps your email address, sign-in records and one locked box of at most 64 KB. It
-  sees when you sign in and from which address, how many devices you have, and the box's size and when it changes. It cannot see
-  device names, settings, keys or anything you send. A new device's request carries a one-time link and names nobody. More under
-  [Your own devices](#your-own-devices).
-- **Continue with Tailscale** sends us nothing.
 - **Cloud reading of codes** sends text messages through Round Robin's relay to Cloudflare Workers AI to find the code. Finding
   codes is off until you turn it on.
   - **On the phone** the cloud comes on together with codes, with its own switch beside it. It gets only texts that look like

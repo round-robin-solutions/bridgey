@@ -20,7 +20,9 @@ BRIDGEY_UPSTREAM_BASE = 0.6.0-rc.2
 // Connect anywhere's control service (rr-edition.properties CONNECT_CONTROL_URL; `$()` keeps "//" from starting a
 // comment). scripts/rr/build-ios.sh passes the edition's value.
 BRIDGEY_CONNECT_CONTROL_URL = wss:/$()/connect.roundrobin.in/v1/ws
-// Optional accounts (rr-edition.properties ACCOUNTS_SIGN_IN_URL and ACCOUNTS_BOX_URL). Empty: Google and email are hidden
+// Optional accounts and Continue with Tailscale (rr-edition.properties ACCOUNTS_ENABLED). 0: the app has none of it.
+BRIDGEY_ACCOUNTS_ENABLED = 0
+// The services (rr-edition.properties ACCOUNTS_SIGN_IN_URL and ACCOUNTS_BOX_URL). Empty: Google and email are hidden
 // and Continue with Tailscale still works.
 BRIDGEY_ACCOUNTS_SIGN_IN_URL =
 BRIDGEY_ACCOUNTS_BOX_URL =

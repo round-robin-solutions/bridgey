@@ -17,6 +17,9 @@ object BuildGates {
     /** A Mac controlling this phone through Bridgey's accessibility service. Off in the Play build. */
     val phoneControl: Boolean get() = BuildConfig.PHONE_CONTROL_AVAILABLE
 
+    /** Accounts and Continue with Tailscale (`ACCOUNTS_ENABLED` in rr-edition.properties). Off: nothing of them shows, runs or is sent. */
+    val accounts: Boolean get() = BuildConfig.ACCOUNTS_ENABLED
+
     /** False for a feature this build does not have, whatever the saved or synced setting says. */
     fun featureBuilt(feature: BridgeyFeature): Boolean = when (feature) {
         BridgeyFeature.SMS -> sms

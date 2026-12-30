@@ -1029,7 +1029,7 @@ private fun BridgeyApp(
         val target = settingsTarget ?: return@LaunchedEffect
         val section = SettingsDeepLink.section(target)
         if (target == SettingsDeepLink.PERMISSIONS) stack.openSettings(Route.Permissions)
-        else if (target == SettingsDeepLink.ACCOUNT) { if (Route.Account !in stack.entries) { if (Route.Setup in stack.entries) stack.push(Route.Account) else stack.openSettings(Route.Account) } }
+        else if (target == SettingsDeepLink.ACCOUNT) { if (account != null && Route.Account !in stack.entries) { if (Route.Setup in stack.entries) stack.push(Route.Account) else stack.openSettings(Route.Account) } }
         else if (target == SettingsDeepLink.PLACES) stack.openSettings(Route.Places)
         else if (target == SettingsDeepLink.HOME) { if (Route.Setup !in stack.entries) while (stack.pop()) Unit }
         else if (section != null) showSection(section, push = false)
