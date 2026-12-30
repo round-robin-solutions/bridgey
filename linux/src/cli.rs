@@ -11,12 +11,14 @@ pub struct Args {
     pub settings: bool,
     pub send_dialog: bool,
     pub quit: bool,
-    /// Files to send (Send to Bridgey in the file manager, or `--send <files>`); also bare file arguments (%F).
+    /// Files and folders to send (Send to Bridgey in the file manager, or `--send <files>`); also bare file arguments (%F).
     pub send: Vec<PathBuf>,
+    /// A `tel:` address (a phone link in another app): Calls opens with the number filled in.
+    pub tel: Option<String>,
     pub unknown: Option<String>,
 }
 
-pub const HELP: &str = "Usage: bridgey-linux [--background] [--pair] [--settings] [--send-dialog] [--send FILE...] [--quit] [--version]";
+pub const HELP: &str = "Usage: bridgey-linux [--background] [--pair] [--settings] [--send-dialog] [--send FILE_OR_FOLDER...] [--quit] [--version] [tel:NUMBER]";
 
 pub fn parse(args: &[String], cwd: Option<&std::path::Path>) -> Args {
     let mut out = Args::default();
@@ -37,7 +39,8 @@ pub fn parse(args: &[String], cwd: Option<&std::path::Path>) -> Args {
             other if other.starts_with('-') => {
                 out.unknown = Some(other.to_string());
             }
-            // A file opened with Bridgey (Exec=... %F).
+            other if crate::model::calls::is_tel(other) => out.tel = Some(other.to_string()),
+            // A file opened with Bridgey (Exec=... %U).
             other => out.send.push(absolute(&file_uri(other), cwd)),
         }
     }
@@ -45,7 +48,7 @@ pub fn parse(args: &[String], cwd: Option<&std::path::Path>) -> Args {
 }
 
 fn file_uri(arg: &str) -> String {
-    arg.strip_prefix("file://").map(|p| p.to_string()).unwrap_or_else(|| arg.to_string())
+    gtk::glib::filename_from_uri(arg).map(|(p, _)| p.to_string_lossy().to_string()).unwrap_or_else(|_| arg.to_string())
 }
 
 fn absolute(path: &str, cwd: Option<&std::path::Path>) -> PathBuf {
@@ -73,6 +76,9 @@ mod tests {
         assert!(parse(&s(&["--quit"]), None).quit);
         assert_eq!(parse(&s(&["--frobnicate"]), None).unknown.as_deref(), Some("--frobnicate"));
         assert_eq!(parse(&s(&["file:///tmp/z.png"]), None).send, vec![PathBuf::from("/tmp/z.png")]);
+        assert_eq!(parse(&s(&["file:///tmp/My%20photo.png"]), None).send, vec![PathBuf::from("/tmp/My photo.png")], "%U hands over addresses");
+        let tel = parse(&s(&["tel:+44%207700900123"]), Some(cwd));
+        assert_eq!((tel.tel.as_deref(), tel.send.is_empty()), (Some("tel:+44%207700900123"), true));
         assert_eq!(parse(&s(&[]), None), Args::default());
     }
 }

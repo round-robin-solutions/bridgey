@@ -188,6 +188,24 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     codes.add(&switch(app, t("settings.codes_email"), "", |s| s.codes_from_email, |s, v| s.codes_from_email = v));
     codes.add(&switch(app, t("settings.copy_codes"), "", |s| s.copy_codes, |s, v| s.copy_codes = v));
     phone.add(&codes);
+    let messages = group("", "");
+    messages.add(&switch(app, t("messages.title"), "", |s| s.text_messages, |s, v| s.text_messages = v));
+    messages.add(&switch(app, t("messages.keep"), "", |s| s.keep_conversations, |s, v| s.keep_conversations = v));
+    let forget = adw::ActionRow::builder().title(t("messages.forget")).build();
+    let forget_button = text_button(t("messages.forget.button"));
+    forget_button.update_property(&[gtk::accessible::Property::Label(t("messages.forget"))]);
+    let me = app.clone();
+    forget_button.connect_clicked(move |_| super::messages::confirm_forget(&me));
+    forget.add_suffix(&forget_button);
+    messages.add(&forget);
+    phone.add(&messages);
+    let calls = group(t("nav.calls"), "");
+    calls.add(&switch(app, t("calls.settings.window"), "", |s| s.calls_window, |s, v| s.calls_window = v));
+    calls.add(&switch(app, t("calls.settings.show_whatsapp"), "", |s| s.calls_show_whatsapp, |s, v| s.calls_show_whatsapp = v));
+    phone.add(&calls);
+    let screen = group("", "");
+    screen.add(&switch(app, t("screen.settings_switch"), "", |s| s.show_phone_screens, |s, v| s.show_phone_screens = v));
+    phone.add(&screen);
     dialog.add(&phone);
 
     // ---- Control ----
@@ -388,6 +406,19 @@ pub fn render(app: &Rc<App>) {
                 let _ = me.core.client.set_feature(Some(&id), key, r.is_active());
                 me.refresh();
             });
+            row.add_row(&s);
+        }
+        if d.may_be_phone() {
+            let s = adw::SwitchRow::builder().title(t("messages.title")).active(d.local_on(super::messages::FEATURE)).build();
+            let (me, id) = (app.clone(), d.id.clone());
+            s.connect_active_notify(move |r| {
+                let _ = me.core.client.set_feature(Some(&id), super::messages::FEATURE, r.is_active());
+                me.refresh();
+            });
+            row.add_row(&s);
+            let s = adw::SwitchRow::builder().title(t("calls.settings.window")).active(d.local_on(crate::model::calls::DIALER)).build();
+            let (me, id) = (app.clone(), d.id.clone());
+            s.connect_active_notify(move |r| super::calls::allow(&me, &id, r.is_active()));
             row.add_row(&s);
         }
         let forget = adw::ActionRow::builder().title(t("device.forget")).build();

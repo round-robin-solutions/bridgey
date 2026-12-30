@@ -5,13 +5,35 @@ and battery, the clipboard both ways, files both ways, the phone's notifications
 buttons and a reply, codes, links, find device both ways, the phone's media buttons for what plays here, and Connect
 away from home. It keeps running in the background, with an icon in the tray where the desktop has one.
 
-Files go from a device card's **Send files**, by dragging them onto the window or a card, from the tray menu, or from
+Files and folders go from a device card's **Send files** and **Send folder**, by dragging them onto the window or a card, from the tray menu, or from
 the file manager: **Send to Bridgey** in Files (Nautilus) and Nemo (right-click, **Scripts**) and in Dolphin. Received
 files go to Downloads/Bridgey (Settings > Sharing > Files changes it) and are never overwritten. A file that breaks off
-continues from where it stopped the next time it is sent. Folders can't be sent yet.
+continues from where it stopped the next time it is sent; a folder starts again.
 
-Messages, the Calls window, Phone files and the phone's screen are not here yet. rust/client already has the desktop
-side of each (`sms.rs`, `calls.rs`, `phone_files.rs`, `screen.rs`), so what is missing is their pages.
+**Files** browses a phone that has Let other devices browse this phone on: its places and folders, photos and videos by
+day, documents and what is newest, as a list or a grid. Downloads go to the receive folder or one you choose, files can be
+added to the folder on screen where the phone allows changes, and a selection can be dragged to a file manager, which
+downloads it only once that app asks for it. Thumbnails are asked for only for what is on screen and kept in memory up to
+96 MB; the phone's WebP is decoded in the app (`image-webp`), because GTK reads it only with a loader many desktops lack.
+
+**Messages** shows an Android phone's texts once Settings > Phone > Text messages is on here and on the phone: read,
+reply, start a new one with the phone's contacts, choose the SIM, see and save pictures. rust/client keeps up to 200
+conversations in owner-only files under the data folder (only with Keep conversations on this computer on), pictures
+stay in memory, and drafts last until Bridgey quits. A text's desktop notification can be answered even when its
+messaging app offers no Reply, and clicking it opens the conversation.
+
+**Screen** on a phone's card shows the phone's screen in a window of its own, once Settings > Phone > Show phone screens
+is on here and Share screen with other devices is on there. **Control** taps, scrolls and types on the phone. F9 starts
+and stops it, so the keyboard is never caught in the picture; F11 is full screen. GStreamer decodes the video
+(`src/platform/video.rs`) with the best H.264 decoder installed. The packages depend on GStreamer itself and recommend
+the decoders: `gstreamer1.0-libav` and `gstreamer1.0-plugins-bad` on Debian and Ubuntu, and `openh264`,
+`gstreamer1-plugin-openh264` and `gstreamer1-plugins-bad-free` on Fedora. Without one, the window says what to install.
+
+**Calls** dials through the phone once Settings > Phone > Calls window is on here and this computer is allowed under Calls
+window there: a keypad, the phone's contacts and recent calls, its SIMs and its WhatsApp. The phone places every call, so
+the sound stays on it, and it refuses emergency numbers. A call that comes in shows as a desktop notification with the
+phone's own buttons, and as a card over every page. The desktop entry offers Bridgey for `tel:` links without making it
+the default; a link opens Calls with the number filled in and never dials by itself.
 
 ## What each desktop allows
 
@@ -63,7 +85,7 @@ widgets express well; Relm4 adds a macro layer and follows gtk-rs releases with 
 | Folder | What it is |
 | --- | --- |
 | `src/state.rs` | The state and the event handling, without GTK. |
-| `src/ui` | The window, Home, Notifications, pairing and Settings. |
+| `src/ui` | The window, Home, Notifications, pairing, Settings and a page per phone feature. |
 | `src/platform` | Notifications, the tray, the clipboard (data-control, X11), battery, sound, media, activity, autostart, the app menu entry and file manager actions. |
 | `src/update.rs` | Self-update from the .deb or .rpm. |
 | `tests/ui_smoke.py` | The UI smoke test: the real app under a headless display, paired with the scripted peer. |
@@ -103,7 +125,7 @@ Settings > App > Updates, checks the download's size, checksum and the release k
 new package when you say Install, after your password.
 
 A second copy doesn't start another app; it brings the running one forward. It also takes `--background`, `--pair`,
-`--settings`, `--send-dialog`, `--send <files>` (what Send to Bridgey runs) and `--quit`.
+`--settings`, `--send-dialog`, `--send <files or folders>` (what Send to Bridgey runs), `--quit` and a `tel:` address.
 
 Test hooks: `BRIDGEY_DATA_DIR` runs a separate profile, with its own pairing data, its own single instance, and never
 the autostart entry, the app menu or the file manager actions. `BRIDGEY_PORT` and `BRIDGEY_DISCOVERY=0` change the port
@@ -118,7 +140,7 @@ smoke test drives.
 
 ## Not yet
 
-- Messages, the Calls window, Phone files and the phone's screen.
+- Continuing a folder or a Files download that broke off (rust/client starts it again).
 - This computer's screen on the phone.
 - The clipboard offer protocol (images and files on the clipboard itself, rather than as files).
 - Pairing data in the Secret Service (GNOME Keyring, KWallet).

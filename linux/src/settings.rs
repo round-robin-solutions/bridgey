@@ -62,6 +62,19 @@ pub struct AppSettings {
     pub open_links_right_away: bool,
     /// The phone's media buttons control what plays here (MPRIS). Off until chosen, as on the Mac and Windows.
     pub media: bool,
+    /// Text messages from the phone (`sms_draft1`). Off until chosen, as on Windows.
+    pub text_messages: bool,
+    /// Keep the phone's conversations on this computer between runs. Off deletes what is stored. Off until chosen: the
+    /// files are not encrypted here, unlike on Windows.
+    pub keep_conversations: bool,
+    /// The Calls window (`dialer_draft1`, `calls`). Off until chosen.
+    pub calls_window: bool,
+    /// Whether Calls offers WhatsApp calls the phone lists.
+    pub calls_show_whatsapp: bool,
+    /// The SIM Calls uses on a phone with two: sim1, sim2 or ask. Chosen on the Calls page.
+    pub calls_sim: String,
+    /// Phones may show their screen here and be controlled from it (`screen_draft1`, `phone_control_draft1`). Off until chosen.
+    pub show_phone_screens: bool,
     pub connect_away: bool,
     /// stable, beta or nightly. Empty: the channel this build came from.
     pub update_channel: String,
@@ -103,6 +116,12 @@ impl Default for AppSettings {
             links: true,
             open_links_right_away: true,
             media: false,
+            text_messages: false,
+            keep_conversations: false,
+            calls_window: false,
+            calls_show_whatsapp: true,
+            calls_sim: "ask".into(),
+            show_phone_screens: false,
             connect_away: true,
             update_channel: String::new(),
             auto_update_check: true,
@@ -125,6 +144,12 @@ impl AppSettings {
             ("notifications", self.notifications),
             ("links", self.links),
             ("media", self.media),
+            ("folders_receive_draft1", self.files),
+            ("sms_draft1", self.text_messages),
+            ("dialer_draft1", self.calls_window),
+            ("calls", self.calls_window),
+            ("screen_draft1", self.show_phone_screens),
+            ("phone_control_draft1", self.show_phone_screens),
         ]
     }
 

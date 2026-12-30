@@ -13,6 +13,7 @@ pub mod notify;
 pub mod presence;
 pub mod sound;
 pub mod tray;
+pub mod video;
 pub mod x11clip;
 
 use std::sync::OnceLock;

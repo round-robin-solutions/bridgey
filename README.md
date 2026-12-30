@@ -83,8 +83,6 @@ The apps update themselves. Changes are in the [changelog](CHANGELOG.md).
   [cannot read the clipboard in the background](https://developer.android.com/about/versions/10/privacy/changes#clipboard-data).
 - **Copying from a computer:** one click or shortcut sends it. Turn on **Automatic clipboard** to send every copy by
   itself.
-- **Linux:** text messages, the Calls window, Phone files, the phone's screen and sending folders are not in the Linux
-  app yet.
 - **Phones:** some makers stop apps in the background. The [compatibility list](docs/compatibility.md) shows what has
   been tested and which settings to change.
 

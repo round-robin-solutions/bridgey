@@ -33,7 +33,7 @@ fn write_if_changed(path: &Path, text: &str, executable: bool) -> std::io::Resul
 pub fn desktop_entry(launcher: &Path) -> String {
     let exec = exec_quote(launcher);
     format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nGenericName={generic}\nGenericName[ru]={generic_ru}\nComment={comment}\nComment[ru]={comment_ru}\nExec={exec} %F\nIcon={id}\nTerminal=false\nCategories=Network;Utility;\nKeywords=phone;android;computer;mac;server;devices;clipboard;files;notifications;\nStartupNotify=true\nStartupWMClass={id}\nSingleMainWindow=true\nX-GNOME-UsesNotifications=true\nActions=send;pair;\n\n[Desktop Action send]\nName={send}\nName[ru]={send_ru}\nExec={exec} --send-dialog\n\n[Desktop Action pair]\nName={pair}\nName[ru]={pair_ru}\nExec={exec} --pair\n",
+        "[Desktop Entry]\nType=Application\nName={name}\nGenericName={generic}\nGenericName[ru]={generic_ru}\nComment={comment}\nComment[ru]={comment_ru}\nExec={exec} %U\nIcon={id}\nTerminal=false\nCategories=Network;Utility;\nKeywords=phone;android;computer;mac;server;devices;clipboard;files;notifications;\nStartupNotify=true\nStartupWMClass={id}\nSingleMainWindow=true\nMimeType=x-scheme-handler/tel;\nX-GNOME-UsesNotifications=true\nActions=send;pair;\n\n[Desktop Action send]\nName={send}\nName[ru]={send_ru}\nExec={exec} --send-dialog\n\n[Desktop Action pair]\nName={pair}\nName[ru]={pair_ru}\nExec={exec} --pair\n",
         name = edition::DISPLAY_NAME,
         generic = "Device link",
         generic_ru = "Связь устройств",
@@ -49,12 +49,12 @@ pub fn desktop_entry(launcher: &Path) -> String {
 }
 
 fn nautilus_script(launcher: &Path) -> String {
-    format!("#!/bin/sh\n# Bridgey by Round Robin: sends the selected files to another device. Settings > Sharing > Files turns this off.\nexec {} --send \"$@\"\n", exec_quote(launcher))
+    format!("#!/bin/sh\n# Bridgey by Round Robin: sends the selected files and folders to another device. Settings > Sharing > Files turns this off.\nexec {} --send \"$@\"\n", exec_quote(launcher))
 }
 
 fn dolphin_menu(launcher: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Service\nMimeType=application/octet-stream;all/allfiles;\nActions=sendToBridgey;\nX-KDE-Priority=TopLevel\n\n[Desktop Action sendToBridgey]\nName=Send to Bridgey\nName[ru]=Отправить в Bridgey\nIcon={}\nExec={} --send %F\n",
+        "[Desktop Entry]\nType=Service\nMimeType=application/octet-stream;all/allfiles;inode/directory;\nActions=sendToBridgey;\nX-KDE-Priority=TopLevel\n\n[Desktop Action sendToBridgey]\nName=Send to Bridgey\nName[ru]=Отправить в Bridgey\nIcon={}\nExec={} --send %F\n",
         edition::APP_ID,
         exec_quote(launcher)
     )
@@ -94,6 +94,15 @@ fn install_icons() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Lets the desktop find what the entry opens (`tel:` links), where it has the usual tool. Bridgey never makes itself the
+/// default: the person chooses it in the desktop's settings or the browser's question.
+fn index_handlers(entry: &Path) {
+    let Some(folder) = entry.parent().map(Path::to_path_buf) else { return };
+    std::thread::spawn(move || {
+        let _ = super::launch::command("update-desktop-database").arg("-q").arg(folder).stderr(std::process::Stdio::null()).status();
+    });
+}
+
 pub fn apply(app_menu: bool, file_manager: bool) -> std::io::Result<()> {
     if paths::is_separate_profile() {
         return Ok(());
@@ -102,7 +111,12 @@ pub fn apply(app_menu: bool, file_manager: bool) -> std::io::Result<()> {
     let entry = applications_entry();
     if app_menu {
         install_icons()?;
-        write_if_changed(&entry, &desktop_entry(&launcher), false)?;
+        let text = desktop_entry(&launcher);
+        let changed = std::fs::read_to_string(&entry).ok().as_deref() != Some(&text);
+        write_if_changed(&entry, &text, false)?;
+        if changed {
+            index_handlers(&entry);
+        }
     } else if entry.exists() {
         std::fs::remove_file(entry)?;
     }
@@ -145,10 +159,12 @@ mod tests {
     #[test]
     fn entries_point_at_the_launcher() {
         let e = desktop_entry(Path::new("/home/a/Apps/Bridgey.AppImage"));
-        assert!(e.contains("Exec=\"/home/a/Apps/Bridgey.AppImage\" %F\n"));
+        assert!(e.contains("Exec=\"/home/a/Apps/Bridgey.AppImage\" %U\n"));
+        assert!(e.contains("\nMimeType=x-scheme-handler/tel;\n"), "offered for phone links");
         assert!(e.contains(&format!("Icon={}\n", edition::APP_ID)));
         assert!(e.contains("[Desktop Action send]"));
         assert!(nautilus_script(Path::new("/x/B.AppImage")).ends_with("exec \"/x/B.AppImage\" --send \"$@\"\n"));
         assert!(dolphin_menu(Path::new("/x/B.AppImage")).contains("Exec=\"/x/B.AppImage\" --send %F"));
+        assert!(dolphin_menu(Path::new("/x/B.AppImage")).contains(";inode/directory;"), "folders too");
     }
 }

@@ -9,7 +9,7 @@ use adw::prelude::*;
 use super::widgets::{self, icon_button, label, text_button};
 use crate::app::App;
 use crate::i18n::{t, tf};
-use crate::state::PhoneNotice;
+use crate::state::{PhoneNotice, SMS_REPLY};
 
 pub struct Notices {
     pub root: gtk::Stack,
@@ -93,6 +93,15 @@ fn card(app: &Rc<App>, n: &PhoneNotice, replying: Option<usize>) -> gtk::Box {
             } else {
                 me.notice_action(&key, &format!("a{i}"), None);
             }
+        });
+        buttons.append(&b);
+    }
+    if n.sms_reply() {
+        let b = text_button(t("messages.reply"));
+        let (me, key) = (app.clone(), n.key());
+        b.connect_clicked(move |_| {
+            *me.reply_to.borrow_mut() = Some((key.clone(), SMS_REPLY));
+            me.queue_render();
         });
         buttons.append(&b);
     }

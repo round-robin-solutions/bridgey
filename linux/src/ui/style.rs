@@ -82,6 +82,30 @@ const COMMON: &str = r#"
 .banner-card.warn { background: alpha(@destructive_color, 0.12); color: @window_fg_color; }
 .activity-row { padding: 8px 12px; }
 .send-box { padding: 6px; }
+.conversations { background: transparent; }
+.conversation { padding: 8px 12px; margin: 1px 6px; border-radius: 10px; }
+.conversation.open { background: @brand_tint_blue; }
+.unread-badge { min-width: 10px; padding: 1px 6px; border-radius: 9999px; font-size: 8pt; font-weight: 700; background: @accent_bg_color; color: @accent_fg_color; }
+.thread { background: transparent; }
+.thread > row.message { background: transparent; border-radius: 12px; padding: 0 4px; }
+.bubble { padding: 8px 12px; border-radius: 16px; }
+.bubble.in { background: @card_bg_color; border: 1px solid @brand_outline; }
+.bubble.out { background: @brand_tint_blue; color: @window_fg_color; }
+.message-picture { padding: 2px; }
+.message-field { border: 1px solid @brand_outline; border-radius: 18px; background: @view_bg_color; }
+.message-field:focus-within { border-color: @accent_color; }
+.message-field textview, .message-field textview text { background: transparent; }
+.dial-key { min-width: 64px; min-height: 48px; padding: 0; border-radius: 26px; }
+.dial-digit { font-size: 16pt; }
+.dial-letters { font-size: 7pt; opacity: 0.7; }
+.screen-stage { background: #000000; }
+.screen-stage .screen-panel > label { color: #ffffff; }
+.screen-stage .screen-panel > spinner { color: #ffffff; }
+.screen-picture:focus-visible { outline: 2px solid @accent_color; outline-offset: -2px; }
+.screen-picture.controlling { outline: 3px solid @accent_color; outline-offset: -3px; }
+.screen-bar { padding: 8px 12px; }
+.screen-strip { padding: 6px 12px; background: @brand_tint_blue; color: @brand_tint_blue_ink; }
+.screen-strip.controlling { background: @accent_bg_color; color: @accent_fg_color; font-weight: 600; }
 "#;
 
 pub fn load_fonts() {

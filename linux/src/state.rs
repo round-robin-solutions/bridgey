@@ -116,6 +116,8 @@ pub struct Activity {
     pub path: Option<PathBuf>,
     /// bytes, total while a transfer runs.
     pub progress: Option<(u64, u64)>,
+    /// A transfer of the Files page or a whole folder that can be cancelled (ui::phone_files::cancel).
+    pub job: Option<u64>,
     pub at_ms: u64,
 }
 
@@ -127,9 +129,23 @@ pub struct PhoneNotice {
     pub received_ms: u64,
 }
 
+/// Stands in for the index of a notification's action: reply with a text from the phone (`PhoneNotice::sms_reply`).
+pub const SMS_REPLY: usize = usize::MAX;
+
 impl PhoneNotice {
     pub fn key(&self) -> (String, String) {
         (self.device_id.clone(), self.n.notification_id.clone())
+    }
+
+    /// A text whose messaging app offers no Reply of its own: the phone sends the answer as a text (`SMS_REPLY`).
+    pub fn sms_reply(&self) -> bool {
+        self.n.sms_reply && self.n.call_type.is_none() && !self.n.actions.iter().any(|a| a.allows_reply)
+    }
+
+    /// Another post of the same call, with nothing new to show.
+    fn same_call(&self, new: &PhoneNotice) -> bool {
+        let titles = |n: &PhoneNotice| n.n.actions.iter().map(|a| a.title.clone()).collect::<Vec<_>>();
+        self.n.call_type.is_some() && self.n.call_type == new.n.call_type && self.n.title == new.n.title && self.n.quiet == new.n.quiet && titles(self) == titles(new)
     }
 }
 
@@ -161,6 +177,9 @@ pub enum Effect {
     SetClipboard { text: String, html: Option<String>, from: String },
     ShowNotification(Box<PhoneNotice>),
     RemoveNotification { device_id: String, notification_id: String },
+    /// The phone took a call's notification away without saying the call ended. Dialers do that just before posting it
+    /// again, so it stays a moment (`State::call_gone` then removes it).
+    CallLeaving { device_id: String, notification_id: String },
     /// A code to copy at once (Copy codes automatically).
     CopyCode(String),
     StartRinging { from: String },
@@ -185,6 +204,8 @@ pub struct State {
     pub nearby: Vec<Nearby>,
     pub activity: VecDeque<Activity>,
     pub notifications: VecDeque<PhoneNotice>,
+    /// Calls waiting for `call_gone`.
+    leaving: Vec<(String, String)>,
     pub pairing: Option<Pairing>,
     /// Someone asked to pair while pairing was not allowed here: (device ID, name).
     pub pairing_request: Option<(String, String)>,
@@ -275,7 +296,7 @@ impl State {
     pub fn add_activity(&mut self, direction: Direction, title: String, preview: String, status: String) -> u64 {
         let id = self.next_activity;
         self.next_activity += 1;
-        self.activity.push_front(Activity { id, direction, title, preview, status, path: None, progress: None, at_ms: now_ms() });
+        self.activity.push_front(Activity { id, direction, title, preview, status, path: None, progress: None, job: None, at_ms: now_ms() });
         self.activity.truncate(ACTIVITY_LIMIT);
         id
     }
@@ -404,6 +425,12 @@ impl State {
                 if self.ringing_from.as_deref() == Some(device_id.as_str()) {
                     self.ringing_from = None;
                     fx.push(Effect::StopRinging);
+                }
+                // A call can't be answered from here any more.
+                let calls: Vec<String> = self.notifications.iter().filter(|n| n.device_id == device_id && n.n.call_type.is_some()).map(|n| n.n.notification_id.clone()).collect();
+                for notification_id in calls {
+                    self.remove_notification(&device_id, &notification_id);
+                    fx.push(Effect::RemoveNotification { device_id: device_id.clone(), notification_id });
                 }
             }
             Event::Features { device_id, local, remote } => {
@@ -534,6 +561,9 @@ impl State {
             Event::Notification { device_id, notification } => {
                 let notice = PhoneNotice { device_name: self.name_of(&device_id), device_id, n: *notification, received_ms: now_ms() };
                 let key = notice.key();
+                self.leaving.retain(|k| *k != key);
+                // Dialers post a call again and again while it lasts: its banner shows again only when something changed.
+                let same_call = self.notifications.iter().any(|n| n.key() == key && n.same_call(&notice));
                 self.notifications.retain(|n| n.key() != key);
                 if settings.copy_codes {
                     if let Some(code) = &notice.n.code {
@@ -541,13 +571,23 @@ impl State {
                     }
                 }
                 let muted = settings.muted_apps.iter().any(|m| m == &notice.n.package_name);
-                if settings.notification_banners && !notice.n.quiet && !muted {
+                if settings.notification_banners && !notice.n.quiet && !muted && !same_call {
                     fx.push(Effect::ShowNotification(Box::new(notice.clone())));
                 }
                 self.notifications.push_front(notice);
                 self.notifications.truncate(NOTIFICATION_LIMIT);
             }
+            Event::NotificationRemoved { device_id, notification_id, call_ended: false }
+                if self.notifications.iter().any(|n| n.device_id == device_id && n.n.notification_id == notification_id && n.n.call_type.is_some()) =>
+            {
+                let key = (device_id.clone(), notification_id.clone());
+                if !self.leaving.contains(&key) {
+                    self.leaving.push(key);
+                }
+                fx.push(Effect::CallLeaving { device_id, notification_id });
+            }
             Event::NotificationRemoved { device_id, notification_id, .. } => {
+                self.leaving.retain(|k| !(k.0 == device_id && k.1 == notification_id));
                 self.notifications.retain(|n| !(n.device_id == device_id && n.n.notification_id == notification_id));
                 fx.push(Effect::RemoveNotification { device_id, notification_id });
             }
@@ -568,6 +608,17 @@ impl State {
             Event::Phone { .. } | Event::Error { .. } => {}
         }
         fx
+    }
+
+    /// A moment after `CallLeaving`: true when the phone did not post the call again, and it left the list.
+    pub fn call_gone(&mut self, device_id: &str, notification_id: &str) -> bool {
+        let before = self.leaving.len();
+        self.leaving.retain(|k| !(k.0 == device_id && k.1 == notification_id));
+        let gone = self.leaving.len() != before;
+        if gone {
+            self.remove_notification(device_id, notification_id);
+        }
+        gone
     }
 
     /// The person dismissed or acted on a notification here: it leaves the list.
@@ -642,6 +693,31 @@ mod tests {
             ],
             "connect": {"state": "online"}
         })
+    }
+
+    #[test]
+    fn a_call_stays_through_a_repost_and_goes_with_its_end_or_its_phone() {
+        let s = AppSettings::default();
+        let mut st = State::new();
+        st.load_snapshot(&snapshot());
+        let post = |kind: &str| {
+            let v = json!({"notificationId": "call", "packageName": "com.phone", "applicationName": "Phone", "title": "Anna", "text": "", "timestamp": 1, "callType": kind, "actions": []});
+            Event::Notification { device_id: "p1".into(), notification: Box::new(bridgey_core::notifications::decode_post(v.to_string().as_bytes(), false).unwrap()) }
+        };
+        let removed = |call_ended| Event::NotificationRemoved { device_id: "p1".into(), notification_id: "call".into(), call_ended };
+        let banner = |fx: &[Effect]| fx.iter().any(|f| matches!(f, Effect::ShowNotification(_)));
+        assert!(banner(&st.apply(post("incoming"), &s)));
+        assert!(!banner(&st.apply(post("incoming"), &s)), "the same call again shows no second banner");
+        assert!(matches!(st.apply(removed(false), &s)[..], [Effect::CallLeaving { .. }]));
+        assert!(banner(&st.apply(post("ongoing"), &s)), "answered");
+        assert!(!st.call_gone("p1", "call"), "posted again in time");
+        st.apply(removed(false), &s);
+        assert!(st.call_gone("p1", "call") && st.notifications.is_empty());
+        st.apply(post("incoming"), &s);
+        assert!(matches!(st.apply(removed(true), &s)[..], [Effect::RemoveNotification { .. }]), "over at once when the phone says so");
+        st.apply(post("incoming"), &s);
+        let fx = st.apply(Event::Disconnected { device_id: "p1".into(), reason: String::new() }, &s);
+        assert!(st.notifications.is_empty() && fx.iter().any(|f| matches!(f, Effect::RemoveNotification { .. })));
     }
 
     #[test]
