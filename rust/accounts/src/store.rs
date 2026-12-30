@@ -21,13 +21,25 @@ const MAX_HISTORY: i64 = 1024 * 1024;
 /// A token issued up to this many seconds after a deletion is still refused: the two services' clocks may differ.
 const DELETION_MARGIN_S: i64 = 5;
 
-const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("../migrations/0001_boxes.sql"))];
+/// To delete a box, or to put a deleted one back over another: the person signed in within ten minutes.
+const JUST_SIGNED_IN_S: i64 = 600;
+/// To ask for approval, or to make a first box: within the hour, because a request that expired is asked again.
+const NEWLY_SIGNED_IN_S: i64 = 3_600;
+/// Deleted boxes kept for one person. The ones that were in use longest stay, so making and deleting boxes cannot push
+/// out the real one.
+const DELETED_KEPT: i64 = 3;
+
+const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("../migrations/0001_boxes.sql")), (2, include_str!("../migrations/0002_deleted_boxes.sql"))];
 
 #[derive(Debug, PartialEq)]
 pub enum Refusal {
     NoBox,
     NotFound,
     NotAWriter,
+    /// The recovery key's writer changes only in a write it signed itself.
+    RecoveryKeyOnly,
+    /// Only for someone who signed in a moment ago.
+    SignInAgain,
     Changed,
     Deleted,
     ApprovalWaiting,
@@ -109,6 +121,12 @@ async fn refuse_deleted(client: &impl GenericClient, person: &Person) -> Result<
     row.map_or(Ok(()), |_| Err(Refusal::Deleted))
 }
 
+/// Whether this key may write the box now. It is how a device shows that it was not removed.
+async fn listed(client: &impl GenericClient, subject: &str, key: Option<&[u8]>) -> Result<bool, Refusal> {
+    let Some(key) = key else { return Ok(false) };
+    Ok(client.query_opt("select 1 from writer where subject = $1 and key = $2", &[&subject, &key]).await?.is_some())
+}
+
 /// Every call starts here: is the token newer than any deletion, and the account is in use today.
 pub async fn arrive(client: &Client, person: &Person) -> Result<(), Refusal> {
     refuse_deleted(client, person).await?;
@@ -187,14 +205,24 @@ pub async fn write_box(client: &mut Client, person: &Person, write: &Write) -> R
             if !write.writers.contains(&write.signer) && write.recovery_writer.as_ref() != Some(&write.signer) {
                 return Err(Refusal::NotAWriter);
             }
+            // A removed device is still signed in: it must not take the place of a box that was just deleted.
+            let known = tx.query_opt("select 1 from deleted_box b join deleted_writer w on w.box = b.id where b.subject = $1 and w.key = $2 limit 1", &[&subject, &write.signer]).await?;
+            if known.is_none() && !person.signed_in_within(NEWLY_SIGNED_IN_S) {
+                return Err(Refusal::SignInAgain);
+            }
             tx.execute("insert into account (subject) values ($1)", &[&subject]).await?;
         }
         (Some(current), Some(previous)) => {
-            if tx.query_opt("select 1 from writer where subject = $1 and key = $2", &[&subject, &write.signer]).await?.is_none() {
+            if !listed(&tx, subject, Some(&write.signer)).await? {
                 return Err(Refusal::NotAWriter);
             }
             if current != previous {
                 return Err(Refusal::Changed);
+            }
+            // Otherwise a stolen device that is still listed could lock the owner's recovery key out.
+            let recovery: Option<Vec<u8>> = tx.query_opt("select key from writer where subject = $1 and recovery", &[&subject]).await?.map(|r| r.get(0));
+            if recovery.is_some() && recovery != write.recovery_writer && recovery.as_ref() != Some(&write.signer) {
+                return Err(Refusal::RecoveryKeyOnly);
             }
         }
         _ => return Err(Refusal::Changed),
@@ -274,6 +302,9 @@ fn approval_json(row: &tokio_postgres::Row) -> Value {
 
 pub async fn ask(client: &mut Client, person: &Person, offer: &[u8]) -> Result<Value, Refusal> {
     let subject = &person.subject;
+    if !person.signed_in_within(NEWLY_SIGNED_IN_S) {
+        return Err(Refusal::SignInAgain);
+    }
     let tx = client.transaction().await?;
     lock(&tx, subject).await?;
     let blocked = tx
@@ -290,30 +321,39 @@ pub async fn ask(client: &mut Client, person: &Person, offer: &[u8]) -> Result<V
     let id = random_id()?;
     let row = tx
         .query_one(
-            "insert into approval (id, subject, offer, expires_at) values ($1, $2, $3, now() + interval '15 minutes')
+            "insert into approval (id, subject, offer, asked_by, expires_at) values ($1, $2, $3, $4, now() + interval '15 minutes')
              returning (extract(epoch from expires_at) * 1000)::bigint",
-            &[&id, &subject, &offer],
+            &[&id, &subject, &offer, &person.sign_in],
         )
         .await?;
     tx.commit().await?;
     Ok(json!({ "id": crate::encode(&id), "expiresAt": row.get::<_, i64>(0) }))
 }
 
-pub async fn waiting(client: &Client, subject: &str) -> Result<Value, Refusal> {
+/// For a device that may answer. An offer is for the person's listed devices, not for everyone signed in.
+pub async fn waiting(client: &Client, subject: &str, signer: Option<&[u8]>) -> Result<Value, Refusal> {
+    if !listed(client, subject, signer).await? {
+        return Err(Refusal::NotAWriter);
+    }
     let rows = client.query(&format!("{APPROVAL} and state = 'waiting'"), &[&subject]).await?;
     Ok(json!({ "approvals": rows.iter().map(approval_json).collect::<Vec<_>>() }))
 }
 
-pub async fn approval(client: &Client, subject: &str, id: &[u8]) -> Result<Value, Refusal> {
-    let row = client.query_opt(&format!("{APPROVAL} and id = $2"), &[&subject, &id]).await?;
+/// For the sign-in that asked, and no other.
+pub async fn approval(client: &Client, person: &Person, id: &[u8]) -> Result<Value, Refusal> {
+    let row = client.query_opt(&format!("{APPROVAL} and id = $2 and asked_by = $3"), &[&person.subject, &id, &person.sign_in]).await?;
     row.map(|r| approval_json(&r)).ok_or(Refusal::NotFound)
 }
 
-/// `reply` introduces the devices; without one the person said "Not me", which blocks new requests for a day.
-pub async fn settle(client: &mut Client, person: &Person, id: &[u8], reply: Option<&[u8]>) -> Result<(), Refusal> {
+/// `reply` introduces the devices; without one the person said "Not me", which blocks new requests for a day. Only a
+/// listed device settles a request: a removed one must not be able to keep new devices out.
+pub async fn settle(client: &mut Client, person: &Person, signer: Option<&[u8]>, id: &[u8], reply: Option<&[u8]>) -> Result<(), Refusal> {
     let subject = &person.subject;
     let tx = client.transaction().await?;
     lock(&tx, subject).await?;
+    if !listed(&tx, subject, signer).await? {
+        return Err(Refusal::NotAWriter);
+    }
     let state = if reply.is_some() { "answered" } else { "declined" };
     let settled = tx
         .execute(
@@ -332,8 +372,8 @@ pub async fn settle(client: &mut Client, person: &Person, id: &[u8], reply: Opti
     Ok(())
 }
 
-pub async fn cancel(client: &Client, subject: &str, id: &[u8]) -> Result<(), Refusal> {
-    client.execute("delete from approval where subject = $1 and id = $2 and state = 'waiting'", &[&subject, &id]).await?;
+pub async fn cancel(client: &Client, person: &Person, id: &[u8]) -> Result<(), Refusal> {
+    client.execute("delete from approval where subject = $1 and id = $2 and state = 'waiting' and asked_by = $3", &[&person.subject, &id, &person.sign_in]).await?;
     Ok(())
 }
 
@@ -360,6 +400,7 @@ pub async fn export(client: &mut Client, subject: &str) -> Result<Value, Refusal
     // Expired requests too, while they are still here.
     let approvals = tx.query(&APPROVAL.replace(" and expires_at > now()", ""), &[&subject]).await?;
     let recent = tx.query("select kind, (extract(epoch from at) * 1000)::bigint from recent_use where subject = $1 order by at", &[&subject]).await?;
+    let deleted_boxes = deleted_json(&tx, subject, true).await?;
     let deleted = tx.query_opt("select (extract(epoch from deleted_at) * 1000)::bigint from deletion where subject_hash = $1", &[&hash(subject)]).await?;
     Ok(json!({
         "subject": subject,
@@ -371,27 +412,185 @@ pub async fn export(client: &mut Client, subject: &str) -> Result<Value, Refusal
             "lastNoticeOn": r.get::<_, Option<&str>>(4),
         })),
         "writers": writers.iter().map(|r| json!({ "key": crate::encode(r.get(0)), "recovery": r.get::<_, bool>(1) })).collect::<Vec<_>>(),
-        "boxes": boxes.iter().map(|r| json!({
-            "revision": crate::encode(r.get(0)),
-            "writtenAt": r.get::<_, i64>(1),
-            "replacedAt": r.get::<_, Option<i64>>(2),
-            "box": crate::encode(r.get(3)),
-        })).collect::<Vec<_>>(),
+        "boxes": boxes.iter().map(version_json).collect::<Vec<_>>(),
+        "deletedBoxes": deleted_boxes,
         "approvals": approvals.iter().map(approval_json).collect::<Vec<_>>(),
         "recentUse": recent.iter().map(|r| json!({ "kind": r.get::<_, &str>(0), "at": r.get::<_, i64>(1) })).collect::<Vec<_>>(),
         "previousDeletionAt": deleted.map(|r| r.get::<_, i64>(0)),
     }))
 }
 
-/// Deletes everything about one person. `account_gone`: the sign-in account goes too, so the deletion is remembered
-/// even when nothing was held here, because a device may still have a token that could make a new box.
-pub async fn delete(client: &mut Client, subject: &str, account_gone: bool) -> Result<(), Refusal> {
+// region Deleting
+
+/// Deletes everything about one person at once, deleted boxes included: their sign-in account is gone. The deletion is
+/// remembered even when nothing was held here, because a device may still have a token that could make a new box.
+pub async fn erase(client: &mut Client, subject: &str) -> Result<(), Refusal> {
     let tx = client.transaction().await?;
     lock(&tx, subject).await?;
-    let held = tx.execute("delete from account where subject = $1", &[&subject]).await?;
-    if held > 0 || account_gone {
-        tx.execute("insert into deletion (subject_hash) values ($1) on conflict (subject_hash) do update set deleted_at = now()", &[&hash(subject)]).await?;
-    }
+    tx.execute("delete from account where subject = $1", &[&subject]).await?;
+    tx.execute("delete from deleted_box where subject = $1", &[&subject]).await?;
+    remember_deletion(&tx, subject).await?;
     tx.commit().await?;
     Ok(())
 }
+
+async fn remember_deletion(tx: &Transaction<'_>, subject: &str) -> Result<(), Refusal> {
+    tx.execute("insert into deletion (subject_hash) values ($1) on conflict (subject_hash) do update set deleted_at = now()", &[&hash(subject)]).await?;
+    Ok(())
+}
+
+/// Deletes the box and keeps it for 7 days. By a listed device, for the box it has seen (`signed`: its key and that
+/// revision), or by someone who has just signed in.
+pub async fn delete_box(client: &mut Client, person: &Person, signed: Option<(&[u8], &[u8])>) -> Result<(), Refusal> {
+    let subject = &person.subject;
+    let tx = client.transaction().await?;
+    lock(&tx, subject).await?;
+    let Some(current) = tx.query_opt("select revision from box_version where subject = $1 and replaced_at is null", &[&subject]).await? else {
+        return Ok(());
+    };
+    if !person.signed_in_within(JUST_SIGNED_IN_S) {
+        let Some((key, revision)) = signed else { return Err(Refusal::SignInAgain) };
+        if !listed(&tx, subject, Some(key)).await? {
+            return Err(Refusal::NotAWriter);
+        }
+        if current.get::<_, &[u8]>(0) != revision {
+            return Err(Refusal::Changed);
+        }
+    }
+    set_aside(&tx, subject).await?;
+    remember_deletion(&tx, subject).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Moves the current box, its versions and its keys to the deleted ones.
+async fn set_aside(tx: &Transaction<'_>, subject: &str) -> Result<(), Refusal> {
+    let row = tx.query_one("insert into deleted_box (subject, created_at) select subject, created_at from account where subject = $1 returning id", &[&subject]).await?;
+    let id: i64 = row.get(0);
+    tx.execute("insert into deleted_writer (box, key, recovery) select $1, key, recovery from writer where subject = $2", &[&id, &subject]).await?;
+    tx.execute(
+        "insert into deleted_version (revision, box, position, body, written_at, replaced_at)
+         select revision, $1, position, body, written_at, replaced_at from box_version where subject = $2",
+        &[&id, &subject],
+    )
+    .await?;
+    tx.execute("delete from account where subject = $1", &[&subject]).await?;
+    tx.execute(
+        "delete from deleted_box where subject = $1 and id not in (
+             select id from deleted_box where subject = $1 order by deleted_at - created_at desc, id limit $2)",
+        &[&subject, &DELETED_KEPT],
+    )
+    .await?;
+    Ok(())
+}
+
+/// The deleted boxes that can still be put back, newest deletion first.
+pub async fn deleted_boxes(client: &mut Client, subject: &str) -> Result<Value, Refusal> {
+    let tx = client.build_transaction().read_only(true).isolation_level(tokio_postgres::IsolationLevel::RepeatableRead).start().await?;
+    deleted_json(&tx, subject, false).await.map(|list| json!({ "boxes": list }))
+}
+
+async fn deleted_json(client: &impl GenericClient, subject: &str, versions: bool) -> Result<Vec<Value>, Refusal> {
+    let boxes = client
+        .query(
+            "select id, (extract(epoch from created_at) * 1000)::bigint, (extract(epoch from deleted_at) * 1000)::bigint,
+                 (extract(epoch from deleted_at + interval '7 days') * 1000)::bigint
+             from deleted_box where subject = $1 and deleted_at > now() - interval '7 days' order by id desc",
+            &[&subject],
+        )
+        .await?;
+    let mut list = Vec::new();
+    for row in boxes {
+        let id: i64 = row.get(0);
+        let (mut writers, mut recovery) = (Vec::new(), None);
+        for writer in client.query("select key, recovery from deleted_writer where box = $1 order by key", &[&id]).await? {
+            let key = crate::encode(writer.get(0));
+            if writer.get(1) {
+                recovery = Some(key);
+            } else {
+                writers.push(key);
+            }
+        }
+        let bodies = client
+            .query(
+                "select revision, (extract(epoch from written_at) * 1000)::bigint, (extract(epoch from replaced_at) * 1000)::bigint, body
+                 from deleted_version where box = $1 and (replaced_at is null or $2) order by position desc",
+                &[&id, &versions],
+            )
+            .await?;
+        let Some(current) = bodies.first() else { continue };
+        let mut entry = json!({
+            "revision": crate::encode(current.get(0)),
+            "writtenAt": current.get::<_, i64>(1),
+            "deletedAt": row.get::<_, i64>(2),
+            "keptUntil": row.get::<_, i64>(3),
+            "writers": writers,
+            "recoveryWriter": recovery,
+        });
+        if versions {
+            entry["createdAt"] = json!(row.get::<_, i64>(1));
+            entry["boxes"] = bodies.iter().map(version_json).collect();
+        } else {
+            entry["box"] = json!(crate::encode(current.get(3)));
+        }
+        list.push(entry);
+    }
+    Ok(list)
+}
+
+/// Puts a deleted box back, with its versions and keys, for a key that box lists. If another box was made since, that
+/// one is set aside in turn, and then the person must also have just signed in.
+pub async fn put_back(client: &mut Client, person: &Person, signer: Option<&[u8]>, revision: &[u8]) -> Result<Value, Refusal> {
+    let subject = &person.subject;
+    let tx = client.transaction().await?;
+    lock(&tx, subject).await?;
+    let row = tx
+        .query_opt(
+            "select b.id, (extract(epoch from v.written_at) * 1000)::bigint from deleted_box b join deleted_version v on v.box = b.id
+             where b.subject = $1 and v.revision = $2 and v.replaced_at is null and b.deleted_at > now() - interval '7 days'",
+            &[&subject, &revision],
+        )
+        .await?
+        .ok_or(Refusal::NotFound)?;
+    let id: i64 = row.get(0);
+    let signer = signer.ok_or(Refusal::NotAWriter)?;
+    if tx.query_opt("select 1 from deleted_writer where box = $1 and key = $2", &[&id, &signer]).await?.is_none() {
+        return Err(Refusal::NotAWriter);
+    }
+    let other = tx.query_opt("select 1 from account where subject = $1", &[&subject]).await?.is_some();
+    if other && !person.signed_in_within(JUST_SIGNED_IN_S) {
+        return Err(Refusal::SignInAgain);
+    }
+    // Out of the deleted ones first, so that setting the other aside cannot drop it.
+    let created = tx.query_one("select created_at::text from deleted_box where id = $1", &[&id]).await?.get::<_, String>(0);
+    tx.batch_execute("create temporary table back_writer (like deleted_writer) on commit drop; create temporary table back_version (like deleted_version) on commit drop").await?;
+    tx.execute("insert into back_writer select * from deleted_writer where box = $1", &[&id]).await?;
+    tx.execute("insert into back_version select * from deleted_version where box = $1", &[&id]).await?;
+    tx.execute("delete from deleted_box where id = $1", &[&id]).await?;
+    if other {
+        set_aside(&tx, subject).await?;
+    }
+    tx.execute("insert into account (subject, created_at) values ($1, $2::text::timestamptz)", &[&subject, &created]).await?;
+    tx.execute("insert into writer (subject, key, recovery) select $1, key, recovery from back_writer", &[&subject]).await?;
+    tx.execute(
+        "insert into box_version (revision, subject, position, body, written_at, replaced_at)
+         select revision, $1, position, body, written_at, replaced_at from back_version",
+        &[&subject],
+    )
+    .await?;
+    // It is not deleted any more: restoring a backup must not delete it again.
+    tx.execute("delete from deletion where subject_hash = $1", &[&hash(subject)]).await?;
+    tx.commit().await?;
+    Ok(json!({ "revision": crate::encode(revision), "writtenAt": row.get::<_, i64>(1) }))
+}
+
+fn version_json(row: &tokio_postgres::Row) -> Value {
+    json!({
+        "revision": crate::encode(row.get(0)),
+        "writtenAt": row.get::<_, i64>(1),
+        "replacedAt": row.get::<_, Option<i64>>(2),
+        "box": crate::encode(row.get(3)),
+    })
+}
+
+// endregion

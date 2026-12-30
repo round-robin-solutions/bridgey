@@ -24,6 +24,20 @@ pub struct Person {
     pub subject: String,
     /// Unix seconds.
     pub issued_at: i64,
+    /// When the person last gave their password or used Google for this sign-in, in Unix seconds. A refresh does not
+    /// change it. `None`: the sign-in service did not say, which never counts as recent.
+    pub signed_in_at: Option<i64>,
+    /// SHA-256 of the sign-in's ID, the same for all its tokens.
+    pub sign_in: Vec<u8>,
+}
+
+impl Person {
+    /// Whether the person signed in within the last `seconds`. A device that was removed is still signed in, but its
+    /// sign-in is old.
+    pub fn signed_in_within(&self, seconds: i64) -> bool {
+        let now = crate::unix_ms() / 1_000;
+        self.signed_in_at.is_some_and(|t| t <= now + SKEW_S && t > now - seconds)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,6 +61,8 @@ struct Claims {
     iss: String,
     aud: Audience,
     sub: String,
+    sid: String,
+    signed_in_at: Option<i64>,
     exp: i64,
     iat: i64,
     nbf: Option<i64>,
@@ -155,10 +171,20 @@ impl Verifier {
         let from_client = self.clients.is_empty() || (apps.peek().is_some() && apps.all(|c| self.clients.contains(c)));
         let in_time = claims.exp > now.saturating_sub(SKEW_S) && claims.iat <= now + SKEW_S && claims.nbf.is_none_or(|t| t <= now + SKEW_S);
         let subject_ok = (1..=128).contains(&claims.sub.len()) && claims.sub.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b));
-        if claims.iss != self.issuer || !for_us || !from_client || !in_time || !subject_ok {
+        if claims.sid.is_empty() || claims.iss != self.issuer || !for_us || !from_client || !in_time || !subject_ok {
             return None;
         }
-        Some(Unsigned { signed, signature: crate::decode(signature)?, key_id: header.kid?, person: Person { subject: claims.sub, issued_at: claims.iat } })
+        Some(Unsigned {
+            signed,
+            signature: crate::decode(signature)?,
+            key_id: header.kid?,
+            person: Person {
+                subject: claims.sub,
+                issued_at: claims.iat,
+                signed_in_at: claims.signed_in_at,
+                sign_in: ring::digest::digest(&ring::digest::SHA256, claims.sid.as_bytes()).as_ref().to_vec(),
+            },
+        })
     }
 }
 
