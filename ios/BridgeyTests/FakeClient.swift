@@ -82,6 +82,7 @@ final class FakeClient: CoreClient {
     func setLinksOpen(_ on: Bool) throws { _ = try record("linksOpen \(on)") }
     func hold(_ deviceID: String, on: Bool) throws { _ = try record("hold \(deviceID) \(on)") }
     func setMediaViewer(_ on: Bool) throws { _ = try record("mediaViewer \(on)") }
+    func resumeFoldersOnly() throws { _ = try record("resumeFoldersOnly") }
 }
 
 final class FakeSystem: SystemServices {

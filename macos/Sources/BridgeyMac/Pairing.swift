@@ -422,6 +422,8 @@ final class PairingCoordinator: ObservableObject {
     let transferHistory = TransferHistoryStore()
     /// Sends to paired devices that are away: they go when the device is back (WaitingSends.swift).
     let waitingSends = WaitingSends()
+    /// Files and folders cancelled here while their device was away: it hears when it is back (LateCancels.swift).
+    private let lateCancels = LateCancels()
     private var waitingObserver: AnyCancellable?
     /// Notifications for files and folders that arrive from a phone (Files 2.0 quick win).
     private let receivedNotifier = ReceivedNotifier()
@@ -766,6 +768,9 @@ final class PairingCoordinator: ObservableObject {
             }
         }
         waitingSends.onExpired = { [weak self] items in self?.waitingEnded(items, .expired) }
+        waitingSends.onGivenUp = { [weak self] items in
+            for item in items where item.kind == .file { if let id = item.stoppedID { self?.tellCancelled(id, folder: false, deviceID: item.deviceID) } }
+        }
         DispatchQueue.main.async { [weak self] in
             self?.startWaitingSends()
             self?.startGuestTicker()
@@ -1369,21 +1374,27 @@ final class PairingCoordinator: ObservableObject {
         if isGuest(deviceID) { endGuest(deviceID) } else { forgetNow(deviceID) }
     }
 
-    private func forgetNow(_ deviceID: String) {
-        macScreen.forget(deviceID)
-        // Forgetting a phone takes its kept partials (files_resume_draft1) and interrupted sends with it.
+    /// Everything that could go on or go again for a device: when it is forgotten, and when it becomes a guest, which resumes
+    /// nothing. Its kept partials (files_resume_draft1) go too, the one arriving now included.
+    fileprivate func dropResumable(_ deviceID: String) {
         for transferID in transferDevices.filter({ $0.value == deviceID }).map(\.key) where incomingFiles[transferID] != nil {
             _ = dropIncoming(transferID)
         }
         resumePartials.forget(peer: deviceID)
         _ = autoResume.due(phone: deviceID, now: Date(), enabled: false)
         fileResumePhones.remove(deviceID)
-        alertedNotificationIdentifiers.remove(deviceID: deviceID)
-        notificationPresentations.remove(deviceID: deviceID)
         folders.forget(deviceID)
         folderReceiver.forget(deviceID)
-        transferHistory.forget(deviceID: deviceID)
         waitingSends.forget(deviceID: deviceID)
+        lateCancels.forget(deviceID)
+    }
+
+    private func forgetNow(_ deviceID: String) {
+        macScreen.forget(deviceID)
+        dropResumable(deviceID)
+        alertedNotificationIdentifiers.remove(deviceID: deviceID)
+        notificationPresentations.remove(deviceID: deviceID)
+        transferHistory.forget(deviceID: deviceID)
         clearClipboardCache()
         trustRegistry.remove(deviceID: deviceID)
         protocolPins.remove(deviceID)
@@ -2644,6 +2655,8 @@ final class PairingCoordinator: ObservableObject {
         // A phone without folder support gets the files only; the status says why the folders stayed here.
         let foldersAccepted = !directories.isEmpty && folders.send(directories, to: targetID, quietly: quietly)
         if foldersAccepted, !quietly { beginFileTransferUI() }
+        // Until the device accepts one; then its own journal brings it back.
+        if foldersAccepted, !quietly { trackSends(queue: directories, to: targetID) }
         return !files.isEmpty || foldersAccepted
     }
 
@@ -2812,8 +2825,44 @@ final class PairingCoordinator: ObservableObject {
         pruneTransferHistory()
         fileTransferActive = true
         if !quietly { beginFileTransferUI() }
+        // Quietly: something that waited, which is on the list already.
+        if !quietly { trackSends(queue: urls, to: targetID) }
         startNextQueuedFile(for: targetID)
     }
+
+    /// The files and folders just queued stay on the list on disk until they end, so an interruption or a restart does not lose them. Only while
+    /// they go on by themselves (Resume interrupted files automatically), to a device that can go on inside a file.
+    private func trackSends(queue urls: [URL], to targetID: String) {
+        guard settings.autoResumeFiles, fileResumePhones.contains(targetID) else { return }
+        var left = urls.map(\.path)
+        let files = fileTransfers.values.filter { $0.active && ($0.queued || $0.folder != nil) && $0.deviceID == targetID }.compactMap { row -> (url: URL, transferID: String)? in
+            guard row.folder?.incoming != true, !folders.isJournalled(row.id), !waitingSends.follows(transferID: row.id), let url = row.localURL, let index = left.firstIndex(of: url.path) else { return nil }
+            left.remove(at: index)
+            return (url, row.id)
+        }
+        waitingSends.track(files, deviceID: targetID, deviceName: phoneName(targetID))
+    }
+
+    /// `deviceID` drops what it kept of a transfer cancelled here, now or when it is back.
+    fileprivate func tellCancelled(_ id: String, folder: Bool, deviceID: String) {
+        guard let current = registry.session(for: deviceID), registry.isActive(current), current.pairingKey != nil else {
+            lateCancels.add(peer: deviceID, folder: folder, id: id)
+            return
+        }
+        sendCancel(LateCancel(peer: deviceID, folder: folder, id: id, at: Date()))
+    }
+
+    private func sendCancel(_ cancel: LateCancel) {
+        guard cancel.folder else {
+            sendTransferControl(kind: "files.cancel", transferID: cancel.id, to: registry.session(for: cancel.peer))
+            return
+        }
+        let payload = FolderCancelPayload(folderTransferId: cancel.id, reason: FolderCancelPayload.user, code: FolderCode.cancelled)
+        guard let wire = folderTransport(for: cancel.peer), let data = try? FolderJSON.encoder.encode(payload) else { return }
+        wire.transport.send(kind: FolderKind.cancel, payload: data, transferID: cancel.id, sequence: nil)
+    }
+
+    func folderCancelledWaiting(_ id: String, phoneID: String) { tellCancelled(id, folder: true, deviceID: phoneID) }
 
     private func startNextQueuedFile(for targetID: String) {
         guard registry.session(for: targetID) != nil else { return }
@@ -2954,6 +3003,9 @@ final class PairingCoordinator: ObservableObject {
     /// Sends a single file the phone accepted, from `offset` (files_resume_draft1: the agreed offset; 0 otherwise).
     private func startSendingFile(_ transfer: OutgoingFileTransfer, transferID: String, in current: Session, from offset: Int64) {
         updateFileTransfer(id: transferID, name: transfer.displayName, status: "Sending \(transfer.displayName)…", active: true)
+        if offset > 0 {
+            updateFileTransfer(id: transferID, name: transfer.displayName, status: "Continuing from \(FolderText.bytes(offset))", active: true)
+        }
         transfer.send(
             through: current,
             key: current.pairingKey!,
@@ -3754,6 +3806,8 @@ final class PairingCoordinator: ObservableObject {
                 flushPendingCallIfPossible()
                 publishLocalBattery(force: true)
                 refreshAutoClipboard()
+                // First what was cancelled here meanwhile, so nothing of it is kept there any longer.
+                if isFeatureAvailable(.files, for: phoneID) { lateCancels.take(phoneID).forEach(sendCancel) }
                 // Folders interrupted for this phone resume now (within 24 hours of their last progress).
                 folders.phoneReady(phoneID)
                 // Single files a disconnect interrupted go again, within 24 hours (files_resume_draft1).
@@ -4151,6 +4205,9 @@ final class PairingCoordinator: ObservableObject {
                 BridgeyLog.files.notice("file resume transfer=\(String(transferID.prefix(8)), privacy: .public) offset=\(offset, privacy: .public) reason=\(reason ?? "none", privacy: .public)")
                 startSendingFile(transfer, transferID: transferID, in: current, from: offset)
             case "files.resume.wait":
+                // A folder this Mac goes on with: the phone reads its cut-off file again.
+                if registry.isActive(current), message.sessionId == current.id, let transferID = message.transferId,
+                   folders.checkingPartial(transferID, from: current.remoteDeviceID) { return }
                 // The phone is still reading what it kept of this file: the 120-second wait for its answer starts again.
                 guard registry.isActive(current), message.sessionId == current.id, let transferID = message.transferId,
                       transferOwned(transferID, by: current), let transfer = outgoingFiles[transferID], transfer.resumable, !transfer.answered else { return }
@@ -4247,6 +4304,8 @@ final class PairingCoordinator: ObservableObject {
                 }
                 markTransferCancelled(transferID)
                 _ = dropIncoming(transferID)
+                // Also one that waited for its device, which cancelled it there meanwhile.
+                resumePartials.drop(peer: current.remoteDeviceID, transfer: transferID)
                 outgoingFiles.removeValue(forKey: transferID)?.cancel()
                 autoResume.remove(transferID)
                 // Only a row still running: a late cancel must not rewrite a transfer that already ended.
@@ -4523,6 +4582,7 @@ final class PairingCoordinator: ObservableObject {
             guestUsage[id] = nil
             guestsEnding.remove(id)
             if guestUntil != nil {
+                dropResumable(id)
                 connect.store.forget(id)
                 settings.removeDevice(id)
                 recordActivity(.guestStarted, in: current)
@@ -7501,6 +7561,7 @@ extension PairingCoordinator {
         guard let end = trustRegistry.guest(id)?.expiresAt else { return }
         current.guest.open(until: end, clock: trustRegistry.guestClock)
         if known == nil {
+            dropResumable(id)
             connect.store.forget(id)
             settings.removeDevice(id)
             connectSync()
@@ -7964,6 +8025,7 @@ private final class SessionFolderTransport: SequencedFolderTransport, FastFolder
     }
 
     var fastTransfers: Bool { session.fastTransfers }
+    var resumesInsideFiles: Bool { session.fileResume }
 
     func sendFastChunk(transferID: String, sequence: Int64, data: Data) -> Bool {
         session.sendFast(kind: FastFrame.chunkKind, id: transferID, sequence: sequence, plaintext: data)
@@ -8827,7 +8889,7 @@ final class IncomingFileTransfer {
     /// The record of `verified` bytes of this partial, for private storage.
     func record(verified: (length: Int64, digest: Data)) -> ResumeRecord {
         ResumeRecord(peer: peer, size: expectedSize, sha256: expectedHash, length: verified.length, prefix: verified.digest.base64EncodedString(),
-                     dir: directory.standardizedFileURL.path, part: partialURL.lastPathComponent, name: displayName, updated: 0)
+                     dir: directory.standardizedFileURL.path, part: partialURL.lastPathComponent, name: displayName, updated: 0, transfer: transferID)
     }
 
     /// Written as a resumable file starts, with nothing verified, so a crash before the first checkpoint leaves

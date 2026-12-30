@@ -13,6 +13,12 @@ protocol FolderTransport: AnyObject {
     func send(kind: String, payload: Data, transferID: String?, sequence: Int64?) -> Bool
     /// An outer-only message (no ciphertext), such as files.cancel or folders.cancel.ack.
     func sendOuter(kind: String, transferID: String)
+    /// files_resume_draft1 at both ends: a folder goes on inside its cut-off file, and past files that changed.
+    var resumesInsideFiles: Bool { get }
+}
+
+extension FolderTransport {
+    var resumesInsideFiles: Bool { false }
 }
 
 /// A transport that can carry chunks as binary frames (draft files_fast_draft1) when both sides advertise it.
@@ -98,6 +104,8 @@ struct FolderSendPlan {
     var into = false
     /// Files 2.0 browse: the offer answers the receiver's places.download.
     var downloadRequestId: String?
+    /// Marks a resumed offer (files_resume_draft1): the answer may name a partial.
+    var resumable = false
 
     init(folderTransferID: String, scan: FolderScan, destination: FolderDestination?, resume: Bool, into: Bool = false) {
         self.into = into
@@ -120,7 +128,7 @@ struct FolderSendPlan {
             folderTransferId: folderTransferID, rootName: rootName, fileCount: fileCount, folderCount: folderCount,
             totalSize: totalSize, pageCount: pages.count, manifestSha256: manifestSha256, destination: destination,
             resume: resume, skipped: skipped.total > 0 ? skipped : nil,
-            into: into ? true : nil, downloadRequestId: downloadRequestId
+            into: into ? true : nil, downloadRequestId: downloadRequestId, resumable: resume && resumable ? LenientFlag(true) : nil
         )
     }
 }
@@ -161,6 +169,8 @@ struct FolderProgress: Equatable {
     var rootName: String?
     var destinationLabel: String?
     var choice: ConflictChoice?
+    /// Bytes the other side had already when the folder went on after an interruption.
+    var alreadyThere: Int64 = 0
 }
 
 /// How a folder transfer ended.
@@ -218,6 +228,8 @@ final class FolderSendSession: @unchecked Sendable {
     private var completed: Set<Int>
     private var pending: [Int] = []
     private var current: CurrentFile?
+    private var checking: Checking?
+    private var partial: FolderPartial?
     private var flights: [String: Flight] = [:]
     private var flightOrder: [String] = []
     private var senderFailures: [FailedEntry] = []
@@ -238,10 +250,12 @@ final class FolderSendSession: @unchecked Sendable {
         let transferID: String
         let size: Int64
         let reader: FolderChunkReader
-        var hasher = SHA256()
-        var sent: Int64 = 0
+        var hasher: SHA256
+        var sent: Int64
         var sequence: Int64 = 0
-        init(entry: Int, transferID: String, size: Int64, reader: FolderChunkReader) {
+        init(entry: Int, transferID: String, size: Int64, reader: FolderChunkReader, from: Int64, hasher: SHA256) {
+            sent = from
+            self.hasher = hasher
             self.entry = entry
             self.transferID = transferID
             self.size = size
@@ -249,16 +263,33 @@ final class FolderSendSession: @unchecked Sendable {
         }
     }
 
+    /// The cut-off file before it is offered again: the bytes the receiver says it holds are read here too, a few MiB at a
+    /// time so acknowledgements and a cancel keep their turn. When they match, the file goes on behind them.
+    private final class Checking {
+        let entry: Int
+        let reader: FolderChunkReader
+        let partial: FolderPartial
+        var hasher = SHA256()
+        var read: Int64 = 0
+        var scheduled = false
+        init(entry: Int, reader: FolderChunkReader, partial: FolderPartial) {
+            self.entry = entry
+            self.reader = reader
+            self.partial = partial
+        }
+    }
+
     private struct Flight {
         let entry: Int
         let size: Int64
         let chunkSize: Int
+        let from: Int64
         var chunksSent: Int64 = 0
         var acked: Int64 = -1
         var completeSent = false
 
         var unacked: Int64 { max(0, chunksSent - (acked + 1)) }
-        var ackedBytes: Int64 { min(size, (acked + 1) * Int64(chunkSize)) }
+        var ackedBytes: Int64 { min(size, from + (acked + 1) * Int64(chunkSize)) }
     }
 
     /// Binary frames, 256 KiB chunks and a byte window for a peer with files_fast_draft1 (FastTransfer.swift);
@@ -316,6 +347,11 @@ final class FolderSendSession: @unchecked Sendable {
         emit(force: true)
     }
 
+    /// files.resume.wait: the receiver reads its cut-off file again before it answers.
+    func receivedCheckingPartial() {
+        if plan.resumable, isBeforeAccept { armWait(FileResume.answerWindow) }
+    }
+
     func receivedConflict(_ payload: FolderConflictPayload) {
         guard payload.folderTransferId == folderTransferID, isBeforeAccept else { return }
         let seconds = TimeInterval(min(max(payload.timeoutSeconds, 1), FolderTimeouts.questionSeconds))
@@ -357,7 +393,11 @@ final class FolderSendSession: @unchecked Sendable {
         events?.folderAccepted(payload)
         phase = .sending
         pending = plan.entries.indices.filter { !plan.entries[$0].isDirectory && !completed.contains($0) }
+        partial = payload.partial.flatMap { held in
+            plan.resumable && pending.contains(held.entry) && held.fits(size: plan.entries[held.entry].size) ? held : nil
+        }
         refreshCompletedCounts()
+        progress.alreadyThere = completedBytes
         lastAckProgress = clock.now
         armWatchdog()
         emit(force: true)
@@ -523,6 +563,7 @@ final class FolderSendSession: @unchecked Sendable {
     /// awaiting files.complete.ack, one file's chunks at a time.
     private func pump() {
         guard phase == .sending else { return }
+        if let checking { return checkMore(checking) }
         var budget = FolderLimits.chunkWindow * 2
         while phase == .sending, budget > 0 {
             budget -= 1
@@ -531,6 +572,7 @@ final class FolderSendSession: @unchecked Sendable {
                 guard openFiles < FolderLimits.filesAwaitingCompletion else { break }
                 pending.removeFirst()
                 startFile(next)
+                if checking != nil { return }
                 continue
             }
             guard let file = current else { break }
@@ -554,9 +596,7 @@ final class FolderSendSession: @unchecked Sendable {
     }
 
     private func startFile(_ index: Int) {
-        let entry = plan.entries[index]
-        guard let size = entry.size, let sha = entry.sha256 else { return }
-        let transferID = makeID()
+        guard plan.entries[index].size != nil, plan.entries[index].sha256 != nil else { return }
         let reader: FolderChunkReader
         do {
             reader = try files.open(entry: index)
@@ -564,22 +604,71 @@ final class FolderSendSession: @unchecked Sendable {
             recordFailure(entry: index, code: FolderCode.unreadable, senderSide: true)
             return
         }
+        guard let held = partial, held.entry == index else { return offerFile(index, reader, from: 0, hasher: SHA256()) }
+        partial = nil
+        let check = Checking(entry: index, reader: reader, partial: held)
+        checking = check
+        checkMore(check)
+    }
+
+    private static let checkBytes = 4 * 1024 * 1024
+
+    private func checkMore(_ check: Checking) {
+        guard !check.scheduled else { return }
+        var budget = Self.checkBytes
+        while check.read < check.partial.offset, budget > 0 {
+            let wanted = Int(min(Int64(256 * 1024), check.partial.offset - check.read))
+            // Unreadable, or shorter than what the receiver holds.
+            guard let data = try? check.reader.read(upTo: wanted), !data.isEmpty else { return startOver(check) }
+            check.hasher.update(data: data)
+            check.read += Int64(data.count)
+            budget -= data.count
+        }
+        guard check.read >= check.partial.offset else {
+            check.scheduled = true
+            _ = clock.schedule(after: 0) { [weak self] in
+                check.scheduled = false
+                if let self, self.checking === check { self.pump() }
+            }
+            return
+        }
+        guard let prefix = check.partial.prefix, FileResume.equalInConstantTime(FileResume.digest(check.hasher), prefix) else { return startOver(check) }
+        checking = nil
+        progress.alreadyThere += check.partial.offset
+        lastAckProgress = clock.now
+        offerFile(check.entry, check.reader, from: check.partial.offset, hasher: check.hasher)
+        _ = clock.schedule(after: 0) { [weak self] in self?.pump() }
+    }
+
+    /// The receiver's bytes are not this file's: it goes from byte zero, and the receiver drops them.
+    private func startOver(_ check: Checking) {
+        check.reader.close()
+        checking = nil
+        lastAckProgress = clock.now
+        startFile(check.entry)
+        _ = clock.schedule(after: 0) { [weak self] in self?.pump() }
+    }
+
+    private func offerFile(_ index: Int, _ reader: FolderChunkReader, from: Int64, hasher: SHA256) {
+        let entry = plan.entries[index]
+        guard let size = entry.size, let sha = entry.sha256 else { return }
+        let transferID = makeID()
         fileOwnership?.add(transferID, folder: folderTransferID)
         let name = FolderPaths.components(entry.path).last ?? entry.path
         let offer = FolderFileOfferPayload(
             transferId: transferID, name: name, mimeType: Self.mimeType(for: name), size: size, sha256: sha,
-            folderTransferId: folderTransferID, entry: index, path: entry.path
+            folderTransferId: folderTransferID, entry: index, path: entry.path, offset: from > 0 ? FolderFileOffset(from) : nil
         )
         guard let data = try? FolderJSON.encoder.encode(offer) else {
             reader.close()
             return
         }
         transport.send(kind: "files.offer", payload: data, transferID: transferID, sequence: nil)
-        current = CurrentFile(entry: index, transferID: transferID, size: size, reader: reader)
-        flights[transferID] = Flight(entry: index, size: size, chunkSize: pacer.chunkSize)
+        current = CurrentFile(entry: index, transferID: transferID, size: size, reader: reader, from: from, hasher: hasher)
+        flights[transferID] = Flight(entry: index, size: size, chunkSize: pacer.chunkSize, from: from)
         flightOrder.append(transferID)
         progress.currentPath = entry.path
-        progress.currentBytes = 0
+        progress.currentBytes = from
         progress.currentSize = size
         emit()
     }
@@ -646,6 +735,8 @@ final class FolderSendSession: @unchecked Sendable {
     }
 
     private func stopCurrentFile(sendCancel: Bool) {
+        checking?.reader.close()
+        checking = nil
         guard let file = current else { return }
         file.reader.close()
         current = nil

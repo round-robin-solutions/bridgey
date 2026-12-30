@@ -43,7 +43,9 @@
     <string name="file_status_cancelled">Передача отменена</string>
     <string name="file_status_cancelled_by">Передача отменена на %1$s</string>
     <string name="file_status_interrupted">Передача файла прервана</string>
-    <string name="file_status_interrupted_retry">Передача прервана. Подключитесь снова, чтобы повторить.</string>
+    <string name="file_status_interrupted_retry">Прервано</string>
+    <string name="file_status_waiting_to_continue">Ждёт продолжения</string>
+    <string name="file_status_continuing">Продолжение с %1$s</string>
     <string name="file_status_write_failed">Не удалось записать файл</string>
     <string name="file_status_verify_failed">Файл не прошёл проверку</string>
     <string name="file_notification_cancel">Отменить этот файл</string>

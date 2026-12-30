@@ -240,6 +240,32 @@ pub fn manifest_digest(root_name: &str, entries: &[Entry]) -> String {
     crate::crypto::b64(ctx.finish().as_ref())
 }
 
+/// What stays the same about a folder when files in it change (files_resume_draft1, docs/protocol.md "Resuming inside
+/// folders"): SHA-256 over "folder-layout-v1\n" + rootName + "\n", then `type \0 path \n` per entry, base64.
+pub fn layout_digest(root_name: &str, entries: &[Entry]) -> String {
+    let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
+    ctx.update(format!("folder-layout-v1\n{root_name}\n").as_bytes());
+    for e in entries {
+        ctx.update(format!("{}\0{}\n", if e.dir { "dir" } else { "file" }, e.path).as_bytes());
+    }
+    crate::crypto::b64(ctx.finish().as_ref())
+}
+
+/// `completedBitmap`: bit `i` set when entry `i` is done, least significant bit first, base64.
+pub fn bitmap(size: usize, done: impl Fn(usize) -> bool) -> String {
+    let mut bytes = vec![0u8; size.div_ceil(8)];
+    for i in (0..size).filter(|i| done(*i)) {
+        bytes[i / 8] |= 1 << (i % 8);
+    }
+    crate::crypto::b64(&bytes)
+}
+
+/// The entries a `completedBitmap` for `size` entries names, or None when it is not one.
+pub fn parse_bitmap(text: &str, size: usize) -> Option<std::collections::HashSet<usize>> {
+    let bytes = crate::crypto::unb64(text).filter(|b| b.len() >= size.div_ceil(8))?;
+    Some((0..size).filter(|i| bytes[i / 8] & (1 << (i % 8)) != 0).collect())
+}
+
 /// Splits a manifest into pages of at most 256 entries and 32 KiB of plaintext. None when it needs more than 128 pages
 /// or 4 MiB.
 pub fn pages(folder_transfer_id: &str, entries: &[Entry]) -> Option<Vec<Value>> {
@@ -459,6 +485,27 @@ mod tests {
             let expected: Vec<String> = case["resolved"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_string()).collect();
             assert_eq!(resolved, expected);
         }
+    }
+
+    /// protocol/test-vectors/files-resume-v1.json: the layout of a folder, and the bitmap both ways.
+    #[test]
+    fn layouts_and_bitmaps() {
+        let v: Value = serde_json::from_str(include_str!("../../../protocol/test-vectors/files-resume-v1.json")).unwrap();
+        for case in v["folderLayout"].as_array().unwrap() {
+            let entries: Vec<Entry> = case["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| Entry { dir: e["type"] == "dir", path: e["path"].as_str().unwrap().into(), size: 0, sha256: String::new(), modified: None })
+                .collect();
+            assert_eq!(layout_digest(case["rootName"].as_str().unwrap(), &entries), case["layoutSha256"].as_str().unwrap(), "{}", case["name"]);
+        }
+        let done = std::collections::HashSet::from([0usize, 7, 8, 9]);
+        let text = bitmap(10, |i| done.contains(&i));
+        assert_eq!(crate::crypto::unb64(&text).unwrap(), [0b1000_0001, 0b0000_0011]);
+        assert_eq!(parse_bitmap(&text, 10), Some(done));
+        assert_eq!(parse_bitmap(&text, 17), None, "a bitmap of another folder");
+        assert_eq!(parse_bitmap("no", 10), None);
     }
 
     #[test]

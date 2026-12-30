@@ -95,6 +95,8 @@ struct PanelWaiting: Identifiable, Equatable {
     let name: String?
     let onlyFiles: Bool
     let onlyTexts: Bool
+    /// All of them were on their way once.
+    var stopped = false
 
     var id: String { "waiting:\(deviceID)" }
 
@@ -106,12 +108,12 @@ struct PanelWaiting: Identifiable, Equatable {
             let own = items.filter { $0.deviceID == deviceID }
             return PanelWaiting(deviceID: deviceID, device: deviceName(deviceID), reason: reason(deviceID), itemIDs: own.map(\.id),
                                 name: own.count == 1 ? own.first.map(WaitingText.name) : nil,
-                                onlyFiles: own.allSatisfy { $0.kind == .file }, onlyTexts: own.allSatisfy { $0.kind == .text })
+                                onlyFiles: own.allSatisfy { $0.kind == .file }, onlyTexts: own.allSatisfy { $0.kind == .text }, stopped: own.allSatisfy { $0.stoppedID != nil })
         }
     }
 
     var title: String { name ?? PanelTransferText.count(itemIDs.count, files: onlyFiles, to: device) }
-    var line: String { WaitingText.line(device, reason, texts: onlyTexts) }
+    var line: String { WaitingText.line(device, reason, texts: onlyTexts, stopped: stopped) }
 }
 
 enum PanelTransferText {

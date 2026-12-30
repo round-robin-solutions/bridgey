@@ -12,6 +12,8 @@ final class FakeFolderTransport: FolderTransport {
     }
 
     private(set) var messages: [Message] = []
+    /// files_resume_draft1 at both ends.
+    var resumesInsideFiles = false
 
     func send(kind: String, payload: Data, transferID: String?, sequence: Int64?) -> Bool {
         messages.append(Message(kind: kind, payload: payload, transferID: transferID, sequence: sequence))

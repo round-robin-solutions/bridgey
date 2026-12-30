@@ -200,9 +200,9 @@ and Email opens a draft.
 - **Several files at once:** up to 4 travel together between devices on 1.1, and the rest wait in a queue. On the phone, files
   sent together share one card: "Sending 30 photos to MacBook Pro", "4 of 30 sent". **Cancel** stops them all; **Show files**
   lists them, and each can be cancelled on its own.
-- **When the connection drops:** the phone and the Mac send an interrupted file again by themselves when the devices reconnect
-  within 24 hours, and it goes on from where it stopped. If Bridgey restarted in between, or on Windows and Linux, send the file
-  again to continue it.
+- **When the connection drops or Bridgey restarts:** files and folders show "Waiting to continue" and go on from where they
+  stopped when the devices reconnect within 24 hours. A file that changed meanwhile is sent whole. **Cancel** also removes the
+  unfinished part on the other device. With a device on 1.1 or older, a folder starts its unfinished file again.
 - **Where they land:** Android saves to `Download/Bridgey`. Computers save to a `Bridgey` folder in your Downloads. Change it in
   **Settings > Sharing > Files** on a Mac or Linux, or **Settings > Files** on Windows. A file never replaces an existing one.
 - **What moved:** the phone and the Mac list it for 7 days, on that device only. Windows and Linux keep the list until Bridgey

@@ -206,6 +206,15 @@ pub trait Host: Send + Sync + 'static {
     fn resume_timing(&self) -> (Duration, Duration, Duration) {
         (RESUME_ANSWER_TIMEOUT, RESUME_WAIT_EVERY, Duration::ZERO)
     }
+    /// `files.cancel` for a transfer that is not running: when a partial of it was kept from that device, it goes.
+    fn resume_cancelled(&self, _peer: &str, _transfer_id: &str) {}
+    /// A file this end sends went out as `transfer_id`, so a cancel while it waits to go on can name it.
+    fn file_offered(&self, _transfer: u64, _transfer_id: &str) {}
+    /// Every byte of a file this end sends has gone and the other device is about to be asked to save it: from here a
+    /// restart cannot know whether it arrived. Called before `files.complete` goes.
+    fn file_confirming(&self, _transfer: u64) {}
+    /// `files.resume.wait` for a transfer that is none of this session's files: a folder whose receiver reads its partial.
+    fn folder_checking(&self, _peer: &str, _folder_transfer_id: &str) {}
     /// A file of a folder the other device sends (folders_draft1): where it goes, or None when the host refused it (it
     /// answers the folder itself).
     fn folder_entry(&self, _peer: &str, _offer: &FolderEntryOffer) -> Option<FolderTarget> {
@@ -246,6 +255,8 @@ pub struct FolderFile {
     pub folder_transfer_id: String,
     pub entry: u64,
     pub path: String,
+    /// The bytes the receiver already holds of it, as both ends agreed (files_resume_draft1); 0 sends the whole file.
+    pub offset: u64,
 }
 
 /// A `files.offer` inside a folder transfer from the other device, for the host to place.
@@ -259,14 +270,26 @@ pub struct FolderEntryOffer {
     pub size: u64,
     /// Base64, as in the manifest.
     pub sha256: String,
+    /// Where its chunks start (files_resume_draft1); -1 for a value that is not a whole number.
+    pub offset: Option<i64>,
 }
 
 /// Where the host puts a folder's file: the folder and the free name it chose, and the transfer ID its events carry.
-#[derive(Clone, Debug)]
 pub struct FolderTarget {
     pub dir: PathBuf,
     pub name: String,
     pub transfer: u64,
+    /// The interrupted file goes on in its partial (files_resume_draft1), which was read again for `folders.accept`.
+    pub kept: Option<KeptPartial>,
+}
+
+/// A partial that was read again and matches its record: the open file, its verified length and the hash to go on from.
+pub struct KeptPartial {
+    pub part: PathBuf,
+    pub file: std::fs::File,
+    pub length: u64,
+    pub ctx: ring::digest::Context,
+    pub digest: [u8; 32],
 }
 
 /// A kept partial re-read off the session's task: its running hash and SHA-256, or None when it could not be read.
@@ -471,6 +494,9 @@ struct Incoming {
     checkpoint: u64,
     /// A single file, not a file of a folder: counts toward `MAX_INCOMING` single files.
     single: bool,
+    /// The folder transfer it belongs to, and its own `transferId`, for its record.
+    folder: Option<String>,
+    id: String,
 }
 
 
@@ -505,6 +531,8 @@ fn record_of(peer: &str, i: &Incoming, verified: (u64, [u8; 32])) -> Option<resu
         part,
         name: i.name.clone(),
         updated: 0,
+        folder: i.folder.clone(),
+        transfer: i.id.clone(),
     })
 }
 
@@ -1563,6 +1591,9 @@ impl Session {
                 let window = self.host.resume_timing().0;
                 if let Some(a) = self.active.iter_mut().find(|a| Some(&a.id) == m.transfer_id.as_ref() && a.stage == Stage::Offered && a.resumable) {
                     a.deadline = Some(Instant::now() + window);
+                } else if let Some(id) = m.transfer_id.as_deref().filter(|_| self.resume_on()) {
+                    // A folder this end offered to go on with: its receiver reads the interrupted file again.
+                    self.host.folder_checking(&device_id, id);
                 }
                 Step::Continue
             }
@@ -1635,6 +1666,8 @@ impl Session {
                     self.drop_incoming(&id, i, "cancelled_remote");
                 }
                 if !known {
+                    // Cancelled there while it waited to go on: what this end kept of it goes.
+                    self.host.resume_cancelled(&device_id, &id);
                     return Step::Continue;
                 }
                 if let Step::Close(r) = self.outer("files.cancel.ack", &id, None).await {
@@ -1883,7 +1916,10 @@ impl Session {
                 self.file_failed(file.transfer, false, &file.name, "too_large");
                 continue;
             }
-            let reader = match std::fs::File::open(&file.path) {
+            // A folder's interrupted file starts where the receiver's bytes end (files_resume_draft1).
+            let from = file.folder.as_ref().map_or(0, |f| f.offset);
+            let opened = std::fs::File::open(&file.path).and_then(|mut r| if from > 0 { r.seek(SeekFrom::Start(from)).map(|_| r) } else { Ok(r) });
+            let reader = match opened {
                 Ok(r) => r,
                 Err(_) => {
                     self.file_failed(file.transfer, false, &file.name, "unreadable");
@@ -1896,6 +1932,9 @@ impl Session {
                 offer["folderTransferId"] = json!(f.folder_transfer_id);
                 offer["entry"] = json!(f.entry);
                 offer["path"] = json!(f.path);
+                if from > 0 {
+                    offer["offset"] = json!(from);
+                }
             }
             // Files over one block may resume from what the receiver kept of an earlier attempt (files_resume_draft1);
             // not inside a folder, where resuming is the folder's.
@@ -1918,7 +1957,7 @@ impl Session {
                 sequence: 0,
                 acked: -1,
                 acks: false,
-                sent: 0,
+                sent: from,
                 deadline: Some(Instant::now() + if resumable { self.host.resume_timing().0 } else { ACCEPT_TIMEOUT }),
                 reported: None,
                 fast,
@@ -1926,7 +1965,8 @@ impl Session {
                 resumable,
                 asked: false,
             };
-            self.host.event(Event::FileProgress { transfer: a.file.transfer, device_id: self.st.remote_id.clone(), incoming: false, bytes: 0, total: a.file.size });
+            self.host.file_offered(a.file.transfer, &id);
+            self.host.event(Event::FileProgress { transfer: a.file.transfer, device_id: self.st.remote_id.clone(), incoming: false, bytes: from, total: a.file.size });
             self.active.push(a);
             if let Step::Close(r) = self.encrypted_for("files.offer", offer.to_string().as_bytes(), crypto::uuid4(), Some(&id)).await {
                 return Step::Close(r);
@@ -2015,6 +2055,7 @@ impl Session {
             };
         }
         let m = if n == 0 {
+            self.host.file_confirming(a.file.transfer);
             let plain = json!({"transferId": id, "sha256": a.file.sha256}).to_string();
             let (nonce, ciphertext) = crypto::encrypt(&key, plain.as_bytes());
             a.stage = Stage::Completing;
@@ -2083,7 +2124,8 @@ impl Session {
             let a = self.take_active(i);
             // A resumable file that stopped moving ends as interrupted without files.cancel, as the apps do, so the
             // receiver keeps its partial and the next attempt resumes (files_resume_draft1).
-            if reason == "stalled" && a.resumable {
+            // So does a file of a folder: the folder is interrupted there and goes on inside it.
+            if reason == "stalled" && (a.resumable || (a.file.folder.is_some() && self.resume_on())) {
                 self.file_failed(a.file.transfer, false, &a.file.name, "interrupted");
                 continue;
             }
@@ -2234,8 +2276,10 @@ impl Session {
             }
         }
         // A file of a folder (folders_draft1): the host's folder receiver says where it goes and under which name.
-        let target = match in_folder {
+        let mut folder_id: Option<String> = None;
+        let mut target = match in_folder {
             Some(folder_transfer_id) => {
+                folder_id = Some(folder_transfer_id.clone());
                 let entry = FolderEntryOffer {
                     transfer_id: transfer_id.to_string(),
                     folder_transfer_id,
@@ -2244,6 +2288,7 @@ impl Session {
                     name: name.to_string(),
                     size,
                     sha256: sha256_text,
+                    offset: field("offset").filter(|v| !v.is_null()).map(|v| v.as_i64().unwrap_or(-1)),
                 };
                 match self.host.folder_entry(&device_id, &entry) {
                     Some(t) => Some(t),
@@ -2268,7 +2313,11 @@ impl Session {
             None => (dir.unwrap(), transfer::safe_name(name)),
         };
         // files_resume_draft1: the sender marked it, both show the key, and it is more than one block.
-        let resumable = field("resumable") == Some(&Value::Bool(true)) && size > resume::BLOCK && self.resume_on() && target.is_none();
+        // A file of a folder is kept the same way for when the folder goes on; its offer carries no mark.
+        let marked = field("resumable") == Some(&Value::Bool(true));
+        let resumable = size > resume::BLOCK && self.resume_on() && (marked || target.is_some());
+        let kept = target.as_mut().and_then(|t| t.kept.take());
+        let in_folder = target.is_some();
         let new = |part: PathBuf, file: std::fs::File, transfer: u64, phase: Phase, checkpoint: u64| Incoming {
             transfer,
             name: name.clone(),
@@ -2285,8 +2334,31 @@ impl Session {
             phase,
             checkpoint,
             single,
+            folder: folder_id.clone(),
+            id: transfer_id.to_string(),
         };
-        if resumable {
+        if let (Some(k), Some(t)) = (kept, &target) {
+            // The folder receiver read these bytes again before `folders.accept`, through this very handle.
+            let KeptPartial { part, mut file, length, ctx, digest } = k;
+            if file.set_len(length).and_then(|_| file.seek(SeekFrom::End(0))).is_err() {
+                drop(file);
+                let _ = std::fs::remove_file(&part);
+                self.host.resume_release(&part, false);
+                self.ended(transfer_id);
+                self.file_failed(t.transfer, true, &name, "storage");
+                return self.outer("files.cancel", &outer_id, None).await;
+            }
+            let mut i = new(part, file, t.transfer, Phase::Receiving, length);
+            i.hasher = Running::resumed(ctx, length, digest);
+            i.received = length;
+            i.resumable = true;
+            self.incoming.insert(transfer_id.to_string(), i);
+            let transfer = t.transfer;
+            self.host.event(Event::FileIncoming { transfer, device_id: device_id.clone(), name, size, mime });
+            self.host.event(Event::FileProgress { transfer, device_id, incoming: true, bytes: length, total: size });
+            return self.outer("files.accept", &outer_id, None).await;
+        }
+        if resumable && !in_folder {
             // Only this device's partial of this very content, in the folder files land in now; never a path or ID from
             // the sender. Its bytes are read again and checked against the record before anything is offered.
             if let Some(r) = self.host.resume_claim(&device_id, size, &crypto::b64(&sha256), &name, &dir) {

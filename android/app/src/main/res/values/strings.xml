@@ -522,7 +522,6 @@
     <string name="live_folder_waiting_destination">Waiting for you to choose a folder (%1$s)</string>
     <string name="live_folder_waiting_conflict">Waiting for your answer (%1$s)</string>
     <string name="live_folder_waiting_sender">Waiting for %1$s (%2$s)</string>
-    <string name="live_folder_interrupted">Interrupted, resumes when %1$s reconnects</string>
     <string name="live_folder_now">Now: %1$s</string>
     <string name="live_folder_failed_heading">Failed</string>
     <string name="live_folder_saved_heading">Saved</string>

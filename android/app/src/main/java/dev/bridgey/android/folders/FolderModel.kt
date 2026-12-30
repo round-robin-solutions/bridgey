@@ -136,6 +136,8 @@ data class FolderSnapshot(
     /** Empty folders the MediaStore fallback could not keep. */
     val emptyFoldersSkipped: Int = 0,
     val bytesPerSecond: Long = 0,
+    /** Bytes that were on the other side already when the folder went on after an interruption. */
+    val alreadyThere: Long = 0,
     val end: FolderEnd? = null,
     /** The error code that ended it, when one did ("timeout", "place_unavailable", ...). */
     val endCode: String? = null,

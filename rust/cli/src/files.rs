@@ -638,6 +638,8 @@ impl Incoming {
             part: self.part.file_name()?.to_str()?.to_string(),
             name: self.name.clone(),
             updated: 0,
+            folder: None,
+            transfer: String::new(),
         })
     }
 }

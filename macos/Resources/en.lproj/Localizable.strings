@@ -259,7 +259,6 @@
 "folders.status.completing" = "Finishing on %@…";
 "folders.status.fixed" = "Queued, saving to %1$@ on %2$@";
 "folders.status.hashing" = "Preparing: reading files (%@%%)";
-"folders.status.interrupted" = "Interrupted, resumes when %@ reconnects";
 "folders.status.offered" = "Waiting for %@…";
 "folders.status.savingTo" = "Saving to %1$@ on %2$@";
 "folders.status.scanning" = "Preparing: counting files…";
@@ -994,7 +993,6 @@
 "folders.row.titleFromNoPlace" = "%1$@ ← %2$@";
 "folders.status.answerHere" = "Answer on this Mac (%@)";
 "folders.status.incoming" = "Receiving from %@…";
-"folders.status.interruptedIncoming" = "Interrupted, resumes when %@ sends it again";
 "folders.receive.saveHere" = "Save Here";
 "folders.receive.choose" = "Choose where to save “%1$@” from %2$@";
 "folders.receive.thisMac" = "this Mac";
@@ -1041,7 +1039,10 @@
 "transfers.window.waiting.shown" = "Shown";
 "transfers.window.waiting.hidden" = "Hidden";
 "transfers.window.cancel.item" = "Cancel %@";
-"transfers.window.resumes" = "Resumes when it’s back";
+"transfers.window.resumes" = "Waiting to continue";
+"transfers.waiting" = "Waiting to continue";
+"transfers.continuing" = "Continuing from %@";
+"transfers.waitedDay" = "Waited 24 hours";
 "transfers.window.resumes.held" = "Resumes once you connect it";
 "transfers.window.today" = "Today: %@ moved";
 "transfers.window.todayFastest" = "Today: %1$@ moved, fastest %2$@";
@@ -2141,7 +2142,7 @@
 "status.transferCancelled" = "Transfer cancelled";
 "status.filesOffSomewhere" = "Files is turned off on one of your devices";
 "status.fileFailed" = "File transfer failed";
-"status.transferInterrupted" = "Transfer interrupted; reconnect to retry";
+"status.transferInterrupted" = "Interrupted";
 "status.fileNotConnected" = "Not connected, so the file was not sent";
 "status.foldersNotYet" = "Folders aren’t sent yet";
 "status.waitingAndroid" = "Waiting for %@…";

@@ -1,0 +1,550 @@
+{
+ "receives": [
+  {
+   "name": "a folder a phone sent",
+   "loads": true,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/Bridgey/Photos (1)",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   },
+   "done": [
+    0,
+    1,
+    7
+   ],
+   "dirs": 0
+  },
+  {
+   "name": "a download into a folder, with a name that was taken",
+   "loads": true,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": "0b1e2d3c-4f5a-4687-9a1b-2c3d4e5f6a01",
+    "into": true,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/Bridgey",
+    "rootName": "Trip",
+    "choice": "none",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {
+     "Trip": "Trip (1)"
+    },
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {
+     "0": "Trip (1)",
+     "1": "Trip (1)/Beach"
+    },
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   },
+   "done": [
+    0,
+    1,
+    7
+   ],
+   "dirs": 2
+  },
+  {
+   "name": "a folder path that leaves the root is left out",
+   "loads": true,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/Bridgey/Photos (1)",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {
+     "0": "../../etc",
+     "1": "/etc",
+     "x": "a"
+    },
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   },
+   "done": [
+    0,
+    1,
+    7
+   ],
+   "dirs": 0
+  },
+  {
+   "name": "a bitmap of another size counts as nothing done",
+   "loads": true,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/Bridgey/Photos (1)",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "AAAA",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   },
+   "done": [],
+   "dirs": 0
+  },
+  {
+   "name": "progress of a later version counts as nothing done",
+   "loads": true,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/Bridgey/Photos (1)",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 2,
+    "done": "gwA=",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   },
+   "done": [],
+   "dirs": 0
+  },
+  {
+   "name": "a root that is not below the folder",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/etc",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   }
+  },
+  {
+   "name": "a root name with a slash",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/x",
+    "rootName": "../x",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   }
+  },
+  {
+   "name": "a relative folder",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "Bridgey",
+    "root": "Bridgey/Photos (1)",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   }
+  },
+  {
+   "name": "a taken name that is a path",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/Bridgey/Photos (1)",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {
+     "a": "../a"
+    },
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   }
+  },
+  {
+   "name": "a peer that is not an ID",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "phone",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/Bridgey/Photos (1)",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 7,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   }
+  },
+  {
+   "name": "too many files",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "request": null,
+    "into": false,
+    "folder": "/home/sample/Downloads/Bridgey",
+    "root": "/home/sample/Downloads/Bridgey/Photos (1)",
+    "rootName": "Photos (1)",
+    "choice": "new_folder",
+    "manifest": "YsZqel3XDDFGYYBjw0TlMebUtZ43mAhEPOlis6vWPFo=",
+    "layout": "rKyGwOYJypBvYysOLazMsrd9IrBiHyDr7OGkg1uT9vA=",
+    "topNames": {},
+    "files": 10001,
+    "folders": 2,
+    "total": 2481128,
+    "accepted": 1798600000000
+   },
+   "progress": {
+    "version": 1,
+    "done": "gwA=",
+    "dirs": {},
+    "files": 1,
+    "bytes": 1200,
+    "updated": 1798600500000
+   }
+  }
+ ],
+ "sends": [
+  {
+   "name": "a folder",
+   "loads": true,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e60",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "rootName": "Photos",
+    "into": false,
+    "request": null,
+    "skipped": {
+     "links": 2
+    },
+    "destination": null,
+    "origin": "/home/sample/Photos",
+    "accepted": true,
+    "updated": 1798600500000
+   },
+   "manifest": {
+    "version": 1,
+    "entries": [
+     [
+      "2026"
+     ],
+     [
+      "2026/IMG_0001.jpg",
+      2480000,
+      "ypeBEsobvcr6wjGzmiPcTaeG7/gUfE5yuYB3ha/uSLs=",
+      1790000000000,
+      "/home/sample/Photos/2026/IMG_0001.jpg"
+     ],
+     [
+      "notes.txt",
+      1128,
+      "PiPoFgA5WUoziU9lZOGxNIu9egCI1CxKy3PurtWcAJ0=",
+      null,
+      "/home/sample/Photos/notes.txt"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "an upload into a folder of the phone",
+   "loads": true,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e60",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "rootName": "Photos",
+    "into": true,
+    "request": null,
+    "skipped": {
+     "links": 2
+    },
+    "destination": {
+     "placeId": "default",
+     "path": "Trip/Beach"
+    },
+    "origin": null,
+    "accepted": true,
+    "updated": 1798600500000
+   },
+   "manifest": {
+    "version": 1,
+    "entries": [
+     [
+      "2026"
+     ],
+     [
+      "2026/IMG_0001.jpg",
+      2480000,
+      "ypeBEsobvcr6wjGzmiPcTaeG7/gUfE5yuYB3ha/uSLs=",
+      1790000000000,
+      "/home/sample/Photos/2026/IMG_0001.jpg"
+     ],
+     [
+      "notes.txt",
+      1128,
+      "PiPoFgA5WUoziU9lZOGxNIu9egCI1CxKy3PurtWcAJ0=",
+      null,
+      "/home/sample/Photos/notes.txt"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "a destination that leaves its place",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e60",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "rootName": "Photos",
+    "into": false,
+    "request": null,
+    "skipped": {
+     "links": 2
+    },
+    "destination": {
+     "placeId": "default",
+     "path": "../x"
+    },
+    "origin": "/home/sample/Photos",
+    "accepted": true,
+    "updated": 1798600500000
+   },
+   "manifest": {
+    "version": 1,
+    "entries": [
+     [
+      "2026"
+     ],
+     [
+      "2026/IMG_0001.jpg",
+      2480000,
+      "ypeBEsobvcr6wjGzmiPcTaeG7/gUfE5yuYB3ha/uSLs=",
+      1790000000000,
+      "/home/sample/Photos/2026/IMG_0001.jpg"
+     ],
+     [
+      "notes.txt",
+      1128,
+      "PiPoFgA5WUoziU9lZOGxNIu9egCI1CxKy3PurtWcAJ0=",
+      null,
+      "/home/sample/Photos/notes.txt"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "an entry that leaves the folder",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e60",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "rootName": "Photos",
+    "into": false,
+    "request": null,
+    "skipped": {
+     "links": 2
+    },
+    "destination": null,
+    "origin": "/home/sample/Photos",
+    "accepted": true,
+    "updated": 1798600500000
+   },
+   "manifest": {
+    "version": 1,
+    "entries": [
+     [
+      "../x"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "a manifest of a later version",
+   "loads": false,
+   "header": {
+    "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e60",
+    "peer": "7e57d00d-0000-4000-8000-0000000000aa",
+    "rootName": "Photos",
+    "into": false,
+    "request": null,
+    "skipped": {
+     "links": 2
+    },
+    "destination": null,
+    "origin": "/home/sample/Photos",
+    "accepted": true,
+    "updated": 1798600500000
+   },
+   "manifest": {
+    "version": 2,
+    "entries": [
+     [
+      "2026"
+     ],
+     [
+      "2026/IMG_0001.jpg",
+      2480000,
+      "ypeBEsobvcr6wjGzmiPcTaeG7/gUfE5yuYB3ha/uSLs=",
+      1790000000000,
+      "/home/sample/Photos/2026/IMG_0001.jpg"
+     ],
+     [
+      "notes.txt",
+      1128,
+      "PiPoFgA5WUoziU9lZOGxNIu9egCI1CxKy3PurtWcAJ0=",
+      null,
+      "/home/sample/Photos/notes.txt"
+     ]
+    ]
+   }
+  }
+ ]
+}

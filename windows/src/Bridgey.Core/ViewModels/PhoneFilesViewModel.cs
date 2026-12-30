@@ -785,9 +785,12 @@ public sealed partial class FileActivity(PhoneFilesViewModel owner, string id, b
             case "waiting":
                 Text = $"Waiting for {phone}";
                 break;
+            case "paused":
+                Text = "Waiting to continue";
+                break;
             case "receiving":
             case "sending":
-                Text = counted;
+                Text = PhoneFilesViewModel.Long(d["already"]) is var there and > 0 && there == bytes ? $"Continuing from {Sizes.Text(bytes)}" : counted;
                 break;
             case "finishing":
                 Text = "Finishing";

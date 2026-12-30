@@ -726,6 +726,8 @@ class PairingCoordinator(
     private val outgoingResumes = ConcurrentHashMap<String, OutgoingResume>()
     /** Single files to a device that a disconnect interrupted: sent again when it reconnects, if the setting is on. */
     private val interruptedFiles = ConcurrentHashMap<String, InterruptedFile>()
+    /** Files and folders cancelled here while their device was away: it hears when it is back. */
+    private val lateCancels = LateCancels(java.io.File(appContext.noBackupFilesDir, LateCancels.FILE_NAME))
     /** Files whose every byte went, until the other end answers: from here they may have arrived. */
     private val confirmingFiles = ConcurrentHashMap.newKeySet<String>()
     /** Devices whose latest map showed files_resume_draft1 on a protocol 2 session. */
@@ -852,6 +854,7 @@ class PairingCoordinator(
         scheduler = dev.bridgey.android.folders.ExecutorFolderScheduler(folderTimers),
         runPlaces = { task -> scope.launch { task() } },
         log = { BridgeyLogging.i(LogCategory.FILES, it) },
+        storeFor = ::journalStore,
     )
 
     /** Files 2.0: folders sent from this phone (phone to Mac, and downloads the Mac asked for). */
@@ -865,6 +868,7 @@ class PairingCoordinator(
         prepare = { task -> scope.launch { task() } },
         openUri = { uri -> appContext.contentResolver.openInputStream(Uri.parse(uri)) ?: throw java.io.IOException("open failed") },
         log = { BridgeyLogging.i(LogCategory.FILES, it) },
+        stateOf = ::sourceState,
     )
 
     /** Files 2.0: browse servers, one per device session; thumbnails and previews on a small pool. */
@@ -945,10 +949,19 @@ class PairingCoordinator(
                 clipHistory.prune()
             }
         }
-        // Folder journals (6.6): drop the stale ones, delete part files, finish interrupted replaces.
+        // What waited 24 hours to go on ends, also in a process that lives for weeks.
+        scope.launch {
+            while (isActive) {
+                delay(RESUME_EXPIRY_CHECK_MILLIS)
+                runCatching { folders.expire() }
+                runCatching { folderSender.expire() }
+            }
+        }
+        // Folder journals (6.6): drop the stale ones, delete part files that cannot go on, finish interrupted replaces.
         scope.launch {
             runCatching {
                 folderJournals.recover(::journalStore).forEach { record -> record.header.oneOffTree?.let(placesStore::releaseOneOff) }
+                folders.showWaiting { id -> trust.trustedDevices.value.firstOrNull { it.id == id }?.name }
             }
             // Folders this phone was sending come back as interrupted rows and resume when their Mac connects.
             if (runCatching { folderSender.loadJournals() }.isSuccess) {
@@ -1641,23 +1654,32 @@ class PairingCoordinator(
         deviceDisconnected(deviceId, "user_disconnect", current.agentSessionToken)
     }
 
-    fun forget(deviceId: String) = if (trust.guest(deviceId) != null) endGuest(deviceId) else forgetNow(deviceId)
-
-    private fun forgetNow(deviceId: String) {
-        // An agent's grants, questions, requests and activity go with it.
-        if (isAgent(deviceId)) agents.forget(deviceId)
+    /**
+     * Everything that could go on or go again for [deviceId]: when it is forgotten, and when it becomes a guest, which
+     * resumes nothing.
+     */
+    private fun dropResumable(deviceId: String) {
         // Its partials go too, the one arriving now included (files_resume_draft1).
         incomingFiles.entries.filter { transferDevices[it.key] == deviceId }.forEach { (id, transfer) ->
             if (incomingFiles.remove(id, transfer)) endIncoming(transfer, keep = false)
         }
         synchronized(resumeLock) { partialsChanged(resumeStore.forget(deviceId)) }
         interruptedFiles.entries.removeIf { it.value.deviceId == deviceId }
+        lateCancels.forget(deviceId)
         waitingFiles.forget(deviceId)
         resumePeers -= deviceId
-        held.release(deviceId)
-        folderJournals.deleteForPeer(deviceId).forEach { record -> record.header.oneOffTree?.let(placesStore::releaseOneOff) }
+        folderJournals.deleteForPeer(deviceId, ::journalStore).forEach { record -> record.header.oneOffTree?.let(placesStore::releaseOneOff) }
         folderSender.forget(deviceId)
         outgoingOwnershipChanged()
+    }
+
+    fun forget(deviceId: String) = if (trust.guest(deviceId) != null) endGuest(deviceId) else forgetNow(deviceId)
+
+    private fun forgetNow(deviceId: String) {
+        // An agent's grants, questions, requests and activity go with it.
+        if (isAgent(deviceId)) agents.forget(deviceId)
+        dropResumable(deviceId)
+        held.release(deviceId)
         mutableFileTransfers.update { transfers -> transfers.filterValues { it.kind != TransferKind.FOLDER || it.active || it.deviceId != deviceId } }
         trust.remove(deviceId)
         connectStore.forget(deviceId)
@@ -2186,6 +2208,8 @@ class PairingCoordinator(
         override fun sendOuter(kind: String, transferId: String, sequence: Long?) {
             if (registry.isActive(current)) current.send(Message(kind = kind, sessionId = current.id, transferId = transferId, sequence = sequence))
         }
+
+        override val resumesInsideFiles: Boolean get() = current.resumeFiles
     }
 
     /** A sending folder session's way to its device (phone to Mac). */
@@ -2207,6 +2231,7 @@ class PairingCoordinator(
             registry.isActive(current) && current.send(Message(kind = kind, sessionId = current.id, transferId = transferId))
 
         override val fastTransfers: Boolean get() = current.fastTransfers
+        override val resumesInsideFiles: Boolean get() = current.resumeFiles
 
         override fun sendFastChunk(transferId: String, sequence: Long, bytes: ByteArray, length: Int): Boolean =
             registry.isActive(current) && current.sendFast(FastFrame.CHUNK_KIND, transferId, sequence, bytes, length)
@@ -2225,6 +2250,8 @@ class PairingCoordinator(
                 reconcileAttachDraftOwnership()
             }
         }
+
+        override fun cancelledWaiting(deviceId: String, folderTransferId: String) = tellCancelled(deviceId, folder = true, folderTransferId)
 
         override fun releaseTree(treeUri: String) {
             scope.launch(Dispatchers.Main.immediate) {
@@ -2385,6 +2412,36 @@ class PairingCoordinator(
         folders.chunk(current.remoteDeviceId, transferId, message.sequence ?: -1, chunk)
     }
 
+    /** A journaled source as it is now: its size, and its change time in the units its listing gave. Null when it is gone. */
+    private fun sourceState(source: String): dev.bridgey.android.folders.SourceState? {
+        val uri = Uri.parse(source)
+        val media = uri.authority == android.provider.MediaStore.AUTHORITY
+        val changed = if (media) MediaStore.MediaColumns.DATE_MODIFIED else android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        return appContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE, changed), null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val modified = if (cursor.isNull(1)) null else cursor.getLong(1).takeIf { it > 0 }?.let { if (media) it * 1000 else it }
+            dev.bridgey.android.folders.SourceState(if (cursor.isNull(0)) -1 else cursor.getLong(0), modified)
+        }
+    }
+
+    /** [deviceId] drops what it kept of a transfer cancelled here, now or when it is back. */
+    private fun tellCancelled(deviceId: String, folder: Boolean, id: String) {
+        val current = registry.session(deviceId)
+        if (current == null || current.pairingKey == null) return lateCancels.add(deviceId, folder, id)
+        scope.launch { sendCancel(current, folder, id) }
+    }
+
+    private fun sendCancel(current: Session, folder: Boolean, id: String) {
+        val kinds = dev.bridgey.android.folders.FolderKinds
+        if (folder) {
+            val reason = dev.bridgey.android.folders.CancelReasons.USER
+            val payload = dev.bridgey.android.folders.FolderCancelPayload(id, reason, dev.bridgey.android.folders.FolderCodes.CANCELLED)
+            sendEncrypted(current, kinds.CANCEL, payload.toJson().toString().toByteArray(Charsets.UTF_8), transferId = id)
+        } else {
+            current.send(Message(kind = "files.cancel", sessionId = current.id, transferId = id))
+        }
+    }
+
     /** The journal's storage, for recovery on start: its place, or the one-off tree it used. */
     private fun journalStore(record: dev.bridgey.android.folders.FolderJournals.Record): dev.bridgey.android.folders.TreeStore? {
         record.header.oneOffTree?.let { tree ->
@@ -2406,6 +2463,12 @@ class PairingCoordinator(
         override fun usedDestination(destination: dev.bridgey.android.folders.FolderDestination) = settings.addRecentFolderDestination(destination)
         override fun releaseOneOff(treeUri: String) = placesStore.releaseOneOff(treeUri)
         override fun lostAccess(placeLabel: String) = FolderNotifier.lostAccess(appContext, placeLabel)
+
+        override fun gaveUp(folderTransferId: String) {
+            mutableFileTransfers.update { it - folderTransferId }
+            transferDevices.remove(folderTransferId)
+            refreshFileTransferSummary()
+        }
     }
 
     /** One row per folder (6.5): the coordinator's transfer list carries the folder summary. */
@@ -3506,6 +3569,12 @@ class PairingCoordinator(
                     transfers + (transfer.id to current.copy(name = name))
                 }
             }
+            // From here a killed process finds them again; a retry is remembered as the file it replaces.
+            if (retryOf == null && settings.state.value.autoResumeFiles && target in resumePeers && !isAgent(target)) {
+                waitingFiles.tracked(queued.mapNotNull { (transfer, uri) ->
+                    if (cameraTransfers.containsKey(transfer.id)) null else mutableFileTransfers.value[transfer.id]?.takeIf { it.active }?.let { it to uri }
+                })
+            }
             if (batch != null && retryOf == null && photos == queued.size) mutableFileTransfers.update { markPhotos(it, batch.id) }
         }
         startNextQueuedFile(target)
@@ -3663,6 +3732,10 @@ class PairingCoordinator(
                     check(sendEncrypted(connectedSession, "files.resume.ack", FileResume.ackPayload(transferId, startAt, reason), transferId = transferId))
                     BridgeyLogging.i(LogCategory.FILES, "FILE resume transfer=${transferId.take(8)} offset=$startAt reason=${reason ?: "none"}")
                 }
+                if (startAt > 0) {
+                    updateRunningTransfer(transferId, metadata.first, appContext.getString(R.string.file_status_continuing,
+                        android.text.format.Formatter.formatShortFileSize(appContext, startAt)))
+                }
                 input.use {
                     if (fast) {
                         // Binary frames of 256 KiB in a byte window that follows the link (FastTransfer.kt). With
@@ -3751,6 +3824,7 @@ class PairingCoordinator(
                     markTransferCancelled(transferId)
                     if (deviceId in resumePeers) keepInterrupted(listOfNotNull(mutableFileTransfers.value[transferId]))
                     removeFileTransfer(transferId, appContext.getString(R.string.file_status_interrupted_retry), TransferEnd.INTERRUPTED)
+                    showWaitingToContinue()
                     return@launch
                 }
                 // The other end accepted this file and is waiting for the rest: tell it the transfer is over.
@@ -3865,9 +3939,9 @@ class PairingCoordinator(
         if (folders.cancel(transferId)) return
         if (folderSender.cancel(transferId)) return
         if (mutableFileTransfers.value[transferId]?.kind == TransferKind.FOLDER) {
-            // An interrupted folder: cancel means it no longer resumes. Completed files stay.
-            folderJournals.read(transferId)?.header?.oneOffTree?.let(placesStore::releaseOneOff)
-            folderJournals.delete(transferId)
+            // An interrupted folder: cancel means it no longer resumes. Completed files stay, its cut-off file goes.
+            mutableFileTransfers.value[transferId]?.deviceId?.let { tellCancelled(it, folder = true, transferId) }
+            folders.giveUp(transferId)
             mutableFileTransfers.update { it - transferId }
             transferDevices.remove(transferId)
             refreshFileTransferSummary()
@@ -3976,7 +4050,13 @@ class PairingCoordinator(
     /** Dismiss on one card: that transfer goes, every other keeps its Retry and its automatic resume. */
     fun dismissTransfer(id: String) {
         scope.launch(Dispatchers.Main.immediate) {
-            if (mutableFileTransfers.value[id]?.active != false) return@launch
+            val row = mutableFileTransfers.value[id]
+            if (row?.active != false) return@launch
+            // Cancel on one that waits to go on: it is given up on both devices.
+            if (row.outcome == TransferEnd.INTERRUPTED) {
+                if (row.kind == TransferKind.FOLDER) cancelFileTransfer(id)
+                else if (interruptedFiles.containsKey(id)) row.deviceId?.let { tellCancelled(it, folder = false, id) }
+            }
             outgoingFileSources.remove(id)
             transferDevices.remove(id)
             interruptedFiles.remove(id)
@@ -4059,6 +4139,7 @@ class PairingCoordinator(
         outgoingFileJobs.values.forEach(Job::cancel)
         outgoingFileJobs.clear()
         mutableFileTransfers.value = recoverInterruptedTransfers(mutableFileTransfers.value, appContext.getString(R.string.file_status_interrupted_retry))
+        showWaitingToContinue()
         refreshFileTransferSummary(appContext.getString(R.string.file_status_interrupted))
         mutablePairingFlow.value = PairingState.Idle
         publish()
@@ -4820,6 +4901,11 @@ class PairingCoordinator(
             "files.resume" -> receiveFileResume(current, message)
             "files.resume.ack" -> receiveFileResumeAck(current, message)
             "files.resume.wait" -> message.transferId?.let { transferId ->
+                // A folder this phone goes on with: the other end reads its cut-off file again.
+                if (registry.isActive(current) && message.sessionId == current.id && folderSender.owns(transferId)) {
+                    folderSender.handleOuter(current.remoteDeviceId, message.kind, transferId, null)
+                    return@let
+                }
                 // The receiver is still re-reading what it kept of this file: wait for its answer a while longer.
                 if (!registry.isActive(current) || message.sessionId != current.id || !ownsTransfer(current, transferId)) return@let
                 val resume = outgoingResumes[transferId]?.takeIf { it.answer == null && pendingFileAccepts.containsKey(transferId) } ?: return@let
@@ -5713,6 +5799,8 @@ class PairingCoordinator(
         markTransferCancelled(transferId)
         // A cancel is someone saying they do not want the file: a kept partial goes too.
         incomingFiles.remove(transferId)?.let { endIncoming(it, keep = false) }
+        // Also one that waited for its device, which cancelled it there meanwhile.
+        synchronized(resumeLock) { resumeStore.dropTransfer(current.remoteDeviceId, transferId).let { if (it.isNotEmpty()) partialsChanged(it) } }
         outgoingFileJobs.remove(transferId)?.cancel()
         pendingFileAccepts.remove(transferId)?.complete(false)
         pendingFileCompletions.remove(transferId)?.complete(false)
@@ -5779,6 +5867,16 @@ class PairingCoordinator(
         }.sortedBy { it.startedAtMillis }
         if (due.isNotEmpty()) BridgeyLogging.i(LogCategory.FILES, "FILE resending interrupted count=${due.size} peer=${deviceId.take(8)}")
         due.forEach { retryFileTransfer(it.id) }
+    }
+
+    /** The files a disconnect stopped that go on by themselves say so. */
+    private fun showWaitingToContinue() {
+        val status = appContext.getString(R.string.file_status_waiting_to_continue)
+        mutableFileTransfers.update { rows ->
+            rows.mapValues { (id, row) ->
+                if (row.kind == TransferKind.FILE && row.outcome == TransferEnd.INTERRUPTED && resumesByItself(id)) row.copy(status = status) else row
+            }
+        }
     }
 
     /** An interrupted transfer that goes on without anyone here, once its device is back. */
@@ -6100,6 +6198,7 @@ class PairingCoordinator(
             guestUsage.remove(current.remoteDeviceId)
             guestsEnding.remove(current.remoteDeviceId)
             if (current.guest) {
+                dropResumable(current.remoteDeviceId)
                 connectStore.forget(current.remoteDeviceId)
                 settings.removeDevice(current.remoteDeviceId)
             }
@@ -6429,6 +6528,8 @@ class PairingCoordinator(
         // The Mac (or this phone) no longer allows Mac actions: its list goes.
         if (!isFeatureAvailable(BridgeyFeature.MAC_ACTIONS, deviceId)) macActions.revoked(deviceId)
         if (drafts[dev.bridgey.android.codes.SMS_CODES_FEATURE_KEY] == true) sendCodeStatus(current)
+        // First what was cancelled here meanwhile, so nothing of it is kept there any longer.
+        if (isFeatureAvailable(BridgeyFeature.FILES, deviceId)) lateCancels.take(deviceId).forEach { sendCancel(current, it.folder, it.id) }
         // Folders waiting for this device (queued, or interrupted within 24 hours) start or resume now.
         if (sendsFoldersTo(deviceId)) folderSender.deviceReady(deviceId)
         // Single files a disconnect interrupted go again and resume from what it kept (files_resume_draft1).
@@ -7111,6 +7212,7 @@ class PairingCoordinator(
         trust.setGuest(deviceId, GuestRecord(GuestRules.earliest(old?.ownEndsAt, peerEnd)!!, old?.ownEndsAt, peerEnd, now))
         current.guest = true
         if (old == null) {
+            dropResumable(deviceId)
             connectStore.forget(deviceId)
             settings.removeDevice(deviceId)
             syncConnectPeers()
@@ -7771,6 +7873,7 @@ class PairingCoordinator(
             val (affected, others) = transfers.entries.partition { mine(it.key) }
             recoverInterruptedTransfers(affected.associate { it.key to it.value }, interrupted) + others.associate { it.key to it.value }
         }
+        showWaitingToContinue()
         pruneTransferHistory()
         refreshFileTransferSummary(if (hadActiveTransfers) appContext.getString(R.string.file_status_interrupted) else null)
         if (hadActiveTransfers) diagnostics.record("transfer", "interrupted", "retry_available")
@@ -7794,6 +7897,7 @@ class PairingCoordinator(
         /** An agent's ring stops by itself after this long. */
         const val AGENT_RING_MILLIS = 60_000L
         const val CLIPBOARD_CACHE_DIRECTORY = "clipboard-cache"
+        private const val RESUME_EXPIRY_CHECK_MILLIS = 60L * 60 * 1000
         private const val CLIP_HISTORY_PRUNE_MILLIS = 6L * 60 * 60 * 1000
         const val FOLDER_JOURNAL_DIRECTORY = "folder-transfers"
         const val FOLDER_SEND_JOURNAL_DIRECTORY = "folder-sends"
@@ -8226,7 +8330,7 @@ private class IncomingFileTransfer private constructor(
     fun record(verified: Pair<Long, ByteArray>): ResumeRecord = ResumeRecord(
         peer = deviceId, size = expectedSize, sha256 = expectedHash, length = verified.first,
         prefix = java.util.Base64.getEncoder().encodeToString(verified.second), dir = FileResume.RECEIVE_DIR, part = uri.toString(),
-        name = displayName, updated = 0,
+        name = displayName, updated = 0, transfer = transferId,
     )
 
     /** What a new resumable file records at once: nothing verified, so a crash leaves nothing the next start keeps. */

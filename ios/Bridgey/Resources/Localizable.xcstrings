@@ -4230,6 +4230,16 @@
         }
       }
     },
+    "Waited 24 hours" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прошло 24 часа"
+          }
+        }
+      }
+    },
     "Waiting for %@" : {
       "localizations" : {
         "ru" : {
@@ -4256,6 +4266,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ждём %@…"
+          }
+        }
+      }
+    },
+    "Waiting to continue" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ждёт продолжения"
           }
         }
       }

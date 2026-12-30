@@ -530,10 +530,10 @@ public sealed partial class ActivityItem : ObservableObject
     public bool ShowsProblem => _status.Length > 0 && !IsActive;
 
     /// <summary>Waiting, offered or moving: a progress bar and Cancel.</summary>
-    public bool IsActive => _transfer is TransferState.Queued or TransferState.Offered or TransferState.Sending or TransferState.Receiving;
+    public bool IsActive => _transfer is TransferState.Queued or TransferState.Offered or TransferState.Sending or TransferState.Receiving or TransferState.Waiting;
 
-    /// <summary>Bytes are moving, so the bar shows how far.</summary>
-    public bool IsDeterminate => _transfer is TransferState.Sending or TransferState.Receiving;
+    /// <summary>The bar shows how far: bytes are moving, or stopped there.</summary>
+    public bool IsDeterminate => _transfer is TransferState.Sending or TransferState.Receiving or TransferState.Waiting;
 
     /// <summary>0 to 100.</summary>
     public double Progress

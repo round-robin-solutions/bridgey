@@ -8,7 +8,7 @@ away from home. It keeps running in the background, with an icon in the tray whe
 Files and folders go from a device card's **Send files** and **Send folder**, by dragging them onto the window or a card, from the tray menu, or from
 the file manager: **Send to Bridgey** in Files (Nautilus) and Nemo (right-click, **Scripts**) and in Dolphin. Received
 files go to Downloads/Bridgey (Settings > Sharing > Files changes it) and are never overwritten. A file that breaks off
-continues from where it stopped the next time it is sent; a folder starts again.
+goes on from where it stopped when the device is back within 24 hours, also after a restart, and so does a folder.
 
 **Files** browses a phone that has Let other devices browse this phone on: its places and folders, photos and videos by
 day, documents and what is newest, as a list or a grid. Downloads go to the receive folder or one you choose, files can be

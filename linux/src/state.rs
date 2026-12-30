@@ -493,7 +493,25 @@ impl State {
                 if let Some(row) = self.transfers.get(&transfer).copied() {
                     if let Some(a) = self.activity_mut(row) {
                         a.progress = Some((bytes, total));
+                        if a.status == t("file.waiting") {
+                            a.status = t("activity.sending").into();
+                        }
                     }
+                }
+            }
+            // Not the end: the same transfer goes on by itself when the device is back.
+            Event::FileFailed { transfer, device_id, incoming: false, name, reason } if reason == "waiting" => {
+                let row = match self.transfers.get(&transfer) {
+                    Some(row) => *row,
+                    None => {
+                        let to = self.name_of(&device_id);
+                        let row = self.add_activity(Direction::Sent, tf("activity.file_to", &[&to]), name, String::new());
+                        self.transfers.insert(transfer, row);
+                        row
+                    }
+                };
+                if let Some(a) = self.activity_mut(row) {
+                    a.status = t("file.waiting").into();
                 }
             }
             Event::FileDone { transfer, device_id, incoming, name, path, .. } => {
@@ -638,6 +656,7 @@ pub fn file_reason(reason: &str) -> &'static str {
         "guest_ended" => t("guest.ended"),
         "not_accepted" | "not_confirmed" => t("file.not_accepted"),
         "stalled" | "interrupted" | "not_connected" => t("file.interrupted"),
+        "expired" => t("file.expired"),
         "verification_failed" | "invalid" => t("file.changed"),
         "changed" => t("file.changed_reading"),
         "unreadable" => t("file.unreadable"),

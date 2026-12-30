@@ -207,6 +207,8 @@ internal data class ResumeRecord(
     val name: String,
     /** When it last grew or was kept (Unix ms). */
     val updated: Long,
+    /** The transfer that wrote it last, so a files.cancel that comes later finds it. */
+    val transfer: String = "",
 ) {
     fun expired(now: Long): Boolean =
         // A stamp far in the future means the clock went back: it counts as expired too.
@@ -214,6 +216,7 @@ internal data class ResumeRecord(
 
     fun toJson(): JSONObject = JSONObject().put("peer", peer).put("size", size).put("sha256", sha256).put("length", length)
         .put("prefix", prefix).put("dir", dir).put("part", part).put("name", name).put("updated", updated)
+        .apply { if (transfer.isNotEmpty()) put("transfer", transfer) }
 
     companion object {
         /** A record read back, or null when anything in it is out of place (it is then dropped, never followed). */
@@ -230,6 +233,7 @@ internal data class ResumeRecord(
                 part = string("part") ?: return null,
                 name = string("name").orEmpty(),
                 updated = number("updated") ?: return null,
+                transfer = string("transfer").orEmpty(),
             )
             val uuid = runCatching { UUID.fromString(r.peer) }.isSuccess
             val ok = uuid && FileResume.hash32(r.sha256) != null && FileResume.hash32(r.prefix) != null && r.length <= r.size && validPart(r.part)
@@ -306,6 +310,12 @@ internal class ResumeStore(records: List<ResumeRecord> = emptyList()) {
     fun release(part: String, keep: Boolean): Boolean {
         claimed -= part
         return !keep && list.removeAll { it.part == part }
+    }
+
+    /** The device that sent it cancelled it after the connection dropped: the partial goes. */
+    fun dropTransfer(peer: String, transfer: String): List<String> {
+        val device = peer.lowercase()
+        return take { r -> r.part in claimed || transfer.isEmpty() || r.peer != device || r.transfer != transfer }
     }
 
     /** The device was forgotten: its partials go (those in use go when their transfer ends). */

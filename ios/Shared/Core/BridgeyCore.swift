@@ -279,6 +279,8 @@ protocol CoreClient: AnyObject {
     func hold(_ deviceID: String, on: Bool) throws
     /// This device shows what plays on computers and offers no player of its own.
     func setMediaViewer(_ on: Bool) throws
+    /// Folders that were cut off go on by themselves; single files fail with `interrupted`, for the app to send again.
+    func resumeFoldersOnly() throws
 }
 
 extension CoreClient {
@@ -567,6 +569,8 @@ final class BridgeyCore: CoreClient, @unchecked Sendable {
     func hold(_ deviceID: String, on: Bool) throws { try check(bridgey_hold(handle, deviceID, on ? 1 : 0)) }
 
     func setMediaViewer(_ on: Bool) throws { try check(bridgey_set_media_viewer(handle, on ? 1 : 0)) }
+
+    func resumeFoldersOnly() throws { try check(bridgey_set_auto_resume(handle, 2)) }
 
     /// Offers only these features, whatever the switches say (the broadcast extension shares the screen and nothing else).
     func setFeaturesOnly(_ keys: [String]) throws { try check(bridgey_set_features_only(handle, keys.joined(separator: ","))) }

@@ -259,6 +259,17 @@ enum ManifestDigest {
 }
 
 /// folders.accept completedBitmap: bit i (least significant bit first) set when entry i is done.
+/// What stays the same about a folder when files in it change (files_resume_draft1, docs/protocol.md "Resuming inside
+/// folders"): the root name and the types and paths in order, never sizes or hashes.
+enum FolderLayout {
+    static func compute(rootName: String, entries: [ManifestEntry]) -> String {
+        var hasher = SHA256()
+        hasher.update(data: Data("folder-layout-v1\n\(rootName)\n".utf8))
+        for entry in entries { hasher.update(data: Data("\(entry.type.rawValue)\0\(entry.path)\n".utf8)) }
+        return Data(hasher.finalize()).base64EncodedString()
+    }
+}
+
 enum CompletedBitmap {
     static func encode(size: Int, done: (Int) -> Bool) -> String {
         var bytes = [UInt8](repeating: 0, count: (size + 7) / 8)

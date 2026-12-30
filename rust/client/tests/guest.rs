@@ -128,6 +128,28 @@ fn a_guest_sends_a_file_after_an_answer_and_text_and_both_sides_clean_up() {
     guest.stop();
 }
 
+/// A guest resumes nothing: a file that was cut off ends there, and no list keeps it for later.
+#[test]
+fn a_file_to_a_guest_does_not_wait_to_go_on() {
+    let (host, guest) = (Peer::new("Host", true), Peer::new("Guest", false));
+    pair(&guest, &host);
+    let path = host.dir.join("film.bin");
+    std::fs::write(&path, vec![7u8; 6 << 20]).unwrap();
+    host.client.set_send_limit_for_tests(2 << 20);
+    let sent = host.client.send_file(&guest.id(), &path, None, None).unwrap();
+    host.wait("some of it went", |e| matches!(e, Event::FileProgress { transfer, bytes, .. } if *transfer == sent && *bytes > 0).then_some(()));
+    guest.client.set_lan_for_tests(false);
+    let reason = host.wait("it ends", |e| match e {
+        Event::FileFailed { transfer, reason, .. } if *transfer == sent => Some(reason.clone()),
+        _ => None,
+    });
+    assert_ne!(reason, "waiting");
+    let list = host.storage.load("send-resume").unwrap().map(|b| String::from_utf8(b).unwrap()).unwrap_or_default();
+    assert!(!list.contains(&guest.id()), "{list}");
+    host.stop();
+    guest.stop();
+}
+
 #[test]
 fn a_device_that_ignores_being_a_guest_gets_nothing_more() {
     let (host, guest) = (Peer::new("Host", true), Peer::new("Hostile", false));

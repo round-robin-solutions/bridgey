@@ -109,6 +109,37 @@ class MemoryTreeStore(override val supportsCreateFolder: Boolean = true) : TreeS
         }
     }
 
+    /** Whether this storage can go on with a cut-off file, as Android's own providers can. */
+    var resumes = true
+
+    private class PartOutput(private val store: MemoryTreeStore, private val node: Node, before: ByteArray) : ByteArrayOutputStream(), SyncableOutput {
+        init { write(before, 0, before.size) }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (store.revoked) throw PlaceUnavailableException()
+            super.write(b, off, len)
+        }
+
+        override fun sync(): Boolean {
+            node.content = toByteArray()
+            return true
+        }
+
+        override fun close() { node.content = toByteArray() }
+    }
+
+    override fun openPart(fileId: String): OutputStream {
+        check()
+        val node = nodes[fileId] ?: throw IOException("missing")
+        return if (resumes) PartOutput(this, node, ByteArray(0)) else openOutput(fileId)
+    }
+
+    override fun openAgain(fileId: String, length: Long): OutputStream? {
+        check()
+        val node = nodes[fileId] ?: throw IOException("missing")
+        return if (resumes && node.content.size >= length) PartOutput(this, node, node.content.copyOf(length.toInt())) else null
+    }
+
     override fun rename(id: String, name: String): String {
         check()
         val node = nodes[id] ?: throw IOException("missing")

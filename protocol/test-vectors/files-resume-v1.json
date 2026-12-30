@@ -1,5 +1,5 @@
 {
- "description": "Resuming a file from its last verified chunk (draft files_resume_draft1, docs/protocol.md 'Resuming files'). source: the file every case uses, byte i is (i * 31) mod 251, with its size and base64 SHA-256. prefixes: base64 SHA-256 of the first 'offset' bytes; a running hash continued with the rest gives the whole file's. resumePayload: a files.resume plaintext for the transfer 'transferId' of 'size' bytes; expect is the decoded offset and prefix or 'invalid' (the sender then answers offset 0, reason invalid); a valid offset is a positive multiple of 1,048,576 (a block) not above the size, or the size itself. ackPayload: a files.resume.ack plaintext answering a files.resume of 'proposed' bytes; expect is 'resume' (continue from proposed), 'restart' (from byte zero) or 'invalid' (cancel the file, discard the partial). 'plaintext' is serialised by each platform's own encoder and 'plaintextString' is used byte for byte; 'write': true means each platform's own encoder produces the same fields. receiverDecision: a kept partial's record (its on-disk bytes are the source's first 'partLength' bytes, with 'flipByte' inverted, absent when 'partExists' is false) and a resumable files.offer at 'nowMs'; with 'afterRestart' the record is reloaded and swept first. expect.resumeAt is the offset of the files.resume the receiver sends after re-reading and checking its partial, or null for files.accept (byte zero); dropsRecord, when present, says whether the record is gone after the decision. senderDecision: the sender's answer to a files.resume from its own file (the source with 'senderFlipByte' inverted, cut to 'senderLength'; the offer's size and SHA-256 are that file's): the files.resume.ack offset and reason, from the SHA-256 of the file's first 'offset' bytes (kept at every block while hashing it for the offer, or read again). retention: kept partials (label, peer, updatedMs, inUse, verified length when it matters) and a new one saved at new.updatedMs: the labels evicted, in order (expired first, then the oldest not in use over the limits: 4 per device, 16 and 20 GiB of verified bytes in all). folderAccept and entryOffer (designed, folders only, not built yet): the folders.accept 'partial' object against the manifest's entry sizes, and an entry's files.offer 'offset' against the receiver's partial.",
+ "description": "Resuming a file from its last verified chunk (draft files_resume_draft1, docs/protocol.md 'Resuming files'). source: the file every case uses, byte i is (i * 31) mod 251, with its size and base64 SHA-256. prefixes: base64 SHA-256 of the first 'offset' bytes; a running hash continued with the rest gives the whole file's. resumePayload: a files.resume plaintext for the transfer 'transferId' of 'size' bytes; expect is the decoded offset and prefix or 'invalid' (the sender then answers offset 0, reason invalid); a valid offset is a positive multiple of 1,048,576 (a block) not above the size, or the size itself. ackPayload: a files.resume.ack plaintext answering a files.resume of 'proposed' bytes; expect is 'resume' (continue from proposed), 'restart' (from byte zero) or 'invalid' (cancel the file, discard the partial). 'plaintext' is serialised by each platform's own encoder and 'plaintextString' is used byte for byte; 'write': true means each platform's own encoder produces the same fields. receiverDecision: a kept partial's record (its on-disk bytes are the source's first 'partLength' bytes, with 'flipByte' inverted, absent when 'partExists' is false) and a resumable files.offer at 'nowMs'; with 'afterRestart' the record is reloaded and swept first. expect.resumeAt is the offset of the files.resume the receiver sends after re-reading and checking its partial, or null for files.accept (byte zero); dropsRecord, when present, says whether the record is gone after the decision. senderDecision: the sender's answer to a files.resume from its own file (the source with 'senderFlipByte' inverted, cut to 'senderLength'; the offer's size and SHA-256 are that file's): the files.resume.ack offset and reason, from the SHA-256 of the file's first 'offset' bytes (kept at every block while hashing it for the offer, or read again). retention: kept partials (label, peer, updatedMs, inUse, verified length when it matters) and a new one saved at new.updatedMs: the labels evicted, in order (expired first, then the oldest not in use over the limits: 4 per device, 16 and 20 GiB of verified bytes in all). folderAccept and entryOffer (folders only): the folders.accept 'partial' object against the manifest's entry sizes, and an entry's files.offer 'offset' against the receiver's partial. folderLayout: base64 SHA-256 over folder-layout-v1, a newline, the root name, a newline, then type, NUL, path and a newline per entry. folderResume: whether a kept journal answers a folders.offer with resume true.",
  "limits": {
   "blockBytes": 1048576,
   "lifetimeMs": 86400000,
@@ -1536,6 +1536,149 @@
    "expect": {
     "startAt": 0
    }
+  }
+ ],
+ "folderLayout": [
+  {
+   "name": "a folder with a subfolder",
+   "rootName": "Photos",
+   "entries": [
+    {
+     "type": "dir",
+     "path": "2026"
+    },
+    {
+     "type": "file",
+     "path": "2026/IMG_0001.jpg"
+    },
+    {
+     "type": "file",
+     "path": "2026/Été.mov"
+    },
+    {
+     "type": "file",
+     "path": "notes.txt"
+    }
+   ],
+   "layoutSha256": "VriH8Om39u4CcykXTkvGpEDaUSgOyuscBGIiRvUCiHk="
+  },
+  {
+   "name": "another root name",
+   "rootName": "Photos 2",
+   "entries": [
+    {
+     "type": "dir",
+     "path": "2026"
+    },
+    {
+     "type": "file",
+     "path": "2026/IMG_0001.jpg"
+    },
+    {
+     "type": "file",
+     "path": "2026/Été.mov"
+    },
+    {
+     "type": "file",
+     "path": "notes.txt"
+    }
+   ],
+   "layoutSha256": "0TXAmz9KDQwCT8C7zvySea/ciE7F3e2TPPqgBW1Hwps="
+  },
+  {
+   "name": "a file in place of the folder",
+   "rootName": "Photos",
+   "entries": [
+    {
+     "type": "file",
+     "path": "2026"
+    },
+    {
+     "type": "file",
+     "path": "notes.txt"
+    }
+   ],
+   "layoutSha256": "aGWlU8nH/CczGN/g8KamV1qdiG3A1FdAiahtw/rSyp0="
+  },
+  {
+   "name": "an empty folder",
+   "rootName": "Empty",
+   "entries": [],
+   "layoutSha256": "nc1ogNkmApagek3DAfaHuEqTmszibMrWy909KVolpPc="
+  }
+ ],
+ "folderResume": [
+  {
+   "name": "the same manifest",
+   "sameManifest": true,
+   "sameLayout": true,
+   "resumable": true,
+   "samePeer": true,
+   "sinceProgressMs": 0,
+   "expect": "resume"
+  },
+  {
+   "name": "the same manifest from a peer that does not mark it",
+   "sameManifest": true,
+   "sameLayout": true,
+   "resumable": false,
+   "samePeer": true,
+   "sinceProgressMs": 0,
+   "expect": "resume"
+  },
+  {
+   "name": "a file changed at the source",
+   "sameManifest": false,
+   "sameLayout": true,
+   "resumable": true,
+   "samePeer": true,
+   "sinceProgressMs": 0,
+   "expect": "resume"
+  },
+  {
+   "name": "a changed manifest that is not marked",
+   "sameManifest": false,
+   "sameLayout": true,
+   "resumable": false,
+   "samePeer": true,
+   "sinceProgressMs": 0,
+   "expect": "resume_unavailable"
+  },
+  {
+   "name": "other paths",
+   "sameManifest": false,
+   "sameLayout": false,
+   "resumable": true,
+   "samePeer": true,
+   "sinceProgressMs": 0,
+   "expect": "resume_unavailable"
+  },
+  {
+   "name": "another device",
+   "sameManifest": true,
+   "sameLayout": true,
+   "resumable": true,
+   "samePeer": false,
+   "sinceProgressMs": 0,
+   "expect": "resume_unavailable"
+  },
+  {
+   "name": "24 hours after the last progress",
+   "sameManifest": true,
+   "sameLayout": true,
+   "resumable": true,
+   "samePeer": true,
+   "sinceProgressMs": 86400000,
+   "expect": "resume_unavailable"
+  },
+  {
+   "name": "just inside the 24 hours",
+   "sameManifest": true,
+   "sameLayout": true,
+   "resumable": true,
+   "samePeer": true,
+   "sinceProgressMs": 86399999,
+   "expect": "resume"
   }
  ]
 }

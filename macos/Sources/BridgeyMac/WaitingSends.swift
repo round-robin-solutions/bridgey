@@ -41,6 +41,8 @@ struct WaitingSend: Codable, Equatable, Identifiable {
     var transferID: String?
     /// How often it was started without an end.
     var starts: Int?
+    /// It was on its way once and stopped: the transfer it was, whose part the device may keep.
+    var stoppedID: String?
 }
 
 /// Why something still waits.
@@ -74,6 +76,8 @@ final class WaitingSends: ObservableObject {
     private(set) var going: [WaitingSend]
     /// What waited 24 hours and leaves the list.
     var onExpired: ([WaitingSend]) -> Void = { _ in }
+    /// Cancelled while it waited to go on, so its device drops the part it kept.
+    var onGivenUp: ([WaitingSend]) -> Void = { _ in }
 
     private final class Handle {
         weak var value: SendHandle?
@@ -124,11 +128,28 @@ final class WaitingSends: ObservableObject {
     func remove(_ ids: Set<String>) -> Bool {
         let left = items.filter { !ids.contains($0.id) }
         guard left.count != items.count else { return false }
+        let gone = items.filter { ids.contains($0.id) && $0.stoppedID != nil }
         change(left)
+        if !gone.isEmpty { onGivenUp(gone) }
         return true
     }
 
-    func removeAll() { change([]) }
+    func removeAll() { remove(Set(items.map(\.id))) }
+
+    /// Files and folders that go to a connected device now, by the transfer each became. They stay here until they end, so a
+    /// dropped connection, a quit or a crash in the middle loses nothing.
+    func track(_ files: [(url: URL, transferID: String)], deviceID: String, deviceName: String) {
+        let now = Date(timeIntervalSince1970: (clock().timeIntervalSince1970 * 1000).rounded() / 1000)
+        let group = UUID().uuidString.lowercased()
+        let added = files.compactMap { file -> WaitingSend? in
+            guard let item = TrayStore.fileItem(file.url, now: now) else { return nil }
+            // What went out is sent again as it is.
+            return WaitingSend(id: item.id, group: group, deviceID: deviceID, deviceName: deviceName, kind: item.kind == .folder ? .folder : .file,
+                               name: item.name, size: item.size, addedAt: now, bookmark: item.bookmark, path: item.path, optimization: .original,
+                               stage: .sending, transferID: file.transferID, starts: 1)
+        }
+        if !added.isEmpty { change(items, going: going + added) }
+    }
 
     /// Forget device: nothing waits for it any more.
     func forget(deviceID: String) { change(items.filter { $0.deviceID != deviceID }, going: going.filter { $0.deviceID != deviceID }) }
@@ -192,6 +213,7 @@ final class WaitingSends: ObservableObject {
         let again = stopped.filter { $0.stage != .confirming }.map { item -> WaitingSend in
             var next = item
             next.stage = nil
+            next.stoppedID = item.transferID
             next.transferID = nil
             // Bridgey did not stop with it, so it does not count as a failed start.
             next.starts = item.starts.map { max($0 - 1, 0) }
@@ -237,6 +259,7 @@ final class WaitingSends: ObservableObject {
         let again = sending.filter { ($0.starts ?? 0) < Self.maximumStarts }.map { item -> WaitingSend in
             var next = item
             next.stage = nil
+            next.stoppedID = item.transferID
             next.transferID = nil
             return next
         }
@@ -326,9 +349,10 @@ enum WaitingText {
     }
 
     /// The whole line, by why it waits. `texts`: only texts wait, so it is Clipboard that is off.
-    static func line(_ device: String, _ reason: WaitingReason, texts: Bool = false) -> String {
+    /// `stopped`: everything it speaks of was on its way once.
+    static func line(_ device: String, _ reason: WaitingReason, texts: Bool = false, stopped: Bool = false) -> String {
         switch reason {
-        case .away: whenBack(device)
+        case .away: stopped ? FolderText.waiting : whenBack(device)
         case .held: String(format: L10n.text("waiting.held", fallback: "Sends once you connect %@"), device)
         case .off: String(format: texts ? L10n.text("stream.clip.off", fallback: "Clipboard is off on %@")
                                   : L10n.text("transfers.window.reason.filesOff", fallback: "Files is off on %@"), device)
@@ -406,7 +430,11 @@ extension PairingCoordinator {
     func sendWaiting(to deviceID: String) {
         waitingSends.expire()
         let files = isFeatureAvailable(.files, for: deviceID), clipboard = isFeatureAvailable(.clipboard, for: deviceID)
-        let (taken, handles) = waitingSends.take(for: deviceID) { $0.kind == .text ? clipboard : files }
+        let (taken, handles) = waitingSends.take(for: deviceID) { item in
+            // One that was cut off goes on by itself only while that is on.
+            if item.stoppedID != nil, !settings.autoResumeFiles { return false }
+            return item.kind == .text ? clipboard : files
+        }
         guard !taken.isEmpty else { return }
         var failed: [WaitingSend] = []
         var order: [String] = []

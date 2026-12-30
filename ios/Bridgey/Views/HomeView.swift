@@ -582,7 +582,8 @@ private struct FolderCard: View {
 
     var body: some View {
         ProgressCard(symbol: "folder", title: folder.name,
-                     detail: folder.files > 0 ? String(localized: "\(folder.done) of \(folder.files) sent") : String(localized: "To \(folder.deviceName)"),
+                     detail: folder.paused ? String(localized: "Waiting to continue")
+                         : folder.files > 0 ? String(localized: "\(folder.done) of \(folder.files) sent") : String(localized: "To \(folder.deviceName)"),
                      fraction: folder.fraction) { model.cancel(folder) }
     }
 }

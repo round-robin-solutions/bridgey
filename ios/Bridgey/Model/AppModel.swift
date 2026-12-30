@@ -162,6 +162,9 @@ final class AppModel: ObservableObject {
         lanes = [:]
         applyHolds()
         try? client?.setMediaViewer(true)
+        // Single files that were cut off are this app's to send again (waitForDevice), so they never go twice; the client goes on
+        // with folders by itself.
+        try? client?.resumeFoldersOnly()
         running = true
         for feature in features { feature.clientChanged(client) }
         reloadWaiting()
@@ -476,7 +479,7 @@ final class AppModel: ObservableObject {
             update(id) { $0.battery = e.status >= 0 ? BatteryLevel(level: Int(e.status), charging: e.id == 1) : nil }
         case .phoneFiles:
             // A folder from here (send_folder). The rest is PhoneFilesModel's.
-            if e.name == "upload" { folderChanged(e.json) }
+            if e.name == "upload" { folderChanged(e.json, from: e.deviceID) }
         case .findRequested, .findState, .notification, .notificationRemoved, .codesStatus, .codesAdvertise, .mediaCommand,
              .connectState, .sms, .calls, .screen, .display, .share, .media:
             // The features handle these (AlertsModel, MessagesModel, CallsModel, ScreenModel, ShareScreenModel, MediaModel).
@@ -516,6 +519,7 @@ final class AppModel: ObservableObject {
         case "changed": String(localized: "The file changed while Bridgey was reading it. Try again when it has finished.")
         case "too_large": tooLarge(limitGB)
         case "interrupted", "not_connected", "stopped": String(localized: "The connection ended first.")
+        case "expired": String(localized: "Waited 24 hours")
         default: String(localized: "It didn’t finish.")
         }
     }
@@ -799,8 +803,15 @@ final class AppModel: ObservableObject {
 
     private var folderCopies: [String: URL] = [:]
 
-    private func folderChanged(_ json: [String: Any]) {
-        guard let id = json["uploadId"] as? String, let i = folders.firstIndex(where: { $0.id == id }) else { return }
+    private func folderChanged(_ json: [String: Any], from deviceID: String?) {
+        guard let id = json["uploadId"] as? String else { return }
+        let paused = json["state"] as? String == "paused"
+        // One from before iOS suspended Bridgey. Phone files shows its own uploads (they name a destination).
+        if paused, !folders.contains(where: { $0.id == id }), !(json["destination"] is [String: Any]), let deviceID, let root = json["rootName"] as? String {
+            folders.append(FolderSend(id: id, deviceID: deviceID, deviceName: name(of: deviceID), name: root))
+        }
+        guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[i].paused = paused
         func number(_ key: String) -> Int64 { (json[key] as? NSNumber)?.int64Value ?? 0 }
         folders[i].files = Int(number("files"))
         folders[i].done = Int(number("filesDone"))
@@ -808,7 +819,7 @@ final class AppModel: ObservableObject {
         folders[i].total = number("total")
         let outcome: String?
         switch json["state"] as? String {
-        case "queued", "hashing", "offered", "waiting", "sending", "finishing": return
+        case "queued", "hashing", "offered", "waiting", "sending", "finishing", "paused": return
         case "done": outcome = nil
         case "incomplete": outcome = String(localized: "\(folders[i].done) of \(folders[i].files) files arrived.")
         case "cancelled": outcome = String(localized: "Cancelled.")

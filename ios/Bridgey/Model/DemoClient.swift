@@ -86,6 +86,7 @@ final class DemoClient: CoreClient {
     func setLinksOpen(_ on: Bool) throws {}
     func hold(_ deviceID: String, on: Bool) throws {}
     func setMediaViewer(_ on: Bool) throws {}
+    func resumeFoldersOnly() throws {}
 
     /// Fills the model for one screenshot: `home`, `pair`, `empty`, `setup`, `settings`.
     @MainActor

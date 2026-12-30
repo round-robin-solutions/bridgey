@@ -8,8 +8,8 @@ import org.json.JSONObject
 /**
  * The sender's journal of a folder sent from this phone (4.7, phone to Mac): the hashed manifest with each
  * file's content URI, so the folder resumes after a disconnect or an app restart without hashing again, and
- * the entries the receiver confirmed. `no_backup/folder-sends/<id>.plan` (written once at accept) and
- * `<id>.done` (appended, one entry index per line), both owner-only. Deleted when the folder ends, after 24 hours
+ * the entries the receiver confirmed. `no_backup/folder-sends/<id>.plan` (written before the offer, and again when files
+ * changed) and `<id>.done` (appended: `a` once the receiver accepted, then one entry index per line), both owner-only. Deleted when the folder ends, after 24 hours
  * without progress, and on Forget device. Holds names and URIs: never logged, never backed up.
  */
 class FolderSendJournals(private val directory: File, private val clock: () -> Long = System::currentTimeMillis) {
@@ -26,7 +26,9 @@ class FolderSendJournals(private val directory: File, private val clock: () -> L
         val releaseTree: String?,
     )
 
-    class Record(val header: Header, val entries: List<ManifestEntry>, val sources: List<String?>, val done: Set<Int>, val lastProgressMillis: Long)
+    class Record(val header: Header, val entries: List<ManifestEntry>, val sources: List<String?>, val done: Set<Int>, val lastProgressMillis: Long,
+        /** The receiver accepted it once, so it is resumed; until then it is offered as new. */
+        val accepted: Boolean = true)
 
     private fun plan(id: String) = File(directory, "$id.plan")
     private fun done(id: String) = File(directory, "$id.done")
@@ -37,6 +39,8 @@ class FolderSendJournals(private val directory: File, private val clock: () -> L
             .put("v", 1).put("id", header.folderTransferId).put("peer", header.peerId).put("peerName", header.peerName)
             .put("root", header.rootName).put("into", header.into).put("download", header.downloadRequestId ?: JSONObject.NULL)
             .put("skipped", header.skipped.toJson()).put("created", header.createdAtMillis).put("release", header.releaseTree ?: JSONObject.NULL)
+            // Older builds wrote a plan only once it was accepted, without this.
+            .put("marksAccept", true)
             .put("entries", JSONArray().apply {
                 entries.forEachIndexed { index, entry ->
                     put(JSONArray().put(entry.type.wire).put(entry.path).put(entry.size).put(entry.sha256 ?: "").put(entry.modified ?: -1L)
@@ -59,6 +63,13 @@ class FolderSendJournals(private val directory: File, private val clock: () -> L
         target.setLastModified(clock())
     }
 
+    /** The receiver took the folder: from here it is resumed. */
+    fun markAccepted(id: String) {
+        if (!plan(id).isFile) return
+        FileOutputStream(done(id), true).use { it.write("a\n".toByteArray()) }
+        done(id).setLastModified(clock())
+    }
+
     fun markDone(id: String, entries: Collection<Int>) {
         val file = done(id)
         if (!plan(id).isFile || entries.isEmpty()) return
@@ -79,14 +90,15 @@ class FolderSendJournals(private val directory: File, private val clock: () -> L
             sources += item.getString(5).ifEmpty { null }
         }
         val doneFile = done(id)
-        val done = if (doneFile.isFile) doneFile.readLines().mapNotNullTo(HashSet()) { it.trim().toIntOrNull()?.takeIf { index -> index in entries.indices } } else emptySet()
+        val lines = if (doneFile.isFile) doneFile.readLines() else emptyList()
+        val done = if (doneFile.isFile) lines.mapNotNullTo(HashSet()) { it.trim().toIntOrNull()?.takeIf { index -> index in entries.indices } } else emptySet()
         val header = Header(
             json.getString("id"), json.getString("peer"), json.optString("peerName"), json.getString("root"), json.optBoolean("into"),
             if (json.isNull("download")) null else json.optString("download"), SkippedCounts.parse(json.optJSONObject("skipped")),
             json.optLong("created"), if (json.isNull("release")) null else json.optString("release"),
         )
         val last = maxOf(plan(id).lastModified(), doneFile.lastModified())
-        Record(header, entries, sources, done, last)
+        Record(header, entries, sources, done, last, accepted = !json.optBoolean("marksAccept") || "a" in lines || done.isNotEmpty())
     }.getOrNull()
 
     /**

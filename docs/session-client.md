@@ -30,7 +30,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 | Text messages (`sms_draft1`: conversations, sync, sends, MMS pictures, contacts, Mark as read, Block on phone) | phone side | yes | none | yes, the desktop side (`sms.rs`): the Mac's sync rules and cache, kept in the host's storage |
 | The Calls window (`dialer_draft1`: status, contact search, recent calls, calls through the phone or its WhatsApp) and calls (`calls.request`) | phone side | yes | none | yes, the desktop side (`calls.rs`): the Mac's search, list and SIM rules; memory only |
 | Contacts and call history kept on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`) | phone side | yes | none | yes, the desktop side (`phonebook.rs`): the Mac's sync, cache and number rules; the caches are in the host's storage |
-| Phone files (`files_browse_draft1`: places, folders, photos and recent documents, thumbnails) and folders from the phone (`folders_draft1` receiving, `into` downloads) and to it (`into` uploads) | phone side | yes | none | yes, the desktop side (`phone_files.rs`, `folders.rs`): files to the folder being browsed; no folder journal or resume yet |
+| Phone files (`files_browse_draft1`: places, folders, photos and recent documents, thumbnails) and folders from the phone (`folders_draft1` receiving, `into` downloads) and to it (`into` uploads) | phone side | yes | none | yes, the desktop side (`phone_files.rs`, `folders.rs`): files to the folder being browsed; both directions resume, also after a restart (`phone_files/journal.rs`) |
 | The phone's screen and control of it (`screen_draft1`, `phone_control_draft1`: requests, the stream, frames, acknowledgements, control input on the shared contract) | phone side | yes | `rust/proto` contract only | yes, the viewer and controller side (`screen.rs`); frames go to the host through `bridgey_screen_frame`, never the event queue |
 | A Mac's screen and control of it (`screen_control_draft1`, `display.*`: requests, the stream, frames, acknowledgements, control input on the shared contract) | viewer | source | `rust/proto` contract only | yes, the viewer and controller side (`display.rs`); frames go to the host through `bridgey_screen_frame`; this device says it is a viewer and controller, never a source or an input host |
 | This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android phone) | source to computers, viewer of Macs | source to phones, viewer of phones | `rust/proto` contract | yes, the source side, view only (`share.rs`); the host captures and encodes. iOS uses it; Windows and Linux do not capture yet ([below](#not-covered-yet)) |
@@ -75,6 +75,11 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   in the C ABI yet) an interrupted file over 1 MiB keeps its verified partial for 24 hours, its record in the host's
   storage under `file-resume`, and the next send of the same file continues after it. `FileProgress` then starts at
   the resume offset.
+- A single file that was cut off goes on by itself (`sends.rs`, on by default; `Config::auto_resume`,
+  `bridgey_set_auto_resume`), also after a restart, for 24 hours. Its `FileFailed` then says `waiting`, which is not an
+  end: the same transfer ID continues, or ends with `expired`. `bridgey_retry_file` tries now, and cancelling the
+  transfer also removes the partial on the other device. The list is in the host's storage under `send-resume`
+  ([file-resume.md](file-resume.md#after-a-restart)).
 - Battery and find device: `bridgey_set_battery`, `bridgey_find`, `bridgey_find_stopped`, and the `Battery`,
   `FindRequested` and `FindState` events.
 - The phone's own features (`phone.rs`, one module per area) take JSON commands through
@@ -120,7 +125,8 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   under a name the folder receiver chose in that folder, and a clash becomes "name (1).ext"; nothing is merged or
   overwritten. A folder the phone sends on its own lands in the receive folder under its own (numbered) name. An
   upload offers the files with `into` to the folder being browsed, each name made portable. A folder that breaks off
-  is not resumed (the phone hears `resume_unavailable`); the files saved stay. The host advertises
+  has the state `paused` and goes on by itself, inside its cut-off file, also after a restart; `already` says how many
+  bytes were there. `retry_upload` tries now and `waiting` lists what is paused. The host advertises
   `folders_receive_draft1` with Files (a switch, so iOS sends nothing new).
 - The phone's screen (area 4, `screen.rs`) follows the Mac's viewer: `request` asks (one open request per phone, at
   most every 3 s, 2 minutes to answer); the phone's `screen.status` arrives as `status` (with `needs`: `unlock`,
@@ -194,6 +200,8 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   one machine that pair, exchange clipboard text both ways, wait for Allow pairing, refuse a wrong code, reconnect
   after a restart, refuse a changed identity, pair when both people start at once, and forget. The C ABI is tested
   the way a host calls it, including host storage callbacks.
+- `tests/folder_resume.rs`: folders and single files that go on after a cut and a restart, a source that changed, a cancel
+  while away, damaged resume data and a peer without the resume marks.
 - `tests/files.rs`: files both ways, in order, up to 4 at once, refused, cancelled, changed after hashing; links; manual connect;
   devices the host finds and loses. `tests/files_fast.rs`: binary frames both ways next to JSON chunks, Windows
   names, cancels from either end, a dropped connection, two devices sending 24 MB to each other at once, battery
@@ -300,5 +308,5 @@ Never log the link: it is the invite.
 - A live pairing with the shipping apps on real devices or an emulator; the checks above are on the wire format
   and shared code.
 - Tailnet discovery (Tailscale's own addresses are learned through `connect.addresses`).
-- Clipboard files, sending folders with a root, resuming a folder, and resuming a file.
+- Clipboard files and settings sync.
 - Link-local IPv6 addresses from DNS-SD are skipped (no scope ID is tracked).

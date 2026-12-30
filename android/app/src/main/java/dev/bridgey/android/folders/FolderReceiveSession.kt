@@ -2,7 +2,11 @@ package dev.bridgey.android.folders
 
 import java.io.IOException
 import java.io.OutputStream
+import dev.bridgey.android.FileResume
+import dev.bridgey.android.RunningHash
+import java.io.InterruptedIOException
 import java.security.MessageDigest
+import java.util.Base64
 import org.json.JSONObject
 
 /** How a folder session talks to its device. Encrypted payloads, and the outer-only file acknowledgements. */
@@ -12,6 +16,9 @@ interface FolderLink {
 
     /** files.accept, files.chunk.ack, files.complete.ack, files.cancel.ack and folders.cancel.ack: outer only. */
     fun sendOuter(kind: String, transferId: String, sequence: Long? = null)
+
+    /** files_resume_draft1 at both ends: a file that is cut off goes on where it stopped. */
+    val resumesInsideFiles: Boolean get() = false
 }
 
 /** What the session tells the app: the row, the phone's questions and the end. Called on the storage thread. */
@@ -59,6 +66,9 @@ class FolderReceiveSession(
 ) {
     enum class Phase { MANIFEST, ASK_DESTINATION, ASK_CONFLICT_HERE, ASK_CONFLICT_ON_SENDER, RECEIVING, DONE }
 
+    /** The cut-off file of a folder that goes on: read again, and offered to the sender as `partial`. */
+    private class KeptPart(val index: Int, val fileId: String, val name: String, val length: Long, val prefix: ByteArray, val digest: MessageDigest)
+
     val id: String get() = offer.folderTransferId
 
     @Volatile var phase: Phase = Phase.MANIFEST
@@ -96,6 +106,11 @@ class FolderReceiveSession(
     private val dropped = HashSet<String>()
     private var lastEntry = -1
     private var current: Incoming? = null
+    private var kept: KeptPart? = null
+    private var alreadyThere = 0L
+
+    /** Set at once by a cancel or a disconnect, so a long read of the cut-off file stops. */
+    @Volatile private var stopping = false
     private val failures = ArrayList<FolderFailure>()
     private var failedCount = 0
     private var createdFolders = 0
@@ -127,10 +142,13 @@ class FolderReceiveSession(
         val replaceId: String?,
         val renamed: Boolean,
         val output: OutputStream,
+        /** Bytes it went on from (files_resume_draft1), and their running hash. */
+        val from: Long,
+        val hash: RunningHash,
     ) {
-        val digest: MessageDigest = MessageDigest.getInstance("SHA-256")
-        var received = 0L
+        var received = from
         var nextSequence = 0L
+        var recordedAt = from
     }
 
     // Events. Socket messages keep their order ([FolderWorker.post]); the rest go first ([FolderWorker.postControl]).
@@ -145,12 +163,18 @@ class FolderReceiveSession(
     fun fileComplete(transferId: String, sha256: String) = env.worker.post { onFileComplete(transferId, sha256) }
     fun fileCancelled(transferId: String) = env.worker.post { onFileCancelled(transferId) }
     fun folderComplete(payload: FolderCompletePayload) = env.worker.post { onFolderComplete(payload) }
-    fun cancelledBySender(payload: FolderCancelPayload) = env.worker.postControl { onCancelledBySender(payload) }
+    fun cancelledBySender(payload: FolderCancelPayload) {
+        stopping = true
+        env.worker.postControl { onCancelledBySender(payload) }
+    }
     fun answerDestination(answer: DestinationAnswer) = env.worker.postControl { onDestinationAnswer(answer) }
     fun answerConflict(answer: ConflictChoice) = env.worker.postControl { onConflictAnswer(answer) }
 
     /** Cancel on this phone: the row's Cancel, or Cancel in a question sheet. */
-    fun cancelHere() = env.worker.postControl { onCancelHere() }
+    fun cancelHere() {
+        stopping = true
+        env.worker.postControl { onCancelHere() }
+    }
 
     /** A folder message that decrypted but is invalid: rejected before the accept, cancelled after it. */
     fun invalidMessage() = env.worker.postControl {
@@ -162,7 +186,10 @@ class FolderReceiveSession(
     }
 
     /** The device disconnected. */
-    fun interrupt() = env.worker.postControl { onInterrupted() }
+    fun interrupt() {
+        stopping = true
+        env.worker.postControl { onInterrupted() }
+    }
 
     /** Whether a per-file transfer of this folder is being dropped (its chunks are ignored quietly). */
     fun owns(transferId: String): Boolean = transferId in ownedTransfers
@@ -457,6 +484,7 @@ class FolderReceiveSession(
                 id,
                 FolderJournals.Header(
                     peerId, offer.manifestSha256, env.clock(), place!!.placeId, choice, rootName, opened.uriOf(rootId!!), targetLabel, place!!.oneOffTree,
+                    FolderLayout.compute(offer.rootName, entries), offer.fileCount, offer.totalSize,
                 ),
             )
         }.getOrNull()
@@ -471,8 +499,8 @@ class FolderReceiveSession(
         listener.question(null)
         cancelTimer()
         val free = runCatching { store?.freeBytes() }.getOrNull()
-        link.send(FolderKinds.ACCEPT, FolderAcceptPayload(id, rootName, targetLabel, choice, bitmap, free).toJson())
-        log("accepted choice=${choice.wire} resume=${bitmap != null}")
+        link.send(FolderKinds.ACCEPT, FolderAcceptPayload(id, rootName, targetLabel, choice, bitmap, free, kept?.let { FolderPartial(it.index, it.length, it.prefix) }).toJson())
+        log("accepted choice=${choice.wire} resume=${bitmap != null} inside=${kept != null}")
         emit(force = true)
     }
 
@@ -481,7 +509,11 @@ class FolderReceiveSession(
     private fun resume() {
         val journals = env.journals ?: return reject(FolderCodes.RESUME_UNAVAILABLE)
         val record = journals.read(id)
-        if (record == null || record.header.peerId != peerId || record.header.manifestSha256 != offer.manifestSha256 ||
+        val marked = offer.resumable && link.resumesInsideFiles
+        // The manifest it knows, or one where only files changed that the sender marked so.
+        val matches = record != null && (record.header.manifestSha256 == offer.manifestSha256 ||
+            (marked && record.header.layoutSha256.isNotEmpty() && record.header.layoutSha256 == FolderLayout.compute(offer.rootName, entries)))
+        if (record == null || record.header.peerId != peerId || !matches ||
             !FolderTimeouts.canResume(record.lastProgressMillis, env.clock())
         ) return reject(FolderCodes.RESUME_UNAVAILABLE)
         val chosen = (record.header.oneOffTree?.let(env.places::oneOff) ?: env.places.place(record.header.placeId))
@@ -508,8 +540,73 @@ class FolderReceiveSession(
             bytesDone += entries[index].size
         }
         journal = journals.reopen(id)
+        repaired.kept.forEach { (index, part) ->
+            if (stopping) return@forEach
+            val again = if (marked && kept == null) readAgain(index, part) else null
+            if (again != null) kept = again else dropPart(index, opened.idOf(part.uri))
+        }
+        // Cancelled or disconnected while it read: what follows on this thread ends the folder.
+        if (stopping) return
+        kept?.let { bytesDone += it.length }
+        alreadyThere = bytesDone
         val bitmap = CompletedBitmap.encode(entries.size) { it in done || it in doneDirs }
         beginReceiving(bitmap)
+    }
+
+    /**
+     * The cut-off file, when the manifest still has it with that very content and its bytes are what the journal says. It is
+     * looked up in its folder by the name part files have, so a damaged journal cannot point anywhere else.
+     */
+    private fun readAgain(index: Int, part: FolderJournals.Kept): KeptPart? {
+        val opened = store ?: return null
+        val entry = entries.getOrNull(index)?.takeIf { !it.isDirectory && index !in done && it.size == part.size && it.sha256 == part.sha256 } ?: return null
+        if (part.length % FileResume.BLOCK != 0L && part.length != part.size) return null
+        val parentId = dirIds[FolderPaths.parent(entry.path)] ?: return null
+        val fileId = opened.idOf(part.uri) ?: return null
+        return try {
+            val node = listing(parentId).values.firstOrNull { it.id == fileId && !it.isDirectory && it.name.endsWith(PART_SUFFIX) } ?: return null
+            // The sender waits 15 seconds for a first answer, and 120 more for each of these.
+            link.sendOuter("files.resume.wait", id)
+            var toldAt = env.clock()
+            val (digest, prefix) = opened.openInput(fileId).use { input ->
+                RunningHash.prefixOf(input, part.length) {
+                    if (stopping) throw InterruptedIOException("stopped")
+                    if (env.clock() - toldAt >= FileResume.WAIT_EVERY_MILLIS) {
+                        toldAt = env.clock()
+                        link.sendOuter("files.resume.wait", id)
+                    }
+                }
+            }
+            if (!MessageDigest.isEqual(prefix, FileResume.hash32(part.prefixSha256))) return null
+            KeptPart(index, fileId, node.name, part.length, prefix, digest)
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    /** A cut-off file that will not go on: it and its line go. */
+    private fun dropPart(index: Int, fileId: String?) {
+        // Stopped in the middle of reading it: it stays for the next time.
+        if (stopping) return
+        val opened = store ?: return
+        val siblings = entries.getOrNull(index)?.let { dirIds[FolderPaths.parent(it.path)] }?.let { runCatching { listing(it) }.getOrNull() }
+        if (fileId != null && siblings?.values?.any { it.id == fileId && it.name.endsWith(PART_SUFFIX) } == true) {
+            runCatching { opened.delete(fileId) }
+            siblings.values.removeAll { it.id == fileId }
+        }
+        runCatching { journal?.abandoned(index) }
+    }
+
+    /** The cut-off file the sender did not come back to, or gave up. */
+    private fun dropKept() {
+        val part = kept ?: return
+        kept = null
+        bytesDone -= part.length
+        runCatching { store?.delete(part.fileId) }
+        listings.values.forEach { siblings -> siblings.values.removeAll { it.id == part.fileId } }
+        runCatching { journal?.abandoned(part.index) }
     }
 
     // Files (4.6).
@@ -525,6 +622,14 @@ class FolderReceiveSession(
             size != entry.size || sha256 != entry.sha256
         ) return entryFailed(index, transferId, FolderCodes.INVALID_MESSAGE)
         lastEntry = index
+        // Chunks may start only where this phone said it stopped, and only for that file.
+        val again = kept?.takeIf { it.index == index }
+        if (fields.offset != null && fields.offset != again?.length) {
+            if (again != null) dropKept()
+            return entryFailed(index, transferId, FolderCodes.INVALID_MESSAGE)
+        }
+        if (fields.offset == null && again != null) dropKept()
+        val goesOn = again.takeIf { fields.offset != null }
         ensureDirs(index)
         if (phase != Phase.RECEIVING) return
         val parentPath = FolderPaths.parent(entry.path)
@@ -551,6 +656,19 @@ class FolderReceiveSession(
                 }
             }
             val usesPart = replaceId != null || entry.size > FolderLimits.PART_FILE_THRESHOLD
+            if (goesOn != null) {
+                if (replaceId == null) siblings[caseKey(finalName)] = TreeNode("", finalName, false)
+                val output = opened.openAgain(goesOn.fileId, goesOn.length)
+                if (output == null) {
+                    dropKept()
+                    return entryFailed(index, transferId, FolderCodes.IO_ERROR)
+                }
+                kept = null
+                current = Incoming(transferId, index, entry, parentId, goesOn.fileId, goesOn.name, finalName, true, replaceId, renamed, output,
+                    goesOn.length, RunningHash.resumed(goesOn.digest, goesOn.length, goesOn.prefix))
+                link.sendOuter("files.accept", transferId)
+                return emit(force = true)
+            }
             val writeName = if (usesPart) ConflictNames.firstFree(".$finalName.bridgey-part", isDirectory = false) { it in siblings } else finalName
             if (replaceId == null) siblings[caseKey(finalName)] = TreeNode("", finalName, false)
             if (usesPart) siblings[caseKey(writeName)] = TreeNode("", writeName, false)
@@ -558,12 +676,12 @@ class FolderReceiveSession(
             if (usesPart) siblings[caseKey(writeName)] = TreeNode(fileId, writeName, false) else siblings[caseKey(finalName)] = TreeNode(fileId, finalName, false)
             journal?.part(index, opened.uriOf(fileId))
             val output = try {
-                opened.openOutput(fileId)
+                if (usesPart) opened.openPart(fileId) else opened.openOutput(fileId)
             } catch (error: IOException) {
                 runCatching { opened.delete(fileId) }
                 throw error
             }
-            current = Incoming(transferId, index, entry, parentId, fileId, writeName, finalName, usesPart, replaceId, renamed, output)
+            current = Incoming(transferId, index, entry, parentId, fileId, writeName, finalName, usesPart, replaceId, renamed, output, 0L, RunningHash(keepAll = false))
         } catch (error: IOException) {
             return storageFailure(index, transferId, error)
         } catch (error: SecurityException) {
@@ -584,10 +702,12 @@ class FolderReceiveSession(
         } catch (error: IOException) {
             return failCurrent(incoming, storageErrorCode(error))
         }
-        incoming.digest.update(bytes)
+        incoming.hash.update(bytes)
         incoming.received += bytes.size
         incoming.nextSequence++
         bytesDone += bytes.size
+        // A crash loses at most this much of a long file.
+        if (incoming.received - incoming.recordedAt >= FileResume.CHECKPOINT_EVERY) record(incoming)
         link.sendOuter("files.chunk.ack", transferId, sequence)
         emit()
     }
@@ -601,7 +721,7 @@ class FolderReceiveSession(
         } catch (error: IOException) {
             return failCurrent(incoming, storageErrorCode(error))
         }
-        val actual = java.util.Base64.getEncoder().encodeToString(incoming.digest.digest())
+        val actual = java.util.Base64.getEncoder().encodeToString(incoming.hash.finish())
         val expected = incoming.entry.sha256
         if (incoming.received != incoming.entry.size || sha256 != expected || actual != expected) {
             return failCurrent(incoming, FolderCodes.VERIFICATION_FAILED, closed = true)
@@ -708,6 +828,7 @@ class FolderReceiveSession(
         if (phase != Phase.RECEIVING) return
         current?.let { failCurrent(it, FolderCodes.INVALID_MESSAGE) }
         if (phase != Phase.RECEIVING) return
+        dropKept()
         ensureDirs(entries.size)
         if (phase != Phase.RECEIVING) return
         // Folders with nothing inside: the MediaStore fallback can only try to keep them.
@@ -762,7 +883,20 @@ class FolderReceiveSession(
         entryFailed(incoming.index, incoming.transferId, code)
     }
 
-    /** Deletes a file that did not finish; the cut-off file restarts on resume. */
+    /** The journal names what of this file is on stable storage. False when there is nothing worth keeping. */
+    private fun record(incoming: Incoming): Boolean {
+        if (!incoming.usesPart || !FileResume.resumable(incoming.entry.size) || !link.resumesInsideFiles) return false
+        val writer = journal ?: return false
+        val (length, prefix) = incoming.hash.checkpoint(incoming.entry.size)
+        if (length <= 0 || (incoming.output as? SyncableOutput)?.sync() != true) return false
+        incoming.recordedAt = incoming.received
+        return runCatching {
+            writer.kept(incoming.index, FolderJournals.Kept(store!!.uriOf(incoming.fileId), incoming.entry.size, incoming.entry.sha256.orEmpty(),
+                length, Base64.getEncoder().encodeToString(prefix)))
+        }.isSuccess
+    }
+
+    /** Deletes a file that did not finish. */
     private fun discard(incoming: Incoming, closed: Boolean) {
         if (!closed) runCatching { incoming.output.close() }
         runCatching { store?.delete(incoming.fileId) }
@@ -809,6 +943,7 @@ class FolderReceiveSession(
         }
         val accepted = rootId != null
         abandonCurrent()
+        dropCutOff()
         dropJournal()
         link.sendOuter(FolderKinds.CANCEL_ACK, id)
         log("cancelled by sender reason=${payload.reason}")
@@ -828,6 +963,14 @@ class FolderReceiveSession(
 
     private fun onInterrupted() {
         if (phase == Phase.DONE) return
+        current?.let { incoming ->
+            // The cut-off file stays for when the folder goes on; one with nothing to keep goes, as before.
+            if (record(incoming)) {
+                dropped += incoming.transferId
+                runCatching { incoming.output.close() }
+                current = null
+            }
+        }
         abandonCurrent()
         val resumable = rootId != null && journal != null
         runCatching { journal?.close() }
@@ -844,9 +987,17 @@ class FolderReceiveSession(
         current = null
     }
 
+    /** A cancel takes the cut-off file of an earlier attempt too, also one this attempt had not read yet. */
+    private fun dropCutOff() {
+        dropKept()
+        val opened = store ?: return
+        env.journals?.read(id)?.takeIf { it.kept.isNotEmpty() }?.let { env.journals.repair(it, opened, keepParts = false) }
+    }
+
     /** Sends folders.cancel and ends. Completed files stay; the file in progress is deleted; the journal goes. */
     private fun cancel(reason: String, code: String?, end: FolderEnd, here: Boolean) {
         abandonCurrent()
+        dropCutOff()
         link.send(FolderKinds.CANCEL, FolderCancelPayload(id, reason, code).toJson(), outerTransferId = id)
         dropJournal()
         log("cancelled reason=$reason code=${code ?: "none"}")
@@ -941,6 +1092,7 @@ class FolderReceiveSession(
             skipped = offer.skipped,
             emptyFoldersSkipped = emptyFoldersSkipped,
             bytesPerSecond = bytesPerSecond,
+            alreadyThere = alreadyThere,
             rootUri = rootId?.let { root -> store?.uriOf(root)?.takeIf { it.startsWith("content://") } },
         )
     }
@@ -968,5 +1120,6 @@ class FolderReceiveSession(
         const val EMIT_INTERVAL_MILLIS = 250L
         const val MAX_RECENT = 200
         const val MAX_SHOWN_FAILURES = 50
+        private const val PART_SUFFIX = ".bridgey-part"
     }
 }

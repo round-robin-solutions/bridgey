@@ -554,6 +554,17 @@ int32_t bridgey_find_stopped(uint64_t handle, const char *device_id);
 int32_t bridgey_set_fast_transfers(uint64_t handle,
                                    uint8_t on);
 
+// Whether interrupted files and folders go on by themselves when their device is back, also after a restart: on by
+// default. A file that waits ends its run with BRIDGEY_EVENT_KIND_FILE_FAILED and the reason `waiting`; the same transfer
+// goes on later. 0 ends an interrupted file with `interrupted`, for the host to send again.
+int32_t bridgey_set_auto_resume(uint64_t handle,
+                                uint8_t on);
+
+// Retry for a file that waits (the reason `waiting`): it goes now, when its device is connected. bridgey_cancel_file gives
+// it up, on both devices.
+int32_t bridgey_retry_file(uint64_t handle,
+                           uint64_t transfer);
+
 // Dismisses a phone notification on the phone.
 //
 // # Safety

@@ -263,6 +263,8 @@ data class FolderOfferPayload(
     val into: Boolean = false,
     /** Files 2.0: this offer answers the receiver's places.download. */
     val downloadRequestId: String? = null,
+    /** files_resume_draft1, only with [resume]: the answer may name a partial, and changed files have their new hash. */
+    val resumable: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().put("version", 1).put("folderTransferId", folderTransferId).put("rootName", rootName)
         .put("fileCount", fileCount).put("folderCount", folderCount).put("totalSize", totalSize).put("pageCount", pageCount)
@@ -271,6 +273,7 @@ data class FolderOfferPayload(
         .apply {
             if (into) put("into", true)
             downloadRequestId?.let { put("downloadRequestId", it) }
+            if (resume && resumable) put("resumable", true)
         }
 
     companion object {
@@ -305,7 +308,8 @@ data class FolderOfferPayload(
             val downloadRequestId = json.stringOrNull("downloadRequestId")
             if (downloadRequestId != null && !isWireId(downloadRequestId)) return invalid
             return Result.Valid(FolderOfferPayload(id, rootName, fileCount, folderCount, totalSize, pageCount, digest, destination,
-                json.opt("resume") == true, SkippedCounts.parse(json.optJSONObject("skipped")), json.opt("into") == true, downloadRequestId))
+                json.opt("resume") == true, SkippedCounts.parse(json.optJSONObject("skipped")), json.opt("into") == true, downloadRequestId,
+                json.opt("resume") == true && json.opt("resumable") == true))
         }
     }
 }
@@ -399,10 +403,34 @@ data class FolderAcceptPayload(
     val completedBitmap: String?,
     /** Free bytes of the chosen destination's storage, best effort. */
     val freeBytes: Long? = null,
+    /** files_resume_draft1: the interrupted entry and what the receiver holds of it. */
+    val partial: FolderPartial? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().put("version", 1).put("folderTransferId", folderTransferId).put("rootName", rootName)
         .put("destinationLabel", destinationLabel.take(FolderLimits.MAX_DESTINATION_LABEL_CHARS)).put("choice", choice.wire)
         .put("completedBitmap", completedBitmap.orNull()).put("freeBytes", freeBytes.orNull())
+        .apply { partial?.let { put("partial", it.toJson()) } }
+}
+
+/** `partial` of folders.accept: the first [offset] bytes of [entry] are there, and this is their SHA-256. */
+class FolderPartial(val entry: Int, val offset: Long, val prefix: ByteArray) {
+    fun toJson(): JSONObject = JSONObject().put("entry", entry).put("offset", offset)
+        .put("prefixSha256", java.util.Base64.getEncoder().encodeToString(prefix))
+
+    companion object {
+        /** Null for null and for anything that is not a partial; the entry's own size is checked by [fits]. */
+        fun parse(value: Any?): FolderPartial? {
+            val json = value as? JSONObject ?: return null
+            val entry = dev.bridgey.android.jsonInteger(json.opt("entry"))?.takeIf { it in 0..Int.MAX_VALUE } ?: return null
+            val offset = dev.bridgey.android.jsonInteger(json.opt("offset")) ?: return null
+            val prefix = dev.bridgey.android.FileResume.hash32(json.opt("prefixSha256") as? String) ?: return null
+            return FolderPartial(entry.toInt(), offset, prefix)
+        }
+    }
+
+    /** The rules of files.resume against the entry's [size]; null when the manifest has no such file. */
+    fun fits(size: Long?): Boolean =
+        size != null && offset in 1..size && (offset % dev.bridgey.android.FileResume.BLOCK == 0L || offset == size)
 }
 
 fun foldersRejectedJson(id: String, code: String, entry: Int? = null, neededBytes: Long? = null, freeBytes: Long? = null): JSONObject =
@@ -477,11 +505,18 @@ data class FolderCancelPayload(val folderTransferId: String, val reason: String,
 }
 
 /** The folder fields a files.offer carries inside a folder transfer (4.6). Null when absent. */
-data class FolderFileFields(val folderTransferId: String, val entry: Int, val path: String) {
+data class FolderFileFields(
+    val folderTransferId: String,
+    val entry: Int,
+    val path: String,
+    /** files_resume_draft1: where its chunks start; -1 for a value that is not a whole number. */
+    val offset: Long? = null,
+) {
     companion object {
         fun parse(json: JSONObject): FolderFileFields? {
             val id = json.stringOrNull("folderTransferId") ?: return null
-            return FolderFileFields(id, json.intOrNull("entry") ?: -1, json.stringOrNull("path").orEmpty())
+            val offset = if (!json.has("offset") || json.isNull("offset")) null else dev.bridgey.android.jsonInteger(json.opt("offset")) ?: -1L
+            return FolderFileFields(id, json.intOrNull("entry") ?: -1, json.stringOrNull("path").orEmpty(), offset)
         }
     }
 }
@@ -510,6 +545,7 @@ fun parseFolderAccept(json: JSONObject): FolderAcceptPayload? {
         ConflictChoice.fromWire(json.stringOrNull("choice")) ?: ConflictChoice.NONE,
         json.stringOrNull("completedBitmap"),
         json.longOrNull("freeBytes"),
+        FolderPartial.parse(json.opt("partial")),
     )
 }
 

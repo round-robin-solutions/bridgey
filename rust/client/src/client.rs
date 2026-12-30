@@ -78,6 +78,9 @@ pub struct Config {
     pub large_files: bool,
     /// Up to 4 single files at once (files_parallel_draft1) with devices that show it.
     pub parallel_files: bool,
+    /// Files and folders a dropped connection or a restart interrupted go on by themselves when the device is back
+    /// (sends.rs). Off, an interrupted file fails with `interrupted`, and an interrupted folder waits for a retry.
+    pub auto_resume: bool,
 }
 
 impl Config {
@@ -99,6 +102,7 @@ impl Config {
             file_resume: true,
             large_files: true,
             parallel_files: true,
+            auto_resume: true,
         }
     }
 }
@@ -138,7 +142,7 @@ impl std::fmt::Display for ClientError {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
@@ -273,15 +277,19 @@ pub(crate) struct Inner {
     pub(crate) storage: Arc<dyn Storage>,
     defaults: RwLock<FeatureMap>,
     receive_dir: RwLock<Option<PathBuf>>,
-    manual: bool,
+    pub(crate) manual: bool,
     fast_transfers: AtomicBool,
     /// files_resume_draft1: the switch, and the partials kept for a later attempt (their records in `storage`).
     file_resume: AtomicBool,
-    resume: Mutex<resume::Store>,
+    pub(crate) resume: Mutex<resume::Store>,
     /// files_large_draft1: the switch (a capability, on unless a test turns it off).
     large_files: AtomicBool,
     /// files_parallel_draft1: the switch (a capability, on unless a test turns it off).
     parallel_files: AtomicBool,
+    pub(crate) auto_resume: AtomicBool,
+    pub(crate) host_keeps_files: AtomicBool,
+    /// What this device was sending, for after an interruption (sends.rs).
+    pub(crate) sends: Mutex<crate::sends::Sends>,
     /// Tests only: the size of the chunks sent (0: the protocol's).
     chunk_size: AtomicUsize,
     /// Tests only: senders stop after this many bytes of a file (0: never).
@@ -290,14 +298,14 @@ pub(crate) struct Inner {
     resume_timing: Mutex<Option<(Duration, Duration, Duration)>>,
     /// This device's battery, sent to devices that show Battery.
     battery: Mutex<Option<(u8, bool)>>,
-    trust: Mutex<TrustStore>,
+    pub(crate) trust: Mutex<TrustStore>,
     /// What each guest has used of its limits, and the clock guests end by (guest.rs).
     guests: Mutex<HashMap<String, guest::Usage>>,
     guest_clock: Mutex<guest::Clock>,
     state: Mutex<State>,
     events: EventQueue,
     ids: AtomicU64,
-    stopped: AtomicBool,
+    pub(crate) stopped: AtomicBool,
     /// Codes from messages, and Also read codes in email (both off by default).
     codes: Mutex<(bool, bool)>,
     /// This device's activity, for presence.state.
@@ -310,7 +318,7 @@ pub(crate) struct Inner {
     /// Tests only: off stops local network connections, so a session can only come up over a tunnel.
     lan: AtomicBool,
     pub(crate) rt: tokio::runtime::Handle,
-    me: Weak<Inner>,
+    pub(crate) me: Weak<Inner>,
     #[cfg(feature = "mdns")]
     discovery: Mutex<Option<crate::discovery::Discovery>>,
     /// The phone's own features (phone.rs), each area's state.
@@ -357,6 +365,9 @@ impl Client {
             resume: Mutex::new(resume::Store::default()),
             large_files: AtomicBool::new(config.large_files),
             parallel_files: AtomicBool::new(config.parallel_files),
+            auto_resume: AtomicBool::new(config.auto_resume),
+            host_keeps_files: AtomicBool::new(false),
+            sends: Mutex::new(Default::default()),
             chunk_size: AtomicUsize::new(0),
             send_limit: AtomicU64::new(0),
             resume_timing: Mutex::new(None),
@@ -401,6 +412,8 @@ impl Client {
             }
         }
         inner.load_partials();
+        inner.sends_load();
+        crate::phone_files::load(&inner);
         let trusted: Vec<String> = inner.trust.lock().unwrap().all().iter().map(|d| d.device_id.clone()).collect();
         for id in trusted {
             inner.ensure_loop(&id);
@@ -413,6 +426,9 @@ impl Client {
                     let Some(inner) = me.upgrade() else { return };
                     inner.guest_tick();
                     // The presence keepalive, even when the host stops sampling.
+                    // What waited 24 hours to go on ends here.
+                    inner.sends_expire();
+                    crate::phone_files::expire(&inner);
                     let connected: Vec<String> = inner.state.lock().unwrap().connected.keys().cloned().collect();
                     for id in connected {
                         inner.send_presence(&id, false);
@@ -465,6 +481,7 @@ impl Client {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
+        self.inner.sends_save();
         if let Some(rt) = self.runtime.lock().unwrap().take() {
             rt.shutdown_timeout(Duration::from_millis(500));
         }
@@ -752,30 +769,40 @@ impl Client {
         let name = crate::transfer::safe_name(name.filter(|n| !n.trim().is_empty()).unwrap_or(&own));
         let mime = mime.filter(|m| !m.is_empty() && m.len() <= 128).map(str::to_string).unwrap_or_else(|| crate::transfer::mime_for(&name).to_string());
         let transfer = self.inner.next_id();
-        let job = HashJob { transfer, path: path.to_path_buf(), name, mime, size: meta.len() };
-        let mut st = self.inner.state.lock().unwrap();
-        st.transfers.insert(transfer, id.clone());
-        st.unhanded.insert(transfer);
-        // One queue per device, so files are hashed and offered in the order they were sent.
-        let queue = st.hashing.entry(id.clone()).or_insert_with(|| {
-            let (tx, rx) = mpsc::unbounded_channel();
-            let me = self.inner.clone();
-            self.inner.rt.spawn(me.hash_loop(id.clone(), rx));
-            tx
-        });
-        if let Err(e) = queue.send(job) {
-            st.transfers.remove(&transfer);
-            st.unhanded.remove(&transfer);
-            st.hashing.remove(&id);
-            drop(st);
-            self.inner.emit(Event::FileFailed { transfer, device_id: id, incoming: false, name: e.0.name, reason: "stopped".into() });
-        }
+        self.inner.sends_track(transfer, &id, path, &name, &mime, meta.len());
+        self.inner.queue_hash(&id, transfer, path.to_path_buf(), name, mime, meta.len());
         Ok(transfer)
+    }
+
+    /// Retry for a file that waits to go on (`FileFailed` with `waiting`): it goes now, when its device is connected.
+    pub fn retry_file(&self, transfer: u64) -> Result<(), ClientError> {
+        self.inner.check()?;
+        self.inner.sends_retry(transfer)
+    }
+
+    /// Whether interrupted files and folders go on by themselves when their device is back (on by default).
+    /// Interrupted single files fail with `interrupted` for the host, which keeps a list of its own (iOS, whose app is
+    /// suspended); folders still go on by themselves. Two lists would send a file twice.
+    pub fn set_host_keeps_files(&self, on: bool) {
+        self.inner.host_keeps_files.store(on, Ordering::Relaxed);
+        if on {
+            self.inner.sends_stop_waiting();
+        }
+    }
+
+    pub fn set_auto_resume(&self, on: bool) {
+        if self.inner.auto_resume.swap(on, Ordering::Relaxed) && !on {
+            self.inner.sends_stop_waiting();
+        }
     }
 
     /// Stops a transfer in either direction; the other device is told. `FileFailed` follows with `cancelled`.
     pub fn cancel_file(&self, transfer: u64) -> Result<(), ClientError> {
         self.inner.check()?;
+        // Waiting to go on: it leaves the list, and the other device drops what it kept.
+        if self.inner.sends_cancel(transfer) {
+            return Ok(());
+        }
         let device = {
             let mut st = self.inner.state.lock().unwrap();
             let device = st.transfers.get(&transfer).cloned().ok_or(ClientError::UnknownDevice)?;
@@ -783,7 +810,7 @@ impl Client {
             if st.unhanded.remove(&transfer) {
                 st.transfers.remove(&transfer);
                 drop(st);
-                self.inner.emit(Event::FileFailed { transfer, device_id: device, incoming: false, name: String::new(), reason: "cancelled".into() });
+                self.inner.send_failed(transfer, device, String::new(), "cancelled");
                 return Ok(());
             }
             device
@@ -798,7 +825,7 @@ impl Client {
                 // Still hashing (no session has it yet), or the session ended: it fails here.
                 let removed = self.inner.state.lock().unwrap().transfers.remove(&transfer);
                 if removed.is_some() {
-                    self.inner.emit(Event::FileFailed { transfer, device_id: device, incoming: false, name: String::new(), reason: "cancelled".into() });
+                    self.inner.send_failed(transfer, device, String::new(), "cancelled");
                 }
                 Ok(())
             }
@@ -1313,8 +1340,28 @@ impl Inner {
         *self.resume.lock().unwrap() = store;
     }
 
+    /// Queues a file to be hashed, then offered. One queue per device, so files go in the order they were sent.
+    pub(crate) fn queue_hash(&self, id: &str, transfer: u64, path: PathBuf, name: String, mime: String, size: u64) {
+        let job = HashJob { transfer, path, name, mime, size };
+        let mut st = self.state.lock().unwrap();
+        st.transfers.insert(transfer, id.to_string());
+        st.unhanded.insert(transfer);
+        let queue = st.hashing.entry(id.to_string()).or_insert_with(|| {
+            let (tx, rx) = mpsc::unbounded_channel();
+            self.rt.spawn(self.arc().hash_loop(id.to_string(), rx));
+            tx
+        });
+        if let Err(e) = queue.send(job) {
+            st.transfers.remove(&transfer);
+            st.unhanded.remove(&transfer);
+            st.hashing.remove(id);
+            drop(st);
+            self.send_failed(transfer, id.to_string(), e.0.name, "stopped");
+        }
+    }
+
     /// Deletes the partial files that went and saves the records in private storage.
-    fn partials_changed(&self, store: &resume::Store, gone: Vec<PathBuf>) {
+    pub(crate) fn partials_changed(&self, store: &resume::Store, gone: Vec<PathBuf>) {
         for part in gone {
             // Only names this client gives partials (`resume::valid_part`); records with any other name never load.
             let _ = std::fs::remove_file(part);
@@ -1617,7 +1664,7 @@ impl Inner {
                 // Cancelled meanwhile: that already said so.
                 if st.unhanded.remove(&transfer) {
                     drop(st);
-                    self.emit(Event::FileFailed { transfer, device_id: device_id.clone(), incoming: false, name: name.clone(), reason: reason.into() });
+                    self.send_failed(transfer, device_id.clone(), name.clone(), reason);
                 }
             };
             // Cancelled before its turn.
@@ -1660,7 +1707,7 @@ impl Inner {
                     if !handle.send_file(file) {
                         st.transfers.remove(&transfer);
                         drop(st);
-                        self.emit(Event::FileFailed { transfer, device_id: device_id.clone(), incoming: false, name: name.clone(), reason: "not_connected".into() });
+                        self.send_failed(transfer, device_id.clone(), name.clone(), "not_connected");
                     }
                 }
                 Err(ClientError::NotConnected) => fail("not_connected"),
@@ -1863,6 +1910,8 @@ impl Inner {
             "defaults": defaults.to_json(),
             "devices": devices,
             "nearby": nearby,
+            // Files that wait to go on (`FileFailed` with `waiting`), for a host that lost the events.
+            "waiting": self.sends_waiting(),
             "connect": {
                 "state": self.connect.lock().unwrap().presence,
                 "online": self.connect.lock().unwrap().online,
@@ -1920,6 +1969,26 @@ impl session::Host for Inner {
         if store.release(part, keep) {
             self.partials_changed(&store, Vec::new());
         }
+    }
+
+    fn resume_cancelled(&self, peer: &str, transfer_id: &str) {
+        let mut store = self.resume.lock().unwrap();
+        let gone = store.drop_transfer(peer, transfer_id);
+        if !gone.is_empty() {
+            self.partials_changed(&store, gone);
+        }
+    }
+
+    fn file_offered(&self, transfer: u64, transfer_id: &str) {
+        self.sends_offered(transfer, transfer_id);
+    }
+
+    fn file_confirming(&self, transfer: u64) {
+        self.sends_confirming(transfer);
+    }
+
+    fn folder_checking(&self, peer: &str, folder_transfer_id: &str) {
+        crate::phone_files::checking(self, peer, folder_transfer_id);
     }
 
     fn send_limit(&self) -> u64 {
@@ -2243,6 +2312,7 @@ impl session::Host for Inner {
                     self.send_addresses(&device_id);
                 }
                 self.phone_features_changed(&device_id);
+                self.sends_ready(&device_id);
             }
             session::Event::Battery { device_id, level, charging } => {
                 self.state.lock().unwrap().battery.insert(device_id.clone(), (level, charging));
@@ -2316,11 +2386,18 @@ impl session::Host for Inner {
             session::Event::FileProgress { transfer, device_id, incoming, bytes, total } => self.emit(Event::FileProgress { transfer, device_id, incoming, bytes, total }),
             session::Event::FileDone { transfer, device_id, incoming, name, path, size } => {
                 self.state.lock().unwrap().transfers.remove(&transfer);
+                if !incoming {
+                    self.sends_ended(transfer, None);
+                }
                 self.emit(Event::FileDone { transfer, device_id, incoming, name, path, size });
             }
             session::Event::FileFailed { transfer, device_id, incoming, name, reason } => {
                 self.state.lock().unwrap().transfers.remove(&transfer);
-                self.emit(Event::FileFailed { transfer, device_id, incoming, name, reason });
+                if incoming {
+                    self.emit(Event::FileFailed { transfer, device_id, incoming, name, reason });
+                } else {
+                    self.send_failed(transfer, device_id, name, &reason);
+                }
             }
             session::Event::Closed { session, device_id, reason, authenticated, paired, answered } => self.closed(session, device_id, reason, authenticated, paired, answered),
         }
@@ -2509,6 +2586,14 @@ impl Inner {
             if let Some(remote) = self.state.lock().unwrap().remote.get_mut(device_id) {
                 guest::mask(remote);
             }
+            // A guest resumes nothing: what waited to go on for it, or was kept of what it sent, goes.
+            {
+                let mut store = self.resume.lock().unwrap();
+                let gone = store.forget(device_id);
+                self.partials_changed(&store, gone);
+            }
+            self.sends_forget(device_id);
+            crate::phone_files::forgotten(self, device_id);
             if self.connect.lock().unwrap().node.is_some() {
                 self.sync_peers();
             }
@@ -2561,6 +2646,7 @@ impl Inner {
             st.guests_ending.remove(&id);
         }
         crate::phone::forgotten(self, &id);
+        self.sends_forget(&id);
         self.emit(Event::TrustChanged { device_id: id, name: name.clone(), trusted: false });
         // It is untrusted in memory and its sessions are closed whatever the disk did; the caller still hears about it.
         saved.map_err(ClientError::Storage)?;

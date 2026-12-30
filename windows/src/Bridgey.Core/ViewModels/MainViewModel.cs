@@ -527,7 +527,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         switch (e.Kind)
         {
             case BridgeyEventKind.PhoneFiles when e.Name == "upload" && e.Text is not null:
-                UpdateFolderSend(e.Text);
+                UpdateFolderSend(e.Text, e.DeviceId);
                 break;
             case BridgeyEventKind.DeviceFound when e.Text is not null:
                 if (e.DeviceId is not null && (Find(e.DeviceId) is not null || Nearby.Any(n => n.DeviceId == e.DeviceId))) break;
@@ -924,12 +924,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>A folder's progress and outcome (PhoneFiles `upload` events; Phone files' own uploads are not ours).</summary>
-    private void UpdateFolderSend(string json)
+    private void UpdateFolderSend(string json, string? from)
     {
         JsonNode? d;
         try { d = JsonNode.Parse(json); }
         catch (JsonException) { return; }
-        if (Text(d?["uploadId"]) is not { } id || !_folderSends.TryGetValue(id, out var send)) return;
+        if (Text(d?["uploadId"]) is not { } id) return;
+        if (!_folderSends.TryGetValue(id, out var send))
+        {
+            // One the last run of Bridgey was sending. Phone files shows its own uploads (they name a destination).
+            if (Text(d!["state"]) != "paused" || d["destination"] is not null || from is null || Text(d["rootName"]) is not { } root) return;
+            send = (new ActivityItem { Direction = ActivityDirection.Sent, Title = $"{root} to {NameOf(from)}", Owner = this, FolderUpload = id }, from);
+            _folderSends[id] = send;
+            AddActivity(send.Item1);
+        }
         var (row, deviceId) = send;
         var device = NameOf(deviceId);
         long Num(string key) => d![key] is JsonValue v && v.TryGetValue<long>(out var n) ? n : 0;
@@ -950,7 +958,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             case "sending" or "finishing":
                 row.Transfer = TransferState.Sending;
                 row.Progress = total > 0 ? Math.Round(100.0 * bytes / total, 1) : 0;
-                row.Status = $"{Num("filesDone")} of {Num("files")} files, {ActivityItem.Size(bytes)} of {ActivityItem.Size(total)}";
+                // Until something moves: how much was there already.
+                row.Status = Num("already") > 0 && bytes == Num("already") ? $"Continuing from {ActivityItem.Size(bytes)}" : $"{Num("filesDone")} of {Num("files")} files, {ActivityItem.Size(bytes)} of {ActivityItem.Size(total)}";
                 break;
             case "done":
                 row.Transfer = TransferState.Done;
@@ -964,6 +973,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             case "cancelled":
                 row.Transfer = TransferState.Cancelled;
                 row.Status = "Cancelled";
+                break;
+            case "paused":
+                row.Transfer = TransferState.Waiting;
+                row.Status = "Waiting to continue";
                 break;
             case "interrupted":
                 row.Transfer = TransferState.Interrupted;
@@ -979,6 +992,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     "busy" => $"{device} is receiving another folder",
                     "timeout" or "declined" => $"Not accepted on {device}",
                     "unreadable" or "not_found" => "Bridgey can't read this folder",
+                    "expired" => "Waited 24 hours",
                     _ => "Not sent",
                 };
                 break;
@@ -1051,6 +1065,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _ => "Cancelled",
         },
         TransferState.Interrupted => "The connection dropped",
+        TransferState.Waiting => "Waiting to continue",
         _ => t.Reason switch
         {
             "hash_mismatch" or "size_mismatch" or "invalid_chunk" or "not_verified" => "The file didn't arrive intact",
@@ -1060,6 +1075,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             "read_failed" or "unreadable" => "Bridgey couldn't read the file",
             "file_changed" or "changed" => "The file changed while Bridgey was reading it. Try again when it has finished.",
             "too_large" => "Too large: Bridgey sends files up to 10 GB",
+            "expired" => "Waited 24 hours",
             "stalled" or "no_answer" or "no_confirmation" => $"No answer from {device}",
             _ => t.Incoming ? "Not received" : "Not sent",
         },

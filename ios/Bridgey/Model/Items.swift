@@ -195,6 +195,8 @@ struct FolderSend: Identifiable, Equatable {
     var done = 0
     var bytes: Int64 = 0
     var total: Int64 = 0
+    /// Cut off: it goes on by itself when the device is back.
+    var paused = false
 
     var fraction: Double { total > 0 ? min(1, Double(bytes) / Double(total)) : 0 }
 }

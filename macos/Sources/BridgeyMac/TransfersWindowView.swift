@@ -418,6 +418,7 @@ private struct TransfersHistoryList: View, Equatable {
             // While its device is away an interrupted folder resumes by itself later.
             items.append(PopUpMenuItem(title: L10n.text("folders.action.resume", fallback: "Resume"), symbol: "play",
                                        enabled: devices.contains { $0.id == item.deviceID && !$0.away }) { actions.resume(item.id) })
+            items.append(PopUpMenuItem(title: L10n.text("action.cancel", fallback: "Cancel"), symbol: "xmark") { actions.cancel(item.id) })
         } else if !retryable.isEmpty {
             items.append(PopUpMenuItem(title: L10n.text("action.retry", fallback: "Retry"), symbol: "arrow.clockwise") { actions.retry(retryable) })
         }
@@ -1038,7 +1039,7 @@ private struct TransferHistoryRow: View, Equatable {
             if item.canResume, !devices.contains(where: { $0.id == item.deviceID && !$0.away }) {
                 Text(devices.contains { $0.id == item.deviceID && $0.held }
                      ? L10n.text("transfers.window.resumes.held", fallback: "Resumes once you connect it")
-                     : L10n.text("transfers.window.resumes", fallback: "Resumes when it\u{2019}s back"))
+                     : L10n.text("transfers.window.resumes", fallback: "Waiting to continue"))
                     .font(BrandFont.body(12))
                     .foregroundStyle(c.on2)
                     .lineLimit(1)

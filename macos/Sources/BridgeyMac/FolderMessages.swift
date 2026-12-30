@@ -161,8 +161,11 @@ struct FolderOfferPayload: Codable, Equatable {
     var into: Bool? = nil
     /// Files 2.0 browse: this offer answers the receiver's places.download.
     var downloadRequestId: String? = nil
+    /// files_resume_draft1, only with `resume`: the answer may name a partial, and changed files have their new hash.
+    var resumable: LenientFlag? = nil
 
     var isInto: Bool { into == true }
+    var goesOnInsideFiles: Bool { resume && resumable?.value == true }
 }
 
 struct ManifestPagePayload: Codable, Equatable {
@@ -210,6 +213,48 @@ struct FolderAcceptPayload: Codable, Equatable {
     let completedBitmap: String?
     /// Free bytes at the chosen destination before the folder (phones from Files 2.0 quick wins on).
     var freeBytes: Int64? = nil
+    /// files_resume_draft1: the interrupted entry and what the receiver holds of it.
+    var partial: FolderPartial? = nil
+}
+
+/// `partial` of folders.accept: the first `offset` bytes of `entry` are there, and this is their SHA-256. One that is not
+/// well formed decodes to something no entry fits, so the file comes from byte zero and the folder goes on.
+struct FolderPartial: Codable, Equatable {
+    let entry: Int
+    let offset: Int64
+    let prefixSha256: String
+
+    init(entry: Int, offset: Int64, prefix: Data) {
+        self.entry = entry
+        self.offset = offset
+        prefixSha256 = prefix.base64EncodedString()
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try? decoder.container(keyedBy: CodingKeys.self)
+        entry = (try? values?.decode(Int.self, forKey: .entry)) ?? -1
+        offset = (try? values?.decode(Int64.self, forKey: .offset)) ?? -1
+        prefixSha256 = (try? values?.decode(String.self, forKey: .prefixSha256)) ?? ""
+    }
+
+    var prefix: Data? { Data(base64Encoded: prefixSha256).flatMap { $0.count == 32 ? $0 : nil } }
+
+    /// The rules of files.resume against the entry's size; false when the manifest has no such file.
+    func fits(size: Int64?) -> Bool {
+        guard let size, prefix != nil else { return false }
+        return offset >= 1 && offset <= size && (offset % FileResume.block == 0 || offset == size)
+    }
+}
+
+/// Where a folder file's chunks start: -1 for a value that is not a whole number, never a decoding error.
+struct FolderFileOffset: Codable, Equatable {
+    let value: Int64
+    init(_ value: Int64) { self.value = value }
+    init(from decoder: Decoder) throws { value = (try? decoder.singleValueContainer().decode(Int64.self)) ?? -1 }
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(value)
+    }
 }
 
 struct FolderRejectedPayload: Codable, Equatable {
@@ -279,6 +324,8 @@ struct FolderFileOfferPayload: Codable, Equatable {
     let folderTransferId: String
     let entry: Int
     let path: String
+    /// files_resume_draft1: the bytes the receiver holds already, as both ends agreed.
+    var offset: FolderFileOffset? = nil
 }
 
 /// Sender side: splits a manifest into pages of at most 256 entries and 32 KiB of plaintext. Nil when it

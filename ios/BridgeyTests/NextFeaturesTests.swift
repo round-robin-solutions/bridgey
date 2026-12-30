@@ -100,6 +100,17 @@ final class SendingTests: XCTestCase {
         XCTAssertTrue(model.waiting.isEmpty)
     }
 
+    /// One list only: the client goes on with folders, and this app sends its single files again.
+    func testTheClientLeavesFilesToTheAppAndAFolderFromBeforeComesBack() throws {
+        XCTAssertTrue(client.calls.contains("resumeFoldersOnly"))
+        let paused = #"{"uploadId":"u1","state":"paused","rootName":"Trip","files":3,"filesDone":1,"bytes":5,"total":10,"destination":null}"#
+        model.handle(CoreEvent(kind: .phoneFiles, deviceID: Self.mac, name: "upload", text: paused))
+        XCTAssertEqual(model.folders.map(\.name), ["Trip"])
+        XCTAssertTrue(try XCTUnwrap(model.folders.first).paused)
+        model.handle(CoreEvent(kind: .phoneFiles, deviceID: Self.mac, name: "upload", text: paused.replacingOccurrences(of: "paused", with: "sending")))
+        XCTAssertFalse(try XCTUnwrap(model.folders.first).paused)
+    }
+
     func testAnInterruptedFileWaitsAndARefusedOneCanBeSentAgain() throws {
         model.sendFiles([file], to: mac)
         var transfer = try XCTUnwrap(model.transfers.first)

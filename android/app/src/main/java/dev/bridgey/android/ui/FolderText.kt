@@ -50,7 +50,7 @@ object FolderText {
 
     /** "37 of 124 files · 812 MB of 2.3 GB · 12 MB/s · 2 min left", or the waiting line. */
     fun statusLine(context: Context, folder: FolderSnapshot, now: Long): String {
-        if (folder.end == FolderEnd.INTERRUPTED) return context.getString(R.string.live_folder_interrupted, folder.deviceName)
+        if (folder.end == FolderEnd.INTERRUPTED) return context.getString(R.string.file_status_waiting_to_continue)
         // Sending: the questions show on the other device; this phone only waits for its answer.
         if (folder.outgoing) when (folder.waiting) {
             FolderWaiting.MANIFEST -> return context.getString(R.string.live_send_preparing)
@@ -65,6 +65,10 @@ object FolderText {
             FolderWaiting.CONFLICT_HERE -> return context.getString(R.string.live_folder_waiting_conflict, countdown(folder.deadlineMillis, now))
             FolderWaiting.CONFLICT_ON_SENDER -> return context.getString(R.string.live_folder_waiting_sender, folder.deviceName, countdown(folder.deadlineMillis, now))
             null -> Unit
+        }
+        // Until the first speed: how much was there already.
+        if (folder.alreadyThere > 0 && folder.end == null && folder.bytesPerSecond == 0L) {
+            return context.getString(R.string.file_status_continuing, size(context, folder.alreadyThere))
         }
         val parts = ArrayList<String>()
         parts += context.resources.getQuantityString(R.plurals.folder_files_progress, folder.filesTotal, folder.filesDone, folder.filesTotal)
