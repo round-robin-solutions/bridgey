@@ -298,7 +298,10 @@ fn history(seed: u64) -> Result<(), String> {
                 let there: HashSet<Id> = entries(&was).iter().map(|e| e.id).collect();
                 let only_theirs = some.iter().all(|e| signed_by_stolen.contains(&e.id) || there.contains(&e.id));
                 let bad = |id: &Id| stolen.iter().any(|s| who[*s].id == *id) || who[who.len() - 3..].iter().any(|w| w.id == *id);
-                let none_of_them = !before.iter().any(bad);
+                // Every one of them is off, and taken off by somebody honest: a thief that signs its own device off can name an
+                // add that it shows only later (docs/protocol.md, "What it cannot prevent").
+                let honestly = |id: &Id| entries(&was).iter().any(|e| matches!(&e.fields, Fields::Remove { by, member, .. } if member == id && !bad(by)));
+                let none_of_them = !before.iter().any(bad) && was.view().removed.iter().all(|(id, _)| !bad(id) || honestly(id));
                 offer(copy, &some).map_err(|e| format!("a thief's entries spoil a list: {e:?}"))?;
                 // Only what can be checked with what is there counts as heard.
                 if only_theirs && none_of_them && !on(copy).is_subset(&before) {

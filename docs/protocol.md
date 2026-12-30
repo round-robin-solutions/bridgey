@@ -3184,7 +3184,8 @@ one device, and never to a server or a guest.
 5. **Every copy agrees** once all have heard the same entries, in any order and in any portions.
 6. **Adding is all a device can do quietly.** It cannot change what another device signed, take its place, or stop its removal from counting.
 
-What it cannot prevent: a stolen device can take off every device it knows, once, and add devices until it is removed. If it takes off all others first, only the recovery key helps, or starting again. A device that nobody else can reach goes on trusting it until it hears.
+What it cannot prevent: a stolen device can take off every device it knows, once, and add devices until it is removed. If it takes off all others first, only the recovery key helps, or starting again. When it signs its own device off, or that of an accomplice, it can name a device that it shows only later: that one then appears as newly added, and is
+removed like any other. A removal by one of the owner's devices leaves no room for this. A device that nobody else can reach goes on trusting it until it hears.
 
 ### Entries
 
@@ -3382,7 +3383,7 @@ each and close its connection. Send the list to connected devices and **write th
 connection ends. What it sends is not read. It is let in again after an hour at the earliest.
 
 **A new recovery key.** With `oldKey` the list is started again with everybody on it, under a new key. Nobody is asked, and the others show `restarted`. **Without the old key nobody can tell the owner from a thief**, so this device starts a list of its own (new list ID) and sends each other device
-`account.invite` with `again`. Each asks its person ("Study Mac started your devices again. Join?"); a yes leaves the old list and joins the new one without a code. An account added to a list that began with Tailscale is the same case. The old box is another list's: delete it with a signed call, then make a first box.
+`account.invite` with `again`. Each asks its person ("Study Mac started your devices again. Join?"); a yes leaves the old list and joins the new one without a code. An account added to a list that began with Tailscale is the same case. The old box is another list's: sign its deletion before `recovery.new`, send that once the new key is saved, then make a first box.
 
 **Restore with the recovery key.** `GET /v1/box`, then `restore` without `accept`: show `devices` and `lastChange`. After a yes, `restore` with `accept: true` and `PUT` the `write` in the answer. On any failure throw the answer away, state included, and start with a
 new `GET`.

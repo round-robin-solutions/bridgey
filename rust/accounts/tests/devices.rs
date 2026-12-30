@@ -250,7 +250,9 @@ async fn first_box_a_new_device_a_removal_and_a_restore() {
     assert_eq!(mac.read(&s).await["ok"], true);
     assert_eq!(mac.write(&s).await.0, 200);
 
-    // Off, and the box written at once: the phone's word is worth nothing here any more.
+    // Off, and the box written at once: the phone's word is worth nothing here any more. It is still signed in, since some
+    // hours; with the password, somebody could delete the box and no more.
+    phone.token = s.token("device 2", 180);
     mac.ok(json!({"op": "remove", "deviceId": phone.me.device_id, "unlocked": true}));
     assert_eq!(mac.write(&s).await.0, 200);
     assert_eq!(phone.write(&s).await, (403, json!({"error": "not_a_writer"})));
@@ -353,13 +355,15 @@ async fn a_new_recovery_key_with_and_without_the_old_one() {
     phone.ok(json!({"op": "settings.put", "values": {"files.folder_conflict": "merge"}}));
     assert_eq!(phone.write(&s).await.0, 200);
 
-    // Lost: the old box is deleted by a listed device, then a new list makes its first box.
+    // Lost: the deletion of the old box is signed while the Mac is still on that list, and sent once the new key is saved.
     let revision = s.send("GET", "/v1/box", &mac.token, None, "").await.1["revision"].clone();
-    assert_eq!(mac.call(&s, "DELETE", "/v1/account", &json!({"revision": revision}).to_string()).await.0, 204);
-    s.a_moment_later().await;
+    let gone = json!({"revision": revision}).to_string();
+    let delete = mac.ok(json!({"op": "box.call", "method": "DELETE", "path": "/v1/account", "body": gone}));
     let third = mac.ok(json!({"op": "recovery.new", "unlocked": true}));
     assert_eq!(third["asked"], json!([phone.me.device_id]));
     let asks = mac.ok(json!({"op": "recovery.saved"}));
+    assert_eq!(s.send("DELETE", "/v1/account", &mac.token, Some(&delete), &gone).await.0, 204);
+    s.a_moment_later().await;
     assert_eq!(mac.write(&s).await.0, 200);
     carry(&mut [&mut mac, &mut phone], 0, &asks);
     // The phone reads a box it is not in. The question from the Mac explains it, and nothing is put back.
