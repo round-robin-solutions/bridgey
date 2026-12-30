@@ -432,7 +432,7 @@ extension PairingCoordinator {
         let files = isFeatureAvailable(.files, for: deviceID), clipboard = isFeatureAvailable(.clipboard, for: deviceID)
         let (taken, handles) = waitingSends.take(for: deviceID) { item in
             // One that was cut off goes on by itself only while that is on.
-            if item.stoppedID != nil, !settings.autoResumeFiles { return false }
+            if item.stoppedID != nil, !observedSettings.autoResumeFiles { return false }
             return item.kind == .text ? clipboard : files
         }
         guard !taken.isEmpty else { return }
