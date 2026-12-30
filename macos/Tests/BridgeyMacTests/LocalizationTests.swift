@@ -92,7 +92,6 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.plural("phonefiles.counts", fallback: "", 3, 5), "3 папки, 5 файлов")
         XCTAssertEqual(L10n.plural("phonefiles.counts", fallback: "", 21, 22), "21 папка, 22 файла")
         XCTAssertEqual(L10n.plural("phonefiles.shown", fallback: "", 11), "11 объектов")
-        XCTAssertEqual(L10n.plural("sync.choose.count", fallback: "", 3, 21), "3 из 21 настройки")
         XCTAssertEqual(L10n.plural("developer.tapsLeft", fallback: "", 5), "Ещё 5 нажатий, и откроются настройки для разработчиков")
         XCTAssertEqual(L10n.plural("stream.alerts", fallback: "", 2), "2 уведомления")
         XCTAssertEqual(L10n.plural("stream.alerts.app", fallback: "", 5, "WhatsApp"), "5 уведомлений WhatsApp")

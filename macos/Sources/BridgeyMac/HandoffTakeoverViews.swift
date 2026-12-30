@@ -38,7 +38,7 @@ struct HandoffTakeoverRows: View {
 
     var body: some View {
         let handoff = model.handoff
-        SettingsToggle(title: HandoffText.title, subtitle: HandoffText.detail, synced: model.syncs(.handoffTakeover),
+        SettingsToggle(title: HandoffText.title, subtitle: HandoffText.detail, sync: model.sync(.handoffTakeover, actions),
                        isOn: handoff.takeover, set: actions.setHandoffTakeover)
         if handoff.failed {
             line(HandoffText.failed, warning: true, button: nil) {}

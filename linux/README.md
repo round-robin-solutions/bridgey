@@ -37,6 +37,10 @@ the default; a link opens Calls with the number filled in and never dials by its
 under Settings > Phone for a phone, rust/client keeps that copy in owner-only files, and Calls and new messages use it while
 the phone is away.
 
+**Settings** shared with your other devices stay the same on all of them (Settings > App > Sync settings with paired devices). A mark on a
+row shows that a device differs; click it, or right-click the row, for each device's value, **Apply to all** and **Only on this
+computer**. The shared ones are in `AppSettings::shared`.
+
 ## What each desktop allows
 
 | | GNOME on Wayland | KDE Plasma on Wayland | Sway, Hyprland, COSMIC, niri, labwc | Any desktop on X11 |

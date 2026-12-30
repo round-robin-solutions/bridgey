@@ -30,6 +30,7 @@ pub mod resume;
 pub mod screen;
 pub(crate) mod sends;
 pub mod session;
+pub mod settings_sync;
 pub mod share;
 mod sim;
 pub mod sms;

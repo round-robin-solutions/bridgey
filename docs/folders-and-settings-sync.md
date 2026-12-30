@@ -976,7 +976,7 @@ where it is today; the store wraps the setter (`setLocal` stamps, `applyRemote` 
 ### 8.4 As built (v0.10, 2026-10-27)
 
 Settings sync shipped in v0.10 under `settings_sync_draft1`. Where the build differs from 8.1 to
-8.3, this section wins. Feature switches sync too: a change made in Settings is saved to every connected device that
+8.3, this section wins, and where [8.6](#86-between-all-of-a-persons-devices-12) differs, that one does. Feature switches sync too: a change made in Settings is saved to every connected device that
 supports it, and a device that was offline or still differs shows it, with Apply to all. That replaces the earlier
 rule that sync never turns a feature on.
 
@@ -1048,18 +1048,18 @@ it; Reset > Settings keeps it), and from then on sync runs silently. The questio
 app; it never posts a notification.
 
 **Later connects.** Each side sends `settings.snapshot` once per session, and again only after sync
-went off and on for that device. A snapshot never overwrites a value someone chose:
+went off and on for that device.
 
 - A setting nobody chose on this device yet (`version` 0) takes the other device's chosen value.
   A new phone paired with a set-up Mac starts from the Mac's choices; features it turns on may then
   wait for a permission.
 - When both devices chose different values (one was offline, or sync was off when the change
-  happened), nothing changes. Settings shows "Different on <device>" under that setting, with
-  **Apply to all**: it stamps this device's value as a new edit, above the newest record any
+  happened), the later change wins (1.2, [8.6](#86-between-all-of-a-persons-devices-12)). Before 1.2 nothing changed until
+  **Apply to all**, which stamps this device's value as a new edit, above the newest record any
   connected device holds for that setting (so a device whose clock runs ahead still takes it), and
   sends it to every connected device that syncs, which applies it.
-- Two values nobody chose that still differ (the defaults differ between the devices) also show
-  "Different on <device>" until Apply to all or an edit settles them.
+- Two values nobody chose that still differ (the defaults differ between the devices) show as different
+  until Apply to all or an edit settles them.
 - Golden vectors `settingsSnapshot` pin the three outcomes (adopt, different, same).
 
 **Permissions.** Permissions cannot be granted from another device, and neither can a consent.
@@ -1076,10 +1076,9 @@ only the list changes), and the other devices show "Turned on, needs permission 
 **Switches.** Settings > General > "Sync settings with paired devices" (on); setup's summary has the
 same switch as "Settings stay the same on your devices". On each device's page,
 "Sync settings with this device" (on). The device page shows "Off on <device>" when the other
-device's latest `features.update` shows the key false. On the Mac, "Choose what syncs" lists the settings it has
-with a check each (the phone had the same until 27 December 2026; what was unchecked there stays on the phone until sync is
-turned off and on); an unchecked setting stays on this device (it is not sent, and records for it
-are skipped). Turning sync off keeps every value as it is.
+device's latest `features.update` shows the key false. One setting can stay on
+one device: Only on this phone (Mac, computer), behind the setting's mark or a long press or right click on it. It replaced
+Choose what syncs (1.2). Turning sync off keeps every value as it is.
 
 **Activity and notifications.** Every snapshot or update that changed something here records one
 item in Other, "Settings synced with Office Mac", with the changes as its detail ("Calls turned on,
@@ -1087,15 +1086,8 @@ Reduce motion turned off"). The changes are stored as tokens, never free text. A
 turns a feature on is in the activity stream only; it notifies (a notification on the phone, a
 banner on the Mac) only when this device must give a permission for it.
 
-**More than one device.** Macs that are paired with each other (on the same network, over the tailnet or
-by invite) sync directly, with no phone in between. A device passes a change made elsewhere on to its other
-devices only for `activity.previews`, `display.reduce_motion`, `files.folder_include_hidden` and
-`files.folder_include_system`; every other setting goes between the two devices that share it
-([why](mesh-and-codes.md#44-settings-sync-without-a-hub)). Servers, guests and devices paired by an invite
-never take part in passing on. A change that reaches a device twice is applied once, because only a
-winning record is applied and passed on. A device whose sync is off on either
-side is left out. When a device comes back after missing changes, it shows "Different on <device>"
-for each setting that still differs, and Apply to all on either side settles it.
+**More than one device.** See [8.6](#86-between-all-of-a-persons-devices-12). A change that reaches a device twice is applied
+once, because only a winning record is applied and passed on. A device whose sync is off on either side is left out.
 
 **Mac folder destination.** The Mac has two modes for folders from the phone: Ask on this Mac
 (`receiver_asks`) and Always save to Received files (`fixed`). It reads `sender_picks` as `fixed`,
@@ -1108,9 +1100,11 @@ answers, so the device takes the other devices' chosen values again, silently, t
 connects. Nothing is pushed to the other devices.
 
 **Storage.** Android: `SharedPreferences` file `bridgey.sync` (`record.<key>` JSON, `enabled`,
-`device.<deviceId>`, `excluded`, `stamped`). Mac: `settings.sync.records`, `settings.sync.enabled`,
-`settings.sync.devices`, `settings.sync.excluded` and `settings.sync.stamped` in `UserDefaults`,
-under the `settings.` prefix so Reset covers them.
+`device.<deviceId>`, `excluded`, `stamped`, and from 1.2 `notes` and `list.seen`). Mac: `settings.sync.records`, `settings.sync.enabled`,
+`settings.sync.devices`, `settings.sync.excluded`, `settings.sync.stamped`, and from 1.2 `settings.sync.notes` and
+`settings.sync.list.seen` in `UserDefaults`, under the `settings.` prefix so Reset covers them. Windows and Linux:
+`settings-sync` in the session client's storage. `excluded` holds the settings that stay on this device. `notes` holds which
+device each record came from, the values declined with Keep mine, and when this install first ran 1.2.
 
 **Wire additions.** `waiting` (array of at most 32 keys) in `settings.snapshot` and
 `settings.update`; unknown keys and non-strings in it are dropped. First connect: a snapshot carries
@@ -1139,11 +1133,53 @@ Self-contained here; [SECURITY.md](../SECURITY.md) points to it.
 | Flooding | A peer sending many updates to flip settings back and forth or fill the activity stream | At most 20 `settings.*` messages per peer per 10 seconds; more are dropped and answered once per window with `settings.error` `rate_limited`. Payloads are bounded (16 KiB, 32 records, 32 waiting keys) |
 | Replay or forgery | An old update applied again, or one from another device | AES-GCM per session, the 256-ID replay window, and records apply only when they win by 8.2 |
 | A peer on an older build | Settings it does not know reaching it | It does not advertise the key, so it receives nothing; a newer key reaching an older v0.10 build is skipped |
-| Mistaken overwrite after being offline | A stale device pushing old values on reconnect | A snapshot never overwrites a chosen value; differences wait for Apply to all |
+| Mistaken overwrite after being offline | A stale device pushing old values on reconnect | Only a later change wins (8.6); a value declined with Keep mine, and one from before 1.2, waits for Apply to all |
+| A device changing one it has no pairing with | A change crossing a third device, in an update, in a snapshot, or after a restart with a made-up `changedBy` | One rule for both (8.6): only between the person's own devices, never the three control settings, decided from the stored device the record arrived from |
 
 What sync cannot prevent: someone with a paired device and the person's trust can change shared
 settings by design, as they could by picking up this device. The defence is visibility (activity
 item, notification, "Different on" markers) and the switches.
+
+### 8.6 Between all of a person's devices (1.2)
+
+The aim: change a setting on one device and the others follow, without knowing which is paired with which. The rules are in
+`SettingsSync.kt`, `SettingsSync.swift` and `rust/client/src/settings_sync.rs` (Windows and Linux), and
+`protocol/test-vectors/settings-sync-1.2.json` pins them.
+
+**What crosses a device.** A record goes on to a third device when all three are the person's own. Never to or from a guest, a
+server, an agent or a device paired by an invite: those hear what was chosen on the device they are paired with, and what they
+say stops there. The same rule holds for a snapshot and a change. Each device stores where a record came from and decides from
+that, never from `changedBy`, which the sender writes.
+
+**Each device's own.** `feature.remote_input`, `feature.mac_actions` and `feature.screen` let one device see or control another.
+They are not sent, a record for them is skipped, and they never go in signed records. Unattended access, what an agent may do, contacts, call
+history and mailboxes were never keys.
+
+**A device that was away.** The later change wins, whichever side made it. Two values stay as they are until Apply to all or a
+later change: one declined with Keep mine, and a difference from before this install ran 1.2.
+
+**Two decisions, one line each.** `CONTROL_KEYS_SYNC` (`settingsSyncControlKeys` on the Mac): true lets those three sync between two
+devices paired with each other, still never through a third. `CATCH_UP_TAKES_NEWER` (`settingsSyncCatchUpTakesNewer`): false
+keeps both values and shows the difference, as in 1.1. Change each in all three files.
+
+**On screen.** Nothing while devices agree. When a value differs, the setting has a small mark; behind it are each device's value,
+Apply to all, and Only on this phone (Mac, computer). A long press or right click opens the same before anything differs. A
+device that keeps its own value sends none, so it shows on that device, and on the others only with a list (below).
+Apply to all leaves it alone.
+
+**On one account list.** The device where the person made the change signs it, every listed device checks the signer
+against its own copy of the list, and any listed device carries it. The core does all of that (`settings.put`, `data`, `own.put`); the
+apps connect it with `ListSettings` (Android, Mac) and `settings_sync::list_changed` with `give_to_list` (Rust).
+
+- `settings.*` messages between two listed devices carry no records, only which settings wait for a permission.
+- A signed value never goes to a device outside the list, and a value from outside is never signed. A listed device passes nothing on
+  by the rule above.
+- `own`'s `keeps` holds the values this device keeps different, so the others can show them.
+- Joining asks "Use the same settings as your other devices?" once. What only the new device chose goes to the others.
+- A record that stops counting, because its signer was removed, changes nothing by itself.
+
+**Windows and Linux** share the settings they have a switch for: 15 of the 28, and the rest are stored and passed on. The Calls window is not one:
+it is a window here, not the Calls feature.
 
 ## 9. Security and privacy
 

@@ -14,6 +14,7 @@ public sealed partial class SettingsPage : UserControl
     public NotificationsViewModel Notifications => App.Model.Notifications;
     public UpdatesViewModel Updates => App.Model.Updates!;
     public List<SettingsSection> Sections { get; } = new(SettingsViewModel.Sections);
+    private SyncMarks? _marks;
     public Uri UpstreamUri => new(Settings.UpstreamUrl);
     public Uri EditionUri => new(Settings.RepositoryUrl);
 
@@ -25,6 +26,7 @@ public sealed partial class SettingsPage : UserControl
         Loaded += (_, _) =>
         {
             if (SectionList.SelectedIndex < 0) SectionList.SelectedIndex = 0;
+            _marks ??= new SyncMarks(Model.Sync, SectionPanels());
         };
     }
 

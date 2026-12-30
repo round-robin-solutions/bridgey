@@ -139,10 +139,12 @@ Logs and diagnostics leave out clipboard text, messages, notifications, codes an
   **Unattended access** is on, which is the default. The phone shares its screen only after you turn sharing on there.
   Control needs separate permission from the operating system. The device being viewed always shows who is connected, with
   Stop. Servers never get this access. See [screen sharing](docs/screen-sharing.md).
-- **Settings sync** is on by default, and asks before the first sync between two devices. Only four display and folder
-  preferences are passed on to a third device. A paired device can turn a
-  feature on or off here. It cannot grant a permission, change what one device may do, read keys or open the phone's
-  storage. See [settings sync](docs/folders-and-settings-sync.md).
+- **Settings sync** is on by default, and asks before the first sync between two devices. A paired device can turn a feature
+  on or off here, and one of your own devices passes that on to your others. It cannot grant a permission, change what one
+  device may do, read keys or open the phone's storage. Remote control, Mac actions and screen sharing are never synced:
+  you choose them on each device. What a guest, a server, an agent or a device paired by an invite changes stops at the
+  device it is paired with, and nothing from a third device goes to it. See
+  [settings sync](docs/folders-and-settings-sync.md#86-between-all-of-a-persons-devices-12).
 
 <a id="bridgey-by-round-robin-edition-update-all"></a>
 

@@ -157,7 +157,7 @@ private fun ChoiceCard(card: SettingsCard, feature: BridgeyFeature, @StringRes c
 /** Space between cards. */
 private val CardGap = Modifier.padding(top = 16.dp)
 
-/** The header of a feature's card: the feature's switch, with its sync mark. [detail] adds the switch's description. */
+/** The header of a feature's card: the feature's switch, with its part in settings sync. [detail] adds the switch's description. */
 @Composable
 private fun featureHeader(feature: BridgeyFeature, state: SettingsState, actions: SettingsActions, detail: Boolean = false): CardHeader {
     val (icon, tint) = permissionVisual(feature)
@@ -166,7 +166,7 @@ private fun featureHeader(feature: BridgeyFeature, state: SettingsState, actions
         icon = icon,
         tint = tint,
         detail = if (detail) globalFeatureDetail(feature) else null,
-        switch = CardSwitch(state.switchOn(feature), { actions.setGlobal(feature, it) }, synced = syncKeyFor(feature)?.let(state.sync::syncs) == true),
+        switch = CardSwitch(state.switchOn(feature), { actions.setGlobal(feature, it) }, sync = rowSync(syncKeysBehind(feature), state.sync, actions.sync)),
     )
 }
 
@@ -177,8 +177,12 @@ private fun titleHeader(@StringRes title: Int, icon: androidx.compose.ui.graphic
 
 /** The sync lines under a feature's switch, for every synced setting it stands for. */
 private fun GroupScope.featureSync(feature: BridgeyFeature, state: SettingsState, actions: SettingsActions) {
+    syncRows(syncKeysBehind(feature), state.sync, actions.sync)
+}
+
+private fun syncKeysBehind(feature: BridgeyFeature): List<SyncKey> {
     val keys = featuresBehind(feature).mapNotNull(::syncKeyFor)
-    syncRows(if (feature == BridgeyFeature.CLIPBOARD) keys + SyncKey.CLIPBOARD_FILES else keys, state.sync, actions.sync)
+    return if (feature == BridgeyFeature.CLIPBOARD) keys + SyncKey.CLIPBOARD_FILES else keys
 }
 
 /** A feature's switch inside another feature's card. */
@@ -188,7 +192,7 @@ private fun GroupScope.featureSwitchRow(feature: BridgeyFeature, state: Settings
         val on = state.switchOn(feature)
         SwitchRow(
             shape, permissionTitle(feature), globalFeatureDetail(feature), icon, if (on) tint else Tint.NEUTRAL, on,
-            { actions.setGlobal(feature, it) }, synced = syncKeyFor(feature)?.let(state.sync::syncs) == true,
+            { actions.setGlobal(feature, it) }, sync = rowSync(syncKeysBehind(feature), state.sync, actions.sync),
         )
     }
     featureSync(feature, state, actions)
@@ -299,7 +303,7 @@ private fun ClipboardCard(state: SettingsState, actions: SettingsActions) {
                     if (leftOut.isEmpty()) stringResource(R.string.auto_clipboard_detail) else stringResource(R.string.auto_clipboard_left_out, leftOut.joinToString(", ")),
                     BridgeyIcons.Sync, if (state.autoClipboardEnabled) Tint.BLUE else Tint.NEUTRAL,
                     state.autoClipboardEnabled, actions.setAutoClipboard,
-                    synced = state.sync.syncs(SyncKey.AUTO_CLIPBOARD),
+                    sync = rowSync(SyncKey.AUTO_CLIPBOARD, state.sync, actions.sync),
                 )
             }
             syncRows(SyncKey.AUTO_CLIPBOARD, state.sync, actions.sync)
@@ -388,7 +392,7 @@ private fun NotificationsCard(state: SettingsState, actions: SettingsActions) {
         SettingsCard.NOTIFICATIONS,
         CardHeader(
             stringResource(R.string.settings_forwarding_title), BridgeyIcons.Notifications, Tint.PURPLE,
-            switch = CardSwitch(notificationsOn, { actions.setGlobal(BridgeyFeature.NOTIFICATIONS, it) }, synced = state.sync.syncs(SyncKey.NOTIFICATIONS)),
+            switch = CardSwitch(notificationsOn, { actions.setGlobal(BridgeyFeature.NOTIFICATIONS, it) }, sync = rowSync(SyncKey.NOTIFICATIONS, state.sync, actions.sync)),
         ),
         CardGap,
         rows = {
@@ -529,7 +533,7 @@ private fun ActivityCard(state: SettingsState, actions: SettingsActions) {
                 SwitchRow(
                     shape, stringResource(R.string.settings_show_previews), stringResource(R.string.settings_show_previews_detail),
                     BridgeyIcons.ContentPaste, if (state.showPreviews) Tint.BLUE else Tint.NEUTRAL, state.showPreviews, actions.setShowPreviews,
-                    synced = state.sync.syncs(SyncKey.ACTIVITY_PREVIEWS),
+                    sync = rowSync(SyncKey.ACTIVITY_PREVIEWS, state.sync, actions.sync),
                 )
             }
             syncRows(SyncKey.ACTIVITY_PREVIEWS, state.sync, actions.sync)

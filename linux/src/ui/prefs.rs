@@ -49,6 +49,11 @@ fn switch(app: &Rc<App>, title: &str, subtitle: &str, get: fn(&AppSettings) -> b
     row
 }
 
+/// A setting the other apps have too: its switch, with its part in settings sync.
+fn shared(app: &Rc<App>, key: &'static str, title: &str, subtitle: &str, get: fn(&AppSettings) -> bool, set: fn(&mut AppSettings, bool)) -> adw::SwitchRow {
+    super::sync::row(app, key, switch(app, title, subtitle, get, set), get)
+}
+
 fn group(title: &str, description: &str) -> adw::PreferencesGroup {
     let g = adw::PreferencesGroup::builder().title(esc(title)).build();
     if !description.is_empty() {
@@ -117,6 +122,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
         }
         return;
     }
+    super::sync::forget_rows();
     let dialog = adw::PreferencesDialog::builder().title(t("settings.title")).search_enabled(true).build();
 
     // ---- Devices ----
@@ -140,30 +146,30 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     pair_group.add(&pair_row);
     devices.add(&pair_group);
     let away = group(t("settings.away"), t("settings.away_detail"));
-    away.add(&switch(app, t("settings.away"), "", |s| s.connect_away, |s, v| s.connect_away = v));
+    away.add(&shared(app, "connect.away", t("settings.away"), "", |s| s.connect_away, |s, v| s.connect_away = v));
     let connect_status = adw::ActionRow::builder().title(t("settings.status")).build();
     connect_status.add_css_class("property");
     away.add(&connect_status);
     devices.add(&away);
     let more = group(t("settings.device_features"), "");
-    more.add(&switch(app, t("settings.battery"), t("settings.battery_detail"), |s| s.battery, |s, v| s.battery = v));
-    more.add(&switch(app, t("settings.find"), t("settings.find_detail"), |s| s.find_device, |s, v| s.find_device = v));
-    more.add(&switch(app, t("settings.ping"), "", |s| s.ping, |s, v| s.ping = v));
+    more.add(&shared(app, "feature.battery", t("settings.battery"), t("settings.battery_detail"), |s| s.battery, |s, v| s.battery = v));
+    more.add(&shared(app, "feature.find_device", t("settings.find"), t("settings.find_detail"), |s| s.find_device, |s, v| s.find_device = v));
+    more.add(&shared(app, "feature.ping", t("settings.ping"), "", |s| s.ping, |s, v| s.ping = v));
     devices.add(&more);
     dialog.add(&devices);
 
     // ---- Sharing ----
     let sharing = page(t("settings.sharing"), "send-to-symbolic", "sharing");
     let clip = group(t("settings.clipboard"), "");
-    clip.add(&switch(app, t("settings.clipboard"), t("settings.clipboard_detail"), |s| s.clipboard, |s, v| s.clipboard = v));
-    clip.add(&switch(app, t("settings.auto_clipboard"), t("settings.auto_clipboard_detail"), |s| s.automatic_clipboard, |s, v| s.automatic_clipboard = v));
+    clip.add(&shared(app, "feature.clipboard", t("settings.clipboard"), t("settings.clipboard_detail"), |s| s.clipboard, |s, v| s.clipboard = v));
+    clip.add(&shared(app, "clipboard.automatic", t("settings.auto_clipboard"), t("settings.auto_clipboard_detail"), |s| s.automatic_clipboard, |s, v| s.automatic_clipboard = v));
     clip.add(&switch(app, t("settings.background_clipboard"), t("settings.background_clipboard_detail"), |s| s.background_clipboard, |s, v| s.background_clipboard = v));
     let clipboard_row = adw::ActionRow::builder().title(t("settings.clipboard_here")).build();
     clipboard_row.add_css_class("property");
     clip.add(&clipboard_row);
     sharing.add(&clip);
     let files = group(t("settings.files"), "");
-    files.add(&switch(app, t("settings.files"), t("settings.files_detail"), |s| s.files, |s, v| s.files = v));
+    files.add(&shared(app, "feature.files", t("settings.files"), t("settings.files_detail"), |s| s.files, |s, v| s.files = v));
     let folder = adw::ActionRow::builder().title(t("settings.receive_folder")).subtitle(esc(&app.settings.borrow().receive_dir().to_string_lossy())).build();
     let change = text_button(t("settings.change"));
     change.update_property(&[gtk::accessible::Property::Label(t("settings.change_folder"))]);
@@ -186,7 +192,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     files.add(&switch(app, t("settings.file_manager"), t("settings.file_manager_detail"), |s| s.file_manager_actions, |s, v| s.file_manager_actions = v));
     sharing.add(&files);
     let links = group(t("settings.links"), "");
-    links.add(&switch(app, t("settings.links"), t("settings.links_detail"), |s| s.links, |s, v| s.links = v));
+    links.add(&shared(app, "feature.links", t("settings.links"), t("settings.links_detail"), |s| s.links, |s, v| s.links = v));
     links.add(&switch(app, t("settings.open_links"), t("settings.open_links_detail"), |s| s.open_links_right_away, |s, v| s.open_links_right_away = v));
     sharing.add(&links);
     dialog.add(&sharing);
@@ -194,7 +200,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     // ---- Phone ----
     let phone = page(t("settings.phone"), "preferences-system-notifications-symbolic", "phone");
     let notes = group(t("settings.notifications"), "");
-    notes.add(&switch(app, t("settings.notifications"), t("settings.notifications_detail"), |s| s.notifications, |s, v| s.notifications = v));
+    notes.add(&shared(app, "feature.notifications", t("settings.notifications"), t("settings.notifications_detail"), |s| s.notifications, |s, v| s.notifications = v));
     notes.add(&switch(app, t("settings.banners"), t("settings.banners_detail"), |s| s.notification_banners, |s, v| s.notification_banners = v));
     let muted = adw::ExpanderRow::builder().title(t("settings.muted")).subtitle(t("settings.muted_detail")).build();
     for package in app.settings.borrow().muted_apps.clone() {
@@ -212,12 +218,12 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     notes.add(&switch(app, t("settings.history"), t("settings.history_detail"), |s| s.notification_history, |s, v| s.notification_history = v));
     phone.add(&notes);
     let codes = group(t("settings.codes"), t("settings.codes_detail"));
-    codes.add(&switch(app, t("settings.codes"), "", |s| s.codes_from_messages, |s, v| s.codes_from_messages = v));
-    codes.add(&switch(app, t("settings.codes_email"), "", |s| s.codes_from_email, |s, v| s.codes_from_email = v));
+    codes.add(&shared(app, "codes.enabled", t("settings.codes"), "", |s| s.codes_from_messages, |s, v| s.codes_from_messages = v));
+    codes.add(&shared(app, "codes.email", t("settings.codes_email"), "", |s| s.codes_from_email, |s, v| s.codes_from_email = v));
     codes.add(&switch(app, t("settings.copy_codes"), "", |s| s.copy_codes, |s, v| s.copy_codes = v));
     phone.add(&codes);
     let messages = group("", "");
-    messages.add(&switch(app, t("messages.title"), "", |s| s.text_messages, |s, v| s.text_messages = v));
+    messages.add(&shared(app, "feature.sms", t("messages.title"), "", |s| s.text_messages, |s, v| s.text_messages = v));
     messages.add(&switch(app, t("messages.keep"), "", |s| s.keep_conversations, |s, v| s.keep_conversations = v));
     let forget = adw::ActionRow::builder().title(t("messages.forget")).build();
     let forget_button = text_button(t("messages.forget.button"));
@@ -241,14 +247,14 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     // ---- Control ----
     let control = page(t("settings.control"), "input-mouse-symbolic", "control");
     let media = group(t("settings.media"), "");
-    media.add(&switch(app, t("settings.media"), t("settings.media_detail"), |s| s.media, |s, v| s.media = v));
+    media.add(&shared(app, "feature.media", t("settings.media"), t("settings.media_detail"), |s| s.media, |s, v| s.media = v));
     control.add(&media);
     dialog.add(&control);
 
     // ---- Privacy ----
     let privacy = page(t("settings.privacy"), "security-high-symbolic", "privacy");
     let activity = group(t("settings.activity"), "");
-    activity.add(&switch(app, t("settings.previews"), t("settings.previews_detail"), |s| s.show_previews, |s, v| s.show_previews = v));
+    activity.add(&shared(app, "activity.previews", t("settings.previews"), t("settings.previews_detail"), |s| s.show_previews, |s, v| s.show_previews = v));
     activity.add(&switch(app, t("settings.presence"), t("settings.presence_detail"), |s| s.share_activity, |s, v| s.share_activity = v));
     let clear = adw::ActionRow::builder().title(t("settings.clear_activity")).build();
     let clear_button = text_button(t("settings.clear"));
@@ -307,6 +313,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     if !crate::update::from_package() {
         general.add(&switch(app, t("settings.app_menu"), t("settings.app_menu_detail"), |s| s.app_menu_entry, |s, v| s.app_menu_entry = v));
     }
+    general.add(&switch(app, t("settings.sync"), "", |s| s.sync_settings, |s, v| s.sync_settings = v));
     let themes = gtk::StringList::new(&[t("theme.system"), t("theme.light"), t("theme.dark")]);
     let theme = adw::ComboRow::builder()
         .title(t("settings.appearance"))
@@ -323,7 +330,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
         me.update_settings(|s| s.theme = v);
     });
     general.add(&theme);
-    general.add(&switch(app, t("settings.reduce_motion"), t("settings.reduce_motion_detail"), |s| s.reduce_motion, |s, v| s.reduce_motion = v));
+    general.add(&shared(app, "display.reduce_motion", t("settings.reduce_motion"), t("settings.reduce_motion_detail"), |s| s.reduce_motion, |s, v| s.reduce_motion = v));
     let tray_row = adw::ActionRow::builder().title(t("settings.tray")).build();
     tray_row.add_css_class("property");
     general.add(&tray_row);
@@ -345,6 +352,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     super::widgets::keep_after_close(&dialog);
     dialog.connect_closed(|_| OPEN.with(|o| o.borrow_mut().take()).map(|_| ()).unwrap_or(()));
     render(app);
+    super::sync::render(app);
     if device.is_some() {
         dialog.set_visible_page_name("devices");
     }
@@ -371,7 +379,7 @@ pub fn confirm_install(app: &Rc<App>) {
     dialog.present(app.window().as_ref());
 }
 
-const PER_DEVICE: [(&str, &str); 8] = [
+const PER_DEVICE: [(&str, &str); 9] = [
     ("clipboard", "settings.clipboard"),
     ("files", "settings.files"),
     ("battery", "settings.battery"),
@@ -380,6 +388,7 @@ const PER_DEVICE: [(&str, &str); 8] = [
     ("notifications", "settings.notifications"),
     ("links", "settings.links"),
     ("media", "settings.media"),
+    ("settings_sync_draft1", "settings.sync_device"),
 ];
 
 pub fn render(app: &Rc<App>) {

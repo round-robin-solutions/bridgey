@@ -257,6 +257,7 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
         new(owner, id, "notifications", "Notifications"),
         new(owner, id, "links", "Links"),
         new(owner, id, "media", "Media controls"),
+        new(owner, id, "settings_sync_draft1", "Sync settings"),
         new(owner, id, "sms_draft1", "Text messages"),
         new(owner, id, "dialer_draft1", "Calls window"),
         new(owner, id, SettingsViewModel.ContactsKey, "Contacts"),

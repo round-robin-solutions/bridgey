@@ -8,7 +8,8 @@ Contents: [what works where](#what-works-where), [install](#install), [pair](#pa
 [clipboard and files](#send-the-clipboard-and-files), [browser](#send-from-your-browser), [notifications](#notifications),
 [calls](#calls), [codes from messages](#codes-from-messages), [text messages](#text-messages),
 [remote control and screens](#remote-control), [media](#media-on-all-your-devices),
-[connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates), [permissions](#permissions),
+[connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates),
+[the same settings on every device](#the-same-settings-on-every-device), [permissions](#permissions),
 [reset](#reset-local-data), [uninstall](#uninstall), [troubleshooting](#troubleshooting).
 
 ## What works where
@@ -37,6 +38,7 @@ This is what each computer can do with your phone in version 1.2.
 | [Browser extension](#send-from-your-browser) | Yes | Yes | No |
 | Clipboard history | Yes | No | No |
 | [Update all](#update-all) | Yes | No | No |
+| [The same settings on every device](#the-same-settings-on-every-device) | Yes | Yes | Yes |
 | [Pair by invite](#pair-a-device-that-is-somewhere-else) | Yes | Yes | Yes |
 
 The phone has its own clipboard history and notification history. Which phones and computers Bridgey has been tried on is in
@@ -604,6 +606,22 @@ Beta and Nightly.
 
 On a Mac you can also start it from Terminal: `"/Applications/Bridgey by Round Robin.app/Contents/MacOS/BridgeyMac" --update-all` checks now,
 updates the connected phones and then the Mac, and prints what it did.
+
+## The same settings on every device
+
+Change a setting on one of your devices and the others follow. It is on by default. The first time two devices sync, one of them
+asks whether to use the other's settings or keep its own.
+
+- **Not everywhere the same?** A small mark appears beside the setting. Click or tap it to see what each device has, and choose
+  **Apply to all** to use this device's value everywhere.
+- **Keep a setting on one device.** Choose **Only on this phone** (or Mac, PC, computer) behind the mark. To get there before anything
+  differs, press and hold the setting on the phone, or right-click it on a computer.
+- **A device that was off** takes the newer value when it is back. If you changed the same setting on both, the later change wins.
+- **You choose these on each device:** remote control, Mac actions and screen sharing. Permissions, pairing and folders stay on each device too.
+- Two computers that are not paired with each other still follow each other through a phone or Mac paired with both. A guest, a server or a
+  device paired by an invite takes no part in that.
+- **Turn it off** for every device with **Sync settings with paired devices** in Settings > App (General on Windows and Linux), or for one
+  device on its own page.
 
 ## Permissions
 

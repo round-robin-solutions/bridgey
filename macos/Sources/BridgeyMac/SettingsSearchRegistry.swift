@@ -433,7 +433,6 @@ enum SettingsSearchRegistry {
                 motion + ["menu bar", "panel", "animation", "панель", "анимация"]),
             row("general.sync", .sync, L10n.text("settings.sync", fallback: "Sync settings with paired devices"),
                 L10n.text("settings.sync.detail", fallback: "Keeps settings and features the same on your devices. Permissions, pairing and folders stay on each device."), sync),
-            row("general.syncChoose", .sync, L10n.text("sync.choose.title", fallback: "What syncs"), nil, sync + ["choose what syncs"]),
             row("general.setup", .general, more: true, L10n.setup("setup.again", fallback: "Run setup again"),
                 L10n.setup("setup.again.detail", fallback: "Go through setup from the start. Pairings and settings are kept."), ["setup", "onboarding", "настройка"]),
 

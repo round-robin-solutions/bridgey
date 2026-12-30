@@ -41,8 +41,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Settings sync: the General card, a feature that differs on a Mac (Apply to all), one waiting
- * for a permission here and one waiting on the Mac, the device page switch and the activity item, light and dark.
+ * Settings sync: the General card, a feature that differs on a Mac (the mark and its choices), one waiting
+ * for a permission here, the device page switch and the activity item, light and dark.
  * Always rendered; PNGs only with -Pscreenshots=<dir>.
  */
 @RunWith(AndroidJUnit4::class)
@@ -90,10 +90,10 @@ class SettingsSyncScreenshotTest {
     private val sync = SyncUiState(
         switches = SyncSwitches(excluded = setOf(SyncKey.LINKS, SyncKey.FOCUS_FOLLOW)),
         rows = mapOf(
-            SyncKey.CALLS to SyncRowStatus(differentOn = listOf("Work MacBook")),
+            SyncKey.CALLS to SyncRowStatus(differentOn = listOf("Work MacBook"), here = true, there = listOf("Work MacBook" to false)),
             SyncKey.NOTIFICATIONS to SyncRowStatus(waitingHere = true),
-            SyncKey.REMOTE_INPUT to SyncRowStatus(waitingOn = listOf("Work MacBook")),
-            SyncKey.ACTIVITY_PREVIEWS to SyncRowStatus(differentOn = listOf("Work MacBook", "Personal Mac")),
+            SyncKey.SMS to SyncRowStatus(waitingOn = listOf("Work MacBook")),
+            SyncKey.ACTIVITY_PREVIEWS to SyncRowStatus(differentOn = listOf("Work MacBook", "Personal Mac"), here = true, there = listOf("Work MacBook" to false, "Personal Mac" to false)),
         ),
     )
 
@@ -122,9 +122,13 @@ class SettingsSyncScreenshotTest {
 
     @Test @Config(qualifiers = "+night") fun waitingDark() = settings(SettingsSection.NOTIFICATIONS, "waiting")
 
-    @Test fun waitingOnMacLight() = settings(SettingsSection.REMOTE_CONTROL, "waiting-on-mac")
+    private fun choices() = capture("choices", dialog = true) {
+        SyncChoicesDialog("Calls", rowSync(SyncKey.CALLS, sync, SyncSettingsActions())!!) {}
+    }
 
-    @Test @Config(qualifiers = "+night") fun waitingOnMacDark() = settings(SettingsSection.REMOTE_CONTROL, "waiting-on-mac")
+    @Test fun choicesLight() = choices()
+
+    @Test @Config(qualifiers = "+night") fun choicesDark() = choices()
 
     /** First connect: the question over the Settings page it appears on. */
     private fun firstConnect() = capture("first-connect", dialog = true) {
