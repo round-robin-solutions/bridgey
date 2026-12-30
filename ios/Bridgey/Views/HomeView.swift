@@ -559,7 +559,7 @@ private struct TransferCard: View {
     private var detail: String {
         let direction = transfer.incoming ? String(localized: "From \(transfer.deviceName)") : String(localized: "To \(transfer.deviceName)")
         guard transfer.total > 0 else { return direction }
-        return "\(direction) · \(ByteCountFormatter.file(transfer.bytes)) of \(ByteCountFormatter.file(transfer.total))"
+        return "\(direction) · " + String(localized: "\(ByteCountFormatter.file(transfer.bytes)) of \(ByteCountFormatter.file(transfer.total))")
     }
 }
 
