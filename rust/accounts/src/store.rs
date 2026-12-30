@@ -36,6 +36,8 @@ pub enum Refusal {
     NoBox,
     NotFound,
     NotAWriter,
+    /// The recovery key's writer changes only in a write it signed itself.
+    RecoveryKeyOnly,
     /// Only for someone who signed in a moment ago.
     SignInAgain,
     Changed,
@@ -216,6 +218,11 @@ pub async fn write_box(client: &mut Client, person: &Person, write: &Write) -> R
             }
             if current != previous {
                 return Err(Refusal::Changed);
+            }
+            // Otherwise a stolen device that is still listed could lock the owner's recovery key out.
+            let recovery: Option<Vec<u8>> = tx.query_opt("select key from writer where subject = $1 and recovery", &[&subject]).await?.map(|r| r.get(0));
+            if recovery.is_some() && recovery != write.recovery_writer && recovery.as_ref() != Some(&write.signer) {
+                return Err(Refusal::RecoveryKeyOnly);
             }
         }
         _ => return Err(Refusal::Changed),

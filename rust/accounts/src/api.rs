@@ -90,6 +90,7 @@ impl IntoResponse for Refusal {
             Refusal::NoBox => error(StatusCode::NOT_FOUND, "no_box"),
             Refusal::NotFound => error(StatusCode::NOT_FOUND, "not_found"),
             Refusal::NotAWriter => error(StatusCode::FORBIDDEN, "not_a_writer"),
+            Refusal::RecoveryKeyOnly => error(StatusCode::FORBIDDEN, "recovery_key_only"),
             Refusal::SignInAgain => error(StatusCode::FORBIDDEN, "sign_in_again"),
             Refusal::Changed => error(StatusCode::PRECONDITION_FAILED, "changed"),
             Refusal::Deleted => error(StatusCode::GONE, "deleted"),

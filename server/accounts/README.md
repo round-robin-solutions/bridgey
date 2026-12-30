@@ -35,7 +35,8 @@ A device that was removed may still be signed in, so a token alone only lets it 
 | To | It takes |
 | --- | --- |
 | Write the box; see, answer or decline a request | The signature of a key the box lists |
-| Delete the box | The same, or a sign-in within 10 minutes |
+| Change or drop the recovery key's writer, once there is one | The signature of that key |
+| Delete the box | The same as to write it, or a sign-in within 10 minutes |
 | Ask for approval; make a first box | A sign-in within the hour |
 | Put a deleted box back | The signature of a key that box lists, and a sign-in within 10 minutes if there is another box |
 

@@ -267,6 +267,45 @@ async fn only_a_listed_key_writes_and_a_removed_one_stops() {
 }
 
 #[tokio::test]
+async fn a_listed_device_cannot_lock_the_recovery_key_out() {
+    let s = Service::start().await;
+    let token = s.realm.token("anna");
+    let (phone, stolen, recovery, theirs) = (Device::new(), Device::new(), Device::recovery(), Device::recovery());
+    let body = |previous: Option<&str>, writers: &[&Device], key: Option<&Device>| {
+        let mut body = content(previous, b"box", writers);
+        body["recoveryWriter"] = json!(key.map(|k| k.public()));
+        body
+    };
+    let revision = |written: (StatusCode, Value)| {
+        assert_eq!(written.0, 200, "{}", written.1);
+        written.1["revision"].as_str().unwrap().to_string()
+    };
+    // A list that began without a recovery key gets one from a listed device.
+    let first = revision(s.write(&token, &phone, &body(None, &[&phone, &stolen], None)).await);
+    let now = revision(s.write(&token, &phone, &body(Some(&first), &[&phone, &stolen], Some(&recovery))).await);
+
+    // From then on a listed device can neither drop it, replace it, nor make a device of it.
+    let refused = (StatusCode::FORBIDDEN, json!({ "error": "recovery_key_only" }));
+    assert_eq!(s.write(&token, &stolen, &body(Some(&now), &[&stolen], None)).await, refused);
+    assert_eq!(s.write(&token, &stolen, &body(Some(&now), &[&stolen], Some(&theirs))).await, refused);
+    assert_eq!(s.write(&token, &stolen, &body(Some(&now), &[&stolen, &recovery], Some(&theirs))).await, refused);
+    assert_eq!(s.call("GET", "/v1/box", &token, None).await.1["revision"], now, "nothing was written");
+    // A device that is only behind hears that, and one that keeps the key writes as before.
+    assert_eq!(s.write(&token, &phone, &body(Some(&first), &[&phone], None)).await.0, 412);
+    let now = revision(s.write(&token, &stolen, &body(Some(&now), &[&stolen], Some(&recovery))).await);
+
+    // So the recovery key always has the last word, and may name the next one.
+    let now = revision(s.write(&token, &recovery, &body(Some(&now), &[&phone], Some(&theirs))).await);
+    assert_eq!(s.write(&token, &recovery, &body(Some(&now), &[&phone], Some(&recovery))).await.1["error"], "not_a_writer");
+
+    // Started again without the old key: delete, signed, and then a first box. The old key can still bring the old one back.
+    assert_eq!(s.signed("DELETE", "/v1/account", &token, &phone, Some(json!({ "revision": now }))).await.0, 204);
+    s.sql("update deletion set deleted_at = deleted_at - interval '2 minutes'").await;
+    revision(s.write(&token, &phone, &body(None, &[&phone], Some(&recovery))).await);
+    assert_eq!(s.signed("POST", &format!("/v1/box/deleted/{now}/restore"), &token, &theirs, None).await.0, 200);
+}
+
+#[tokio::test]
 async fn size_device_and_hourly_limits() {
     let s = Service::start().await;
     let token = s.realm.token("anna");
@@ -285,10 +324,12 @@ async fn size_device_and_hourly_limits() {
 
     // 59 more this hour are allowed, the 61st is not, and a refused write changes nothing.
     s.sql("insert into recent_use (subject, kind, at) select 'anna', 'write', now() - interval '30 minutes' from generate_series(1, 58)").await;
-    let next = content(value["revision"].as_str(), b"sixtieth", &[&phone]);
+    let mut next = content(value["revision"].as_str(), b"sixtieth", &[&phone]);
+    next["recoveryWriter"] = most["recoveryWriter"].clone();
     let (status, sixtieth) = s.write(&token, &phone, &next).await;
     assert_eq!(status, 200);
-    let more = content(sixtieth["revision"].as_str(), b"more", &[&phone]);
+    let mut more = content(sixtieth["revision"].as_str(), b"more", &[&phone]);
+    more["recoveryWriter"] = most["recoveryWriter"].clone();
     let text = more.to_string();
     let request = request("PUT", "/v1/box", &token).header("bridgey-writer", phone.public()).header("bridgey-signature", phone.sign(&text)).body(Body::from(text)).unwrap();
     let (status, headers, _) = s.raw(request).await;
