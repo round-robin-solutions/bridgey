@@ -66,7 +66,11 @@ def linux_arg(asset: str) -> str:
     return "linux_" + asset.replace("-", "_")
 # Appcast items kept per channel. Nightly matches the number of nightly releases kept on GitHub.
 APPCAST_RETENTION = {"stable": 5, "beta": 5, "nightly": 10}
-MAX_NOTES_LENGTH = 4000
+# The notes in the feeds and the appcast: Android, Windows and Linux read no more than this, and Android and the Mac refuse
+# a feed over 64 KiB. notesUrl leads to the whole text.
+MAX_FEED_NOTES_LENGTH = 4000
+# GitHub refuses a longer release body.
+MAX_RELEASE_NOTES_LENGTH = 125_000
 
 SPARKLE_NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 DC_NS = "http://purl.org/dc/elements/1.1/"
@@ -404,7 +408,8 @@ def assemble(args: argparse.Namespace, props: dict[str, str]) -> Path:
     if not download_base.startswith(asset_prefix):
         raise ReleaseError("UPDATE_ASSET_URL_PREFIX does not cover this repository's release downloads")
     notes_url = f"https://github.com/{repo}/releases/tag/{tag}"
-    notes = Path(args.notes_file).read_text(encoding="utf-8").strip()[:MAX_NOTES_LENGTH] if args.notes_file else ""
+    release_notes = Path(args.notes_file).read_text(encoding="utf-8").strip()[:MAX_RELEASE_NOTES_LENGTH] if args.notes_file else ""
+    notes = release_notes[:MAX_FEED_NOTES_LENGTH]
     published = dt.datetime.fromisoformat(args.published.replace("Z", "+00:00")) if args.published else dt.datetime.now(dt.timezone.utc)
 
     release_dir = dist / "release"
@@ -564,8 +569,8 @@ def assemble(args: argparse.Namespace, props: dict[str, str]) -> Path:
     (dist / "release.env").write_text(
         f"CHANNEL={channel}\nVERSION_NAME={version}\nBUILD_NUMBER={build}\nTAG={tag}\n", encoding="utf-8"
     )
-    if notes:
-        (dist / "notes.md").write_text(notes + "\n", encoding="utf-8")
+    if release_notes:
+        (dist / "notes.md").write_text(release_notes + "\n", encoding="utf-8")
     return dist
 
 
