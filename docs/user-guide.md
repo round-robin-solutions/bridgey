@@ -339,7 +339,7 @@ default. The phone's notifications must already reach the computer.
    [no code appears](troubleshooting.md#no-code-appears-for-a-text-message).
 
 **What the cloud option sends.** The Mac sends each message that looks like it has a code, up to 600 characters with its sender, through
-Round Robin's relay to Cloudflare Workers AI. Neither the text nor the code is stored or logged by the relay. All users share a free
+Round Robin's relay to Cloudflare Workers AI. Links, phone numbers and other long numbers are taken out first. Neither the text nor the code is stored or logged by the relay. All users share a free
 daily allowance. When it runs out, you see the plain notification without **Copy code** until the next day.
 
 ### On the phone itself
@@ -355,7 +355,7 @@ The phone can find codes too, with no computer connected. In **Settings > Notifi
 - **Use Cloudflare for codes** comes on when you turn on **Show codes on this phone**, and has its own switch right under it. Texts
   the phone cannot read itself are sent through Round Robin's relay to Cloudflare Workers AI to find the code.
 
-**What goes to Cloudflare, and when.** Nothing, until you turn codes on. Then only text messages that look like they have a code, and
+**What goes to Cloudflare from the phone, and when.** Nothing, until you turn codes on. Then only text messages that look like they have a code, and
 only when the phone could not read them and no connected Mac or [server](agent-cli-setup.md) reads codes for it. Links, phone numbers
 and other long numbers are taken out first, and the sender is not sent. Emails never go. Neither the relay nor Cloudflare keeps the
 text. Each one is listed in the phone's activity. If you had codes on before version 1.2 with the cloud off, it stays off.

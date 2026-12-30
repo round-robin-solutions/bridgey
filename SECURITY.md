@@ -114,9 +114,11 @@ There is no account, telemetry, advertising identifier or analytics.
 - **Cloud reading of codes** sends text messages through Round Robin's relay to Cloudflare Workers AI to find the code. Finding
   codes is off until you turn it on.
   - **On the phone** the cloud comes on together with codes, with its own switch beside it. It gets only texts that look like
-    they have a code and that the phone could not read, while no Mac or server of yours reads codes for it: at most 600 characters, without links, phone
-    numbers and other long numbers, and without the sender. Installs that had codes on with the cloud off keep it off.
-  - **On the Mac** it is off unless you choose it. It gets the sender and at most 600 characters of the message.
+    they have a code and that the phone could not read, while no Mac or server of yours reads codes for it: at most 600
+    characters, without the sender, links, phone numbers and other long numbers, also when written in groups. Installs that
+    had codes on with the cloud off keep it off.
+  - **On the Mac** it is off unless you choose it. It gets the sender and at most 600 characters of the message, without
+    links and long numbers in the same way.
   - The relay keeps no logs and stores nothing. Email previews never go there: they go to your own paired devices, inside the
     encrypted session. The phone's optional code model is one download from GitHub and sends nothing.
 - **Email accounts**, if you add any on a Mac, connect straight to your email provider.

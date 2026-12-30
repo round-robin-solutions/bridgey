@@ -5,6 +5,7 @@
 //! - [`looks_like_code_text`] is the gate before the model (on joined text); [`phone_gate`] joins first, which is what
 //!   the phone checks before it sends a preview.
 //! - [`code_guard_text`] blanks links and copyright years, so a code found only in a link or "(c) 2026" is refused.
+//! - [`cloud_text`] is what a device may send to the cloud reader: no links, phone, card or other long numbers.
 
 use crate::utf16::{self, regex};
 use fancy_regex::Regex;
@@ -18,6 +19,9 @@ pub const MAXIMUM_SENDER_LENGTH: usize = 64;
 
 const EDGE_L: &str = "(?<![0-9A-Za-z])";
 const EDGE_R: &str = "(?![0-9A-Za-z])";
+/// What may stand between two groups of one number: a space (also a no-break one), a hyphen (also a typographic one) or
+/// a dot, or a bracket with at most one of those beside it.
+const GROUP_SPLIT: &str = "(?:[ .\\-\u{00A0}\u{202F}\u{2010}-\u{2013}]?\\(|\\)[ .\\-\u{00A0}\u{202F}\u{2010}-\u{2013}]?|[ .\\-\u{00A0}\u{202F}\u{2010}-\u{2013}])";
 
 macro_rules! pattern {
     ($name:ident, $build:expr) => {
@@ -39,6 +43,10 @@ pattern!(copyright, "(?i)(?:\u{00A9}|\\(c\\)|copyright)\\s*(?:[0-9]{4}\\s*[-,]\\
 pattern!(spaced_digits, format!("{EDGE_L}[0-9]{{1,2}}(?: [0-9]{{1,2}}){{2,7}}{EDGE_R}"));
 // 4 to 8 single digits joined by hyphens: "6-0-2-7-3-1" (dates have two-digit parts and stay).
 pattern!(hyphen_digits, "(?<![0-9A-Za-z\\-])[0-9](?:-[0-9]){3,7}(?![0-9A-Za-z\\-])");
+// A number no code can be: nine digits or more, or seven with a country code, whole or in groups split by one space,
+// hyphen or dot, or by brackets ("4111 1111 1111 1111", "(555) 123-4567"). A full stop and a space end a number.
+pattern!(long_number, format!("\\+\\(?\\p{{Nd}}(?:{GROUP_SPLIT}?\\p{{Nd}}){{6,}}|\\p{{Nd}}(?:{GROUP_SPLIT}?\\p{{Nd}}){{8,}}"));
+pattern!(spaces, " {2,}");
 
 /// The relay's pre-check, also the first half of the gate.
 pub fn looks_like_otp_traffic(text: &str) -> bool {
@@ -59,6 +67,12 @@ pub fn code_guard_text(text: &str) -> String {
     let blank = |m: &str| Some(" ".repeat(utf16::len(m)));
     let without_links = utf16::replacing(url(), text, blank);
     utf16::replacing(copyright(), &without_links, blank)
+}
+
+/// What of a joined message may go to the cloud reader: links blanked, long numbers replaced by "#".
+pub fn cloud_text(joined: &str) -> String {
+    let hidden = utf16::replacing(long_number(), &code_guard_text(joined), |_| Some("#".into()));
+    utf16::replacing(spaces(), &hidden, |_| Some(" ".into())).trim().to_string()
 }
 
 /// The gate before the model, for SMS and mail alike, on joined text.
