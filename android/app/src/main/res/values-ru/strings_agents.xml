@@ -20,7 +20,7 @@
     <string name="agent_grant_notify_detail">В канале «Сообщения агентов»</string>
     <string name="agent_grant_ask">Задавать вам вопросы</string>
     <string name="agent_grant_ask_detail">В канале «Вопросы агентов», с кнопками ответа</string>
-    <string name="agent_grant_ring">Звонить на ваш телефон</string>
+    <string name="agent_grant_ring">Включать звук, чтобы найти телефон</string>
     <string name="agent_grant_ring_detail">Сам замолкает через 60 секунд</string>
     <string name="agent_grant_battery">Видеть заряд батареи</string>
     <string name="agent_grant_battery_detail">Уровень и зарядка</string>
@@ -83,7 +83,7 @@
     <string name="agent_audit_notify">Отправил уведомление</string>
     <string name="agent_audit_ask">Задал вопрос</string>
     <string name="agent_audit_answer">Получил ваш ответ</string>
-    <string name="agent_audit_ring">Звонил на ваш телефон</string>
+    <string name="agent_audit_ring">Включил звук, чтобы найти телефон</string>
     <string name="agent_audit_ping">Проверил связь</string>
     <string name="agent_audit_battery">Увидел заряд батареи</string>
     <string name="agent_audit_clipboard_set">Изменил ваш буфер обмена</string>

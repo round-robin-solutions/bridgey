@@ -698,7 +698,7 @@ private struct SettingsSidebar: View {
                             .font(BrandFont.body(13, .medium))
                             .foregroundStyle(c.on)
                             .lineLimit(1)
-                            // Russian "Конфиденциальность" is a few letters wider than the sidebar: shrink a little
+                            // A long translated name can be a few letters wider than the sidebar: shrink a little
                             // rather than cut the word.
                             .minimumScaleFactor(0.8)
                         Spacer(minLength: 0)
