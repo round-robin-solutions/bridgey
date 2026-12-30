@@ -133,7 +133,7 @@ Logs and diagnostics leave out clipboard text, messages, notifications, codes an
 - **Contacts and call history:** a computer keeps a copy only after you turn that switch on for it on the phone and for the
   phone on the computer. Both are off by default, and servers and other phones never get them. The copy goes one way: a
   computer cannot change your contacts or history. It is kept in files only your user can read, encrypted for your account
-  on Windows, and deleted when either switch goes off or you forget the phone. Deletion reaches a computer that is switched
+  on Windows, left out of Time Machine on a Mac, and deleted when either switch goes off or you forget the phone. Deletion reaches a computer that is switched
   off or away only when it next connects.
 - **Screen and control:** your own paired devices can see and control a shared screen without asking each time while
   **Unattended access** is on, which is the default. The phone shares its screen only after you turn sharing on there.

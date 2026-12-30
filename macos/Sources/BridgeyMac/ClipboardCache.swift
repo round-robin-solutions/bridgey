@@ -212,6 +212,8 @@ final class ClipboardCache {
     private func makeDirectory(_ url: URL) throws {
         if !fileManager.fileExists(atPath: url.path) {
             try fileManager.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            // What was copied elsewhere, kept for a day, stays out of Time Machine.
+            PairingFile.excludeFromBackup(root)
         }
     }
 }
