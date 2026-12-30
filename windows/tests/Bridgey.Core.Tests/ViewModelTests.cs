@@ -231,6 +231,7 @@ public sealed class ViewModelTests
 
         model.Settings.AutomaticClipboard = true;
         model.LocalCopy("password", privateContent: true);
+        model.LocalCopy("bridgey://pair#eyJ2IjoyfQ", privateContent: false);
         _client.Emit(E(BridgeyEventKind.Clipboard, text: "from the phone"));
         model.LocalCopy("from the phone", privateContent: false);
         await Task.Delay(500, TestContext.Current.CancellationToken);

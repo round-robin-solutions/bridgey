@@ -60,6 +60,8 @@ pub struct Timing {
     pub refused: Duration,
     /// A connection that lasted this long worked.
     pub settled: Duration,
+    /// Between two looks, for a server that announces mail all the time.
+    pub pause: Duration,
 }
 
 impl Default for Timing {
@@ -72,6 +74,7 @@ impl Default for Timing {
             retry_most: Duration::from_secs(5 * 60),
             refused: Duration::from_secs(30 * 60),
             settled: Duration::from_secs(60),
+            pause: Duration::from_secs(1),
         }
     }
 }
@@ -234,8 +237,14 @@ impl Watcher {
         self.status(&account.id, "connected");
         let mut idle = imap.has("IDLE");
         let mut look = next < inbox.next;
+        let mut looked: Option<Instant> = None;
         loop {
             if look || imap.fresh {
+                // The first look is at once; the next ones keep their distance.
+                if let Some(left) = looked.and_then(|at| self.timing.pause.checked_sub(at.elapsed())) {
+                    sleep(left).await;
+                }
+                looked = Some(Instant::now());
                 imap.fresh = false;
                 let arrived = imap.arrived(next).await?;
                 let oldest = now_ms() - OLDEST_MS;

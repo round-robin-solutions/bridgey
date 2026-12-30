@@ -1,5 +1,6 @@
 package dev.bridgey.android.guest
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.text.format.Formatter
 import dev.bridgey.android.AppNotifications
 import dev.bridgey.android.BridgeyApplication
@@ -18,7 +20,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A guest's files waiting for an answer and the text it sent, while Bridgey is not in front (its own cards say it there).
- * The person's answer is wanted here, so the file name is shown to them; it is never logged.
+ * The person's answer is wanted here, so the file name is shown to them; it is never logged. A guest is often in the same
+ * room: on a locked phone the file name and the text stay out of it, and taking a file or copying the text needs an unlock.
  */
 class GuestNotifier(private val context: Context) {
     /** Set by the coordinator: an activity of Bridgey is started. */
@@ -40,9 +43,48 @@ class GuestNotifier(private val context: Context) {
             .setAutoCancel(true)
     }
 
-    private fun action(label: Int, action: String, id: String, deviceId: String): Notification.Action {
+    /**
+     * [unlock]: only on an unlocked phone (Android 12 and later). Before that there is no such button: the tap opens
+     * Bridgey, which needs the unlock and asks the same.
+     */
+    private fun Notification.Builder.button(label: Int, action: String, id: String, deviceId: String, unlock: Boolean = true): Notification.Builder {
         val intent = Intent(context, GuestActionReceiver::class.java).setAction(action).putExtra(EXTRA_ID, id).putExtra(EXTRA_DEVICE_ID, deviceId)
-        return Notification.Action.Builder(null, context.getString(label), PendingIntent.getBroadcast(context, "$action/$id".hashCode(), intent, FLAGS)).build()
+        val button = Notification.Action.Builder(null, context.getString(label), PendingIntent.getBroadcast(context, "$action/$id".hashCode(), intent, FLAGS))
+        if (unlock) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+            button.setAuthenticationRequired(true)
+        }
+        return addAction(button.build())
+    }
+
+    private fun locked() = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+
+    internal fun fileNotification(ask: GuestAsk): Notification {
+        val code = ask.transferId.hashCode()
+        val title = context.getString(R.string.guest_file_title, ask.deviceName)
+        val notification = base(ask.deviceId, code)
+            .setContentTitle(title)
+            .setTimeoutAfter(GuestRules.ASK_WINDOW_MILLIS)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(base(ask.deviceId, code).setContentTitle(title).build())
+            .button(R.string.guest_accept, ACTION_ACCEPT, ask.transferId, ask.deviceId)
+            .button(R.string.guest_decline, ACTION_DECLINE, ask.transferId, ask.deviceId, unlock = false)
+            .button(R.string.guest_accept_all, ACTION_ACCEPT_ALL, ask.transferId, ask.deviceId)
+        // A phone set to show everything on its lock screen shows this version there, not the public one.
+        if (!locked()) notification.setContentText(context.getString(R.string.guest_file_detail, ask.name, Formatter.formatShortFileSize(context, ask.size)))
+        return notification.build()
+    }
+
+    internal fun textNotification(text: GuestText): Notification {
+        val code = text.id.hashCode()
+        val title = context.getString(R.string.stream_guest_text, text.deviceName)
+        val notification = base(text.deviceId, code)
+            .setContentTitle(title)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(base(text.deviceId, code).setContentTitle(title).build())
+            .button(R.string.action_copy, ACTION_COPY, text.id, text.deviceId)
+        if (!locked()) notification.setContentText(text.text).setStyle(Notification.BigTextStyle().bigText(text.text.take(600)))
+        return notification.build()
     }
 
     /** One notification per waiting file; those answered or gone leave. */
@@ -55,28 +97,14 @@ class GuestNotifier(private val context: Context) {
         if (inFront()) return
         asks.filter { shown.add(it.transferId) }.forEach { ask ->
             channel()
-            val notification = base(ask.deviceId, ask.transferId.hashCode())
-                .setContentTitle(context.getString(R.string.guest_file_title, ask.deviceName))
-                .setContentText(context.getString(R.string.guest_file_detail, ask.name, Formatter.formatShortFileSize(context, ask.size)))
-                .setTimeoutAfter(GuestRules.ASK_WINDOW_MILLIS)
-                .addAction(action(R.string.guest_accept, ACTION_ACCEPT, ask.transferId, ask.deviceId))
-                .addAction(action(R.string.guest_decline, ACTION_DECLINE, ask.transferId, ask.deviceId))
-                .addAction(action(R.string.guest_accept_all, ACTION_ACCEPT_ALL, ask.transferId, ask.deviceId))
-                .build()
-            AppNotifications.post(context, FILE_ID, notification, tag = FILE_TAG + ask.transferId, urgency = NotificationUrgency.IMMEDIATE)
+            AppNotifications.post(context, FILE_ID, fileNotification(ask), tag = FILE_TAG + ask.transferId, urgency = NotificationUrgency.IMMEDIATE)
         }
     }
 
     fun text(text: GuestText) {
         if (inFront()) return
         channel()
-        val notification = base(text.deviceId, text.id.hashCode())
-            .setContentTitle(text.deviceName)
-            .setContentText(text.text)
-            .setStyle(Notification.BigTextStyle().bigText(text.text.take(600)))
-            .addAction(action(R.string.action_copy, ACTION_COPY, text.id, text.deviceId))
-            .build()
-        AppNotifications.post(context, TEXT_ID, notification, urgency = NotificationUrgency.IMMEDIATE)
+        AppNotifications.post(context, TEXT_ID, textNotification(text), urgency = NotificationUrgency.IMMEDIATE)
     }
 
     fun cancelText() = AppNotifications.cancel(context, TEXT_ID)

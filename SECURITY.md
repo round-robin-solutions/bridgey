@@ -61,7 +61,7 @@ It aims for:
   byte of the link and which kind of device each one is, so a changed link cannot pair. A device paired this way starts with
   everything off and always shows that it was paired by link. **Someone who gets hold of the link** can try to pair in your
   place, or use the invite up. They cannot read anything, and they get in only if you confirm a code that your own second
-  device is not showing. Send the link only to yourself.
+  device is not showing. Automatic clipboard never sends the link on. Send it only to yourself.
 - **Away from home** the same session runs inside QUIC with TLS 1.3, and both identity keys sign that channel.
 - **Old versions:** a first pairing with a protocol 1 device (Bridgey by Round Robin 0.9 and older, and the original
   Bridgey) is refused. Pairs made earlier still reconnect.
@@ -96,7 +96,8 @@ A Mac can watch a mailbox for one-time codes. It is off until you add an account
 - **Connections** always use TLS and always check the certificate. No setting turns that off.
 - **Passwords** are in `mail-accounts-v1.json`, next to the file above, with the same protection and not in the Keychain for the
   same reason. Each one is also encrypted with a key held by the Mac's Secure Enclave, so a copy of the file does not work on
-  another computer. A program running as you on this Mac can still get at them.
+  another computer. A program running as you on this Mac can still get at them. A Mac without a Secure Enclave keeps them
+  unencrypted in that file and says so before you add an account. If a Mac that has one cannot make the key, nothing is saved.
 - **Mail stays on the Mac.** It never goes to a Round Robin server, the cloud reader, a phone or an agent device. If you turned on
   **Let local agents read codes**, programs on this Mac can read the codes, except from the senders blocked there.
 
@@ -113,9 +114,11 @@ There is no account, telemetry, advertising identifier or analytics.
 - **Cloud reading of codes** sends text messages through Round Robin's relay to Cloudflare Workers AI to find the code. Finding
   codes is off until you turn it on.
   - **On the phone** the cloud comes on together with codes, with its own switch beside it. It gets only texts that look like
-    they have a code and that the phone could not read, while no Mac or server of yours reads codes for it: at most 600 characters, without links, phone
-    numbers and other long numbers, and without the sender. Installs that had codes on with the cloud off keep it off.
-  - **On the Mac** it is off unless you choose it. It gets the sender and at most 600 characters of the message.
+    they have a code and that the phone could not read, while no Mac or server of yours reads codes for it: at most 600
+    characters, without the sender, links, phone numbers and other long numbers, also when written in groups. Installs that
+    had codes on with the cloud off keep it off.
+  - **On the Mac** it is off unless you choose it. It gets the sender and at most 600 characters of the message, without
+    links and long numbers in the same way.
   - The relay keeps no logs and stores nothing. Email previews never go there: they go to your own paired devices, inside the
     encrypted session. The phone's optional code model is one download from GitHub and sends nothing.
 - **Email accounts**, if you add any on a Mac, connect straight to your email provider.
@@ -133,12 +136,13 @@ Logs and diagnostics leave out clipboard text, messages, notifications, codes an
 - **Contacts and call history:** a computer keeps a copy only after you turn that switch on for it on the phone and for the
   phone on the computer. Both are off by default, and servers and other phones never get them. The copy goes one way: a
   computer cannot change your contacts or history. It is kept in files only your user can read, encrypted for your account
-  on Windows, and deleted when either switch goes off or you forget the phone. Deletion reaches a computer that is switched
+  on Windows, left out of Time Machine on a Mac, and deleted when either switch goes off or you forget the phone. Deletion reaches a computer that is switched
   off or away only when it next connects.
 - **Screen and control:** your own paired devices can see and control a shared screen without asking each time while
   **Unattended access** is on, which is the default. The phone shares its screen only after you turn sharing on there.
   Control needs separate permission from the operating system. The device being viewed always shows who is connected, with
-  Stop. Servers never get this access. See [screen sharing](docs/screen-sharing.md).
+  Stop. Windows, Linux and the iPhone end a stream whose pictures are larger than it announced, and Linux gives video only to
+  decoders on a short list. Servers never get this access. See [screen sharing](docs/screen-sharing.md).
 - **Settings sync** is on by default, and asks before the first sync between two devices. A paired device can turn a feature
   on or off here, and one of your own devices passes that on to your others. It cannot grant a permission, change what one
   device may do, read keys or open the phone's storage. Remote control, Mac actions and screen sharing are never synced:
@@ -175,7 +179,8 @@ A guest is a device you pair for a while, such as a friend's phone. The code che
   message as it arrives, before it is read. It also covers what your device sends, so a guest never gets your clipboard,
   notifications or settings.
 - **Files** wait for your answer unless you choose **Accept all**. A guest can send 2 GB a file, 200 files and 10 GB in all.
-  Links never open by themselves, and text reaches your clipboard only when you copy it.
+  Links never open by themselves, and text reaches your clipboard only when you copy it. A phone has to be unlocked to
+  accept a file or copy a text, and one that arrives while it is locked shows no file name or text.
 - **The end** is enforced on your device. The connection closes and the guest's key is deleted, also after a restart or
   sleep. Moving your clock back does not give a guest more time. A file already on its way gets two more minutes.
 - **The same network only.** A guest cannot connect over a relay, a tailnet or a public address.

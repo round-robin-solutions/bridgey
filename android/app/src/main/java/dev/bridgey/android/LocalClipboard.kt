@@ -45,6 +45,12 @@ internal fun ownCopy(text: String, sensitive: Boolean = false): ClipData = ClipD
 
 internal fun ClipDescription?.isOwnCopy(): Boolean = this?.extras?.getBoolean(EXTRA_OWN_COPY) == true
 
+/**
+ * An invite's link is its secret for ten minutes, so automatic clipboard never sends one on, however it was copied: the
+ * system's share sheet has a Copy of its own, which carries no mark of ours.
+ */
+internal fun holdsInvite(text: String): Boolean = dev.bridgey.android.agents.INVITE_SCHEME_PREFIX in text
+
 /** The authority of the clipboard content provider ([ClipboardContentProvider]). */
 internal fun clipboardAuthority(packageName: String) = "$packageName.clipboard"
 
@@ -73,7 +79,7 @@ internal fun autoClipDecision(
         LocalClip.Own -> ClipboardAutoDecision.SKIP_DUPLICATE
         is LocalClip.Text -> when {
             clip.text.isEmpty() -> ClipboardAutoDecision.SKIP_EMPTY
-            clip.sensitive -> ClipboardAutoDecision.SKIP_SENSITIVE
+            clip.sensitive || holdsInvite(clip.text) -> ClipboardAutoDecision.SKIP_SENSITIVE
             !offersAvailable && !clipboardTextFits(clip.text) -> ClipboardAutoDecision.SKIP_TOO_LARGE
             lastHash != null && lastHash == clip.hash() -> ClipboardAutoDecision.SKIP_DUPLICATE
             !offersAvailable || textFitsLegacy(clip.text, clip.html) -> ClipboardAutoDecision.SEND

@@ -324,7 +324,10 @@ struct CloudCodeSource: CodeAnswerSource {
     var transport: CodeRelayTransport = URLSessionCodeRelayTransport()
 
     func answer(text: String, sender: String?) async -> CodeRelayAnswer {
-        guard let request = CodeRelay.request(baseURL: baseURL, installID: installID, text: text, sender: sender) else {
+        // Links, phone, card and other long numbers stay here. With nothing like a code left, nothing is sent.
+        let sent = codeCloudText(text)
+        guard looksLikeCodeText(sent) else { return .noCode }
+        guard let request = CodeRelay.request(baseURL: baseURL, installID: installID, text: sent, sender: sender) else {
             return .failed(.notConfigured)
         }
         do {

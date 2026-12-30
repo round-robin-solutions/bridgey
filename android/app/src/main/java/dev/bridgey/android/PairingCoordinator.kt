@@ -8772,7 +8772,8 @@ private class AndroidTrustRegistry(context: Context) {
             .remove("peer.$deviceId.platform")
             .remove("peer.$deviceId.lanFirst")
             .putGuest(deviceId, null)
-            .apply()
+            // On disk before this returns: a crash right after End now or Forget must not bring the device back.
+            .commit()
         mutableIds.value = loadIds()
         mutableDevices.value = loadDevices()
     }

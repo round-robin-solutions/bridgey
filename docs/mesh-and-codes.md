@@ -394,7 +394,9 @@ Released in phase 2 as an opt-in for servers; since 1.2 it is the normal way to 
 - **As little as possible.** Only a message with a number close to a word for a code (`cloudWorthy`, the check that hides
   codes in the notification history), which is stricter than the gate for the phone, Macs and servers. On the 900 hard
   messages, made to confuse it, it lets through 434 of 480 with a code and 147 of 420 without one; the looser gate lets
-  through 480 and 348. Links, phone numbers and numbers of nine digits or more are taken out, and the sender is not sent.
+  through 480 and 348. Links, phone numbers and numbers of nine digits or more are taken out, also when they are written in
+  groups ("4111 1111 1111 1111"), and the sender is not sent. A code right beside another number can go with it; then the
+  cloud finds nothing. The Mac's cloud option takes the same out (`cloud_text`, pinned in the shared vectors).
 - **The guard.** The relay's answer counts only if the strict guard finds the code verbatim in the text the phone sent.
   The phone names the service itself.
 - **Limits and failures.** At most 20 cloud reads an hour from the phone, a 3 second timeout, no redirects. A failure,

@@ -871,6 +871,7 @@
 "codes.mail.signIn" = "Войти";
 "codes.mail.options" = "Действия для %@";
 "codes.mail.access" = "Пароль приложения открывает весь ваш почтовый ящик.";
+"codes.mail.unencrypted" = "На этом Mac пароль хранится без шифрования.";
 "codes.mail.remove.title" = "Удалить %@?";
 "codes.mail.retry" = "Повторить";
 "codes.mail.resume" = "Возобновить";

@@ -187,7 +187,7 @@ object CodeTestSession {
 
     /** One request to the relay, guarded like the Mac does; any failure counts as a failure. */
     private fun askRelay(relayUrl: String, installId: String, text: String): ExtractorAnswer {
-        val body = CodeRelay.requestBody(text, null) ?: return ExtractorAnswer(null, 0)
+        val body = CodeRelay.requestBody(dev.bridgey.android.agents.cloudText(joinCodeDigitBoxes(text)), null) ?: return ExtractorAnswer(null, 0)
         val started = SystemClock.elapsedRealtime()
         return runCatching {
             val connection = URL(relayUrl.trimEnd('/') + "/v1/extract").openConnection() as HttpURLConnection

@@ -1900,7 +1900,7 @@ struct LiveSettingsView: View {
         model.codesFloat = settings.codesFloat
         model.localAgentCodeOptions = localAgentCodes.options
         model.mailAccounts = MailAccountsDisplay(available: mail.available, accounts: mail.accounts, states: mail.states,
-                                                 providers: mail.providers, setup: mail.setup)
+                                                 providers: mail.providers, setup: mail.setup, savesPlainText: mail.savesPlainText)
         model.browserSupport = browserSupport.display
         model.localAgentCodesUnavailable = localAgentCodes.unavailable
         model.codesAvailable = CodeRelay.baseURL != nil

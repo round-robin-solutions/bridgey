@@ -20,6 +20,7 @@ pub mod invite;
 pub mod ffi;
 pub mod folders;
 pub mod guest;
+mod h264;
 pub mod media;
 pub mod notifications;
 pub mod phone;

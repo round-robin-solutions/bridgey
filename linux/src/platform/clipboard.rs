@@ -24,6 +24,18 @@ pub const OWNER_MIME: &str = "application/x-bridgey-owner";
 /// What Bridgey offers when it sets text, and reads first.
 pub const TEXT_MIMES: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT"];
 pub const SECRET_HINT: &str = "x-kde-passwordManagerHint";
+
+/// What a secret of Bridgey's own is offered as (an invite's link): text any app can paste, marked so that Bridgey never
+/// reads it back and clipboard managers do not keep it.
+pub fn private_mimes() -> impl Iterator<Item = &'static str> {
+    TEXT_MIMES.into_iter().chain([OWNER_MIME, SECRET_HINT])
+}
+
+/// An invite's link is its secret, so Automatic clipboard never sends one on, however it was copied.
+pub fn holds_invite(text: &str) -> bool {
+    text.contains("bridgey://pair#")
+}
+
 /// Text over 1 MiB is not read (the session sends at most 32 KiB of text anyway).
 pub const TEXT_CAP: usize = 1024 * 1024;
 pub const IMAGE_CAP: usize = 64 * 1024 * 1024;
@@ -192,6 +204,10 @@ mod tests {
         assert_eq!(plan(&m(&["image/png", "image/bmp"])).unwrap().kind, Kind::Image);
         assert!(plan(&m(&["text/plain", OWNER_MIME])).is_none(), "our own text is never read back");
         assert!(plan(&m(&["text/plain", SECRET_HINT])).unwrap().secret);
+        let link: Vec<String> = private_mimes().map(str::to_string).collect();
+        assert!(plan(&link).is_none(), "nor an invite copied with Copy link");
+        assert!(link.contains(&SECRET_HINT.to_string()) && link.contains(&"text/plain".to_string()));
+        assert!(holds_invite("Pair with this: bridgey://pair#abc") && !holds_invite("https://example.com/pair#abc"));
         assert!(plan(&m(&["application/x-unknown"])).is_none());
         assert_eq!(plan(&m(&["text/html", "text/plain", "text/uri-list"])).unwrap().kind, Kind::Text, "a browser's link copy is text");
     }

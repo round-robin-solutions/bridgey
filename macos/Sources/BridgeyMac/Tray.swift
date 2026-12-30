@@ -289,9 +289,10 @@ final class TrayStore: ObservableObject {
         }
     }
 
-    /// Atomic and owner-only: 0700 folders, a 0600 file renamed into place.
+    /// Atomic and owner-only: 0700 folders, a 0600 file renamed into place. `backedUp` false keeps the file's folder, which
+    /// holds nothing else, out of Time Machine, from before the first byte is written.
     @discardableResult
-    nonisolated static func writeOwnerOnly(_ data: Data, to target: URL) -> Bool {
+    nonisolated static func writeOwnerOnly(_ data: Data, to target: URL, backedUp: Bool = true) -> Bool {
         let manager = FileManager.default
         var folder = target.deletingLastPathComponent()
         var created: [URL] = []
@@ -302,6 +303,7 @@ final class TrayStore: ObservableObject {
         for directory in created.reversed() {
             try? manager.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         }
+        if !backedUp { PairingFile.excludeFromBackup(target.deletingLastPathComponent()) }
         let temporary = target.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).tmp")
         guard manager.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return false }
         if rename(temporary.path, target.path) != 0 {

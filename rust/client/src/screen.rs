@@ -1361,6 +1361,10 @@ fn frame_part(inner: &Inner, device_id: &str, part: Part) {
                 ack(s, fx, frame, 0, true);
             }
             Assembled::Complete(frame) => {
+                let turned = s.geometry.map_or((0, 0), |g| (g.width, g.height));
+                if !crate::h264::fits(&frame.data, &[s.width, s.height, turned.0, turned.1]) {
+                    return stop(inner, p, fx, "failed");
+                }
                 if s.waiting_for_key && !frame.key {
                     // Dropped while waiting for a key frame: acknowledged so the phone's count drains.
                     ack(s, fx, frame.frame, 0, true);

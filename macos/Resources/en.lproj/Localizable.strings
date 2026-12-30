@@ -871,6 +871,7 @@
 "codes.mail.signIn" = "Sign in";
 "codes.mail.options" = "Options for %@";
 "codes.mail.access" = "An app password can open your whole mailbox.";
+"codes.mail.unencrypted" = "This Mac saves the password unencrypted.";
 "codes.mail.remove.title" = "Remove %@?";
 "codes.mail.retry" = "Try again";
 "codes.mail.resume" = "Resume";

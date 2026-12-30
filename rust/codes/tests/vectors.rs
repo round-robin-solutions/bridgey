@@ -60,6 +60,9 @@ fn crate_matches_its_own_vectors() {
     for v in doc["guardText"].as_array().unwrap() {
         assert_eq!(text::code_guard_text(s(&v["text"])), s(&v["expect"]), "guardText {v}");
     }
+    for v in doc["cloudText"].as_array().unwrap() {
+        assert_eq!(text::cloud_text(&text::code_read_text(s(&v["text"]))), s(&v["expect"]), "cloudText {v}");
+    }
     for v in doc["gate"].as_array().unwrap() {
         assert_eq!(text::phone_gate(s(&v["text"])), v["expect"].as_bool().unwrap(), "gate {v}");
     }
@@ -87,5 +90,24 @@ fn crate_matches_its_own_vectors() {
     }
     for v in doc["emailSnippets"].as_array().unwrap() {
         assert_eq!(json!(email::email_model_snippets(s(&v["text"]))), v["expect"], "snippets {v}");
+    }
+}
+
+/// Numbers written in groups stay on the device, and no benchmark message loses its code.
+#[test]
+fn the_cloud_gets_no_long_number_and_keeps_the_code() {
+    let sent = |t: &str| text::cloud_text(&text::code_read_text(t));
+    for number in ["4111 1111 1111 1111", "1234-5678-9012", "98765 43210", "1800 123 4567", "+91 98765 43210", "9876543210"] {
+        assert_eq!(sent(number), "#", "{number}");
+    }
+    assert_eq!(sent("(555) 123-4567"), "(#");
+    for sample in load("otp-samples.json")["samples"].as_array().unwrap() {
+        let body = s(&sample["body"]);
+        let guard_text = text::code_guard_text(&text::code_read_text(body));
+        for code in sample["code"].as_array().unwrap().iter().filter_map(Value::as_str) {
+            if guard::accept(Some(code), &guard_text).is_some() {
+                assert!(guard::accept(Some(code), &sent(body)).is_some(), "{}", sent(body));
+            }
+        }
     }
 }
