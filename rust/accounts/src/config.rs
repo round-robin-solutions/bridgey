@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 
-/// The sign-in service's internal API, for notices about unused accounts and for deleting them.
+/// The sign-in service's internal API, for notices about unused accounts and to find out who is gone after a restore.
 #[derive(Clone)]
 pub struct SignIn {
     pub url: String,
@@ -24,7 +24,7 @@ pub struct Config {
     pub requests_per_minute: u32,
     /// What the sign-in service presents to this one. Unset: no internal API.
     pub internal_token: Option<String>,
-    /// Unset: unused accounts are kept.
+    /// Unset: nobody is told that their account is unused, so none is deleted for it.
     pub sign_in: Option<SignIn>,
 }
 

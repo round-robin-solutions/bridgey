@@ -595,9 +595,9 @@ impl FakeSignIn {
             if headers["authorization"] != format!("Bearer {INTERNAL}").as_str() {
                 return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "unauthorized" })));
             }
-            if method == Method::GET && state.answer.lock().unwrap().0 != 503 {
+            if method == Method::GET && ![404, 503].contains(&state.answer.lock().unwrap().0.as_u16()) {
                 let known = *state.knows.lock().unwrap();
-                return if known { (StatusCode::OK, Json(json!({ "id": "x" }))) } else { (StatusCode::NOT_FOUND, Json(json!({ "error": "not_found" }))) };
+                return (StatusCode::OK, Json(json!({ "realm": "bridgey", "exists": known })));
             }
             state.asked.lock().unwrap().push(format!("{method} {} {body}", uri.path()).trim().to_string());
             let (status, value) = state.answer.lock().unwrap().clone();
@@ -621,7 +621,7 @@ impl FakeSignIn {
 }
 
 #[tokio::test]
-async fn unused_accounts_go_only_after_two_emails() {
+async fn unused_accounts_are_emailed_twice_and_never_deleted_from_here() {
     let s = Service::start().await;
     let (fake, sign_in) = FakeSignIn::start().await;
     let token = s.realm.token("anna");
@@ -631,11 +631,11 @@ async fn unused_accounts_go_only_after_two_emails() {
     let day = |ahead: i32| format!("select (current_date + {ahead})::text");
     let (in_60, in_30): (String, String) = (client.query_one(&day(60), &[]).await.unwrap().get(0), client.query_one(&day(30), &[]).await.unwrap().get(0));
 
-    s.sql("update account set last_used_on = current_date - interval '24 months' + interval '1 day'").await;
+    s.sql("update account set last_used_on = current_date - interval '24 months 2 days'").await;
     upkeep::unused(&mut client, &sign_in).await.unwrap();
     assert!(fake.taken().is_empty(), "a day early");
 
-    s.sql("update account set last_used_on = current_date - interval '24 months'").await;
+    s.sql("update account set last_used_on = current_date - interval '24 months 3 days'").await;
     fake.answers(503, json!({}));
     assert!(upkeep::unused(&mut client, &sign_in).await.is_err());
     fake.taken();
@@ -657,19 +657,46 @@ async fn unused_accounts_go_only_after_two_emails() {
     // A 404 because the route is missing, or from a proxy, is not an answer about a person: nobody goes without emails.
     for not_found in [json!({ "error": "not_found" }), json!({ "error": "no such route" })] {
         for notices in 0..=2 {
-            s.sql(&format!("update account set last_used_on = current_date - interval '26 months', notices = {notices}, last_notice_on = current_date - 30")).await;
+            s.sql(&format!("update account set last_used_on = current_date - interval '26 months', notices = {notices}, last_notice_on = current_date - 60")).await;
             fake.answers(404, not_found.clone());
             assert!(upkeep::unused(&mut client, &sign_in).await.is_err());
             assert_eq!(s.count("select count(*) from account").await, 1);
         }
     }
 
-    // Both emails sent and 30 more days: the sign-in account goes first.
-    s.sql("update account set last_used_on = current_date - interval '26 months', notices = 2, last_notice_on = current_date - 30").await;
-    fake.taken();
+    // The sign-in service deletes the account on the day and says so; until then the box stays, whatever the date.
+    let state = |notices: i32, days: i32| {
+        format!("update account set last_used_on = current_date - interval '26 months', notices = {notices}, last_notice_on = current_date - {days}")
+    };
     fake.answers(200, json!({}));
+    s.sql(&state(2, 59)).await;
     upkeep::unused(&mut client, &sign_in).await.unwrap();
-    assert_eq!(fake.taken(), [format!("DELETE {users} {{\"approver\":\"bridgey-accounts\",\"reason\":\"unused\"}}")]);
+    assert_eq!(s.count("select notices::bigint from account").await, 2);
+    // Still there a month after the day: they used it, so the 24 months start again. "In use" does the same.
+    let again = "select count(*) from account where notices = 0 and last_notice_on is null and last_used_on = current_date";
+    s.sql(&state(2, 60)).await;
+    upkeep::unused(&mut client, &sign_in).await.unwrap();
+    assert_eq!(s.count(again).await, 1);
+    s.sql(&state(1, 30)).await;
+    fake.answers(409, json!({ "error": "in_use" }));
+    upkeep::unused(&mut client, &sign_in).await.unwrap();
+    assert_eq!(s.count(again).await, 1);
+    // The sign-in service lost its record of the first email: it is sent again.
+    s.sql(&state(1, 30)).await;
+    fake.answers(409, json!({ "error": "first_notice_missing" }));
+    upkeep::unused(&mut client, &sign_in).await.unwrap();
+    assert_eq!(s.count("select count(*) from account where notices = 0 and last_used_on < current_date").await, 1);
+    // Nobody is deleted from there; someone already gone goes here too, by either answer.
+    assert!(fake.taken().iter().all(|asked| !asked.starts_with("DELETE")));
+    fake.answers(404, json!({ "error": "no_such_user" }));
+    upkeep::unused(&mut client, &sign_in).await.unwrap();
+    assert_eq!(s.count("select count(*) from account").await, 0);
+    s.sql("update deletion set deleted_at = deleted_at - interval '10 seconds'").await;
+    s.first_box(&token, &[&Device::new()]).await;
+    s.sql(&state(2, 60)).await;
+    fake.answers(200, json!({}));
+    fake.knows(false);
+    upkeep::unused(&mut client, &sign_in).await.unwrap();
     assert_eq!(s.count("select count(*) from account").await, 0);
 }
 
@@ -683,10 +710,10 @@ async fn the_wide_sign_in_token_is_refused() {
     for wide in [400, 404, 200] {
         assert_eq!(answers(wide).await, Ok(Scope::TooWide), "{wide}");
     }
-    for narrow in [401, 403] {
-        assert_eq!(answers(narrow).await, Ok(Scope::Narrow), "{narrow}");
+    assert_eq!(answers(403).await, Ok(Scope::Narrow));
+    for unknown in [401, 503] {
+        assert!(answers(unknown).await.is_err(), "{unknown}: not known, so not used");
     }
-    assert!(answers(503).await.is_err(), "not known yet, so not used yet");
 }
 
 #[tokio::test]

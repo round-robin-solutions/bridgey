@@ -23,8 +23,9 @@ Code: `rust/accounts`. It needs Postgres 18 and a sign-in service that issues Op
 
 No email address, name or device name is stored. Requests are not logged. Errors are logged without the values involved.
 
-An account with no call for 24 months gets an email, a second one 30 days later, and is deleted 30 days after that. The
-sign-in service sends the emails, because only it knows the address. If it cannot be reached, nothing is deleted.
+An account with no call for 24 months gets an email, a second one 30 days later, and is deleted 30 days after that. This
+service only asks for the emails. The sign-in service checks its own record of last use, sends them, deletes the account on
+the day and then has the box deleted here. An account that never made a box is not known here at all.
 
 ## Limits
 
@@ -48,7 +49,7 @@ database password goes into a URL.
 | `BRIDGEY_ACCOUNTS_CLIENTS` | The apps whose tokens are taken, with commas between them |
 | `BRIDGEY_ACCOUNTS_JWKS_URL` | Optional. The realm's keys; the issuer followed by `/jwks` by default. Must be https |
 | `BRIDGEY_ACCOUNTS_INTERNAL_TOKEN` | What the sign-in service presents here to delete a person. At least 32 characters |
-| `BRIDGEY_ACCOUNTS_SIGNIN_URL`, `BRIDGEY_ACCOUNTS_SIGNIN_TOKEN` | The sign-in service's internal API, and a token that allows only this service's calls. With the realm's own internal token the service does not start |
+| `BRIDGEY_ACCOUNTS_SIGNIN_URL`, `BRIDGEY_ACCOUNTS_SIGNIN_TOKEN` | The sign-in service's internal API, and this service's own token for it, which allows two calls: whether an ID exists, and the emails about an unused account. With the realm's own internal token the service does not start |
 | `BRIDGEY_ACCOUNTS_SIGNIN_REALM` | `bridgey` by default |
 | `BRIDGEY_ACCOUNTS_TRUST_PROXY` | `true` in `compose.yml`: read the client's address from `X-Real-IP`, from private addresses only |
 | `BRIDGEY_ACCOUNTS_REQUESTS_PER_MINUTE` | 240 by default |

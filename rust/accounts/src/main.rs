@@ -39,8 +39,9 @@ async fn main() {
     let config = Config::from_env(|name| std::env::var(name).ok()).unwrap_or_else(|e| fail(&e));
     // Before anything else: a token that can do too much must not sit in a running service. When the sign-in service
     // cannot be asked, boxes are still served, and the token is not used until it has been checked.
+    let mut checked = false;
     if let Some(sign_in) = config.sign_in.as_ref().filter(|_| command != "migrate") {
-        let checked = upkeep::token_is_narrow(sign_in).await;
+        checked = upkeep::token_is_narrow(sign_in).await;
         if !checked && command == "after-restore" {
             fail("after-restore needs the sign-in service. Run it again before starting the service.");
         }
@@ -81,7 +82,7 @@ async fn main() {
             tokio::time::sleep(Duration::from_secs(31)).await;
         }
     });
-    tokio::spawn(upkeep::run(app.clone(), config.sign_in.clone()));
+    tokio::spawn(upkeep::run(app.clone(), config.sign_in.clone(), checked));
 
     let listen = |address: SocketAddr| async move { tokio::net::TcpListener::bind(address).await.unwrap_or_else(|e| fail(&format!("cannot listen on {address}: {}", e.kind()))) };
     if config.internal_token.is_some() {
