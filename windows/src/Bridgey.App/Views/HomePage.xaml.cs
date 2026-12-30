@@ -19,6 +19,8 @@ public sealed partial class HomePage : UserControl
         Motion.ShowHide(NoticeBar);
         Motion.ShowHide(RingingBar);
         Motion.ShowHide(LinkBar);
+        Motion.ShowHide(GuestFileBar);
+        Motion.ShowHide(GuestTextBar);
         Motion.ShowHide(UpdateBar);
         Motion.ShowHide(DropOverlay);
         // Compiled bindings fill the list when the page loads; select the target then.
@@ -58,6 +60,16 @@ public sealed partial class HomePage : UserControl
     private void OnOpenLink(object sender, RoutedEventArgs e) => Model.OpenPendingLink();
 
     private void OnLinkDismissed(InfoBar sender, object args) => Model.DismissPendingLink();
+
+    private void OnAcceptGuestFile(object sender, RoutedEventArgs e) => Model.AcceptGuestFile();
+
+    private void OnDeclineGuestFile(object sender, RoutedEventArgs e) => Model.DeclineGuestFile();
+
+    private void OnAcceptAllGuestFiles(object sender, RoutedEventArgs e) => Model.AcceptAllGuestFiles();
+
+    private void OnCopyGuestText(object sender, RoutedEventArgs e) => Model.CopyGuestText();
+
+    private void OnGuestTextDismissed(InfoBar sender, object args) => Model.DismissGuestText();
 
     private void OnSendLink(object sender, RoutedEventArgs e) => Model.SendDraftAsLink();
 

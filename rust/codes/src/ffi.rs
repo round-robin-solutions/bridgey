@@ -9,10 +9,12 @@
 //! | `guard` | `answer`, `text` (the joined message) | `code` or null |
 //! | `serviceKey` | `sender` | `serviceKey`, `brokerKey` |
 //! | `sender` | `title`, `applicationName` | `sender` |
-//! | `read` (feature `llama`) | `modelPath`, `text` (the candidate's), `sender`, `channel`, optional `budgetMs` | `outcome` (`found`, `none` or a failure word) and `code` |
+//! | `rules` | `text` (joined, as the candidate's), `channel` | `outcome`: `found` with `code`, `unsure` (the model should read it), or `skip` (a mail that fails the pre-check: nothing should read it) |
+//! | `runner` | | `runner`: whether this build carries the model runner |
+//! | `read` (feature `llama`) | `modelPath`, `text` (the candidate's), `sender`, `channel`, optional `budgetMs`, optional `unload` (free the model after this message) | `outcome` (`found`, `none` or a failure word) and `code` |
 //! | `unload` (feature `llama`) | | |
 
-use crate::candidate::{code_candidate, NotificationFields};
+use crate::candidate::{code_candidate, Channel, NotificationFields};
 use serde_json::{json, Value};
 
 fn error(message: &str) -> String {
@@ -42,6 +44,8 @@ fn call_inner(request: &str) -> String {
             json!({"ok": true, "serviceKey": crate::service::code_service_key(&sender), "brokerKey": crate::service::broker_service_key(&sender)}).to_string()
         }
         "sender" => json!({"ok": true, "sender": crate::service::code_sender(&text("title"), &text("applicationName"))}).to_string(),
+        "rules" => rules(&text("text"), &text("channel")),
+        "runner" => json!({"ok": true, "runner": cfg!(feature = "llama")}).to_string(),
         #[cfg(feature = "llama")]
         "read" => model::read(&request),
         #[cfg(feature = "llama")]
@@ -51,6 +55,15 @@ fn call_inner(request: &str) -> String {
         }
         _ => error("unknown op"),
     }
+}
+
+fn rules(text: &str, channel: &str) -> String {
+    let Some(channel) = Channel::of(channel) else { return error("rules needs channel") };
+    if channel == Channel::Email && !crate::email::email_code_precheck(text) {
+        return json!({"ok": true, "outcome": "skip", "code": null}).to_string();
+    }
+    let code = crate::rules::certain(text);
+    json!({"ok": true, "outcome": if code.is_some() { "found" } else { "unsure" }, "code": code}).to_string()
 }
 
 #[cfg(feature = "llama")]
@@ -89,6 +102,10 @@ mod model {
             reader.budget = Duration::from_millis(ms.clamp(100, 10_000));
         }
         let outcome = reader.read(text, request.get("sender").and_then(Value::as_str), channel);
+        // Queued behind the read, so a read that ran out of time still frees the model once it ends.
+        if request.get("unload").and_then(Value::as_bool) == Some(true) {
+            engine().unload();
+        }
         let code = match &outcome {
             Outcome::Code(code) => Some(code.clone()),
             _ => None,

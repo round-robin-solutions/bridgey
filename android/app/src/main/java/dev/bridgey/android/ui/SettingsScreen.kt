@@ -545,6 +545,8 @@ internal fun globalFeatureDetail(feature: BridgeyFeature): String = stringResour
         BridgeyFeature.CALL_QUIET -> R.string.call_quiet_detail
         BridgeyFeature.DIALER -> R.string.dialer_detail
         BridgeyFeature.SCREEN_CONTROL -> R.string.settings_screen_control_detail
+        BridgeyFeature.CONTACTS_SYNC -> R.string.phonebook_contacts_detail
+        BridgeyFeature.CALL_HISTORY_SYNC -> R.string.phonebook_calls_detail
     },
 )
 

@@ -71,6 +71,7 @@ enum StatusText {
         ("status.sending", #"^Sending (.+)…$"#, "Sending %@\u{2026}"),
         ("status.preparing", #"^Preparing (.+)…$"#, "Preparing %@\u{2026}"),
         ("status.verifying", #"^Verifying (.+) on (.+)…$"#, "Verifying %1$@ on %2$@\u{2026}"),
+        ("transfers.continuing", #"^Continuing from (.+)$"#, "Continuing from %@"),
         ("status.waitingAndroid", #"^Waiting for (.+)…$"#, "Waiting for %@\u{2026}"),
         ("status.pinging", #"^Pinging (.+)…$"#, "Pinging %@\u{2026}"),
         ("status.saved", #"^Saved (.+) to (.+)$"#, "Saved %1$@ to %2$@"),

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Guests (docs/protocol.md "Guests"): a device paired for a while. The Mac, Windows and Linux use the same words. -->
+<resources>
+    <string name="guest_pair_as">Pair as a guest</string>
+    <string name="guest_hour">1 hour</string>
+    <string name="guest_four_hours">4 hours</string>
+    <string name="guest_midnight">Until midnight</string>
+    <string name="guest_left_minutes">Guest, %1$d min left</string>
+    <string name="guest_left_hours">Guest, %1$d h left</string>
+    <string name="guest_left_hours_minutes">Guest, %1$d h %2$d min left</string>
+    <string name="guest_ending">Guest, ending</string>
+    <string name="guest_extend">Extend 1 hour</string>
+    <string name="guest_end">End now</string>
+    <string name="guest_accept_all_files">Accept all files</string>
+    <string name="guest_accept">Accept</string>
+    <string name="guest_decline">Decline</string>
+    <string name="guest_accept_all">Accept all</string>
+    <string name="guest_file_title">%1$s wants to send a file</string>
+    <string name="guest_file_detail">%1$s, %2$s</string>
+    <string name="guest_limit">%1$s reached the guest limit: 2 GB a file, 10 GB in all</string>
+    <string name="guest_limit_there">Over the guest limit on %1$s</string>
+    <string name="guest_declined_there">Declined on %1$s</string>
+    <string name="guest_ended">The guest link ended</string>
+    <string name="guest_channel">Guests</string>
+    <string name="pairing_failed_guest_network">Guests need the same Wi-Fi. Join the one %1$s is on, then pair again.</string>
+    <string name="stream_guest_started">Guest link with %1$s</string>
+    <string name="stream_guest_text">Text from %1$s</string>
+    <string name="stream_guest_ended">Guest link with %1$s ended</string>
+</resources>

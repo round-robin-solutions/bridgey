@@ -575,6 +575,29 @@ struct PanelLiveCards: View {
                     }
                     .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
                 }
+                ForEach(model.guestAsks) { ask in
+                    LiveCard(symbol: "doc.badge.arrow.up", tint: .green, title: ask.title, detail: ask.detail) {
+                        Button(L10n.text("guest.decline", fallback: "Decline")) { actions.answerGuestFile(ask.id, false) }
+                            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                        Button(L10n.text("guest.acceptAll", fallback: "Accept all")) { actions.acceptAllFromGuest(ask.deviceID, true) }
+                            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                        Button(L10n.text("guest.accept", fallback: "Accept")) { actions.answerGuestFile(ask.id, true) }
+                            .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                    }
+                    .id("guestFile:\(ask.id)")
+                    .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
+                }
+                if let text = model.guestText {
+                    LiveCard(symbol: "text.bubble", tint: .blue,
+                             title: String(format: L10n.text("stream.guest.text", fallback: "Text from %@"), text.deviceName), detail: text.text, detailLines: 6) {
+                        Button(L10n.text("action.dismiss", fallback: "Dismiss")) { actions.guestTextDone(text.id, false) }
+                            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                        Button(L10n.text("phonefiles.copy", fallback: "Copy")) { actions.guestTextDone(text.id, true) }
+                            .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                    }
+                    .id("guestText")
+                    .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
+                }
                 if let link = model.receivedLink {
                     LiveCard(symbol: "link", tint: .blue,
                              title: String(format: L10n.text("panel.link.title", fallback: "Link from %@"), model.receivedLinkFrom ?? L10n.text("stream.device.unknown", fallback: "your device")),
@@ -625,6 +648,8 @@ struct PanelLiveCards: View {
         keys += model.codes.map { "code:\($0.id)" }
         if model.codeModel != nil { keys.append("codeModel") }
         if model.ringing != nil { keys.append("ringing") }
+        keys += model.guestAsks.map { "guestFile:\($0.id)" }
+        if model.guestText != nil { keys.append("guestText") }
         if model.receivedLink != nil { keys.append("link") }
         if model.updateAll.showsPanelCard { keys.append("updateAll") }
         if model.showsUpdateCard { keys.append("update") }
@@ -796,20 +821,23 @@ private struct FolderLiveCard: View {
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                // No room for a third beside Send Again and Resume.
-                if transfer.active || !folder.canSendAgain || !folder.canResume {
+                // One that waits to go on: Cancel gives it up on both devices, Resume tries now.
+                let waits = folder.state == .interrupted
+                // No room for a third beside those two.
+                if !waits {
                     Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
                         .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
                 }
-                if transfer.active {
+                if transfer.active || waits {
                     Button(L10n.text("action.cancel", fallback: "Cancel")) { actions.cancelTransfer(transfer.id) }
-                        .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
-                } else {
+                        .buttonStyle(PillButtonStyle(kind: waits ? .neutral : .danger, height: 28))
+                }
+                if !transfer.active {
                     if let url = transfer.localURL, !folder.canSendAgain, !folder.canResume {
                         Button(L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { actions.showInFinder(url) }
                             .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
                     }
-                    if folder.canSendAgain {
+                    if folder.canSendAgain, !waits {
                         Button(L10n.text("folders.action.sendAgain", fallback: "Send Again")) { actions.retryTransfer(transfer.id) }
                             .buttonStyle(PillButtonStyle(kind: folder.canResume ? .neutral : .tonal, height: 28))
                     }
@@ -1086,6 +1114,9 @@ func activityVisual(_ kind: ActivityKind) -> (symbol: String, tint: TileTint) {
     case .pingSent, .pingReceived: ("wave.3.right", .blue)
     case .findMac, .findPhone: ("location", .blue)
     case .paired: ("laptopcomputer.and.iphone", .purple)
+    case .guestStarted: ("timer", .purple)
+    case .guestText: ("text.bubble", .blue)
+    case .guestEnded: ("timer", .neutral)
     case .clipOfferSent, .clipOfferReceived, .clipPasted: ("doc.on.clipboard", .blue)
     case .clipPasteFailed: ("exclamationmark.circle", .neutral)
     case .folderSent, .folderReceived: ("folder", .green)
@@ -1369,7 +1400,7 @@ final class TrackpadSwipeView: NSView {
 
 // MARK: - Media
 
-/// What plays on every device (MediaCard.swift), and the manual call of Quiet media during calls while that is on.
+/// What plays on every device (MediaCard.swift), and the call marked on this Mac while there is one.
 struct PanelMedia: View {
     let model: PanelModel
     let actions: PanelActions
@@ -1378,8 +1409,8 @@ struct PanelMedia: View {
         if model.hasMedia {
             VStack(spacing: 8) {
                 if let card = model.mediaCard { MediaCard(state: card, actions: actions.media) }
-                if model.callMediaEnabled {
-                    CallMediaManualPanelRow(active: model.callMediaManual) { actions.setManualCall(!model.callMediaManual) }
+                if model.callMediaManual {
+                    CallMarkPanelRow { actions.setManualCall(false) }
                         .padding(.horizontal, 4)
                 }
             }
@@ -1421,7 +1452,9 @@ struct PanelDock: View {
                             action: actions.openMessages)
         case .calls:
             PanelDockButton(symbol: "phone", title: L10n.text("calls.window", fallback: "Calls"),
-                            help: L10n.text("calls.entry.help", fallback: "Call through your phone from this Mac"), action: actions.openCalls)
+                            help: L10n.text("calls.entry.help", fallback: "Call through your phone from this Mac"),
+                            menu: CallMark.menu(enabled: model.callMediaEnabled, active: model.callMediaManual, set: actions.setManualCall),
+                            action: actions.openCalls)
         case .clipboard:
             PanelDockButton(symbol: "doc.on.clipboard", title: L10n.text("dock.clipboard", fallback: "Clipboard"),
                             help: L10n.text("dock.clipboard.help", fallback: "Text and images from the last 7 days"), action: actions.openClipboardHistory)
@@ -1443,33 +1476,44 @@ private struct PanelDockButton: View {
     let help: String
     /// Shows a dot; VoiceOver says it in words.
     var news: String? = nil
+    /// Opens with a right-click, or with the button held down.
+    var menu: [PopUpMenuItem] = []
     let action: () -> Void
     @Environment(\.brand) private var c
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(c.tbi)
-                    .frame(height: 18)
-                    .overlay(alignment: .topTrailing) {
-                        if news != nil { Circle().fill(c.pri).frame(width: 6, height: 6).offset(x: 5, y: -1) }
-                    }
-                Text(title)
-                    .font(BrandFont.body(11, .medium))
-                    .foregroundStyle(c.on)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .padding(.horizontal, 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
+        button
+            .help(help)
+            .accessibilityLabel(title)
+            .accessibilityValue(news ?? "")
+    }
+
+    @ViewBuilder private var button: some View {
+        if menu.isEmpty {
+            Button(action: action) { face }.buttonStyle(PressScaleStyle())
+        } else {
+            HoldMenuButton(action: action, items: { menu }) { face }
         }
-        .buttonStyle(PressScaleStyle())
-        .help(help)
-        .accessibilityLabel(title)
-        .accessibilityValue(news ?? "")
+    }
+
+    private var face: some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(c.tbi)
+                .frame(height: 18)
+                .overlay(alignment: .topTrailing) {
+                    if news != nil { Circle().fill(c.pri).frame(width: 6, height: 6).offset(x: 5, y: -1) }
+                }
+            Text(title)
+                .font(BrandFont.body(11, .medium))
+                .foregroundStyle(c.on)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
     }
 }
 

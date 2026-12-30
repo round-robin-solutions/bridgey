@@ -1,7 +1,9 @@
 # Codes from email
 
 Design record from 31 October 2026. **Phase 1 is released**: the Mac reads one-time codes from the mail notifications
-the phone already mirrors. Phase 2, reading Gmail directly, is not built.
+the phone already mirrors. Since 1.2 the phone can read the same notifications itself
+([mesh-and-codes.md](mesh-and-codes.md#the-phone-as-a-reader-12)). In place of Phase 2 (the Gmail API), the Mac can watch a
+mailbox itself: [Email accounts on this computer](#email-accounts-on-this-computer).
 
 **Decisions**, which win over the recommendations below:
 
@@ -10,7 +12,8 @@ the phone already mirrors. Phase 2, reading Gmail directly, is not built.
    `ch.protonmail.android`, `com.readdle.spark`; checked on Google Play: the rewritten Proton Mail
    app kept its package, and no other Proton Mail or Spark package is published).
 2. Gmail's Updates tab: handled outside the app, by a Gmail filter that puts code emails in Primary.
-3. Phase 2: not built.
+3. Phase 2: not built. From December 2026 a Mac watches mailboxes over IMAP instead, which needs no Google
+   review; see [Email accounts on this computer](#email-accounts-on-this-computer).
 4. Engine: always the model on this Mac, even when Cloud reads text messages. With no model
    downloaded, email codes wait: a one-time prompt to download it, never the cloud.
 5. Same code by SMS and email within 10 minutes: one banner, the card says "also by email". Also
@@ -27,6 +30,44 @@ shows "Code 482913 from HDFC Bank" with Copy code on the Mac, at first only for 
 adds one-time codes that arrive by email, reusing the same engines (the fine-tuned Gemma 3 270M on
 the Mac, or the opt-in Cloudflare relay), the same verbatim guard (`CodeGuard`) and the same Copy
 code card, including the floating 60 s copy panel.
+
+## Email accounts on this computer
+
+December 2026, Mac first. Phase 1 sees only what the phone notifies for, and three in four code emails do not notify (2.1). So
+the computer can also watch the mailbox. This replaces Phase 2 and the "Not planned" list below for IMAP and Microsoft.
+
+| Part | Where |
+| --- | --- |
+| Watching, MIME, provider presets, Microsoft sign-in, for every computer | `rust/mail` (`libbridgey_mail`); its interface is in `rust/mail/src/ffi.rs` |
+| Accounts and passwords | `macos/Sources/BridgeyMac/MailAccounts.swift`, [rr-mac-signing.md](rr-mac-signing.md#email-account-passwords) |
+| Running it, states for Settings | `MailWatcher.swift`, `MailLibrary.swift` |
+| Settings | `MailAccountsView.swift` |
+| Reading, card, banner | `readMail` and `acceptMailCode` in `Pairing.swift` |
+
+**Access.** Google's API scopes for reading mail need a yearly paid assessment for a public app, so Gmail uses IMAP with an app
+password, as iCloud Mail, Yahoo, Fastmail and most others do. Microsoft takes no passwords over IMAP. Its IMAP permission
+(`IMAP.AccessAsUser.All`) can also write and delete, so Microsoft accounts use Graph with `Mail.Read` and the device flow. The app
+registration's client ID is `MICROSOFT_MAIL_CLIENT_ID` in `rr-edition.properties`; it is empty for now, which hides the option.
+The registration has to allow public client flows and personal and work accounts.
+
+**Watching.** TLS from the first byte, Mozilla's roots, no way to skip the check. `EXAMINE INBOX`, then `IDLE`, renewed every 9
+minutes; `NOOP` every 20 seconds where IDLE is missing; Graph is asked every 20 seconds. The first connection starts at
+`UIDNEXT`, so older mail is never looked at. After a dropped connection or sleep it goes on from there, but reads nothing older
+than ten minutes, a card's life. At most the five newest mails are fetched at once, with `BODY.PEEK[]<0.65536>`. Waking and network
+changes check the connection at once; retries wait 2 seconds, doubling to 5 minutes. A refused password is not tried again until
+the person acts (twice more, 5 minutes apart, for one that has worked), since repeated refusals lock accounts.
+
+**Reading.** The pre-check runs on the whole mail in Rust (`email_excerpt` in `rust/codes`). A mail that passes is cut to the 600
+characters the model was measured on: its beginning when the best token is there, else the subject and the text around the token.
+The app runs the pre-check again, then the model on this Mac and the guard. The Phase 0 numbers are for previews; this
+excerpt has not been measured.
+
+**After that** a code is a code card like any other: the same duplicates, order, expiry, Copy automatically and floating button. It
+differs in four ways: it is not in the notification history; its banner says only where it came from, and goes with the card; it
+never goes to a phone, because phones pass codes to agent devices; and Local agent codes, if on, also checks its blocked senders
+against the sender's address.
+
+**Not covered:** folders other than the inbox (a code marked as spam), STARTTLS, and servers with a private certificate authority.
 
 ## Phase 0 eval (2026-10-31)
 
@@ -285,7 +326,7 @@ the phone is an assumption measured in Phase 0. Effort is rough engineering days
 - **Help for Gmail:** the setup copy explains Gmail's Primary-only default and offers the filter
   (section 8).
 
-### Phase 2: Gmail directly on the Mac (not built)
+### Phase 2: Gmail directly on the Mac (not built, replaced)
 
 - A Round Robin Google Cloud project, External, "In production", unverified, `gmail.readonly` only,
   used only by the developer's own accounts (stays under the 100-user personal-use cap; never "Testing", whose
@@ -299,7 +340,7 @@ the phone is an assumption measured in Phase 0. Effort is rough engineering days
   phone's (section 6).
 - If it ever ships to other users: restricted-scope verification and yearly CASA.
 
-### Not planned
+### Not planned (October 2026)
 
 Mail.app (any of the three ways), IMAP with app passwords, Microsoft Graph, browser extensions, forwarding.
 

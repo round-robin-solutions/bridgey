@@ -2,6 +2,11 @@
 //! BRIDGEY_LANG. Strings live in one table, so the AppImage needs no gettext catalogue; terms follow the Mac's
 //! Russian strings (macos/Resources/ru.lproj).
 
+mod calls;
+mod messages;
+mod phone_files;
+mod phone_screen;
+
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +46,7 @@ pub fn lang_code() -> &'static str {
 }
 
 fn lookup(key: &str, lang: Lang) -> Option<&'static str> {
-    STRINGS.iter().find(|(k, ..)| *k == key).map(|(_, en, ru)| if lang == Lang::Ru { *ru } else { *en })
+    strings().find(|(k, ..)| *k == key).map(|(_, en, ru)| if lang == Lang::Ru { *ru } else { *en })
 }
 
 /// The string for `key` in the app's language. A missing key shows the key, so a test catches it.
@@ -56,6 +61,11 @@ pub fn tf(key: &str, args: &[&str]) -> String {
         s = s.replace(&format!("{{{i}}}"), a);
     }
     s
+}
+
+/// Every table: the app's own and one per phone feature (src/i18n/).
+fn strings() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
+    [STRINGS, messages::STRINGS, calls::STRINGS, phone_files::STRINGS, phone_screen::STRINGS].into_iter().flatten()
 }
 
 /// (key, English, Russian).
@@ -131,6 +141,10 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("file.changed", "The file changed while it was sent", "Файл изменился во время отправки"),
     ("file.changed_reading", "The file changed while Bridgey was reading it. Try again when it has finished.", "Файл изменился, пока Bridgey его читал. Попробуйте снова, когда он будет готов."),
     ("file.failed", "Not sent", "Не отправлено"),
+    ("file.waiting", "Waiting to continue", "Ждёт продолжения"),
+    ("file.expired", "Waited 24 hours", "Прошло 24 часа"),
+    ("file.continuing", "Continuing from {0}", "Продолжается с {0}"),
+    ("file.try_again", "Try again", "Повторить"),
     ("file.interrupted", "Interrupted. It continues when you send it again.", "Прервано. Продолжится, когда вы отправите его снова."),
     ("file.no_app", "No app here opens this file.", "Нет приложения, которое откроет этот файл."),
     ("file.not_accepted", "Not accepted there", "Не принято там"),
@@ -189,6 +203,33 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("notices.clear", "Clear all", "Очистить всё"),
     ("notices.empty.body", "Your phone's notifications show here and as desktop notifications.", "Уведомления телефона появляются здесь и на рабочем столе."),
     ("notices.empty.title", "No notifications", "Нет уведомлений"),
+    // Guests (docs/protocol.md "Guests").
+    ("activity.guest_ended", "Guest link with {0} ended", "Гостевая связь с {0} завершена"),
+    ("activity.guest_text_from", "Text from {0} (guest)", "Текст от {0} (гость)"),
+    ("guest.accept", "Accept", "Принять"),
+    ("guest.accept_all", "Accept all", "Принимать всё"),
+    ("guest.ask", "{0} wants to send {1} ({2}).", "{0} хочет отправить {1} ({2})."),
+    ("guest.choice", "Pair as a guest", "Связать как гостя"),
+    ("guest.copy", "Copy", "Копировать"),
+    ("guest.decline", "Decline", "Отклонить"),
+    ("guest.declined", "Declined", "Отклонено"),
+    ("guest.end", "End now", "Завершить"),
+    ("guest.ended", "The guest link ended", "Гостевая связь завершена"),
+    ("guest.ended_there", "Ended on the other device", "Завершено на другом устройстве"),
+    ("guest.ending", "Guest, ending", "Гость, завершается"),
+    ("guest.extend", "Extend 1 hour", "Продлить на 1 час"),
+    ("guest.for", "How long", "На сколько"),
+    ("guest.for_1h", "1 hour", "1 час"),
+    ("guest.for_4h", "4 hours", "4 часа"),
+    ("guest.for_midnight", "Until midnight", "До полуночи"),
+    ("guest.left_h", "Guest, {0} h left", "Гость, осталось {0} ч"),
+    ("guest.left_h_min", "Guest, {0} h {1} min left", "Гость, осталось {0} ч {1} мин"),
+    ("guest.left_min", "Guest, {0} min left", "Гость, осталось {0} мин"),
+    ("guest.limit", "{0} reached the guest limit: 2 GB a file, 10 GB in all.", "{0}: предел для гостя: 2 ГБ на файл, 10 ГБ всего."),
+    ("guest.over_limit", "Over the guest limit", "Превышен предел для гостя"),
+    ("guest.said", "{0}: {1}", "{0}: {1}"),
+    ("guest.wants", "{0} wants to send a file", "{0} хочет отправить файл"),
+    ("pair.failed.guest_network", "Guests need the same Wi-Fi. Join it, then pair again.", "Гостю нужна та же сеть Wi-Fi. Подключитесь к ней и повторите сопряжение."),
     ("pair.address", "Address, such as 192.168.1.20", "Адрес, например 192.168.1.20"),
     ("pair.allow", "Allow", "Разрешить"),
     ("pair.allowed_body", "Other devices can pair with this computer for two minutes.", "Другие устройства могут связаться с этим компьютером в течение двух минут."),
@@ -232,7 +273,6 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("send.file_count", "Files: {0}", "Файлов: {0}"),
     ("send.label", "Text to send", "Текст для отправки"),
     ("send.no_device", "No device is connected. Open Bridgey on the other device.", "Нет подключённых устройств. Откройте Bridgey на другом устройстве."),
-    ("send.no_folders", "Folders can't be sent yet.", "Папки пока нельзя отправлять."),
     ("send.placeholder", "Type or paste to send", "Введите или вставьте текст"),
     ("send.send", "Send", "Отправить"),
     ("send.send_link", "Send link", "Отправить ссылку"),
@@ -277,7 +317,7 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("settings.device_features", "Battery, Find device and Ping", "Батарея, поиск устройства и пинг"),
     ("settings.devices", "Devices", "Устройства"),
     ("settings.file_manager", "Send to Bridgey in Files", "«Отправить в Bridgey» в Файлах"),
-    ("settings.file_manager_detail", "Right-click files in Files, Nemo or Dolphin to send them.", "Нажмите правой кнопкой на файлы в Файлах, Nemo или Dolphin, чтобы отправить их."),
+    ("settings.file_manager_detail", "Right-click files or folders in Files, Nemo or Dolphin to send them.", "Нажмите правой кнопкой на файлы или папки в Файлах, Nemo или Dolphin, чтобы отправить их."),
     ("settings.file_notifications", "Notify when a file arrives", "Сообщать о полученных файлах"),
     ("settings.files", "Files", "Файлы"),
     ("settings.files_detail", "Files both ways. Interrupted files continue where they stopped.", "Файлы в обе стороны. Прерванные передачи продолжаются с того же места."),
@@ -367,7 +407,7 @@ mod tests {
     #[test]
     fn every_string_has_both_languages_and_no_duplicates() {
         let mut seen = HashSet::new();
-        for (k, en, ru) in STRINGS {
+        for (k, en, ru) in strings() {
             assert!(seen.insert(*k), "duplicate {k}");
             assert!(!en.is_empty() && !ru.is_empty(), "{k}");
             let placeholders = |s: &str| (0..4).filter(|i| s.contains(&format!("{{{i}}}"))).count();
@@ -379,7 +419,7 @@ mod tests {
     fn copy_rules_hold() {
         // No em dashes, British spelling, no eyebrow-style capitals.
         let american = ["color", "favorite", "canceled", "optimize", "behavior", "center", "license ", "organize", "analyze"];
-        for (k, en, ru) in STRINGS {
+        for (k, en, ru) in strings() {
             assert!(!en.contains('\u{2014}') && !ru.contains('\u{2014}'), "{k} has an em dash");
             let lower = en.to_lowercase();
             for word in american {

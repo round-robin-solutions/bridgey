@@ -15,7 +15,9 @@ The Mac's selective process mute has not been proven on real hardware (see [Acce
   button can release Bridgey's mute during a call or retry failed cleanup without playing media.
 - Quiet once when a no-call interval becomes an active-call interval. Later manual playback stays
   allowed. Overlapping calls hold the same interval; ending one does not restore under another.
-- Include a manual “I'm on a call” action on the Mac and “I'm off the call” to clear that mark.
+- Include a manual “I'm on a Call” mark on the Mac: in the menu of the panel's Calls button (right-click, or press and
+  hold), in the menu bar icon's right-click menu and in Settings, only while this feature is on. The panel shows nothing
+  until a call is marked, then one row, “On a call”, with “End”.
   It is a local, in-memory source; it does not answer or end an actual call.
 - Explicitly enable this optional feature. Keep existing Off choices, and per-device permissions.
   Existing single-player Pause media during phone calls keeps its old no-autoplay contract when

@@ -27,13 +27,14 @@ import dev.bridgey.android.R
 import dev.bridgey.android.codes.CodeAccessStatus
 import dev.bridgey.android.codes.CodeLinkMac
 import dev.bridgey.android.codes.CodeLinkTargets
+import dev.bridgey.android.codes.CodeModelState
 import dev.bridgey.android.codes.CompanionLinkState
 import dev.bridgey.android.codes.LinkFailure
 import dev.bridgey.android.sync.SyncUiState
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
 
-/** Settings > Notifications > Codes from messages (codes are read on the Mac; this phone makes them visible). */
+/** Settings > Notifications > Codes from messages: read on this phone, and made visible to the devices that read them. */
 data class CodesSettingsState(
     val access: CodeAccessStatus = CodeAccessStatus.ALLOWED,
     val link: CompanionLinkState = CompanionLinkState.Idle,
@@ -50,8 +51,14 @@ data class CodesSettingsState(
     val linkedMac: CodeLinkMac? = null,
     /** Also read codes in email: mail-app previews go to Macs that read codes. On until chosen; synced as codes.email. */
     val emailCodes: Boolean = true,
-    /** Use cloud when no device is reading: off until chosen; turning it on asks first. */
+    /** Use Cloudflare for codes as it is now: the person's choice, or on with [phoneCodes]. */
     val cloudCodes: Boolean = false,
+    /** The person turned it off: setup shows it off before codes are on. */
+    val cloudRefused: Boolean = false,
+    /** Show codes on this phone: Copy code for the codes that arrive here. Off until chosen. */
+    val phoneCodes: Boolean = false,
+    /** Read codes on this phone: the optional model for messages the rules are unsure about. */
+    val model: CodeModelState = CodeModelState.Missing,
 ) {
     val showAdb: Boolean get() = linkApplies && access != CodeAccessStatus.ALLOWED
 }
@@ -63,6 +70,14 @@ class CodesSettingsActions(
     val copyCommand: () -> Unit = {},
     val setEmailCodes: (Boolean) -> Unit = {},
     val setCloudCodes: (Boolean) -> Unit = {},
+    /** The switch on setup's codes question. */
+    val setCloudCodesInSetup: (Boolean) -> Unit = {},
+    val setPhoneCodes: (Boolean) -> Unit = {},
+    /** Starts the download, after the terms were accepted; true allows mobile data too. */
+    val downloadModel: (Boolean) -> Unit = {},
+    /** Deletes the model, or cancels its download. */
+    val deleteModel: () -> Unit = {},
+    val openUrl: (String) -> Unit = {},
 )
 
 @Composable
@@ -95,21 +110,7 @@ fun linkStateText(state: CompanionLinkState): String = when (state) {
     )
 }
 
-/**
- * The status row, then "Link this phone to the Mac" while Android may hide codes (or a link is under way), then
- * Also read codes in email with its synced mark and sync lines.
- */
-internal fun GroupScope.codesRows(
-    state: CodesSettingsState,
-    actions: CodesSettingsActions,
-    sync: SyncUiState = SyncUiState(),
-    syncActions: SyncSettingsActions = SyncSettingsActions(),
-) {
-    codesMainRows(state, actions, sync, syncActions)
-    codesMoreRows(state, actions)
-}
-
-/** The Codes card's main rows: the status (the card's first row), the link to the Mac, Also read codes in email. */
+/** The Codes card's main rows: the status, the link, Show codes here, Cloudflare, the model, Also read codes in email. */
 internal fun GroupScope.codesMainRows(
     state: CodesSettingsState,
     actions: CodesSettingsActions,
@@ -130,7 +131,15 @@ internal fun GroupScope.codesMainRows(
     }
     row { shape ->
         SwitchRow(
-            shape, stringResource(R.string.codes_email), stringResource(R.string.codes_email_detail),
+            shape, stringResource(R.string.codes_phone), null,
+            BridgeyIcons.ContentPaste, if (state.phoneCodes) Tint.BLUE else Tint.NEUTRAL, state.phoneCodes, actions.setPhoneCodes,
+        )
+    }
+    row { shape -> CodesCloudRow(shape, state.cloudCodes, actions.setCloudCodes) }
+    row { shape -> CodeModelRow(shape, state.model, actions) }
+    row { shape ->
+        SwitchRow(
+            shape, stringResource(R.string.codes_email), null,
             BridgeyIcons.Notifications, if (state.emailCodes) Tint.BLUE else Tint.NEUTRAL, state.emailCodes, actions.setEmailCodes,
             synced = sync.syncs(dev.bridgey.android.sync.SyncKey.EMAIL_CODES),
         )
@@ -138,32 +147,13 @@ internal fun GroupScope.codesMainRows(
     syncRows(dev.bridgey.android.sync.SyncKey.EMAIL_CODES, sync, syncActions)
 }
 
-/** The Codes card's More options: Use cloud when no device is reading. */
-internal fun GroupScope.codesMoreRows(state: CodesSettingsState, actions: CodesSettingsActions) {
-    row { shape -> CodesCloudRow(shape, state, actions) }
-}
-
-/** Use cloud when no device is reading: off until chosen, and turning it on shows the same consent as the Mac's Cloud engine. */
+/** Use Cloudflare for codes, with what it sends: right under Show codes on this phone, which turns it on, and in setup. */
 @Composable
-private fun CodesCloudRow(shape: androidx.compose.ui.graphics.Shape, state: CodesSettingsState, actions: CodesSettingsActions) {
-    var asking by rememberSaveable { mutableStateOf(false) }
+internal fun CodesCloudRow(shape: androidx.compose.ui.graphics.Shape, on: Boolean, onChange: (Boolean) -> Unit) {
     SwitchRow(
         shape, stringResource(R.string.codes_cloud), stringResource(R.string.codes_cloud_detail),
-        BridgeyIcons.Shield, if (state.cloudCodes) Tint.PURPLE else Tint.NEUTRAL, state.cloudCodes,
-        { on -> if (on) asking = true else actions.setCloudCodes(false) },
+        BridgeyIcons.Shield, if (on) Tint.PURPLE else Tint.NEUTRAL, on, onChange,
     )
-    if (asking) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { asking = false },
-            containerColor = BridgeyTheme.colors.surface2,
-            title = { Text(stringResource(R.string.codes_cloud_confirm_title)) },
-            text = { Text(stringResource(R.string.codes_cloud_confirm_body), style = BridgeyType.bodyText) },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { asking = false; actions.setCloudCodes(true) }) { Text(stringResource(R.string.codes_cloud_turn_on)) }
-            },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { asking = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-    }
 }
 
 /** "Link to Personal Mac": which Mac the phone is linked to, and a picker when two or more read codes. */
@@ -240,13 +230,13 @@ fun CodesLinkPicker(macs: List<CodeLinkMac>, current: String?, onDismiss: () -> 
     )
 }
 
-/** What the section means, and the one-time ADB command when linking is not enough. */
+/** While Android hides code messages: what that means, and the one-time ADB command when linking is not enough. */
 @Composable
 fun CodesFootnote(state: CodesSettingsState, actions: CodesSettingsActions) {
     val colors = BridgeyTheme.colors
     Column {
-        Note(stringResource(R.string.codes_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
         if (state.showAdb) {
+            Note(stringResource(R.string.codes_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
             Column(
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surface1).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

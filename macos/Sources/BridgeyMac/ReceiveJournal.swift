@@ -8,6 +8,7 @@ import Foundation
 //   v1 <base64 JSON header>
 //   d <entry> <percent-encoded absolute path>   folder created or reused
 //   p <entry> <percent-encoded absolute path>   part file being written
+//   k <entry> <path> <size> <sha256> <length> <prefixSha256>   its first bytes are on stable storage (1.2)
 //   f <entry>                                   file verified and in place
 //   x <entry>                                   part file abandoned (deleted)
 // Written with plain write() before files.complete.ack goes out; that survives the app being killed.
@@ -35,6 +36,25 @@ struct ReceiveJournalHeader: Codable, Equatable {
     let fileCount: Int
     let totalSize: Int64
     let displayName: String
+    /// FolderLayout of the manifest, so the folder goes on when files changed at the source. Missing before 1.2.
+    var layoutSha256: String? = nil
+
+    /// The folder's own root is where it lands, or one name below it.
+    var isValid: Bool {
+        directoryPath.hasPrefix("/") && (into ? rootPath == directoryPath
+            : FolderPaths.components(rootName).count == 1 && FolderPaths.isValidExistingPath(rootName)
+                && URL(fileURLWithPath: rootPath).standardizedFileURL.path
+                    == URL(fileURLWithPath: directoryPath, isDirectory: true).appendingPathComponent(rootName).standardizedFileURL.path)
+    }
+}
+
+/// What a part file holds for sure, and which content it belongs to.
+struct KeptPartLine: Equatable {
+    let path: String
+    let size: Int64
+    let sha256: String
+    let length: Int64
+    let prefixSha256: String
 }
 
 struct ReceiveJournalRecord: Equatable {
@@ -43,6 +63,8 @@ struct ReceiveJournalRecord: Equatable {
     var parts: [Int: String] = [:]
     var done: Set<Int> = []
     var abandoned: Set<Int> = []
+    /// Part files that can go on where they stopped.
+    var kept: [Int: KeptPartLine] = [:]
     var lastProgressAt: Date
 
     func canResume(now: Date) -> Bool { FolderTimeouts.canResume(lastProgress: lastProgressAt, now: now) }
@@ -107,10 +129,17 @@ final class ReceiveJournalStore: @unchecked Sendable {
     }
 
     func deleteAll(peerID: String) {
-        for record in all() where record.header.peerID == peerID {
-            cleanParts(record)
-            delete(record.header.folderTransferId)
-        }
+        for record in all() where record.header.peerID == peerID { discard(record) }
+    }
+
+    /// The folder will not go on: its journal and its cut-off file go, what arrived stays.
+    func discard(_ record: ReceiveJournalRecord) {
+        cleanParts(record, all: true)
+        delete(record.header.folderTransferId)
+    }
+
+    func discard(_ id: String) {
+        if let record = read(id) { discard(record) } else { delete(id) }
     }
 
     /// On start: journals older than 24 hours go; part files without a finished line are deleted. A journal this
@@ -122,22 +151,44 @@ final class ReceiveJournalStore: @unchecked Sendable {
         }
         var kept: [ReceiveJournalRecord] = []
         for record in all() {
-            cleanParts(record)
-            if record.canResume(now: now) {
+            if record.header.isValid, record.canResume(now: now) {
+                cleanParts(record)
                 kept.append(record)
             } else {
-                delete(record.header.folderTransferId)
+                discard(record)
             }
         }
         return kept
     }
 
-    /// Deletes part files the journal names that never finished. Only `.bridgey-part` files, never others.
-    func cleanParts(_ record: ReceiveJournalRecord) {
-        for (entry, path) in record.parts where !record.done.contains(entry) {
-            guard path.hasSuffix(".bridgey-part") else { continue }
+    /// Deletes part files the journal names that never finished, less the ones that can go on (`all`: those too). Only
+    /// `.bridgey-part` files below the folder's own root, never others and never through a link.
+    func cleanParts(_ record: ReceiveJournalRecord, all: Bool = false) {
+        for (entry, path) in record.parts where !record.done.contains(entry) && (all || record.kept[entry] == nil) {
+            guard path.hasSuffix(FileResume.partSuffix),
+                  Self.folder(URL(fileURLWithPath: path).deletingLastPathComponent().path, below: record.header.rootPath) != nil else { continue }
             unlink(path)
         }
+    }
+
+    /// `path` when it is `root` or a folder below it with a plain folder at every step: a journal is checked like a new
+    /// transfer, so a damaged one or a link put there meanwhile leads nowhere else.
+    static func folder(_ path: String, below root: String) -> URL? {
+        func isFolder(_ path: String) -> Bool {
+            var info = stat()
+            return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
+        }
+        guard isFolder(root) else { return nil }
+        if path == root { return URL(fileURLWithPath: root, isDirectory: true) }
+        guard path.hasPrefix(root + "/") else { return nil }
+        let relative = String(path.dropFirst(root.count + 1))
+        guard FolderPaths.isValidExistingPath(relative), !relative.isEmpty else { return nil }
+        var at = root
+        for component in FolderPaths.components(relative) {
+            at += "/" + component
+            guard isFolder(at) else { return nil }
+        }
+        return URL(fileURLWithPath: path, isDirectory: true)
     }
 
     static func parse(_ text: String, modified: Date) -> ReceiveJournalRecord? {
@@ -154,13 +205,29 @@ final class ReceiveJournalStore: @unchecked Sendable {
             guard parts.count >= 2, let entry = Int(parts[1]), entry >= 0 else { continue }
             switch parts[0] {
             case "d": if parts.count == 3, let path = parts[2].removingPercentEncoding { record.dirs[entry] = path }
-            case "p": if parts.count == 3, let path = parts[2].removingPercentEncoding { record.parts[entry] = path }
-            case "f": record.done.insert(entry)
-            case "x": record.abandoned.insert(entry)
+            case "p":
+                if parts.count == 3, let path = parts[2].removingPercentEncoding { record.parts[entry] = path }
+                record.kept[entry] = nil
+            case "k":
+                if parts.count == 3, let kept = keptLine(parts[2]), kept.path == record.parts[entry] { record.kept[entry] = kept }
+            case "f":
+                record.done.insert(entry)
+                record.kept[entry] = nil
+            case "x":
+                record.abandoned.insert(entry)
+                record.kept[entry] = nil
             default: continue
             }
         }
         return record
+    }
+
+    private static func keptLine(_ text: String) -> KeptPartLine? {
+        let fields = text.split(separator: " ").map(String.init)
+        guard fields.count >= 5, let path = fields[0].removingPercentEncoding, let size = Int64(fields[1]), let length = Int64(fields[3]),
+              size >= 0, size <= FolderLimits.maxFileSize, length >= 1, length <= size,
+              Data(base64Encoded: fields[2])?.count == 32, Data(base64Encoded: fields[4])?.count == 32 else { return nil }
+        return KeptPartLine(path: path, size: size, sha256: fields[2], length: length, prefixSha256: fields[4])
     }
 
     final class Writer: @unchecked Sendable {
@@ -173,6 +240,10 @@ final class ReceiveJournalStore: @unchecked Sendable {
 
         func dir(_ entry: Int, _ url: URL) { line("d \(entry) \(Self.encode(url.path))") }
         func part(_ entry: Int, _ url: URL) { line("p \(entry) \(Self.encode(url.path))") }
+        /// Write it only once the bytes it names are on stable storage.
+        func kept(_ entry: Int, _ url: URL, size: Int64, sha256: String, length: Int64, prefix: Data) {
+            line("k \(entry) \(Self.encode(url.path)) \(size) \(sha256) \(length) \(prefix.base64EncodedString())")
+        }
         func done(_ entry: Int) { line("f \(entry)") }
         func abandoned(_ entry: Int) { line("x \(entry)") }
 

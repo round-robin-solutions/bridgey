@@ -58,10 +58,11 @@ Type=Application
 Name=Bridgey by Round Robin
 Comment=Clipboard, files and notifications between your devices
 Comment[ru]=Буфер обмена, файлы и уведомления между вашими устройствами
-Exec=/usr/bin/bridgey-linux %F
+Exec=/usr/bin/bridgey-linux %U
 Icon=in.roundrobin.bridgey
 Terminal=false
 Categories=Network;Utility;
+MimeType=x-scheme-handler/tel;
 StartupWMClass=in.roundrobin.bridgey
 X-GNOME-UsesNotifications=true
 EOF
@@ -79,8 +80,8 @@ Version: $PKG_VERSION
 Architecture: $DEB_ARCH
 Maintainer: Round Robin <info@roundrobin.in>
 Installed-Size: $(du -sk "$DEB/usr" | cut -f1)
-Depends: libc6 (>= 2.39), libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.5)
-Recommends: wl-clipboard, xclip
+Depends: libc6 (>= 2.39), libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.5), libgstreamer1.0-0 (>= 1.20), libgstreamer-plugins-base1.0-0 (>= 1.20)
+Recommends: wl-clipboard, xclip, gstreamer1.0-plugins-base, gstreamer1.0-plugins-bad, gstreamer1.0-libav
 Section: net
 Priority: optional
 Homepage: https://github.com/round-robin-solutions/bridgey
@@ -102,6 +103,7 @@ Summary: $SUMMARY
 License: MIT
 URL: https://github.com/round-robin-solutions/bridgey
 Recommends: wl-clipboard, xclip
+Recommends: gstreamer1-plugins-base, gstreamer1-plugins-bad-free, gstreamer1-plugin-openh264, openh264
 %global __os_install_post %{nil}
 %global _build_id_links none
 

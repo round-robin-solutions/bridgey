@@ -149,6 +149,14 @@ class DialerProvider(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    /** The call log's phone account ID to the SIM's label, on a phone with two SIMs; empty with one, where it says nothing. */
+    fun simLabels(): Map<String, String> {
+        val labels = sims().filter { it.label.isNotEmpty() }.associate { it.subId to it.label }
+        if (labels.size < 2) return emptyMap()
+        val accounts = accountSubIds().mapNotNull { (account, subId) -> labels[subId]?.let { account to it } }
+        return labels.mapKeys { it.key.toString() } + accounts
+    }
+
     /** Telecom's phone account for a SIM, or null when it cannot be matched (then the default is used). */
     @SuppressLint("MissingPermission")
     fun phoneAccount(subId: Int): PhoneAccountHandle? {

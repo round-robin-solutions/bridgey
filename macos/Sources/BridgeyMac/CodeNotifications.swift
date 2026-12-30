@@ -14,6 +14,11 @@ let codeReferenceUserInfoKey = "bridgeyCodeRef"
 /// A notification whose click opens a Settings pane (the pane's raw value).
 let openSettingsPaneUserInfoKey = "bridgeyOpenSettingsPane"
 
+/// The banner of a code from a watched mailbox. It goes when its card does, so the code does not stay in
+/// Notification Center.
+let mailCodeNotificationCategory = "bridgey.codes.mailbox"
+func mailCodeNotificationIdentifier(_ cardID: String) -> String { "bridgey.codes.mailbox.\(cardID)" }
+
 /// A code the Mac found, kept in memory for the panel card and Copy code.
 struct LiveCodeCard: Identifiable, Equatable {
     let id: String
@@ -34,6 +39,8 @@ struct LiveCodeCard: Identifiable, Equatable {
     private(set) var serviceKey: String
     /// Every way the code came, first arrival first: by text, or by email from one or more mail apps.
     var sources: [CodeSource]
+    /// Found in a mailbox this Mac watches: `deviceName` is then the address it was sent to.
+    var fromMailbox = false
 
     init(id: String, code: String, sender: String, deviceName: String, receivedAt: Date, postedAt: Date? = nil,
          arrival: Int = 0, sources: [CodeSource] = [CodeSource(channel: .sms, app: "")]) {

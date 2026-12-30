@@ -13,24 +13,27 @@ Contents: [what works where](#what-works-where), [install](#install), [pair](#pa
 
 ## What works where
 
-This is what each computer can do with your phone in version 1.1.
+This is what each computer can do with your phone in version 1.2.
 
 | Feature | Mac | Windows | Linux |
 | --- | --- | --- | --- |
 | Copy text on one, paste on the other | Yes | Yes | Yes |
 | Copied images and files on the clipboard | Yes | No | Sent as files |
 | Send and receive files | Yes | Yes | Yes |
-| Send and receive folders | Yes | Yes | No |
+| Send and receive folders | Yes | Yes | Yes |
 | Phone notifications, with reply | Yes | Yes | Yes |
 | [Codes from messages](#codes-from-messages) | Yes | Yes | Limited on Android 15 and later |
-| Text messages | Yes | Yes | No |
-| Calls through the phone | Yes | Yes | No |
-| Browse the phone's files and photos | Yes | Yes | No |
-| See and control the phone's screen | Yes | Yes | No |
+| [Codes from your email accounts](#codes-from-your-email-accounts) | Yes | No | No |
+| Text messages | Yes | Yes | Yes |
+| Calls through the phone | Yes | Yes | Yes |
+| [Contacts and call history with the phone away](#calls) | Yes | Yes | Yes |
+| Browse the phone's files and photos | Yes | Yes | Yes |
+| See and control the phone's screen | Yes | Yes | Yes |
 | See and control the computer from the phone | Yes | No | No |
 | Control what plays on the computer from the phone | Yes | Yes | Yes |
 | See and control what plays on the phone | Yes | No | No |
 | Links, battery, Find device and Ping | Yes | Yes | Yes |
+| [Guests](#pair-with-a-guest) | Yes | Yes | Yes |
 | [Browser extension](#send-from-your-browser) | Yes | Yes | No |
 | Clipboard history | Yes | No | No |
 | [Update all](#update-all) | Yes | No | No |
@@ -88,6 +91,22 @@ Keep both on the same Wi-Fi and open Bridgey on both.
    someone else may be on the network.
 
 After this the devices reconnect on their own. To stop trusting a device, open it and choose **Forget**. Do it on both sides.
+
+### Pair with a guest
+
+To let a friend's phone send you files for a while, pair as above and turn on **Pair as a guest** next to the code. Choose 1
+hour, 4 hours or until midnight.
+
+- A guest sends you files, links and text, and gets what you send. Nothing else works between you. It needs the same Wi-Fi.
+- Each file asks first. **Accept all** takes the rest without asking, up to 2 GB a file, 200 files and 10 GB in all.
+- The device shows the time left. **Extend 1 hour** and **End now** are on its page on the phone, in its menu or Settings on
+  the Mac, and on its card on Windows and Linux.
+- When the time is up the link ends and both devices forget each other. A file on its way has two more minutes. To send
+  more, pair again.
+
+Your friend's Bridgey shows the time left too. On version 1.1 or older it does not: it can send files and links, may give up
+before you accept, and shows a device that went away once the time is up. Send again if that happens, or choose
+**Accept all** first.
 
 You can also pair over a private network such as [Tailscale](tailscale-setup.md), and a server with the
 [bridgey command](agent-cli-setup.md).
@@ -165,8 +184,8 @@ and Email opens a draft.
 - **From a Mac:** drop files on the panel, or choose **Send Files** behind the **+** of its send bar.
 - **From Windows:** choose **Send files** or **Send folder** on a device, drop them on the window, or right-click them in
   File Explorer and choose **Send to > Bridgey**.
-- **From Linux:** choose **Send files** on a device, drop them on the window, or use **Send to Bridgey** in the file manager
-  (Files, Nemo or Dolphin). Folders cannot be sent from Linux yet.
+- **From Linux:** choose **Send files** or **Send folder** on a device, drop them on the window, or use **Send to Bridgey** in
+  the file manager (Files, Nemo or Dolphin).
 - **From the phone:** tap the attach button in the send bar, or use Android's **Share** menu and choose your computer's name
   or **Send to device**. **Continue in background** closes the sheet while the files go. If the computer is offline, choose
   **Send when it reconnects**: the files wait on the phone for up to 24 hours, with Cancel in Bridgey.
@@ -181,9 +200,9 @@ and Email opens a draft.
 - **Several files at once:** up to 4 travel together between devices on 1.1, and the rest wait in a queue. On the phone, files
   sent together share one card: "Sending 30 photos to MacBook Pro", "4 of 30 sent". **Cancel** stops them all; **Show files**
   lists them, and each can be cancelled on its own.
-- **When the connection drops:** the phone and the Mac send an interrupted file again by themselves when the devices reconnect
-  within 24 hours, and it goes on from where it stopped. If Bridgey restarted in between, or on Windows and Linux, send the file
-  again to continue it.
+- **When the connection drops or Bridgey restarts:** files and folders show "Waiting to continue" and go on from where they
+  stopped when the devices reconnect within 24 hours. A file that changed meanwhile is sent whole. **Cancel** also removes the
+  unfinished part on the other device. With a device on 1.1 or older, a folder starts its unfinished file again.
 - **Where they land:** Android saves to `Download/Bridgey`. Computers save to a `Bridgey` folder in your Downloads. Change it in
   **Settings > Sharing > Files** on a Mac or Linux, or **Settings > Files** on Windows. A file never replaces an existing one.
 - **What moved:** the phone and the Mac list it for 7 days, on that device only. Windows and Linux keep the list until Bridgey
@@ -191,9 +210,13 @@ and Email opens a draft.
 - **On the phone, a received file's notification** opens the file, with **Share** and **Show in folder**. An APK opens
   Android's installer, which asks before it installs anything. A file that could not be sent or received says so, with
   **Retry** when the phone can send it again.
-- **Browsing the phone:** with Files on, your paired Macs and Windows PCs can also look through the phone's photos and the
+- **Browsing the phone:** with Files on, your paired Macs, Windows PCs and Linux computers can also look through the phone's photos and the
   folders you added. To stop that, turn off **Let other devices browse this phone** in **Settings > Sharing > Files > More
   options**.
+- **Files on Linux:** choose **Files** on the phone's card, or the **Files** page. Double-click opens a folder and Alt+Up goes
+  back. Select with Ctrl-click, Shift-click or by dragging over empty space, then choose **Download**, or drag the selection to
+  your file manager. To put files on the phone, open a folder there and drop them in, or choose **Add files**. The phone must
+  have **Allow other devices to change files here** on. If a phone doesn't show its files, update Bridgey on it.
 - **Folders sent to the phone** need Android 10 or later. **Settings > Sharing > Files > Folders sent to this phone** has one
   choice: choose on the sending device, ask on the phone each time, or always save to one of your places. When a folder with
   that name is already there, the phone asks.
@@ -256,26 +279,45 @@ only show a state (music, downloads, a call in progress), are not kept either.
 
 ## Calls
 
-Calls work on a Mac and on Windows. The phone places and takes every call, so the sound stays on the phone or its earbuds.
+Calls work on a Mac, on Windows and on Linux. The phone places and takes every call, so the sound stays on the phone or its
+earbuds.
 
 - **See and answer calls:** on the phone turn on **Settings > Notifications and calls > Calls** and allow Phone access when
-  Android asks. The computer then shows incoming and active calls with **Answer**, **Decline** and **Hang up**. On Windows, turn
-  on the **Calls window** in **Settings > Calls** too.
+  Android asks. The computer then shows incoming and active calls with **Answer**, **Decline** and **Hang up**. Turn on
+  the **Calls window** too, in **Settings > Calls** on Windows or **Settings > Phone** on Linux.
 - **Calls window:** a keypad, your phone's contacts and recent calls on the computer. Turn it on in the phone's **Calls** card
   and pick the computer under **Devices that can call**. Then turn it on at the computer, in **Settings > Phone > Calls window**
-  on a Mac or **Settings > Calls** on Windows, and allow the phone there. The phone asks for Phone, Contacts and Call history
-  access.
+  on a Mac or Linux, or **Settings > Calls** on Windows. On a Mac and Windows, allow the phone there too. The phone asks for
+  Phone, Contacts and Call history access.
 - **In the Calls window on a Mac,** type digits or a name, then press Return to call. Option-Return starts a WhatsApp call through
   the phone's WhatsApp and Shift-Option-Return a WhatsApp video call. Command-1 and Command-2 pick the SIM.
+- **On Linux,** type or paste a number, or type a name, then press Enter. Right-click a row for the contact's other numbers, Copy
+  number and WhatsApp. With two SIMs, Bridgey remembers the one you choose under **Call from**.
+- **Phone links on Linux:** choose Bridgey when your browser asks what opens a `tel:` link. Calls opens with the number filled in,
+  and you press Call.
 - **Call a copied number from a Mac:** choose **Call the Copied Number** behind the **+** of the panel's send bar, or press
   Control-Option-P. In apps with macOS Services, select a number and choose **Services > Call with Bridgey RR**. With **Calls** on
   and Phone access allowed on the phone, the call starts at once. Otherwise the phone shows a notification naming the Mac; tap it
   within two minutes to review the number in the dialler.
 - **Emergency numbers:** Bridgey never dials them for you. Call from the phone.
+- **Contacts and call history on a computer:** two switches that keep a copy on a Mac, a Windows PC or a Linux
+  computer, so names show on messages, calls and notifications, and you can search while the phone is away. Each is off by default and works without the
+  other. Calling still needs the phone.
+  1. On the phone, open **Settings > Notifications and calls > Calls** and turn on **Contacts on computers** or **Call history on
+     computers**. Allow the access Android asks for, then pick the computer under **Allowed computers**.
+  2. On the computer, turn on **Contacts** or **Call history** in **Settings > Phone** on a Mac or Linux, or **Settings > Calls**
+     on Windows, and pick the phone.
+
+  The computer gets names, numbers with their labels, small photos and which contacts are starred, and your last 1,000 calls
+  with the number, name, time, length and SIM. It never changes anything on the phone. The copy is deleted when you turn the
+  switch off on either device or forget the phone. The Google Play version of Bridgey does not have these switches.
 - **Start calls on speaker:** a switch in the phone's **Calls** card, off by default. Phone calls you start from a computer open on
   the phone's loudspeaker, unless a headset is connected. WhatsApp decides its own sound.
 - **Quiet media during calls:** a switch in the phone's **Calls** card. What is playing pauses when a call starts and resumes after
   it, on the phone and on the Macs you allow under it. It asks for the access it needs when you turn it on.
+  For a call on the Mac itself, such as FaceTime or Zoom, right-click Bridgey's menu bar icon and choose **I'm on a Call**. The
+  panel's **Calls** button has it too: right-click it, or press and hold. The panel then shows **On a call**; choose **End**
+  when you are done.
 - **Phone links on a Mac:** **Settings > Phone > Calls > More options > Phone links > Use Bridgey** sends `tel:` links from your
   browser to Bridgey.
 
@@ -303,21 +345,82 @@ default. The phone's notifications must already reach the computer.
 Round Robin's relay to Cloudflare Workers AI. Neither the text nor the code is stored or logged by the relay. All users share a free
 daily allowance. When it runs out, you see the plain notification without **Copy code** until the next day.
 
-The phone has a separate switch, **Use cloud when no device is reading**, under More options in the same place. It is off until you
-turn it on, and it only matters if you let a [server read codes](agent-cli-setup.md).
+### On the phone itself
+
+The phone can find codes too, with no computer connected. In **Settings > Notifications and calls > Codes from messages**:
+
+- **Show codes on this phone** adds a silent notification with **Copy code** when a text message or an email has one. It is off until
+  you turn it on. Email covers Gmail, Outlook, Proton Mail and Spark, while **Also read codes in email** is on. The lock screen does
+  not show the code, and a copied code is not sent to your other devices by automatic clipboard.
+- **Read codes on this phone** is an optional download of 253 MB. Without it, Bridgey uses built-in rules that answer only when the
+  wording is clear, in English or Russian. With it, a small AI model on the phone reads the rest. It downloads over Wi-Fi unless you
+  allow mobile data, and needs a phone with 4 GB of memory or more. **Delete** removes it.
+- **Use Cloudflare for codes** comes on when you turn on **Show codes on this phone**, and has its own switch right under it. Texts
+  the phone cannot read itself are sent through Round Robin's relay to Cloudflare Workers AI to find the code.
+
+**What goes to Cloudflare, and when.** Nothing, until you turn codes on. Then only text messages that look like they have a code, and
+only when the phone could not read them and no connected Mac or [server](agent-cli-setup.md) reads codes for it. Links, phone numbers
+and other long numbers are taken out first, and the sender is not sent. Emails never go. Neither the relay nor Cloudflare keeps the
+text. Each one is listed in the phone's activity. If you had codes on before version 1.2 with the cloud off, it stays off.
+
+All users share a free daily allowance. When it runs out, you see the message's own notification without Bridgey's **Copy code** until
+the next day (00:00 UTC). To keep every text on the phone, download the model and turn **Use Cloudflare for codes** off.
+
+A code can be wrong now and then, so check it against the message when it matters.
+
+Android 15 and later hide code messages from Bridgey until you link the phone to a computer (step 2 above). While they are hidden, no
+code can be found on the phone either.
 
 On a Mac, a copied code is marked so that clipboard managers skip it, and is cleared after 60 seconds. Codes and message text are
 never written to logs or diagnostics.
 
+### Codes from your email accounts
+
+The Mac shows codes from Gmail, Outlook, Proton Mail and Spark when the phone gets a notification for the email. For the emails that
+do not notify, such as those in Gmail's Updates tab, a Mac can watch the mailbox itself. Add the account under **Settings > Phone >
+Codes from messages > More options > Email accounts > Add**. **Show codes from text messages** and **Also read codes in email** have to
+be on, and the code model downloaded.
+
+Most providers ask for an **app password**, a separate password you make for one app:
+
+- **Gmail:** turn on 2-Step Verification for your Google Account, open
+  [App passwords](https://myaccount.google.com/apppasswords), type a name such as Bridgey and choose **Create**. Work and school
+  accounts may not allow it.
+- **iCloud Mail:** sign in at [account.apple.com](https://account.apple.com), open **Sign-In and Security**, then **App-Specific
+  Passwords** ([Apple's guide](https://support.apple.com/102654)).
+- **Yahoo Mail:** follow [Yahoo's guide](https://help.yahoo.com/kb/SLN15241.html).
+- **Fastmail:** follow [Fastmail's guide](https://www.fastmail.help/hc/en-us/articles/360058752854-App-passwords), and give the
+  password access to mail (IMAP).
+- **Another provider:** choose **Other** and enter its IMAP server. The connection has to use SSL/TLS from the start, usually on port
+  993.
+
+Outlook.com and Microsoft 365 no longer accept passwords from mail apps, so they cannot be added yet.
+
+**What an app password can do.** It opens the whole mailbox: anyone who has it can read, send and delete your mail. Bridgey uses it only
+to read new mail. It is kept on this Mac, [where other programs you run could reach it](../SECURITY.md#email-accounts-watched-for-codes).
+Delete it at your provider when you stop using it; removing the account in Bridgey deletes only the Mac's copy.
+
+**What Bridgey reads.** Only mail that arrives in the inbox while it is watching and, after sleep or a lost connection, mail from the last
+ten minutes. It marks nothing as read. Mail is read on the Mac and goes nowhere else. The code shows for ten minutes and is not kept.
+The same code by text or from the phone's mail app shows once.
+
+An account's menu has **Try again**, **Change app password**, **Pause** and **Remove**. Its line says what is wrong:
+
+- **Wrong address or app password**, or **Use an app password, not your usual one:** make a new app password and choose **Change app
+  password**. Changing your main password can end the old one. Bridgey does not keep trying, because that can lock an account.
+- **Blocked by the provider:** IMAP is off for the account, or your organisation does not allow it.
+- **Enter the app password again:** the saved password was made on another Mac.
+- **The server's certificate is not valid:** Bridgey sent nothing. A public Wi-Fi sign-in page can cause this.
+
 ## Text messages
 
-Read and answer your phone's text messages on a Mac or a Windows PC. It is off until you turn it on.
+Read and answer your phone's text messages on a Mac, a Windows PC or a Linux computer. It is off until you turn it on.
 
 1. On the phone, open **Settings > Notifications and calls > Text messages**, turn it on and choose your computer in its Devices row.
    Allow SMS access when asked. Contacts access is optional; without it you see numbers instead of names.
-2. On a Mac, turn on **Settings > Phone > Text messages**. On a PC, it is **Settings > Text messages**.
+2. On a Mac or Linux, turn on **Settings > Phone > Text messages**. On a PC, it is **Settings > Text messages**.
 
-Then, on both:
+Then, on any of them:
 
 - Open **Messages** to see your conversations, unread ones first. Pick one to read and reply, or use **New message** to write to a
   contact or a number. On a phone with two SIMs, choose the SIM to send from.
@@ -327,6 +430,15 @@ Then, on both:
 - **Mark as read** also marks the text read on the phone while its notification is still showing there. **Block on phone** opens
   Android's Blocked numbers screen, where you add the number yourself.
 - Your messages go only to your own paired computers, encrypted. Bridgey never becomes your default SMS app.
+
+On Linux:
+
+- Enter sends and Shift+Enter starts a new line. Ctrl+Shift+N starts a new message. What you type is kept as that conversation's
+  draft until Bridgey quits.
+- Right-click a conversation or a message, or press Shift+F10 on it, to mark it read or unread, copy, open a link, or save a
+  picture. Click a picture to see it in full.
+- **Forget messages** in **Settings > Phone** deletes the conversations kept on the computer. On Linux nothing is kept after
+  you quit unless you turn on **Keep conversations on this computer**. The files there are not encrypted.
 
 On a Mac you can also:
 
@@ -338,7 +450,7 @@ On a Mac you can also:
 These choices stay on the Mac. Deleting a conversation removes it from the Mac only, and it comes back when a new message arrives in it.
 An archived one comes back too, unless it is muted. Turning Text messages off, or forgetting the phone, deletes the copy on the Mac.
 
-When the connection drops while a text is going out, the Mac says the phone didn't confirm it. It may have been sent, so Bridgey asks
+When the connection drops while a text is going out, the computer says the phone didn't confirm it. It may have been sent, so Bridgey asks
 before it sends the text again.
 
 ## Remote control
@@ -357,17 +469,21 @@ The Mac keeps a record of sessions for 30 days (device, times and counts, never 
 
 ### See and control the phone's screen
 
-This works from a Mac or a Windows PC.
+This works from a Mac, a Windows PC or a Linux computer.
 
 1. On the phone, turn on **Settings > Control > Share screen with other devices**.
-2. On the computer, turn on **Show phone screens** (**Settings > Control** on a Mac, **Settings > Remote control** on Windows).
-3. Click the phone and choose **Show Screen**. Android may ask on the phone before it shares.
+2. On the computer, turn on **Show phone screens** (**Settings > Control** on a Mac, **Settings > Remote control** on Windows,
+   **Settings > Phone** on Linux).
+3. Click the phone and choose **Show Screen**, or **Screen** on Linux. Android may ask on the phone before it shares.
 4. To also tap and type on the phone from the computer, turn on **Bridgey control** in Android's accessibility settings. Bridgey has a
    button that opens them. Then choose **Control** in the window.
 
 The phone always shows that it is being viewed, with **Stop**. If nobody is there to approve Android's question, a phone with
 Android 11 or later and Bridgey control on sends screenshots instead, about 3 a second. Tap **Use video** on the phone for a smooth
 picture.
+
+On Linux the picture needs an H.264 decoder for GStreamer. The packages recommend one, and if none is installed the window says so and,
+on Debian, Ubuntu and Fedora, shows the command that adds it. F9 starts and stops control, and F11 is full screen.
 
 ### See and control a Mac from the phone
 
@@ -503,9 +619,9 @@ On the phone:
 | Notifications (Android 13+) | The connection notification, transfer progress and Send copied item |
 | Notification access | Forwarding phone notifications, codes, what the phone plays, and the notification history on the phone |
 | SMS | Text messages: your conversations on the computer and sending replies |
-| Contacts | Text messages and the Calls window: names instead of numbers, and finding a contact |
+| Contacts | Text messages and the Calls window: names instead of numbers, and finding a contact. Contacts on computers |
 | Phone | Call status and Answer, Decline, Hang up; choosing the SIM |
-| Call history | Recent calls in the Calls window |
+| Call history | Recent calls in the Calls window. Call history on computers |
 | Camera | Taking a photo when a Mac asks for one, after you tap, and scanning a server's pairing code |
 | Do Not Disturb access | Following a Mac's Focus |
 | Bridgey control (Accessibility) | Letting a device you allow tap and type on the phone while it sees the screen |
@@ -525,7 +641,7 @@ link a phone for codes.
 On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are two choices, and each lists what it will delete before you confirm:
 
 - **Reset settings:** your preferences, back to defaults. The notification history is deleted. Pairings and activity stay.
-- **Erase everything:** settings, activity, histories, logs, caches and paired devices. You must pair again.
+- **Erase everything:** settings, activity, histories, logs, caches, the code model and paired devices. You must pair again.
 
 On the Mac, **Settings > Privacy > Reset Bridgey on this Mac** has smaller choices too, such as only activity and logs, or only downloaded models and
 caches.

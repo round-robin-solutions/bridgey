@@ -187,6 +187,23 @@ enum BridgeyEventKind
   BRIDGEY_EVENT_KIND_SCREEN = 35,
   // A Mac's screen (BRIDGEY_PHONE_AREA_DISPLAY), as Sms.
   BRIDGEY_EVENT_KIND_DISPLAY = 36,
+  // Contacts and call history kept here (BRIDGEY_PHONE_AREA_PHONEBOOK), as Sms.
+  BRIDGEY_EVENT_KIND_PHONEBOOK = 37,
+  // This device's own screen on another device (BRIDGEY_PHONE_AREA_SHARE), as Sms.
+  BRIDGEY_EVENT_KIND_SHARE = 38,
+  // What plays on a computer (BRIDGEY_PHONE_AREA_MEDIA), as Sms.
+  BRIDGEY_EVENT_KIND_MEDIA = 39,
+  // A guest's file waits for the person: answer with bridgey_guest_answer. id = transfer, device_id, name, total = size.
+  // FileIncoming or FileFailed follows with the same id.
+  BRIDGEY_EVENT_KIND_GUEST_FILE = 40,
+  // Text over a guest link, to read or copy; never put on the clipboard by itself. device_id, text.
+  BRIDGEY_EVENT_KIND_GUEST_TEXT = 41,
+  // A guest link began or its end moved; the snapshot's `guest` has the time left. device_id.
+  BRIDGEY_EVENT_KIND_GUEST_CHANGED = 42,
+  // The guest reached the limit on files (once per guest link). device_id.
+  BRIDGEY_EVENT_KIND_GUEST_LIMIT = 43,
+  // A guest link ended and is deleted here. device_id, name, status = 1 when the other device ended it.
+  BRIDGEY_EVENT_KIND_GUEST_ENDED = 44,
   // The person's own list of devices (BRIDGEY_PHONE_AREA_ACCOUNT). name = what changed, text = JSON detail, device_id
   // when it is about one device. docs/session-client.md "Accounts" lists them. 56 to 59 are kept for it.
   BRIDGEY_EVENT_KIND_ACCOUNT = 55,
@@ -237,6 +254,13 @@ enum BridgeyPhoneArea
   BRIDGEY_PHONE_AREA_SCREEN = 4,
   // A Mac's screen and control of it (`screen_control_draft1`): this device as the viewer and controller.
   BRIDGEY_PHONE_AREA_DISPLAY = 5,
+  // The phone's contacts and call history kept here (`contacts_sync_draft1`, `call_history_sync_draft1`).
+  BRIDGEY_PHONE_AREA_PHONEBOOK = 6,
+  // This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android
+  // phone): this device as the source, view only. Frames go through bridgey_share_frame.
+  BRIDGEY_PHONE_AREA_SHARE = 7,
+  // What plays on a computer, and control of it (`media`); see bridgey_set_media_viewer.
+  BRIDGEY_PHONE_AREA_MEDIA = 8,
   // The person's own list of devices (`account_draft1`): pass an empty device ID.
   BRIDGEY_PHONE_AREA_ACCOUNT = 10,
 };
@@ -385,6 +409,45 @@ int32_t bridgey_pair(uint64_t handle,
 // The person's answer to the code: 1 it matches (pair), 0 it does not (cancel).
 int32_t bridgey_pair_confirm(uint64_t handle, uint64_t pairing, uint8_t accept);
 
+// The code matches, and the other device is a guest here for `seconds` (at least 60, at most 24 hours): it may send files,
+// links and text and get what this device sends it, nothing else, on this network only.
+int32_t bridgey_pair_confirm_guest(uint64_t handle,
+                                   uint64_t pairing,
+                                   uint32_t seconds);
+
+// Ends a guest link now and deletes the device here.
+//
+// # Safety
+// `device_id` is a NUL-terminated string valid for the call.
+int32_t bridgey_guest_end(uint64_t handle, const char *device_id);
+
+// An hour more for a guest chosen here. BRIDGEY_ERR_FEATURE_OFF when the other device chose guest.
+//
+// # Safety
+// `device_id` is a NUL-terminated string valid for the call.
+int32_t bridgey_guest_extend(uint64_t handle, const char *device_id);
+
+// The person's answer to a GuestFile event: accept 1 or 0. `all` 1 accepts every file from this guest until it ends.
+int32_t bridgey_guest_answer(uint64_t handle,
+                             uint64_t transfer,
+                             uint8_t accept,
+                             uint8_t all);
+
+// Accept every file from this guest without asking (1), or ask again (0).
+//
+// # Safety
+// `device_id` is a NUL-terminated string valid for the call.
+int32_t bridgey_guest_accept_all(uint64_t handle, const char *device_id, uint8_t on);
+
+// Sends text (1 to 32,768 bytes of UTF-8) over a guest link. The result is a ClipboardSent event with `*out_request`.
+//
+// # Safety
+// `device_id` and `text` are NUL-terminated strings valid for the call; `out_request` is NULL or valid.
+int32_t bridgey_guest_send_text(uint64_t handle,
+                                const char *device_id,
+                                const char *text,
+                                uint64_t *out_request);
+
 int32_t bridgey_pair_cancel(uint64_t handle, uint64_t pairing);
 
 // Forgets a trusted device; pairing again is needed to connect to it.
@@ -500,6 +563,18 @@ int32_t bridgey_find_stopped(uint64_t handle, const char *device_id);
 // Binary file frames (files_fast_draft1) with devices that show them: on by default; 0 sends JSON chunks.
 int32_t bridgey_set_fast_transfers(uint64_t handle,
                                    uint8_t on);
+
+// Whether interrupted files and folders go on by themselves when their device is back, also after a restart: on by
+// default. A file that waits ends its run with BRIDGEY_EVENT_KIND_FILE_FAILED and the reason `waiting`; the same transfer
+// goes on later. 0 ends an interrupted file with `interrupted`, for the host to send again. 2 does that for single files
+// only and still goes on with folders, for a host with a list of its own (iOS).
+int32_t bridgey_set_auto_resume(uint64_t handle,
+                                uint8_t on);
+
+// Retry for a file that waits (the reason `waiting`): it goes now, when its device is connected. bridgey_cancel_file gives
+// it up, on both devices.
+int32_t bridgey_retry_file(uint64_t handle,
+                           uint64_t transfer);
 
 // Dismisses a phone notification on the phone.
 //
@@ -621,7 +696,8 @@ char *bridgey_phone(uint64_t handle,
 //
 // # Safety
 // `command` is a NUL-terminated string valid for the call.
-char *bridgey_invite(uint64_t handle, const char *command);
+char *bridgey_invite(uint64_t handle,
+                     const char *command);
 
 // Takes the next whole frame of a phone's or a Mac's screen (the id of a BRIDGEY_EVENT_KIND_SCREEN or
 // BRIDGEY_EVENT_KIND_DISPLAY `started` event): one H.264 access unit in Annex B, copied into `buffer`. Frames never go
@@ -641,6 +717,45 @@ int32_t bridgey_screen_frame(uint64_t handle,
                              size_t *out_len,
                              int64_t *out_capture_micros,
                              uint32_t *out_flags);
+
+// Sends one frame of this device's own screen on a stream it started (the id of a BRIDGEY_EVENT_KIND_SHARE `started`
+// event): one H.264 access unit in Annex B, at most 2 MiB; a key frame (`key` 1) starts with its SPS and PPS.
+// `capture_micros` is the host's capture clock (only differences mean anything) and `age_ms` how long ago the picture was
+// captured. Frames never go through bridgey_phone. The bytes are copied before it returns.
+// Returns 1 when it went; 0 when it was left out to keep up with the link or while a key frame is awaited (a `keyframe`
+// event asks for one); `BRIDGEY_ERR_NOT_CONNECTED` once the stream has ended.
+//
+// # Safety
+// `data` is valid for `len` bytes.
+int32_t bridgey_share_frame(uint64_t handle,
+                            uint64_t stream,
+                            const uint8_t *data,
+                            size_t len,
+                            uint8_t key,
+                            int64_t capture_micros,
+                            uint32_t age_ms);
+
+// Keeps a trusted device off (`on` 1) until it is let go (0): its session closes, this end stops dialling it and refuses a
+// session it starts. In memory only: a host that keeps it across starts calls it again right after bridgey_client_new.
+//
+// # Safety
+// `device_id` is a NUL-terminated string valid for the call.
+int32_t bridgey_hold(uint64_t handle,
+                     const char *device_id,
+                     uint8_t on);
+
+// Offers only these features (`keys`, comma-separated feature keys), whatever the switches say; NULL lifts it. An iOS
+// broadcast extension's session shares the screen and nothing else.
+//
+// # Safety
+// `keys` is NULL or a NUL-terminated string valid for the call.
+int32_t bridgey_set_features_only(uint64_t handle,
+                                  const char *keys);
+
+// This device shows and controls what plays on computers and has no player of its own to offer (1), as on iOS. Off (0) by
+// default: `media` then offers this device's player (bridgey_set_media_state).
+int32_t bridgey_set_media_viewer(uint64_t handle,
+                                 uint8_t on);
 
 // Copies `len` bytes into the buffer a storage `load` callback was given.
 //
@@ -664,6 +779,11 @@ int32_t bridgey_send_as_phone_for_tests(uint64_t handle,
                                         const char *device_id,
                                         const char *kind,
                                         const char *json);
+
+// Tests only, never called by an app: 0 stops local network connections and closes the current ones, so a session can only
+// come up over a Connect away from home tunnel; 1 allows them again.
+int32_t bridgey_set_lan_for_tests(uint64_t handle,
+                                  uint8_t on);
 
 #ifdef __cplusplus
 }  // extern "C"

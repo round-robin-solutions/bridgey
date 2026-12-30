@@ -57,6 +57,34 @@ fn group(title: &str, description: &str) -> adw::PreferencesGroup {
     g
 }
 
+/// Contacts or Call history: its switch, and under it the phones it is allowed for.
+fn phonebook(app: &Rc<App>, title: &str, get: fn(&AppSettings) -> bool, set: fn(&mut AppSettings, bool), allowed: fn(&mut AppSettings) -> &mut Vec<String>) -> adw::ExpanderRow {
+    let on = get(&app.settings.borrow());
+    let row = adw::ExpanderRow::builder().title(title).subtitle(t("calls.settings.copy")).show_enable_switch(true).enable_expansion(on).expanded(on).build();
+    let me = app.clone();
+    row.connect_enable_expansion_notify(move |r| me.update_settings(|s| set(s, r.enables_expansion())));
+    let phones: Vec<(String, String)> = {
+        let st = app.state.borrow();
+        st.devices.iter().filter(|d| d.may_be_phone()).map(|d| (d.id.clone(), st.name_of(&d.id))).collect()
+    };
+    for (id, name) in phones {
+        let chosen = allowed(&mut app.settings.borrow().clone()).contains(&id);
+        let phone = adw::SwitchRow::builder().title(esc(&name)).active(chosen).build();
+        let me = app.clone();
+        phone.connect_active_notify(move |r| {
+            me.update_settings(|s| {
+                let list = allowed(s);
+                list.retain(|a| a != &id);
+                if r.is_active() {
+                    list.push(id.clone());
+                }
+            })
+        });
+        row.add_row(&phone);
+    }
+    row
+}
+
 fn page(title: &str, icon: &str, name: &str) -> adw::PreferencesPage {
     adw::PreferencesPage::builder().title(title).icon_name(icon).name(name).build()
 }
@@ -188,6 +216,26 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     codes.add(&switch(app, t("settings.codes_email"), "", |s| s.codes_from_email, |s, v| s.codes_from_email = v));
     codes.add(&switch(app, t("settings.copy_codes"), "", |s| s.copy_codes, |s, v| s.copy_codes = v));
     phone.add(&codes);
+    let messages = group("", "");
+    messages.add(&switch(app, t("messages.title"), "", |s| s.text_messages, |s, v| s.text_messages = v));
+    messages.add(&switch(app, t("messages.keep"), "", |s| s.keep_conversations, |s, v| s.keep_conversations = v));
+    let forget = adw::ActionRow::builder().title(t("messages.forget")).build();
+    let forget_button = text_button(t("messages.forget.button"));
+    forget_button.update_property(&[gtk::accessible::Property::Label(t("messages.forget"))]);
+    let me = app.clone();
+    forget_button.connect_clicked(move |_| super::messages::confirm_forget(&me));
+    forget.add_suffix(&forget_button);
+    messages.add(&forget);
+    phone.add(&messages);
+    let calls = group(t("nav.calls"), "");
+    calls.add(&switch(app, t("calls.settings.window"), "", |s| s.calls_window, |s, v| s.calls_window = v));
+    calls.add(&switch(app, t("calls.settings.show_whatsapp"), "", |s| s.calls_show_whatsapp, |s, v| s.calls_show_whatsapp = v));
+    calls.add(&phonebook(app, t("calls.settings.contacts"), |s| s.contacts_sync, |s, v| s.contacts_sync = v, |s| &mut s.contacts_sync_allowed));
+    calls.add(&phonebook(app, t("calls.settings.history"), |s| s.call_history_sync, |s, v| s.call_history_sync = v, |s| &mut s.call_history_sync_allowed));
+    phone.add(&calls);
+    let screen = group("", "");
+    screen.add(&switch(app, t("screen.settings_switch"), "", |s| s.show_phone_screens, |s, v| s.show_phone_screens = v));
+    phone.add(&screen);
     dialog.add(&phone);
 
     // ---- Control ----
@@ -352,7 +400,7 @@ pub fn render(app: &Rc<App>) {
     p.update_button.set_label(button);
     p.update_button.set_sensitive(sensitive);
 
-    let signature = format!("{:?}", st.devices.iter().map(|d| (&d.id, &d.name, d.connected, &d.local)).collect::<Vec<_>>());
+    let signature = format!("{:?}", st.devices.iter().map(|d| (&d.id, &d.name, d.connected, &d.local, &d.guest)).collect::<Vec<_>>());
     if *p.devices_drawn.borrow() == signature {
         return;
     }
@@ -366,6 +414,20 @@ pub fn render(app: &Rc<App>) {
         p.device_rows.borrow_mut().push(row.upcast());
     }
     for d in &st.devices {
+        // A guest has no switches: its time left, and End now.
+        if let Some(g) = &d.guest {
+            let row = adw::ActionRow::builder().title(esc(&d.name)).subtitle(g.text()).build();
+            let end = text_button(t("guest.end"));
+            end.set_valign(gtk::Align::Center);
+            let (me, id) = (app.clone(), d.id.clone());
+            end.connect_clicked(move |_| {
+                let _ = me.core.client.end_guest(&id);
+            });
+            row.add_suffix(&end);
+            p.devices_group.add(&row);
+            p.device_rows.borrow_mut().push(row.upcast());
+            continue;
+        }
         let row = adw::ExpanderRow::builder().title(esc(&d.name)).subtitle(if d.connected { t("device.connected") } else { t("device.not_connected") }).build();
         for (key, title) in PER_DEVICE {
             let s = adw::SwitchRow::builder().title(t(title)).active(d.local_on(key)).build();
@@ -376,13 +438,26 @@ pub fn render(app: &Rc<App>) {
             });
             row.add_row(&s);
         }
+        if d.may_be_phone() {
+            let s = adw::SwitchRow::builder().title(t("messages.title")).active(d.local_on(super::messages::FEATURE)).build();
+            let (me, id) = (app.clone(), d.id.clone());
+            s.connect_active_notify(move |r| {
+                let _ = me.core.client.set_feature(Some(&id), super::messages::FEATURE, r.is_active());
+                me.refresh();
+            });
+            row.add_row(&s);
+            let s = adw::SwitchRow::builder().title(t("calls.settings.window")).active(d.local_on(crate::model::calls::DIALER)).build();
+            let (me, id) = (app.clone(), d.id.clone());
+            s.connect_active_notify(move |r| super::calls::allow(&me, &id, r.is_active()));
+            row.add_row(&s);
+        }
         let forget = adw::ActionRow::builder().title(t("device.forget")).build();
         let b = text_button(t("device.forget"));
         b.add_css_class("destructive-action");
         b.update_property(&[gtk::accessible::Property::Label(&tf("forget.title", &[&d.name]))]);
         let (me, id) = (app.clone(), d.id.clone());
         b.connect_clicked(move |_| {
-            let _ = me.core.client.forget(&id);
+            me.forget(&id);
             me.refresh();
         });
         forget.add_suffix(&b);

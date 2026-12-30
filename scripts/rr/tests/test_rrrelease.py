@@ -159,6 +159,16 @@ class AssembleTests(unittest.TestCase):
         self.assertIn("SHA256SUMS ok", report)
         self.assertTrue(any("EdDSA ok" in line for line in report))
 
+    def test_the_github_release_gets_the_whole_notes_and_the_feeds_a_short_form(self):
+        dist = self.root / "dist"
+        text = "- A change that takes a few words to say.\n" * 200
+        self.fixture.notes.write_text(text)
+        self.fixture.assemble(dist, "beta", "1.0.0-beta.1", 262981315, "v1.0.0-beta.1")
+        self.assertEqual((dist / "notes.md").read_text(), text)
+        feed = json.loads((dist / "channels" / "beta.json").read_text())
+        self.assertEqual(feed["notes"], text[:rrrelease.MAX_FEED_NOTES_LENGTH])
+        self.assertTrue(feed["notesUrl"].endswith("/v1.0.0-beta.1"))
+
     def test_windows_entry_is_signed_per_architecture_and_keeps_the_other_fields(self):
         dist = self.root / "dist"
         self.fixture.assemble(dist, "beta", "1.0.0-beta.1", 262981315, "v1.0.0-beta.1", windows_build=262981320)

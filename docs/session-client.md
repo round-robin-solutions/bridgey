@@ -29,10 +29,12 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 | Self-update for direct downloads (the channel feed's `windows` and `linux` entries; size, SHA-256 and the release key's Ed25519 signature) | Play/APK updater | Sparkle | none | yes (`update.rs`: `check_platform` and `verify_file`, `bridgey_update_check` and `bridgey_update_verify` in the C ABI, no client needed) |
 | Text messages (`sms_draft1`: conversations, sync, sends, MMS pictures, contacts, Mark as read, Block on phone) | phone side | yes | none | yes, the desktop side (`sms.rs`): the Mac's sync rules and cache, kept in the host's storage |
 | The Calls window (`dialer_draft1`: status, contact search, recent calls, calls through the phone or its WhatsApp) and calls (`calls.request`) | phone side | yes | none | yes, the desktop side (`calls.rs`): the Mac's search, list and SIM rules; memory only |
-| Phone files (`files_browse_draft1`: places, folders, photos and recent documents, thumbnails) and folders from the phone (`folders_draft1` receiving, `into` downloads) and to it (`into` uploads) | phone side | yes | none | yes, the desktop side (`phone_files.rs`, `folders.rs`): files to the folder being browsed; no folder journal or resume yet |
+| Contacts and call history kept on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`) | phone side | yes | none | yes, the desktop side (`phonebook.rs`): the Mac's sync, cache and number rules; the caches are in the host's storage |
+| Phone files (`files_browse_draft1`: places, folders, photos and recent documents, thumbnails) and folders from the phone (`folders_draft1` receiving, `into` downloads) and to it (`into` uploads) | phone side | yes | none | yes, the desktop side (`phone_files.rs`, `folders.rs`): files to the folder being browsed; both directions resume, also after a restart (`phone_files/journal.rs`) |
 | The phone's screen and control of it (`screen_draft1`, `phone_control_draft1`: requests, the stream, frames, acknowledgements, control input on the shared contract) | phone side | yes | `rust/proto` contract only | yes, the viewer and controller side (`screen.rs`); frames go to the host through `bridgey_screen_frame`, never the event queue |
 | A Mac's screen and control of it (`screen_control_draft1`, `display.*`: requests, the stream, frames, acknowledgements, control input on the shared contract) | viewer | source | `rust/proto` contract only | yes, the viewer and controller side (`display.rs`); frames go to the host through `bridgey_screen_frame`; this device says it is a viewer and controller, never a source or an input host |
-| This device's own screen to the phone (`screen_control_draft1`, `display.*`) | viewer | source | `rust/proto` contract | not yet: Windows does not advertise the key ([below](#not-covered-yet)) |
+| This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android phone) | source to computers, viewer of Macs | source to phones, viewer of phones | `rust/proto` contract | yes, the source side, view only (`share.rs`); the host captures and encodes. iOS uses it; Windows and Linux do not capture yet ([below](#not-covered-yet)) |
+| What plays on a computer, shown and controlled from this device (`media`) | yes | yes | none | yes (`media.rs`), for a host with no player of its own to offer (`bridgey_set_media_viewer`); iOS uses it |
 | Everything else (sending folders with a root, settings sync, Update all) | yes | yes | none | not yet: each moves when a new platform needs it |
 
 ## How it works
@@ -73,6 +75,11 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   in the C ABI yet) an interrupted file over 1 MiB keeps its verified partial for 24 hours, its record in the host's
   storage under `file-resume`, and the next send of the same file continues after it. `FileProgress` then starts at
   the resume offset.
+- A single file that was cut off goes on by itself (`sends.rs`, on by default; `Config::auto_resume`,
+  `bridgey_set_auto_resume`), also after a restart, for 24 hours. Its `FileFailed` then says `waiting`, which is not an
+  end: the same transfer ID continues, or ends with `expired`. `bridgey_retry_file` tries now, and cancelling the
+  transfer also removes the partial on the other device. The list is in the host's storage under `send-resume`
+  ([file-resume.md](file-resume.md#after-a-restart)).
 - Battery and find device: `bridgey_set_battery`, `bridgey_find`, `bridgey_find_stopped`, and the `Battery`,
   `FindRequested` and `FindState` events.
 - The phone's own features (`phone.rs`, one module per area) take JSON commands through
@@ -98,6 +105,14 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   is typed: a typed number, contacts, then recent calls once per number), `call` (`address`, `subId`, `prefer` ask,
   sim1 or sim2), `whatsapp` (`dataId`, `video`). Events: `changed`, `call` (sent, started, confirm, refused with its
   reason, or no_answer).
+- Contacts and call history (area 6, `phonebook.rs`) follows the Mac: when the phone says it may be read, and after each
+  change, pages load from the last cursor until there are no more, then photos, eight at a time. At most 10,000 contacts,
+  1,000 photos and the newest 1,000 calls per phone are kept in the host's storage under `contacts-<device>`,
+  `contact-photos-<device>` and `calllog-<device>`. The host turns each key on per device, never as a default. Ops:
+  `state`, `search`, `recents`, `name`, `photo`, `refresh`. Events: `changed`, `photos`. The other areas use it by
+  themselves: conversations, recent calls and a notification title that is only a number carry the contact's name, and
+  `rows` (area 2) and `contacts` (area 1) answer from the copy, with the phone away too. `kept` in the Calls `state` says
+  which copies there are.
 - Phone files (area 3, `phone_files.rs`) asks in two lanes with the phone's budgets (browse: 4 in flight and 40 per
   10 s; media: 4 active and 60 per 10 s), and each answer must start within 8 s. Ops: `status`, `places`, `list`
   (`placeId`, `path`, `cursor`, `sort`, `descending`), `media` (`media`, `files` or `recent`), `thumbnails` (up to 64
@@ -110,7 +125,8 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   under a name the folder receiver chose in that folder, and a clash becomes "name (1).ext"; nothing is merged or
   overwritten. A folder the phone sends on its own lands in the receive folder under its own (numbered) name. An
   upload offers the files with `into` to the folder being browsed, each name made portable. A folder that breaks off
-  is not resumed (the phone hears `resume_unavailable`); the files saved stay. The host advertises
+  has the state `paused` and goes on by itself, inside its cut-off file, also after a restart; `already` says how many
+  bytes were there. `retry_upload` tries now and `waiting` lists what is paused. The host advertises
   `folders_receive_draft1` with Files (a switch, so iOS sends nothing new).
 - The phone's screen (area 4, `screen.rs`) follows the Mac's viewer: `request` asks (one open request per phone, at
   most every 3 s, 2 minutes to answer); the phone's `screen.status` arrives as `status` (with `needs`: `unlock`,
@@ -144,12 +160,35 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   `screen_control_draft1` from any device as "this Mac shows its screen". So a host turns `screen_control_draft1` on
   only for Macs and `screen_draft1` with `phone_control_draft1` only for phones (`bridgey_set_feature` per device, by
   the platform the device advertised), or a Mac would offer to show, or control, the host itself.
+- This device's own screen (area 7, `share.rs`, event kind 38) is the source side of both screen lanes, view only. `role`
+  says which one a device has: `phone` (`screen.*`, for a computer), `display` (`display.*`, for an Android phone) or `off`,
+  the default, which leaves everything as it was for hosts that only watch. While a device has a role, that lane's messages
+  from it are read as a viewer's. A request arrives as `request` and is answered `waiting` at once; the host then calls
+  `start` with the encoded size, or `answer` with `declined`, `busy`, `disabled` or `failed` (and `locked` or `permission` for
+  an Android phone). `start` without a request begins on its own to a computer, and answers `waiting: true` for an Android
+  phone until that asks. `started` means the viewer is ready; the host sends whole H.264 access units with
+  `bridgey_share_frame`, a key frame first and after every `keyframe` event, and follows `bitrate`. The library cuts frames
+  into parts, paces them as the phone does, sends the statistics and ends the stream after 6 s without an acknowledgement.
+  `geometry` announces a new size, `stop` takes `user`, `ended`, `locked`, `disabled` or `failed`. Other events: `stats`,
+  `request_ended`, `stopped` (`reason` and `by`: `viewer` or `here`).
+- What plays on a computer (area 8, `media.rs`, event kind 39): `state` carries the computer's `media.state` once checked,
+  `cleared` says it is gone, `command` sends toggle, pause, next, previous, seek or volume and is answered by `result`. One
+  command per computer is on its way at a time and four more wait. It needs `bridgey_set_media_viewer`: this device then
+  never shows `media_peers_draft1`, sends no state and refuses commands.
+- `bridgey_hold` keeps a trusted device off: its session closes, this end stops dialling it and refuses a session it starts,
+  until it is let go or paired again. It is kept in memory, so a host that keeps it across starts calls it right after
+  `bridgey_client_new`. `bridgey_set_features_only` limits what a client offers to the keys given, whatever the switches
+  say; iOS's broadcast extension offers one screen key.
 - ABI 1 grows only at the end: `BridgeyConfig` fields after `data_dir` are read only when `struct_size` covers
   them, and new event kinds are skipped by hosts that don't know them.
-- Two calls at the end of the C ABI are for tests only and never called by an app: `bridgey_simulate_phone_for_tests`
+- Three calls at the end of the C ABI are for tests only and never called by an app: `bridgey_set_lan_for_tests` (off, sessions
+  come up only over a Connect away from home tunnel), `bridgey_simulate_phone_for_tests`
   (this client answers as a simulated phone and Mac, as the scripted peer's `--phone` and `--mac` do) and
   `bridgey_send_as_phone_for_tests` (what a phone sends: notifications, codes status, link and media requests), so a
   host's own tests can run real sessions where no peer process can be started (the iOS simulator).
+- Guests: `bridgey_pair_confirm_guest` in place of `bridgey_pair_confirm` pairs for a while. The library enforces the limits
+  and ends the link; the host shows `guest` from the snapshot (`secondsLeft`, `ending`, `own`, `acceptAll`), answers
+  `GuestFile` with `bridgey_guest_answer`, and shows `GuestText` to read. Event kinds 40 to 44.
 - Ownership: client handles are `uint64_t`, so a stopped or freed handle is refused rather than dereferenced.
   Strings in are borrowed for the call; strings and events out are freed by the library. Panics never cross.
 - Media will not use the event path. File bytes never do: the library reads and writes the files itself.
@@ -161,11 +200,16 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   one machine that pair, exchange clipboard text both ways, wait for Allow pairing, refuse a wrong code, reconnect
   after a restart, refuse a changed identity, pair when both people start at once, and forget. The C ABI is tested
   the way a host calls it, including host storage callbacks.
+- `tests/folder_resume.rs`: folders and single files that go on after a cut and a restart, a source that changed, a cancel
+  while away, damaged resume data and a peer without the resume marks.
 - `tests/files.rs`: files both ways, in order, up to 4 at once, refused, cancelled, changed after hashing; links; manual connect;
   devices the host finds and loses. `tests/files_fast.rs`: binary frames both ways next to JSON chunks, Windows
   names, cancels from either end, a dropped connection, two devices sending 24 MB to each other at once, battery
   and find device. `tests/files_resume.rs`: resuming after the sender or the receiver drops or restarts, and starting
   from zero when the source changed, the partial expired or was tampered with, a peer lacks the key, or on a cancel.
+- Guests (`guest.rs`, [protocol.md](protocol.md#draft-guests-guest_draft1)): the allow list, clock, start check, limits and
+  addresses against `guest-v1.json`. `tests/guest.rs` runs a guest link between two clients: a file that waits for its
+  answer, text, everything else refused, Extend and End now.
 - `protocol/test-vectors/session-client-files-v1.json` is a recorded session after pairing: battery both ways, find
   device, one file in binary frames and one in JSON chunks. `SessionClientFilesVectorTest.kt` and
   `SessionClientFilesVectorTests.swift` open every frame with the apps' own code (envelope tags, fast frame keys,
@@ -196,6 +240,9 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   `src/calls/tests.rs`, with the Mac's list and SIM rules. `tests/calls.rs` runs a session against a simulated phone:
   recent calls, a contact search, the SIM question, a call started, a WhatsApp call waiting for a tap, an emergency
   number refused, a call request when only `calls` is on, and an agent that never gets calls.
+- Contacts and call history: every group of `contacts-sync-v1.json` is checked in `src/phonebook/tests.rs`.
+  `tests/phonebook.rs` runs a session against a simulated phone: names, calls and search with the phone away, a switch off
+  deleting only its own copy, and nothing kept until chosen.
 - Phone files: every group of `browse-v1.json` (pages, download answers, thumbnails, previews and ranges read; media
   lists and cancels written), the `browseRef` group of `protocol-v1.json`, and `folders-v1.json` (portable names, paths,
   conflict names, case clashes, the manifest digest, a manifest's pages and the receiver's checks) are checked in
@@ -219,7 +266,10 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   nonce and the stream's counters, a display that changes size, Stop with its reasons, See Mac screens turned off here,
   the Mac taking its grant away, and a disconnect. `tests/ffi.rs` runs the same through the C ABI with the two
   tests-only calls.
-- `protocol/messages.json` lists `client` for the 120 kinds it speaks; a test fails if the sources and the list
+- This device's own screen: `src/share/tests.rs` reads what it writes with the viewers' own decoders and checks the pacing and
+  bit rate rules. `tests/share.rs` runs it against the shipped viewing side for both lanes: a request, frames, a turn, a
+  refusal, Stop from either end and a disconnect, and also a device kept off, a limited session and a computer's player.
+- `protocol/messages.json` lists `client` for the 134 kinds it speaks; a test fails if the sources and the list
   differ.
 
 `include/bridgey_core.h` is generated: `BRIDGEY_WRITE_HEADER=1 cargo test -p bridgey-client --test header`. The
@@ -232,10 +282,12 @@ recorded session is regenerated with `BRIDGEY_WRITE_VECTORS=1 cargo test -p brid
 
 | `op` | Answer |
 | --- | --- |
-| `make` | `id`, `link`, `qr` (rows of `0` and `1`, no quiet zone), `expiresAt` (Unix ms). It replaces an earlier invite |
+| `make` with an optional `name` | `id`, `link`, `qr` (rows of `0` and `1`, no quiet zone), `expiresAt` (Unix ms). It replaces an earlier invite |
 | `accept` with `link` | `id`, `name`, `platform`: what the link says, for the screen before the code |
 | `cancel` with `id` | The invite stops working at once |
 | `usual` with `deviceId` | The device follows this one's usual switches from now on. Refused for a server |
+
+An empty `name` leaves this device's name out of the link, as a link for `request.make` must.
 
 A refusal is `{"ok":false,"error":...}`: `connect_off`, `invalid`, `version_1` (a server's invite, for a phone), `expired`,
 `other_service`, `own`, `unknown` or `server`. `id` is the pairing ID that `PairingCode`, `PairingFinished`,
@@ -298,7 +350,7 @@ Events have the kind `Account` (55): `name` is the change, `text` its JSON.
 | `status` | Any change; `text` is `status` |
 | `join_request` | A device asks to join after pairing: `{deviceId, name, platform, via}`. Answer with `approve` |
 | `invited` | An already paired device offers its list. Answer with `invite.answer` |
-| `joined` | This device got its answer: `{scope, waiting}` |
+| `joined` | This device got its answer: `{scope, waiting, deviceId?}`, with the approver's ID for `device` |
 | `added`, `removed` | Any change of who is listed, made here or elsewhere: `{deviceId, name, entry, by, here}`. `removed` comes after the records it signs again are ready |
 | `approved` | A queued `approve` ran: `{deviceId, scope, waiting, error?}` |
 | `declined`, `expired` | Not me on the other device, or no answer in 10 minutes. The state is `off` again |
@@ -306,17 +358,19 @@ Events have the kind `Account` (55): `name` is the change, `text` its JSON.
 | `write` | The box is out of date: `box.write`, then `PUT` |
 | `not_checked` | This computer's Tailscale did not confirm a waiting device: `{deviceId, error}`. Shown only if the person is looking at that device |
 | `key_differs` | The list has another key for a paired device; it needs pairing again: `{deviceId, name}` |
-| `tailscale` | The answer to op `tailscale` (these three platforms only): `{state: running, not_running, not_installed or unknown, devices: [{name, platform, host, port, paired}]}`, the person's own devices that answer on Bridgey's port. Pair with one by `bridgey_pair` and its `host` |
+| `tailscale` | The answer to op `tailscale`, and whenever the minute's look found something else than before: `{state: running, not_running, not_installed or unknown, why, devices: [{name, platform, host, port, paired}]}`, the person's own devices that answer on Bridgey's port. `why` is null while it runs, else `not_installed`, `no_service`, `stopped`, `signed_out`, `not_approved` or `no_rights`. Pair with one by `bridgey_pair` and its `host` |
 | `look` | Look for an approval request at the service now. Only with an account |
 | `settings` | Records changed: `{keys}`. `data` has them |
 | `own` | A device's own data changed: `{deviceId}` |
+
+In the snapshot each device has `accountScope`: `all`, `device` (trusted by this device alone) or null.
 
 Never log a recovery key, a box, an answer to `pair.secret`, or what `write` holds.
 
 ## Not covered yet
 
-- This device's own screen on the phone (`screen_control_draft1`, `display.*`), with Windows as the source. It needs
-  Windows.Graphics.Capture for the display, a Media Foundation H.264 encoder (hardware where there is one) paced like
+- This device's own screen on the phone (`screen_control_draft1`, `display.*`), with Windows as the source. `share.rs` has the
+  wire and the pacing, view only. It still needs Windows.Graphics.Capture for the display, a Media Foundation H.264 encoder (hardware where there is one) paced like
   the phone's, a `SendInput` host behind the contract's `HostSession`, and the Mac's grant model kept on the PC: a
   per-device Default, Off, Ask each time and Allow without asking in DPAPI-protected storage bound to the pinned key,
   the Unattended access switch (on by default), servers and agents always Off, an indicator naming the viewer with
@@ -326,5 +380,5 @@ Never log a recovery key, a box, an answer to `pair.secret`, or what `write` hol
 - A live pairing with the shipping apps on real devices or an emulator; the checks above are on the wire format
   and shared code.
 - Tailnet discovery (Tailscale's own addresses are learned through `connect.addresses`).
-- Clipboard files, sending folders with a root, resuming a folder, and resuming a file.
+- Clipboard files and settings sync.
 - Link-local IPv6 addresses from DNS-SD are skipped (no scope ID is tracked).

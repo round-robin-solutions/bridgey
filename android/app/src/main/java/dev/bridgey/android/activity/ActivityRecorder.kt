@@ -173,6 +173,9 @@ internal fun recordPeerEvent(log: ActivityLog, event: PeerEvent) {
         PeerActivity.PING_SENT -> ActivityKind.PING_SENT
         PeerActivity.FIND_REMOTE_STARTED -> ActivityKind.FIND_MAC
         PeerActivity.FIND_PHONE_STARTED -> ActivityKind.FIND_PHONE
+        PeerActivity.GUEST_STARTED -> ActivityKind.GUEST_STARTED
+        PeerActivity.GUEST_TEXT -> ActivityKind.GUEST_TEXT
+        PeerActivity.GUEST_ENDED -> ActivityKind.GUEST_ENDED
     }
     log.record(kind, event.deviceId, event.deviceName)
 }

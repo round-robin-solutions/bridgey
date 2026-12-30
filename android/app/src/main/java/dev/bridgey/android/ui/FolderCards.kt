@@ -101,7 +101,9 @@ internal fun FolderCardContent(transfer: FileTransferState, cancelAll: Boolean, 
                 TonalPillButton(stringResource(R.string.action_cancel), { actions.cancelTransfer(transfer.id) }, tint = Tint.NEUTRAL)
             }
             else -> {
-                TonalPillButton(stringResource(R.string.action_dismiss), { actions.dismissTransfer(transfer.id) }, tint = Tint.NEUTRAL)
+                // One that waits to go on is given up, on both devices.
+                val label = if (folder.end == FolderEnd.INTERRUPTED) R.string.action_cancel else R.string.action_dismiss
+                TonalPillButton(stringResource(label), { actions.dismissTransfer(transfer.id) }, tint = Tint.NEUTRAL)
                 // Only the sender can resume a folder; one that was arriving waits for the other device.
                 if (folder.end == FolderEnd.INTERRUPTED && folder.outgoing) {
                     TonalPillButton(stringResource(R.string.action_retry), { actions.retryTransfer(transfer.id) })

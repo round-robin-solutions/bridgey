@@ -11,7 +11,7 @@ pub const REQUIRED: [&str; 5] = ["clipboard", "files", "notifications", "battery
 pub const OPTIONAL: [&str; 4] = ["ping", "links", "media", "calls"];
 /// Every other key in protocol/messages.json. Each is read from any map, whatever else it holds, as Android and the
 /// Mac read the keys they know (docs/protocol.md "Session negotiation"); a test keeps the list complete.
-pub const EDITION: [&str; 45] = [
+pub const EDITION: [&str; 48] = [
     "clipboard_files_draft1", "remote_input_draft1", "sms_codes_draft1", "email_codes_draft1", "folders_draft1",
     "places_draft1", "files_browse_draft1", "folders_receive_draft1", "mac_actions_draft1", "links_open_draft1",
     "focus_sync_draft1", "camera_draft1", "updates_draft1", "screen_draft1", "screen_control_draft1",
@@ -21,7 +21,9 @@ pub const EDITION: [&str; 45] = [
     "agent_notifications_draft1", "call_quiet_draft1", "dialer_draft1", "device_presence_draft1",
     "share_receive_draft1", "notification_routing_draft1", "handoff_takeover_draft1", "notification_app_off_draft1",
     "remote_edit_draft1", "machine_files_draft1", "media_peers_draft1",
+    "contacts_sync_draft1", "call_history_sync_draft1",
     "mesh_draft1",
+    "guest_draft1",
     "account_draft1",
 ];
 /// The longest key a map may carry; longer unknown keys are ignored.
@@ -67,6 +69,13 @@ impl FeatureMap {
 
     pub fn set(&mut self, key: &str, on: bool) {
         self.values.insert(key.to_string(), on);
+    }
+
+    /// Turns off every key that is not in `only`.
+    pub fn limit(&mut self, only: &std::collections::HashSet<String>) {
+        for (key, on) in self.values.iter_mut() {
+            *on = *on && only.contains(key);
+        }
     }
 
     pub fn keys(&self) -> impl Iterator<Item = (&str, bool)> {

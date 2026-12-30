@@ -208,7 +208,7 @@ final class SetupCenter: ObservableObject {
         actions.allow = { [weak self] in self?.manage($0) }
         actions.requestFromPage = { [weak self] in self?.requestFromPage($0) }
         actions.allowAll = { [weak self] in self?.allowAll($0) }
-        actions.confirmPairing = { [weak self] in self?.pairing?.confirm(token: $0) }
+        actions.confirmPairing = { [weak self] in self?.pairing?.confirm(token: $0, guest: $1) }
         actions.rejectPairing = { [weak self] in self?.pairing?.reject(token: $0) }
         actions.cancelPairing = { [weak self] in self?.pairing?.cancel() }
         actions.retryPairing = { [weak self] in self?.pairing?.retryPairing() }
@@ -286,6 +286,8 @@ final class SetupCenter: ObservableObject {
         case .focusShare: pairing.focusSync.update { $0.share = on }
         case .focusFollow: pairing.focusSync.update { $0.follow = on }
         case .featureCalls: settings.setGlobal(.calls, enabled: on)
+        case .featureContactsSync: settings.setGlobal(.contactsSync, enabled: on)
+        case .featureCallHistorySync: settings.setGlobal(.callHistorySync, enabled: on)
         case .ringForCalls:
             settings.setRingForIncomingCalls(on)
             pairing.refreshCallRinging()
@@ -634,6 +636,7 @@ final class SetupCenter: ObservableObject {
             pairing?.clearConnectionHealth()
             // Text messages kept on this Mac, in memory and on disk.
             pairing?.textMessages.deleteAll()
+            pairing?.phonebook.deleteAll()
             reset.perform(.activity)
         case .caches:
             pairing?.codeModel.remove()

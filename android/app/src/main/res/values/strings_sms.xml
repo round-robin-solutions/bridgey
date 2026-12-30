@@ -25,6 +25,6 @@
     <string name="setup_a_messages_sms">As plain SMS from this phone</string>
     <string name="setup_a_messages_sms_detail">Use this if your messaging app\'s own reply does not send.</string>
     <string name="perm_contacts_name">Contacts</string>
-    <string name="perm_contacts_why">Text messages and the Calls window: names instead of numbers on your other devices, and contact search.</string>
+    <string name="perm_contacts_why">Text messages, the Calls window and Contacts on computers: names instead of numbers on your other devices, and contact search.</string>
     <string name="perm_contacts_without">Your other devices show numbers only.</string>
 </resources>

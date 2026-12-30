@@ -55,6 +55,24 @@ internal static unsafe partial class NativeMethods
     public static partial int bridgey_pair_confirm(ulong handle, ulong pairing, byte accept);
 
     [LibraryImport(Library)]
+    public static partial int bridgey_pair_confirm_guest(ulong handle, ulong pairing, uint seconds);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int bridgey_guest_end(ulong handle, string deviceId);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int bridgey_guest_extend(ulong handle, string deviceId);
+
+    [LibraryImport(Library)]
+    public static partial int bridgey_guest_answer(ulong handle, ulong transfer, byte accept, byte all);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int bridgey_guest_accept_all(ulong handle, string deviceId, byte on);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int bridgey_guest_send_text(ulong handle, string deviceId, string text, ulong* request);
+
+    [LibraryImport(Library)]
     public static partial int bridgey_pair_cancel(ulong handle, ulong pairing);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
@@ -83,6 +101,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(Library)]
     public static partial int bridgey_cancel_file(ulong handle, ulong transfer);
+
+    [LibraryImport(Library)]
+    public static partial int bridgey_retry_file(ulong handle, ulong transfer);
 
     [LibraryImport(Library)]
     public static partial int bridgey_set_battery(ulong handle, int level, byte charging);

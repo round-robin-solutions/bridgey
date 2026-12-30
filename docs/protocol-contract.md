@@ -130,6 +130,11 @@ the tables at the end of this page are generated from it with
 - Media of every device (`media_peers_draft1`): [`protocol/test-vectors/media-peers-v1.json`](../protocol/test-vectors/media-peers-v1.json)
   (written by `protocol/tools/media_vectors.py`) pins which `media.state` payloads a viewer keeps and which media commands a
   player's device runs; Android (`PhoneMediaTest`) and the Mac (`MediaDevicesTests`) check it.
+- Contacts and call history on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`):
+  [`protocol/test-vectors/contacts-sync-v1.json`](../protocol/test-vectors/contacts-sync-v1.json) (written by
+  `protocol/tools/contacts_vectors.py`) pins the requests, statuses and pages, the ranges of calls still on the phone, when two
+  written numbers are one and what a search finds; Android (`PhonebookProtocolTest`), the Mac (`PhonebookTests`) and
+  `rust/client` check it.
 - Phone files: [`protocol/test-vectors/browse-v1.json`](../protocol/test-vectors/browse-v1.json) (written by
   `protocol/tools/browse_vectors.py`) pins the listing pages, download, thumbnail, preview and range answers and the
   media requests; Android (`BrowseVectorsTest`) and the Mac (`BrowseVectorsTests`) check it.
@@ -160,7 +165,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 20 draft; message kinds 30 core, 130 extension, 52 draft.
+v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 23 draft; message kinds 30 core, 130 extension, 66 draft.
 
 ### Feature keys
 
@@ -218,7 +223,10 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 | `remote_edit_draft1` | edition-draft | draft | no | false |
 | `machine_files_draft1` | edition-draft | draft | no | false |
 | `media_peers_draft1` | edition-draft | draft | no | false |
+| `contacts_sync_draft1` | edition-draft | draft | no | false |
+| `call_history_sync_draft1` | edition-draft | draft | no | false |
 | `mesh_draft1` | edition-draft | draft | no | false |
+| `guest_draft1` | edition-draft | draft | no | false |
 | `account_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
@@ -246,7 +254,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 
 ### Messages
 
-212 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
+226 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
 
 #### `pairing.*`
 
@@ -424,9 +432,10 @@ Explicit Android share only. Requires Clipboard grants at both ends. Copies with
 - `path`: edition extension: manifest path
 - `cameraRequestId`: edition extension (camera_draft1): string, UUID of the Mac's open camera.request that this photo answers; older Macs ignore it and simply receive a file
 - `resumable`: edition extension (files_resume_draft1): boolean, true only to a peer that shows the key, on a single file of more than 1 MiB without purpose; the receiver may answer files.resume instead of files.accept
+- `offset`: edition extension (files_resume_draft1): integer, only for the folder entry the receiver named as partial in folders.accept, and exactly its offset: chunks start there. Without it the entry comes from byte zero
 - `machine`: edition extension (machine_files_draft1): object {batch (UUID), i (integer)}, only for a file of a batch the receiver planned (machine.request). The receiver places it by the batch and refuses an unknown one with files.cancel and an encrypted code
 
-Outside the frozen v1 shape (gated by a draft key): `resumable`, `machine`.
+Outside the frozen v1 shape (gated by a draft key): `resumable`, `machine`, `offset`.
 
 Answered by `files.accept`, `files.rejected`, `files.resume`.
 
@@ -1951,6 +1960,9 @@ Browse lane. The phone then sends folders.offer with into: true and downloadRequ
 - `skipped`: optional object of counters
 - `into`: boolean, optional, default false (files_browse_draft1): entries land directly in the destination, top-level clashes saved as copies, nothing merged, replaced or asked
 - `downloadRequestId`: string, UUID, optional (files_browse_draft1): the offer answers that places.download of the receiver
+- `resumable`: edition extension (files_resume_draft1): boolean, true only with resume true and to a peer that shows the key; the receiver may name a partial in folders.accept, and the manifest may give files that had not arrived another size and sha256 (same types and paths, in the same order)
+
+Outside the frozen v1 shape (gated by a draft key): `resumable`.
 
 The Mac checks folders_draft1 before sending to a phone, the phone folders_receive_draft1 before sending to a Mac (no destination: a Mac serves no places). Uploads are into with destination; a phone rejects them read_only while it does not allow changes, policy while browsing is off.
 
@@ -1996,6 +2008,9 @@ Answered by `folders.resolve`.
 - `choice`: none | merge | replace | new_folder
 - `completedBitmap`: string, base64, bit i set when entry i is done
 - `freeBytes`: integer or null, free bytes at the chosen destination (files_browse_draft1)
+- `partial`: edition extension (files_resume_draft1): object {entry, offset, prefixSha256} or null, only in the answer to an offer with resume and resumable true: the interrupted entry, its verified bytes (a positive multiple of 1,048,576 not above the entry's size, or the size itself) and their base64 SHA-256
+
+Outside the frozen v1 shape (gated by a draft key): `partial`.
 
 `folders.rejected`
 
@@ -2416,6 +2431,150 @@ Between two installs of the bridgey command only. For every request the receiver
 - `error`: with ok false: {code ([a-z_]{1,32}), message (at most 1,000 characters)}
 
 The other fields depend on the op (docs/protocol.md, Files between machines). An answer whose id nobody waits for is ignored.
+
+#### `contacts.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `contacts.status` | edition-draft | draft | phone-to-mac | contacts_sync_draft1 | yes | messageId | 256 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.changed` | edition-draft | draft | phone-to-mac | contacts_sync_draft1 | yes | messageId | 256 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.sync` | edition-draft | draft | mac-to-phone | contacts_sync_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.page` | edition-draft | draft | phone-to-mac | contacts_sync_draft1 | yes | messageId | 40,960 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.photos` | edition-draft | draft | mac-to-phone | contacts_sync_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `contacts.photos_result` | edition-draft | draft | phone-to-mac | contacts_sync_draft1 | yes | messageId | 40,960 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+
+`contacts.status`
+
+- `version`: integer, 1
+- `access`: on | off | unavailable: READ_CONTACTS allowed, not allowed, or not in this build (an unknown value reads as off)
+
+Sent after each features.update that shows the key on both sides, and when the permission changes. With on the computer syncs; with anything else it deletes its copy.
+
+`contacts.changed`
+
+- `version`: integer, 1
+
+Something changed on the phone: the computer syncs from its cursor. At most one every 5 seconds.
+
+`contacts.sync`
+
+- `version`: integer, 1
+- `requestId`: string, UUID
+- `since`: optional string, 1 to 128 printable ASCII characters: the cursor of the last page, exactly as the phone sent it (absent: from the start)
+- `limit`: integer, 1 to 200
+
+Answered by `contacts.page`.
+
+At most 60 in 10 seconds per computer, counted with contacts.photos for contacts; more are answered with error rate_limited, and the computer waits 10 seconds.
+
+`contacts.page`
+
+- `version`: integer, 1
+- `requestId`: string, echoes the request
+- `contacts`: array of at most 200 {id (integer, at least 1), name (1 to 128), starred (optional boolean), numbers (1 to 8 {address (1 to 64), label (optional, at most 32)}), photo (optional string, 1 to 32: changes when the photo does)}, new or changed since the cursor; an invalid contact is dropped
+- `removed`: array of at most 2,000 integers: contacts that are gone or have no number left (missing reads as none; an invalid one is dropped)
+- `cursor`: string, 1 to 128 printable ASCII characters, required without error: where the next sync starts. Opaque to the computer
+- `more`: boolean: ask again from cursor now
+- `reset`: boolean: the cursor is not this phone's any more, so the computer deletes its copy and starts without one; the page is then empty
+- `error`: optional: disabled | permission | unavailable | rate_limited (an unknown one reads as unavailable; the page is then empty and has no cursor)
+
+Changes in the order they happened, so a page never skips one and an interrupted copy goes on where it stopped. A computer keeps at most 10,000 contacts.
+
+`contacts.photos`
+
+- `version`: integer, 1
+- `requestId`: string, UUID
+- `ids`: array of 1 to 8 different integers, at least 1: contacts whose photo the computer does not have yet
+
+Answered by `contacts.photos_result`.
+
+One request at a time. A computer keeps at most 1,000 photos, starred contacts first.
+
+`contacts.photos_result`
+
+- `version`: integer, 1
+- `requestId`: string, echoes the request
+- `photos`: array of at most 8 {id, photo (the contact's photo value), data (base64 JPEG, at most 3,072 bytes and 96 by 96 pixels)}; a contact without a photo is left out, an invalid entry is dropped
+- `error`: optional, as contacts.page (photos is then empty)
+
+#### `calllog.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `calllog.status` | edition-draft | draft | phone-to-mac | call_history_sync_draft1 | yes | messageId | 256 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `calllog.changed` | edition-draft | draft | phone-to-mac | call_history_sync_draft1 | yes | messageId | 256 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `calllog.sync` | edition-draft | draft | mac-to-phone | call_history_sync_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `calllog.page` | edition-draft | draft | phone-to-mac | call_history_sync_draft1 | yes | messageId | 40,960 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+
+`calllog.status`
+
+- `version`: integer, 1
+- `access`: on | off | unavailable: READ_CALL_LOG allowed, not allowed, or not in this build (an unknown value reads as off)
+
+Sent after each features.update that shows the key on both sides, and when the permission changes. With on the computer syncs; with anything else it deletes its copy.
+
+`calllog.changed`
+
+- `version`: integer, 1
+
+Something changed on the phone: the computer syncs from its cursor. At most one every 5 seconds.
+
+`calllog.sync`
+
+- `version`: integer, 1
+- `requestId`: string, UUID
+- `since`: optional string, 1 to 128 printable ASCII characters: the cursor of the last page, exactly as the phone sent it (absent: from the start)
+- `limit`: integer, 1 to 200
+
+Answered by `calllog.page`.
+
+At most 60 in 10 seconds per computer, counted with contacts.photos for contacts; more are answered with error rate_limited, and the computer waits 10 seconds.
+
+`calllog.page`
+
+- `version`: integer, 1
+- `requestId`: string, echoes the request
+- `calls`: array of at most 200 {id (integer, at least 1), address (at most 64; empty for a private or unknown number), name (optional, at most 128), type: incoming | outgoing | missed | rejected | blocked | voicemail (an unknown type reads as incoming), date (Unix ms), duration (seconds, at least 0), sim (optional, at most 64: the SIM's label, on a phone with two)}, new or changed since the cursor; an invalid call is dropped
+- `present`: with more false only: array of at most 1,000 [first, last] ranges of call ids, ascending and apart, that the phone still has among its newest 1,000 calls. The computer deletes every call outside them; missing deletes nothing, and a malformed list makes the page malformed
+- `cursor`: string, 1 to 128 printable ASCII characters, required without error: where the next sync starts. Opaque to the computer
+- `more`: boolean: ask again from cursor now
+- `reset`: boolean: the cursor is not this phone's any more, so the computer deletes its copy and starts without one; the page is then empty
+- `error`: optional: disabled | permission | unavailable | rate_limited (an unknown one reads as unavailable; the page is then empty and has no cursor)
+
+Android keeps no list of deleted calls, so present says what is left. A computer keeps the newest 1,000 calls.
+
+#### `guest.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `guest.state` | edition-draft | draft | either | guest_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `guest.text` | edition-draft | draft | either | guest_draft1 | yes | messageId | 40,960 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `guest.text.ack` | edition-draft | draft | either | guest_draft1 | no | echoes messageId | frame | sessionId, messageId | android, macos, client |
+| `guest.wait` | edition-draft | draft | either | guest_draft1 | no | none | frame | sessionId, transferId | android, macos, client |
+
+`guest.state`
+
+- `version`: integer, 1
+- `secondsLeft`: integer 0..86400: how long the sender keeps the receiver as a guest, rounded up; 0 only when the sender ended it
+
+From the side that chose guest: first on every session, before its features.update, so also to peers that ignore the kind; again after Extend; 0 when it ends. The receiver treats the sender as a guest link too, ends when it does and deletes the sender's record. It only ever takes access away. A payload out of range is ignored.
+
+`guest.text`
+
+- `version`: integer, 1
+- `text`: string, 1 to 32,768 bytes of UTF-8
+
+Answered by `guest.text.ack`.
+
+Only on a guest link, in either direction. Shown to read, and copied only by the person: never put on the clipboard by the app. At most 20 links and texts a minute from one device; more are dropped. Text is never logged.
+
+`guest.text.ack`
+
+The text with this messageId is shown.
+
+`guest.wait`
+
+Only on a guest link, for a files.offer: the receiver is asking its person, who has 120 seconds. The sender lengthens its wait for the answer once, to at least 120 and at most 130 seconds past this message. files.accept or files.cancel follows.
 
 #### `account.*`
 

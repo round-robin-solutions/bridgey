@@ -392,7 +392,7 @@ func decodeFeatureState(_ plaintext: Data) -> FeatureStateDecoding {
           let values = object["features"] as? [String: Any] else { return .invalid }
     guard jsonInteger(object["version"]) == 1 else { return .ignored }
     var features: [BridgeyFeature: Bool] = [:]
-    for feature in BridgeyFeature.allCases {
+    for feature in BridgeyFeature.allCases where !flagFeatures.contains(feature) {
         // A draft key that is also a switch here (Mac actions) reads like every draft key: true only when
         // it is JSON true. Android keeps camera_draft1 as a switch too; both decode it alike.
         if knownDraftFeatureKeys.contains(feature.rawValue) {
@@ -411,6 +411,9 @@ func decodeFeatureState(_ plaintext: Data) -> FeatureStateDecoding {
     for key in knownDraftFeatureKeys { drafts[key] = jsonBool(values[key]) == true }
     return .state(features: features, drafts: drafts)
 }
+
+/// Switches whose keys came after the golden vectors' list: read with decodeFeatureFlag, outside decodeFeatureState's map.
+let flagFeatures: Set<BridgeyFeature> = [.contactsSync, .callHistorySync]
 
 /// One boolean key of a features.update that is not in knownDraftFeatureKeys (handoff_takeover_draft1, which only
 /// Macs send): true only when it is JSON true. Kept out of decodeFeatureState so the golden vectors stay as they are.

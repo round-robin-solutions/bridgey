@@ -55,6 +55,9 @@ struct PanelModel {
     /// A device a file can be sent to, now or once it is back.
     var hasSendTargets = false
     var receivedLink: String?
+    /// Guests' files waiting for an answer, and the last text a guest sent.
+    var guestAsks: [GuestAsk] = []
+    var guestText: GuestText?
     /// Who sent the link; nil when that device is not known any more.
     var receivedLinkFrom: String?
     var ringing: RingingState?
@@ -87,7 +90,9 @@ struct PanelModel {
     var notificationPrompt: NotificationPrompt?
     /// What plays on every device (MediaCard.swift); nil when there is nothing to show.
     var mediaCard: MediaCardState?
+    /// Quiet media during calls is on: the Calls button's menu can mark a call on this Mac.
     var callMediaEnabled = false
+    /// A call is marked on this Mac.
     var callMediaManual = false
     /// The browser "Send the current tab" asks (Safari or Chrome), nil when none is running.
     var browserName: String?
@@ -131,7 +136,7 @@ struct PanelModel {
             || !agentsWaiting.isEmpty
     }
 
-    var hasMedia: Bool { mediaCard != nil || callMediaEnabled }
+    var hasMedia: Bool { mediaCard != nil || callMediaManual }
 
     /// A pairing that runs or has failed, or a device that asked while pairing was off.
     var showsPairingCard: Bool {
@@ -198,7 +203,8 @@ struct PanelActions {
     var disconnectDevice: (String) -> Void = { _ in }
     var selectDevice: (String) -> Void = { _ in }
     /// The code prompt's buttons name the prompt they belong to (its token).
-    var confirm: (String) -> Void = { _ in }
+    /// With a time, the other device is a guest here for that long.
+    var confirm: (String, GuestTime?) -> Void = { _, _ in }
     var reject: (String) -> Void = { _ in }
     var cancel: () -> Void = {}
     var retryPairing: () -> Void = {}
@@ -227,6 +233,11 @@ struct PanelActions {
     var setManualCall: (Bool) -> Void = { _ in }
     var openLink: () -> Void = {}
     var dismissLink: () -> Void = {}
+    var answerGuestFile: (String, Bool) -> Void = { _, _ in }
+    var acceptAllFromGuest: (String, Bool) -> Void = { _, _ in }
+    var guestTextDone: (String, Bool) -> Void = { _, _ in }
+    var extendGuest: (String) -> Void = { _ in }
+    var endGuest: (String) -> Void = { _ in }
     var cancelTransfer: (String) -> Void = { _ in }
     var cancelTransfers: ([String]) -> Void = { _ in }
     var cancelWaiting: ([String]) -> Void = { _ in }
@@ -373,7 +384,7 @@ struct BridgeyPanel: View {
                                   routes: Dictionary(pairing.connectedPhones.compactMap { phone in
                                       pairing.deviceRoute(for: phone.id).map { (phone.id, $0) }
                                   }, uniquingKeysWith: { $1 }),
-                                  held: pairing.disconnectHold, known: devicePlatforms(pairing))
+                                  held: pairing.disconnectHold, known: devicePlatforms(pairing)).map(pairing.withGuest)
         model.rediscovering = pairing.isRediscovering
         model.batteries = Dictionary(pairing.connectedPhones.compactMap { phone in
             pairing.isFeatureAvailable(.battery, for: phone.id) ? phone.state.battery.map { (phone.id, $0) } : nil
@@ -402,6 +413,8 @@ struct BridgeyPanel: View {
         if case let .connected(deviceID, _) = pairing.state {
             model.autoClipboard = pairing.isFeatureAvailable(.clipboard) && settings.isAutoClipboardEnabled(for: deviceID)
         }
+        model.guestAsks = pairing.guestAsks
+        model.guestText = pairing.guestText
         model.receivedLink = quickActions.receivedLink
         model.receivedLinkFrom = quickActions.receivedLinkDeviceID.map { pairing.phoneName($0) }
         if pairing.macRinging {
@@ -421,6 +434,8 @@ struct BridgeyPanel: View {
         model.showPreviews = settings.showActivityPreviews
         model.now = now
         model.available = Set(BridgeyFeature.allCases.filter { pairing.isFeatureAvailable($0) })
+        // Send clipboard to a guest that knows guests sends the text to read there.
+        if pairing.targetTakesGuestText { model.available.insert(.clipboard) }
         model.clipboardLine = presentation.clipboard.line
         model.clipboardHidden = presentation.clipboard.hidden
         model.status = live.status.map { StatusText.localized($0.text) }
@@ -460,7 +475,12 @@ struct BridgeyPanel: View {
         }
         actions.disconnectDevice = { pairing.disconnect(deviceID: $0, hold: true) }
         actions.selectDevice = { pairing.selectDevice($0) }
-        actions.confirm = { pairing.confirm(token: $0) }
+        actions.confirm = { pairing.confirm(token: $0, guest: $1) }
+        actions.answerGuestFile = { pairing.answerGuestFile($0, accept: $1) }
+        actions.acceptAllFromGuest = { pairing.acceptAllFromGuest($0, on: $1) }
+        actions.guestTextDone = { pairing.guestTextDone($0, copy: $1) }
+        actions.extendGuest = { pairing.extendGuest($0) }
+        actions.endGuest = { pairing.endGuest($0) }
         actions.reject = { pairing.reject(token: $0) }
         actions.cancel = { pairing.cancel() }
         actions.retryPairing = { pairing.retryPairing() }

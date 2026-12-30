@@ -1045,7 +1045,7 @@ impl<'a> Engine<'a> {
             }
             ("device", _) if self.st.mode == Mode::Joining => {
                 self.st.mode = Mode::Device;
-                self.news.push(json!({"what": "joined", "scope": "device", "waiting": false}));
+                self.news.push(json!({"what": "joined", "scope": "device", "waiting": false, "deviceId": peer.device_id}));
             }
             ("all", true) if self.st.mode != Mode::Waiting => {
                 let helpers = m["helpers"].as_array().into_iter().flatten().take(MAX_DEVICES).map(Peer::read).collect::<Result<Vec<_>, _>>()?;
@@ -1143,6 +1143,9 @@ impl<'a> Engine<'a> {
         self.st.mode = Mode::On;
         (self.st.expect, self.st.helpers, self.st.invited) = (None, vec![], BTreeMap::new());
         self.news.push(json!({"what": "joined", "scope": "all", "waiting": false}));
+        // The one that approved it may only be passing the list on after another computer's check. Ask for the rest.
+        let body = self.list_message(&view);
+        self.message(&peer.device_id, "account.list", body);
         Ok(())
     }
 

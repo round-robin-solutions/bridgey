@@ -43,8 +43,16 @@ struct PhoneLocationView: View {
     @Environment(\.brandReduceMotion) private var reduce
     @State private var picking = false
     @State private var confirm: PhoneFilesModel.Item?
+    @State private var query = ""
 
     private var listing: PhoneFilesModel.Listing? { files.listings[location] }
+
+    /// What is loaded so far and matches the search.
+    private var items: [PhoneFilesModel.Item] {
+        let all = listing?.items ?? []
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
 
     var body: some View {
         content
@@ -53,6 +61,7 @@ struct PhoneLocationView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
             .toolbar { toolbar }
+            .modifier(Searchable(on: location != .places, text: $query))
             .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 if case let .success(urls) = result { files.upload(urls, to: location) }
             }
@@ -95,7 +104,7 @@ struct PhoneLocationView: View {
                     TransferCards()
                     state
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 4)], spacing: 4) {
-                        ForEach(listing?.items ?? []) { item in
+                        ForEach(items) { item in
                             PhotoCell(item: item) { confirm = item }
                                 .onAppear { if item.id == listing?.items.last?.id { files.loadMore(location) } }
                         }
@@ -114,7 +123,7 @@ struct PhoneLocationView: View {
                 if location == .places, let listing {
                     placesRows(listing)
                 } else {
-                    ForEach(listing?.items ?? []) { item in
+                    ForEach(items) { item in
                         row(item)
                             .listRowBackground(c.s1)
                             .onAppear { if item.id == listing?.items.last?.id { files.loadMore(location) } }
@@ -218,6 +227,16 @@ struct PhoneLocationView: View {
             .accessibilityHint("Downloads it to this \(UIDevice.current.localizedModel).")
             .accessibilityIdentifier("files.file")
         }
+    }
+}
+
+/// A search field only where there is something to search.
+private struct Searchable: ViewModifier {
+    let on: Bool
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        if on { content.searchable(text: $text) } else { content }
     }
 }
 

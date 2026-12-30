@@ -137,7 +137,7 @@ object SettingsSearchRegistry {
         "otp", "one-time code", "one time password", "2fa", "verification code", "sms code", "login code",
         "код", "одноразовый код", "код подтверждения", "смс-код",
     )
-    private val CODES_EMAIL = listOf("email", "gmail", "mail", "почта")
+    private val CODES_EMAIL = listOf("email", "gmail", "outlook", "proton", "spark", "mail", "почта")
     private val AWAY_WORDS = listOf(
         "hotspot", "relay", "tailscale", "tailnet", "vpn", "internet", "mobile data", "cellular", "4g", "5g", "away", "outside",
         "точка доступа", "ретранслятор", "удалённо", "мобильный интернет", "sign in", "login", "войти", "private network", "частная сеть",
@@ -148,6 +148,8 @@ object SettingsSearchRegistry {
     private val SMS_WORDS = listOf("sms", "texts", "mms", "смс", "сообщения")
     private val CALL_WORDS = listOf("phone", "dial", "звонок", "вызов")
     private val DIALER_WORDS = CALL_WORDS + listOf("dialer", "keypad", "whatsapp", "contacts", "sim", "клавиатура", "контакты", "набор")
+    private val CONTACTS_SYNC_WORDS = listOf("contacts", "address book", "names", "phonebook", "sync contacts", "контакты", "имена", "адресная книга")
+    private val CALL_HISTORY_WORDS = CALL_WORDS + listOf("call history", "call log", "recent calls", "sync calls", "журнал звонков", "недавние")
     private val FILE_WORDS = listOf("send file", "airdrop", "share", "transfer", "transfers", "folder", "файлы", "передача", "передачи")
     private val MEDIA_WORDS = listOf("music", "spotify", "play", "pause", "volume", "музыка", "громкость")
     private val MAC_ACTION_WORDS = listOf("lock", "sleep", "shortcuts", "заблокировать")
@@ -208,8 +210,10 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("notifications.apps", SettingsCard.NOTIFICATIONS.place, null, R.string.settings_notification_apps, null, listOf("apps", "mute", "приложения"), revealedBy = R.string.settings_forwarding_title),
         SettingsSearchEntry("notifications.codes", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_title, null, CODES, revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
         SettingsSearchEntry("notifications.codesLink", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_link, R.string.codes_link_detail, CODES + listOf("bluetooth", "companion", "Mac"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
-        SettingsSearchEntry("notifications.codesEmail", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_email, R.string.codes_email_detail, CODES + CODES_EMAIL, syncKey = SyncKey.EMAIL_CODES, revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
-        SettingsSearchEntry("notifications.codesCloud", SettingsCard.CODES.more, R.string.codes_title, R.string.codes_cloud, R.string.codes_cloud_detail, CODES + listOf("cloud", "облако"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
+        SettingsSearchEntry("notifications.codesEmail", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_email, null, CODES + CODES_EMAIL, syncKey = SyncKey.EMAIL_CODES, revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
+        SettingsSearchEntry("notifications.codesPhone", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_phone, null, CODES + listOf("copy code", "скопировать код"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
+        SettingsSearchEntry("notifications.codesModel", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_model, null, CODES + listOf("model", "offline", "on-device", "ai", "gemma", "модель", "без интернета"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
+        SettingsSearchEntry("notifications.codesCloud", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_cloud, R.string.codes_cloud_detail, CODES + listOf("cloud", "cloudflare", "облако"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
         SettingsSearchEntry("notifications.bridgey", SettingsCard.NOTIFICATIONS.more, null, R.string.settings_app_notifications, null, NOTIFICATION_WORDS),
         SettingsSearchEntry("notifications.focusShare", SettingsCard.FOCUS.place, R.string.focus_section, R.string.focus_share_title, R.string.focus_share_detail, FOCUS_WORDS, syncKey = SyncKey.FOCUS_SHARE),
         SettingsSearchEntry("notifications.focusFollow", SettingsCard.FOCUS.place, R.string.focus_section, R.string.focus_follow_title, R.string.focus_follow_detail, FOCUS_WORDS, syncKey = SyncKey.FOCUS_FOLLOW),
@@ -234,6 +238,9 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("calls.window.callLog", SettingsCard.CALLS.more, R.string.dialer_title, R.string.perm_call_log_name, null, DIALER_WORDS + listOf("recent", "history", "недавние"), revealedBy = R.string.dialer_title),
         SettingsSearchEntry("calls.window.askFirst", SettingsCard.CALLS.place, R.string.dialer_title, R.string.dialer_ask_first, R.string.dialer_ask_first_detail, DIALER_WORDS + listOf("confirm", "tap", "подтвердить"), revealedBy = R.string.dialer_title),
         SettingsSearchEntry("calls.window.contacts", SettingsCard.CALLS.more, R.string.dialer_title, R.string.perm_contacts_name, null, DIALER_WORDS + listOf("names", "имена"), revealedBy = R.string.dialer_title),
+
+        feature("calls.contactsSync", SettingsCard.CALLS.place, R.string.phonebook_contacts_title, R.string.phonebook_contacts_detail, BridgeyFeature.CONTACTS_SYNC, CONTACTS_SYNC_WORDS),
+        feature("calls.historySync", SettingsCard.CALLS.place, R.string.phonebook_calls_title, R.string.phonebook_calls_detail, BridgeyFeature.CALL_HISTORY_SYNC, CALL_HISTORY_WORDS),
 
         // Files
         feature("files.switch", SettingsCard.FILES.place, R.string.feature_files, R.string.feature_files_detail, BridgeyFeature.FILES, FILE_WORDS),
@@ -345,6 +352,8 @@ object SettingsSearchRegistry {
             BridgeyFeature.CALLS -> CALL_WORDS
             BridgeyFeature.CALL_QUIET -> CALL_WORDS + MEDIA_WORDS
             BridgeyFeature.DIALER -> DIALER_WORDS + ALLOW_WORDS
+            BridgeyFeature.CONTACTS_SYNC -> CONTACTS_SYNC_WORDS + ALLOW_WORDS
+            BridgeyFeature.CALL_HISTORY_SYNC -> CALL_HISTORY_WORDS + ALLOW_WORDS
             BridgeyFeature.FILES -> FILE_WORDS
             BridgeyFeature.MEDIA -> MEDIA_WORDS
             BridgeyFeature.FIND_DEVICE -> FIND_WORDS
@@ -378,6 +387,8 @@ object SettingsSearchRegistry {
         entry.place.card == SettingsCard.MESSAGES && !dev.bridgey.android.BuildGates.sms -> false
         entry.place.card == SettingsCard.UPDATES && !dev.bridgey.android.BuildGates.selfUpdate -> false
         entry.id in setOf("permissions.sms", "permissions.contacts") && !dev.bridgey.android.BuildGates.sms -> false
+        entry.id == "calls.contactsSync" && !dev.bridgey.android.BuildGates.contacts -> false
+        entry.id == "calls.historySync" && !dev.bridgey.android.BuildGates.callLog -> false
         entry.id == "permissions.install" && !dev.bridgey.android.BuildGates.selfUpdate -> false
         entry.id in setOf("remote.phoneControl", "remote.unattended") && !dev.bridgey.android.BuildGates.phoneControl -> false
         else -> true

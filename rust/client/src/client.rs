@@ -6,6 +6,7 @@
 use crate::events::{Event, EventQueue, Next, SendStatus};
 use crate::fast;
 use crate::features::FeatureMap;
+use crate::guest;
 use crate::resume;
 use crate::session::{self, Admission, Authenticated, Handle, Local, Offer, OutgoingFile, Role};
 use crate::trust::{Identity, KnownAddress, Storage, TrustStore, TrustedDevice};
@@ -77,6 +78,9 @@ pub struct Config {
     pub large_files: bool,
     /// Up to 4 single files at once (files_parallel_draft1) with devices that show it.
     pub parallel_files: bool,
+    /// Files and folders a dropped connection or a restart interrupted go on by themselves when the device is back
+    /// (sends.rs). Off, an interrupted file fails with `interrupted`, and an interrupted folder waits for a retry.
+    pub auto_resume: bool,
 }
 
 impl Config {
@@ -98,6 +102,7 @@ impl Config {
             file_resume: true,
             large_files: true,
             parallel_files: true,
+            auto_resume: true,
         }
     }
 }
@@ -137,7 +142,7 @@ impl std::fmt::Display for ClientError {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
@@ -166,6 +171,8 @@ struct Live {
     replaced: bool,
     /// The person's pairing this session belongs to.
     attempt: Option<u64>,
+    /// The person confirmed the code as a guest link, for this many seconds.
+    guest: Option<u64>,
     watch: Option<mpsc::UnboundedSender<Outcome>>,
     /// The other end's address and this one's, once authenticated.
     addresses: Option<(SocketAddr, Option<SocketAddr>)>,
@@ -229,8 +236,12 @@ struct State {
     opened_links: HashMap<String, Instant>,
     /// The last media.state sent to each device and when.
     media_sent: HashMap<String, (String, Instant)>,
+    /// Devices kept off (`hold`): no session with them, whichever end dials.
+    held: HashSet<String>,
     /// The invite made or being joined here, at most one.
     invite: Option<crate::invite::Pending>,
+    /// Guests in their grace period: a file already moving may finish.
+    guests_ending: HashSet<String>,
 }
 
 /// A file to hash before it is offered.
@@ -268,15 +279,19 @@ pub(crate) struct Inner {
     pub(crate) storage: Arc<dyn Storage>,
     defaults: RwLock<FeatureMap>,
     receive_dir: RwLock<Option<PathBuf>>,
-    manual: bool,
+    pub(crate) manual: bool,
     fast_transfers: AtomicBool,
     /// files_resume_draft1: the switch, and the partials kept for a later attempt (their records in `storage`).
     file_resume: AtomicBool,
-    resume: Mutex<resume::Store>,
+    pub(crate) resume: Mutex<resume::Store>,
     /// files_large_draft1: the switch (a capability, on unless a test turns it off).
     large_files: AtomicBool,
     /// files_parallel_draft1: the switch (a capability, on unless a test turns it off).
     parallel_files: AtomicBool,
+    pub(crate) auto_resume: AtomicBool,
+    pub(crate) host_keeps_files: AtomicBool,
+    /// What this device was sending, for after an interruption (sends.rs).
+    pub(crate) sends: Mutex<crate::sends::Sends>,
     /// Tests only: the size of the chunks sent (0: the protocol's).
     chunk_size: AtomicUsize,
     /// Tests only: senders stop after this many bytes of a file (0: never).
@@ -286,12 +301,15 @@ pub(crate) struct Inner {
     /// This device's battery, sent to devices that show Battery.
     battery: Mutex<Option<(u8, bool)>>,
     pub(crate) trust: Mutex<TrustStore>,
+    /// What each guest has used of its limits, and the clock guests end by (guest.rs).
+    guests: Mutex<HashMap<String, guest::Usage>>,
+    guest_clock: Mutex<guest::Clock>,
     state: Mutex<State>,
     /// The person's own list of devices (account.rs).
     pub(crate) account: crate::account::State,
     events: EventQueue,
     ids: AtomicU64,
-    stopped: AtomicBool,
+    pub(crate) stopped: AtomicBool,
     /// Codes from messages, and Also read codes in email (both off by default).
     codes: Mutex<(bool, bool)>,
     /// This device's activity, for presence.state.
@@ -304,13 +322,19 @@ pub(crate) struct Inner {
     /// Tests only: off stops local network connections, so a session can only come up over a tunnel.
     lan: AtomicBool,
     pub(crate) rt: tokio::runtime::Handle,
-    me: Weak<Inner>,
+    pub(crate) me: Weak<Inner>,
     #[cfg(feature = "mdns")]
     discovery: Mutex<Option<crate::discovery::Discovery>>,
     /// The phone's own features (phone.rs), each area's state.
     pub(crate) phone: crate::phone::State,
     /// Tests and the scripted peer: phone requests from the other device are answered as a phone would.
     pub(crate) simulating: AtomicBool,
+    /// This device shows other devices' players and has none to offer (media.rs).
+    pub(crate) media_viewer: AtomicBool,
+    /// The only features this client offers (`set_features_only`); None: whatever the switches say.
+    only: RwLock<Option<HashSet<String>>>,
+    /// Tests only: this end takes no notice of being a guest, as a hostile or broken device would.
+    ignores_guest: AtomicBool,
 }
 
 pub struct Client {
@@ -323,7 +347,9 @@ impl Client {
     /// reconnects to every trusted device.
     pub fn start(config: Config, storage: Arc<dyn Storage>) -> Result<Client, ClientError> {
         let identity = Identity::load_or_create(storage.as_ref()).map_err(ClientError::Storage)?;
-        let trust = TrustStore::load(storage.as_ref()).map_err(ClientError::Storage)?;
+        // Guests whose time ran out while Bridgey was off are deleted here, before anything can connect.
+        let trust = TrustStore::load(storage.as_ref(), now_ms()).map_err(ClientError::Storage)?;
+        let seen = trust.all().iter().filter_map(|d| d.guest_seen_at).max().unwrap_or(0);
         let name = session::sanitized_name(Some(&config.device_name));
         let platform: String = config.platform.chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-').take(16).collect();
         if platform.is_empty() {
@@ -343,11 +369,16 @@ impl Client {
             resume: Mutex::new(resume::Store::default()),
             large_files: AtomicBool::new(config.large_files),
             parallel_files: AtomicBool::new(config.parallel_files),
+            auto_resume: AtomicBool::new(config.auto_resume),
+            host_keeps_files: AtomicBool::new(false),
+            sends: Mutex::new(Default::default()),
             chunk_size: AtomicUsize::new(0),
             send_limit: AtomicU64::new(0),
             resume_timing: Mutex::new(None),
             battery: Mutex::new(None),
             trust: Mutex::new(trust),
+            guests: Mutex::new(HashMap::new()),
+            guest_clock: Mutex::new(guest::Clock::new(now_ms(), guest::counter_ms(), seen)),
             state: Mutex::new(State::default()),
             account: Default::default(),
             events: EventQueue::new(config.event_capacity),
@@ -365,6 +396,9 @@ impl Client {
             discovery: Mutex::new(None),
             phone: Default::default(),
             simulating: AtomicBool::new(false),
+            media_viewer: AtomicBool::new(false),
+            only: RwLock::new(None),
+            ignores_guest: AtomicBool::new(false),
         });
         if config.listen {
             let listener = runtime.block_on(bind(config.port)).map_err(|e| ClientError::Io(format!("port {}: {e}", config.port)))?;
@@ -383,6 +417,8 @@ impl Client {
             }
         }
         inner.load_partials();
+        inner.sends_load();
+        crate::phone_files::load(&inner);
         inner.account_start();
         let trusted: Vec<String> = inner.trust.lock().unwrap().all().iter().map(|d| d.device_id.clone()).collect();
         for id in trusted {
@@ -394,7 +430,11 @@ impl Client {
                 loop {
                     tokio::time::sleep(Duration::from_secs(5)).await;
                     let Some(inner) = me.upgrade() else { return };
+                    inner.guest_tick();
                     // The presence keepalive, even when the host stops sampling.
+                    // What waited 24 hours to go on ends here.
+                    inner.sends_expire();
+                    crate::phone_files::expire(&inner);
                     let connected: Vec<String> = inner.state.lock().unwrap().connected.keys().cloned().collect();
                     for id in connected {
                         inner.send_presence(&id, false);
@@ -447,6 +487,7 @@ impl Client {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
+        self.inner.sends_save();
         if let Some(rt) = self.runtime.lock().unwrap().take() {
             rt.shutdown_timeout(Duration::from_millis(500));
         }
@@ -537,6 +578,109 @@ impl Client {
         Ok(())
     }
 
+    /// The code matches, but the other device is a guest here: for `seconds` it may send files, links and text and get
+    /// what this device sends it, nothing else, on this network only. The code check is the same one. The other person
+    /// chooses for their own side.
+    pub fn confirm_pairing_as_guest(&self, pairing: u64, seconds: u64) -> Result<(), ClientError> {
+        if seconds == 0 {
+            return Err(ClientError::InvalidArgument("guest time"));
+        }
+        // An invite is for a permanent device of one's own, and guests need the same network.
+        if self.inner.state.lock().unwrap().invite.as_ref().is_some_and(|i| i.id == pairing) {
+            return Err(ClientError::FeatureOff);
+        }
+        let handle = self.inner.pairing_session(pairing).ok_or(ClientError::UnknownDevice)?;
+        if let Some(l) = self.inner.state.lock().unwrap().sessions.get_mut(&handle.session) {
+            l.guest = Some(seconds);
+        }
+        handle.confirm(true);
+        Ok(())
+    }
+
+    /// Ends a guest link now: the session closes and the record and keys are deleted here.
+    pub fn end_guest(&self, device_id: &str) -> Result<(), ClientError> {
+        self.inner.check()?;
+        if !self.inner.trust.lock().unwrap().get(device_id).is_some_and(|d| d.guest) {
+            return Err(ClientError::UnknownDevice);
+        }
+        self.inner.remove_guest(&device_id.to_ascii_lowercase(), false)
+    }
+
+    /// An hour more for a guest chosen on this device, at most 24 hours from now. `FeatureOff` when the other device chose.
+    pub fn extend_guest(&self, device_id: &str) -> Result<(), ClientError> {
+        self.inner.check()?;
+        let id = device_id.to_ascii_lowercase();
+        let now = self.inner.guest_now();
+        {
+            let mut trust = self.inner.trust.lock().unwrap();
+            let d = trust.get_mut(&id).filter(|d| d.guest).ok_or(ClientError::UnknownDevice)?;
+            let own = d.own_ends_at.ok_or(ClientError::FeatureOff)?;
+            d.own_ends_at = Some(guest::extended(now, own));
+            d.expires_at = guest::earliest(d.own_ends_at, d.peer_ends_at);
+            d.guest_seen_at = Some(now);
+            trust.save(self.inner.storage.as_ref()).map_err(ClientError::Storage)?;
+        }
+        if self.inner.state.lock().unwrap().guests_ending.remove(&id) {
+            self.inner.send_policy(&id);
+        }
+        self.inner.send_guest_state(&id);
+        self.inner.emit(Event::GuestChanged { device_id: id });
+        Ok(())
+    }
+
+    /// The person's answer to `GuestFile`. `all`: also every other file from this guest until the link ends.
+    pub fn answer_guest_file(&self, transfer: u64, accept: bool, all: bool) -> Result<(), ClientError> {
+        self.inner.check()?;
+        let device = self.inner.state.lock().unwrap().transfers.get(&transfer).cloned().ok_or(ClientError::UnknownDevice)?;
+        if accept && all {
+            return self.accept_all_from_guest(&device, true);
+        }
+        let handle = self.inner.connected_session(&device)?;
+        if handle.answer_guest_file(transfer, accept) { Ok(()) } else { Err(ClientError::NotConnected) }
+    }
+
+    /// Accept every file from this guest without asking, until the link ends; the limits still hold.
+    pub fn accept_all_from_guest(&self, device_id: &str, on: bool) -> Result<(), ClientError> {
+        self.inner.check()?;
+        let id = device_id.to_ascii_lowercase();
+        if !self.inner.trust.lock().unwrap().get(&id).is_some_and(|d| d.own_ends_at.is_some()) {
+            return Err(ClientError::UnknownDevice);
+        }
+        self.inner.guests.lock().unwrap().entry(id.clone()).or_default().accept_all = on;
+        if on {
+            if let Ok(handle) = self.inner.connected_session(&id) {
+                handle.accept_all_from_guest();
+            }
+        }
+        self.inner.emit(Event::GuestChanged { device_id: id });
+        Ok(())
+    }
+
+    /// Sends text over a guest link: the other person reads it and copies it if they want to. The result arrives as
+    /// `ClipboardSent`. `FeatureOff` when the other device is older and does not know guests: send it a file or a link.
+    pub fn send_guest_text(&self, device_id: &str, text: &str) -> Result<u64, ClientError> {
+        self.inner.check()?;
+        if text.is_empty() {
+            return Err(ClientError::InvalidArgument("empty text"));
+        }
+        if text.len() > guest::MAX_TEXT {
+            return Err(ClientError::TooLarge);
+        }
+        let (handle, id) = self.inner.feature_session(device_id, guest::FEATURE)?;
+        if !self.inner.trust.lock().unwrap().get(&id).is_some_and(|d| d.guest) {
+            return Err(ClientError::FeatureOff);
+        }
+        let message_id = crate::crypto::uuid4();
+        let request = self.inner.next_id();
+        self.inner.state.lock().unwrap().pending.insert(message_id.clone(), (request, id, Pending::Clipboard));
+        if !handle.send_encrypted(guest::TEXT, guest::text_payload(text).into_bytes(), message_id.clone()) {
+            self.inner.state.lock().unwrap().pending.remove(&message_id);
+            return Err(ClientError::NotConnected);
+        }
+        self.inner.expire(message_id, ACK_TIMEOUT);
+        Ok(request)
+    }
+
     pub fn cancel_pairing(&self, pairing: u64) -> Result<(), ClientError> {
         if self.inner.end_invite(pairing, "cancelled") {
             return Ok(());
@@ -562,8 +706,11 @@ impl Client {
 
     /// Forgets a trusted device: its pin, its switches and its addresses. A new pairing is needed to connect again.
     pub fn forget(&self, device_id: &str) -> Result<(), ClientError> {
+        if self.inner.trust.lock().unwrap().get(device_id).is_some_and(|d| d.guest) {
+            return self.inner.remove_guest(&device_id.to_ascii_lowercase(), false);
+        }
         let listed = self.inner.trust.lock().unwrap().get(device_id).is_some_and(|d| d.account.is_some());
-        self.inner.forget_device(device_id)?;
+        self.inner.remove_device(device_id, "forgotten")?;
         if listed {
             // On this device alone: the list would bring it back otherwise.
             self.inner.account_run(&json!({"op": "forget", "deviceId": device_id}));
@@ -634,30 +781,40 @@ impl Client {
         let name = crate::transfer::safe_name(name.filter(|n| !n.trim().is_empty()).unwrap_or(&own));
         let mime = mime.filter(|m| !m.is_empty() && m.len() <= 128).map(str::to_string).unwrap_or_else(|| crate::transfer::mime_for(&name).to_string());
         let transfer = self.inner.next_id();
-        let job = HashJob { transfer, path: path.to_path_buf(), name, mime, size: meta.len() };
-        let mut st = self.inner.state.lock().unwrap();
-        st.transfers.insert(transfer, id.clone());
-        st.unhanded.insert(transfer);
-        // One queue per device, so files are hashed and offered in the order they were sent.
-        let queue = st.hashing.entry(id.clone()).or_insert_with(|| {
-            let (tx, rx) = mpsc::unbounded_channel();
-            let me = self.inner.clone();
-            self.inner.rt.spawn(me.hash_loop(id.clone(), rx));
-            tx
-        });
-        if let Err(e) = queue.send(job) {
-            st.transfers.remove(&transfer);
-            st.unhanded.remove(&transfer);
-            st.hashing.remove(&id);
-            drop(st);
-            self.inner.emit(Event::FileFailed { transfer, device_id: id, incoming: false, name: e.0.name, reason: "stopped".into() });
-        }
+        self.inner.sends_track(transfer, &id, path, &name, &mime, meta.len());
+        self.inner.queue_hash(&id, transfer, path.to_path_buf(), name, mime, meta.len());
         Ok(transfer)
+    }
+
+    /// Retry for a file that waits to go on (`FileFailed` with `waiting`): it goes now, when its device is connected.
+    pub fn retry_file(&self, transfer: u64) -> Result<(), ClientError> {
+        self.inner.check()?;
+        self.inner.sends_retry(transfer)
+    }
+
+    /// Whether interrupted files and folders go on by themselves when their device is back (on by default).
+    /// Interrupted single files fail with `interrupted` for the host, which keeps a list of its own (iOS, whose app is
+    /// suspended); folders still go on by themselves. Two lists would send a file twice.
+    pub fn set_host_keeps_files(&self, on: bool) {
+        self.inner.host_keeps_files.store(on, Ordering::Relaxed);
+        if on {
+            self.inner.sends_stop_waiting();
+        }
+    }
+
+    pub fn set_auto_resume(&self, on: bool) {
+        if self.inner.auto_resume.swap(on, Ordering::Relaxed) && !on {
+            self.inner.sends_stop_waiting();
+        }
     }
 
     /// Stops a transfer in either direction; the other device is told. `FileFailed` follows with `cancelled`.
     pub fn cancel_file(&self, transfer: u64) -> Result<(), ClientError> {
         self.inner.check()?;
+        // Waiting to go on: it leaves the list, and the other device drops what it kept.
+        if self.inner.sends_cancel(transfer) {
+            return Ok(());
+        }
         let device = {
             let mut st = self.inner.state.lock().unwrap();
             let device = st.transfers.get(&transfer).cloned().ok_or(ClientError::UnknownDevice)?;
@@ -665,7 +822,7 @@ impl Client {
             if st.unhanded.remove(&transfer) {
                 st.transfers.remove(&transfer);
                 drop(st);
-                self.inner.emit(Event::FileFailed { transfer, device_id: device, incoming: false, name: String::new(), reason: "cancelled".into() });
+                self.inner.send_failed(transfer, device, String::new(), "cancelled");
                 return Ok(());
             }
             device
@@ -680,7 +837,7 @@ impl Client {
                 // Still hashing (no session has it yet), or the session ended: it fails here.
                 let removed = self.inner.state.lock().unwrap().transfers.remove(&transfer);
                 if removed.is_some() {
-                    self.inner.emit(Event::FileFailed { transfer, device_id: device, incoming: false, name: String::new(), reason: "cancelled".into() });
+                    self.inner.send_failed(transfer, device, String::new(), "cancelled");
                 }
                 Ok(())
             }
@@ -723,6 +880,61 @@ impl Client {
         Ok(())
     }
 
+    /// Keeps a trusted device off (`on`) until it is let go: its session closes, this end stops dialling it and a session
+    /// it starts is refused. For Disconnect, and while another process of this device holds the session (iOS's broadcast
+    /// extension). In memory only, so a host that keeps it across starts says it again right after `start`.
+    pub fn hold(&self, device_id: &str, on: bool) -> Result<(), ClientError> {
+        self.inner.check()?;
+        let id = device_id.to_ascii_lowercase();
+        if self.inner.trust.lock().unwrap().get(&id).is_none() {
+            return Err(ClientError::UnknownDevice);
+        }
+        let (sessions, wake) = {
+            let mut st = self.inner.state.lock().unwrap();
+            let changed = if on { st.held.insert(id.clone()) } else { st.held.remove(&id) };
+            if !changed {
+                return Ok(());
+            }
+            let sessions: Vec<Handle> = if on { st.sessions.values().filter(|l| l.device_id.as_deref() == Some(id.as_str())).map(|l| l.handle.clone()).collect() } else { vec![] };
+            (sessions, st.loops.get(&id).cloned())
+        };
+        for s in sessions {
+            s.close("held");
+        }
+        if on {
+            if let Some(n) = wake {
+                n.notify_one();
+            }
+        } else {
+            self.inner.ensure_loop(&id);
+        }
+        if self.inner.connect.lock().unwrap().node.is_some() {
+            self.inner.sync_peers();
+        }
+        Ok(())
+    }
+
+    /// Offers only these feature keys, whatever the switches say; None lifts it. A broadcast extension's session shares the
+    /// screen and nothing else.
+    pub fn set_features_only(&self, keys: Option<&[&str]>) {
+        *self.inner.only.write().unwrap() = keys.map(|k| k.iter().map(|k| k.to_string()).collect());
+        let connected: Vec<String> = self.inner.state.lock().unwrap().connected.keys().cloned().collect();
+        for id in connected {
+            self.inner.send_policy(&id);
+            self.inner.phone_features_changed(&id);
+        }
+    }
+
+    /// This device shows and controls other devices' players and offers none of its own (iOS): with Media on it never shows
+    /// `media_peers_draft1`, sends no `media.state` and refuses media commands (media.rs). Off by default.
+    pub fn set_media_viewer(&self, on: bool) {
+        self.inner.media_viewer.store(on, Ordering::Relaxed);
+        let connected: Vec<String> = self.inner.state.lock().unwrap().connected.keys().cloned().collect();
+        for id in connected {
+            self.inner.send_policy(&id);
+        }
+    }
+
     /// Where received files go from now on; None refuses files.
     pub fn set_receive_dir(&self, dir: Option<&Path>) {
         *self.inner.receive_dir.write().unwrap() = dir.map(Path::to_path_buf);
@@ -742,6 +954,10 @@ impl Client {
             Some(id) => {
                 let mut trust = self.inner.trust.lock().unwrap();
                 let d = trust.get_mut(id).ok_or(ClientError::UnknownDevice)?;
+                // A guest has the guest list and no switches.
+                if d.guest {
+                    return Err(ClientError::FeatureOff);
+                }
                 d.features.insert(key.into(), on);
                 let id = d.device_id.clone();
                 trust.save(self.inner.storage.as_ref()).map_err(ClientError::Storage)?;
@@ -940,9 +1156,6 @@ impl Client {
         Ok(())
     }
 
-    /// Tests only: off stops local network connections (TCP), so sessions can only come up over Connect anywhere
-    /// tunnels; the current local sessions close.
-    #[doc(hidden)]
     /// Tests only (not in the C ABI): the node's status, this device's addresses, each device's learned addresses and
     /// the node's recent timing steps, to explain a tunnel that did not come up.
     #[doc(hidden)]
@@ -955,6 +1168,8 @@ impl Client {
         json!({"status": node.as_ref().map(|n| n.status()), "addresses": node.as_ref().map(|n| n.addresses()), "learned": learned, "trace": trace})
     }
 
+    /// Tests only (`bridgey_set_lan_for_tests` in the C ABI): off stops local network connections (TCP), so sessions can
+    /// only come up over Connect anywhere tunnels; the current local sessions close.
     #[doc(hidden)]
     pub fn set_lan_for_tests(&self, on: bool) {
         self.inner.lan.store(on, Ordering::Relaxed);
@@ -966,6 +1181,19 @@ impl Client {
                 l.handle.close("lan_off");
             }
         }
+    }
+
+    /// Tests only: this end takes no notice of `guest.state`, as a hostile or broken device would.
+    #[doc(hidden)]
+    pub fn ignore_guest_for_tests(&self) {
+        self.inner.ignores_guest.store(true, Ordering::Relaxed);
+    }
+
+    /// Tests only: any encrypted message to a connected device, whatever the switches say.
+    #[doc(hidden)]
+    pub fn send_raw_for_tests(&self, device_id: &str, kind: &'static str, payload: &str) -> Result<(), ClientError> {
+        let handle = self.inner.connected_session(device_id)?;
+        if handle.send_encrypted(kind, payload.as_bytes().to_vec(), crate::crypto::uuid4()) { Ok(()) } else { Err(ClientError::NotConnected) }
     }
 
     /// Tests and the scripted peer only (`bridgey_send_as_phone_for_tests` in the C ABI, never called by the apps): sends
@@ -1063,6 +1291,15 @@ impl Client {
         crate::phone::command(&self.inner, area, &id, command)
     }
 
+    /// One encoded frame of this device's own screen for a stream this end started (share.rs; `stream` is the id of its
+    /// `started` event): Ok(true) when it went, Ok(false) when it was left out.
+    pub fn share_frame(&self, stream: u64, data: &[u8], key: bool, capture_micros: i64, age_ms: u32) -> Result<bool, crate::share::FrameError> {
+        if self.inner.check().is_err() {
+            return Err(crate::share::FrameError::Ended);
+        }
+        crate::share::frame(&self.inner, stream, data, key, capture_micros, age_ms)
+    }
+
     /// The next whole frame of a phone's or a Mac's screen stream (screen.rs, display.rs; `stream` is the id of its
     /// `started` event), waiting up to `timeout`: Ok(None) after it, Err(None) once the stream has ended, Err(Some(size))
     /// when `capacity` is too small (the frame stays next). Taking a frame acknowledges it to the device.
@@ -1119,8 +1356,28 @@ impl Inner {
         *self.resume.lock().unwrap() = store;
     }
 
+    /// Queues a file to be hashed, then offered. One queue per device, so files go in the order they were sent.
+    pub(crate) fn queue_hash(&self, id: &str, transfer: u64, path: PathBuf, name: String, mime: String, size: u64) {
+        let job = HashJob { transfer, path, name, mime, size };
+        let mut st = self.state.lock().unwrap();
+        st.transfers.insert(transfer, id.to_string());
+        st.unhanded.insert(transfer);
+        let queue = st.hashing.entry(id.to_string()).or_insert_with(|| {
+            let (tx, rx) = mpsc::unbounded_channel();
+            self.rt.spawn(self.arc().hash_loop(id.to_string(), rx));
+            tx
+        });
+        if let Err(e) = queue.send(job) {
+            st.transfers.remove(&transfer);
+            st.unhanded.remove(&transfer);
+            st.hashing.remove(id);
+            drop(st);
+            self.send_failed(transfer, id.to_string(), e.0.name, "stopped");
+        }
+    }
+
     /// Deletes the partial files that went and saves the records in private storage.
-    fn partials_changed(&self, store: &resume::Store, gone: Vec<PathBuf>) {
+    pub(crate) fn partials_changed(&self, store: &resume::Store, gone: Vec<PathBuf>) {
         for part in gone {
             // Only names this client gives partials (`resume::valid_part`); records with any other name never load.
             let _ = std::fs::remove_file(part);
@@ -1191,13 +1448,33 @@ impl Inner {
     pub(crate) fn policy_for(&self, device_id: &str) -> FeatureMap {
         let defaults = self.defaults.read().unwrap().clone();
         let device = self.trust.lock().unwrap().get(device_id).cloned();
-        let mut policy = device.as_ref().map(|d| d.policy(&defaults)).unwrap_or(defaults);
+        let mut policy = match &device {
+            Some(d) if d.guest => {
+                // The guest list, whole: none of the capabilities below are added to it. In the grace period nothing
+                // new starts, so files and links read off.
+                let mut policy = d.policy(&defaults);
+                if self.guest_phase(d) != guest::Phase::Open {
+                    policy.set("files", false);
+                    policy.set("links", false);
+                }
+                policy.set(guest::FEATURE, self.shows_guests());
+                // A session limited to some keys (iOS's broadcast extension) offers a guest no more than those.
+                if let Some(only) = self.only.read().unwrap().as_ref() {
+                    policy.limit(only);
+                }
+                return policy;
+            }
+            Some(d) => d.policy(&defaults),
+            None => defaults,
+        };
         // The person's own list: only while this device has something to do with one, and only to their own devices.
         let account = self.account_shows() && device.as_ref().is_some_and(|d| self.account_eligible(d));
         policy.set(bridgey_connect_proto::account::FEATURE, account);
         if device.is_some_and(|d| d.waiting()) {
             return policy;
         }
+        // A capability: this device understands guest.* messages.
+        policy.set(guest::FEATURE, self.shows_guests());
         // A capability, not a setting: this client reads binary frames whenever it supports them.
         policy.set(fast::FEATURE, self.fast_transfers.load(Ordering::Relaxed));
         // Also a capability: resuming needs nothing from the person.
@@ -1210,49 +1487,16 @@ impl Inner {
         policy.set(CONNECT_FEATURE, self.connect.lock().unwrap().node.is_some());
         // Macs may show and control this device's player as phones do: exactly while Media is on for the device.
         let media = policy.get("media");
-        policy.set(crate::quick::MEDIA_PEERS, media);
+        policy.set(crate::quick::MEDIA_PEERS, media && !self.media_viewer.load(Ordering::Relaxed));
+        if let Some(only) = self.only.read().unwrap().as_ref() {
+            policy.limit(only);
+        }
         policy
-    }
-
-    fn forget_device(&self, device_id: &str) -> Result<(), ClientError> {
-        let (removed, name, waiting) = {
-            let mut trust = self.trust.lock().unwrap();
-            let (name, waiting) = trust.get(device_id).map(|d| (d.name.clone(), d.waiting())).unwrap_or_default();
-            let removed = trust.remove(device_id);
-            if removed {
-                trust.save(self.storage.as_ref()).map_err(ClientError::Storage)?;
-            }
-            (removed, name, waiting)
-        };
-        if !removed {
-            return Err(ClientError::UnknownDevice);
-        }
-        let id = device_id.to_ascii_lowercase();
-        {
-            let mut store = self.resume.lock().unwrap();
-            let gone = store.forget(&id);
-            self.partials_changed(&store, gone);
-        }
-        {
-            let mut st = self.state.lock().unwrap();
-            for l in st.sessions.values().filter(|l| l.device_id.as_deref() == Some(id.as_str())) {
-                l.handle.close("forgotten");
-            }
-            if let Some(n) = st.loops.remove(&id) {
-                n.notify_one();
-            }
-            st.wanted.remove(&id);
-        }
-        crate::phone::forgotten(self, &id);
-        if !waiting {
-            self.emit(Event::TrustChanged { device_id: id, name, trusted: false });
-        }
-        Ok(())
     }
 
     /// The list took a device off (account.rs): the same as forgetting it, less telling the list.
     pub(crate) fn drop_device(&self, device_id: &str) {
-        if let Err(ClientError::Storage(e)) = self.forget_device(device_id) {
+        if let Err(ClientError::Storage(e)) = self.remove_device(device_id, "forgotten") {
             self.emit(Event::Error { text: format!("could not save trusted devices: {e}") });
         }
         self.sync_peers();
@@ -1357,7 +1601,7 @@ impl Inner {
     }
 
     fn register(&self, session: u64, handle: Handle, dialled: bool, attempt: Option<u64>, device_id: Option<String>, watch: Option<mpsc::UnboundedSender<Outcome>>) {
-        let live = Live { handle, device_id, dialled, authenticated: false, code_shown: false, replaced: false, attempt, watch, addresses: None };
+        let live = Live { handle, device_id, dialled, authenticated: false, code_shown: false, replaced: false, attempt, guest: None, watch, addresses: None };
         self.state.lock().unwrap().sessions.insert(session, live);
     }
 
@@ -1487,7 +1731,7 @@ impl Inner {
                 // Cancelled meanwhile: that already said so.
                 if st.unhanded.remove(&transfer) {
                     drop(st);
-                    self.emit(Event::FileFailed { transfer, device_id: device_id.clone(), incoming: false, name: name.clone(), reason: reason.into() });
+                    self.send_failed(transfer, device_id.clone(), name.clone(), reason);
                 }
             };
             // Cancelled before its turn.
@@ -1530,7 +1774,7 @@ impl Inner {
                     if !handle.send_file(file) {
                         st.transfers.remove(&transfer);
                         drop(st);
-                        self.emit(Event::FileFailed { transfer, device_id: device_id.clone(), incoming: false, name: name.clone(), reason: "not_connected".into() });
+                        self.send_failed(transfer, device_id.clone(), name.clone(), "not_connected");
                     }
                 }
                 Err(ClientError::NotConnected) => fail("not_connected"),
@@ -1542,7 +1786,7 @@ impl Inner {
     pub(crate) fn ensure_loop(&self, device_id: &str) {
         let mut st = self.state.lock().unwrap();
         // A share extension keeps only the devices it was asked for connected.
-        if self.manual && !st.wanted.contains(device_id) {
+        if (self.manual && !st.wanted.contains(device_id)) || st.held.contains(device_id) {
             return;
         }
         if let Some(n) = st.loops.get(device_id) {
@@ -1583,9 +1827,14 @@ impl Inner {
         let mut fast_since = Instant::now();
         let mut first = true;
         loop {
-            if self.stopped.load(Ordering::SeqCst) || self.trust.lock().unwrap().get(&device_id).is_none() {
-                self.state.lock().unwrap().loops.remove(&device_id);
-                return;
+            let known = self.trust.lock().unwrap().get(&device_id).is_some();
+            {
+                // Checked and taken off under one lock, so a device let go (`hold`) meanwhile finds this loop or starts one.
+                let mut st = self.state.lock().unwrap();
+                if self.stopped.load(Ordering::SeqCst) || !known || st.held.contains(&device_id) {
+                    st.loops.remove(&device_id);
+                    return;
+                }
             }
             if self.state.lock().unwrap().connected.contains_key(&device_id) {
                 notify.notified().await;
@@ -1613,6 +1862,9 @@ impl Inner {
                     break;
                 }
                 let Ok(Ok(stream)) = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await else { continue };
+                if self.state.lock().unwrap().held.contains(&device_id) {
+                    break;
+                }
                 let (tx, mut rx) = mpsc::unbounded_channel();
                 let session = self.next_id();
                 let handle = session::spawn(session, stream, Role::Reconnect { device_id: device_id.clone() }, self.clone());
@@ -1693,9 +1945,12 @@ impl Inner {
                     "battery": st.battery.get(&d.device_id).map(|(level, charging)| json!({"level": level, "charging": charging})),
                     "away": d.pair_secret.is_some(),
                     "pairedBy": d.paired_by,
-                    "account": d.account.is_some(),
+                    "account": d.account_scope() == Some("all"),
+                    "accountScope": d.account_scope(),
                     "usualFeatures": !d.by_invite() || d.usual_features,
+                    "guest": self.guest_json(d),
                     "ringing": st.ringing.contains(&d.device_id),
+                    "held": st.held.contains(&d.device_id),
                 })
             })
             .collect();
@@ -1726,6 +1981,8 @@ impl Inner {
             "defaults": defaults.to_json(),
             "devices": devices,
             "nearby": nearby,
+            // Files that wait to go on (`FileFailed` with `waiting`), for a host that lost the events.
+            "waiting": self.sends_waiting(),
             "connect": {
                 "state": self.connect.lock().unwrap().presence,
                 "online": self.connect.lock().unwrap().online,
@@ -1785,6 +2042,26 @@ impl session::Host for Inner {
         }
     }
 
+    fn resume_cancelled(&self, peer: &str, transfer_id: &str) {
+        let mut store = self.resume.lock().unwrap();
+        let gone = store.drop_transfer(peer, transfer_id);
+        if !gone.is_empty() {
+            self.partials_changed(&store, gone);
+        }
+    }
+
+    fn file_offered(&self, transfer: u64, transfer_id: &str) {
+        self.sends_offered(transfer, transfer_id);
+    }
+
+    fn file_confirming(&self, transfer: u64) {
+        self.sends_confirming(transfer);
+    }
+
+    fn folder_checking(&self, peer: &str, folder_transfer_id: &str) {
+        crate::phone_files::checking(self, peer, folder_transfer_id);
+    }
+
     fn send_limit(&self) -> u64 {
         self.send_limit.load(Ordering::Relaxed)
     }
@@ -1811,7 +2088,31 @@ impl session::Host for Inner {
     }
 
     fn pin(&self, device_id: &str) -> Option<String> {
-        self.trust.lock().unwrap().get(device_id).map(|d| d.identity_key.clone())
+        // A guest past its end time is a stranger, also before the next tick deletes it.
+        self.trust.lock().unwrap().get(device_id).filter(|d| !d.guest || self.guest_phase(d) == guest::Phase::Open).map(|d| d.identity_key.clone())
+    }
+
+    fn guest(&self, device_id: &str) -> Option<guest::Phase> {
+        self.trust.lock().unwrap().get(device_id).filter(|d| d.guest).map(|d| self.guest_phase(d))
+    }
+
+    fn guest_asks(&self, device_id: &str) -> bool {
+        // Only the side that chose guest asks: to the guest, this is a device they paired with.
+        self.guest_is_own(device_id) && !self.guests.lock().unwrap().get(device_id).is_some_and(|u| u.accept_all)
+    }
+
+    fn guest_file(&self, device_id: &str, size: u64, take: bool) -> bool {
+        if !self.guest_is_own(device_id) {
+            return true;
+        }
+        let mut guests = self.guests.lock().unwrap();
+        let usage = guests.entry(device_id.to_string()).or_default();
+        if take { usage.take(size) } else { usage.fits(size) }
+    }
+
+    fn guest_note(&self, device_id: &str) -> bool {
+        let now = guest::counter_ms();
+        self.guests.lock().unwrap().entry(device_id.to_string()).or_default().note(now)
     }
 
     fn admit(&self, offer: &Offer) -> Admission {
@@ -1883,6 +2184,21 @@ impl session::Host for Inner {
         if self.account_probed(auth.session, &device, auth.peer, auth.local) {
             return false;
         }
+        let chosen = if auth.paired { self.state.lock().unwrap().sessions.get(&auth.session).and_then(|l| l.guest) } else { None };
+        let is_guest = chosen.is_some() || (!auth.paired && self.trust.lock().unwrap().get(&device).is_some_and(|d| d.guest));
+        let tunnelled = self.connect.lock().unwrap().tunnels.contains_key(&auth.session);
+        if is_guest && (tunnelled || !guest::same_network(auth.peer.ip(), auth.local.map(|a| a.ip()))) {
+            if auth.paired {
+                let attempt = {
+                    let mut st = self.state.lock().unwrap();
+                    let attempt = st.sessions.get(&auth.session).and_then(|l| l.attempt);
+                    st.pairing.take_if(|p| Some(p.id) == attempt);
+                    attempt
+                };
+                self.emit(Event::PairingFinished { pairing: attempt.unwrap_or(auth.session), device_id: Some(device), name: Some(auth.name), ok: false, reason: "guest_other_network".into() });
+            }
+            return false;
+        }
         let (attempt, watch) = {
             let mut st = self.state.lock().unwrap();
             if auth.invited.is_some() {
@@ -1890,6 +2206,12 @@ impl session::Host for Inner {
                 if st.invite.take_if(|i| i.session == Some(auth.session) && i.live()).is_none() {
                     return false;
                 }
+            }
+            if auth.paired {
+                // Pairing again is choosing to connect.
+                st.held.remove(&device);
+            } else if st.held.contains(&device) {
+                return false;
             }
             // One session per device: when both ends dialled, keep the one dialled by the lower device ID (the newer
             // one if the same side dialled both), unless the live one has gone silent; then the new one wins.
@@ -1938,6 +2260,9 @@ impl session::Host for Inner {
         let saved = {
             let mut trust = self.trust.lock().unwrap();
             if auth.paired {
+                let now = self.guest_now();
+                let ends = chosen.map(|seconds| guest::ends_at(now, seconds));
+                self.guests.lock().unwrap().remove(&device);
                 let mut d = TrustedDevice {
                     device_id: device.clone(),
                     name: auth.name.clone(),
@@ -1955,6 +2280,11 @@ impl session::Host for Inner {
                     pair_secret: None,
                     learned_port: None,
                     learned: vec![],
+                    guest: ends.is_some(),
+                    expires_at: ends,
+                    own_ends_at: ends,
+                    peer_ends_at: None,
+                    guest_seen_at: ends.map(|_| now),
                 };
                 // A tunnel's address is this device's own loopback bridge.
                 if auth.invited.is_none() {
@@ -1973,6 +2303,12 @@ impl session::Host for Inner {
         };
         if let Err(e) = saved {
             self.emit(Event::Error { text: format!("could not save trusted devices: {e}") });
+        }
+        // A guest hears it before anything else, the switches included, so its side never opens up first. Every released
+        // version ignores a kind it does not know (docs/protocol-v1.md).
+        if let Some(end) = self.trust.lock().unwrap().get(&device).and_then(|d| d.own_ends_at) {
+            let seconds = end.saturating_sub(self.guest_now()).div_ceil(1_000).clamp(1, guest::MAX_MS / 1_000);
+            auth.handle.send_encrypted(guest::STATE, guest::state_payload(seconds).into_bytes(), crate::crypto::uuid4());
         }
         let waiting = self.trust.lock().unwrap().get(&device).is_some_and(TrustedDevice::waiting);
         if auth.paired {
@@ -2038,7 +2374,10 @@ impl session::Host for Inner {
                 };
                 self.emit(Event::PairingCode { pairing, device_id, name, code });
             }
-            session::Event::Features { device_id, features, .. } => {
+            session::Event::Features { device_id, mut features, .. } => {
+                if self.trust.lock().unwrap().get(&device_id).is_some_and(|d| d.guest) {
+                    guest::mask(&mut features);
+                }
                 let battery = features.get("battery");
                 let features_copy = features.clone();
                 self.state.lock().unwrap().remote.insert(device_id.clone(), features.clone());
@@ -2048,6 +2387,9 @@ impl session::Host for Inner {
                 }
                 self.send_presence(&device_id, true);
                 self.send_media_state(&device_id, true);
+                if features_copy.get(guest::FEATURE) {
+                    self.send_guest_state(&device_id);
+                }
                 if features_copy.get(CONNECT_FEATURE) {
                     self.send_addresses(&device_id);
                 }
@@ -2055,6 +2397,7 @@ impl session::Host for Inner {
                 // Before other features find their feet: a list that says a device is gone counts from here on.
                 self.account_ready(&device_id);
                 self.account_check_waiting();
+                self.sends_ready(&device_id);
             }
             session::Event::Battery { device_id, level, charging } => {
                 self.state.lock().unwrap().battery.insert(device_id.clone(), (level, charging));
@@ -2062,6 +2405,18 @@ impl session::Host for Inner {
             }
             session::Event::Find { device_id, ring } => self.emit(Event::FindRequested { device_id, ring }),
             session::Event::Payload { device_id, kind, plain } => self.payload(device_id, kind, &plain),
+            session::Event::GuestFile { transfer, device_id, name, size } => {
+                self.state.lock().unwrap().transfers.insert(transfer, device_id.clone());
+                self.emit(Event::GuestFile { transfer, device_id, name, size });
+            }
+            session::Event::GuestLimit { device_id } => {
+                let first = !std::mem::replace(&mut self.guests.lock().unwrap().entry(device_id.clone()).or_default().limit_told, true);
+                if first {
+                    self.emit(Event::GuestLimit { device_id });
+                }
+            }
+            session::Event::GuestText { device_id, text } => self.emit(Event::GuestText { device_id, text }),
+            session::Event::GuestState { device_id, seconds_left } => self.guest_state(&device_id, seconds_left),
             session::Event::Quick { device_id, request } => self.quick(device_id, request),
             session::Event::FindAck { device_id, ringing } => {
                 {
@@ -2099,6 +2454,7 @@ impl session::Host for Inner {
                 }
             }
             session::Event::QuickResult { device_id, request_id, accepted, opened } => {
+                crate::media::answered(self, &device_id, &request_id, accepted);
                 let mut st = self.state.lock().unwrap();
                 // Only the device the link went to can answer for it.
                 if st.pending.get(&request_id).is_some_and(|p| p.2 == Pending::Link && p.1 == device_id) {
@@ -2115,11 +2471,18 @@ impl session::Host for Inner {
             session::Event::FileProgress { transfer, device_id, incoming, bytes, total } => self.emit(Event::FileProgress { transfer, device_id, incoming, bytes, total }),
             session::Event::FileDone { transfer, device_id, incoming, name, path, size } => {
                 self.state.lock().unwrap().transfers.remove(&transfer);
+                if !incoming {
+                    self.sends_ended(transfer, None);
+                }
                 self.emit(Event::FileDone { transfer, device_id, incoming, name, path, size });
             }
             session::Event::FileFailed { transfer, device_id, incoming, name, reason } => {
                 self.state.lock().unwrap().transfers.remove(&transfer);
-                self.emit(Event::FileFailed { transfer, device_id, incoming, name, reason });
+                if incoming {
+                    self.emit(Event::FileFailed { transfer, device_id, incoming, name, reason });
+                } else {
+                    self.send_failed(transfer, device_id, name, &reason);
+                }
             }
             session::Event::Closed { session, device_id, reason, authenticated, paired, answered } => self.closed(session, device_id, reason, authenticated, paired, answered),
         }
@@ -2139,6 +2502,7 @@ impl Inner {
                 st.ringing.remove(&id);
                 st.presence.remove(&id);
                 st.media_sent.remove(&id);
+                st.guests_ending.remove(&id);
                 disconnected = Some(id);
             }
         }
@@ -2192,6 +2556,205 @@ impl Inner {
                 n.notify_one();
             }
         }
+    }
+}
+
+/// Guests (guest.rs, docs/protocol.md "Guests").
+impl Inner {
+    /// The time guests end by: the wall clock, never running backwards.
+    fn guest_now(&self) -> u64 {
+        self.guest_clock.lock().unwrap().now(now_ms(), guest::counter_ms())
+    }
+
+    /// A guest without an end time (a damaged record) is over.
+    fn guest_phase(&self, d: &TrustedDevice) -> guest::Phase {
+        d.expires_at.map_or(guest::Phase::Over, |end| guest::phase(self.guest_now(), end))
+    }
+
+    /// The iOS app has no guest screens yet, so it does not ask for texts it would acknowledge and never show. `guest.state`
+    /// comes without the key, so an iPhone that is someone's guest still ends and cleans up on time.
+    fn shows_guests(&self) -> bool {
+        self.platform != "ios"
+    }
+
+    fn guest_is_own(&self, device_id: &str) -> bool {
+        self.trust.lock().unwrap().get(device_id).is_some_and(|d| d.own_ends_at.is_some())
+    }
+
+    /// Every five seconds: remembers the time, starts the grace period of a guest whose time is up, and deletes it once
+    /// nothing is moving or the grace period is over. The session refuses new things from the end time on by itself.
+    fn guest_tick(&self) {
+        let now = self.guest_now();
+        let guests: Vec<(String, u64)> = {
+            let mut trust = self.trust.lock().unwrap();
+            let ids: Vec<(String, u64)> = trust.all().iter().filter(|d| d.guest).map(|d| (d.device_id.clone(), d.expires_at.unwrap_or(0))).collect();
+            let mut save = false;
+            for (id, _) in &ids {
+                if let Some(d) = trust.get_mut(id).filter(|d| now.saturating_sub(d.guest_seen_at.unwrap_or(0)) >= 60_000) {
+                    d.guest_seen_at = Some(now);
+                    save = true;
+                }
+            }
+            if save {
+                let _ = trust.save(self.storage.as_ref());
+            }
+            ids
+        };
+        for (id, end) in guests {
+            match guest::phase(now, end) {
+                guest::Phase::Open => {}
+                guest::Phase::Ending => {
+                    let (handle, first, moving) = {
+                        let mut st = self.state.lock().unwrap();
+                        let handle = st.connected.get(&id).and_then(|s| st.sessions.get(s)).map(|l| l.handle.clone());
+                        let first = handle.is_some() && st.guests_ending.insert(id.clone());
+                        (handle, first, st.transfers.values().any(|d| *d == id))
+                    };
+                    match handle {
+                        Some(handle) if first => {
+                            handle.guest_ending();
+                            self.send_policy(&id);
+                            self.emit(Event::GuestChanged { device_id: id });
+                        }
+                        Some(_) if moving => {}
+                        _ => {
+                            let _ = self.remove_guest(&id, false);
+                        }
+                    }
+                }
+                guest::Phase::Over => {
+                    let _ = self.remove_guest(&id, false);
+                }
+            }
+        }
+    }
+
+    /// Tells a device that knows guests how long is left, when this device chose guest.
+    fn send_guest_state(&self, device_id: &str) {
+        let now = self.guest_now();
+        let Some(end) = self.trust.lock().unwrap().get(device_id).and_then(|d| d.own_ends_at) else { return };
+        // Rounded up, so 0 only ever means it ended.
+        let seconds = end.saturating_sub(now).div_ceil(1_000).clamp(1, guest::MAX_MS / 1_000);
+        let _ = self.encrypted_to_peer(device_id, guest::FEATURE, guest::STATE, guest::state_payload(seconds).into_bytes(), true);
+    }
+
+    /// `guest.state` from the other device: it chose guest, so this side becomes a guest link too, ends when that one
+    /// does (or earlier, by this side's own choice) and cleans up. It can only take away what that device had here.
+    fn guest_state(&self, device_id: &str, seconds_left: u64) {
+        if seconds_left == 0 {
+            if self.trust.lock().unwrap().get(device_id).is_some_and(|d| d.guest) {
+                let _ = self.remove_guest(device_id, true);
+            }
+            return;
+        }
+        if self.ignores_guest.load(Ordering::Relaxed) {
+            return;
+        }
+        let now = self.guest_now();
+        let became = {
+            let mut trust = self.trust.lock().unwrap();
+            let Some(d) = trust.get_mut(device_id) else { return };
+            let became = !d.guest;
+            d.guest = true;
+            d.peer_ends_at = Some(guest::ends_at(now, seconds_left));
+            d.expires_at = guest::earliest(d.own_ends_at, d.peer_ends_at);
+            d.guest_seen_at = Some(now);
+            // Nothing a permanent device had stays: its switches, and what Connect away from home learned.
+            d.features.clear();
+            d.pair_secret = None;
+            d.learned_port = None;
+            d.learned.clear();
+            let _ = trust.save(self.storage.as_ref());
+            became
+        };
+        if became {
+            if let Some(remote) = self.state.lock().unwrap().remote.get_mut(device_id) {
+                guest::mask(remote);
+            }
+            // A guest resumes nothing: what waited to go on for it, or was kept of what it sent, goes.
+            {
+                let mut store = self.resume.lock().unwrap();
+                let gone = store.forget(device_id);
+                self.partials_changed(&store, gone);
+            }
+            self.sends_forget(device_id);
+            crate::phone_files::forgotten(self, device_id);
+            if self.connect.lock().unwrap().node.is_some() {
+                self.sync_peers();
+            }
+            self.send_policy(device_id);
+            self.phone_features_changed(device_id);
+        }
+        self.emit(Event::GuestChanged { device_id: device_id.to_string() });
+    }
+
+    /// The end of a guest link: the other device hears it (when it knows guests), then the record, the key and the
+    /// usage go and the session closes.
+    fn remove_guest(&self, device_id: &str, by_peer: bool) -> Result<(), ClientError> {
+        if !by_peer {
+            let _ = self.encrypted_to_peer(device_id, guest::FEATURE, guest::STATE, guest::state_payload(0).into_bytes(), true);
+        }
+        let name = self.remove_device(device_id, "guest_ended")?;
+        self.guests.lock().unwrap().remove(device_id);
+        self.emit(Event::GuestEnded { device_id: device_id.to_string(), name, by_peer });
+        Ok(())
+    }
+
+    /// Deletes a device's pin, switches, addresses and partial files, and closes its sessions. Returns its name.
+    fn remove_device(&self, device_id: &str, why: &'static str) -> Result<String, ClientError> {
+        let (removed, name, saved, waiting) = {
+            let mut trust = self.trust.lock().unwrap();
+            let (name, waiting) = trust.get(device_id).map(|d| (d.name.clone(), d.waiting())).unwrap_or_default();
+            let removed = trust.remove(device_id);
+            let saved = if removed { trust.save(self.storage.as_ref()) } else { Ok(()) };
+            (removed, name, saved, waiting)
+        };
+        if !removed {
+            return Err(ClientError::UnknownDevice);
+        }
+        let id = device_id.to_ascii_lowercase();
+        {
+            let mut store = self.resume.lock().unwrap();
+            let gone = store.forget(&id);
+            self.partials_changed(&store, gone);
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            for l in st.sessions.values().filter(|l| l.device_id.as_deref() == Some(id.as_str())) {
+                l.handle.close(why);
+            }
+            if let Some(n) = st.loops.remove(&id) {
+                n.notify_one();
+            }
+            st.wanted.remove(&id);
+            st.held.remove(&id);
+            st.guests_ending.remove(&id);
+        }
+        crate::phone::forgotten(self, &id);
+        self.sends_forget(&id);
+        // The host never saw a device that waited for a check.
+        if !waiting {
+            self.emit(Event::TrustChanged { device_id: id, name: name.clone(), trusted: false });
+        }
+        // It is untrusted in memory and its sessions are closed whatever the disk did; the caller still hears about it.
+        saved.map_err(ClientError::Storage)?;
+        Ok(name)
+    }
+
+    /// The snapshot's `guest`: null for a permanent device.
+    fn guest_json(&self, d: &TrustedDevice) -> Value {
+        if !d.guest {
+            return Value::Null;
+        }
+        let now = self.guest_now();
+        let end = d.expires_at.unwrap_or(0);
+        json!({
+            "secondsLeft": end.saturating_sub(now).div_ceil(1_000),
+            "ending": guest::phase(now, end) != guest::Phase::Open,
+            // Chosen on this device: Extend and Accept all are offered here.
+            "own": d.own_ends_at.is_some(),
+            "acceptAll": self.guests.lock().unwrap().get(&d.device_id).is_some_and(|u| u.accept_all),
+        })
     }
 }
 
@@ -2306,6 +2869,9 @@ impl Inner {
     /// media.state to one device that shows Media at both ends: when it changed, every ten seconds while playing, or
     /// at once (`force`, after its features arrive).
     fn send_media_state(&self, device_id: &str, force: bool) {
+        if self.media_viewer.load(Ordering::Relaxed) {
+            return;
+        }
         let Ok((handle, _)) = self.feature_session(device_id, "media") else { return };
         let payload = match self.media.lock().unwrap().clone() {
             Some(p) => p,
@@ -2351,7 +2917,7 @@ impl Inner {
                 reply(crate::quick::result_payload(&r.request_id, "links", true, Some(now), None))
             }
             "media" => {
-                let command = crate::quick::media_command(&r.action, &r.value).filter(|_| self.policy_for(&device_id).get("media"));
+                let command = crate::quick::media_command(&r.action, &r.value).filter(|_| self.policy_for(&device_id).get("media") && !self.media_viewer.load(Ordering::Relaxed));
                 match command {
                     Some((action, value)) => self.emit(Event::MediaCommand { device_id, request_id: r.request_id, action, value }),
                     None => reply(crate::quick::result_payload(&r.request_id, "media", false, None, None)),
@@ -2390,6 +2956,10 @@ impl Inner {
                         email_codes: email,
                     };
                     notification.code = crate::codes::find(&fields, &notification.title, &notification.application_name);
+                }
+                // A text or call from a number the phone showed no name for: the contact kept here (phonebook.rs).
+                if let Some(name) = crate::phonebook::name_for(self, &device_id, &notification.title) {
+                    notification.title = name;
                 }
                 self.emit(Event::Notification { device_id, notification: Box::new(notification) });
             }
@@ -2512,7 +3082,10 @@ impl Inner {
     /// is up already (then the node does not race for one).
     pub(crate) fn sync_peers(&self) {
         let Some(node) = self.connect.lock().unwrap().node.clone() else { return };
-        let connected: HashSet<String> = self.state.lock().unwrap().connected.keys().cloned().collect();
+        let (connected, held): (HashSet<String>, HashSet<String>) = {
+            let st = self.state.lock().unwrap();
+            (st.connected.keys().cloned().collect(), st.held.clone())
+        };
         // Before the trust lock: everything else takes the state's lock first.
         let invite = self.invite_peer();
         let list: Vec<bridgey_connect::node::PeerConfig> = self
@@ -2521,6 +3094,8 @@ impl Inner {
             .unwrap()
             .all()
             .iter()
+            // Guests work on the same network only.
+            .filter(|d| !d.guest && !held.contains(&d.device_id))
             .filter_map(|d| {
                 let secret = d.pair_secret.clone()?;
                 let port = d.learned_port.unwrap_or(DEFAULT_PORT);
@@ -2590,7 +3165,7 @@ impl Inner {
             }
             return;
         }
-        let peer = e["peer"].as_str().map(|p| p.to_ascii_lowercase()).filter(|p| self.trust.lock().unwrap().get(p).is_some());
+        let peer = e["peer"].as_str().map(|p| p.to_ascii_lowercase()).filter(|p| self.trust.lock().unwrap().get(p).is_some_and(|d| !d.guest));
         let role = match (quic_client, &peer) {
             (true, Some(p)) => Role::Reconnect { device_id: p.clone() },
             (true, None) => {

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use super::{home, notices, pair, prefs, widgets};
+use super::{calls, home, messages, notices, pair, phone_files, phone_screen, prefs, widgets};
 use crate::app::App;
 use crate::edition;
 use crate::i18n::{t, tf};
@@ -18,6 +18,11 @@ pub struct Ui {
     pub notices_page: adw::ViewStackPage,
     pub home: home::Home,
     pub notices: notices::Notices,
+    pub messages: messages::Messages,
+    pub calls: calls::Calls,
+    pub phone_files: phone_files::PhoneFiles,
+    /// Messages, Calls and Files, shown in the switcher once a phone is paired.
+    phone_pages: [adw::ViewStackPage; 3],
 }
 
 fn action(app: &Rc<App>, name: &str, accels: &[&str], f: impl Fn(&Rc<App>) + 'static) {
@@ -34,6 +39,7 @@ pub fn build(app: &Rc<App>) -> Ui {
     action(app, "pair", &["<Control>n"], pair::open);
     action(app, "settings", &["<Control>comma"], |a| prefs::open(a, None));
     action(app, "send-files", &["<Control>o"], |a| a.choose_and_send(None));
+    action(app, "send-folder", &["<Control><Shift>o"], |a| a.choose_and_send_folder(None));
     action(app, "send-clipboard", &["<Control><Shift>v"], |a| a.send_copied(None));
     action(app, "allow-pairing", &[], |a| {
         a.core.client.allow_pairing(bridgey_core::client::ALLOW_DEFAULT);
@@ -42,18 +48,27 @@ pub fn build(app: &Rc<App>) -> Ui {
     action(app, "about", &[], about);
     action(app, "quit", &["<Control>q"], |a| a.quit());
     action(app, "close-window", &["<Control>w"], |a| {
-        if let Some(w) = a.window() {
+        // The window in front: a phone's screen has its own.
+        if let Some(w) = a.gtk.active_window().or_else(|| a.window().map(|w| w.upcast())) {
             w.close();
         }
     });
 
-    let window = adw::ApplicationWindow::builder().application(&app.gtk).title(edition::SHORT_NAME).default_width(760).default_height(720).width_request(360).height_request(420).build();
+    let window = adw::ApplicationWindow::builder().application(&app.gtk).title(edition::SHORT_NAME).default_width(960).default_height(720).width_request(360).height_request(420).build();
     window.set_icon_name(Some(edition::APP_ID));
 
     let stack = adw::ViewStack::new();
     let home = home::build(app);
     let notices = notices::build(app);
+    let messages = messages::build(app);
+    let calls = calls::build(app);
+    let phone_files = phone_files::build(app);
     stack.add_titled_with_icon(&home.root, Some("home"), t("nav.home"), "go-home-symbolic");
+    let phone_pages = [
+        stack.add_titled_with_icon(&messages.root, Some("messages"), t("nav.messages"), "mail-unread-symbolic"),
+        stack.add_titled_with_icon(&calls.root, Some("calls"), t("nav.calls"), "call-start-symbolic"),
+        stack.add_titled_with_icon(&phone_files.root, Some("phone_files"), t("nav.phone_files"), "folder-symbolic"),
+    ];
     let notices_page = stack.add_titled_with_icon(&notices.root, Some("notifications"), t("nav.notifications"), "preferences-system-notifications-symbolic");
 
     let header = adw::HeaderBar::new();
@@ -66,6 +81,7 @@ pub fn build(app: &Rc<App>) -> Ui {
     let menu = gio::Menu::new();
     let main = gio::Menu::new();
     main.append(Some(t("menu.send_files")), Some("app.send-files"));
+    main.append(Some(t("phone_files.menu.send_folder")), Some("app.send-folder"));
     main.append(Some(t("menu.send_clipboard")), Some("app.send-clipboard"));
     main.append(Some(t("menu.allow_pairing")), Some("app.allow-pairing"));
     menu.append_section(None, &main);
@@ -83,6 +99,7 @@ pub fn build(app: &Rc<App>) -> Ui {
     let bar = adw::ViewSwitcherBar::builder().stack(&stack).build();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header);
+    view.add_top_bar(&calls.bar);
     view.set_content(Some(&toasts));
     view.add_bottom_bar(&bar);
     window.set_content(Some(&view));
@@ -90,12 +107,13 @@ pub fn build(app: &Rc<App>) -> Ui {
     // Narrow windows: the switcher moves to the bottom. (Not an AdwBreakpoint: libadwaita 1.5.0, the AppImage's floor,
     // can crash in a breakpoint transition while a dialog is open; this follows the window's width instead.)
     let narrow = {
-        let (bar, switcher) = (bar.clone(), switcher.clone());
+        let (bar, switcher, conversations) = (bar.clone(), switcher.clone(), messages.split.clone());
         move |w: &adw::ApplicationWindow| {
             let width = if w.is_maximized() || w.is_fullscreen() { w.width() } else { w.default_width() };
-            let narrow = width < 560;
+            let narrow = width < 760;
             bar.set_reveal(narrow);
             switcher.set_visible(!narrow);
+            conversations.set_collapsed(narrow);
         }
     };
     let n = narrow.clone();
@@ -110,8 +128,9 @@ pub fn build(app: &Rc<App>) -> Ui {
     });
     narrow(&window);
 
-    // Files dropped anywhere on the window go to the only connected device (or the person picks one).
+    // Files and folders dropped anywhere on the window go to the only connected device (or the person picks one).
     let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
+    phone_files::from_outside(&drop);
     let me = app.clone();
     drop.connect_drop(move |_, value, _, _| {
         let Ok(list) = value.get::<gtk::gdk::FileList>() else { return false };
@@ -142,7 +161,7 @@ pub fn build(app: &Rc<App>) -> Ui {
         }
     });
 
-    Ui { window, toasts, stack, notices_page, home, notices }
+    Ui { window, toasts, stack, notices_page, home, notices, messages, calls, phone_files, phone_pages }
 }
 
 pub fn show_page(app: &Rc<App>, name: &str) {
@@ -153,10 +172,23 @@ pub fn show_page(app: &Rc<App>, name: &str) {
 
 pub fn render(app: &Rc<App>) {
     let Some(ui) = app.ui.borrow().as_ref().map(|u| (u.notices_page.clone(), u.window.clone())) else { return };
+    let phone = app.state.borrow().devices.iter().any(|d| d.may_be_phone());
+    if let Some(u) = app.ui.borrow().as_ref() {
+        for p in &u.phone_pages {
+            p.set_visible(phone);
+        }
+    }
     home::render(app);
+    messages::render(app);
+    calls::render(app);
+    phone_files::render(app);
+    phone_screen::render(app);
     notices::render(app);
     pair::render(app);
     prefs::render(app);
+    if let Some(u) = app.ui.borrow().as_ref() {
+        u.phone_pages[0].set_badge_number(messages::unread(app));
+    }
     let count = app.state.borrow().notifications.len() as u32;
     ui.0.set_badge_number(count);
     ui.1.set_title(Some(&format!("{} · {}", edition::SHORT_NAME, app.state.borrow().status_text())));

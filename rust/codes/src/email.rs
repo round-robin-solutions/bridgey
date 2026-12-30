@@ -8,7 +8,7 @@
 //! 2. [`email_model_snippets`]: when the first read of a mail finds nothing, the reader reads up to two short
 //!    pieces around the best tokens, inside the same budget.
 
-use crate::text::{alnum_split, code_guard_text, looks_like_otp_traffic, otp_split, otp_token};
+use crate::text::{alnum_split, code_guard_text, code_read_text, looks_like_otp_traffic, otp_split, otp_token, MAXIMUM_TEXT_LENGTH};
 use crate::utf16::{self, regex, Span};
 use fancy_regex::Regex;
 use std::sync::OnceLock;
@@ -150,4 +150,43 @@ pub fn email_flattened(text: &str) -> String {
     let value = utf16::replacing(invisible(), &value, |_| Some(String::new()));
     let value = utf16::replacing(image_placeholder(), &value, |_| Some(" ".into()));
     value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The longest subject [`email_excerpt`] keeps in front of the body (UTF-16 units).
+const EXCERPT_SUBJECT: usize = 200;
+/// How much of a body [`email_excerpt`] looks at (UTF-16 units).
+const EXCERPT_BODY: usize = 12_000;
+
+/// A whole mail cut to what the reader takes ([`MAXIMUM_TEXT_LENGTH`]), for a device that reads the mailbox itself
+/// instead of a notification's preview: the subject and the body when they fit, else the mail's beginning when it
+/// holds the best token, else the subject and the text around that token. The pre-check runs on the whole mail
+/// first, so `None` means it holds no code worth reading. Line breaks stay: they end sentences.
+pub fn email_excerpt(subject: &str, body: &str) -> Option<String> {
+    let lines = |text: &str| text.lines().map(email_flattened).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    let subject = utf16::prefix(&email_flattened(subject), EXCERPT_SUBJECT);
+    let body = utf16::prefix(&lines(body), EXCERPT_BODY);
+    let whole = code_read_text([subject.as_str(), body.as_str()].join("\n").trim());
+    let token = qualifying_tokens(&whole).into_iter().next()?.token;
+    let units: Vec<u16> = whole.encode_utf16().collect();
+    if units.len() <= MAXIMUM_TEXT_LENGTH {
+        return Some(whole);
+    }
+    let text = |start: usize, end: usize| String::from_utf16_lossy(&units[start..end]).trim().to_string();
+    // The end moved back, or the start moved on, to a whole word (never past the token).
+    let word_end = |mut end: usize| {
+        while end > token.max() && end < units.len() && !is_space(units[end]) {
+            end -= 1;
+        }
+        end
+    };
+    if token.max() <= MAXIMUM_TEXT_LENGTH {
+        return Some(text(0, word_end(MAXIMUM_TEXT_LENGTH)));
+    }
+    let room = MAXIMUM_TEXT_LENGTH - utf16::len(&subject) - 1;
+    let mut start = token.location.saturating_sub(room * 3 / 5);
+    while start > 0 && start < token.location && !is_space(units[start - 1]) {
+        start += 1;
+    }
+    let end = word_end((start + room).min(units.len()));
+    Some(format!("{subject}\n{}", text(start, end)).trim().to_string())
 }

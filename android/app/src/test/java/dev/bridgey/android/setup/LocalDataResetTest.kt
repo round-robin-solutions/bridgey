@@ -47,6 +47,8 @@ class LocalDataResetTest {
         "bridgey.notification_history",
         // Servers: what each may do, and what is known about it. Connect away from home: each device's secret.
         "bridgey.agents", "bridgey.agents.grants", "bridgey.connect",
+        // Read codes on this phone: the model's download and accepted terms.
+        "bridgey.code_model",
     )
 
     /** Every file and directory, relative to its root. */
@@ -58,10 +60,12 @@ class LocalDataResetTest {
         ResetRoot.NO_BACKUP to "notification-history/key",
         ResetRoot.NO_BACKUP to "diagnostics.json",
         ResetRoot.NO_BACKUP to "clipboard-cache/offer-1/0/data",
+        ResetRoot.NO_BACKUP to "code-model/bridgey-otp-v1.gguf",
         ResetRoot.NO_BACKUP to "folder-transfers/abc.journal",
         ResetRoot.NO_BACKUP to "folder-sends/def.plan",
         // Files waiting for a computer, and copies the share sheet kept for them.
         ResetRoot.NO_BACKUP to "waiting-files.json",
+        ResetRoot.NO_BACKUP to "late-cancels.json",
         ResetRoot.FILES to "shared-files/6f0c/photo.jpg",
         ResetRoot.NO_BACKUP to "document-index.json",
         ResetRoot.NO_BACKUP to "connect-core-state.json",

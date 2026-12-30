@@ -39,7 +39,7 @@ The upstream column is upstream Bridgey 0.6, the version this edition was built 
 | Text messages | notification replies only | Opt-in, off by default: SMS conversations on the Mac (Messages window with conversations, new messages to a contact or number, delivery status, the SIM per conversation, MMS images read only) and a Reply field on every text message notification; incremental sync over the encrypted session, no cloud (draft `sms_draft1`, see below and [sms-call-policy.md](sms-call-policy.md)) |
 | Calls window | `calls.v1` (one number from the Mac) | Opt-in, off by default, per device on both sides: a Mac Calls window with a keypad, contact search on the phone, recent calls and the SIM; calls go through the phone, WhatsApp voice and video through the phone's WhatsApp, and "Open in WhatsApp on this Mac" when WhatsApp Desktop is installed. Call audio stays on the phone (draft `dialer_draft1`, see below and [sms-call-policy.md](sms-call-policy.md)) |
 | Agent commands | none | Released `bridgey` CLI for Linux and macOS: pairing, files, clipboard, notifications, questions, device status and codes, gated by per-server permissions and audited on the phone ([setup](agent-cli-setup.md)) |
-| Codes without a Mac | none | Shared Rust reader on a server with Detect codes enabled, or separately enabled SMS-only cloud detection on the phone; the default CLI package omits local detection ([mesh-and-codes.md](mesh-and-codes.md#phase-2-2026-11-04)) |
+| Codes without a Mac | none | The phone itself, off until turned on: rules, an optional 253 MB model, then Cloudflare unless switched off ([mesh-and-codes.md](mesh-and-codes.md#the-phone-as-a-reader-12)). Also the shared Rust reader on a server with Detect codes enabled, or separately enabled SMS-only cloud detection on the phone; the default CLI package omits local detection ([mesh-and-codes.md](mesh-and-codes.md#phase-2-2026-11-04)) |
 | Pairing over the tailnet | none | Mac–Mac, server–Mac and server–server by Tailscale address; new peers start restricted until explicitly trusted. Devices elsewhere pair by invite ([mesh-and-codes.md](mesh-and-codes.md#pairing-over-the-tailnet)) |
 | Settings search | none | Mac and Android: names, descriptions, synonyms, typo tolerance, grouped results, and jump/highlight ([Settings search](#settings-search)) |
 
@@ -307,6 +307,10 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
   stricter check that needs a code word and turns away promo codes. Codes are listed newest first by
   the phone's post time with their age; the same code by SMS and email, or from two mail apps, is one
   card; a newer code from the same service marks the older one "Older, replaced".
+- **Email accounts** (Mac, More options, none until added): the Mac watches a mailbox itself over IMAP with an app password,
+  read-only, for codes the phone gets no notification for ([codes-from-email.md](codes-from-email.md#email-accounts-on-this-computer)).
+  `rust/mail` does the watching. Microsoft accounts need `MICROSOFT_MAIL_CLIENT_ID` in `rr-edition.properties`; while it is empty the
+  option is hidden.
 - **Mac, Settings > Phone > Codes from messages:** "Show codes from text messages" is off
   by default. Only an SMS that looks like it has a code (from the phone's default SMS app, not
   hidden by Android) is read. **Read codes** picks the engine:
@@ -426,6 +430,19 @@ in [sms-call-policy.md](sms-call-policy.md).
   Names and numbers are never logged.
 - **Play build.** Keypad and SIM choice only (no contacts or call history), see the policy note.
 - Settings sync does not carry the Calls window switch: it needs each device's own permission anyway.
+
+### Contacts and call history on a computer (draft protocol)
+
+A copy of the phone's contacts, and of its newest calls, on a Mac, a Windows PC or a Linux computer, so names show and
+search works with the phone away. Wire format: `contacts_sync_draft1` and `call_history_sync_draft1` in `docs/protocol.md`.
+
+- **Two choices, off until chosen, per device on both sides.** Phone: Settings > Notifications and calls > Calls > Contacts on
+  computers, and Call history on computers, then the computers under Allowed computers. Mac: Settings > Phone > Contacts, and
+  Call history, then each phone. Windows: Settings > Calls. Linux: Settings > Phone. Never offered to servers, agent devices or other phones.
+- **One way.** A computer never edits the phone's contacts or history. Calling still needs the phone.
+- **Privacy.** The copy is protected as each app protects its text message cache, and deleted when either switch goes off, the
+  permission goes or the phone is forgotten. Names and numbers are never logged.
+- **Play build.** Not there. Settings sync does not carry the switches.
 
 ### Settings search
 

@@ -52,6 +52,8 @@ data class DeviceLinkState(
     val remoteMediaPeers: Boolean = false,
     /** The device shows other devices' players; today that is a Mac. */
     val remoteShowsPlayers: Boolean = false,
+    /** The device advertised notification_app_off_draft1, which only phones do. */
+    val remotePhone: Boolean = false,
     /** The session's tunnel route (Connect anywhere); null for a plain LAN session. */
     val connectRoute: dev.bridgey.android.connect.ConnectRoute? = null,
     val battery: RemoteBatteryStatus? = null,
@@ -110,6 +112,9 @@ enum class PairingFailure {
     BUSY,
     RATE_LIMITED,
     INVALID,
+
+    /** A guest over the tailnet or from another network: guests need the same network. */
+    GUEST_NETWORK,
 }
 
 /**

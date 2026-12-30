@@ -12,24 +12,29 @@
 //!   the phone sends on its own lands in the receive folder under its own name.
 //! - An upload is a folder transfer to the phone with `into` and the folder being browsed as its destination; files
 //!   only for now (each file's name made portable, clashes between them numbered).
-//! - Folder transfers that break off are not resumed yet: the phone is told the journal is missing
-//!   (`resume_unavailable`) and the files saved so far stay.
+//! - Folder transfers that break off go on when the device is back, also after a restart of the app (journal.rs): with
+//!   the files that are missing, and inside the interrupted one with files_resume_draft1. Finished files are not sent
+//!   again, and a file that changed at its source is sent whole. They wait for 24 hours, then what is left goes.
 //!
 //! Host commands (`bridgey_phone`, area 3), each answered at once:
 //!   status | places | list {placeId, path, cursor?, sort?, descending?} | media {kind, cursor?, limit?}
 //!   | thumbnails {items: [{key, ref}], size?, replaces?} | cancel {requestId}
 //!   | download {items: [ref], folder?} | cancel_download {requestId}
-//!   | upload {placeId, path, files: [{path, name?}]} | cancel_upload {uploadId}
+//!   | upload {placeId, path, files: [{path, name?}]} | cancel_upload {uploadId} | retry_upload {uploadId}
+//!   | waiting (the folders that wait to go on: {uploads, downloads}, as their events)
 //! Events (`BRIDGEY_EVENT_KIND_PHONE_FILES`): `status`, `places`, `list`, `media`, `thumbnails` (one per batch),
 //! `download` and `upload` (their progress and outcome). An answer that fails carries `error` (a protocol code, or
-//! `timeout` and `not_connected`).
+//! `timeout` and `not_connected`). The state `paused` is not an end: the folder waits for its device and goes on by
+//! itself, a download when the phone sends it again. `already` is how many bytes were there when it went on. Cancelling a
+//! paused folder deletes its interrupted file here and there; the files that arrived stay.
 //!
 //! File names are never logged.
 
 use crate::client::Inner;
 use crate::folders::{self, Entry};
 use crate::phone::{self, boolean, integer, non_negative, request_id, Area, Incoming};
-use crate::session::{FolderEntryOffer, FolderFile, FolderTarget, Host as _, OutgoingFile};
+use crate::resume;
+use crate::session::{FolderEntryOffer, FolderFile, FolderTarget, Host as _, KeptPartial, OutgoingFile};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -389,6 +394,8 @@ struct Download {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ReceivePhase {
     Manifest,
+    /// Going on with a folder: its interrupted file is read again before the answer.
+    Checking,
     Receiving,
 }
 
@@ -418,6 +425,14 @@ struct Receive {
     bytes: u64,
     saved: Vec<String>,
     reported: Option<Instant>,
+    choice: String,
+    /// The offer goes on with a folder of the journal, and marks that it may do so inside a file.
+    resuming: bool,
+    marked: bool,
+    /// The interrupted file, read again and offered to the sender as `partial`: its entry and what is there.
+    kept: Option<(usize, KeptPartial)>,
+    /// Bytes that were here when it went on.
+    already: u64,
 }
 
 impl Receive {
@@ -436,6 +451,8 @@ enum SendPhase {
     Hashing,
     Offered,
     Waiting,
+    /// Accepted: the receiver's bytes of the interrupted file are compared with the file here.
+    Checking,
     Sending,
     Finishing,
 }
@@ -463,6 +480,21 @@ struct Send {
     progress: HashMap<u64, u64>,
     reported: Option<Instant>,
     generation: u64,
+    /// The folder on this computer, until it was read.
+    origin: Option<PathBuf>,
+    /// The other device accepted it once: from then on it is resumed, not offered as new.
+    accepted: bool,
+    /// Offered with `resumable`: the answer may name a partial.
+    marked: bool,
+    /// The manifest before changed files got their new size and hash, for a receiver that only takes the first one.
+    original: Option<Vec<Entry>>,
+    /// The entry to start inside of, and where.
+    partial: Option<(usize, u64)>,
+    /// How often it was tried again without a new connection (sends.rs, `TRIES`).
+    tries: u32,
+    /// Files this session sent, for `folders.complete`.
+    sent_now: usize,
+    already: u64,
 }
 
 impl Send {
@@ -498,6 +530,9 @@ impl Phone {
 pub struct State {
     phones: HashMap<String, Phone>,
     owned: HashMap<u64, (String, String)>,
+    /// Folders that outlive their session, and the outgoing ones that wait for their device now.
+    journals: journal::Journals,
+    paused: HashMap<String, (String, Send)>,
 }
 
 fn with<R>(inner: &Inner, device_id: &str, f: impl FnOnce(&mut Phone) -> R) -> R {
@@ -655,6 +690,20 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
             cancel_send(inner, device_id, id, "user");
             phone::ok(json!({}))
         }
+        Some("retry_upload") => {
+            let Some(id) = str_of("uploadId") else { return phone::error("invalid") };
+            if inner.connected_handle(device_id).is_none() {
+                return phone::error("not_connected");
+            }
+            if !takes_folders(inner, device_id) {
+                return phone::error("feature_off");
+            }
+            if continue_sends(inner, device_id, Some(id)) == 0 {
+                return phone::error("invalid");
+            }
+            phone::ok(json!({}))
+        }
+        Some("waiting") => phone::ok(waiting(inner, device_id)),
         Some(op) => {
             if !browsable(inner, device_id) {
                 return phone::error(if inner.connected_handle(device_id).is_none() { "not_connected" } else { "feature_off" });
@@ -845,8 +894,12 @@ fn reject(inner: &Inner, device_id: &str, id: &str, code: &str, entry: Option<us
     }
     send_transfer(inner, device_id, "folders.rejected", &v, id);
     let r = with(inner, device_id, |p| p.receiving.remove(id));
-    if let Some(r) = r {
-        end_receive(inner, device_id, &r, "failed", Some(code));
+    if let Some(mut r) = r {
+        release_kept(inner, &mut r, true);
+        // A folder that could not go on this time keeps its journal: the sender may offer it again as it was.
+        if !r.resuming {
+            end_receive(inner, device_id, &r, "failed", Some(code));
+        }
     }
 }
 
@@ -859,8 +912,17 @@ fn folder_offer(inner: &Inner, device_id: &str, plain: &[u8]) {
         return reject(inner, device_id, &id, "invalid_message", None, None, None);
     };
     let Some(digest) = o.get("manifestSha256").and_then(Value::as_str).map(str::to_string) else { return reject(inner, device_id, &id, "invalid_message", None, None, None) };
-    if with(inner, device_id, |p| p.receiving.contains_key(&id)) {
-        return;
+    // The sender goes on with a folder this end still holds open: its last connection, or its last try, ended there first.
+    let open = with(inner, device_id, |p| if boolean(o.get("resume")) == Some(true) { p.receiving.remove(&id).ok_or(false) } else { Err(p.receiving.contains_key(&id)) });
+    match open {
+        Ok(mut old) => {
+            release_kept(inner, &mut old, true);
+            for t in old.transfers.keys() {
+                inner.cancel_transfer(*t);
+            }
+        }
+        Err(true) => return,
+        Err(false) => {}
     }
     if !files_on(inner, device_id) {
         return reject(inner, device_id, &id, "policy", None, None, None);
@@ -868,15 +930,22 @@ fn folder_offer(inner: &Inner, device_id: &str, plain: &[u8]) {
     if !folders::is_portable(&root_name) || files as usize > folders::MAX_FILES || dirs as usize > folders::MAX_FOLDERS || total as u64 > folders::MAX_TOTAL_SIZE || pages as usize > folders::MAX_PAGES {
         return reject(inner, device_id, &id, "limit_exceeded", None, None, None);
     }
-    // Nothing here keeps a journal yet: a resumed folder starts again from the phone.
-    if boolean(o.get("resume")) == Some(true) {
-        return reject(inner, device_id, &id, "resume_unavailable", None, None, None);
-    }
+    let resuming = boolean(o.get("resume")) == Some(true);
     let into = boolean(o.get("into")) == Some(true);
     let request = o.get("downloadRequestId").and_then(Value::as_str).map(str::to_string);
+    // The journal's folder of this ID, only for the device it came from.
+    let journal = inner.phone.files.lock().unwrap().journals.incoming.get(&id).cloned();
+    if journal.as_ref().is_some_and(|j| j.peer != device_id) || (resuming && journal.as_ref().is_none_or(|j| j.into != into || j.request != request || journal::expired(j.updated, crate::client::now_ms()))) {
+        return reject(inner, device_id, &id, "resume_unavailable", None, None, None);
+    }
+    if !resuming && journal.is_some() {
+        // The sender never heard that it was accepted: it comes as new, and the files that arrived stay.
+        journal::receive_ended(inner, &id);
+    }
     // Where it lands: the download's folder; a folder the phone sends on its own goes to the receive folder; a
     // simulated phone takes uploads into its receive folder.
     let folder = match (&request, into) {
+        _ if resuming => journal.as_ref().map(|j| j.folder.clone()).unwrap_or_default(),
         (Some(r), true) => match with(inner, device_id, |p| p.downloads.get(r).map(|d| d.folder.clone())) {
             Some(f) => f,
             None => return reject(inner, device_id, &id, "policy", None, None, None),
@@ -924,6 +993,11 @@ fn folder_offer(inner: &Inner, device_id: &str, plain: &[u8]) {
         bytes: 0,
         saved: vec![],
         reported: None,
+        choice: "none".into(),
+        resuming,
+        marked: resuming && boolean(o.get("resumable")) == Some(true) && resume_on(inner, device_id),
+        kept: None,
+        already: 0,
     };
     let immediate = r.assembler.without_pages();
     with(inner, device_id, |p| p.receiving.insert(id.clone(), r));
@@ -965,6 +1039,9 @@ fn listing(dir: &Path) -> HashSet<String> {
 
 /// The manifest is complete: room is checked and the destination made ready, then `folders.accept`.
 fn prepare(inner: &Inner, device_id: &str, id: &str) {
+    if with(inner, device_id, |p| p.receiving.get(id).is_some_and(|r| r.resuming)) {
+        return go_on(inner, device_id, id);
+    }
     let Some((folder, total, into, root_name, tops)) = with(inner, device_id, |p| {
         let r = p.receiving.get(id)?;
         let tops: Vec<(String, bool)> = r.entries().iter().filter(|e| !e.path.contains('/')).map(|e| (e.path.clone(), e.dir)).collect();
@@ -1014,10 +1091,40 @@ fn prepare(inner: &Inner, device_id: &str, id: &str) {
             r.saved.push(root.to_string_lossy().into_owned());
         }
         r.top_names = top_names;
+        r.choice = choice.into();
         true
     });
     if !ok {
         return;
+    }
+    let header = with(inner, device_id, |p| {
+        let r = p.receiving.get(id)?;
+        let now = crate::client::now_ms();
+        Some(journal::Incoming {
+            id: r.id.clone(),
+            peer: device_id.to_string(),
+            request: r.request.clone(),
+            into: r.into,
+            folder: r.folder.clone(),
+            root: r.root.clone(),
+            root_name: r.root_name.clone(),
+            choice: r.choice.clone(),
+            manifest: r.offer.manifest_sha256.clone(),
+            layout: folders::layout_digest(&r.offer.root_name, r.entries()),
+            top_names: r.top_names.clone(),
+            files: r.offer.file_count,
+            folders: r.offer.folder_count,
+            total: r.offer.total_size,
+            accepted: now,
+            done: HashSet::new(),
+            dirs: HashMap::new(),
+            done_files: 0,
+            done_bytes: 0,
+            updated: now,
+        })
+    });
+    if let Some(h) = header {
+        journal::accepted(inner, h);
     }
     let mut accept = json!({"version": 1, "folderTransferId": id, "rootName": final_root, "destinationLabel": label, "choice": choice});
     if let Some(f) = free {
@@ -1025,6 +1132,147 @@ fn prepare(inner: &Inner, device_id: &str, id: &str) {
     }
     send(inner, device_id, "folders.accept", &accept);
     report_receive(inner, device_id, id, true);
+}
+
+/// A folder of the journal goes on: the same manifest, or one where only files changed that the sender marked so. Its
+/// folders and finished files are taken from the journal, and its interrupted file is read again before the answer.
+fn go_on(inner: &Inner, device_id: &str, id: &str) {
+    let refuse = || reject(inner, device_id, id, "resume_unavailable", None, None, None);
+    let Some(j) = inner.phone.files.lock().unwrap().journals.incoming.get(id).cloned() else { return refuse() };
+    let ready = with(inner, device_id, |p| {
+        let r = p.receiving.get_mut(id)?;
+        let entries = r.assembler.entries.clone();
+        let known = r.offer.manifest_sha256 == j.manifest || (r.marked && folders::layout_digest(&r.offer.root_name, &entries) == j.layout);
+        // A link or a file where the folder was is not the folder.
+        if !known || entries.len() != j.files + j.folders || !std::fs::symlink_metadata(&j.root).is_ok_and(|m| m.is_dir()) {
+            return None;
+        }
+        r.phase = ReceivePhase::Checking;
+        r.root = j.root.clone();
+        r.root_name = j.root_name.clone();
+        r.choice = j.choice.clone();
+        r.top_names = j.top_names.clone();
+        r.dirs.insert(String::new(), j.root.clone());
+        for (i, e) in entries.iter().enumerate().filter(|(i, _)| j.done.contains(i)) {
+            if !e.dir {
+                r.done.insert(i);
+                r.bytes += e.size;
+                continue;
+            }
+            // A folder that went or was replaced since is made again when a file needs it.
+            let rel = j.dirs.get(&i).map(String::as_str).unwrap_or(&e.path);
+            if let Some(path) = journal::existing_dir(&j.root, rel) {
+                r.dirs.insert(e.path.clone(), path);
+                r.done_dirs.insert(i);
+            }
+        }
+        r.saved = if r.into { entries.iter().filter(|e| !e.path.contains('/')).filter_map(|e| Some(j.root.join(r.top_names.get(&e.path).unwrap_or(&e.path)))).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()).collect() } else { vec![j.root.to_string_lossy().into_owned()] };
+        r.already = r.bytes;
+        Some((r.marked, r.done.clone(), r.dirs.clone(), entries))
+    });
+    let Some((marked, done, dirs, entries)) = ready else { return refuse() };
+    // The entry a partial belongs to: not finished, in the folder the partial is in, and the very same content.
+    let entry_of = |rec: &resume::Record| {
+        entries.iter().enumerate().position(|(i, e)| !e.dir && !done.contains(&i) && e.size == rec.size && e.sha256 == rec.sha256 && dirs.get(folders::parent(&e.path)).is_some_and(|d| *d == rec.dir))
+    };
+    let record = {
+        let mut store = inner.resume.lock().unwrap();
+        let (found, gone) = store.claim_folder(device_id, id, crate::client::now_ms(), |rec| marked && entry_of(rec).is_some());
+        if !gone.is_empty() {
+            inner.partials_changed(&store, gone);
+        }
+        found
+    };
+    let Some((record, index)) = record.and_then(|rec| entry_of(&rec).map(|i| (rec, i))) else { return accept_again(inner, device_id, id, None) };
+    let part = record.part_path();
+    let prefix: Option<[u8; 32]> = crate::crypto::unb64(&record.prefix).and_then(|b| b.try_into().ok());
+    let (Ok(mut file), Some(prefix)) = (crate::transfer::open_partial(&part), prefix) else {
+        drop_part(inner, &part);
+        return accept_again(inner, device_id, id, None);
+    };
+    let (device, folder, me) = (device_id.to_string(), id.to_string(), inner.me.clone());
+    let (_, every, held) = inner.resume_timing();
+    let length = record.length;
+    inner.rt.spawn(async move {
+        let mut read = tokio::task::spawn_blocking(move || {
+            if !held.is_zero() {
+                std::thread::sleep(held);
+            }
+            let hashed = resume::hash_prefix_of(&mut file, length).ok()?;
+            Some((file, hashed))
+        });
+        // At once, then every 30 seconds: the sender's wait for its first answer is only 15.
+        let mut tick = tokio::time::interval(every);
+        let result = loop {
+            tokio::select! {
+                done = &mut read => break done.ok().flatten(),
+                _ = tick.tick() => {
+                    let Some(inner) = me.upgrade() else { return };
+                    if let Some(h) = inner.connected_handle(&device) {
+                        h.send_outer("files.resume.wait", folder.clone());
+                    }
+                }
+            }
+        };
+        let Some(inner) = me.upgrade() else { return };
+        let kept = result.filter(|(_, (_, digest))| crate::crypto::ct_eq(digest, &prefix)).map(|(file, (ctx, digest))| (index, KeptPartial { part: part.clone(), file, length, ctx, digest }));
+        if kept.is_none() {
+            // Changed or damaged since: the file comes from byte zero.
+            drop_part(&inner, &part);
+        }
+        accept_again(&inner, &device, &folder, kept);
+    });
+}
+
+/// `folders.accept` for a folder that goes on: what is done, and the interrupted file's bytes when they checked out.
+fn accept_again(inner: &Inner, device_id: &str, id: &str, kept: Option<(usize, KeptPartial)>) {
+    let mut kept = kept;
+    let accept = with(inner, device_id, |p| {
+        let r = p.receiving.get_mut(id).filter(|r| r.phase == ReceivePhase::Checking)?;
+        r.phase = ReceivePhase::Receiving;
+        r.kept = kept.take();
+        r.already += r.kept.as_ref().map_or(0, |(_, k)| k.length);
+        let bitmap = folders::bitmap(r.entries().len(), |i| r.done.contains(&i) || r.done_dirs.contains(&i));
+        let label: String = r.folder.to_string_lossy().chars().take(128).collect();
+        let mut v = json!({"version": 1, "folderTransferId": id, "rootName": r.root_name, "destinationLabel": label, "choice": r.choice, "completedBitmap": bitmap});
+        if let Some((entry, k)) = &r.kept {
+            v["partial"] = json!({"entry": entry, "offset": k.length, "prefixSha256": crate::crypto::b64(&k.digest)});
+        }
+        Some((v, r.folder.clone()))
+    });
+    let Some((mut accept, folder)) = accept else {
+        // The folder stopped meanwhile: the partial waits for the next time.
+        if let Some((_, k)) = kept {
+            let part = k.part.clone();
+            drop(k);
+            inner.resume_release(&part, true);
+        }
+        return;
+    };
+    if let Some(f) = crate::transfer::free_space(&folder) {
+        accept["freeBytes"] = json!(f);
+    }
+    send(inner, device_id, "folders.accept", &accept);
+    report_receive(inner, device_id, id, true);
+}
+
+/// A kept partial that will not be used: its file and its record go.
+fn drop_part(inner: &Inner, part: &Path) {
+    let _ = std::fs::remove_file(part);
+    inner.resume_release(part, false);
+}
+
+/// The interrupted file the folder still held for its sender stays for the next time (`keep`), or goes.
+fn release_kept(inner: &Inner, r: &mut Receive, keep: bool) {
+    if let Some((_, k)) = r.kept.take() {
+        let part = k.part.clone();
+        drop(k);
+        if keep {
+            inner.resume_release(&part, true);
+        } else {
+            drop_part(inner, &part);
+        }
+    }
 }
 
 /// Before file entry `limit`, every folder entry above it exists (an existing folder of the name is used; a file of
@@ -1071,6 +1319,8 @@ fn ensure_dirs(r: &mut Receive, limit: usize) {
 /// The session's question for a file of a folder: where it lands, under a name nothing has.
 pub(crate) fn folder_entry(inner: &Inner, device_id: &str, offer: &FolderEntryOffer) -> Option<FolderTarget> {
     let transfer = inner.next_id();
+    let mut unused: Option<KeptPartial> = None;
+    let mut made: Option<(HashSet<usize>, HashMap<usize, String>)> = None;
     let answer = with(inner, device_id, |p| {
         let r = p.receiving.get_mut(&offer.folder_transfer_id)?;
         let fail = |code: &str| Some(Err(code.to_string()));
@@ -1083,9 +1333,29 @@ pub(crate) fn folder_entry(inner: &Inner, device_id: &str, offer: &FolderEntryOf
             return fail("invalid_message");
         }
         r.last_entry = offer.entry;
+        // Its chunks may start only where this end said it stopped, and only for that file.
+        let mut kept = if r.kept.as_ref().is_some_and(|(i, _)| *i == index) { r.kept.take().map(|(_, k)| k) } else { None };
+        let agreed = match offer.offset {
+            None => {
+                unused = kept.take();
+                true
+            }
+            Some(o) => kept.as_ref().is_some_and(|k| u64::try_from(o) == Ok(k.length)),
+        };
+        if !agreed {
+            unused = kept;
+            return fail("invalid_message");
+        }
+        let before = r.done_dirs.len();
         ensure_dirs(r, index);
+        if r.done_dirs.len() != before {
+            made = Some(folders_done(r));
+        }
         let parent_path = folders::parent(&e.path).to_string();
-        let Some(parent) = r.dirs.get(&parent_path).cloned().filter(|_| !r.failed_dirs.contains(&parent_path)) else { return fail("io_error") };
+        let Some(parent) = r.dirs.get(&parent_path).cloned().filter(|_| !r.failed_dirs.contains(&parent_path)) else {
+            unused = kept;
+            return fail("io_error");
+        };
         let top = parent_path.is_empty();
         let leaf = if top { r.top_names.get(&e.path).cloned().unwrap_or(e.path.clone()) } else { folders::leaf(&e.path).to_string() };
         let taken = listing(&parent);
@@ -1094,12 +1364,24 @@ pub(crate) fn folder_entry(inner: &Inner, device_id: &str, offer: &FolderEntryOf
             r.renamed += 1;
         }
         r.transfers.insert(transfer, (index, 0));
-        Some(Ok((parent, name, index)))
+        Some(Ok((parent, name, kept)))
     });
+    if let Some(k) = unused {
+        let part = k.part.clone();
+        drop(k);
+        drop_part(inner, &part);
+    }
+    if let Some((done, dirs)) = made {
+        // Written before anything lands in them, so a restart finds these very folders.
+        journal::progressed(inner, &offer.folder_transfer_id, |j| {
+            j.done.extend(done);
+            j.dirs = dirs;
+        });
+    }
     match answer? {
-        Ok((dir, name, _)) => {
+        Ok((dir, name, kept)) => {
             inner.phone.files.lock().unwrap().owned.insert(transfer, (device_id.to_string(), offer.folder_transfer_id.clone()));
-            Some(FolderTarget { dir, name, transfer })
+            Some(FolderTarget { dir, name, transfer, kept })
         }
         Err(code) => {
             let failed = json!({"version": 1, "folderTransferId": offer.folder_transfer_id, "entry": offer.entry, "transferId": offer.transfer_id, "code": code});
@@ -1112,6 +1394,19 @@ pub(crate) fn folder_entry(inner: &Inner, device_id: &str, offer: &FolderEntryOf
             None
         }
     }
+}
+
+/// The folders of `r` that exist, and the path below the root of each that is not where the manifest has it.
+fn folders_done(r: &Receive) -> (HashSet<usize>, HashMap<usize, String>) {
+    let mut moved = HashMap::new();
+    for i in &r.done_dirs {
+        let path = &r.entries()[*i].path;
+        let rel = r.dirs.get(path).and_then(|d| d.strip_prefix(&r.root).ok()).map(|d| d.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"));
+        if let Some(rel) = rel.filter(|rel| rel != path) {
+            moved.insert(*i, rel);
+        }
+    }
+    (r.done_dirs.clone(), moved)
 }
 
 pub(crate) fn owns(inner: &Inner, transfer: u64) -> bool {
@@ -1131,6 +1426,7 @@ pub(crate) fn file_event(inner: &Inner, event: crate::session::Event) {
     }
     let receiving = with(inner, &device_id, |p| p.receiving.contains_key(&folder));
     if receiving {
+        let mut finished = None;
         let force = with(inner, &device_id, |p| {
             let Some(r) = p.receiving.get_mut(&folder) else { return false };
             match event {
@@ -1145,6 +1441,7 @@ pub(crate) fn file_event(inner: &Inner, event: crate::session::Event) {
                     if let Some((index, seen)) = r.transfers.remove(&transfer) {
                         r.bytes += size.saturating_sub(seen);
                         r.done.insert(index);
+                        finished = Some((index, r.done.len(), r.bytes));
                         if !r.entries()[index].path.contains('/') {
                             if let Some(p) = path {
                                 r.saved.push(p);
@@ -1156,6 +1453,10 @@ pub(crate) fn file_event(inner: &Inner, event: crate::session::Event) {
                 E::FileFailed { reason, .. } => {
                     if let Some((index, seen)) = r.transfers.remove(&transfer) {
                         r.bytes = r.bytes.saturating_sub(seen);
+                        if matches!(reason.as_str(), "interrupted" | "stopped") {
+                            // The connection went: this file waits with its folder, it did not fail.
+                            return true;
+                        }
                         let code = match reason.as_str() {
                             "verification_failed" => "verification_failed",
                             "storage" => "io_error",
@@ -1169,6 +1470,14 @@ pub(crate) fn file_event(inner: &Inner, event: crate::session::Event) {
                 _ => false,
             }
         });
+        if let Some((index, files, bytes)) = finished {
+            // On disk before `files.complete.ack` goes, so this file is never asked for again.
+            journal::progressed(inner, &folder, |j| {
+                j.done.insert(index);
+                j.done_files = files;
+                j.done_bytes = bytes.min(j.total);
+            });
+        }
         let too_many = with(inner, &device_id, |p| p.receiving.get(&folder).is_some_and(|r| r.failures.len() >= MAX_FAILURES));
         if too_many {
             return cancel_receive_folder(inner, &device_id, &folder, "error", Some("too_many_failures"));
@@ -1206,15 +1515,26 @@ fn receive_json(r: &Receive, state: &str, error: Option<&str>) -> Value {
         "failed": r.failures.len(),
         "bytes": r.bytes,
         "total": r.offer.total_size,
+        "already": r.already,
         "saved": r.saved,
         "renamed": r.renamed,
         "error": error,
     })
 }
 
+/// A folder of the journal that waits for its sender, as a `download` event.
+fn waiting_json(j: &journal::Incoming, state: &str, error: Option<&str>) -> Value {
+    json!({
+        "requestId": j.request.clone().unwrap_or_else(|| j.id.clone()), "folderTransferId": j.id, "pushed": j.request.is_none(), "state": state,
+        "rootName": j.root_name, "folder": j.folder.to_string_lossy(), "files": j.files, "filesDone": j.done_files, "failed": 0,
+        "bytes": j.done_bytes, "total": j.total, "already": 0, "saved": [], "renamed": 0, "error": error,
+    })
+}
+
 /// A folder coming in ended. Its files still running stay this area's until their last event (a cancel's own end), so
 /// the host never hears about them as ordinary files.
 fn end_receive(inner: &Inner, device_id: &str, r: &Receive, state: &str, error: Option<&str>) {
+    journal::receive_ended(inner, &r.id);
     {
         let mut st = inner.phone.files.lock().unwrap();
         if let Some(req) = &r.request {
@@ -1244,6 +1564,9 @@ fn folder_complete(inner: &Inner, device_id: &str, plain: &[u8]) {
     }) else {
         return;
     };
+    let mut r = r;
+    // An interrupted file its sender did not come back to.
+    release_kept(inner, &mut r, false);
     let files: Vec<usize> = (0..r.entries().len()).filter(|i| !r.entries()[*i].dir).collect();
     let dirs: Vec<usize> = (0..r.entries().len()).filter(|i| r.entries()[*i].dir).collect();
     let complete = files.iter().all(|i| r.done.contains(i)) && dirs.iter().all(|i| r.done_dirs.contains(i));
@@ -1266,7 +1589,8 @@ fn folder_cancelled(inner: &Inner, device_id: &str, plain: &[u8]) {
     if let Some(h) = inner.connected_handle(device_id) {
         h.send_outer("folders.cancel.ack", id.clone());
     }
-    if let Some(r) = with(inner, device_id, |p| p.receiving.remove(&id)) {
+    if let Some(mut r) = with(inner, device_id, |p| p.receiving.remove(&id)) {
+        release_kept(inner, &mut r, false);
         for t in r.transfers.keys() {
             inner.cancel_transfer(*t);
         }
@@ -1277,8 +1601,39 @@ fn folder_cancelled(inner: &Inner, device_id: &str, plain: &[u8]) {
         for t in s.transfers.keys() {
             inner.cancel_transfer(*t);
         }
+        return end_send(inner, device_id, &s, "cancelled", Some(&code), None);
+    }
+    // One that waits to go on: the other device gave it up.
+    if let Some(j) = take_waiting(inner, device_id, &id) {
+        let state = if j.done_files == 0 { "cancelled" } else { "incomplete" };
+        return emit(inner, device_id, "download", waiting_json(&j, state, Some(&code)));
+    }
+    if let Some(s) = take_paused(inner, device_id, &id) {
         end_send(inner, device_id, &s, "cancelled", Some(&code), None);
     }
+}
+
+/// A folder of the journal from this device that is not coming in now, by its ID or its download's: it leaves the journal,
+/// and its interrupted file goes.
+fn take_waiting(inner: &Inner, device_id: &str, id: &str) -> Option<journal::Incoming> {
+    let j = {
+        let st = inner.phone.files.lock().unwrap();
+        let j = st.journals.incoming.values().find(|j| j.peer == device_id && (j.id == id || j.request.as_deref() == Some(id)))?.clone();
+        if st.phones.get(device_id).is_some_and(|p| p.receiving.contains_key(&j.id)) {
+            return None;
+        }
+        j
+    };
+    journal::receive_ended(inner, &j.id);
+    Some(j)
+}
+
+fn take_paused(inner: &Inner, device_id: &str, id: &str) -> Option<Send> {
+    let mut st = inner.phone.files.lock().unwrap();
+    if st.paused.get(id).is_none_or(|(device, _)| device != device_id) {
+        return None;
+    }
+    st.paused.remove(id).map(|(_, s)| s)
 }
 
 /// Cancel here: the download asked for, or the folder coming in.
@@ -1286,6 +1641,13 @@ fn cancel_receive(inner: &Inner, device_id: &str, request: &str) {
     if let Some(w) = finish(inner, device_id, request) {
         fail_request(inner, device_id, request, w.pending, "cancelled");
         return;
+    }
+    if let Some(j) = take_waiting(inner, device_id, request) {
+        // The other device stops trying, now or when it offers the folder again (`resume_unavailable`).
+        let v = json!({"version": 1, "folderTransferId": j.id, "reason": "user", "code": "cancelled"});
+        send_transfer(inner, device_id, "folders.cancel", &v, &j.id);
+        let state = if j.done_files == 0 { "cancelled" } else { "incomplete" };
+        return emit(inner, device_id, "download", waiting_json(&j, state, Some("cancelled")));
     }
     let folder = with(inner, device_id, |p| {
         let d = p.downloads.remove(request);
@@ -1298,7 +1660,8 @@ fn cancel_receive(inner: &Inner, device_id: &str, request: &str) {
 }
 
 fn cancel_receive_folder(inner: &Inner, device_id: &str, folder: &str, reason: &str, code: Option<&str>) {
-    let Some(r) = with(inner, device_id, |p| p.receiving.remove(folder)) else { return };
+    let Some(mut r) = with(inner, device_id, |p| p.receiving.remove(folder)) else { return };
+    release_kept(inner, &mut r, false);
     let mut v = json!({"version": 1, "folderTransferId": folder, "reason": reason});
     if let Some(c) = code {
         v["code"] = json!(c);
@@ -1369,6 +1732,41 @@ fn new_send(id: &str, download_request: Option<String>, destination: Option<(Str
         progress: HashMap::new(),
         reported: None,
         generation: 0,
+        origin: None,
+        accepted: false,
+        marked: false,
+        original: None,
+        partial: None,
+        tries: 0,
+        sent_now: 0,
+        already: 0,
+    }
+}
+
+/// Files_resume_draft1 at both ends.
+fn resume_on(inner: &Inner, device_id: &str) -> bool {
+    inner.shows_resume(device_id)
+}
+
+/// Files on at both ends, and the device takes folders. Phones show folders_draft1; Macs and PCs that take folders show
+/// folders_receive_draft1.
+fn takes_folders(inner: &Inner, device_id: &str) -> bool {
+    files_on(inner, device_id) && inner.remote_features(device_id).is_some_and(|r| r.get(FOLDERS) || r.get(FOLDERS_RECEIVE))
+}
+
+/// What the journal keeps of an outgoing folder.
+fn send_header(device_id: &str, s: &Send) -> journal::Outgoing {
+    journal::Outgoing {
+        id: s.id.clone(),
+        peer: device_id.to_string(),
+        root_name: s.root_name.clone(),
+        into: s.into,
+        destination: s.destination.clone(),
+        request: s.download_request.clone(),
+        skipped: s.skipped.clone(),
+        origin: s.origin.clone(),
+        accepted: s.accepted,
+        updated: crate::client::now_ms(),
     }
 }
 
@@ -1377,8 +1775,7 @@ fn new_send(id: &str, download_request: Option<String>, destination: Option<(Str
 /// walked, hashed and offered. Events are `upload` ones, as for Phone files uploads.
 fn send_folder(inner: &Inner, device_id: &str, command: &Value) -> Value {
     let Some(path) = command.get("path").and_then(Value::as_str).map(PathBuf::from) else { return phone::error("invalid") };
-    // Phones show folders_draft1; Macs and PCs that take folders show folders_receive_draft1.
-    if !files_on(inner, device_id) || !inner.remote_features(device_id).is_some_and(|r| r.get(FOLDERS) || r.get(FOLDERS_RECEIVE)) {
+    if !takes_folders(inner, device_id) {
         return phone::error(if inner.connected_handle(device_id).is_none() { "not_connected" } else { "feature_off" });
     }
     if !path.is_dir() {
@@ -1387,62 +1784,181 @@ fn send_folder(inner: &Inner, device_id: &str, command: &Value) -> Value {
     let id = crate::crypto::uuid4();
     let mut s = new_send(&id, None, None, false, SendPhase::Queued);
     s.root_name = path.file_name().map(|n| folders::portable_name(&n.to_string_lossy())).unwrap_or_default();
+    s.origin = Some(std::path::absolute(&path).unwrap_or(path));
     let root_name = s.root_name.clone();
+    journal::save_send(inner, send_header(device_id, &s), None);
     with(inner, device_id, |p| p.sending.insert(id.clone(), s));
     emit(inner, device_id, "upload", json!({"uploadId": id, "state": "queued", "rootName": root_name}));
-    let (device, sid) = (device_id.to_string(), id.clone());
-    let me = std::sync::Arc::downgrade(&inner.arc());
+    let (device, sid, me) = (device_id.to_string(), id.clone(), inner.me.clone());
     inner.rt.spawn(async move {
-        // Its turn: no other folder from here to this device past the queue. Checked and taken under one lock.
-        loop {
-            let Some(inner) = me.upgrade() else { return };
-            let turn = with(&inner, &device, |p| {
-                let busy = p.sending.values().any(|o| o.id != sid && o.download_request.is_none() && o.phase != SendPhase::Queued);
-                match p.sending.get_mut(&sid) {
-                    None => Some(false),
-                    Some(_) if busy => None,
-                    Some(s) => {
-                        s.phase = SendPhase::Hashing;
-                        Some(true)
-                    }
-                }
-            });
-            match turn {
-                Some(true) => break,
-                Some(false) => return,
-                None => {
-                    drop(inner);
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                }
-            }
-        }
-        let walked = tokio::task::spawn_blocking(move || send_folder::walk(&path)).await;
-        let Some(inner) = me.upgrade() else { return };
-        match walked {
-            Ok(Ok(w)) => {
-                let ok = with(&inner, &device, |p| {
-                    let s = p.sending.get_mut(&sid)?;
-                    s.root_name = w.root_name.clone();
-                    s.skipped = w.skipped.to_json();
-                    Some(())
-                });
-                if ok.is_some() {
-                    report_send(&inner, &device, &sid, true);
-                    name_and_hash(&inner, &device, &sid, w.items);
-                }
-            }
-            other => {
-                let code = match other {
-                    Ok(Err(code)) => code,
-                    _ => "unreadable",
-                };
-                if let Some(s) = with(&inner, &device, |p| p.sending.remove(&sid)) {
-                    end_send(&inner, &device, &s, "failed", Some(code), None);
-                }
-            }
+        if its_turn(&me, &device, &sid).await {
+            read_folder(&me, &device, &sid).await;
         }
     });
     phone::ok(json!({"uploadId": id}))
+}
+
+/// Waits until no other folder from here to this device is past the queue, then takes the turn. Checked and taken under one
+/// lock. False when the folder went meanwhile.
+async fn its_turn(me: &std::sync::Weak<Inner>, device: &str, sid: &str) -> bool {
+    loop {
+        let Some(inner) = me.upgrade() else { return false };
+        let turn = with(&inner, device, |p| {
+            let busy = p.sending.values().any(|o| o.id != sid && o.download_request.is_none() && o.phase != SendPhase::Queued);
+            match p.sending.get_mut(sid) {
+                None => Some(false),
+                Some(s) if busy && s.download_request.is_none() => None,
+                Some(s) => {
+                    s.phase = SendPhase::Hashing;
+                    Some(true)
+                }
+            }
+        });
+        if let Some(turn) = turn {
+            return turn;
+        }
+        drop(inner);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// Reads the folder on this computer, then hashes and offers it.
+async fn read_folder(me: &std::sync::Weak<Inner>, device: &str, sid: &str) {
+    let origin = me.upgrade().and_then(|inner| with(&inner, device, |p| p.sending.get(sid)?.origin.clone()));
+    let walked = match origin {
+        Some(path) => tokio::task::spawn_blocking(move || send_folder::walk(&path)).await.unwrap_or(Err("unreadable")),
+        None => Err("unreadable"),
+    };
+    let Some(inner) = me.upgrade() else { return };
+    match walked {
+        Ok(w) => {
+            let ok = with(&inner, device, |p| {
+                let s = p.sending.get_mut(sid)?;
+                s.root_name = w.root_name.clone();
+                s.skipped = w.skipped.to_json();
+                Some(())
+            });
+            if ok.is_some() {
+                report_send(&inner, device, sid, true);
+                name_and_hash(&inner, device, sid, w.items);
+            }
+        }
+        Err(code) => {
+            if let Some(s) = with(&inner, device, |p| p.sending.remove(sid)) {
+                end_send(&inner, device, &s, "failed", Some(code), None);
+            }
+        }
+    }
+}
+
+/// The folders to this device that wait go on, oldest first (or only `one`). How many.
+fn continue_sends(inner: &Inner, device_id: &str, one: Option<&str>) -> usize {
+    let due: Vec<Send> = {
+        let mut st = inner.phone.files.lock().unwrap();
+        let mut ids: Vec<(u64, String)> = st
+            .paused
+            .iter()
+            .filter(|(id, (device, _))| device == device_id && one.is_none_or(|o| o == id.as_str()))
+            .map(|(id, _)| (st.journals.outgoing.get(id).map_or(0, |j| j.updated), id.clone()))
+            .collect();
+        ids.sort();
+        ids.iter().filter_map(|(_, id)| st.paused.remove(id).map(|(_, s)| s)).collect()
+    };
+    let count = due.len();
+    for mut s in due {
+        s.phase = SendPhase::Queued;
+        let sid = s.id.clone();
+        with(inner, device_id, |p| p.sending.insert(sid.clone(), s));
+        report_send(inner, device_id, &sid, true);
+        let (device, me) = (device_id.to_string(), inner.me.clone());
+        inner.rt.spawn(async move {
+            if !its_turn(&me, &device, &sid).await {
+                return;
+            }
+            let list = me.upgrade().and_then(|inner| {
+                with(&inner, &device, |p| {
+                    let s = p.sending.get(&sid)?;
+                    Some((0..s.entries.len()).map(|i| (s.entries[i].clone(), s.sources.get(&i).cloned())).collect::<Vec<_>>())
+                })
+            });
+            match list {
+                None => {}
+                Some(list) if list.is_empty() => read_folder(&me, &device, &sid).await,
+                Some(list) => {
+                    if let Some(inner) = me.upgrade() {
+                        report_send(&inner, &device, &sid, true);
+                    }
+                    let before: Vec<Entry> = list.iter().map(|(e, _)| e.clone()).collect();
+                    let Ok(list) = tokio::task::spawn_blocking(move || look_again(list)).await else { return };
+                    let Some(inner) = me.upgrade() else { return };
+                    let changed = list.iter().zip(&before).any(|((e, _), b)| e != b);
+                    with(&inner, &device, |p| {
+                        if let Some(s) = p.sending.get_mut(&sid) {
+                            s.original = changed.then_some(before);
+                        }
+                    });
+                    offer_folder(&inner, &device, &sid, list);
+                }
+            }
+        });
+    }
+    count
+}
+
+/// Every file as it is now: one whose size or change time moved is hashed again. One that cannot be read keeps its entry, and
+/// fails when its turn comes. Files the receiver has already stay done whatever this finds.
+fn look_again(mut list: Vec<(Entry, Option<Source>)>) -> Vec<(Entry, Option<Source>)> {
+    for (e, source) in list.iter_mut() {
+        let Some((path, _, blocks)) = source.as_mut() else { continue };
+        let Ok(meta) = std::fs::metadata(&*path) else { continue };
+        if meta.len() == e.size && meta.modified().ok().and_then(now_ms) == e.modified {
+            continue;
+        }
+        if meta.len() > folders::MAX_FILE_SIZE {
+            continue;
+        }
+        if let Ok((sha256, size, hashed)) = resume::hash_file(path) {
+            (e.sha256, e.size, *blocks) = (sha256, size, hashed);
+            e.modified = meta.modified().ok().and_then(now_ms);
+        }
+    }
+    list
+}
+
+/// The connection went, or the folder stopped moving: it waits for its device, and the host hears `paused`.
+fn pause_send(inner: &Inner, device_id: &str, mut s: Send) {
+    if inner.manual {
+        return end_send(inner, device_id, &s, "interrupted", Some("interrupted"), None);
+    }
+    for t in s.transfers.keys() {
+        inner.cancel_transfer(*t);
+    }
+    s.phase = SendPhase::Queued;
+    s.generation += 1;
+    s.queue.clear();
+    s.transfers.clear();
+    s.progress.clear();
+    s.failures.clear();
+    s.partial = None;
+    s.tries += 1;
+    if s.tries <= crate::sends::TRIES {
+        // It stopped answering, or a second connection took over: the device may be here still. When it is not, there is
+        // nothing to do, and `features_changed` comes when it is back.
+        let (device, id, me) = (device_id.to_string(), s.id.clone(), inner.me.clone());
+        inner.rt.spawn(async move {
+            tokio::time::sleep(crate::sends::TRY_AGAIN).await;
+            let Some(inner) = me.upgrade() else { return };
+            if inner.auto_resume.load(Ordering::Relaxed) && takes_folders(&inner, &device) {
+                continue_sends(&inner, &device, Some(&id));
+            }
+        });
+    }
+    journal::save_send(inner, send_header(device_id, &s), None);
+    let (detail, quiet) = (send_json(&s, "paused", Some("interrupted"), None), s.download_request.is_some());
+    inner.phone.files.lock().unwrap().paused.insert(s.id.clone(), (device_id.to_string(), s));
+    if !quiet {
+        emit(inner, device_id, "upload", detail);
+    }
 }
 
 /// Names the items (portable, clashes numbered), hashes the files off the session's threads, then offers the folder.
@@ -1517,6 +2033,7 @@ fn offer_folder(inner: &Inner, device_id: &str, id: &str, list: Vec<(Entry, Opti
     let total: u64 = entries.iter().map(|e| e.size).sum();
     let (files, dirs) = (entries.iter().filter(|e| !e.dir).count(), entries.iter().filter(|e| e.dir).count());
     let pages = folders::pages(id, &entries);
+    let marks = resume_on(inner, device_id);
     let ready = with(inner, device_id, |p| {
         let s = p.sending.get_mut(id)?;
         s.root_name = root_name.clone();
@@ -1528,9 +2045,16 @@ fn offer_folder(inner: &Inner, device_id: &str, id: &str, list: Vec<(Entry, Opti
         }
         s.phase = SendPhase::Offered;
         s.generation += 1;
-        Some((s.download_request.clone(), s.destination.clone(), s.generation))
+        s.marked = s.accepted && marks;
+        let manifest: journal::Manifest = (0..s.entries.len()).map(|i| (s.entries[i].clone(), s.sources.get(&i).map(|src| src.0.clone()))).collect();
+        Some((s.download_request.clone(), s.destination.clone(), s.generation, s.accepted, s.marked, s.original.is_some(), send_header(device_id, s), manifest))
     });
-    let Some((request, destination, generation)) = ready else { return };
+    let Some((request, destination, generation, resuming, marked, changed, header, manifest)) = ready else { return };
+    if resuming && !marked && changed {
+        // This device only takes the manifest it knows.
+        return offer_original(inner, device_id, id);
+    }
+    journal::save_send(inner, header, Some(&manifest));
     let Some(pages) = pages.filter(|_| total <= folders::MAX_TOTAL_SIZE && files <= folders::MAX_FILES && dirs <= folders::MAX_FOLDERS) else {
         if let Some(s) = with(inner, device_id, |p| p.sending.remove(id)) {
             end_send(inner, device_id, &s, "failed", Some("limit_exceeded"), None);
@@ -1539,8 +2063,11 @@ fn offer_folder(inner: &Inner, device_id: &str, id: &str, list: Vec<(Entry, Opti
     };
     let mut offer = json!({
         "version": 1, "folderTransferId": id, "rootName": root_name, "fileCount": files, "folderCount": dirs, "totalSize": total,
-        "pageCount": pages.len(), "manifestSha256": folders::manifest_digest(&root_name, &entries), "resume": false, "into": into,
+        "pageCount": pages.len(), "manifestSha256": folders::manifest_digest(&root_name, &entries), "resume": resuming, "into": into,
     });
+    if marked {
+        offer["resumable"] = json!(true);
+    }
     if let Some(skipped) = skipped {
         offer["skipped"] = skipped;
     }
@@ -1556,12 +2083,38 @@ fn offer_folder(inner: &Inner, device_id: &str, id: &str, list: Vec<(Entry, Opti
     }
     if !sent {
         if let Some(s) = with(inner, device_id, |p| p.sending.remove(id)) {
-            end_send(inner, device_id, &s, "failed", Some("not_connected"), None);
+            pause_send(inner, device_id, s);
         }
         return;
     }
     report_send(inner, device_id, id, true);
     wait_send(inner, device_id, id, generation, FIRST_ANSWER);
+}
+
+/// Offers the folder again with the manifest it was first accepted with: files that changed since fail there one by one, as
+/// they always did with a device that only takes the manifest it knows.
+fn offer_original(inner: &Inner, device_id: &str, id: &str) {
+    let list = with(inner, device_id, |p| {
+        let s = p.sending.get_mut(id)?;
+        let entries = s.original.take()?;
+        Some(entries.into_iter().enumerate().map(|(i, e)| (e, s.sources.get(&i).cloned())).collect::<Vec<_>>())
+    });
+    if let Some(list) = list {
+        offer_folder(inner, device_id, id, list);
+    }
+}
+
+/// `files.resume.wait` for a folder offered here: its receiver reads the interrupted file again, so the first answer may
+/// take a while longer.
+pub(crate) fn checking(inner: &Inner, device_id: &str, id: &str) {
+    let generation = with(inner, device_id, |p| {
+        let s = p.sending.get_mut(id).filter(|s| s.marked && s.phase == SendPhase::Offered)?;
+        s.generation += 1;
+        Some(s.generation)
+    });
+    if let Some(g) = generation {
+        wait_send(inner, device_id, id, g, inner.resume_timing().0);
+    }
 }
 
 /// The phone has `delay` to answer (its first answer, a question it asks, or the result).
@@ -1577,6 +2130,9 @@ fn wait_send(inner: &Inner, device_id: &str, id: &str, generation: u64, delay: D
                     let state = if s.failures.is_empty() { "done" } else { "incomplete" };
                     end_send(inner, &device, &s, state, None, None);
                 }
+            } else if let Some(s) = with(inner, &device, |p| if p.sending.get(&folder).is_some_and(|s| s.accepted) { p.sending.remove(&folder) } else { None }) {
+                // No answer to a folder it accepted before: it keeps its place, there and here.
+                pause_send(inner, &device, s);
             } else {
                 cancel_send(inner, &device, &folder, "timeout");
             }
@@ -1588,6 +2144,7 @@ fn send_answer(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) {
     let Some(o) = phone::versioned(plain, LARGE) else { return };
     let Some(id) = folder_id_of(&o) else { return };
     if !with(inner, device_id, |p| p.sending.contains_key(&id)) {
+        // The other device's word on a folder that waits here (it was told of an interruption later than this end).
         return;
     }
     match kind {
@@ -1608,18 +2165,58 @@ fn send_answer(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) {
         "folders.accept" => {
             let accepted = with(inner, device_id, |p| {
                 let s = p.sending.get_mut(&id).filter(|s| s.phase == SendPhase::Offered || s.phase == SendPhase::Waiting)?;
-                s.phase = SendPhase::Sending;
+                let first = !std::mem::replace(&mut s.accepted, true);
+                s.phase = SendPhase::Checking;
                 s.generation += 1;
-                s.queue = (0..s.entries.len()).filter(|i| !s.entries[*i].dir).collect();
-                Some(())
+                let size = |i: usize| s.entries.get(i).filter(|e| !e.dir).map(|e| e.size);
+                let done = if first { HashSet::new() } else { o.get("completedBitmap").and_then(Value::as_str).and_then(|b| folders::parse_bitmap(b, s.entries.len())).unwrap_or_default() };
+                let partial = if s.marked { resume::parse_partial(o.get("partial"), size).filter(|(i, ..)| !done.contains(i)) } else { None };
+                s.queue = (0..s.entries.len()).filter(|i| !s.entries[*i].dir && !done.contains(i)).collect();
+                s.sent = s.files() - s.queue.len();
+                s.sent_now = 0;
+                s.bytes = done.iter().filter_map(|i| size(*i)).sum();
+                s.already = s.bytes;
+                s.original = None;
+                let check = partial.and_then(|(i, offset, prefix)| {
+                    let (path, _, blocks) = s.sources.get(&i)?;
+                    let own = if offset == s.entries[i].size { crate::crypto::unb64(&s.entries[i].sha256) } else { blocks.prefix(offset).map(|p| p.to_vec()) };
+                    Some((i, offset, prefix, path.clone(), own))
+                });
+                Some((first.then(|| send_header(device_id, s)), check))
             });
-            if accepted.is_some() {
-                report_send(inner, device_id, &id, true);
-                send_next(inner, device_id, &id);
+            let Some((header, check)) = accepted else { return };
+            if let Some(h) = header {
+                journal::save_send(inner, h, None);
+            }
+            match check {
+                None => start_sending(inner, device_id, &id, None),
+                Some((i, offset, prefix, _, Some(own))) => start_sending(inner, device_id, &id, crate::crypto::ct_eq(&own, &prefix).then_some((i, offset))),
+                Some((i, offset, prefix, path, None)) => {
+                    // The hashes from the first time went with a restart: this end reads the same bytes of its own file.
+                    let (device, me) = (device_id.to_string(), inner.me.clone());
+                    inner.rt.spawn(async move {
+                        let own = tokio::task::spawn_blocking(move || resume::hash_prefix(&path, offset).ok()).await.ok().flatten();
+                        let same = own.is_some_and(|(_, digest)| crate::crypto::ct_eq(&digest, &prefix));
+                        if let Some(inner) = me.upgrade() {
+                            start_sending(&inner, &device, &id, same.then_some((i, offset)));
+                        }
+                    });
+                }
             }
         }
         "folders.rejected" => {
             let code = o.get("code").and_then(Value::as_str).unwrap_or("policy").to_string();
+            let (resuming, changed) = with(inner, device_id, |p| p.sending.get(&id).map_or((false, false), |s| (s.accepted, s.original.is_some())));
+            if resuming && changed && code == "resume_unavailable" {
+                return offer_original(inner, device_id, &id);
+            }
+            if resuming && code == "busy" {
+                // It still holds the connection that broke, or takes another folder: this one keeps its place.
+                if let Some(s) = with(inner, device_id, |p| p.sending.remove(&id)) {
+                    pause_send(inner, device_id, s);
+                }
+                return;
+            }
             if let Some(s) = with(inner, device_id, |p| p.sending.remove(&id)) {
                 for t in s.transfers.keys() {
                     inner.cancel_transfer(*t);
@@ -1652,6 +2249,21 @@ fn send_answer(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) {
     }
 }
 
+/// The answer to the offer was read: the files that are missing go, the interrupted one from where both ends agree.
+fn start_sending(inner: &Inner, device_id: &str, id: &str, partial: Option<(usize, u64)>) {
+    let ok = with(inner, device_id, |p| {
+        let s = p.sending.get_mut(id).filter(|s| s.phase == SendPhase::Checking)?;
+        s.phase = SendPhase::Sending;
+        s.partial = partial;
+        s.already += partial.map_or(0, |(_, offset)| offset);
+        Some(())
+    });
+    if ok.is_some() {
+        report_send(inner, device_id, id, true);
+        send_next(inner, device_id, id);
+    }
+}
+
 /// Hands the folder's next file to the session (one at a time: the session sends them in order anyway, and its queue
 /// stays short); when none is left and none is going, the folder is complete.
 fn send_next(inner: &Inner, device_id: &str, id: &str) {
@@ -1664,10 +2276,11 @@ fn send_next(inner: &Inner, device_id: &str, id: &str) {
             let Some(index) = s.queue.pop_front() else { return Some(Some(None)) };
             let e = s.entries[index].clone();
             let source = s.sources.get(&index).map(|(p, m, b)| (p.clone(), m.clone(), crate::resume::Blocks(b.0.clone())));
-            Some(Some(Some((index, e, source))))
+            let offset = s.partial.take_if(|(i, _)| *i == index).map_or(0, |(_, offset)| offset);
+            Some(Some(Some((index, e, source, offset))))
         });
         let Some(Some(next)) = next else { return };
-        let Some((index, e, source)) = next else { return all_sent(inner, device_id, id) };
+        let Some((index, e, source, offset)) = next else { return all_sent(inner, device_id, id) };
         let Some((path, mime, blocks)) = source else { continue };
         let transfer = inner.next_id();
         {
@@ -1685,24 +2298,32 @@ fn send_next(inner: &Inner, device_id: &str, id: &str) {
             size: e.size,
             sha256: e.sha256.clone(),
             blocks,
-            folder: Some(FolderFile { folder_transfer_id: id.to_string(), entry: index as u64, path: e.path.clone() }),
+            folder: Some(FolderFile { folder_transfer_id: id.to_string(), entry: index as u64, path: e.path.clone(), offset }),
         };
         if inner.send_hashed_file(device_id, file) {
             return;
         }
         inner.phone.files.lock().unwrap().owned.remove(&transfer);
-        with(inner, device_id, |p| {
-            if let Some(s) = p.sending.get_mut(id) {
-                s.transfers.remove(&transfer);
-                s.failures.push((index, "interrupted".into()));
-            }
-        });
+        // The connection is gone: the folder waits as a whole.
+        if let Some(mut s) = with(inner, device_id, |p| p.sending.remove(id)) {
+            s.transfers.remove(&transfer);
+            pause_send(inner, device_id, s);
+        }
+        return;
     }
 }
 
 /// A file of a folder going out moved, finished or failed.
 fn send_file_event(inner: &Inner, device_id: &str, folder: &str, transfer: u64, event: crate::session::Event) {
     use crate::session::Event as E;
+    if matches!(&event, E::FileFailed { reason, .. } if matches!(reason.as_str(), "interrupted" | "stopped")) {
+        // The connection dropped, or the other end stopped answering: the folder waits, this file did not fail.
+        if let Some(mut s) = with(inner, device_id, |p| p.sending.remove(folder)) {
+            s.transfers.remove(&transfer);
+            pause_send(inner, device_id, s);
+        }
+        return;
+    }
     let ended = with(inner, device_id, |p| {
         let s = p.sending.get_mut(folder)?;
         match event {
@@ -1717,12 +2338,18 @@ fn send_file_event(inner: &Inner, device_id: &str, folder: &str, transfer: u64, 
                 let seen = s.progress.remove(&transfer).unwrap_or(0);
                 s.bytes += size.saturating_sub(seen);
                 s.sent += 1;
+                s.sent_now += 1;
+                s.tries = 0;
                 Some(true)
             }
             E::FileFailed { reason, .. } => {
                 let index = s.transfers.remove(&transfer)?;
                 s.bytes = s.bytes.saturating_sub(s.progress.remove(&transfer).unwrap_or(0));
-                s.failures.push((index, if reason == "changed" { "source_changed".into() } else { "io_error".into() }));
+                s.failures.push((index, match reason.as_str() {
+                    "changed" => "source_changed".into(),
+                    "unreadable" => "unreadable".into(),
+                    _ => "io_error".into(),
+                }));
                 Some(true)
             }
             _ => Some(false),
@@ -1744,7 +2371,7 @@ fn all_sent(inner: &Inner, device_id: &str, id: &str) {
         let s = p.sending.get_mut(id)?;
         s.phase = SendPhase::Finishing;
         s.generation += 1;
-        Some((s.sent, s.failures.clone(), s.generation))
+        Some((s.sent_now, s.failures.clone(), s.generation))
     }) else {
         return;
     };
@@ -1766,7 +2393,7 @@ fn report_send(inner: &Inner, device_id: &str, id: &str, force: bool) {
             SendPhase::Hashing => "hashing",
             SendPhase::Offered => "offered",
             SendPhase::Waiting => "waiting",
-            SendPhase::Sending => "sending",
+            SendPhase::Checking | SendPhase::Sending => "sending",
             SendPhase::Finishing => "finishing",
         };
         Some(send_json(s, state, None, None))
@@ -1779,12 +2406,13 @@ fn report_send(inner: &Inner, device_id: &str, id: &str, force: bool) {
 fn send_json(s: &Send, state: &str, error: Option<&str>, result: Option<Value>) -> Value {
     json!({
         "uploadId": s.id, "state": state, "rootName": s.root_name, "files": s.files(), "filesDone": s.sent, "failed": s.failures.len(),
-        "bytes": s.bytes, "total": s.total(), "error": error, "result": result,
+        "bytes": s.bytes, "total": s.total(), "already": s.already, "error": error, "result": result,
         "destination": s.destination.as_ref().map(|(place, path)| json!({"placeId": place, "path": path})),
     })
 }
 
 fn end_send(inner: &Inner, device_id: &str, s: &Send, state: &str, error: Option<&str>, result: Option<Value>) {
+    journal::send_ended(inner, &s.id);
     if s.download_request.is_none() {
         emit(inner, device_id, "upload", send_json(s, state, error, result));
     }
@@ -1792,9 +2420,16 @@ fn end_send(inner: &Inner, device_id: &str, s: &Send, state: &str, error: Option
 
 /// Cancel here (or a wait that ran out): `folders.cancel`, and the files still going stop.
 fn cancel_send(inner: &Inner, device_id: &str, id: &str, reason: &str) {
+    if let Some(s) = take_paused(inner, device_id, id) {
+        if s.accepted {
+            // The other device keeps files of it and maybe a part of one: it hears now, or when it is back.
+            inner.cancel_kept(crate::sends::Cancel { peer: device_id.to_string(), folder: true, id: id.to_string(), at: crate::client::now_ms() });
+        }
+        return end_send(inner, device_id, &s, "cancelled", Some("cancelled"), None);
+    }
     let Some(s) = with(inner, device_id, |p| p.sending.remove(id)) else { return };
     let code = if reason == "timeout" { "timeout" } else { "cancelled" };
-    if !matches!(s.phase, SendPhase::Queued | SendPhase::Hashing) {
+    if s.accepted || !matches!(s.phase, SendPhase::Queued | SendPhase::Hashing) {
         send_transfer(inner, device_id, "folders.cancel", &json!({"version": 1, "folderTransferId": id, "reason": reason, "code": code}), id);
     }
     for t in s.transfers.keys() {
@@ -1806,13 +2441,16 @@ fn cancel_send(inner: &Inner, device_id: &str, id: &str, reason: &str) {
 // MARK: - Lifecycle
 
 pub(crate) fn features_changed(inner: &Inner, device_id: &str) {
+    if inner.auto_resume.load(Ordering::Relaxed) && takes_folders(inner, device_id) {
+        continue_sends(inner, device_id, None);
+    }
     if simulating(inner) {
         return;
     }
     emit(inner, device_id, "status", json!({"available": browsable(inner, device_id), "files": files_on(inner, device_id)}));
 }
 
-/// The session ended: requests in flight fail, folders stop where they are (the files saved stay).
+/// The session ended: requests in flight fail, folders wait for the device to come back.
 pub(crate) fn disconnected(inner: &Inner, device_id: &str) {
     let phone = inner.phone.files.lock().unwrap().phones.remove(device_id);
     let Some(p) = phone else { return };
@@ -1822,14 +2460,27 @@ pub(crate) fn disconnected(inner: &Inner, device_id: &str) {
     for q in p.browse.queue.into_iter().chain(p.media.queue) {
         fail_request(inner, device_id, &q.id, q.pending, "not_connected");
     }
-    for (_, r) in p.receiving {
-        end_receive(inner, device_id, &r, "interrupted", Some("interrupted"));
+    let mut waits: HashSet<String> = HashSet::new();
+    for (id, mut r) in p.receiving {
+        release_kept(inner, &mut r, true);
+        let journal = inner.phone.files.lock().unwrap().journals.incoming.get(&id).cloned();
+        match journal {
+            Some(_) => {
+                journal::progressed(inner, &id, |_| {});
+                waits.extend(r.request.clone());
+                let j = inner.phone.files.lock().unwrap().journals.incoming.get(&id).cloned();
+                if let Some(j) = j {
+                    emit(inner, device_id, "download", waiting_json(&j, "paused", Some("interrupted")));
+                }
+            }
+            None => end_receive(inner, device_id, &r, "interrupted", Some("interrupted")),
+        }
     }
     for (_, s) in p.sending {
-        end_send(inner, device_id, &s, "interrupted", Some("interrupted"), None);
+        pause_send(inner, device_id, s);
     }
     for (id, d) in p.downloads {
-        if d.folder_transfer_id.is_some() {
+        if d.folder_transfer_id.is_some() && !waits.contains(&id) {
             emit(inner, device_id, "download", json!({"requestId": id, "state": "interrupted", "error": "interrupted"}));
         }
     }
@@ -1838,12 +2489,91 @@ pub(crate) fn disconnected(inner: &Inner, device_id: &str) {
     }
 }
 
+/// The device was unpaired: its folders and what they left behind go (the files that arrived stay).
 pub(crate) fn forgotten(inner: &Inner, device_id: &str) {
     disconnected(inner, device_id);
+    let (incoming, outgoing) = {
+        let st = inner.phone.files.lock().unwrap();
+        let incoming: Vec<journal::Incoming> = st.journals.incoming.values().filter(|j| j.peer == device_id).cloned().collect();
+        let outgoing: Vec<String> = st.paused.iter().filter(|(_, (d, _))| d == device_id).map(|(id, _)| id.clone()).collect();
+        (incoming, outgoing)
+    };
+    for j in incoming {
+        journal::receive_ended(inner, &j.id);
+        emit(inner, device_id, "download", waiting_json(&j, if j.done_files == 0 { "cancelled" } else { "incomplete" }, Some("cancelled")));
+    }
+    for id in outgoing {
+        if let Some(s) = take_paused(inner, device_id, &id) {
+            end_send(inner, device_id, &s, "cancelled", Some("cancelled"), None);
+        }
+    }
+}
+
+/// At start: the folders the last run left wait for their devices.
+pub(crate) fn load(inner: &Inner) {
+    if inner.manual {
+        return;
+    }
+    let (incoming, outgoing) = journal::load(inner);
+    for j in incoming {
+        emit(inner, &j.peer.clone(), "download", waiting_json(&j, "paused", Some("interrupted")));
+    }
+    for (h, manifest) in outgoing {
+        let mut s = new_send(&h.id, h.request.clone(), h.destination.clone(), h.into, SendPhase::Queued);
+        s.root_name = h.root_name;
+        s.skipped = h.skipped;
+        s.origin = h.origin;
+        s.accepted = h.accepted;
+        for (i, (e, path)) in manifest.into_iter().enumerate() {
+            if let Some(path) = path {
+                let mime = crate::transfer::mime_for(folders::leaf(&e.path)).to_string();
+                s.sources.insert(i, (path, mime, resume::Blocks::default()));
+            }
+            s.entries.push(e);
+        }
+        let detail = send_json(&s, "paused", Some("interrupted"), None);
+        let quiet = s.download_request.is_some();
+        inner.phone.files.lock().unwrap().paused.insert(h.id, (h.peer.clone(), s));
+        if !quiet {
+            emit(inner, &h.peer, "upload", detail);
+        }
+    }
+}
+
+/// Folders that waited 24 hours end here: what arrived stays, the interrupted file goes.
+pub(crate) fn expire(inner: &Inner) {
+    let now = crate::client::now_ms();
+    let (incoming, outgoing) = {
+        let st = inner.phone.files.lock().unwrap();
+        let running = |j: &journal::Incoming| st.phones.get(&j.peer).is_some_and(|p| p.receiving.contains_key(&j.id));
+        let incoming: Vec<journal::Incoming> = st.journals.incoming.values().filter(|j| journal::expired(j.updated, now) && !running(j)).cloned().collect();
+        let late = |id: &String| st.journals.outgoing.get(id).is_none_or(|j| journal::expired(j.updated, now));
+        let outgoing: Vec<(String, String)> = st.paused.iter().filter(|(id, _)| late(id)).map(|(id, (d, _))| (d.clone(), id.clone())).collect();
+        (incoming, outgoing)
+    };
+    for j in incoming {
+        journal::receive_ended(inner, &j.id);
+        emit(inner, &j.peer.clone(), "download", waiting_json(&j, "incomplete", Some("expired")));
+    }
+    for (device, id) in outgoing {
+        if let Some(s) = take_paused(inner, &device, &id) {
+            end_send(inner, &device, &s, "failed", Some("expired"), None);
+        }
+    }
+}
+
+/// The folders of this device that wait to go on, for a host that lost their events.
+fn waiting(inner: &Inner, device_id: &str) -> Value {
+    let st = inner.phone.files.lock().unwrap();
+    let running = |id: &String| st.phones.get(device_id).is_some_and(|p| p.receiving.contains_key(id));
+    let downloads: Vec<Value> = st.journals.incoming.values().filter(|j| j.peer == device_id && !running(&j.id)).map(|j| waiting_json(j, "paused", Some("interrupted"))).collect();
+    let uploads: Vec<Value> = st.paused.values().filter(|(d, s)| d == device_id && s.download_request.is_none()).map(|(_, s)| send_json(s, "paused", Some("interrupted"), None)).collect();
+    json!({"uploads": uploads, "downloads": downloads})
 }
 
 // MARK: - A simulated phone (sim.rs): its part is in phone_files/sim.rs, outside the kinds this device speaks.
 
+mod journal;
 mod send_folder;
 mod sim;
 pub(crate) use sim::{sim_incoming, sim_receive};

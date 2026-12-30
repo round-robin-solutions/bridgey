@@ -69,7 +69,7 @@
 "reset.item.otherCaches" = "Other caches (notification icons, phone thumbnails, optimised copies, downloaded updates)";
 "reset.item.records" = "Setup, What’s new and update records, and the code model terms you accepted";
 "reset.item.remoteAudit" = "Remote control audit log";
-"reset.item.settings" = "Every setting: feature switches, per-device settings, update channel, logging switches, folder destinations, send and drop options, Mac actions lists, Focus, battery alerts and camera options. Setup runs again.";
+"reset.item.settings" = "Every setting: feature switches, per-device settings, update channel, logging switches, folder destinations, send and drop options, Mac actions lists, Focus, battery alerts, camera options, and email accounts. Setup runs again.";
 "reset.item.transfers" = "Transfer history, and sends that wait for a device";
 "reset.item.trusted" = "Trusted devices";
 "reset.keeps" = "Keeps";
@@ -246,6 +246,7 @@
 "setup.a.messages.no" = "No, load them from the phone each time";
 "setup.bundle.messages" = "Read and answer your phone’s texts here.";
 "reset.item.textMessages" = "Text messages kept on this Mac (your phone keeps them)";
+"reset.item.phonebook" = "Contacts and call history kept on this Mac";
 "setup.a.updates.earlyAuto" = "Early, all devices update automatically";
 "setup.a.updates.newestAuto" = "Newest every day, all devices update automatically";
 "setup.summary.sync" = "Settings stay the same on your devices";

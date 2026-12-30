@@ -758,6 +758,8 @@ mod resume {
     fn record() -> Value {
         let start = |name: &str, manual: bool| {
             let mut c = Config::new(name, "windows");
+            // The recording sends the file again itself.
+            c.auto_resume = false;
             c.port = 0;
             c.discovery = false;
             // The receiver never dials, so the reconnect goes through the recording proxy.

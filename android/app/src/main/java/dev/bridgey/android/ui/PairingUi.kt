@@ -14,6 +14,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +39,7 @@ import dev.bridgey.android.PairingFailure
 import dev.bridgey.android.PairingRequest
 import dev.bridgey.android.PairingState
 import dev.bridgey.android.R
+import dev.bridgey.android.guest.GuestTime
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
@@ -75,7 +80,8 @@ private val PairingCodeStyle = TextStyle(
 )
 
 class PairingSheetActions(
-    val confirm: (token: String) -> Unit = {},
+    /** The code matches; with a time, the other device is a guest here for that long. */
+    val confirm: (token: String, guestMillis: Long?) -> Unit = { _, _ -> },
     val reject: (token: String) -> Unit = {},
     val cancel: (token: String?) -> Unit = {},
     /** Try again on a failure. */
@@ -92,6 +98,8 @@ class PairingSheetActions(
 @Composable
 fun PairingSheet(state: PairingState, actions: PairingSheetActions, stillProgress: Float? = null) {
     val colors = BridgeyTheme.colors
+    // Chosen again for every code: a guest is never the answer left over from the pairing before.
+    var guest by remember((state as? PairingState.Verification)?.token) { mutableStateOf<GuestTime?>(null) }
     val content: PairingSheetContent = when (state) {
         is PairingState.Connecting -> PairingSheetContent(
             icon = namedDeviceIcon(state.peerName), tint = Tint.BLUE,
@@ -120,7 +128,7 @@ fun PairingSheet(state: PairingState, actions: PairingSheetActions, stillProgres
                 title = stringResource(R.string.pairing_remote_confirmed_title, state.peerName),
                 body = stringResource(R.string.pairing_remote_confirmed_body),
                 code = state.code,
-                primary = stringResource(R.string.pairing_codes_match) to { actions.confirm(state.token) },
+                primary = stringResource(R.string.pairing_codes_match) to { actions.confirm(state.token, guest?.millis()) },
                 secondary = stringResource(R.string.pairing_codes_differ) to { actions.reject(state.token) },
             )
             else -> PairingSheetContent(
@@ -129,14 +137,14 @@ fun PairingSheet(state: PairingState, actions: PairingSheetActions, stillProgres
                 body = state.invitedPlatform?.let { stringResource(R.string.mesh_check_body, state.peerName, invitedKindText(it)) }
                     ?: stringResource(R.string.pairing_check_body, state.peerName),
                 code = state.code,
-                primary = stringResource(R.string.pairing_codes_match) to { actions.confirm(state.token) },
+                primary = stringResource(R.string.pairing_codes_match) to { actions.confirm(state.token, guest?.millis()) },
                 secondary = stringResource(R.string.pairing_codes_differ) to { actions.reject(state.token) },
             )
         }
         is PairingState.Paired -> PairingSheetContent(
             icon = BridgeyIcons.CheckCircle, tint = Tint.GREEN,
             title = stringResource(R.string.pairing_paired_title, state.peerName),
-            body = stringResource(R.string.pairing_paired_body),
+            body = if (state.guest) "" else stringResource(R.string.pairing_paired_body),
             primary = stringResource(R.string.pairing_done) to actions.dismiss,
         )
         is PairingState.Failed -> PairingSheetContent(
@@ -174,8 +182,9 @@ fun PairingSheet(state: PairingState, actions: PairingSheetActions, stillProgres
         },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(content.body, style = BridgeyType.bodyText, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                if (content.body.isNotEmpty()) Text(content.body, style = BridgeyType.bodyText, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                 content.code?.let { PairingCode(it, quiet = content.quietCode) }
+                if (state is PairingState.Verification && !state.localConfirmed && state.invitedPlatform == null) GuestChoice(guest) { guest = it }
                 // Live while it waits; with reduced motion nothing moves, the words say it is waiting.
                 if (content.progress && stillProgress != null) {
                     LinearProgressIndicator(
@@ -243,6 +252,7 @@ fun pairingFailureText(reason: PairingFailure, peerName: String): String = when 
     PairingFailure.CODE_REJECTED -> stringResource(R.string.pairing_failed_code_rejected)
     PairingFailure.IDENTITY_CHANGED -> stringResource(R.string.pairing_failed_identity_changed, peerName)
     PairingFailure.INVALID -> stringResource(R.string.pairing_failed_invalid, peerName)
+    PairingFailure.GUEST_NETWORK -> stringResource(R.string.pairing_failed_guest_network, peerName)
 }
 
 /**

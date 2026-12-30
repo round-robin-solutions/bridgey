@@ -3,10 +3,10 @@
 **This app is not published.** It is not on the App Store or TestFlight; you can build it from this folder and run it
 in the simulator, or on your own device with your own signing team.
 
-The iOS and iPadOS app pairs with the Mac, Android and Windows apps (protocol 2), shows your devices in the
-Stream style, and sends clipboard text, links and files both ways. A Share extension sends from any app. It
-also shows and controls an Android phone's or a Mac's screen, and shows the phone's messages, files, notifications
-and calls while it is open. What iOS allows and doesn't is in [docs/ios.md](../docs/ios.md).
+The iOS and iPadOS app pairs with the Mac, Android, Windows and Linux apps (protocol 2), shows your devices in the
+Stream style, and sends clipboard text, links, files and folders both ways. A Share extension sends from any app. It
+also shows and controls an Android phone's or a Mac's screen, shares its own screen with one of your devices, and shows
+the phone's messages, files, notifications and calls while it is open. What iOS allows and doesn't is in [docs/ios.md](../docs/ios.md).
 
 ## How it is built
 
@@ -18,24 +18,28 @@ and calls while it is open. What iOS allows and doesn't is in [docs/ios.md](../d
   (`Modules/`). The library's own DNS-SD is left out: iOS needs Bonjour through the system, so
   `Shared/Core/Discovery.swift` finds devices with Network.framework and advertises this one with DNS-SD.
 - **Pairing data:** the identity and trusted devices are in the Keychain (this device only, after first unlock),
-  through the library's storage callbacks. The app and the Share extension share them through a Keychain access
-  group and an App Group. What the library keeps for features (the phone's conversations, interrupted files) goes
+  through the library's storage callbacks. The app and its two extensions share them through a Keychain access
+  group and an App Group; the extensions only read them. What the library keeps for features (the phone's conversations, interrupted files) goes
   to files only the app reads, protected until first unlock and left out of backups (`Shared/Core/HybridStore.swift`).
 - **Features:** `AppModel` runs the session and hands it to one model per feature (`ScreenModel`, `MessagesModel`,
-  `PhoneFilesModel`, `AlertsModel`), which drive `bridgey_phone` and the event kinds 23 to 36. Screen frames come
+  `PhoneFilesModel`, `AlertsModel`, `ShareScreenModel`, `MediaModel`, `CallsModel`), which drive `bridgey_phone` and the
+  event kinds from 23 on. Screen frames come
   through `bridgey_screen_frame` on their own thread, never through the event queue.
 - **Screen keys by platform:** the same feature key means different things to different apps, so each paired device
-  gets only the viewer key its platform reads that way (`ScreenRoles` in `Model/Items.swift`): `screen_draft1` and
-  `phone_control_draft1` to an Android phone, `screen_control_draft1` to a Mac, none to anything else. No app ever
-  offers to view or control an iPhone or iPad.
+  gets the viewing and sharing keys its platform reads that way (`ScreenRoles` in `Model/Items.swift`; the table is in
+  [docs/ios.md](../docs/ios.md)). No app ever offers to control an iPhone or iPad.
+- **This device's screen:** `BroadcastExtension/` is a ReplayKit Broadcast Upload extension with a connection of its own
+  (`BroadcastSession`) and a VideoToolbox encoder (`ScreenEncoder`). The app compiles those two files as well, for the unit
+  tests. `Shared/Core/BroadcastLink.swift` is how the app and the extension talk.
 - **Languages:** British English and Russian. `scripts/rr/ios-l10n.py` exports the strings, lists the ones without
   Russian, fills them in and checks; the build fails on a string without Russian.
 
 | Folder | What it is |
 | --- | --- |
 | `Bridgey/` | The app: model, settings, screens, assets, and the String Catalogs (English and Russian). |
-| `Shared/` | Used by the app and the Share extension: the core wrapper, Keychain, Bonjour, the brand. |
+| `Shared/` | Used by the app and its extensions: the core wrapper, Keychain, Bonjour, the brand. |
 | `ShareExtension/` | Share > Bridgey. |
+| `BroadcastExtension/` | Shares this device's screen. |
 | `BridgeyTests/` | Unit tests, including two real clients pairing through the Swift wrapper. |
 | `BridgeyUITests/` | Pairing with a scripted peer, and light and dark screenshots. |
 | `Config/` | Info.plists, entitlements and `Bridgey.xcconfig` (identifiers, versions, signing). |
@@ -88,20 +92,26 @@ Each has a sensible default and a switch:
 - Codes from messages, off; Also read codes in email, off;
 - Text messages, off until chosen (as on the Mac and Windows); Keep conversations, on;
 - Screens, on (the phone or Mac decides who may see and control it);
+- Share this screen, off (iOS asks each time; view only);
+- Clipboard history, off; Notification history, off (7 days, on this device only);
+- Media controls, off; Calls, off;
 - Battery, on; Find device, on;
 - Connect away from home, on;
 - Appearance, automatic;
 - Reduce motion, off (iOS's own setting always applies).
 
 Each paired device has its own Clipboard, Files, Links, Battery and Find device switches, Phone notifications and Text
-messages for a phone, Screen for a phone or a Mac, a ping, Ring and Forget.
+messages for a phone, Screen for a phone or a Mac, Share this screen, a ping, Ring, Disconnect and Forget.
+
+Permissions: Local Network, Bluetooth (linking for codes) and Camera (Take photo). Photos needs none: iOS's picker hands over
+only what is picked.
 
 ## TestFlight
 
 Not set up. With an Apple Developer team:
 
 1. Put the team ID in `Config/Signing.local.xcconfig` (see the `.example`), or pass `DEVELOPMENT_TEAM`.
-2. Register the App IDs `in.roundrobin.bridgey` and `in.roundrobin.bridgey.share`, the App Group
+2. Register the App IDs `in.roundrobin.bridgey`, `in.roundrobin.bridgey.share` and `in.roundrobin.bridgey.broadcast`, the App Group
    `group.in.roundrobin.bridgey`, and Keychain sharing (automatic signing does this on the first signed build).
 3. Create the app in App Store Connect and an API key for uploads.
 4. Answer export compliance: Bridgey encrypts its own connections (AES-GCM, ECDH, ECDSA).

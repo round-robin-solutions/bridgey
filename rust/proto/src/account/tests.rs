@@ -943,7 +943,16 @@ fn a_phone_approves_over_tailscale_and_a_computer_checks() {
     assert_eq!(mac.members().len(), 2);
     // The computer checked it on a connection of its own, which is gone. The next time they meet the PC asks, and is told.
     let reply = mac.ok(json!({"op": "vouched", "device": pc.peer()}));
-    carry(&mut [&mut mac, &mut phone, &mut pc], 0, &reply, &[(0, 2)]);
+    let mut by_phone = Sim { who: Identity::new(3), me: pc.me.clone(), state: pc.state.clone(), now: pc.now, news: vec![], trust: Value::Null, status: Value::Null };
+    std::mem::swap(&mut by_phone.who, &mut pc.who);
+    let (mac_was, phone_was) = (mac.state.clone(), phone.state.clone());
+    // The phone that approved it hears of the check and passes the list on.
+    carry(&mut [&mut mac, &mut phone, &mut by_phone], 0, &reply, &[(0, 2)]);
+    assert_eq!((by_phone.members().len(), by_phone.status["keyMissing"].clone()), (3, json!(false)));
+    std::mem::swap(&mut by_phone.who, &mut pc.who);
+    (mac.state, phone.state) = (mac_was, phone_was);
+    // Without the phone, the computer that checked it tells it.
+    carry(&mut [&mut mac, &mut phone, &mut pc], 0, &reply, &[(0, 2), (1, 2)]);
     assert_eq!(pc.status["state"], "waiting");
     meet(&mut [&mut mac, &mut phone, &mut pc], 0, 2);
     for d in [&mac, &phone, &pc] {

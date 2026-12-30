@@ -82,7 +82,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var pairingRequest: PairingRequest?
     @Published private(set) var localNetwork: DiscoveryHealth = .idle
     @Published private(set) var running = false
-    @Published var notice: String?
+    @Published var notice: String? { didSet { if notice != oldValue, !keepsUndo { undo = nil } } }
+    /// Takes back what the notice is about.
+    @Published private(set) var undo: (() -> Void)?
+    private var keepsUndo = false
+    /// Sent to a device that is away: they go when it is back, for up to a day.
+    @Published private(set) var waiting: [WaitingGroup] = []
+    @Published private(set) var batches: [UUID: SendBatch] = [:]
+    @Published private(set) var folders: [FolderSend] = []
     @Published var draft = ""
     @Published var targetID: String? {
         didSet { if let targetID { settings.lastDeviceID = targetID } }
@@ -94,14 +101,27 @@ final class AppModel: ObservableObject {
     let messages = MessagesModel()
     let phoneFiles = PhoneFilesModel()
     let alerts = AlertsModel()
-    private var features: [SessionFeature] { [screen, messages, phoneFiles, alerts] }
+    let share: ShareScreenModel
+    let media = MediaModel()
+    let calls = CallsModel()
+    let clips: ClipboardHistoryModel
+    let alertHistory: AlertHistoryModel
+    private var features: [SessionFeature] { [screen, messages, phoneFiles, alerts, share, media, calls] }
+    /// Devices the client keeps off now.
+    private var held: Set<String> = []
+    /// Which way each device sees this one's screen, as the client was told.
+    private var lanes: [String: String] = [:]
 
-    init(settings: AppSettings, options: LaunchOptions = .current, system: SystemServices = LiveSystemServices(), activityFile: URL? = AppModel.defaultActivityFile, makeClient: @escaping ClientFactory) {
+    init(settings: AppSettings, options: LaunchOptions = .current, system: SystemServices = LiveSystemServices(), activityFile: URL? = AppModel.defaultActivityFile, broadcast: BroadcastLink = BroadcastLink(), makeClient: @escaping ClientFactory) {
         self.settings = settings
         self.options = options
         self.system = system
         self.activityFile = options.ephemeral || options.demo != nil ? nil : activityFile
         self.makeClient = makeClient
+        let keeps = !options.ephemeral && options.demo == nil
+        share = ShareScreenModel(link: broadcast)
+        clips = ClipboardHistoryModel(settings: settings, file: keeps ? .named("clipboard.json") : HistoryFile(url: nil))
+        alertHistory = AlertHistoryModel(settings: settings, file: keeps ? .named("alerts.json") : HistoryFile(url: nil))
         targetID = settings.lastDeviceID
         loadActivity()
         for feature in features { feature.attach(self) }
@@ -125,6 +145,9 @@ final class AppModel: ObservableObject {
         var core = CoreOptions(deviceName: settings.deviceName)
         core.port = options.port
         core.receiveDirectory = settings.files ? SharedStorage.receivedFiles : nil
+        share.refresh()
+        clips.prune()
+        alertHistory.prune()
         let relay = EventRelay(self)
         do {
             client = try makeClient(core) { event in relay.post(event) }
@@ -134,8 +157,17 @@ final class AppModel: ObservableObject {
                 : error.localizedDescription
             return
         }
+        // First of all: a device the broadcast extension has a session with must not hear from this client.
+        held = []
+        lanes = [:]
+        applyHolds()
+        try? client?.setMediaViewer(true)
+        // Single files that were cut off are this app's to send again (waitForDevice), so they never go twice; the client goes on
+        // with folders by itself.
+        try? client?.resumeFoldersOnly()
         running = true
         for feature in features { feature.clientChanged(client) }
+        reloadWaiting()
         applyDefaults()
         refresh()
         for device in options.found { found(device) }
@@ -180,6 +212,11 @@ final class AppModel: ObservableObject {
         client?.stop()
         client = nil
         running = false
+        // iOS lets no file finish once the app is suspended: what was on its way goes on when the app is back, from where it
+        // stopped.
+        for transfer in transfers where !transfer.incoming { _ = waitForDevice(transfer) }
+        batches = [:]
+        folders = []
         for feature in features { feature.clientChanged(nil) }
         path = []
         nearby = []
@@ -201,7 +238,8 @@ final class AppModel: ObservableObject {
     }
 
     /// This device's switches for devices without their own, from Settings. The screen keys are per device
-    /// (`applyScreenRoles`); media is never offered: iOS doesn't let an app control what other apps play.
+    /// (`applyDeviceKeys`), and so are media and calls: a computer's player shows here and calls go through a phone. This
+    /// device never offers a player: iOS doesn't let an app control what other apps play.
     var featureDefaults: [(String, Bool)] {
         let s = settings
         return [
@@ -238,20 +276,46 @@ final class AppModel: ObservableObject {
         // Tests and screenshots never reach the control service.
         let away = settings.connectAway && !options.ephemeral && options.demo == nil
         try? client.setConnect(away, controlURL: away ? Edition.connectControlURL : nil)
-        applyScreenRoles()
+        applyDeviceKeys()
     }
 
-    /// Each device gets only the screen key its platform reads as "this device wants to see your screen"
-    /// (ScreenRoles), unless Screens is off here or for that device.
-    func applyScreenRoles() {
+    /// What depends on a device's platform: which screen keys it gets (ScreenRoles), whether its player shows here, and calls
+    /// through it.
+    func applyDeviceKeys() {
         guard let client else { return }
         for device in devices {
-            let wanted = settings.screens && !settings.screensOff.contains(device.id)
-            for (key, on) in ScreenRoles.keys(platform: device.platform, wanted: wanted) where (device.local[key] ?? false) != on {
+            let view = settings.screens && !settings.screensOff.contains(device.id)
+            let shares = settings.shareScreen && !settings.shareScreenOff.contains(device.id)
+            // The lane first, so a request that comes as soon as the key shows is a viewer's.
+            let lane = shares ? ShareLane.of(platform: device.platform)?.rawValue ?? "off" : "off"
+            if (lanes[device.id] ?? "off") != lane {
+                lanes[device.id] = lane
+                _ = client.phone(.share, deviceID: device.id, command: ["op": "role", "lane": lane])
+            }
+            var keys = ScreenRoles.keys(platform: device.platform, view: view, share: shares)
+            keys["media"] = settings.mediaControls && device.isComputer
+            keys["dialer_draft1"] = settings.callsWindow && device.isPhone
+            for (key, on) in keys where (device.local[key] ?? false) != on {
                 try? client.setFeature(deviceID: device.id, key: key, on: on)
                 update(device.id) { $0.local[key] = on }
             }
         }
+    }
+
+    /// Keeps off the devices the person disconnected, and the one the broadcast extension shares the screen with.
+    func applyHolds() {
+        guard let client else { return }
+        var wanted = settings.disconnected
+        if let busy = share.busyDevice { wanted.insert(busy) }
+        for id in held.subtracting(wanted) { try? client.hold(id, on: false) }
+        for id in wanted.subtracting(held) { try? client.hold(id, on: true) }
+        held = wanted
+    }
+
+    /// Disconnect keeps a device off, also after Bridgey restarts, until Connect.
+    func setConnected(_ device: DeviceItem, _ on: Bool) {
+        if on { settings.disconnected.remove(device.id) } else { settings.disconnected.insert(device.id) }
+        applyHolds()
     }
 
     func renamed() {
@@ -274,7 +338,7 @@ final class AppModel: ObservableObject {
         }
         refreshNearby(snapshot)
         fixTarget()
-        applyScreenRoles()
+        applyDeviceKeys()
     }
 
     private func refreshNearby(_ given: CoreSnapshot? = nil) {
@@ -360,11 +424,12 @@ final class AppModel: ObservableObject {
                 $0.remote = Self.map(e.extra)
                 if $0.remote?["battery"] != true { $0.battery = nil }
             }
-            applyScreenRoles()
+            applyDeviceKeys()
             sendOutbox(to: id)
         case .clipboard:
             guard let text = e.text else { break }
             if settings.copyReceivedText { system.copy(text) }
+            clips.record(text, deviceName: name(of: e.deviceID), received: true)
             add(ActivityItem(direction: .received, kind: .text, deviceName: name(of: e.deviceID), value: text))
         case .clipboardSent, .linkSent:
             finishRequest(e.id, status: SendStatus(rawValue: e.status) ?? .failed, link: e.kind == .linkSent)
@@ -395,6 +460,11 @@ final class AppModel: ObservableObject {
         case .fileFailed:
             let transfer = transfers.first { $0.id == e.id }
             transfers.removeAll { $0.id == e.id }
+            // The device went away: the file goes on when it is back.
+            if e.status != 1, let transfer, ["interrupted", "not_connected", "stopped"].contains(e.text), waitForDevice(transfer) {
+                finishBatch(transfer)
+                break
+            }
             let reason = Self.fileFailure(e.text ?? "", limitGB: device(e.deviceID)?.fileLimitGB ?? 10)
             if e.status == 1 {
                 // A cancel from this end already says so; anything else is worth a row.
@@ -407,9 +477,12 @@ final class AppModel: ObservableObject {
         case .battery:
             guard let id = e.deviceID else { break }
             update(id) { $0.battery = e.status >= 0 ? BatteryLevel(level: Int(e.status), charging: e.id == 1) : nil }
+        case .phoneFiles:
+            // A folder from here (send_folder). The rest is PhoneFilesModel's.
+            if e.name == "upload" { folderChanged(e.json, from: e.deviceID) }
         case .findRequested, .findState, .notification, .notificationRemoved, .codesStatus, .codesAdvertise, .mediaCommand,
-             .connectState, .sms, .calls, .phoneFiles, .screen, .display:
-            // The features handle these (AlertsModel, MessagesModel, PhoneFilesModel, ScreenModel).
+             .connectState, .sms, .calls, .screen, .display, .share, .media:
+            // The features handle these (AlertsModel, MessagesModel, CallsModel, ScreenModel, ShareScreenModel, MediaModel).
             break
         case .link:
             guard let text = e.text, let url = URL(string: text) else { break }
@@ -446,6 +519,7 @@ final class AppModel: ObservableObject {
         case "changed": String(localized: "The file changed while Bridgey was reading it. Try again when it has finished.")
         case "too_large": tooLarge(limitGB)
         case "interrupted", "not_connected", "stopped": String(localized: "The connection ended first.")
+        case "expired": String(localized: "Waited 24 hours")
         default: String(localized: "It didn’t finish.")
         }
     }
@@ -478,8 +552,11 @@ final class AppModel: ObservableObject {
     }
 
     private func finishFile(_ transfer: UInt64, transfer item: TransferItem?, failure: String?) {
+        if let item { finishBatch(item) }
+        guard let i = activity.firstIndex(where: { $0.request == transfer }) else { return removeSendCopy(transfer) }
+        // Kept for Try again while Bridgey is open.
+        if failure != nil, let copy = sendCopies.removeValue(forKey: transfer) { retryCopies[activity[i].id] = copy }
         removeSendCopy(transfer)
-        guard let i = activity.firstIndex(where: { $0.request == transfer }) else { return }
         activity[i].request = nil
         activity[i].outcome = failure == nil ? .delivered : .failed
         activity[i].detail = failure
@@ -506,9 +583,49 @@ final class AppModel: ObservableObject {
         saveActivity()
     }
 
-    func copy(_ item: ActivityItem) {
-        system.copy(item.value)
+    /// Takes a row off the list, with Undo.
+    func remove(_ item: ActivityItem) {
+        guard let i = activity.firstIndex(where: { $0.id == item.id }) else { return }
+        activity.remove(at: i)
+        saveActivity()
+        say(String(localized: "Deleted")) { [weak self] in
+            guard let self else { return }
+            activity.insert(item, at: min(i, activity.count))
+            saveActivity()
+        }
     }
+
+    /// A notice with Undo.
+    func say(_ text: String, undo: @escaping () -> Void) {
+        keepsUndo = true
+        notice = text
+        self.undo = undo
+        keepsUndo = false
+    }
+
+    func canRetry(_ item: ActivityItem) -> Bool {
+        guard item.outcome == .failed, item.direction == .sent, device(item.deviceID) != nil else { return false }
+        return item.kind != .file || retryCopies[item.id] != nil
+    }
+
+    /// Sends a failed item again; a new row takes its place.
+    func retry(_ item: ActivityItem) {
+        guard canRetry(item), let device = self.device(item.deviceID) else { return }
+        switch item.kind {
+        case .text: guard sendText(item.value, to: device) else { return }
+        case .link: guard sendLink(item.value, to: device) else { return }
+        case .file:
+            guard let copy = retryCopies.removeValue(forKey: item.id) else { return }
+            sendFiles([copy], to: device)
+            try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+        }
+        activity.removeAll { $0.id == item.id }
+        saveActivity()
+    }
+
+    func copy(_ item: ActivityItem) { copyText(item.value) }
+
+    func copyText(_ text: String) { system.copy(text) }
 
     /// A received file in the Files folder, if it is still there.
     func fileURL(_ item: ActivityItem) -> URL? {
@@ -537,7 +654,8 @@ final class AppModel: ObservableObject {
         guard !text.isEmpty else { return false }
         do {
             let request = try requireClient().sendClipboard(device.id, text: text)
-            add(ActivityItem(direction: .sent, kind: .text, deviceName: device.name, value: text, outcome: .sending, request: request))
+            clips.record(text, deviceName: device.name, received: false)
+            add(ActivityItem(direction: .sent, kind: .text, deviceName: device.name, deviceID: device.id, value: text, outcome: .sending, request: request))
             return true
         } catch {
             notice = message(error, feature: String(localized: "Clipboard"), device: device)
@@ -549,7 +667,7 @@ final class AppModel: ObservableObject {
     func sendLink(_ url: String, to device: DeviceItem) -> Bool {
         do {
             let request = try requireClient().sendLink(device.id, url: url)
-            add(ActivityItem(direction: .sent, kind: .link, deviceName: device.name, value: url, outcome: .sending, request: request))
+            add(ActivityItem(direction: .sent, kind: .link, deviceName: device.name, deviceID: device.id, value: url, outcome: .sending, request: request))
             return true
         } catch {
             notice = message(error, feature: String(localized: "Links"), device: device)
@@ -561,9 +679,17 @@ final class AppModel: ObservableObject {
     static func tooLarge(_ limitGB: Int) -> String { String(localized: "Too large: Bridgey sends files up to \(limitGB) GB") }
 
     /// Files picked in the document picker or shared in: copied first (the picker's access ends, iCloud files are
-    /// downloaded), then sent one at a time. A file over the device's limit is refused before it is copied.
-    func sendFiles(_ urls: [URL], to device: DeviceItem) {
-        for url in urls {
+    /// downloaded), then sent in order, several under one card. A file over the device's limit is refused before it is
+    /// copied. For a device that is away they wait. Returns how many were dealt with: fewer than given when the device went
+    /// away meanwhile.
+    @discardableResult
+    func sendFiles(_ urls: [URL], to device: DeviceItem) -> Int {
+        guard device.connected else {
+            keepForLater(urls, for: device)
+            return urls.count
+        }
+        let batch = urls.count > 1 ? UUID() : nil
+        for (index, url) in urls.enumerated() {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(size) > device.fileLimitBytes {
@@ -580,24 +706,139 @@ final class AppModel: ObservableObject {
                 copied = nil
                 sendCopies[transfer] = copy
                 let size = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { UInt64($0) } ?? 0
-                transfers.append(TransferItem(id: transfer, deviceID: device.id, deviceName: device.name, name: url.lastPathComponent, incoming: false, total: size))
-                add(ActivityItem(direction: .sent, kind: .file, deviceName: device.name, value: url.lastPathComponent, outcome: .sending, request: transfer))
+                transfers.append(TransferItem(id: transfer, deviceID: device.id, deviceName: device.name, name: url.lastPathComponent, incoming: false, total: size, batch: batch))
+                if let batch { batches[batch, default: SendBatch(deviceName: device.name, total: 0)].total += 1 }
+                add(ActivityItem(direction: .sent, kind: .file, deviceName: device.name, deviceID: device.id, value: url.lastPathComponent, outcome: .sending, request: transfer))
             } catch let core as CoreError where core.code == CoreError.tooLarge {
                 notice = Self.tooLarge(device.fileLimitGB)
             } catch {
                 notice = message(error, feature: String(localized: "Files"), device: device)
-                return
+                return index
+            }
+        }
+        return urls.count
+    }
+
+    private var sendCopies: [UInt64: URL] = [:]
+    /// Copies of files that failed, by their row, for Try again.
+    private var retryCopies: [UUID: URL] = [:]
+
+    private func finishBatch(_ transfer: TransferItem) {
+        guard let batch = transfer.batch else { return }
+        batches[batch]?.finished += 1
+        if !transfers.contains(where: { $0.batch == batch }) { batches[batch] = nil }
+    }
+
+    func cancelBatch(_ batch: UUID) {
+        for transfer in transfers where transfer.batch == batch { cancel(transfer) }
+    }
+
+    // MARK: Things that wait for a device
+
+    private func keepForLater(_ urls: [URL], for device: DeviceItem) {
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let copy = try Self.copyForSending(url)
+                defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
+                try Outbox.add(OutboxItem(deviceID: device.id, deviceName: device.name, kind: .file, value: Outbox.safeFileName(url.lastPathComponent)), file: copy)
+            } catch {
+                notice = String(localized: "The file couldn’t be read.")
+            }
+        }
+        reloadWaiting()
+    }
+
+    /// A file whose device went away part way waits for it instead of failing. False when there is no copy to keep.
+    private func waitForDevice(_ transfer: TransferItem) -> Bool {
+        guard let copy = sendCopies[transfer.id] else { return false }
+        let item = OutboxItem(deviceID: transfer.deviceID, deviceName: transfer.deviceName, kind: .file, value: Outbox.safeFileName(transfer.name))
+        guard (try? Outbox.add(item, file: copy)) != nil else { return false }
+        removeSendCopy(transfer.id)
+        activity.removeAll { $0.request == transfer.id }
+        reloadWaiting()
+        return true
+    }
+
+    func reloadWaiting() {
+        guard options.demo == nil else { return }
+        let groups = Dictionary(grouping: Outbox.items(), by: \.deviceID)
+        waiting = groups.map { id, items in
+            WaitingGroup(deviceID: id, deviceName: device(id)?.name ?? items[0].deviceName, items: items)
+        }
+        .sorted { $0.deviceName < $1.deviceName }
+    }
+
+    func cancelWaiting(_ group: WaitingGroup) {
+        group.items.forEach(Outbox.remove)
+        reloadWaiting()
+    }
+
+    // MARK: Folders
+
+    /// A whole folder, copied first; bridgey_core leaves hidden and system files out and says how far it has got.
+    func sendFolder(_ url: URL, to device: DeviceItem) {
+        Task {
+            do {
+                let copy = try await Task.detached { () throws -> URL in
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    return try Self.copyForSending(url)
+                }.value
+                let answer = client?.phone(.phoneFiles, deviceID: device.id, command: ["op": "send_folder", "path": copy.path]) ?? [:]
+                guard let id = answer["uploadId"] as? String else {
+                    try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+                    notice = answer["error"] as? String == "feature_off"
+                        ? String(localized: "\(device.name) doesn’t take folders.") : String(localized: "\(device.name) isn’t connected.")
+                    return
+                }
+                folderCopies[id] = copy.deletingLastPathComponent()
+                folders.append(FolderSend(id: id, deviceID: device.id, deviceName: device.name, name: url.lastPathComponent))
+            } catch {
+                notice = String(localized: "The folder couldn’t be read.")
             }
         }
     }
 
-    private var sendCopies: [UInt64: URL] = [:]
+    private var folderCopies: [String: URL] = [:]
+
+    private func folderChanged(_ json: [String: Any], from deviceID: String?) {
+        guard let id = json["uploadId"] as? String else { return }
+        let paused = json["state"] as? String == "paused"
+        // One from before iOS suspended Bridgey. Phone files shows its own uploads (they name a destination).
+        if paused, !folders.contains(where: { $0.id == id }), !(json["destination"] is [String: Any]), let deviceID, let root = json["rootName"] as? String {
+            folders.append(FolderSend(id: id, deviceID: deviceID, deviceName: name(of: deviceID), name: root))
+        }
+        guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[i].paused = paused
+        func number(_ key: String) -> Int64 { (json[key] as? NSNumber)?.int64Value ?? 0 }
+        folders[i].files = Int(number("files"))
+        folders[i].done = Int(number("filesDone"))
+        folders[i].bytes = number("bytes")
+        folders[i].total = number("total")
+        let outcome: String?
+        switch json["state"] as? String {
+        case "queued", "hashing", "offered", "waiting", "sending", "finishing", "paused": return
+        case "done": outcome = nil
+        case "incomplete": outcome = String(localized: "\(folders[i].done) of \(folders[i].files) files arrived.")
+        case "cancelled": outcome = String(localized: "Cancelled.")
+        default: outcome = Self.fileFailure(json["error"] as? String ?? "")
+        }
+        let folder = folders.remove(at: i)
+        if let copy = folderCopies.removeValue(forKey: id) { try? FileManager.default.removeItem(at: copy) }
+        add(ActivityItem(direction: .sent, kind: .file, deviceName: folder.deviceName, deviceID: folder.deviceID, value: folder.name, outcome: outcome == nil ? .delivered : .failed, detail: outcome))
+    }
+
+    func cancel(_ folder: FolderSend) {
+        _ = client?.phone(.phoneFiles, deviceID: folder.deviceID, command: ["op": "cancel_upload", "uploadId": folder.id])
+    }
 
     private func removeSendCopy(_ transfer: UInt64) {
         if let url = sendCopies.removeValue(forKey: transfer) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     }
 
-    static func copyForSending(_ url: URL) throws -> URL {
+    nonisolated static func copyForSending(_ url: URL) throws -> URL {
         let folder = SharedStorage.sendCopies.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(url.lastPathComponent)
@@ -654,17 +895,21 @@ final class AppModel: ObservableObject {
     /// Items the Share extension couldn't send go once their device is connected.
     func sendOutbox(to deviceID: String) {
         guard let device = devices.first(where: { $0.id == deviceID }), device.connected, device.remote != nil else { return }
-        for item in Outbox.items() where item.deviceID == deviceID {
-            let ok: Bool
+        let items = Outbox.items().filter { $0.deviceID == deviceID }
+        guard !items.isEmpty else { return }
+        for item in items {
             switch item.kind {
-            case .text: ok = device.clipboardReady && sendText(item.value, to: device)
-            case .link: ok = device.linksReady && sendLink(item.value, to: device)
-            case .file:
-                ok = device.filesReady
-                if ok { sendFiles([Outbox.file(of: item)], to: device) }
+            case .text: if device.clipboardReady, sendText(item.value, to: device) { Outbox.remove(item) }
+            case .link: if device.linksReady, sendLink(item.value, to: device) { Outbox.remove(item) }
+            case .file: break
             }
-            if ok { Outbox.remove(item) }
         }
+        let files = items.filter { $0.kind == .file }
+        if device.filesReady, !files.isEmpty {
+            // Each is copied again as it is handed over, so those waiting can go. Any not handed over goes on waiting.
+            files.prefix(sendFiles(files.map(Outbox.file(of:)), to: device)).forEach(Outbox.remove)
+        }
+        reloadWaiting()
     }
 
     // MARK: Pairing
@@ -756,7 +1001,13 @@ final class AppModel: ObservableObject {
     /// Screen for one device (Device settings): its key follows Settings > Screens unless turned off here.
     func setScreen(_ device: DeviceItem, on: Bool) {
         if on { settings.screensOff.remove(device.id) } else { settings.screensOff.insert(device.id) }
-        applyScreenRoles()
+        applyDeviceKeys()
+    }
+
+    /// Whether one device may ask to see this screen, while Settings > Share this screen is on.
+    func setShareScreen(_ device: DeviceItem, on: Bool) {
+        if on { settings.shareScreenOff.remove(device.id) } else { settings.shareScreenOff.insert(device.id) }
+        applyDeviceKeys()
     }
 
     /// A device's name for messages, or "a device".
@@ -771,8 +1022,14 @@ final class AppModel: ObservableObject {
 
     func forget(_ device: DeviceItem) {
         settings.screensOff.remove(device.id)
+        settings.shareScreenOff.remove(device.id)
+        settings.disconnected.remove(device.id)
+        held.remove(device.id)
+        lanes[device.id] = nil
         try? client?.forget(device.id)
         devices.removeAll { $0.id == device.id }
+        for item in Outbox.items() where item.deviceID == device.id { Outbox.remove(item) }
+        reloadWaiting()
         if targetID == device.id { targetID = nil }
         fixTarget()
     }
@@ -785,6 +1042,8 @@ final class AppModel: ObservableObject {
         self.links = links
         localNetwork = .browsing
     }
+
+    func showDemo(waiting: [WaitingGroup]) { self.waiting = waiting }
 
     func showDemoCode() {
         pairing = .code(pairing: 1, name: "Living room iPad", code: "744419")

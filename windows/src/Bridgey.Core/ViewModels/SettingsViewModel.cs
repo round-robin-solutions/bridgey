@@ -384,6 +384,55 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         CallsChanged?.Invoke();
     }
 
+    public const string ContactsKey = "contacts_sync_draft1";
+    public const string CallHistoryKey = "call_history_sync_draft1";
+    /// <summary>The two copies this PC may keep of a phone, each with its own switch and allowed phones.</summary>
+    public static IReadOnlyList<string> PhonebookKeys { get; } = [ContactsKey, CallHistoryKey];
+
+    /// <summary>Contacts or Call history, or a phone's allowance for one of them, changed.</summary>
+    public event Action? PhonebookChanged;
+
+    public bool ContactsSync
+    {
+        get => settings.ContactsSync;
+        set
+        {
+            if (value == settings.ContactsSync) return;
+            settings.ContactsSync = value;
+            Changed();
+            Raise();
+            PhonebookChanged?.Invoke();
+        }
+    }
+
+    public bool CallHistorySync
+    {
+        get => settings.CallHistorySync;
+        set
+        {
+            if (value == settings.CallHistorySync) return;
+            settings.CallHistorySync = value;
+            Changed();
+            Raise();
+            PhonebookChanged?.Invoke();
+        }
+    }
+
+    private List<string> PhonebookPhones(string key) => key == ContactsKey ? settings.ContactsSyncAllowed : settings.CallHistorySyncAllowed;
+
+    public bool IsPhonebookOn(string key) => key == ContactsKey ? settings.ContactsSync : settings.CallHistorySync;
+
+    public bool IsPhonebookAllowed(string key, string deviceId) => PhonebookPhones(key).Contains(deviceId);
+
+    public void SetPhonebookAllowed(string key, string deviceId, bool on)
+    {
+        if (on == IsPhonebookAllowed(key, deviceId)) return;
+        if (on) PhonebookPhones(key).Add(deviceId);
+        else PhonebookPhones(key).Remove(deviceId);
+        Changed();
+        PhonebookChanged?.Invoke();
+    }
+
     /// <summary>The SIM to call from: ask, sim1 or sim2.</summary>
     public string CallsSim => settings.CallsSim is "sim1" or "sim2" ? settings.CallsSim : "ask";
 

@@ -79,6 +79,8 @@ final class MigrationSettingsTests: XCTestCase {
         globals[.callQuiet] = false
         // The Calls window starts off everywhere, and each phone needs its own permission.
         globals[.dialer] = false
+        globals[.contactsSync] = false
+        globals[.callHistorySync] = false
         XCTAssertEqual(settings.globalFeatures, globals, label, file: file, line: line)
         var phoneA: [BridgeyFeature: Bool] = [.notifications: false, .calls: true]
         if release >= 9 { phoneA[.remoteInput] = true }

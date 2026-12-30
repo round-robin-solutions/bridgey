@@ -48,12 +48,20 @@ private struct NotificationCard: View {
     @EnvironmentObject private var alerts: AlertsModel
     @Environment(\.brand) private var c
     @FocusState private var replying: Bool
+    @State private var open = false
 
     var body: some View {
         CardShell {
             HStack(alignment: .top, spacing: 12) {
                 AppIcon(data: alert.icon, symbol: alert.code == nil ? "bell" : "key")
                 VStack(alignment: .leading, spacing: 3) {
+                    if !alert.title.isEmpty {
+                        Text(alert.title).font(.subheadline.weight(.semibold)).foregroundStyle(c.on).lineLimit(open ? nil : 2)
+                    }
+                    if !alert.text.isEmpty {
+                        Text(alert.text).font(.subheadline).foregroundStyle(c.on).lineLimit(open ? nil : 5)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     HStack(spacing: 4) {
                         Text(alert.source)
                         Text("·")
@@ -62,14 +70,9 @@ private struct NotificationCard: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(c.on2)
                     .lineLimit(1)
-                    if !alert.title.isEmpty {
-                        Text(alert.title).font(.subheadline.weight(.semibold)).foregroundStyle(c.on).lineLimit(2)
-                    }
-                    if !alert.text.isEmpty {
-                        Text(alert.text).font(.subheadline).foregroundStyle(c.on).lineLimit(5)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { open.toggle() }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("alert.content")
                 Spacer(minLength: 0)

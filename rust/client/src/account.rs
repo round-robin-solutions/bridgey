@@ -54,6 +54,8 @@ pub(crate) struct State {
     /// confirm one, with the session and time of that look.
     differs: Mutex<HashMap<String, String>>,
     refused: Mutex<HashMap<String, (u64, Instant, &'static str)>>,
+    /// What the last look over Tailscale found, so the host hears of a change and not of every look.
+    found: Mutex<Value>,
     /// A restore whose box the service has not taken yet. Nothing of it is kept until it has.
     restoring: Mutex<Option<String>>,
 }
@@ -203,7 +205,7 @@ impl Inner {
     /// One of the person's own devices, as far as this one knows: never a server, and not a device paired by a link that
     /// has been given nothing, unless a person compared its code just now or it is on the list.
     pub(crate) fn account_eligible(&self, d: &TrustedDevice) -> bool {
-        d.platform.as_deref() != Some("cli") && (!d.by_invite() || d.usual_features || d.account.is_some() || self.account.fresh.lock().unwrap().contains(&d.device_id))
+        !d.guest && d.platform.as_deref() != Some("cli") && (!d.by_invite() || d.usual_features || d.account.is_some() || self.account.fresh.lock().unwrap().contains(&d.device_id))
     }
 
     /// `account` in the snapshot.
@@ -318,6 +320,9 @@ impl Inner {
         let named: HashSet<String> = members.iter().filter_map(peer).chain(waiting.iter().cloned()).map(|(id, _)| id).collect();
         let marked: Vec<(String, String)> = self.trust.lock().unwrap().all().iter().filter_map(|d| Some((d.device_id.clone(), d.account.clone()?))).collect();
         for (id, mark) in marked.into_iter().filter(|(id, _)| !named.contains(id)) {
+            if mark == "device" {
+                continue;
+            }
             if mark == "code" {
                 self.account_edit(&id, |d| d.account = None);
             } else {
@@ -333,7 +338,9 @@ impl Inner {
                         phone::emit(self, Area::Account, &id, "key_differs", 0, json!({"deviceId": id, "name": d.name}));
                     }
                 }
-                Some(d) if d.account.as_deref().is_some_and(|a| a != "waiting") => {}
+                // Here for a while only. When that ends it comes back as what the list says.
+                Some(d) if d.guest => {}
+                Some(d) if d.account_scope() == Some("all") => {}
                 Some(d) => {
                     // Paired here before, or checked just now.
                     let checked = d.waiting();
@@ -416,9 +423,18 @@ impl Inner {
             return;
         }
         if op["scope"] == "device" {
-            self.account_edit(id, |d| own_device(d, true));
+            self.account_only_here(id);
         }
         self.account_check_waiting();
+    }
+
+    /// Only this device: an ordinary pairing on both ends, with what every new device starts without.
+    fn account_only_here(&self, id: &str) {
+        self.account_edit(id, |d| {
+            own_device(d, true);
+            d.account = Some("device".into());
+        });
+        self.send_policy(id);
     }
 
     fn account_news(&self, news: Vec<Value>) {
@@ -435,11 +451,7 @@ impl Inner {
                 }
             }
             if what == "joined" && n["scope"] == "device" {
-                // The one device this one joined, by the code a person compared.
-                let fresh: Vec<String> = self.account.fresh.lock().unwrap().iter().cloned().collect();
-                for id in fresh {
-                    self.account_edit(&id, |d| own_device(d, true));
-                }
+                self.account_only_here(&id);
             }
             if what == "join_request" {
                 let yes = self.account.yes.lock().unwrap().remove(&id).filter(|(_, at)| at.elapsed() < YES_WAITS);
@@ -592,11 +604,7 @@ impl Inner {
             let me = self.arc();
             self.rt.spawn(async move {
                 let status = crate::tailscale::status_full().await;
-                let state = match &status {
-                    Ok(s) if s["BackendState"] == "Running" => "running",
-                    _ if crate::tailscale::installed() => "not_running",
-                    _ => "not_installed",
-                };
+                let why = if status.as_ref().is_ok_and(|s| s["BackendState"] == "Running") { None } else { Some(crate::tailscale::trouble().await) };
                 let mut found = Vec::new();
                 for (name, os, ips) in status.as_ref().map(bridgey_connect_proto::tailnet::own_devices).unwrap_or_default().into_iter().take(32) {
                     let Some(ip) = ips.iter().copied().min_by_key(IpAddr::is_ipv6) else { continue };
@@ -617,19 +625,27 @@ impl Inner {
                 }
                 for (id, _) in checks {
                     // Beside any connection the two have on the local network, which goes on.
-                    for addr in &addrs {
-                        me.account_probe(&id, *addr).await;
+                    for addr in addrs.iter().copied() {
+                        let (me, id) = (me.clone(), id.clone());
+                        me.clone().rt.spawn(async move { me.account_probe(&id, addr).await });
                     }
                 }
-                if asked {
-                    let devices: Vec<Value> = found.iter().map(|(name, platform, addr)| json!({"name": name, "platform": platform, "host": addr.ip().to_string(), "port": addr.port(), "paired": me.knows_address(addr.ip())})).collect();
-                    phone::emit(&me, Area::Account, "", "tailscale", 0, json!({"state": state, "devices": devices}));
+                let devices: Vec<Value> = found.iter().map(|(name, platform, addr)| json!({"name": name, "platform": platform, "host": addr.ip().to_string(), "port": addr.port(), "paired": me.knows_address(addr.ip())})).collect();
+                let state = match why {
+                    None => "running",
+                    Some("not_installed") => "not_installed",
+                    Some(_) => "not_running",
+                };
+                let answer = json!({"state": state, "why": why, "devices": devices});
+                let was = std::mem::replace(&mut *me.account.found.lock().unwrap(), answer.clone());
+                if asked || was != answer {
+                    phone::emit(&me, Area::Account, "", "tailscale", 0, answer);
                 }
             });
         }
         #[cfg(any(target_os = "ios", target_os = "android"))]
         if asked {
-            phone::emit(self, Area::Account, "", "tailscale", 0, json!({"state": "unknown", "devices": []}));
+            phone::emit(self, Area::Account, "", "tailscale", 0, json!({"state": "unknown", "why": null, "devices": []}));
         }
     }
 }

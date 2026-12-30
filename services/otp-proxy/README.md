@@ -1,6 +1,6 @@
 # Bridgey OTP proxy
 
-A tiny Cloudflare Worker for Bridgey by Round Robin. When the person has chosen cloud reading, the Mac or Android app sends the text of one SMS that probably holds a one-time code. The Worker asks Cloudflare Workers AI which token is the code and returns JSON. The Workers AI binding lives on the server, so no API key ships in the app.
+A tiny Cloudflare Worker for Bridgey by Round Robin. While cloud reading is on (chosen on the Mac; on the phone it comes on with codes and can be switched off), the app sends the text of one SMS that probably holds a one-time code. The phone leaves out the sender, links and long numbers. The Worker asks Cloudflare Workers AI which token is the code and returns JSON. The Workers AI binding lives on the server, so no API key ships in the app.
 
 Plain JavaScript ES modules, no build step, no runtime dependencies.
 
@@ -96,7 +96,7 @@ The Worker is served at `https://bridgey-otp-proxy.<account-subdomain>.workers.d
 
 ## The hosted service
 
-Round Robin runs one Worker for the published apps. Everyone shares its limits: the rate limits above, and the free daily allocation of Workers AI. When that runs out, the Worker stops answering until the next day and the apps show the plain notification. Cloudflare's browser check answers some default HTTP agents (Python's urllib, for one) with `403 error code: 1010`; the apps send `User-Agent: BridgeyRR/1 (macOS)` or `(Android)`, and manual tests should set an agent too.
+Round Robin runs one Worker for the published apps. Everyone shares its limits: the rate limits above, and the free daily allocation of Workers AI. That is 10,000 neurons a day, about 1.4 for each message, so roughly 5,000 to 7,000 messages for all users together (an estimate from Cloudflare's published rates). When that runs out, the Worker stops answering until 00:00 UTC and the apps show the plain notification. Cloudflare's browser check answers some default HTTP agents (Python's urllib, for one) with `403 error code: 1010`; the apps send `User-Agent: BridgeyRR/1 (macOS)` or `(Android)`, and manual tests should set an agent too.
 
 ## Roll back
 

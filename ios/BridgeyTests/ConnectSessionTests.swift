@@ -3,8 +3,7 @@ import XCTest
 
 /// Connect away from home runs on iOS: the core's node starts in the simulator, two clients set up a pair secret
 /// over their session (connect.setup) and learn each other's addresses (connect.addresses), with no control service,
-/// so nothing leaves this Mac. Tunnels themselves, with the local network cut, are covered by
-/// `cargo test -p bridgey-client --test connect` (the switch that cuts it is not in the C ABI).
+/// so nothing leaves this Mac. With the local network then cut (setLANForTests), the session comes back over a tunnel.
 final class ConnectSessionTests: XCTestCase {
     typealias Log = CoreBridgeTests.Log
 
@@ -55,6 +54,12 @@ final class ConnectSessionTests: XCTestCase {
             if Date() >= deadline { return }
             Thread.sleep(forTimeInterval: 0.2)
         }
+
+        logA.clear()
+        try a.setLANForTests(false)
+        try b.setLANForTests(false)
+        _ = try logA.wait("connected over a tunnel") { $0.kind == .connected ? true : nil }
+        XCTAssertGreaterThan(try a.snapshot().connect?.tunnels ?? 0, 0)
 
         try a.setConnect(false, controlURL: nil)
         XCTAssertEqual(try a.snapshot().connect?.state, "off")

@@ -67,10 +67,11 @@ is unchanged; the upstream app declares none of these permissions.
   "Send replies as SMS" is on. Without Text messages, the permission-free notification reply
   described above still works for apps that offer one.
 - **Codes from messages** still need no SMS permission: they come from the SMS notifications Bridgey
-  already receives. **Codes from email** (draft `email_codes_draft1`, on whenever Codes from
+  already receives. That includes the codes the phone finds itself (1.2, [mesh-and-codes.md](mesh-and-codes.md)), in the
+  Google Play build too: it reads notifications, never the SMS inbox. **Codes from email** (draft `email_codes_draft1`, on whenever Codes from
   messages is on, its own switch on both apps) needs none either: it reads the Gmail, Outlook, Proton
   Mail and Spark notifications the phone already mirrors, adds at most 600 characters of preview only
-  when it looks like a code, and the Mac reads it with the model on the Mac only, never the cloud.
+  when it looks like a code, and the Mac or the phone itself reads it, never the cloud.
   Mail text, previews and codes are never logged on either side. The lab-only Code reader test now uses the same `READ_SMS` declaration. It still
   asks at Start, and when it ends it asks Android to drop the permission only if Text messages is
   off for every Mac.
@@ -170,6 +171,19 @@ through the phone's WhatsApp. Upstream Bridgey's v0.5 decision above is unchange
   The Call Log group is restricted on Play to default handlers and listed exceptions; a later Play
   release with recent calls would need the "Cross-device synchronization or transfer of SMS or calls"
   exception and its declaration form.
+
+## Bridgey by Round Robin: contacts and call history on a computer (2026-12-30)
+
+Drafts `contacts_sync_draft1` and `call_history_sync_draft1` (see [protocol.md](protocol.md)) let a computer keep a copy of the
+phone's contacts, and of its newest 1,000 calls.
+
+- **Declared:** nothing new. `READ_CONTACTS` and `READ_CALL_LOG` were already there; there is no `WRITE_CONTACTS`.
+- **Asked only when chosen.** Two switches, off by default on both devices, each allowed for each computer. Turning one on asks
+  for its own permission only.
+- **Data path.** Inside the encrypted session to the person's own paired computers, one way. Never to servers, agent devices or
+  other phones. The copy is deleted when either switch goes off, the permission goes or the phone is forgotten. Nothing is
+  logged.
+- **Google Play.** Left out of the Play build, with both permissions.
 
 ### Distribution and Google Play
 

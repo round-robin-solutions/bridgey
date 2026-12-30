@@ -158,6 +158,8 @@ struct ReceiveProgress: Equatable {
     var rootName: String
     var destinationLabel: String?
     var choice: ConflictChoice?
+    /// Bytes that were here already when the folder went on after an interruption.
+    var alreadyThere: Int64 = 0
     /// The saved items on this Mac: the root folder, or for `into` the top-level items.
     var savedURLs: [URL] = []
 }
@@ -180,7 +182,23 @@ protocol FolderReceiveEvents: AnyObject {
 }
 
 final class FolderReceiveSession: @unchecked Sendable {
-    enum Phase: Equatable { case manifest, askDestination, askConflict, receiving, done }
+    /// `checking`: going on with a folder, whose cut-off file is read again before the answer.
+    enum Phase: Equatable { case manifest, askDestination, askConflict, checking, receiving, done }
+
+    /// Reads a cut-off file's first bytes again off this session's queue: `waiting` every 30 seconds, then `done`. Both may
+    /// come from any thread. Tests put a direct read here.
+    typealias ReadAgain = (_ descriptor: Int32, _ length: Int64, _ waiting: @escaping () -> Void,
+                           _ done: @escaping ((hasher: SHA256, digest: Data)?) -> Void) -> Void
+    static func readAgain(_ descriptor: Int32, _ length: Int64, _ waiting: @escaping () -> Void,
+                          _ done: @escaping ((hasher: SHA256, digest: Data)?) -> Void) {
+        // Held by its own completion until it ends.
+        var check: ResumeCheck?
+        check = ResumeCheck(descriptor: descriptor, length: length, waiting: waiting) { result in
+            done(result)
+            _ = check
+            check = nil
+        }
+    }
 
     static let clashCountTime: TimeInterval = 3
     static let progressInterval: TimeInterval = 0.25
@@ -229,6 +247,9 @@ final class FolderReceiveSession: @unchecked Sendable {
     private var dropped = Set<String>()
     private var lastEntry = -1
     private var current: Incoming?
+    private var kept: KeptPart?
+    private var alreadyThere: Int64 = 0
+    private let readAgain: ReadAgain
     private var failures: [FolderFailure] = []
     private var failedCount = 0
     private var createdFolders = 0
@@ -259,11 +280,16 @@ final class FolderReceiveSession: @unchecked Sendable {
         let replaces: Bool
         let renamed: Bool
         let handle: FileHandle
-        var hasher = SHA256()
-        var received: Int64 = 0
+        var hasher: ResumeHasher
+        var received: Int64
+        var recordedAt: Int64
         var nextSequence: Int64 = 0
 
-        init(transferID: String, index: Int, entry: ManifestEntry, parent: URL, partURL: URL, finalName: String, replaces: Bool, renamed: Bool, handle: FileHandle) {
+        init(transferID: String, index: Int, entry: ManifestEntry, parent: URL, partURL: URL, finalName: String, replaces: Bool, renamed: Bool, handle: FileHandle,
+             hasher: ResumeHasher = ResumeHasher(keepBlocks: false)) {
+            self.hasher = hasher
+            received = hasher.length
+            recordedAt = hasher.length
             self.transferID = transferID
             self.index = index
             self.entry = entry
@@ -276,8 +302,20 @@ final class FolderReceiveSession: @unchecked Sendable {
         }
     }
 
+    /// The cut-off file of a folder that goes on, read again and offered to the sender as `partial`.
+    private struct KeptPart {
+        let index: Int
+        let url: URL
+        let handle: FileHandle
+        let length: Int64
+        let hasher: SHA256
+        let digest: Data
+    }
+
     init(offer: FolderOfferPayload, peerID: String, peerName: String, plan: ReceivePlan, transport: FolderTransport, clock: FolderClock,
-         journals: ReceiveJournalStore?, events: FolderReceiveEvents, log: @escaping (String) -> Void = { _ in }) {
+         journals: ReceiveJournalStore?, events: FolderReceiveEvents, readAgain: @escaping ReadAgain = FolderReceiveSession.readAgain,
+         log: @escaping (String) -> Void = { _ in }) {
+        self.readAgain = readAgain
         self.offer = offer
         self.peerID = peerID
         self.peerName = peerName
@@ -325,6 +363,14 @@ final class FolderReceiveSession: @unchecked Sendable {
             return entryFailed(index, offer.transferId, FolderCode.invalidMessage)
         }
         lastEntry = index
+        // Chunks may start only where this Mac said it stopped, and only for that file.
+        let again = kept?.index == index ? kept : nil
+        if let offset = offer.offset, offset.value != again?.length {
+            if again != nil { dropKept() }
+            return entryFailed(index, offer.transferId, FolderCode.invalidMessage)
+        }
+        if offer.offset == nil, again != nil { dropKept() }
+        let goesOn = offer.offset == nil ? nil : again
         ensureDirs(upTo: index)
         guard phase == .receiving else { return }
         let parentPath = FolderPaths.parent(entry.path)
@@ -343,6 +389,24 @@ final class FolderReceiveSession: @unchecked Sendable {
                     finalName = clash.name
                     replaces = true
                 }
+            }
+            if let goesOn {
+                if !replaces { siblings[caseKey(finalName)] = Existing(name: finalName, isDirectory: false) }
+                listings[parent.path] = siblings
+                do {
+                    try goesOn.handle.truncate(atOffset: UInt64(goesOn.length))
+                    try goesOn.handle.seekToEnd()
+                } catch {
+                    dropKept()
+                    return entryFailed(index, offer.transferId, FolderCode.ioError)
+                }
+                kept = nil
+                current = Incoming(transferID: offer.transferId, index: index, entry: entry, parent: parent, partURL: goesOn.url, finalName: finalName,
+                                   replaces: replaces, renamed: renamed, handle: goesOn.handle,
+                                   hasher: ResumeHasher(resumed: goesOn.hasher, length: goesOn.length, digest: goesOn.digest))
+                transport.sendOuter(kind: "files.accept", transferID: offer.transferId)
+                emit(force: true)
+                return
             }
             let partName = ConflictNames.firstFree(".\(finalName)\(Self.partSuffix)", isDirectory: false) { siblings[$0] != nil }
             if !replaces { siblings[caseKey(finalName)] = Existing(name: finalName, isDirectory: false) }
@@ -371,10 +435,12 @@ final class FolderReceiveSession: @unchecked Sendable {
         } catch {
             return failCurrent(incoming, Self.code(of: error))
         }
-        incoming.hasher.update(data: data)
+        incoming.hasher.update(data)
         incoming.received += Int64(data.count)
         incoming.nextSequence += 1
         bytesDone += Int64(data.count)
+        // A crash loses at most this much of a long file.
+        if incoming.received - incoming.recordedAt >= FileResume.checkpointEvery { _ = record(incoming) }
         transport.sendOuter(kind: "files.chunk.ack", transferID: transferID, sequence: sequence)
         emit()
     }
@@ -387,7 +453,7 @@ final class FolderReceiveSession: @unchecked Sendable {
         } catch {
             return failCurrent(incoming, Self.code(of: error), closed: true)
         }
-        let actual = Data(incoming.hasher.finalize()).base64EncodedString()
+        let actual = incoming.hasher.finalize().base64EncodedString()
         let expected = incoming.entry.sha256
         guard incoming.received == incoming.entry.size, sha256 == expected, actual == expected else {
             return failCurrent(incoming, FolderCode.verificationFailed, closed: true)
@@ -430,6 +496,7 @@ final class FolderReceiveSession: @unchecked Sendable {
     func folderComplete(_ payload: FolderCompletePayload) {
         guard phase == .receiving else { return }
         if let incoming = current { failCurrent(incoming, FolderCode.invalidMessage) }
+        dropKept()
         guard phase == .receiving else { return }
         ensureDirs(upTo: entries.count)
         guard phase == .receiving else { return }
@@ -505,6 +572,14 @@ final class FolderReceiveSession: @unchecked Sendable {
     /// The phone disconnected.
     func interrupt() {
         guard phase != .done else { return }
+        if let incoming = current, record(incoming) {
+            // The cut-off file stays for when the folder goes on; one with nothing to keep goes, as before.
+            dropped.insert(incoming.transferID)
+            try? incoming.handle.close()
+            current = nil
+        }
+        try? kept?.handle.close()
+        kept = nil
         abandonCurrent()
         let resumable = root != nil && journal != nil
         journal?.close()
@@ -647,7 +722,8 @@ final class FolderReceiveSession: @unchecked Sendable {
             folderTransferId: id, peerID: peerID, peerName: peerName, manifestSha256: offer.manifestSha256, createdAt: clock.now,
             directoryPath: directory.path, rootPath: root!.path, rootName: rootName, choice: choice, into: offer.isInto,
             downloadRequestId: plan.downloadRequestId, purpose: plan.purpose.map(ReceiveLabels.purposeName), destinationLabel: plan.destinationLabel,
-            topNames: topNames, fileCount: offer.fileCount, totalSize: offer.totalSize, displayName: plan.displayName
+            topNames: topNames, fileCount: offer.fileCount, totalSize: offer.totalSize, displayName: plan.displayName,
+            layoutSha256: FolderLayout.compute(rootName: offer.rootName, entries: entries)
         ))
         beginReceiving(bitmap: nil)
     }
@@ -658,16 +734,21 @@ final class FolderReceiveSession: @unchecked Sendable {
         deadline = nil
         cancelTimer()
         send(FolderKind.accept, FolderAcceptPayload(folderTransferId: id, rootName: rootName,
-                                                    destinationLabel: String(plan.destinationLabel.prefix(128)), choice: choice, completedBitmap: bitmap))
-        log("accepted choice=\(choice.rawValue) resume=\(bitmap != nil)")
+                                                    destinationLabel: String(plan.destinationLabel.prefix(128)), choice: choice, completedBitmap: bitmap,
+                                                    partial: kept.map { FolderPartial(entry: $0.index, offset: $0.length, prefix: $0.digest) }))
+        log("accepted choice=\(choice.rawValue) resume=\(bitmap != nil) inside=\(kept != nil)")
         emit(force: true)
     }
 
     // MARK: Resume (4.7)
 
     private func resume() {
-        guard let journals, let record = journals.read(id), record.header.peerID == peerID,
-              record.header.manifestSha256 == offer.manifestSha256, record.header.into == offer.isInto, record.canResume(now: clock.now) else {
+        let marked = offer.goesOnInsideFiles && transport.resumesInsideFiles
+        guard let journals, let record = journals.read(id), record.header.peerID == peerID, record.header.isValid,
+              // The manifest it knows, or one where only files changed that the sender marked so.
+              record.header.manifestSha256 == offer.manifestSha256
+                || (marked && record.header.layoutSha256 == FolderLayout.compute(rootName: offer.rootName, entries: entries)),
+              record.header.into == offer.isInto, record.canResume(now: clock.now) else {
             return reject(FolderCode.resumeUnavailable)
         }
         let header = record.header
@@ -682,9 +763,8 @@ final class FolderReceiveSession: @unchecked Sendable {
         plan.destinationLabel = header.destinationLabel
         dirURLs[""] = root
         for (index, path) in record.dirs where entries.indices.contains(index) && entries[index].isDirectory {
-            var dirInfo = stat()
-            guard lstat(path, &dirInfo) == 0, (dirInfo.st_mode & S_IFMT) == S_IFDIR else { continue }
-            dirURLs[entries[index].path] = URL(fileURLWithPath: path, isDirectory: true)
+            guard let url = ReceiveJournalStore.folder(path, below: header.rootPath) else { continue }
+            dirURLs[entries[index].path] = url
             doneDirs.insert(index)
         }
         for index in record.done where entries.indices.contains(index) && !entries[index].isDirectory {
@@ -692,7 +772,94 @@ final class FolderReceiveSession: @unchecked Sendable {
             bytesDone += entries[index].size ?? 0
         }
         journal = journals.reopen(id)
+        for (index, part) in record.kept where !record.done.contains(index) {
+            if marked, phase != .checking, let handle = cutOff(index, part) {
+                check(index, part, handle)
+            } else {
+                dropPart(index, part.path)
+            }
+        }
+        if phase != .checking { goOn() }
+    }
+
+    private func goOn() {
+        bytesDone += kept?.length ?? 0
+        alreadyThere = bytesDone
         beginReceiving(bitmap: CompletedBitmap.encode(size: entries.count) { done.contains($0) || doneDirs.contains($0) })
+    }
+
+    /// The cut-off file, open for update, when the manifest still has it with that very content, in its own folder.
+    private func cutOff(_ index: Int, _ part: KeptPartLine) -> FileHandle? {
+        guard entries.indices.contains(index), !entries[index].isDirectory, entries[index].size == part.size, entries[index].sha256 == part.sha256,
+              part.length % FileResume.block == 0 || part.length == part.size,
+              let parent = dirURLs[FolderPaths.parent(entries[index].path)] else { return nil }
+        let url = URL(fileURLWithPath: part.path)
+        guard url.deletingLastPathComponent().path == parent.path, url.lastPathComponent.hasSuffix(Self.partSuffix) else { return nil }
+        // Not through a link, and only a plain file of this user with no other name.
+        return try? ReceivedPartial.open(url, create: false)
+    }
+
+    /// Reads it again before the answer. The sender waits 15 seconds for a first answer, and 120 from each files.resume.wait.
+    private func check(_ index: Int, _ part: KeptPartLine, _ handle: FileHandle) {
+        phase = .checking
+        transport.sendOuter(kind: "files.resume.wait", transferID: id)
+        readAgain(dup(handle.fileDescriptor), part.length, { [weak self] in
+            guard let self else { return }
+            _ = self.clock.schedule(after: 0) { [weak self] in
+                guard let self, self.phase == .checking else { return }
+                self.transport.sendOuter(kind: "files.resume.wait", transferID: self.id)
+            }
+        }, { [weak self] result in
+            guard let self else { return }
+            _ = self.clock.schedule(after: 0) { [weak self] in
+                // Cancelled or disconnected meanwhile: the part waits for the next time, or went.
+                guard let self, self.phase == .checking else { return }
+                if let result, let prefix = Data(base64Encoded: part.prefixSha256), FileResume.equalInConstantTime(result.digest, prefix) {
+                    self.kept = KeptPart(index: index, url: URL(fileURLWithPath: part.path), handle: handle, length: part.length,
+                                         hasher: result.hasher, digest: result.digest)
+                } else {
+                    // Changed or damaged since: the file comes from byte zero.
+                    try? handle.close()
+                    self.dropPart(index, part.path)
+                }
+                self.goOn()
+            }
+        })
+    }
+
+    /// A cut-off file that will not go on, only where part files of this folder are.
+    private func dropPart(_ index: Int, _ path: String) {
+        if path.hasSuffix(Self.partSuffix), let root, ReceiveJournalStore.folder(URL(fileURLWithPath: path).deletingLastPathComponent().path, below: root.path) != nil {
+            unlink(path)
+            forgetName(path)
+        }
+        journal?.abandoned(index)
+    }
+
+    /// The cut-off file the sender did not come back to, or gave up.
+    private func dropKept() {
+        guard let part = kept else { return }
+        kept = nil
+        try? part.handle.close()
+        unlink(part.url.path)
+        forgetName(part.url.path)
+        journal?.abandoned(part.index)
+        bytesDone -= part.length
+    }
+
+    private func forgetName(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        listings[url.deletingLastPathComponent().path]?.removeValue(forKey: caseKey(url.lastPathComponent))
+    }
+
+    /// The journal names what of this file is on stable storage. False when there is nothing worth keeping.
+    private func record(_ incoming: Incoming) -> Bool {
+        guard let journal, transport.resumesInsideFiles, let size = incoming.entry.size, let sha = incoming.entry.sha256, FileResume.isResumable(size: size) else { return false }
+        let verified = incoming.hasher.checkpoint(size: size)
+        guard verified.length > 0, (try? incoming.handle.synchronize()) != nil else { return false }
+        incoming.recordedAt = incoming.received
+        journal.kept(incoming.index, incoming.partURL, size: size, sha256: sha, length: verified.length, prefix: verified.digest)
+        return true
     }
 
     // MARK: Folders inside (4.6)
@@ -759,7 +926,7 @@ final class FolderReceiveSession: @unchecked Sendable {
         entryFailed(incoming.index, incoming.transferID, code)
     }
 
-    /// Deletes a file that did not finish; the cut-off file restarts on resume.
+    /// Deletes a file that did not finish.
     private func discard(_ incoming: Incoming, closed: Bool) {
         if !closed { try? incoming.handle.close() }
         unlink(incoming.partURL.path)
@@ -825,10 +992,12 @@ final class FolderReceiveSession: @unchecked Sendable {
         finish(.cancelled(code: code))
     }
 
+    /// The folder is over: the journal goes, and a cut-off file nobody will finish.
     private func dropJournal() {
+        dropKept()
         journal?.close()
         journal = nil
-        journals?.delete(id)
+        journals?.discard(id)
     }
 
     private func finish(_ outcome: ReceiveOutcome) {
@@ -906,6 +1075,7 @@ final class FolderReceiveSession: @unchecked Sendable {
         progress.replacedFiles = replacedFiles
         progress.destinationLabel = root != nil || phase == .askConflict ? plan.destinationLabel : nil
         progress.choice = root != nil ? choice : nil
+        progress.alreadyThere = alreadyThere
         if let root {
             if offer.isInto {
                 progress.savedURLs = entries.filter { !$0.path.contains("/") }.map { entry in

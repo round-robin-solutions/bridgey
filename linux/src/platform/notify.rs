@@ -16,7 +16,8 @@ use zbus::zvariant::Value;
 use super::{rt, NoticeKey, UiMsg, UiTx};
 use crate::edition;
 use crate::i18n::{t, tf};
-use crate::state::PhoneNotice;
+use crate::model::calls;
+use crate::state::{PhoneNotice, SMS_REPLY};
 
 #[zbus::proxy(interface = "org.freedesktop.Notifications", default_service = "org.freedesktop.Notifications", default_path = "/org/freedesktop/Notifications")]
 trait Notifications {
@@ -66,10 +67,22 @@ pub type Button = (String, String);
 /// The buttons a phone notification's banner gets, at most three: the phone's actions (a reply action becomes the
 /// inline reply on servers that have it), then Copy code, then Dismiss.
 pub fn phone_buttons(notice: &PhoneNotice, inline_reply: bool) -> (Vec<Button>, Option<usize>) {
+    // A call: its own buttons only, always with the one that ends it. It is answered or declined, not dismissed.
+    if notice.n.call_type.is_some() {
+        let shown = calls::call_actions(notice, 3);
+        return (shown.into_iter().map(|i| (format!("a{i}"), notice.n.actions[i].title.clone())).collect(), None);
+    }
     let mut buttons: Vec<Button> = Vec::new();
     let mut reply = None;
     if let Some(code) = &notice.n.code {
         buttons.push(("copy".into(), tf("notice.copy_code", &[&code.code])));
+    }
+    if notice.sms_reply() {
+        if inline_reply {
+            reply = Some(SMS_REPLY);
+        } else {
+            buttons.push((format!("reply{SMS_REPLY}"), t("messages.reply").into()));
+        }
     }
     for (i, a) in notice.n.actions.iter().enumerate() {
         if a.allows_reply {
@@ -82,9 +95,7 @@ pub fn phone_buttons(notice: &PhoneNotice, inline_reply: bool) -> (Vec<Button>, 
             buttons.push((format!("a{i}"), a.title.clone()));
         }
     }
-    if notice.n.call_type.is_none() {
-        buttons.push(("dismiss".into(), t("notice.dismiss").into()));
-    }
+    buttons.push(("dismiss".into(), t("notice.dismiss").into()));
     buttons.truncate(3);
     (buttons, reply)
 }
@@ -255,25 +266,27 @@ impl Notifier {
         if reply.is_some() {
             hints.insert("x-kde-reply-placeholder-text", Value::from(t("notice.reply_placeholder").to_string()));
         }
-        let call = notice.n.call_type.as_deref() == Some("incoming");
-        hints.insert("urgency", Value::from(if call { 2u8 } else { 1u8 }));
-        if call {
-            hints.insert("category", Value::from("call.incoming"));
-        } else {
-            hints.insert("category", Value::from("im.received"));
-        }
+        let call = notice.n.call_type.is_some();
+        let incoming = notice.n.call_type.as_deref() == Some("incoming");
+        hints.insert("urgency", Value::from(if incoming { 2u8 } else { 1u8 }));
+        hints.insert("category", Value::from(if incoming { "call.incoming" } else if call { "call" } else { "im.received" }));
         let app = notice.n.application_name.trim();
         let summary = match (app.is_empty(), notice.n.title.trim().is_empty()) {
+            // Who is calling comes first; the text says what it is and on which phone.
+            _ if call => calls::caller(notice),
             (false, false) => format!("{app}: {}", notice.n.title.trim()),
             (false, true) => app.to_string(),
             _ => notice.n.title.trim().to_string(),
         };
         let mut buttons = buttons;
         if let Some(i) = reply {
-            buttons.insert(0, ("inline-reply".into(), notice.n.actions[i].title.clone()));
+            let title = notice.n.actions.get(i).map(|a| a.title.clone()).unwrap_or_else(|| t("messages.reply").into());
+            buttons.insert(0, ("inline-reply".into(), title));
         }
         let replaces = self.book.lock().unwrap().phone.get(&key).copied().unwrap_or(0);
-        self.send(Kind::Phone { key, reply_action: reply }, replaces, summary, notice.n.text.clone(), buttons, hints, icon, -1);
+        let body = if call { calls::call_status(notice) } else { notice.n.text.clone() };
+        // A ringing call stays until it is answered, declined or over.
+        self.send(Kind::Phone { key, reply_action: reply }, replaces, summary, body, buttons, hints, icon, if incoming { 0 } else { -1 });
     }
 
     pub fn remove_phone(&self, key: &NoticeKey) {
@@ -353,6 +366,25 @@ mod tests {
         assert_eq!(phone_buttons(&many, false).0.len(), 3);
         let call = notice(json!([{"actionToken": "f".repeat(64), "title": "Answer"}]), Some("incoming"));
         assert!(phone_buttons(&call, false).0.iter().all(|b| b.0 != "dismiss"), "a call is answered or declined, not dismissed");
+        let ongoing = notice(json!([{"actionToken": "0".repeat(64), "title": "Mute"}, {"actionToken": "1".repeat(64), "title": "Speaker"}, {"actionToken": "2".repeat(64), "title": "Keypad"}, {"actionToken": "3".repeat(64), "title": "Hang up"}]), Some("ongoing"));
+        assert_eq!(phone_buttons(&ongoing, true).0.iter().map(|b| b.0.as_str()).collect::<Vec<_>>(), vec!["a0", "a1", "a3"], "Hang up is always there");
+    }
+
+    #[test]
+    fn a_text_can_be_answered_when_its_app_offers_no_reply() {
+        let mut n = notice(json!([{"actionToken": "a".repeat(64), "title": "Mark as read"}]), None);
+        assert_eq!(phone_buttons(&n, true).1, None);
+        n.n.sms_reply = true;
+        assert_eq!(phone_buttons(&n, true).1, Some(SMS_REPLY));
+        let (buttons, _) = phone_buttons(&n, false);
+        let key = buttons[0].0.strip_prefix("reply").and_then(|i| i.parse::<usize>().ok());
+        assert_eq!(key, Some(SMS_REPLY), "the button comes back as the same reply");
+        let own = {
+            let mut n = notice(json!([{"actionToken": "a".repeat(64), "title": "Reply", "allowsReply": true}]), None);
+            n.n.sms_reply = true;
+            n
+        };
+        assert_eq!(phone_buttons(&own, true).1, Some(0), "the app's own reply comes first");
     }
 
     #[test]

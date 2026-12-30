@@ -114,6 +114,15 @@
                                AutomationProperties.AutomationId="PairingCode" />
                 </Border>
                 <TextBlock Text="{x:Bind Pairing.Message, Mode=OneWay}" Style="{StaticResource BrandBody}" />
+                <StackPanel Spacing="8" Visibility="{x:Bind Pairing.MayBeGuest, Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <ToggleSwitch Header="Pair as a guest" IsOn="{x:Bind Pairing.AsGuest, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0"
+                                      AutomationProperties.AutomationId="PairAsGuest" />
+                        <ComboBox ItemsSource="{x:Bind Pairing.GuestChoices}" SelectedIndex="{x:Bind Pairing.GuestChoice, Mode=TwoWay}" MinWidth="160" VerticalAlignment="Bottom"
+                                  Visibility="{x:Bind Pairing.AsGuest, Mode=OneWay}" AutomationProperties.Name="How long the guest stays"
+                                  AutomationProperties.AutomationId="GuestTime" />
+                    </StackPanel>
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button Content="The codes match" Style="{StaticResource AccentButtonStyle}" Click="OnConfirm"
                             AutomationProperties.AutomationId="ConfirmCode" />

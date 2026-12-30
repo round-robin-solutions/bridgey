@@ -23,6 +23,16 @@ internal sealed class FakeClient : IBridgeyClient
         return 7;
     }
     public void ConfirmPairing(ulong pairing, bool accept) => Calls.Add($"confirm {pairing} {accept}");
+    public void ConfirmPairingAsGuest(ulong pairing, TimeSpan duration) => Calls.Add($"confirm-guest {pairing} {duration.TotalSeconds}");
+    public void EndGuest(string deviceId) => Calls.Add($"guest-end {deviceId}");
+    public void ExtendGuest(string deviceId) => Calls.Add($"guest-extend {deviceId}");
+    public void AnswerGuestFile(ulong transfer, bool accept, bool all) => Calls.Add($"guest-answer {transfer} {accept} {all}");
+    public void AcceptAllFromGuest(string deviceId, bool on) => Calls.Add($"guest-all {deviceId} {on}");
+    public ulong SendGuestText(string deviceId, string text)
+    {
+        Calls.Add($"guest-text {deviceId} {text}");
+        return ++_next;
+    }
     public void CancelPairing(ulong pairing) => Calls.Add($"cancel {pairing}");
     public string InviteAnswer = """{"ok":true,"id":9}""";
     public string Invite(string command)
@@ -49,6 +59,7 @@ internal sealed class FakeClient : IBridgeyClient
         Files.Add((deviceId, path));
         return ++_next;
     }
+    public void RetryTransfer(ulong request) => Calls.Add($"retry-transfer {request}");
     public void CancelTransfer(ulong request) => Calls.Add($"cancel-transfer {request}");
     public void SetBattery(int? level, bool charging) => Calls.Add($"battery {level} {charging}");
     public void Find(string deviceId, bool ring) => Calls.Add($"find {deviceId} {ring}");
@@ -118,6 +129,8 @@ internal sealed class FakeAlerts : IAlertService
     public string? RingingFor;
     public void Ping(string deviceName) => Pings.Add(deviceName);
     public void FileReceived(string deviceName, string fileName, string path) => Received.Add($"{fileName} from {deviceName} at {path}");
+    public readonly List<string> Guests = new();
+    public void GuestWaiting(string title, string text) => Guests.Add($"{title}: {text}");
     public void StartRinging(string deviceName) => RingingFor = deviceName;
     public void StopRinging() => RingingFor = null;
 }

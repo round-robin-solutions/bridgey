@@ -106,7 +106,7 @@ class SettingsSectionOrderTest {
         assertEquals(PermissionOrder.toSet(), chipFeatures)
         assertEquals(SettingsCard.SYNC, DeviceChoices.single { it.features.isEmpty() }.card)
         // One card for calls: the Calls window and Quiet media keep their own switches and devices in it.
-        listOf(BridgeyFeature.CALLS, BridgeyFeature.DIALER, BridgeyFeature.CALL_QUIET).forEach { feature ->
+        listOf(BridgeyFeature.CALLS, BridgeyFeature.DIALER, BridgeyFeature.CALL_QUIET, BridgeyFeature.CONTACTS_SYNC, BridgeyFeature.CALL_HISTORY_SYNC).forEach { feature ->
             assertEquals(SettingsCard.CALLS, DeviceChoices.single { it.features == listOf(feature) }.card)
         }
     }

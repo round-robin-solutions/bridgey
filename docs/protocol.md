@@ -128,14 +128,14 @@ predating this message are treated as enabling the original v1 features for
 compatibility; the later `calls`, `ping`, `links`, and `media` features are disabled unless a peer
 advertises them explicitly. Draft keys (`clipboard_files_draft1`, `remote_input_draft1`,
 `sms_codes_draft1`, `email_codes_draft1`, `mac_actions_draft1`, `links_open_draft1`, `focus_sync_draft1`, `camera_draft1`, `updates_draft1`,
-`screen_draft1`, `screen_control_draft1`, `connect_draft1`, `files_fast_draft1`, `files_resume_draft1`, `lan_first_draft1`, `lan_first_draft2`, `dialer_draft1`, and for agent devices `agent_draft1`, `notify_draft1`,
+`screen_draft1`, `screen_control_draft1`, `connect_draft1`, `files_fast_draft1`, `files_resume_draft1`, `lan_first_draft1`, `lan_first_draft2`, `dialer_draft1`, `contacts_sync_draft1`, `call_history_sync_draft1`, and for agent devices `agent_draft1`, `notify_draft1`,
 `ask_draft1`, `clipboard_request_draft1`, `agent_codes_draft1`, `agents_mirror_draft1` and `codes_detect_draft1`, and from phones
 `notification_app_off_draft1`) are optional booleans described in their own sections; a missing draft key means `false`. Macs also send
 `handoff_takeover_draft1` (always `true`): settings sync sends the Mac-only `handoff.takeover` setting only to peers that
 show it. They send `remote_edit_draft1` while remote control is on and granted to that device. Phones, Macs and computers
 send `media_peers_draft1` while Media is on for that device ([Media of every device](#media-of-every-device-media_peers_draft1)).
 
-**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 51, and a sender
+**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 56, and a sender
 sends only listed keys). A receiver reads every key it knows from any map that fits in a frame, however many other keys
 it holds, and never closes the session because a map is larger: Android and the Mac look up each key they know, and
 `rust/client` reads every listed key first and keeps unknown ones, for its host app, only until it holds 128. Keys over
@@ -1191,6 +1191,11 @@ the decisions are in [screen-control-decision.md](screen-control-decision.md). W
 stream shares the session instead of using a second connection, how it adapts to the link and what it
 measured: [screen-sharing.md](screen-sharing.md).
 
+An iPhone or iPad is the same kind of source to a computer: it sets the key while Share this screen is on for that device and sends
+the messages below as a phone does, with no `mode`, no control object and never `phone_control_draft1`, because iOS lets no
+app put touches into another. To an Android phone it is a source of `screen_control_draft1`, with `control` `false` and
+no `inputHost`. How it captures and why its broadcast extension has a session of its own: [ios.md](ios.md).
+
 **Negotiation.** `features.update` gains the boolean key `screen_draft1`. The phone sets it when
 "Share screen with other devices" is on for that Mac (off by default; a global switch with per-Mac choices, like
 the phone's other features). The Mac sets it when its "Show phone screens" switch is on (off by
@@ -1929,7 +1934,7 @@ reconnect the sender resends the offer with the same `folderTransferId`,
 bit first), else `folders.rejected` `resume_unavailable`. Finished files are not
 sent again; an interrupted file restarts from byte 0 under a new transfer ID
 (with `files_resume_draft1` at both ends it continues after its verified bytes
-instead: designed, see [Resuming files](#resuming-inside-folders-designed-not-built)).
+instead: see [Resuming files](#resuming-inside-folders)).
 
 **Names and limits.** Every new name (root, path components, created folders) is
 a portable name: NFC; U+0000 to U+001F, U+007F and `" * / : < > ? \ |` replaced
@@ -2578,6 +2583,9 @@ prompt and guard as the Mac) reads code text messages for the phone when no Mac 
 | `codes.candidate` | phone to agent | `candidateId`, `source` (`sms`; `email` is designed, not sent), `app` (`messages`), `sender` (at most 64 characters: the notification title, else the app's name), `text` (1 to 600 UTF-16 units: the text with digit boxes joined, which passed the gate), `postedAt`. At most 4 KiB |
 | `codes.detected` | agent to phone | `candidateId`, `outcome` (`found`, `none` or `failed`), `code` (4 to 12 letters or digits, with `found` only), `reason` (at most 32, with `failed` only: `model_missing`, `not_configured`, `timeout`, `unavailable`, `invalid_response`, `busy`). At most 512 B |
 
+- **The phone reads first** (since 1.2, no wire change). The phone runs the shared reader itself; a candidate goes out
+  only when it could not tell. A message it read, with or without a code, is never sent. A code it found joins the broker
+  like a Mac's `codes.found`. An agent sees fewer candidates and nothing else changes for it.
 - **When the phone sends one.** For a notification from the default SMS app that is not hidden, not a summary and
   not a call, and whose text passes the shared gate: only while some agent has Read codes on, no connected Mac reads
   codes for this phone (a Mac with `sms_codes_draft1` that this phone forwards notifications to, with or without the
@@ -2595,8 +2603,8 @@ prompt and guard as the Mac) reads code text messages for the phone when no Mac 
   map, or without a model, is answered `failed` (`not_configured` or `model_missing`).
 - **Audit.** The phone writes `codes.detect` `delivered` with the app's name for each candidate it sends ("Read a code
   message"); the agent writes `codes.detect` with the outcome and the app in its own log.
-- **Readers.** `codes.result` `readers` counts connected Macs that read codes and send them back (the mirror), and
-  connected agents with Detect codes on.
+- **Readers.** `codes.result` `readers` counts connected Macs that read codes and send them back (the mirror),
+  connected agents with Detect codes on, and the phone itself while it has its reader and Android shows it code messages.
 
 ### Audit
 
@@ -2814,24 +2822,47 @@ check, a chunk that breaks the rules, a storage error, or when its person forget
   Support; the final name is chosen when the file is saved, never overwriting.
 - **Retrying on reconnect (apps).** Android and the Mac send interrupted single files again by themselves when the
   device reconnects within the 24 hours, as folders resume (Settings > Files, "Resume interrupted files
-  automatically", on by default). The session client leaves that to its host.
+  automatically", on by default). So does the session client (`auto_resume`, on by default). The list of what waits is
+  on the sender's disk, so this also works after it restarted.
 
-### Resuming inside folders (designed, not built)
+### Resuming inside folders
 
-Inside a folder transfer the existing resume (journal, `completedBitmap`) skips finished files. With the key at both
-ends the interrupted file continues too:
+A folder transfer resumes from its journal and `completedBitmap` ([Folder transfer](#folder-transfer)): finished files are
+not sent again. With this key at both ends, on a protocol 2 session, it also goes on inside the file that was cut off, and
+a file that changed at its source meanwhile no longer stops the folder.
 
-- The receiver keeps the interrupted entry's partial, its verified length and prefix SHA-256 in its folder journal,
-  under the rules above and within the journal's 24 hours.
-- `folders.accept` for a resumed offer gains `partial` `{entry, offset, prefixSha256}` or null: `entry` is a manifest
-  index and `offset` follows the rules of `files.resume` against that entry's `size`.
-- The sender checks the prefix against its own file (reading it again: a folder sender keeps no block hashes). When it
-  reaches that entry, its `files.offer` carries `offset` with the agreed value and chunks start there. Without
-  `offset` the entry comes from byte zero and the receiver deletes the partial. An `offset` that is not the
-  receiver's for that entry fails the entry (`folders.entry_failed`, `invalid_message`).
+1. A sender that resumes a folder marks `folders.offer` with `resumable: true` next to `resume: true`. Without the mark the
+   receiver answers as it always did (it deletes the interrupted file and asks for the manifest it knows), so a peer from
+   before this never meets anything new.
+2. **Changed files.** The sender looks at every file that has not arrived yet. One whose size or change time moved is
+   hashed again, and the manifest gives its new `size` and `sha256`. Types, paths and their order stay as they were, so
+   every index keeps its meaning. A receiver takes a marked offer when its journal has that folder from that device and the
+   manifest is the one it knows, or has the same layout: SHA-256 over `"folder-layout-v1\n" + rootName + "\n"` followed,
+   per entry, by `type \0 path \n`. Anything else is `resume_unavailable`. The sender may then offer the manifest it first
+   sent, once: files that changed fail as `source_changed`, as before.
+   Files the journal says are done stay done, whatever the new manifest says of them. A file never replaces one that
+   arrived earlier in the same transfer.
+3. **The interrupted file.** The receiver keeps its partial under the rules of [Keeping a partial](#keeping-a-partial),
+   with its entry, size, SHA-256, verified length and prefix SHA-256 in the folder's journal. For a marked offer it reads
+   those bytes again. When they match, and the manifest still gives that entry the same size and SHA-256, `folders.accept`
+   carries `partial` `{entry, offset, prefixSha256}`: `entry` is a manifest index and `offset` follows the rules of
+   `files.resume` against that entry's `size`. Otherwise the partial is deleted and `partial` is null or missing.
+4. While it reads, the receiver sends `files.resume.wait` with the folder's transfer ID outside, at once and then every 30
+   seconds. Each one gives the sender's wait for the first answer 120 seconds from then, instead of 15.
+5. The sender checks the prefix against its own file. When it matches, that entry's `files.offer` carries `offset` with
+   the agreed value, and chunks start there with `sequence` 0. Without `offset` the entry comes from byte zero and the
+   receiver deletes the partial. An `offset` that is not the receiver's for that entry fails the entry
+   (`folders.entry_failed`, `invalid_message`). The whole file's SHA-256 is checked before it is saved, as always.
+   A `partial` that breaks the rules is read as null.
 
-This adds no round trip: the folder's accept is one already. The vectors `folderAccept` and `entryOffer` pin these
-rules for when the apps build them.
+A folder that stalls while the session stays up is interrupted the same way, without `files.cancel`.
+
+**Cancelling something that waits.** `folders.cancel` for a folder that is interrupted, from the device that sent it, deletes
+the journal and the partial; `files.cancel` with the `transferId` of a single file the receiver kept a partial of deletes
+that partial. A sender cancelled while the other device is away sends it once when that device is back, within the 24 hours.
+A receiver that does not know the ID acknowledges it, as it always did.
+
+The vectors `folderAccept`, `entryOffer`, `folderLayout` and `folderResume` pin these rules.
 
 ### Security
 
@@ -2929,6 +2960,83 @@ binary frames do (protocol 2). The key adds no messages: only the detail of the 
   for any cancel; a client that ignores the detail loses nothing.
 - A receiver may also cap files across all its peers (Android takes 8 in all), so a sender within its 4 can still be
   refused `busy` while several devices send to the same receiver.
+
+## Draft: guests (`guest_draft1`)
+
+**Draft, edition only.** A guest is a device paired for a while: it may send files, links and text, and receive what the
+person sends to it. When the time is up the link closes and its record and key are deleted. Everything here is enforced
+by the side that chose guest, on its own, so it holds with a peer that is older, broken or hostile.
+
+### Choosing
+
+- A guest is an ordinary first pairing: the same commitment, the same six digits, the same confirmation on both
+  screens ([Pairing flow](#pairing-flow)). Next to the code each person can choose guest for their own side, for 1 hour,
+  4 hours or until midnight. Nothing in the pairing messages says so.
+- The time starts when the session authenticates. It is at least a minute and at most 24 hours, also after **Extend**,
+  which adds an hour.
+- The trust record gains `guest` (a Boolean; a record without it is a permanent device) and `expiresAt` (Unix ms), with
+  `ownEndsAt` and `peerEndsAt` (the end each side chose; `expiresAt` is the earlier) and `guestSeenAt`. Rust and the Mac
+  keep guests in a list of their own in the file, `guests`, which an older build skips.
+- Pairing again with a code starts over. Choosing guest drops what the device had here (its switches and the Connect
+  anywhere secret); not choosing it makes a guest permanent.
+
+### What a guest link carries
+
+An allow list, checked for every message in both directions before it is decrypted or sent. Anything else is dropped and
+the session stays; a `files.offer` outside the list is answered `files.rejected`.
+
+| While | Kinds |
+| --- | --- |
+| Open | `heartbeat.*`, `features.update`, `files.offer`, `files.accept`, `files.chunk`, `files.chunk.ack`, `files.complete`, `files.complete.ack`, `files.rejected`, `files.cancel`, `files.cancel.ack`, `quick.request`, `quick.result`, `guest.*`, `pairing.cancel` |
+| In the grace period | The same without `features.update`, `files.offer`, `files.accept`, `quick.*`, `guest.text`, `guest.text.ack` and `guest.wait` |
+| Over | Nothing: the session closes. `guest.state` with 0 may still leave |
+
+- `features.update` to a guest shows `files`, `links`, `guest_draft1`, `files_fast_draft1` and `files_parallel_draft1`, and
+  every other key as `false`. The guest's own map is read the same way, so nothing starts for it.
+- A guest's offers are single files: folders, clipboard files, resuming and files over 10 GiB are off.
+- `quick.request` is taken for `links` only, and `open` counts as `offer`: a guest's link never opens by itself.
+- Binary frames are file chunks only.
+
+### Files, links and text
+
+- Each file waits for the person, for 120 seconds, unless they chose **Accept all** for this guest. At most 4 wait at once;
+  a further offer is refused `busy`. The receiver sends `guest.wait` for a waiting offer, and the sender then waits up to
+  130 seconds instead of its usual time. A refusal is `files.cancel` with the encrypted detail `code` `declined`.
+- Limits per guest link: 2 GiB a file, 200 files and 10 GiB in all, counted by offered size when a file is accepted. They
+  outlast a reconnect. A file over them is refused with `code` `guest_limit`, also with Accept all on.
+- `guest.text` carries text to read, copied only by the person there. Links and texts together: 20 a minute.
+- These limits bind the guest. The guest's own side takes files from the device that chose it as from any paired device.
+
+### Ending
+
+- From the end time nothing new starts, and offers nobody accepted end. A file already moving may finish within
+  **120 seconds**. Then, or at once when nothing is moving, the session closes and the record goes.
+- **End now** skips the grace period. The side that ends it sends `guest.state` with `secondsLeft` 0 first.
+- Afterwards the device is a stranger: its reconnects get `pairing.cancel` with `not_trusted`, and it must pair again.
+- **The clock.** While Bridgey runs, guest time is the wall clock but never runs backwards: a counter that includes sleep
+  makes up for a clock that was moved back. A clock moved forward ends a guest early. At start a guest is deleted when its
+  time is over, when the clock is more than 2 minutes behind `guestSeenAt` (written once a minute), or when its end is more
+  than 24 hours away.
+
+### `guest.state` and peers
+
+The side that chose guest sends `{"version": 1, "secondsLeft": n}` as its first message on every session, before
+`features.update`, and again after Extend. The receiver becomes a guest link too: it applies the same allow list, shows
+the time left, ends at the same time and deletes its record. When both people chose guest, the earlier end holds.
+`guest.state` can only take away what the sender had there, so it needs no confirmation.
+
+A peer without the key ignores the message, as every version does with a kind it does not know. It sees a device with
+Files and Links on and everything else off, which later stops answering. It gives up on a waiting file in its own time
+(10 seconds on Android 1.1) and the person can send it again. It cannot send `guest.text`.
+
+### Same network only
+
+A guest session runs on a direct TCP socket, never a tunnel, and the peer's address must be private or link-local, or in
+this device's own subnet (the first 24 bits of IPv4, 64 of IPv6). Tailnet addresses are refused. `connect.*` is not on
+the list, so a guest never gets a pair secret. A pairing from elsewhere confirmed as guest fails and stores nothing.
+
+`protocol/test-vectors/guest-v1.json` pins the allow list, the clock, the start check, the limits, the addresses and the
+payloads for Android, the Mac and `rust/client`.
 
 ## Draft: files between machines (`machine_files_draft1`)
 
@@ -3220,7 +3328,8 @@ while it is on a list, joining or waiting, and never to a server or guest.
    - L looks for a request (`GET /v1/approvals`) when Bridgey opens, when it reconnects to the network, and every 5 minutes while it runs. The library says when with the event `look`; Android and the Mac time it themselves.
      Then `request.read`, and the approve screen before anything else. Yes there takes the invite and answers the service with `reply` `{"v":1}` (base64url); Not me declines.
    - The invite lasts 10 minutes, less than the service's 15 minutes. At its `expiresAt` N deletes the request and shows "expired" with one button to ask again.
-   - On the Tailscale way the service plays no part. A listed computer looks for N on Tailscale every minute, by itself.
+   - On the Tailscale way the service plays no part. While it is on such a list, a computer looks every minute for the person's own devices that run Bridgey and are not paired, and shows what it finds.
+     The person picks one: nothing is dialled by itself.
 2. Six digits on both screens, yes on both.
 3. N: `join.paired` with L's ID and key. The answer has `account.join` to send. From now on N listens to L only.
 4. L: `receive`. `news` has `join_request`. L's person chooses the scope with the code; after the screen lock: `approve`.
@@ -3369,7 +3478,9 @@ lets an app open a screen from the background only in a few cases, so when Bridg
 the phone posts a notification that opens the call when tapped (`confirm`). Every call started
 from a Mac, by either route, is an entry in the phone's activity stream.
 
-**Contacts and recent calls.** `dialer.contacts` searches by name or number with the provider's own
+**Contacts and recent calls.** (Keeping them on the computer is a separate choice:
+[contacts and call history on a computer](#draft-contacts-and-call-history-on-a-computer-contacts_sync_draft1-call_history_sync_draft1).)
+`dialer.contacts` searches by name or number with the provider's own
 filter and answers at most 20 contacts, each with up to 8 numbers and its WhatsApp rows (the row IDs
 the Mac sends back in `dialer.call`, and the WhatsApp number). `dialer.recents` reads the newest
 calls from `CallLog.Calls` (at most 50), with the type, time, duration and the SIM. Both are read
@@ -3379,6 +3490,65 @@ window is open. Names and numbers are never logged on either side.
 **On the Mac.** "Open in WhatsApp on this Mac" opens WhatsApp Desktop's chat for that number
 (`whatsapp://send?phone=`) when an app on the Mac handles that scheme; the call is then started
 there, and its audio is the Mac's. Nothing about it goes to the phone.
+
+## Draft: contacts and call history on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`)
+
+Status: **Draft, edition only.** A computer keeps a copy of the phone's contacts, and of its newest calls, so names show and
+search works while the phone is away. One way, from the phone: a computer never changes the phone's contacts or history,
+and there is no message that could. Placing a call still needs the phone. The full contract is in `protocol/messages.json`
+(`contacts.*`, `calllog.*`); shared vectors: `protocol/test-vectors/contacts-sync-v1.json`.
+
+**Two choices.** Each key is its own switch, off by default at both ends, and each end also allows the other device by name.
+A device sets a key only for a peer it allows, on a protocol 2 session. A phone never sets them for an agent device or for
+another phone (a peer that shows `notification_app_off_draft1`); a computer never sets them for a computer or an agent
+device. Each side checks its own switch again before it answers or keeps anything. Settings sync does not carry them. The
+Play build declares neither `READ_CONTACTS` nor `READ_CALL_LOG`, does not offer the switches and never sets the keys.
+
+**What is shared.** For a contact with a phone number: the name, up to 8 numbers with their labels, starred, and a small
+photo. For a call: the number, the name the phone shows, the direction, the time, the length and, on a phone with two SIMs,
+the SIM's label. Nothing else, and no contact without a number.
+
+**Messages.** Encrypted like `sms.*` (`messageId` in the replay window, `version: 1`); requests carry a `requestId` (UUID)
+that the answer echoes.
+
+| Message | Direction | Meaning |
+| --- | --- | --- |
+| `contacts.status`, `calllog.status` | phone to computer | `access`: `on`, `off` or `unavailable`. Sent after each map that shows the key on both sides, and when the permission changes |
+| `contacts.changed`, `calllog.changed` | phone to computer | something changed; at most one every 5 seconds |
+| `contacts.sync` / `contacts.page` | computer asks, phone answers | contacts new or changed `since` a cursor, and the IDs that are gone (`removed`) |
+| `contacts.photos` / `contacts.photos_result` | computer asks, phone answers | up to 8 photos, each a JPEG of at most 3,072 bytes and 96 by 96 pixels |
+| `calllog.sync` / `calllog.page` | computer asks, phone answers | calls new or changed `since` a cursor, and on the last page the IDs still on the phone (`present`) |
+
+**Paging and the cursor.** A page has at most 200 entries and 40 KiB of plaintext. `more: true` means ask again from the new
+cursor now, so a first copy and a later sync are the same loop, and one that was interrupted goes on where it stopped. The
+cursor is text the phone wrote and only the phone reads: 1 to 128 printable ASCII characters. When it means nothing to the
+phone any more (another contacts database, a clock put back, more than 29 days or 500 deletions ago), the page says
+`reset: true` with no entries, and the computer deletes its copy and starts without a cursor. A computer accepts one reset
+per run.
+
+**On the phone.** Contacts are read in the order Android last changed them (`CONTACT_LAST_UPDATED_TIMESTAMP`, then ID), and
+deletions from Android's own list of deleted contacts, which it keeps for 30 days. The cursor also holds when Android
+created the contacts database. Android has no list of deleted calls, so the last `calllog.page` carries `present`: the IDs of
+the newest 1,000 calls as ascending `[first, last]` ranges. The computer deletes every call outside them. The phone keeps
+nothing, and watches for changes only while a computer that keeps a copy is connected.
+
+**Photos.** A contact's `photo` value changes when its picture does. After the names, the computer asks for the pictures it
+does not have, one request at a time, starred contacts first.
+
+**What a computer keeps.** Per phone, at most 10,000 contacts, 1,000 photos and the newest 1,000 calls, protected as that app
+protects its text message cache: files with permissions 0600 on the Mac and Linux, DPAPI on Windows. A copy is deleted at
+once when its switch or that phone's permission goes off on the computer, when the phone's map stops showing the key, when
+`access` is not `on`, when the phone is forgotten, and from Reset.
+The switch is the only delete control. Names that contacts lend to text conversations are not written with those
+conversations.
+
+**Limits.** At most 60 `contacts.*` requests and 60 `calllog.sync` requests in 10 seconds per computer; more are answered
+with `rate_limited`, and the computer waits 10 seconds.
+
+**Matching.** Two written numbers are the same when their last 10 digits are, or all their digits when there are fewer. Text
+with anything but digits, spaces and `+-()./`, or with fewer than 3 or more than 20 digits, is not a number, so a sender name
+is never looked up. A search finds a contact when every word typed starts a word of the name, or when at least two typed
+digits are in one of its numbers. Names and numbers are never logged on either side.
 
 ## Activity-aware notification routing (edition draft)
 

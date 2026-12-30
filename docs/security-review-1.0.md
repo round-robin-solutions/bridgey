@@ -42,7 +42,7 @@ hooks, S screen and control, I IPC, updaters, Windows and iOS.
 | Critical | 0 | 0 | 0 |
 | High | 3 | 3 | 0 |
 | Medium | 9 | 7 | 2 |
-| Low | 27 | 15 (C5 and C11 in part) | 14 (including the rest of C5 and C11) |
+| Low | 27 | 16 (C5 and C11 in part) | 13 (including the rest of C5 and C11) |
 
 Seven follow-ups from the 0.10 review are still open (O1).
 
@@ -85,7 +85,7 @@ The fixes needed no wire change. The changes made after the fixes were reviewed 
 | I5 | Low | Session client | Windows device names with more than one dot | Fixed |
 | I6 | Low | Extensions | The Firefox add-on ID is not reserved | Open |
 | I7 | Low | iOS | A sharing app's suggested name could leave the outbox item | Fixed |
-| I8 | Low | iOS | App and share extension each save the whole trust record | Open |
+| I8 | Low | iOS | App and share extension each save the whole trust record | Fixed after 1.1 |
 | I9 | Low | Windows | Update feed read in full before its size check | Fixed |
 | I10 | Low | Windows | Update zip checked by path then reopened; unzip folders others can write | Open |
 | I11 | Low | Windows | Browser pipe can still be squatted (refusal of service only) | Open |
@@ -316,7 +316,6 @@ The fixes needed no wire change. The changes made after the fixes were reviewed 
 | S7 | Prompts and pills show the name the peer reports | Show the stored name of the pinned device |
 | S8 | Settings sync can turn the global Remote control switch back on while per-device grants persist (documented; now refused while controlled) | Ask on this Mac before a remote turn-on of a grant-gated feature (decision) |
 | I6 | The Firefox add-on ID `bridgey@roundrobin.in` is not reserved on AMO | Reserve it with an unlisted upload |
-| I8 | The iOS app and share extension each save the whole trust record, so one can write back what the other removed | Re-read and merge before saving, or give the extension read-only storage |
 | I10 | The Windows update zip is checked by path and reopened to unpack (same user only); an unzip folder under `C:\` lets other users replace files | Check and unpack the same bytes; warn when the install folder is writable by others |
 | I11 | The Windows browser pipe can still be created first by another user, which blocks it (refusal of service only) | Keep one instance always open created with `FirstPipeInstance` |
 | I12 | A restored Mac code model is checked by size only (0.10 F6 remainder; the manifest is now pinned in the build) | Hash it again before loading |

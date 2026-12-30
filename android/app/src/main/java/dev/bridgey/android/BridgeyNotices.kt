@@ -314,6 +314,10 @@ class NoticeActionReceiver : BroadcastReceiver() {
         if (!app.isPrimaryUser) return
         when (intent.action) {
             ACTION_COPY_LINK -> copyLink(app, intent.dataString?.let(::validatedWebLink) ?: return)
+            ACTION_COPY_CODE -> {
+                copyCode(app, intent.getStringExtra(EXTRA_CODE) ?: return)
+                dev.bridgey.android.codes.CodeCopyNotifier.dismiss(app, intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0))
+            }
             ACTION_RETRY_TRANSFERS -> {
                 val rows = app.pairing.fileTransfers.value
                 val ids = intent.getStringArrayExtra(EXTRA_TRANSFER_IDS).orEmpty().filter { rows[it]?.active == false }
@@ -339,7 +343,16 @@ class NoticeActionReceiver : BroadcastReceiver() {
         if (copied && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(app, R.string.notice_link_copied, Toast.LENGTH_SHORT).show()
     }
 
+    /** A one-time code: marked sensitive, so Android hides its preview and Automatic clipboard and the history skip it. */
+    private fun copyCode(app: BridgeyApplication, code: String) {
+        val copied = runCatching { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ownCopy(code, sensitive = true)) }.isSuccess
+        if (copied && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(app, R.string.codes_here_copied, Toast.LENGTH_SHORT).show()
+    }
+
     companion object {
+        const val ACTION_COPY_CODE = "dev.bridgey.android.COPY_CODE"
+        const val EXTRA_CODE = "dev.bridgey.android.extra.CODE"
+        const val EXTRA_NOTIFICATION_ID = "dev.bridgey.android.extra.NOTIFICATION_ID"
         const val ACTION_COPY_LINK = "dev.bridgey.android.COPY_LINK"
         const val ACTION_RETRY_TRANSFERS = "dev.bridgey.android.RETRY_TRANSFERS"
         const val ACTION_TURN_ON = "dev.bridgey.android.TURN_ON"

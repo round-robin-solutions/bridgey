@@ -20,13 +20,18 @@ pub mod features;
 pub mod invite;
 pub mod ffi;
 pub mod folders;
+pub mod guest;
+pub mod media;
 pub mod notifications;
 pub mod phone;
+pub mod phonebook;
 pub mod phone_files;
 pub mod quick;
 pub mod resume;
 pub mod screen;
+pub(crate) mod sends;
 pub mod session;
+pub mod share;
 mod sim;
 pub mod sms;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]

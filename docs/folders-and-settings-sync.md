@@ -57,7 +57,7 @@ this spec.
 | D8 | Packages (`.app`, `.photoslibrary`, `.rtfd`) are sent as ordinary folders, with a notice | Call |
 | D9 | `.DS_Store`, `._*` and macOS system files are always skipped. Other hidden files are skipped by default; "Include hidden files" on the Mac turns them on | Call (default off, matches what Finder shows) |
 | D10 | Files that live only in iCloud or another cloud (not downloaded) are skipped and counted | Call |
-| D11 | Partial folders keep what completed and are marked incomplete. Automatic resume within 30 minutes of the disconnect, Resume button until 24 hours | Product (keep what completed); times are a call |
+| D11 | Partial folders keep what completed and are marked incomplete. Automatic resume for 24 hours after the last progress (30 minutes before 1.2) | Product (keep what completed); times are a call |
 | D12 | "Sync settings with paired devices" is on by default, with a per-device switch | Product |
 | D13 | Sync conflicts: the later timestamp wins; timestamps never go backwards on a device; version and device ID break ties | Product |
 | D14 | Mode (b) shows a Bridgey "Save to…" sheet listing your places; "Other folder…" opens Android's folder picker | Call |
@@ -171,9 +171,10 @@ case, section 5). The setting "When a folder already exists" decides: **Ask each
   folder is marked incomplete in the row and the activity stream. Nobody deletes the
   completed files automatically, because Merge may have mixed them with files that were
   there before.
-- **Disconnect:** the row shows "Interrupted, resumes when OnePlus 11 reconnects". It resumes by
-  itself if the devices reconnect within 30 minutes; after that, **Resume** stays on the row for
-  24 hours. Resuming skips verified files and restarts the file that was cut off.
+- **Disconnect:** the row shows "Waiting to continue" with Cancel and Resume (Retry on the phone). It goes on by
+  itself when the devices reconnect within 24 hours, also after either app restarted. Verified files are
+  skipped, and the file that was cut off goes on where it stopped ([file-resume.md](file-resume.md#folders))
+  or, with a device from before 1.2, from its start.
 - The Android notification for a folder is one ongoing notification ("Photos · 37 of 124
   files") with **Cancel**. Queued items get no notification until they start.
 - When done: Mac "Photos saved on OnePlus 11 in Pictures/Trip"; phone notification "Folder
@@ -565,8 +566,10 @@ transfer:
   and the sender offers **Send again** (a new transfer, which may then ask about the
   existing folder).
 - The sender skips entries set in the bitmap and continues with new per-file transfer IDs.
-- Automatic within 30 minutes of the disconnect; then **Resume** until 24 hours; then the
-  journals are deleted and the folder stays incomplete. **Forget device** deletes them at once.
+- Since 1.2 a resumed offer may be marked `resumable`: the folder then goes on inside its cut-off file, and
+  a file that changed at its source goes whole ([protocol.md](protocol.md#resuming-inside-folders)).
+- Automatic for 24 hours; then the journals and the cut-off file are deleted and the folder stays
+  incomplete. **Cancel** and **Forget device** delete them at once.
 
 ### 4.8 Errors and timeouts
 
@@ -603,7 +606,6 @@ transfer:
 | Chunk acknowledgement | 10 s (existing) | File failed, folder interrupted |
 | `folders.result` after `folders.complete` | 30 s | Row marked "Not confirmed by OnePlus 11" |
 | `folders.cancel.ack` | 5 s, sent up to 3 times | Treated as cancelled |
-| Automatic resume | 30 min after the disconnect | Resume button |
 | Journals | 24 h | Deleted |
 
 ### 4.9 Settings sync messages
@@ -832,16 +834,19 @@ fall over at thousands of files.
 
 ```text
 v1 <peerDeviceId> <manifestSha256> <createdAtMs> <placeId> <choice> <rootName> <rootDocumentUri>
+   <destinationLabel> <oneOffTree> <layoutSha256> <files> <bytes>
 d <entry> <documentUri>      folder created
 f <entry>                    file verified and final
 p <entry> <partUri>          part file being written
+k <entry> <partUri> <size> <sha256> <length> <prefixSha256>   its first bytes are on stable storage (1.2)
 r <entry> <oldUri>           replace: old file deleted, part not yet renamed
 ```
 
 - Written with plain `write()` before `files.complete.ack` goes out; that survives the app
   being killed. `fsync` every 100 lines and at the end. After a crash of the whole phone the
   last few files may be sent again and kept as copies; this is rare and documented.
-- On start: delete `p` part files, finish pending `r` renames, drop journals older than 24 h.
+- On start: delete `p` part files without a `k` line, finish pending `r` renames, drop journals older than
+  24 h with their part files.
 
 ## 7. macOS
 
@@ -1254,7 +1259,7 @@ Storage Access Framework". This design answers those three:
 - Settings sync: on by default; every change made by a paired device is recorded in the activity stream.
 - Replace safety: a phone-only switch "Allow other devices to replace files here", off by default. Until it is on, a Replace chosen on the Mac asks on the phone first.
 - Ask on the phone: a Bridgey "Save to..." sheet with granted folders and recent destinations, plus "Other folder..." for Android's picker.
-- Timeouts: 3 minutes for questions, 30 minutes for automatic resume, 24 hours for the Resume button.
+- Timeouts: 3 minutes for questions, 24 hours for resuming.
 
 ### Settings sync
 

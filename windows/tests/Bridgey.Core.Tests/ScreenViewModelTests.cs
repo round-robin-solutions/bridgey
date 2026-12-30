@@ -66,6 +66,16 @@ public sealed class ScreenViewModelTests
     }
 
     [Fact]
+    public void An_iPhone_shows_its_screen_and_nothing_else_a_phone_has()
+    {
+        var item = new DeviceItem(null!, Phone) { Platform = "ios" };
+        Assert.True(item.MayShareScreen);
+        Assert.False(item.MayBePhone);
+        item.Platform = "macos";
+        Assert.False(item.MayShareScreen);
+    }
+
+    [Fact]
     public void A_stream_shows_slower_mode_stats_and_offers_control()
     {
         var item = Showing(controlling: false);

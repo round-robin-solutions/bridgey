@@ -46,6 +46,24 @@ final class WaitingSendsTests: XCTestCase {
         XCTAssertEqual(store().items.map(\.deviceID), ["phone", "mac"], "the text and the other device's file wait on")
     }
 
+    /// A file sent to a connected device used to be lost by a restart in the middle.
+    func testAFileOnItsWayGoesOnAfterARestartAndACancelTellsItsDevice() throws {
+        let waiting = store()
+        waiting.track([(url: try file("film.mov"), transferID: "t1"), (url: try file("done.jpg"), transferID: "t2")], deviceID: "phone", deviceName: "OnePlus 11")
+        XCTAssertTrue(waiting.items.isEmpty, "nothing waits while it moves")
+        waiting.settle(["t1": row("t1"), "t2": row("t2", active: false)]) { _ in false }
+        let next = store()
+        XCTAssertTrue(next.recover { _ in false }.unsure.isEmpty)
+        XCTAssertEqual(next.items.map(\.name), ["film.mov"])
+        XCTAssertEqual(next.items.first?.stoppedID, "t1")
+        XCTAssertEqual(PanelWaiting.cards(next.items, deviceName: { _ in "OnePlus 11" }, reason: { _ in .away }).first?.line, FolderText.waiting)
+        var told: [String?] = []
+        next.onGivenUp = { told += $0.map(\.stoppedID) }
+        next.removeAll()
+        XCTAssertEqual(told, ["t1"])
+        XCTAssertTrue(store().items.isEmpty)
+    }
+
     /// The bug: a crash or a quit while waiting files went out lost the ones on their way.
     func testARestartInTheMiddleOfASendLosesNothingAndSendsNothingTwice() throws {
         let names = ["queued.jpg", "sending.jpg", "saving.jpg", "arrived.jpg"]

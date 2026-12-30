@@ -58,7 +58,7 @@ final class LocalDataResetTests: XCTestCase {
         let manager = FileManager.default
         try manager.createDirectory(at: locations.support, withIntermediateDirectories: true)
         try manager.createDirectory(at: outside.deletingLastPathComponent(), withIntermediateDirectories: true)
-        for name in activityFiles + [MacPairingStore.fileName, "unknown-future-store.json"] {
+        for name in activityFiles + [MacPairingStore.fileName, MailAccountStore.fileName, "unknown-future-store.json"] {
             try Data("{}".utf8).write(to: locations.support.appendingPathComponent(name))
         }
         for folder in cacheFolders + [trayFolder, messagesFolder] {
@@ -102,7 +102,7 @@ final class LocalDataResetTests: XCTestCase {
     func testActivityAndLogsDeletesOnlyItsFiles() {
         let report = reset.perform(.activity)
         assertFiles(gone: activityFiles.map(support) + [support(messagesFolder)],
-                    kept: cacheFolders.map(support) + [support(MacPairingStore.fileName), support("unknown-future-store.json"), support(trayFolder),
+                    kept: cacheFolders.map(support) + [support(MacPairingStore.fileName), support(MailAccountStore.fileName), support("unknown-future-store.json"), support(trayFolder),
                            locations.caches, outside])
         assertKeys(gone: [], kept: allKeys)
         XCTAssertEqual(Set(report.removedFiles.map(\.lastPathComponent)), Set(activityFiles + [messagesFolder]))
@@ -119,7 +119,8 @@ final class LocalDataResetTests: XCTestCase {
 
     func testSettingsResetsEverySettingAndKeepsPairingsHistoryAndCaches() {
         reset.perform(.settings)
-        assertFiles(gone: [], kept: activityFiles.map(support) + cacheFolders.map(support) + [support(MacPairingStore.fileName), support(trayFolder), support(messagesFolder),
+        // The email accounts watched for codes are settings, with their passwords.
+        assertFiles(gone: [support(MailAccountStore.fileName)], kept: activityFiles.map(support) + cacheFolders.map(support) + [support(MacPairingStore.fileName), support(trayFolder), support(messagesFolder),
                                     locations.caches, outside])
         assertKeys(gone: settingsKeys, kept: identityKeys + trustKeys + addressKeys + recordKeys + foreignKeys)
         XCTAssertTrue(SetupStore(defaults: defaults).pending, "setup runs again next launch")
@@ -134,7 +135,7 @@ final class LocalDataResetTests: XCTestCase {
     }
 
     func testItemsAndKeptListsMatchTheChoices() {
-        XCTAssertEqual(LocalDataReset.items(.activity), [.activityStream, .notificationHistory, .diagnostics, .remoteAudit, .transferHistory, .macActionsAudit, .textMessages])
+        XCTAssertEqual(LocalDataReset.items(.activity), [.activityStream, .notificationHistory, .diagnostics, .remoteAudit, .transferHistory, .macActionsAudit, .textMessages, .phonebook])
         XCTAssertEqual(LocalDataReset.items(.caches), [.codeModel, .clipboardCache, .folderJournals, .otherCaches])
         XCTAssertEqual(LocalDataReset.items(.settings), [.settings])
         let everything = Set(LocalDataReset.items(.everything))

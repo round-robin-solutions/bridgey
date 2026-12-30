@@ -103,7 +103,10 @@ fn only_this_device_stays_there_and_the_host_cannot_speak_for_others() {
     until("B hears its scope", || state(&b) == "device");
     std::thread::sleep(Duration::from_millis(300));
     assert!(device(&c, &b.id()).is_none(), "nobody else hears of it");
-    assert_eq!(device(&a, &b.id()).unwrap()["account"], false);
+    for (at, other) in [(&a, &b), (&b, &a)] {
+        let seen = device(at, &other.id()).unwrap();
+        assert_eq!((seen["account"].clone(), seen["accountScope"].clone()), (json!(false), json!("device")));
+    }
     for op in ["join.paired", "vouched", "connected", "receive", "forget"] {
         assert_eq!(a.client.account(&json!({"op": op, "device": {"deviceId": b.id(), "key": "x"}}))["error"], "invalid", "{op}");
     }
@@ -111,6 +114,7 @@ fn only_this_device_stays_there_and_the_host_cannot_speak_for_others() {
     // Later, for all of them, with no new code.
     ok(&a, json!({"op": "approve", "deviceId": b.id(), "scope": "all", "unlocked": true}));
     until("C knows B", || device(&c, &b.id()).is_some());
+    until("and B is for all", || device(&a, &b.id()).unwrap()["accountScope"] == "all" && device(&b, &a.id()).unwrap()["accountScope"] == "all");
     // Forgetting is for one device alone, and the list does not bring it back.
     c.client.forget(&b.id()).unwrap();
     ok(&c, json!({"op": "status"}));
@@ -143,6 +147,44 @@ fn the_list_survives_a_restart_and_an_unreadable_one_is_kept() {
     let a = Peer::start("First", storage.clone(), 0, Codes::Accept);
     assert_eq!(a.client.account(&json!({"op": "start", "via": "account"}))["error"], "state");
     assert_eq!(storage.load("account").unwrap().unwrap(), br#"{"version":99}"#);
+    a.stop();
+    b.stop();
+}
+
+/// Through an account the link goes by the box service, which must not learn a name (`request.make` refuses one).
+#[test]
+fn an_invite_can_leave_the_name_out() {
+    let a = Peer::new("Ana's laptop");
+    a.client.set_connect(true, Some("ws://127.0.0.1:9/v1/ws")).unwrap();
+    ok(&a, json!({"op": "join.start", "via": "account"}));
+    let named = a.client.invite(&json!({"op": "make"}));
+    assert_eq!(a.client.account(&json!({"op": "request.make", "link": named["link"]}))["error"], "invalid");
+    let bare = a.client.invite(&json!({"op": "make", "name": ""}));
+    assert_eq!(bare["ok"], true, "{bare}");
+    let offer = ok(&a, json!({"op": "request.make", "link": bare["link"]}))["offer"].clone();
+    assert_eq!(ok(&a, json!({"op": "request.read", "offer": offer}))["link"], bare["link"]);
+    a.stop();
+}
+
+/// A person pairs a device again that the list took off: it stays, for this device alone.
+#[test]
+fn pairing_again_after_a_removal_holds() {
+    let (a, b) = (Peer::new("First"), Peer::new("Second"));
+    ok(&a, json!({"op": "start", "via": "account"}));
+    join(&a, &b, "all");
+    until("B is on", || state(&b) == "on");
+    ok(&a, json!({"op": "remove", "deviceId": b.id(), "unlocked": true}));
+    assert!(device(&a, &b.id()).is_none());
+    a.clear();
+    b.clear();
+    a.client.allow_pairing(Duration::from_secs(60));
+    b.client.pair(None, Some("127.0.0.1"), a.client.port()).unwrap();
+    a.wait("paired again", |e| matches!(e, Event::PairingFinished { ok: true, .. }).then_some(()));
+    for _ in 0..3 {
+        ok(&a, json!({"op": "status"}));
+    }
+    assert!(device(&a, &b.id()).is_some());
+    assert_eq!(device(&a, &b.id()).unwrap()["account"], false);
     a.stop();
     b.stop();
 }

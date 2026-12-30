@@ -1169,6 +1169,11 @@ pub(crate) fn receive(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) 
         sim_receive(inner, device_id, kind, plain);
         return;
     }
+    // This device shares its own screen with that one: the lane's messages from it are a viewer's (share.rs).
+    if crate::share::takes(inner, device_id, crate::share::Lane::Phone) {
+        crate::share::receive(inner, device_id, kind, plain);
+        return;
+    }
     match kind {
         "screen.status" => {
             let Some(status) = decode_status(plain) else { return };
@@ -1699,8 +1704,9 @@ pub(crate) fn forgotten(inner: &Inner, device_id: &str) {
 /// A 96 by 160 testsrc2 clip from ffmpeg (10 frames, key frames 1 and 6, SPS and PPS repeated), never a real screen.
 pub(crate) const SIM_CLIP: &[u8] = include_bytes!("../tests/fixtures/screen.h264");
 
-/// The clip's access units: NAL units up to and including each picture slice.
-pub(crate) fn sim_frames() -> Vec<(bool, bool, Vec<u8>)> {
+/// The clip's access units (key frame, starts with SPS and PPS, bytes): NAL units up to and including each picture slice.
+#[doc(hidden)]
+pub fn sim_frames() -> Vec<(bool, bool, Vec<u8>)> {
     let data = SIM_CLIP;
     let mut starts = Vec::new();
     let mut i = 0;

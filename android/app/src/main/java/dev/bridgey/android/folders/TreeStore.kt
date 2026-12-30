@@ -59,6 +59,17 @@ interface TreeStore {
     @Throws(IOException::class)
     fun openOutput(fileId: String): OutputStream
 
+    /** [openOutput] for a file worth keeping when it is cut off: a [SyncableOutput] where the storage can. */
+    @Throws(IOException::class)
+    fun openPart(fileId: String): OutputStream = openOutput(fileId)
+
+    /**
+     * Opens a file that was cut off to go on after its first [length] bytes; what lies behind them is cut away. Null when
+     * the storage cannot, or the file is shorter.
+     */
+    @Throws(IOException::class)
+    fun openAgain(fileId: String, length: Long): OutputStream? = null
+
     /** Renames [id]; returns its ID afterwards (SAF may hand out a new one). */
     @Throws(IOException::class)
     fun rename(id: String, name: String): String
@@ -102,6 +113,45 @@ interface TreeStore {
 }
 
 enum class ThumbnailKind { NONE, DOCUMENT, MEDIA_STORE }
+
+/** An output whose bytes can be put on stable storage while it stays open. */
+interface SyncableOutput {
+    /** False when the storage did not take them. */
+    fun sync(): Boolean
+}
+
+/** Writes through a descriptor, which it owns. [close] syncs, so a verified file is on disk before its acknowledgement. */
+class DescriptorOutput(private val descriptor: android.os.ParcelFileDescriptor) : OutputStream(), SyncableOutput {
+    private val file = java.io.FileOutputStream(descriptor.fileDescriptor)
+    private val output = java.io.BufferedOutputStream(file, 256 * 1024)
+
+    override fun write(b: Int) = output.write(b)
+    override fun write(b: ByteArray, off: Int, len: Int) = output.write(b, off, len)
+    override fun flush() = output.flush()
+
+    override fun sync(): Boolean = runCatching {
+        output.flush()
+        file.fd.sync()
+    }.isSuccess
+
+    override fun close() {
+        try {
+            output.flush()
+            runCatching { file.fd.sync() }
+            file.close()
+        } finally {
+            descriptor.close()
+        }
+    }
+
+    companion object {
+        /** [descriptor] opened "rw", cut to [length] and written from there; null (and closed) when it holds less. */
+        fun again(descriptor: android.os.ParcelFileDescriptor, length: Long): DescriptorOutput? = runCatching {
+            if (descriptor.statSize < length) return@runCatching null
+            DescriptorOutput(descriptor).also { it.file.channel.truncate(length).position(length) }
+        }.getOrNull().also { if (it == null) runCatching { descriptor.close() } }
+    }
+}
 
 /** The existing child named exactly [name] (5.3: never a hidden item or a part file), or null. */
 @Throws(IOException::class)

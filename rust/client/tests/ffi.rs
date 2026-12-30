@@ -273,7 +273,7 @@ fn a_simulated_phone_and_mac_through_the_c_abi() {
     assert_eq!(rc, 1);
     assert!(len > 4 && flags & 3 == 3, "a key frame with SPS and PPS first: {flags}");
     assert_eq!(phone(viewer, BridgeyPhoneArea::Display as u32, &mac_id, serde_json::json!({"op": "touch", "contact": 0, "phase": "down", "x": 0.5, "y": 0.5}))["error"], serde_json::json!("unsupported"));
-    assert_eq!(phone(viewer, 6, &mac_id, serde_json::json!({"op": "status"}))["error"], serde_json::json!("invalid"), "no area 6");
+    assert_eq!(phone(viewer, 99, &mac_id, serde_json::json!({"op": "status"}))["error"], serde_json::json!("invalid"), "no area 99");
 
     // What a phone sends: a notification arrives as one.
     let post = serde_json::json!({"packageName": "com.whatsapp", "applicationName": "WhatsApp", "notificationId": "w1", "title": "Ravi", "text": "On my way", "timestamp": 1});

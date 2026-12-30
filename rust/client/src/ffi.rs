@@ -138,6 +138,23 @@ pub enum BridgeyEventKind {
     Screen = 35,
     /// A Mac's screen (BRIDGEY_PHONE_AREA_DISPLAY), as Sms.
     Display = 36,
+    /// Contacts and call history kept here (BRIDGEY_PHONE_AREA_PHONEBOOK), as Sms.
+    Phonebook = 37,
+    /// This device's own screen on another device (BRIDGEY_PHONE_AREA_SHARE), as Sms.
+    Share = 38,
+    /// What plays on a computer (BRIDGEY_PHONE_AREA_MEDIA), as Sms.
+    Media = 39,
+    /// A guest's file waits for the person: answer with bridgey_guest_answer. id = transfer, device_id, name, total = size.
+    /// FileIncoming or FileFailed follows with the same id.
+    GuestFile = 40,
+    /// Text over a guest link, to read or copy; never put on the clipboard by itself. device_id, text.
+    GuestText = 41,
+    /// A guest link began or its end moved; the snapshot's `guest` has the time left. device_id.
+    GuestChanged = 42,
+    /// The guest reached the limit on files (once per guest link). device_id.
+    GuestLimit = 43,
+    /// A guest link ended and is deleted here. device_id, name, status = 1 when the other device ended it.
+    GuestEnded = 44,
     /// The person's own list of devices (BRIDGEY_PHONE_AREA_ACCOUNT). name = what changed, text = JSON detail, device_id
     /// when it is about one device. docs/session-client.md "Accounts" lists them. 56 to 59 are kept for it.
     Account = 55,
@@ -157,6 +174,13 @@ pub enum BridgeyPhoneArea {
     Screen = 4,
     /// A Mac's screen and control of it (`screen_control_draft1`): this device as the viewer and controller.
     Display = 5,
+    /// The phone's contacts and call history kept here (`contacts_sync_draft1`, `call_history_sync_draft1`).
+    Phonebook = 6,
+    /// This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android
+    /// phone): this device as the source, view only. Frames go through bridgey_share_frame.
+    Share = 7,
+    /// What plays on a computer, and control of it (`media`); see bridgey_set_media_viewer.
+    Media = 8,
     /// The person's own list of devices (`account_draft1`): pass an empty device ID.
     Account = 10,
 }
@@ -381,6 +405,14 @@ fn to_c(event: Event) -> BridgeyEvent {
         Event::CodesAdvertise { device_id, service_uuid, start, linked } => (K::CodesAdvertise, i32::from(start), u64::from(linked), Some(device_id), None, Some(service_uuid), None),
         Event::ConnectState { state, online } => (K::ConnectState, 0, 0, None, None, Some(state), Some(serde_json::Value::from(online).to_string())),
         Event::MediaCommand { device_id, request_id, action, value } => (K::MediaCommand, value.unwrap_or(0) as i32, u64::from(value.is_some()), Some(device_id), Some(action), Some(request_id), None),
+        Event::GuestFile { transfer, device_id, name, size } => {
+            total = size;
+            (K::GuestFile, 1, transfer, Some(device_id), Some(name), None, None)
+        }
+        Event::GuestText { device_id, text } => (K::GuestText, 0, 0, Some(device_id), None, Some(text), None),
+        Event::GuestChanged { device_id } => (K::GuestChanged, 0, 0, Some(device_id), None, None, None),
+        Event::GuestLimit { device_id } => (K::GuestLimit, 0, 0, Some(device_id), None, None, None),
+        Event::GuestEnded { device_id, name, by_peer } => (K::GuestEnded, i32::from(by_peer), 0, Some(device_id), Some(name), None, None),
         Event::Phone { area, device_id, what, id, json } => {
             let kind = match area {
                 crate::phone::Area::Sms => K::Sms,
@@ -388,6 +420,9 @@ fn to_c(event: Event) -> BridgeyEvent {
                 crate::phone::Area::PhoneFiles => K::PhoneFiles,
                 crate::phone::Area::Screen => K::Screen,
                 crate::phone::Area::Display => K::Display,
+                crate::phone::Area::Phonebook => K::Phonebook,
+                crate::phone::Area::Share => K::Share,
+                crate::phone::Area::Media => K::Media,
                 crate::phone::Area::Account => K::Account,
             };
             (kind, 0, id, Some(device_id), Some(what), Some(json), None)
@@ -610,6 +645,85 @@ pub extern "C" fn bridgey_pair_confirm(handle: u64, pairing: u64, accept: u8) ->
     guard(|| {
         let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
         c.confirm_pairing(pairing, accept != 0).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// The code matches, and the other device is a guest here for `seconds` (at least 60, at most 24 hours): it may send files,
+/// links and text and get what this device sends it, nothing else, on this network only.
+#[no_mangle]
+pub extern "C" fn bridgey_pair_confirm_guest(handle: u64, pairing: u64, seconds: u32) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.confirm_pairing_as_guest(pairing, u64::from(seconds)).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// Ends a guest link now and deletes the device here.
+///
+/// # Safety
+/// `device_id` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_guest_end(handle: u64, device_id: *const c_char) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        let Ok(Some(id)) = arg(device_id) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
+        c.end_guest(id).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// An hour more for a guest chosen here. BRIDGEY_ERR_FEATURE_OFF when the other device chose guest.
+///
+/// # Safety
+/// `device_id` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_guest_extend(handle: u64, device_id: *const c_char) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        let Ok(Some(id)) = arg(device_id) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
+        c.extend_guest(id).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// The person's answer to a GuestFile event: accept 1 or 0. `all` 1 accepts every file from this guest until it ends.
+#[no_mangle]
+pub extern "C" fn bridgey_guest_answer(handle: u64, transfer: u64, accept: u8, all: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.answer_guest_file(transfer, accept != 0, all != 0).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// Accept every file from this guest without asking (1), or ask again (0).
+///
+/// # Safety
+/// `device_id` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_guest_accept_all(handle: u64, device_id: *const c_char, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        let Ok(Some(id)) = arg(device_id) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
+        c.accept_all_from_guest(id, on != 0).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// Sends text (1 to 32,768 bytes of UTF-8) over a guest link. The result is a ClipboardSent event with `*out_request`.
+///
+/// # Safety
+/// `device_id` and `text` are NUL-terminated strings valid for the call; `out_request` is NULL or valid.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_guest_send_text(handle: u64, device_id: *const c_char, text: *const c_char, out_request: *mut u64) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        let (Ok(Some(id)), Ok(Some(text))) = (arg(device_id), arg(text)) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
+        match c.send_guest_text(id, text) {
+            Ok(request) => {
+                if !out_request.is_null() {
+                    *out_request = request;
+                }
+                BRIDGEY_OK
+            }
+            Err(e) => code(e),
+        }
     })
 }
 
@@ -861,6 +975,30 @@ pub extern "C" fn bridgey_set_fast_transfers(handle: u64, on: u8) -> i32 {
     })
 }
 
+/// Whether interrupted files and folders go on by themselves when their device is back, also after a restart: on by
+/// default. A file that waits ends its run with BRIDGEY_EVENT_KIND_FILE_FAILED and the reason `waiting`; the same transfer
+/// goes on later. 0 ends an interrupted file with `interrupted`, for the host to send again. 2 does that for single files
+/// only and still goes on with folders, for a host with a list of its own (iOS).
+#[no_mangle]
+pub extern "C" fn bridgey_set_auto_resume(handle: u64, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.set_host_keeps_files(on == 2);
+        c.set_auto_resume(on != 0);
+        BRIDGEY_OK
+    })
+}
+
+/// Retry for a file that waits (the reason `waiting`): it goes now, when its device is connected. bridgey_cancel_file gives
+/// it up, on both devices.
+#[no_mangle]
+pub extern "C" fn bridgey_retry_file(handle: u64, transfer: u64) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.retry_file(transfer).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
 /// Dismisses a phone notification on the phone.
 ///
 /// # Safety
@@ -1048,6 +1186,9 @@ pub unsafe extern "C" fn bridgey_phone(handle: u64, area: u32, device_id: *const
             3 => crate::phone::Area::PhoneFiles,
             4 => crate::phone::Area::Screen,
             5 => crate::phone::Area::Display,
+            6 => crate::phone::Area::Phonebook,
+            7 => crate::phone::Area::Share,
+            8 => crate::phone::Area::Media,
             10 => crate::phone::Area::Account,
             _ => return give(crate::phone::error("invalid").to_string()),
         };
@@ -1113,6 +1254,71 @@ pub unsafe extern "C" fn bridgey_screen_frame(handle: u64, stream: u64, timeout_
     })
 }
 
+/// Sends one frame of this device's own screen on a stream it started (the id of a BRIDGEY_EVENT_KIND_SHARE `started`
+/// event): one H.264 access unit in Annex B, at most 2 MiB; a key frame (`key` 1) starts with its SPS and PPS.
+/// `capture_micros` is the host's capture clock (only differences mean anything) and `age_ms` how long ago the picture was
+/// captured. Frames never go through bridgey_phone. The bytes are copied before it returns.
+/// Returns 1 when it went; 0 when it was left out to keep up with the link or while a key frame is awaited (a `keyframe`
+/// event asks for one); `BRIDGEY_ERR_NOT_CONNECTED` once the stream has ended.
+///
+/// # Safety
+/// `data` is valid for `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_share_frame(handle: u64, stream: u64, data: *const u8, len: usize, key: u8, capture_micros: i64, age_ms: u32) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        if data.is_null() || len == 0 {
+            return BRIDGEY_ERR_INVALID_ARGUMENT;
+        }
+        match c.share_frame(stream, std::slice::from_raw_parts(data, len), key != 0, capture_micros, age_ms) {
+            Ok(sent) => i32::from(sent),
+            Err(crate::share::FrameError::Invalid) => BRIDGEY_ERR_INVALID_ARGUMENT,
+            Err(crate::share::FrameError::Ended) => BRIDGEY_ERR_NOT_CONNECTED,
+        }
+    })
+}
+
+/// Keeps a trusted device off (`on` 1) until it is let go (0): its session closes, this end stops dialling it and refuses a
+/// session it starts. In memory only: a host that keeps it across starts calls it again right after bridgey_client_new.
+///
+/// # Safety
+/// `device_id` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_hold(handle: u64, device_id: *const c_char, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        let Ok(Some(id)) = arg(device_id) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
+        c.hold(id, on != 0).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// Offers only these features (`keys`, comma-separated feature keys), whatever the switches say; NULL lifts it. An iOS
+/// broadcast extension's session shares the screen and nothing else.
+///
+/// # Safety
+/// `keys` is NULL or a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_set_features_only(handle: u64, keys: *const c_char) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        let Ok(keys) = arg(keys) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
+        let list: Option<Vec<&str>> = keys.map(|k| k.split(',').map(str::trim).filter(|k| !k.is_empty()).collect());
+        c.set_features_only(list.as_deref());
+        BRIDGEY_OK
+    })
+}
+
+/// This device shows and controls what plays on computers and has no player of its own to offer (1), as on iOS. Off (0) by
+/// default: `media` then offers this device's player (bridgey_set_media_state).
+#[no_mangle]
+pub extern "C" fn bridgey_set_media_viewer(handle: u64, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.set_media_viewer(on != 0);
+        BRIDGEY_OK
+    })
+}
+
 /// Copies `len` bytes into the buffer a storage `load` callback was given.
 ///
 /// # Safety
@@ -1151,5 +1357,16 @@ pub unsafe extern "C" fn bridgey_send_as_phone_for_tests(handle: u64, device_id:
         let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
         let (Ok(Some(id)), Ok(Some(kind)), Ok(Some(json))) = (arg(device_id), arg(kind), arg(json)) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
         c.send_as_phone_for_tests(id, kind, json).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// Tests only, never called by an app: 0 stops local network connections and closes the current ones, so a session can only
+/// come up over a Connect away from home tunnel; 1 allows them again.
+#[no_mangle]
+pub extern "C" fn bridgey_set_lan_for_tests(handle: u64, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.set_lan_for_tests(on != 0);
+        BRIDGEY_OK
     })
 }

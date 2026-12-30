@@ -124,3 +124,19 @@ final class InviteLinkInbox {
         if let onLink { onLink(url.absoluteString) } else { pending = url.absoluteString }
     }
 }
+
+/// Who takes part in what goes between more than two devices, by the pairing file and this Mac's settings.
+@MainActor
+struct MeshPeers {
+    let trust: MacTrustRegistry
+    let settings: BridgeySettings
+
+    /// Guests are in a list of their own in the pairing file (MacPairingStore.swift).
+    func isGuest(_ deviceID: String) -> Bool { trust.guest(deviceID) != nil }
+
+    /// Settings sync: never with a guest or a restricted device.
+    func syncs(_ deviceID: String) -> Bool { !settings.isAgent(deviceID) && !isGuest(deviceID) }
+
+    /// A device of one's own in full: also not one paired by link.
+    func relays(_ deviceID: String) -> Bool { syncs(deviceID) && settings.invitedDevices[deviceID] == nil }
+}

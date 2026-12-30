@@ -42,6 +42,10 @@ class RecordingLink : FolderLink {
 
     val sent = ArrayList<Sent>()
 
+    /** files_resume_draft1 at both ends. */
+    var resumes = false
+    override val resumesInsideFiles: Boolean get() = resumes
+
     override fun send(kind: String, payload: JSONObject, outerTransferId: String?) {
         sent += Sent(kind, JSONObject(payload.toString()), outerTransferId, null)
     }

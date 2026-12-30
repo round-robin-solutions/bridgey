@@ -60,6 +60,8 @@ struct SettingsModel {
     /// Connected phones; more than one shows as a count.
     var connectedCount = 0
     var trustedDevices: [TrustedDeviceInfo] = []
+    /// Guests: in the list of devices with their time left, and in no feature's choices.
+    var guestDevices: [TrustedDeviceInfo] = []
     /// Devices that get nothing here (a server, or paired over the tailnet and not trusted yet).
     var restrictedDevices: Set<String> = []
     /// Devices paired by an invite, with the kind each signed.
@@ -109,6 +111,8 @@ struct SettingsModel {
     /// Also read codes in email (on until chosen).
     var codesEmail = true
     var codesFloat: CodeFloatSetting = .default
+    /// Email accounts (MailAccountsView.swift). Never synced.
+    var mailAccounts = MailAccountsDisplay()
     var localAgentCodeOptions = LocalAgentCodeOptions()
     var localAgentCodesUnavailable = false
     /// The build has a relay address (rr-edition.properties OTP_PROXY_URL).
@@ -290,6 +294,9 @@ struct SettingsActions {
     var openInvite: (String) -> Void = { _ in }
     var answerInvite: (Bool) -> Void = { _ in }
     var cancelInvite: () -> Void = {}
+    var extendGuest: (String) -> Void = { _ in }
+    var endGuest: (String) -> Void = { _ in }
+    var acceptAllFromGuest: (String, Bool) -> Void = { _, _ in }
     var retryDevice: (String) -> Void = { _ in }
     var lookForDevices: () -> Void = {}
     var openTailscaleSetup: () -> Void = {}
@@ -302,6 +309,7 @@ struct SettingsActions {
     var setCodesEmail: (Bool) -> Void = { _ in }
     var setCodesFloat: (CodeFloatSetting) -> Void = { _ in }
     var setLocalAgentCodes: (LocalAgentCodeOptions) -> Void = { _ in }
+    var mailAccounts = MailAccountsActions()
     var setCodesEngine: (CodeEngine) -> Void = { _ in }
     /// Records the acceptance of the model's terms, then downloads the newest model.
     var acceptAndDownloadCodeModel: () -> Void = {}
@@ -1105,7 +1113,39 @@ extension BridgeyFeature {
         case .remoteInput: L10n.text("feature.remoteInput.detail", fallback: "Let a device you allow move the pointer, type and change slides")
         case .macActions: L10n.text("feature.macActions.detail", fallback: "Lock, sleep, volume, apps and Shortcuts from a phone you allow")
         case .dialer: L10n.text("calls.window.detail", fallback: "A keypad, your phone\u{2019}s contacts and recent calls. Calls go through the phone.")
+        case .contactsSync, .callHistorySync: L10n.text("phonebook.copy", fallback: "Keeps a copy on this Mac")
         }
+    }
+}
+
+/// A guest in the list of devices: its time left, Extend and End now.
+struct GuestDeviceCard: View {
+    let device: TrustedDeviceInfo
+    let model: SettingsModel
+    let actions: SettingsActions
+
+    var body: some View {
+        let ring = model.rings.first { $0.deviceID == device.id }
+        let own = ring?.guest?.own == true
+        SettingsCard {
+            HStack(spacing: 12) {
+                DeviceRingView(state: ring?.state ?? .offline, platform: ring?.platform, size: 36)
+                RowText(title: device.name, subtitle: ring?.guest?.left.text ?? L10n.text("guest.ending", fallback: "Guest, ending"))
+                if own {
+                    Button(L10n.text("guest.extend", fallback: "Extend 1 hour")) { actions.extendGuest(device.id) }
+                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                }
+                Button(L10n.text("guest.end", fallback: "End now")) { actions.endGuest(device.id) }
+                    .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+            }
+            .padding(.vertical, 8)
+            .settingsSearchAnchor(device.name)
+            if own {
+                SettingsToggle(title: L10n.text("guest.acceptAll.files", fallback: "Accept all files"), divider: false,
+                               isOn: ring?.guest?.acceptAll == true) { actions.acceptAllFromGuest(device.id, $0) }
+            }
+        }
+        .settingsSearchScope(device.id)
     }
 }
 
@@ -1729,6 +1769,7 @@ struct LiveSettingsView: View {
     @ObservedObject var connect: ConnectAnywhere
     @ObservedObject var agentsMirror: AgentsMirror
     @ObservedObject var localAgentCodes: LocalAgentCodes
+    @ObservedObject var mail: MailWatcher
     @ObservedObject var browserSupport: BrowserSupport
     @ObservedObject var clipboardHistory: ClipboardHistory
     @State private var group: SettingsGroup = .devices
@@ -1762,6 +1803,7 @@ struct LiveSettingsView: View {
         connect = pairing.connect
         agentsMirror = pairing.agentsMirror
         localAgentCodes = pairing.localAgentCodes
+        mail = pairing.mail
         browserSupport = pairing.browserSupport
         clipboardHistory = pairing.clipboardHistory
     }
@@ -1821,7 +1863,8 @@ struct LiveSettingsView: View {
         model.state = pairing.state
         model.pairingFlow = pairing.pairingFlow
         model.connectedCount = pairing.connectedPhones.count
-        model.trustedDevices = pairing.trustedDevices
+        model.trustedDevices = pairing.trustedDevices.filter { !pairing.isGuest($0.id) }
+        model.guestDevices = pairing.trustedDevices.filter { pairing.isGuest($0.id) }
         model.restrictedDevices = settings.agentDevices
         model.invitedDevices = settings.invitedDevices
         model.invite = pairing.inviteDisplay
@@ -1829,7 +1872,7 @@ struct LiveSettingsView: View {
         model.mayForwardUpdates = Set(pairing.trustedDevices.map(\.id).filter { settings.canForwardUpdates($0) && !pairing.isGuest($0) })
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,
                                   pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates, held: pairing.disconnectHold,
-                                  known: devicePlatforms(pairing))
+                                  known: devicePlatforms(pairing)).map(pairing.withGuest)
         model.speedPhones = pairing.speedPhones.map { SpeedPhone(id: $0.id, name: $0.name) }
         model.developerMenu = DeveloperMenu.shared.enabled
         model.transferPaths = model.developerMenu ? pairing.transferPaths : []
@@ -1864,6 +1907,8 @@ struct LiveSettingsView: View {
         model.codesEmail = settings.codesEmail
         model.codesFloat = settings.codesFloat
         model.localAgentCodeOptions = localAgentCodes.options
+        model.mailAccounts = MailAccountsDisplay(available: mail.available, accounts: mail.accounts, states: mail.states,
+                                                 providers: mail.providers, setup: mail.setup)
         model.browserSupport = browserSupport.display
         model.localAgentCodesUnavailable = localAgentCodes.unavailable
         model.codesAvailable = CodeRelay.baseURL != nil
@@ -2080,6 +2125,9 @@ struct LiveSettingsView: View {
         actions.openInvite = { pairing.openInvite($0) }
         actions.answerInvite = { pairing.answerInvite($0) }
         actions.cancelInvite = { pairing.cancelInvite() }
+        actions.extendGuest = { pairing.extendGuest($0) }
+        actions.endGuest = { pairing.endGuest($0) }
+        actions.acceptAllFromGuest = { pairing.acceptAllFromGuest($0, on: $1) }
         actions.retryDevice = { pairing.retryNow(deviceID: $0) }
         actions.lookForDevices = { pairing.lookForDevices() }
         actions.openTailscaleSetup = { pairing.openTailscaleSetup() }
@@ -2097,6 +2145,10 @@ struct LiveSettingsView: View {
         actions.setCodesEmail = { settings.setCodesEmail($0) }
         actions.setCodesFloat = { settings.setCodesFloat($0) }
         actions.setLocalAgentCodes = { localAgentCodes.set($0) }
+        actions.mailAccounts = MailAccountsActions(
+            check: { mail.check($0, replacing: $1) }, signIn: { mail.signIn($0, replacing: $1) }, endSetup: { mail.endSetup() },
+            copyCode: { mail.copySignInCode($0) },
+            setPaused: { mail.setPaused($1, id: $0) }, retry: { mail.retry($0) }, remove: { mail.remove($0) })
         actions.installBrowserSupport = { browserSupport.install() }
         actions.removeBrowserSupport = { browserSupport.remove() }
         actions.openBrowserGuide = { NSWorkspace.shared.open(BrowserSupport.guideURL) }

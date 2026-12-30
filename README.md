@@ -83,8 +83,6 @@ The apps update themselves. Changes are in the [changelog](CHANGELOG.md).
   [cannot read the clipboard in the background](https://developer.android.com/about/versions/10/privacy/changes#clipboard-data).
 - **Copying from a computer:** one click or shortcut sends it. Turn on **Automatic clipboard** to send every copy by
   itself.
-- **Linux:** text messages, the Calls window, Phone files, the phone's screen and sending folders are not in the Linux
-  app yet.
 - **Phones:** some makers stop apps in the background. The [compatibility list](docs/compatibility.md) shows what has
   been tested and which settings to change.
 
@@ -94,8 +92,9 @@ The apps update themselves. Changes are in the [changelog](CHANGELOG.md).
 - Away from home, Bridgey uses Round Robin's connect service and, when your devices cannot reach each other directly, a
   relay run by Cloudflare or Round Robin. They see public IP addresses, timing and size, never your content. This is on
   by default: turn it off in **Settings > Devices > Connect away from home** (**Settings > Away from home** on Windows).
-- Codes can be read on your own devices. If you choose the cloud option, the message text and sender go through Round
-  Robin's relay to Cloudflare. It is off unless you turn it on.
+- Finding codes is off until you turn it on. When you turn it on on the phone, texts that look like they have a code and that
+  the phone cannot read itself go through Round Robin's relay to Cloudflare, without the sender. One switch turns that off. On
+  the Mac, a model on the Mac reads them unless you choose the cloud, which gets the message text and sender.
 - There has been no independent security audit. [SECURITY.md](SECURITY.md) has the details and the open issues, and the
   [privacy policy](https://roundrobin.in/bridgey/privacy) covers the Android app.
 

@@ -1,0 +1,15 @@
+{
+  "accounts": [
+    {
+      "account": {"host": "imap.example.com", "id": "3f0c7a52-6a4e-4c1b-9d3e-2b8f5a1c7e90", "paused": false, "port": 993, "provider": "other", "user": "sam@example.com"},
+      "secret": "made-up-app-password"
+    },
+    {"account": {"id": "no-host", "user": "broken@example.com"}},
+    {
+      "account": {"host": "imap.gmail.com", "id": "b7d1e6c4-0f2a-4e8b-8a55-6c9d3e2f1a07", "paused": true, "port": 993, "provider": "gmail", "user": "sam.example@gmail.com"},
+      "sealed": "bm90LWEta2V5.bm90LWEtYm94"
+    }
+  ],
+  "key": "dGhyb3dhd2F5LWVuY2xhdmUtYmxvYg==",
+  "version": 1
+}

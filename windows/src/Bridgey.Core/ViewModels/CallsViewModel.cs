@@ -31,6 +31,9 @@ public sealed partial class CallsViewModel : ObservableObject
     private CallCardItem? _card;
     private readonly List<CallCardItem> _calls = new();
     private readonly HashSet<string> _hidden = new();
+    /// <summary>Contact photos kept on this PC, by contact ID, once asked for (null: none).</summary>
+    private readonly Dictionary<long, byte[]?> _photos = new();
+    private bool _contactsKept;
 
     /// <summary>How long a call card stays after the phone takes its notification away without saying the call ended.</summary>
     internal Func<TimeSpan, Task> Delay { get; set; } = Task.Delay;
@@ -62,6 +65,7 @@ public sealed partial class CallsViewModel : ObservableObject
             Raise(nameof(AudioText));
             Notice = null;
             AskingSimFor = null;
+            _photos.Clear();
             Load();
         }
     }
@@ -89,6 +93,7 @@ public sealed partial class CallsViewModel : ObservableObject
             if (!Set(ref _available, value)) return;
             Raise(nameof(CanCall));
             Raise(nameof(ShowsWhatsApp));
+            Raise(nameof(AudioText));
         }
     }
 
@@ -98,11 +103,16 @@ public sealed partial class CallsViewModel : ObservableObject
         get => _upstream && !_available;
         private set
         {
-            if (Set(ref _upstream, value)) Raise(nameof(CanCall));
+            if (!Set(ref _upstream, value)) return;
+            Raise(nameof(CanCall));
+            Raise(nameof(AudioText));
         }
     }
 
     public bool CanCall => (_available || _upstream) && !_calling;
+
+    /// <summary>A call can go now. Not with the phone away, when only what is kept on this PC shows.</summary>
+    internal bool IsReachable => _available || _upstream;
 
     public bool Calling
     {
@@ -201,7 +211,8 @@ public sealed partial class CallsViewModel : ObservableObject
     }
 
     public bool HasNotice => _notice is not null;
-    public string AudioText => $"Call audio stays on {PhoneName} or its earbuds.";
+    /// <summary>The line under the list: where the sound is, or that the phone is away.</summary>
+    public string AudioText => IsReachable ? $"Call audio stays on {PhoneName} or its earbuds." : $"Connect {PhoneName} to call.";
 
     public void DismissNotice() => Notice = null;
 
@@ -246,6 +257,10 @@ public sealed partial class CallsViewModel : ObservableObject
                 catch (System.Text.Json.JsonException) { return; }
                 if (e.Name == "call") CallChanged(detail);
                 else Load();
+                break;
+            case BridgeyEventKind.Phonebook when e.DeviceId == _phone:
+                _photos.Clear();
+                Load();
                 break;
             case BridgeyEventKind.Notification when e.DeviceId is not null && PhoneNotification.Parse(e.Text) is { CallType: { } } n:
                 CallPosted(e.DeviceId, n);
@@ -304,10 +319,13 @@ public sealed partial class CallsViewModel : ObservableObject
 
     public void Clear() => Query = "";
 
-    /// <summary>Enter or the Call button: the typed number, else the selected or first row's number.</summary>
+    /// <summary>
+    /// Enter or the Call button: the typed number, else the selected row's, else the first result's. With nothing typed and
+    /// no row selected it does nothing, so an empty field never calls the most recent number.
+    /// </summary>
     public void CallPrimary()
     {
-        var number = QueryIsNumber ? _query.Trim() : (SelectedRow ?? Rows.FirstOrDefault())?.Number;
+        var number = QueryIsNumber ? _query.Trim() : (SelectedRow ?? (string.IsNullOrWhiteSpace(_query) ? null : Rows.FirstOrDefault()))?.Number;
         if (number is not null) CallNumber(number);
     }
 
@@ -376,6 +394,21 @@ public sealed partial class CallsViewModel : ObservableObject
         catch (Exception e) when (e is BridgeyException or System.Text.Json.JsonException) { return null; }
     }
 
+    /// <summary>A contact's photo, where this PC keeps the phone's contacts.</summary>
+    internal byte[]? PhotoOf(long contactId)
+    {
+        if (!_contactsKept || _phone is not { } id) return null;
+        if (_photos.TryGetValue(contactId, out var known)) return known;
+        byte[]? photo = null;
+        try
+        {
+            var answer = JsonNode.Parse(_client.Phone(PhoneArea.Phonebook, id, new JsonObject { ["op"] = "photo", ["id"] = contactId }.ToJsonString()));
+            if (MessagesViewModel.Str(answer?["data"]) is { } data) photo = Convert.FromBase64String(data);
+        }
+        catch (Exception e) when (e is BridgeyException or System.Text.Json.JsonException or FormatException) { }
+        return _photos[contactId] = photo;
+    }
+
     /// <summary>The phone's state again, and the list.</summary>
     private void Load()
     {
@@ -385,6 +418,7 @@ public sealed partial class CallsViewModel : ObservableObject
         Raise(nameof(IsUpstreamOnly));
         Calling = MessagesViewModel.Bool(s?["calling"]);
         Searching = MessagesViewModel.Bool(s?["searching"]);
+        _contactsKept = MessagesViewModel.Bool(s?["kept"]?["contacts"]);
         var phone = s?["phone"];
         _whatsApp = MessagesViewModel.Bool(phone?["whatsapp"]);
         Raise(nameof(ShowsWhatsApp));
@@ -539,12 +573,26 @@ public sealed partial class CallRowItem(CallsViewModel owner, string rowId) : Ob
 {
     private string _title = "";
     private string _detail = "";
+    private byte[]? _photo;
 
     public string RowId { get; } = rowId;
     /// <summary>number, contact or recent.</summary>
     public string Kind { get; private set; } = "";
     public string? Number { get; private set; }
     public bool CanCall => Number is not null;
+    /// <summary>There is a number, and the phone is here to call it.</summary>
+    public bool CanCallNow => CanCall && owner.IsReachable;
+    /// <summary>The contact's photo (a JPEG of at most 3 KiB), where contacts are kept on this PC.</summary>
+    public byte[]? Photo
+    {
+        get => _photo;
+        private set
+        {
+            if (Set(ref _photo, value)) Raise(nameof(HasPhoto));
+        }
+    }
+
+    public bool HasPhoto => _photo is not null;
     public long? WhatsAppVoice { get; private set; }
     public long? WhatsAppVideo { get; private set; }
     public bool HasWhatsAppVoice => WhatsAppVoice is not null && owner.ShowsWhatsApp;
@@ -587,6 +635,7 @@ public sealed partial class CallRowItem(CallsViewModel owner, string rowId) : Ob
     internal void Update(JsonNode row)
     {
         Kind = MessagesViewModel.Str(row["kind"]) ?? "";
+        Photo = Kind == "contact" ? owner.PhotoOf(MessagesViewModel.Long(row["id"])) : null;
         Number = MessagesViewModel.Str(row["number"]);
         WhatsAppVoice = null;
         WhatsAppVideo = null;
@@ -618,11 +667,12 @@ public sealed partial class CallRowItem(CallsViewModel owner, string rowId) : Ob
                 Missed = type is "missed" or "rejected" or "blocked";
                 var when = CallsWords.Relative(DateTimeOffset.FromUnixTimeMilliseconds(MessagesViewModel.Long(row["date"])), DateTimeOffset.Now);
                 var duration = CallsWords.Duration(MessagesViewModel.Long(row["duration"]));
-                Detail = string.Join(" · ", new[] { CallsWords.Type(type), when, duration }.Where(p => p is { Length: > 0 }));
+                Detail = string.Join(" · ", new[] { CallsWords.Type(type), when, duration, MessagesViewModel.Str(row["sim"]) }.Where(p => p is { Length: > 0 }));
                 break;
             }
         }
         Raise(nameof(CanCall));
+        Raise(nameof(CanCallNow));
         Raise(nameof(HasWhatsAppVoice));
         Raise(nameof(HasWhatsAppVideo));
         Raise(nameof(Missed));

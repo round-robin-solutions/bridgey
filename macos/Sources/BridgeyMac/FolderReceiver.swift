@@ -117,6 +117,7 @@ final class FolderReceiver {
 
     /// Journals from an earlier run: part files go, the rest resume when the phone offers them again.
     func loadJournals() {
+        defer { sweepExpired() }
         for record in journals.recover() {
             let header = record.header
             guard items[header.folderTransferId] == nil else { continue }
@@ -132,6 +133,22 @@ final class FolderReceiver {
             items[item.id] = item
             publish(item)
         }
+    }
+
+    /// Folders that waited 24 hours for the phone end here: what arrived stays, the cut-off file goes.
+    private func sweepExpired() {
+        let now = Date()
+        for item in Array(items.values) where item.state == .interrupted && item.session == nil {
+            if let record = journals.read(item.id), record.canResume(now: now) { continue }
+            giveUp(item, text: L10n.text("transfers.waitedDay", fallback: "Waited 24 hours"))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self] in self?.sweepExpired() }
+    }
+
+    private func giveUp(_ item: Item, text: String) {
+        journals.discard(item.id)
+        item.resumable = false
+        end(item, state: .incomplete, text: text)
     }
 
     // MARK: Messages from the phone
@@ -187,8 +204,7 @@ final class FolderReceiver {
                 host?.folderTransport(for: phoneID)?.transport.sendOuter(kind: FolderKind.cancelAck, transferID: probe.folderTransferId)
                 if item.state == .interrupted {
                     // The phone gave up on an interrupted folder: it no longer resumes.
-                    journals.delete(item.id)
-                    end(item, state: .incomplete, text: FolderText.incomplete(progress: folderProgress(item)))
+                    giveUp(item, text: FolderText.incomplete(progress: folderProgress(item)))
                 }
             }
             return true
@@ -276,9 +292,9 @@ final class FolderReceiver {
         let queue = DispatchQueue(label: "in.roundrobin.bridgey.folder-receive", qos: .userInitiated)
         let relay = FolderReceiveRelay(owner: self, id: id)
         let session = FolderReceiveSession(offer: offer, peerID: phoneID, peerName: phone, plan: plan, transport: wire.transport,
-                                           clock: makeClock(queue), journals: journals, events: relay) { line in
+                                           clock: makeClock(queue), journals: journals, events: relay, log: { line in
             BridgeyLog.plugin.notice("folder receive \(String(id.prefix(8)), privacy: .public) \(line, privacy: .public)")
-        }
+        })
         relay.session = session
         item.session = session
         item.relay = relay
@@ -376,9 +392,12 @@ final class FolderReceiver {
         if item.session != nil {
             onSession(item) { $0.cancelHere() }
         } else if item.state == .interrupted {
-            journals.delete(id)
-            item.resumable = false
-            end(item, state: .incomplete, text: L10n.text("folders.end.cancelled", fallback: "Cancelled"))
+            // The phone stops trying now, or when it offers the folder again (resume_unavailable).
+            let payload = FolderCancelPayload(folderTransferId: id, reason: FolderCancelPayload.user, code: FolderCode.cancelled)
+            if let wire = host?.folderTransport(for: item.phoneID), let data = try? FolderJSON.encoder.encode(payload) {
+                wire.transport.send(kind: FolderKind.cancel, payload: data, transferID: id, sequence: nil)
+            }
+            giveUp(item, text: L10n.text("folders.end.cancelled", fallback: "Cancelled"))
         }
     }
 
@@ -519,7 +538,7 @@ final class FolderReceiver {
             // A preview someone is waiting for fails at once (the viewer offers to try again): resuming it later
             // in the background, perhaps after the window closed, helps nobody and kept it "Waiting" for ever.
             let resumable = sessionResumable && item.purpose != .preview
-            if sessionResumable, !resumable { journals.delete(id) }
+            if sessionResumable, !resumable { journals.discard(id) }
             item.resumable = resumable
             if resumable {
                 item.state = .interrupted
@@ -609,6 +628,7 @@ final class FolderReceiver {
         progress.rootName = receive.rootName
         progress.destinationLabel = receive.destinationLabel
         progress.choice = receive.choice
+        progress.alreadyThere = receive.alreadyThere
         return progress
     }
 

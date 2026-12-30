@@ -231,6 +231,41 @@ eo("an offset for an entry without a partial fails it", {"entry": 7, "offset": N
 eo("an offset with no partial at all fails the entry", None, {"entry": 7, "offset": N, "size": SIZE}, {"entryFailed": "invalid_message"})
 eo("other entries are unchanged", {"entry": 7, "offset": N}, {"entry": 8, "size": 2 * MIB + 100}, {"startAt": 0})
 
+# folders.offer with resume and resumable true: which manifests a kept journal still matches. The digest covers the types
+# and paths in order, never sizes or hashes, so a file that changed at its source keeps its place.
+def layout(root, entries):
+    h = hashlib.sha256(("folder-layout-v1\n" + root + "\n").encode())
+    for kind, path in entries:
+        h.update((kind + "\0" + path + "\n").encode())
+    return b64(h.digest())
+
+
+TREE = [("dir", "2026"), ("file", "2026/IMG_0001.jpg"), ("file", "2026/\u00c9t\u00e9.mov"), ("file", "notes.txt")]
+folder_layout = [
+    {"name": "a folder with a subfolder", "rootName": "Photos", "entries": [{"type": t, "path": p} for t, p in TREE], "layoutSha256": layout("Photos", TREE)},
+    {"name": "another root name", "rootName": "Photos 2", "entries": [{"type": t, "path": p} for t, p in TREE], "layoutSha256": layout("Photos 2", TREE)},
+    {"name": "a file in place of the folder", "rootName": "Photos", "entries": [{"type": "file", "path": "2026"}, {"type": "file", "path": "notes.txt"}],
+     "layoutSha256": layout("Photos", [("file", "2026"), ("file", "notes.txt")])},
+    {"name": "an empty folder", "rootName": "Empty", "entries": [], "layoutSha256": layout("Empty", [])},
+]
+
+folder_resume = []
+
+
+def fr(name, expect, manifest=True, same_layout=True, resumable=True, peer=True, age_ms=0):
+    folder_resume.append({"name": name, "sameManifest": manifest, "sameLayout": same_layout, "resumable": resumable, "samePeer": peer,
+                          "sinceProgressMs": age_ms, "expect": expect})
+
+
+fr("the same manifest", "resume")
+fr("the same manifest from a peer that does not mark it", "resume", resumable=False)
+fr("a file changed at the source", "resume", manifest=False)
+fr("a changed manifest that is not marked", "resume_unavailable", manifest=False, resumable=False)
+fr("other paths", "resume_unavailable", manifest=False, same_layout=False)
+fr("another device", "resume_unavailable", peer=False)
+fr("24 hours after the last progress", "resume_unavailable", age_ms=DAY)
+fr("just inside the 24 hours", "resume", age_ms=DAY - 1)
+
 out = {
     "description": "Resuming a file from its last verified chunk (draft files_resume_draft1, docs/protocol.md 'Resuming files'). "
                    "source: the file every case uses, byte i is (i * 31) mod 251, with its size and base64 SHA-256. prefixes: base64 SHA-256 of "
@@ -250,9 +285,10 @@ out = {
                    "hashing it for the offer, or read again). "
                    "retention: kept partials (label, peer, updatedMs, inUse, verified length when it matters) and a new one saved at "
                    "new.updatedMs: the labels evicted, in order (expired first, then the oldest not in use over the limits: 4 per device, 16 "
-                   "and 20 GiB of verified bytes in all). folderAccept and entryOffer (designed, "
-                   "folders only, not built yet): the folders.accept 'partial' object against the manifest's entry sizes, and an entry's "
-                   "files.offer 'offset' against the receiver's partial.",
+                   "and 20 GiB of verified bytes in all). folderAccept and entryOffer (folders "
+                   "only): the folders.accept 'partial' object against the manifest's entry sizes, and an entry's files.offer 'offset' "
+                   "against the receiver's partial. folderLayout: base64 SHA-256 over folder-layout-v1, a newline, the root name, a newline, "
+                   "then type, NUL, path and a newline per entry. folderResume: whether a kept journal answers a folders.offer with resume true.",
     "limits": {"blockBytes": MIB, "lifetimeMs": DAY, "perDevice": 4, "total": 16, "maxKeptBytes": 20 * GIB, "maxPlaintextBytes": 1024,
                "checkpointEveryBytes": 64 * MIB, "resumableAbove": MIB, "answerWithinSeconds": 120},
     "source": {"pattern": "byte i is (i * 31) mod 251", "size": SIZE, "sha256": WHOLE},
@@ -264,6 +300,8 @@ out = {
     "retention": retention,
     "folderAccept": folder_accept,
     "entryOffer": entry_offers,
+    "folderLayout": folder_layout,
+    "folderResume": folder_resume,
 }
 OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 print(len(resume), len(acks), len(decisions), len(senders), len(retention), len(folder_accept), len(entry_offers))

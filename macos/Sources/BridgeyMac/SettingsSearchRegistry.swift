@@ -83,6 +83,8 @@ enum SettingsSearchRegistry {
     static let notifications = ["alerts", "mirror", "уведомления", "оповещения"]
     static let sms = ["sms", "texts", "mms", "смс", "сообщения"]
     static let calls = ["phone", "dial", "звонок", "вызов"]
+    static let contacts = ["contacts", "address book", "names", "phonebook", "контакты", "имена", "адресная книга"]
+    static let callHistory = ["call history", "call log", "recent calls", "журнал звонков", "недавние"]
     static let files = ["send file", "airdrop", "share", "transfer", "transfers", "folder", "файлы", "передача", "передачи"]
     static let media = ["music", "spotify", "player", "play", "pause", "volume", "музыка", "громкость"]
     static let browsers = ["browser", "extension", "add-on", "chrome", "edge", "firefox", "brave", "arc", "native messaging",
@@ -142,6 +144,8 @@ enum SettingsSearchRegistry {
         case .macActions: ["lock", "sleep", "shortcuts", "заблокировать"]
         case .callQuiet: ["mute", "pause", "call", "sound", "media", "звонок", "звук", "пауза"]
         case .dialer: ["dialer", "keypad", "contacts", "whatsapp", "sim", "recent", "клавиатура", "контакты", "набор"]
+        case .contactsSync: contacts
+        case .callHistorySync: calls + callHistory
         }
     }
 
@@ -218,6 +222,8 @@ enum SettingsSearchRegistry {
             row("notifications.codesEmail", .codes, more: true, section: codesCard, L10n.text("codes.email", fallback: "Also read codes in email"),
                 L10n.text("codes.email.detail", fallback: "Gmail, Outlook, Proton Mail and Spark on your phone. Read on this Mac only, even when Cloud reads texts."),
                 codes + codesEmail, sync: .codesEmail),
+            row("notifications.mailAccounts", .codes, more: true, section: codesCard, MailAccountsText.title, nil,
+                codes + codesEmail + ["imap", "icloud", "yahoo", "fastmail", "outlook", "app password", "mailbox", "ящик", "пароль приложения"]),
             row("notifications.codesEngine", .codes, section: codesCard, L10n.text("codes.engine", fallback: "Read codes"), nil,
                 codes + ["cloud", "on this mac", "model", "download", "gemma", "облако", "модель"]),
             row("notifications.codesAutoCopy", .codes, section: codesCard, L10n.text("codes.autoCopy", fallback: "Copy automatically"),
@@ -285,6 +291,8 @@ enum SettingsSearchRegistry {
                 L10n.text("calls.window.whatsapp", fallback: "Show WhatsApp calls"), nil, calls + ["whatsapp", "video", "видео"], revealedBy: byCallsWindow),
             row("calls.window.recents", .callsWindow, more: true, section: L10n.text("calls.window.title", fallback: "Calls window"),
                 L10n.text("calls.window.recents", fallback: "Recent calls"), nil, calls + ["history", "recent", "недавние"], revealedBy: byCallsWindow),
+            feature(.contactsSync, .calls, .contacts, contacts),
+            feature(.callHistorySync, .calls, .callHistory, calls + callHistory),
 
             // Files
             feature(.files, .files, .files, files),
@@ -527,6 +535,8 @@ enum SettingsSearchRegistry {
         case .remoteInput: .remoteControl
         case .macActions: .macActions
         case .dialer: .callsWindow
+        case .contactsSync: .contacts
+        case .callHistorySync: .callHistory
         }
     }
 
@@ -602,6 +612,13 @@ enum SettingsSearchRegistry {
                 out.append(SettingsSearchEntry(id: "calls.device.\(device.id)", card: .callsWindow,
                                                title: device.name, keywords: featureWords(.dialer) + ["allow", "разрешить"],
                                                scope: device.id, anchor: BridgeyFeature.dialer.title))
+            }
+            // Contacts and Call history: each phone's chip, drawn while that switch is on.
+            for book in PhonebookBook.allCases where model.globalFeatures[book.feature] == true
+                && !model.restrictedDevices.contains(device.id) && !model.macDevices.contains(device.id) {
+                out.append(SettingsSearchEntry(id: "\(book.rawValue).device.\(device.id)", card: card(for: book.feature),
+                                               title: device.name, keywords: featureWords(book.feature) + ["allow", "разрешить"],
+                                               scope: device.id, anchor: book.feature.title))
             }
             out.append(SettingsSearchEntry(id: "media.device.\(device.id)", card: .macActions,
                                            section: L10n.text("actions.devices", fallback: "Phones allowed to use Mac actions"),

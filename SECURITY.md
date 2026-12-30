@@ -114,6 +114,19 @@ for your login password. Any program running as you can read this file and could
 `~/.ssh`. FileVault protects it when the Mac is off. If it may have been copied, forget the Mac on each device and pair
 again. More in [docs/rr-mac-signing.md](docs/rr-mac-signing.md).
 
+### Email accounts watched for codes
+
+A Mac can watch a mailbox for one-time codes. It is off until you add an account.
+
+- **An app password opens the whole mailbox**, for reading, sending and deleting. Bridgey opens the inbox read-only and marks
+  nothing as read. It looks only at mail that arrives while it watches, at most the first 64 KiB of each, and keeps none of it.
+- **Connections** always use TLS and always check the certificate. No setting turns that off.
+- **Passwords** are in `mail-accounts-v1.json`, next to the file above, with the same protection and not in the Keychain for the
+  same reason. Each one is also encrypted with a key held by the Mac's Secure Enclave, so a copy of the file does not work on
+  another computer. A program running as you on this Mac can still get at them.
+- **Mail stays on the Mac.** It never goes to a Round Robin server, the cloud reader, a phone or an agent device. If you turned on
+  **Let local agents read codes**, programs on this Mac can read the codes, except from the senders blocked there.
+
 ## What leaves your devices
 
 There is no telemetry, advertising identifier or analytics. You never need an account.
@@ -128,9 +141,15 @@ There is no telemetry, advertising identifier or analytics. You never need an ac
   sees when you sign in and from which address, how many devices you have, and the box's size and when it changes. It cannot see
   device names, settings, keys or anything you send. More under [Your own devices](#your-own-devices).
 - **Continue with Tailscale** sends us nothing.
-- **Cloud reading of codes** is off unless you choose it, on the Mac or on the phone. It sends the sender and at most 600
-  characters of the message through Round Robin's relay to Cloudflare Workers AI. The relay keeps no logs. Email previews
-  never go there: they go to your own paired devices, inside the encrypted session.
+- **Cloud reading of codes** sends text messages through Round Robin's relay to Cloudflare Workers AI to find the code. Finding
+  codes is off until you turn it on.
+  - **On the phone** the cloud comes on together with codes, with its own switch beside it. It gets only texts that look like
+    they have a code and that the phone could not read, while no Mac or server of yours reads codes for it: at most 600 characters, without links, phone
+    numbers and other long numbers, and without the sender. Installs that had codes on with the cloud off keep it off.
+  - **On the Mac** it is off unless you choose it. It gets the sender and at most 600 characters of the message.
+  - The relay keeps no logs and stores nothing. Email previews never go there: they go to your own paired devices, inside the
+    encrypted session. The phone's optional code model is one download from GitHub and sends nothing.
+- **Email accounts**, if you add any on a Mac, connect straight to your email provider.
 - **Update checks and downloads** go to GitHub, which sees your address.
 
 Logs and diagnostics leave out clipboard text, messages, notifications, codes and keys.
@@ -142,6 +161,11 @@ Logs and diagnostics leave out clipboard text, messages, notifications, codes an
 - **Calls:** a paired computer can start a call without a tap on the phone only after you turn on Calls and allow
   Android's Phone permission. Numbers are checked, requests are rate limited, and emergency numbers are never dialled
   directly.
+- **Contacts and call history:** a computer keeps a copy only after you turn that switch on for it on the phone and for the
+  phone on the computer. Both are off by default, and servers and other phones never get them. The copy goes one way: a
+  computer cannot change your contacts or history. It is kept in files only your user can read, encrypted for your account
+  on Windows, and deleted when either switch goes off or you forget the phone. Deletion reaches a computer that is switched
+  off or away only when it next connects.
 - **Screen and control:** your own paired devices can see and control a shared screen without asking each time while
   **Unattended access** is on, which is the default. The phone shares its screen only after you turn sharing on there.
   Control needs separate permission from the operating system. The device being viewed always shows who is connected, with
@@ -171,6 +195,24 @@ One device can ask the devices connected to it to update.
   is busy. Paired devices are told only the kind of activity, such as a call, never who or what it involves.
 - **`BridgeyMac --update-all`** works only for the user running Bridgey. It goes through a private Unix socket that checks
   the caller's user.
+
+## Guests
+
+A guest is a device you pair for a while, such as a friend's phone. The code check is the same as for any pairing.
+
+- **What a guest can do:** send you files, links and text, and receive what you send. An allow list drops every other
+  message as it arrives, before it is read. It also covers what your device sends, so a guest never gets your clipboard,
+  notifications or settings.
+- **Files** wait for your answer unless you choose **Accept all**. A guest can send 2 GB a file, 200 files and 10 GB in all.
+  Links never open by themselves, and text reaches your clipboard only when you copy it.
+- **The end** is enforced on your device. The connection closes and the guest's key is deleted, also after a restart or
+  sleep. Moving your clock back does not give a guest more time. A file already on its way gets two more minutes.
+- **The same network only.** A guest cannot connect over a relay, a tailnet or a public address.
+
+What a hostile guest keeps is what you gave it: the files it received, your device's name and ID, and its address on your
+network while it was there. A file you accept can be harmful, as from anyone. Someone who can change your device's clock
+while Bridgey is closed could hide a short wait from it, but they already hold your device. The details are in
+[docs/protocol.md](docs/protocol.md#draft-guests-guest_draft1).
 
 ## Servers and the `bridgey` command
 

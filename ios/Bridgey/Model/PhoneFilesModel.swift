@@ -367,6 +367,8 @@ final class PhoneFilesModel: ObservableObject, SessionFeature {
             t.detail = String(localized: "Preparing on \(phoneName)")
         case "waiting":
             t.detail = String(localized: "Waiting for \(phoneName)")
+        case "paused":
+            t.detail = String(localized: "Waiting to continue")
         case "receiving", "sending":
             t.detail = files > 1 ? String(localized: "\(done) of \(files) files, \(size(bytes)) of \(size(total))")
                 : total > 0 ? String(localized: "\(size(bytes)) of \(size(total))") : ""
@@ -409,6 +411,7 @@ final class PhoneFilesModel: ObservableObject, SessionFeature {
         case "timeout": return String(localized: "\(phone) didn’t answer. Try again.")
         case "cancelled": return String(localized: "Cancelled")
         case "interrupted": return String(localized: "It stopped: \(phone) disconnected.")
+        case "expired": return String(localized: "Waited 24 hours")
         case "read_only": return String(localized: "Turn on “Allow other devices to change files here” on \(phone) to add files.")
         case "not_found": return String(localized: "This item is no longer on \(phone).")
         case "place_unavailable": return String(localized: "Bridgey on \(phone) lost access to this folder. Grant it again on the phone.")

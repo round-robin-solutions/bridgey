@@ -62,6 +62,10 @@ enum ActivityKind: String, CaseIterable, Codable {
     /// A paired phone changed synced settings here (settings_sync_draft1). The changes are tokens in
     /// `content` ("previews=0,reduce_motion=1"), never free text.
     case settingsSynced = "settings_synced"
+    /// A guest link with a device began, brought text (never kept here), or ended (docs/protocol.md "Guests").
+    case guestStarted = "guest_started"
+    case guestText = "guest_text"
+    case guestEnded = "guest_ended"
 
     var category: ActivityCategory {
         switch self {

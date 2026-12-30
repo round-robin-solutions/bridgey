@@ -38,13 +38,21 @@ use them too.
   nothing arrives, rings or is announced while it is closed, for the reason above.
 - **Calls.** The call card answers, declines and hangs up on the phone. There is no CallKit: the iPhone itself
   doesn't ring for the phone's calls and the call's audio stays on the phone.
-- **Media.** iOS doesn't let an app see or control what other apps play, so the phone's media controls aren't
-  offered (`media` is always off).
+- **Media.** iOS doesn't let an app see or control what other apps play, so no device is offered a player here. The app
+  shows and controls what plays on a computer. An Android phone sends its player only to Macs.
 - **Bluetooth.** Linking for codes advertises the phone's service while Bridgey is open, and iOS lets an app
   advertise only service UUIDs. The simulator can't advertise, so this is untested on hardware.
-- **This device's screen.** Sharing the iPhone's or iPad's own screen needs a Broadcast Upload extension
-  (ReplayKit): iOS shows its consent sheet each time and a red indicator, stops on lock, and gives the extension
-  about 50 MB. It isn't built ([below](#not-covered-yet)).
+- **This device's screen.** iOS shares it only through its own picker, asks each time, shows a red mark while it runs and
+  stops it on the lock screen. Nobody can start it from another device, and there is no unattended access. Apps can leave
+  protected content out. [How it works](#this-devices-screen).
+- **Clipboard in the background, screenshots and copied images.** iOS tells no app that something was copied or that a
+  screenshot was taken while another app is open, so nothing goes by itself and there is no Last screenshot button.
+  Pictures go as files.
+- **Notifications of its own.** Nothing arrives while the app is closed, so there is no notification for a received file, a
+  pairing request or a file that failed. They show in the app. iOS lets no app read other apps' notifications, so the
+  notification history holds only what an Android phone sent.
+- **Quick Settings, widgets and shortcuts** that send in the background, and Update all: the first need the session, the
+  second is TestFlight's and the App Store's job.
 
 ## Second slice (I2)
 
@@ -70,13 +78,92 @@ Everything here works while Bridgey is open, as the rest of the app does.
   off this Wi-Fi while Bridgey is open.
 - **Russian.** Every string in English (UK) and Russian; the build fails on one without Russian.
 
-**Who sees what.** The same feature key means different things to different apps: a Mac reads `screen_draft1` and
-`phone_control_draft1` from any device as "this phone shares its screen and can be controlled", and an Android phone
-reads `screen_control_draft1` as "this Mac shows its screen". So iOS sends `screen_draft1` and `phone_control_draft1`
-only to Android phones, `screen_control_draft1` only to Macs, and no screen key to anything else, going by the
-platform the device announced on the network. The screen requests say the same in the shared contract's
-capabilities: a viewer and controller, never a source or an input host. No app is offered an iPhone's or iPad's
-screen or input.
+**Who sees what.** The same feature key means different things to different apps: a computer reads `screen_draft1` from any
+device as "this phone shares its screen" and `phone_control_draft1` as "and can be controlled", while an Android phone
+reads `screen_control_draft1` as "this Mac shows its screen". So each paired device gets its own keys, by the platform it
+announced on the network:
+
+| Device | To see its screen | To let it see this one |
+| --- | --- | --- |
+| Android phone | `screen_draft1`, `phone_control_draft1` | `screen_control_draft1` |
+| Mac | `screen_control_draft1` | `screen_draft1` |
+| Windows PC, Linux computer | none: they share no screen yet | `screen_draft1` |
+| iPhone, iPad, server | none | none |
+
+`phone_control_draft1` never goes to a computer, so no app is offered control of an iPhone or iPad.
+
+## This device's screen
+
+Off until **Settings > Share this screen** is on; each device has its own switch too. Then a Mac, a Windows PC or a Linux
+computer that shows phone screens, or an Android phone with See Mac screens on, can ask while Bridgey is open, or the person
+starts it with **Share screen** on the device. Either way iOS's own picker starts it, every time. View only.
+
+**The broadcast extension holds its own connection.** ReplayKit gives the screen's pictures to a Broadcast Upload extension, a
+process of its own (`ios/BroadcastExtension`). There were two ways to get them to the other device:
+
+| Option | Why not, or why |
+| --- | --- |
+| The extension hands frames to the app through the App Group, and the app sends them on its session | iOS suspends the app seconds after another app comes to the front, which is exactly when a screen is worth sharing. The share would stop as soon as the person left Bridgey |
+| **The extension runs its own `bridgey_core` session** (chosen) | iOS keeps the extension running for as long as the broadcast lasts. It needs the pairing data, which the Keychain group already shares with the Share extension |
+
+What follows from it:
+
+- **One session per device.** Both ends keep a single session for each pair of devices, so the app lets go of the chosen device
+  while a share runs (`bridgey_hold`) and takes it back afterwards. Other devices stay connected to the app. Files for the
+  device meanwhile wait and go after the share.
+- **The screen and nothing else.** The extension's session offers one feature key (`bridgey_set_features_only`), so the device
+  sees clipboard, files and the rest as off until the app is back.
+- **The pairing data is read only** in both extensions (`ReadOnlyStore`), so a long share can't write back a device the app has
+  forgotten meanwhile.
+- **App and extension** tell each other three things through the App Group: the app writes who may see the screen just before
+  the picker opens (used once, for 10 minutes at most), the extension writes how it is going at least every 2 seconds, and a
+  Darwin notification says that something changed or that the person pressed Stop.
+- **No remote network.** The extension dials the device on the local network or at an address that worked before. It does not run
+  Connect away from home.
+
+**Memory.** iOS ends a broadcast extension at about 50 MB. Each picture is scaled into a small buffer at once (the long side at
+most 1,600 pixels, 1,920 for an Android phone), so ReplayKit's full-size buffers are never kept. Each pool holds at most 5 small
+buffers of about 2 MB, two pictures at most are in the encoder, and the pacing keeps about a quarter of a second of video
+unsent. The drawing code and its font are left out of the target.
+
+**What ends or changes it.**
+
+| What happens | What Bridgey does |
+| --- | --- |
+| The device is turned | The picture is turned upright before it is encoded, and a key frame of the new size follows. An Android phone gets `display.geometry` first |
+| The screen stands still | Nothing is sent but the statistics. A key frame the viewer needs is made from the last picture |
+| iOS pauses the broadcast | After 10 seconds the share ends |
+| The lock screen, or iOS's own Stop | iOS ends the broadcast; the viewer hears `ended` |
+| Stop in Bridgey | The viewer hears `user` |
+| The viewer stops, or closes its window | The broadcast ends, and iOS's alert says who stopped |
+| The connection is lost | The broadcast ends. As everywhere, nothing resumes by itself |
+| Not now on the request | The viewer hears `declined` |
+| Another device asks during a share | It hears `busy` |
+| The other device doesn't show screens, or can't be reached for 25 seconds | The broadcast ends and says so |
+
+**An Android phone has to ask.** Its viewer shows only the answer to its own request, and the request it sent to the app ends with
+the app's session. So after Start sharing, the person taps See screen on the phone (again); this device waits 2 minutes for it.
+
+The sending side is in the shared client (`rust/client/src/share.rs`), so Windows and Linux can use it for their own screens. On
+the wire it is what an Android phone and a Mac already send.
+
+## Third slice: what 1.1 brought
+
+- **Clipboard history**, 7 days of text with search and pins, off until turned on. A one-time code by itself is not kept.
+- **Files that wait.** Files for a device that is away wait up to 24 hours and go when Bridgey next connects to it. A file cut
+  off by the connection, or by leaving the app, waits too and goes on from where it stopped.
+- **Photos and videos, folders and a new photo** from the paperclip. Photos come through iOS's picker as the original files, with
+  no access to the library. A folder leaves hidden and system files out.
+- **Files sent together** share one card with one Cancel. A failed item can be sent again, and a deleted row brought back.
+- **Notification history** of the phone's alerts, 7 days, off until turned on, without one-time codes and calls. A tap on an
+  alert shows it in full.
+- **Media controls** for what plays on a Mac, a PC or a Linux computer, off until turned on.
+- **Calls**: the phone's recent calls and contacts, and a call placed by the phone, off until turned on.
+- **Disconnect** keeps a device off until Connect. Ringing here stops after a minute. Links and numbers in a text can be tapped,
+  and the phone's folders can be searched.
+
+Left out: device names in iOS's share sheet, renaming a paired device, pairing by QR code, and New Folder on the phone (not in
+the shared client yet).
 
 ## How I2 is checked
 
@@ -90,6 +177,8 @@ On a Mac, by `scripts/rr/build-ios.sh`:
   device both ways; Connect anywhere starting, exchanging `connect_draft1` and setting up the pair secret with no
   control service (nothing leaves the Mac).
 - The touch mapping against the `letterbox` vectors of `display-v1.json`.
+- A whole share of this screen: pictures in, the real encoder and the extension's own session, a viewer that decodes them, a
+  turn, and the viewer's Stop. Connect away from home with the local network cut (`bridgey_set_lan_for_tests`).
 - UI tests against the scripted phone (`peer --phone`) and Mac (`peer --mac`): pairing through the Pair sheet, the
   phone's screen with Slower mode and control, the Mac's screen with a click, Text messages turned on and a reply
   delivered, a folder browsed and a file downloaded, notifications with a reply, the call card, ringing both ways,
@@ -103,12 +192,9 @@ On a Mac, by `scripts/rr/build-ios.sh`:
 - Pairing with the shipping Mac, Android and Windows apps: the UI tests pair with scripted peers that speak the
   same protocol through the same shared client, and the shared client has paired with the Android app before
   (session-client.md).
-- Typing into a screen from the UI tests: typing is covered by the unit and real-session tests only.
-- Connect anywhere's tunnel with the local network cut: the switch that cuts it isn't in the C ABI, so that path is
-  covered by `cargo test -p bridgey-client --test connect` only.
-- **This device's screen on another device.** It needs a Broadcast Upload extension with a VideoToolbox encoder
-  inside about 50 MB, a way to hand frames to a session (the app is suspended while another app is on screen, so the
-  extension would need its own client, as the Share extension has), and the source side of `screen_control_draft1`
-  or `screen_draft1` in the shared client, which only the Mac and Android implement today. It never offers input.
-- The Calls window (placing calls through the phone) and media controls.
+- **Sharing this device's screen on a real iPhone or iPad.** ReplayKit doesn't run in the simulator, so the tests feed
+  pictures to the extension's session themselves. Still to check on a device: memory during a long share of a busy screen,
+  which way a turned device's picture comes out, what the lock screen does, and the switch from the app's session to the
+  extension's with each shipping app.
+- Seeing an iPhone's or iPad's screen on another iPhone or iPad.
 - Self-update: iOS apps update through TestFlight and the App Store.

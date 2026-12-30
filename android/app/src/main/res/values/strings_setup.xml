@@ -131,6 +131,7 @@
     <string name="reset_item_trusted">Trusted devices</string>
     <string name="reset_item_identity">This phone\'s identity keys</string>
     <string name="reset_item_reconnect">Reconnect addresses</string>
+    <string name="reset_item_code_model">The code model</string>
     <string name="reset_item_codes">The Codes from messages link</string>
     <string name="reset_item_whats_new">What\'s new history</string>
     <string name="reset_keep_pairings">Pairings</string>

@@ -13,6 +13,8 @@
 //!   or on the phone, and when the phone is forgotten. MMS images stay in the host's memory.
 //! - Read state is this device's own (it read up to a message), except Mark as read, which asks the phone to run the
 //!   messaging app's own action (`sms.mark_read`).
+//! - Where the phone's contacts are kept here (phonebook.rs), a conversation the phone sent without a name shows the
+//!   contact's, and `contacts` answers from here, with the phone away too.
 //!
 //! Host commands (`bridgey_phone`, area 1), each answered at once:
 //!   status | threads {filter: all or unread} | refresh | older_threads | open {threadId} | close
@@ -1070,6 +1072,8 @@ fn flush(inner: &Inner, device_id: &str) {
         if !std::mem::take(&mut p.save_scheduled) {
             return;
         }
+        // Only version 1 is read back (`with`), and a phone seen for the first time starts from the default, 0.
+        p.cache.version = 1;
         serde_json::to_vec(&p.cache).ok()
     };
     if let Some(bytes) = data.filter(|_| !inner.phone.sms.lock().unwrap().no_keep) {
@@ -1422,7 +1426,12 @@ fn status_json(inner: &Inner, device_id: &str) -> Value {
     })
 }
 
-fn thread_json(t: &Thread, unread: i64) -> Value {
+/// A conversation for the host, with names from the contacts kept here where the phone sent only numbers.
+fn thread_json(inner: &Inner, device_id: &str, t: &Thread, unread: i64) -> Value {
+    let mut t = t.clone();
+    for p in t.participants.iter_mut().filter(|p| p.name.is_none()) {
+        p.name = crate::phonebook::name_for(inner, device_id, &p.address);
+    }
     json!({
         "threadId": t.thread_id,
         "title": t.title(),
@@ -1433,6 +1442,12 @@ fn thread_json(t: &Thread, unread: i64) -> Value {
         "subId": t.sub_id,
         "group": t.participants.len() > 1,
     })
+}
+
+/// New message: up to 20 names and numbers from the contacts kept here (phonebook.rs).
+fn kept_contacts(inner: &Inner, device_id: &str, query: &str) -> Vec<Value> {
+    let found = crate::phonebook::search(inner, device_id, query, 20).unwrap_or_default();
+    found.iter().flat_map(|c| c.numbers.iter().map(|n| json!({"name": c.name, "address": n.address, "label": n.label}))).take(20).collect()
 }
 
 fn thread_ids(command: &Value) -> Vec<i64> {
@@ -1447,7 +1462,7 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
             let unread_only = command.get("filter").and_then(Value::as_str) == Some("unread");
             let holding = command.get("holding").and_then(Value::as_i64);
             with(inner, device_id, |p| {
-                let rows: Vec<Value> = p.cache.rows(unread_only, holding).iter().map(|(t, u)| thread_json(t, *u)).collect();
+                let rows: Vec<Value> = p.cache.rows(unread_only, holding).iter().map(|(t, u)| thread_json(inner, device_id, t, *u)).collect();
                 phone::ok(json!({"threads": rows, "more": p.cache.threads_more, "loading": p.loading_threads, "problem": p.problem}))
             })
         }
@@ -1518,7 +1533,9 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
         Some("image") => {
             let Some(part) = command.get("partId").and_then(Value::as_str).filter(|p| is_part_id(p)) else { return phone::error("invalid") };
             let queued = with(inner, device_id, |p| {
-                if p.failed_images.contains(part) || p.images.iter().any(|x| x == part) || p.pending.values().any(|e| *e == Pending::Attachment { part: part.to_string() }) {
+                // The person (or the page) asks again: a picture that failed before gets another try.
+                p.failed_images.remove(part);
+                if p.images.iter().any(|x| x == part) || p.pending.values().any(|e| *e == Pending::Attachment { part: part.to_string() }) {
                     return false;
                 }
                 p.images.push_back(part.to_string());
@@ -1534,7 +1551,14 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
             if let Some(previous) = with(inner, device_id, |p| p.contacts_request.take()) {
                 with(inner, device_id, |p| p.pending.remove(&previous));
             }
-            let Some(payload) = contacts_request(&id, command.get("query").and_then(Value::as_str).unwrap_or("")) else { return phone::ok(json!({"searching": false})) };
+            let query = command.get("query").and_then(Value::as_str).unwrap_or("");
+            let Some(payload) = contacts_request(&id, query) else { return phone::ok(json!({"searching": false})) };
+            // The contacts kept here answer at once; the phone is asked only when they have nobody.
+            let kept = kept_contacts(inner, device_id, query);
+            if !kept.is_empty() {
+                phone::emit(inner, Area::Sms, device_id, "contacts", 0, json!({"contacts": kept, "error": null}));
+                return phone::ok(json!({"searching": false}));
+            }
             with(inner, device_id, |p| p.contacts_request = Some(id.clone()));
             if request(inner, device_id, "sms.contacts", payload, &id, Pending::Contacts) {
                 return phone::ok(json!({"searching": true}));
@@ -1588,7 +1612,7 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
 
 fn messages_json(inner: &Inner, device_id: &str, thread: i64) -> Value {
     with(inner, device_id, |p| {
-        let summary = p.cache.thread(thread).map(|t| thread_json(t, p.cache.unread(t)));
+        let summary = p.cache.thread(thread).map(|t| thread_json(inner, device_id, t, p.cache.unread(t)));
         let messages: Vec<Value> = p.cache.messages_in(thread).iter().map(|m| serde_json::to_value(m).unwrap_or(Value::Null)).collect();
         let outgoing: Vec<Value> = p
             .outgoing

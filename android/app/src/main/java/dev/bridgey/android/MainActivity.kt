@@ -171,6 +171,7 @@ private class CodesHooks(
     val pickedTarget: String?,
     val pickTarget: (String) -> Unit,
     val linkRecord: dev.bridgey.android.codes.CodeLinkRecord,
+    val model: dev.bridgey.android.codes.CodeModelStore?,
 )
 
 class MainActivity : ComponentActivity() {
@@ -310,6 +311,7 @@ class MainActivity : ComponentActivity() {
                         pickedTarget = pickedLinkTarget,
                         pickTarget = { pickedLinkTarget = it },
                         linkRecord = dev.bridgey.android.codes.CodeLinkRecord(this),
+                        model = bridgey.codeModelOrNull,
                     ),
                     setup = setupHooks,
                     agentHooks = AgentHooks(
@@ -628,6 +630,8 @@ internal val PermissionOrder = listOf(
     listOf(BridgeyFeature.CALLS),
     listOf(BridgeyFeature.CALL_QUIET),
     listOf(BridgeyFeature.DIALER),
+    listOf(BridgeyFeature.CONTACTS_SYNC),
+    listOf(BridgeyFeature.CALL_HISTORY_SYNC),
     listOf(BridgeyFeature.MEDIA),
     listOf(BridgeyFeature.REMOTE_INPUT),
     listOf(BridgeyFeature.SCREEN_CONTROL),
@@ -714,6 +718,7 @@ private fun BridgeyApp(
     val batteryPromptShown by uiPreferences.batteryPromptShown.collectAsStateWithLifecycle()
     val codeAccessStatus by codes.access.status.collectAsStateWithLifecycle()
     val companionLink by codes.linker.state.collectAsStateWithLifecycle()
+    val codeModelState = codes.model?.state?.collectAsStateWithLifecycle()?.value ?: dev.bridgey.android.codes.CodeModelState.NotBuilt
     val codeTestState by dev.bridgey.android.codes.CodeTestSession.state.collectAsStateWithLifecycle()
     val syncUi by pairing.settingsSync.ui.collectAsStateWithLifecycle()
     var permissionPrompt by remember { mutableStateOf<PermissionPrompt?>(null) }
@@ -790,8 +795,12 @@ private fun BridgeyApp(
     }
 
     val connected = pairingState as? PairingState.Connected
-    val rings = remember(trustedDevices, peers, connections, pairingFlow, reconnectStates) {
+    val guests by pairing.guests.collectAsStateWithLifecycle()
+    val guestAsks by pairing.guestAsks.collectAsStateWithLifecycle()
+    val guestText by pairing.guestText.collectAsStateWithLifecycle()
+    val rings = remember(trustedDevices, peers, connections, pairingFlow, reconnectStates, guests, now) {
         deviceRings(trustedDevices, peers, connections, pairingFlow, reconnectStates)
+            .map { ring -> guests[ring.deviceId]?.let { ring.copy(guest = dev.bridgey.android.ui.guestLeft(it, now)) } ?: ring }
     }
     // "Look for devices again": "Looking for devices…", then who answered and who did not.
     LaunchedEffect(rediscover) {
@@ -864,6 +873,8 @@ private fun BridgeyApp(
             add(LiveCard.Ringing(rings.firstOrNull { it.deviceId != null && it.deviceId == from }?.name ?: connected?.peerName ?: context.getString(R.string.brand_name)))
         }
         // It stays when its sender disconnects; turning Links off for that device clears it.
+        guestAsks.forEach { add(LiveCard.GuestFile(it)) }
+        guestText?.let { add(LiveCard.GuestText(it)) }
         receivedLink?.let { add(LiveCard.Link(it.url, it.deviceName)) }
         addAll(transferCards(fileTransfers))
     }
@@ -906,6 +917,9 @@ private fun BridgeyApp(
         dismissPairingRequest = pairing::dismissPairingRequest,
         stopPairing = pairing::disarmPairing,
         updateAll = updateAllActions,
+        answerGuestFile = pairing::answerGuestFile,
+        acceptAllFromGuest = { pairing.acceptAllFromGuest(it, on = true) },
+        guestTextDone = pairing::guestTextDone,
     )
     val liveActions = liveActionsFor(null)
     fun cardsOf(deviceId: String): List<LiveCard> = dev.bridgey.android.ui.deviceLiveCards(
@@ -1138,7 +1152,10 @@ private fun BridgeyApp(
                     if (ring != null) {
                         val connection = connectionOf(ring.deviceId)
                         val isConnected = connection != null
-                        val available = availableWith(ring.deviceId)
+                        val guest = guests[route.deviceId]
+                        // A guest that knows guests takes text to read; the composer sends that in place of the clipboard.
+                        val guestTakesText = guest?.takesText == true && isConnected && !guest.ending
+                        val available = availableWith(ring.deviceId) + if (guestTakesText) setOf(BridgeyFeature.CLIPBOARD) else emptySet()
                         val media = deviceMedia[route.deviceId] ?: MacMediaState()
                         val artwork = remember(media.artwork) { decodeArtwork(media.artwork) }
                         val deviceLive = buildList<LiveCard> {
@@ -1189,14 +1206,20 @@ private fun BridgeyApp(
                                         onEverywhere = settingsState.globalFeatures[feature] != false,
                                         onForDevice = settings.isEnabled(feature, route.deviceId),
                                         onThere = connection?.state?.remoteFeatures?.get(feature) != false,
-                                    )?.let { feature to it }
+                                    )?.takeUnless { guestTakesText && feature == BridgeyFeature.CLIPBOARD }?.let { feature to it }
                                 }.toMap(),
+                                guest = guest,
                                 filesWait = pairing.filesCanWaitFor(route.deviceId),
                             ),
                             actions = DeviceActions(
                                 back = { stack.pop() },
                                 forget = { forgetting = ring },
                                 disconnect = { ring.deviceId?.let(pairing::disconnectByUser) },
+                                guest = dev.bridgey.android.ui.GuestActions(
+                                    extend = { pairing.extendGuest(route.deviceId) },
+                                    end = { pairing.endGuest(route.deviceId); stack.pop() },
+                                    acceptAll = { pairing.acceptAllFromGuest(route.deviceId, it) },
+                                ),
                                 connect = { ring.deviceId?.let(pairing::retryNow) },
                                 sendFile = { attach.open(ring.deviceId) },
                                 ping = { pairing.sendPing(ring.deviceId) },
@@ -1278,7 +1301,7 @@ private fun BridgeyApp(
                     val developerOn by developerMenu.enabled.collectAsStateWithLifecycle()
                     val transferPaths = remember(connections, developerOn) { if (developerOn) pairing.transferPaths() else emptyList() }
                     val phoneControlUi = dev.bridgey.android.ui.rememberPhoneControlSettings(
-                        trustedDevices.filterNot { it.isAgent }.map { it.id to it.name },
+                        trustedDevices.filterNot { it.isAgent || it.isGuest }.map { it.id to it.name },
                         sharingWith = { id -> settings.isEnabled(BridgeyFeature.SCREEN, id) },
                     )
                     val (historySettings, historySettingsActions) = dev.bridgey.android.ui.rememberHistorySettings(
@@ -1308,7 +1331,7 @@ private fun BridgeyApp(
                             notificationAccessEnabled = notificationAccessEnabled,
                             smartRouting = dev.bridgey.android.ui.SmartRoutingSettingsState(
                                 preferredId = settingsState.preferredNotificationDeviceId,
-                                devices = trustedDevices.filterNot { it.isAgent }.map { dev.bridgey.android.ui.PreferredRoutingDevice(it.id, it.name) },
+                                devices = trustedDevices.filterNot { it.isAgent || it.isGuest }.map { dev.bridgey.android.ui.PreferredRoutingDevice(it.id, it.name) },
                             ),
                             showPreviews = showPreviews,
                             activityCount = activity.size,
@@ -1336,6 +1359,9 @@ private fun BridgeyApp(
                                 linkedMac = remember(companionLink) { codes.linkRecord.linked() },
                                 emailCodes = settingsState.emailCodes,
                                 cloudCodes = settingsState.cloudCodes,
+                                cloudRefused = settingsState.cloudCodesChoice == false,
+                                phoneCodes = settingsState.phoneCodes,
+                                model = codeModelState,
                             ),
                             setup = dev.bridgey.android.ui.SetupSettingsState(oem = setup.oem),
                             focus = FocusSettingsState(settingsState.focusShare, settingsState.focusFollow, dndAccess),
@@ -1358,12 +1384,14 @@ private fun BridgeyApp(
                             phoneControl = phoneControlUi.state,
                             rings = rings,
                             rediscovering = rediscover == RediscoverState.Running,
-                            devices = trustedDevices.filterNot { it.isAgent }.map { device ->
+                            devices = trustedDevices.filterNot { it.isAgent || it.isGuest }.map { device ->
                                 val connection = connectionOf(device.id)
                                 dev.bridgey.android.ui.settingsDevice(
                                     settings, device.id, device.name, connection?.state?.remoteFeatures,
                                     sync = syncUi.switches.devices[device.id] != false,
                                     syncOffRemote = connection != null && device.id in syncUi.offOn,
+                                    phone = connection?.state?.remotePhone == true ||
+                                        (rings.firstOrNull { it.deviceId == device.id }?.platform ?: devicePlatform(null, null, device.name)) in setOf("android", "ios", "ipados"),
                                 )
                             },
                         )
@@ -1415,6 +1443,9 @@ private fun BridgeyApp(
                                 if (feature == BridgeyFeature.SMS && on && BuildGates.sms) messagesPermissions.askAll()
                                 // The Calls window asks for Phone, contacts and call history only now, when it is turned on.
                                 if (feature == BridgeyFeature.DIALER && on) dialerPermissions.askAll()
+                                // Contacts and call history on computers: each asks for its own only.
+                                if (feature == BridgeyFeature.CONTACTS_SYNC && on && !dialerPermissions.contactsAllowed) dialerPermissions.askContacts()
+                                if (feature == BridgeyFeature.CALL_HISTORY_SYNC && on && !dialerPermissions.callLogAllowed) dialerPermissions.askCallLog()
                                 // Calls includes answering and ending them: asks for Phone, or carries on when allowed.
                                 if (feature == BridgeyFeature.CALLS && on) permissionPrompt = PermissionPrompt.DirectCalls
                                 if (feature == BridgeyFeature.CALL_QUIET && on && !notificationAccessEnabled) {
@@ -1525,6 +1556,15 @@ private fun BridgeyApp(
                                 },
                                 setEmailCodes = settings::setEmailCodes,
                                 setCloudCodes = settings::setCloudCodes,
+                                setCloudCodesInSetup = settings::setCloudCodesInSetup,
+                                setPhoneCodes = settings::setPhoneCodes,
+                                downloadModel = { mobileData ->
+                                    // Asking for the model is asking for codes here, so nobody downloads it and sees nothing.
+                                    settings.setPhoneCodes(true)
+                                    codes.model?.download(mobileData)
+                                },
+                                deleteModel = { codes.model?.delete() },
+                                openUrl = { runCatching { uriHandler.openUri(it) } },
                             ),
                         )
                     when (route) {

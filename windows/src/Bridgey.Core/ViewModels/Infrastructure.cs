@@ -42,6 +42,8 @@ public interface IAlertService
     void Ping(string deviceName);
     /// <summary>A file arrived: a notification with Open and Show in folder.</summary>
     void FileReceived(string deviceName, string fileName, string path);
+    /// <summary>A guest waits for an answer about a file, or sent text: a notification that opens Bridgey.</summary>
+    void GuestWaiting(string title, string text);
     /// <summary>Another device rings this PC until <see cref="StopRinging"/>.</summary>
     void StartRinging(string deviceName);
     void StopRinging();

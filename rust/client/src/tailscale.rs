@@ -49,10 +49,46 @@ pub async fn check(remote: SocketAddr, local: SocketAddr, platform: Platform) ->
     tailnet::same_person(whois.ok().as_ref(), status.ok().as_ref(), remote.ip(), local.ip(), platform)
 }
 
-pub fn installed() -> bool {
-    tailnet::binary().is_some()
+/// Why this computer's Tailscale cannot be used: `not_installed`, `no_service`, `stopped`, `signed_out`, `not_approved` (the
+/// network's administrator has to) or `no_rights` (this user may not ask it). Only for words on a screen.
+pub async fn trouble() -> &'static str {
+    let Some(bin) = tailnet::binary() else { return "not_installed" };
+    let mut command = tokio::process::Command::new(bin);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // No console window.
+    command.args(["status", "--json", "--peers=false"]).env("TAILSCALE_BE_CLI", "1").stdin(std::process::Stdio::null()).kill_on_drop(true);
+    match tokio::time::timeout(LOOKUP, command.output()).await {
+        Ok(Ok(out)) => read_trouble(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr)),
+        _ => "no_service",
+    }
+}
+
+fn read_trouble(output: &str, errors: &str) -> &'static str {
+    if let Some(state) = serde_json::from_str::<Value>(output).ok().as_ref().and_then(|v| v["BackendState"].as_str()) {
+        return match state {
+            "NeedsLogin" => "signed_out",
+            "NeedsMachineAuth" => "not_approved",
+            "InUseOtherUser" => "no_rights",
+            _ => "stopped",
+        };
+    }
+    let said = format!("{output}\n{errors}").to_lowercase();
+    if ["access denied", "permission denied", "operator"].iter().any(|w| said.contains(w)) { "no_rights" } else { "no_service" }
 }
 
 pub async fn status_full() -> Result<Value, String> {
     ask(&["status", "--json"], LOOKUP).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_wrong_with_tailscale() {
+        let state = |s: &str| read_trouble(&format!(r#"{{"BackendState":"{s}"}}"#), "");
+        assert_eq!([state("NeedsLogin"), state("NeedsMachineAuth"), state("InUseOtherUser"), state("Stopped")], ["signed_out", "not_approved", "no_rights", "stopped"]);
+        assert_eq!(read_trouble("", "failed to connect to local tailscaled; it doesn't appear to be running"), "no_service");
+        assert_eq!(read_trouble("", "Access denied: status access denied"), "no_rights");
+    }
 }

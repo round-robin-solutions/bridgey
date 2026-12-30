@@ -221,6 +221,7 @@ struct CodesCard: View {
                            synced: model.syncs(.codesEmail), isOn: model.codesEmail, set: actions.setCodesEmail)
                 .disabled(!model.codesEnabled)
             SyncStatusLine(key: .codesEmail, model: model, actions: actions)
+            MailAccountsCard(display: model.mailAccounts, enabled: model.codesEnabled && model.codesEmail, actions: actions.mailAccounts, openURL: actions.openURL)
             SettingsRow(title: L10n.text("codes.float.title", fallback: "Keep the copy button on screen for"),
                         subtitle: L10n.text("codes.float.detail", fallback: "A small card at the top right with the code and a Copy button.")) {
                 ChoiceButton(value: model.codesFloat.title) {

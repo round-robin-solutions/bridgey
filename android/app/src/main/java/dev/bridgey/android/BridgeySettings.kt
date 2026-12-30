@@ -61,16 +61,28 @@ enum class BridgeyFeature(val key: String, val title: String) {
      * (screen_control_draft1). On by default here: the Mac is the gate (off by default, granted per phone there).
      */
     SCREEN_CONTROL("screen_control_draft1", "See Mac screens"),
+
+    /**
+     * Draft, edition only: this phone's contacts (names, numbers, small photos, starred) kept on the computers allowed.
+     * Off by default, and each computer needs its own permission. Not in the Play build.
+     */
+    CONTACTS_SYNC("contacts_sync_draft1", "Contacts on computers"),
+
+    /** Draft, edition only: this phone's newest calls kept on the computers allowed, as [CONTACTS_SYNC]. */
+    CALL_HISTORY_SYNC("call_history_sync_draft1", "Call history on computers"),
 }
 
 /** Off for a device until it is allowed there: the global switch alone allows nothing. */
-val BridgeyFeature.needsDeviceGrant: Boolean get() = this == BridgeyFeature.CALL_QUIET || this == BridgeyFeature.DIALER
+val BridgeyFeature.needsDeviceGrant: Boolean get() = this == BridgeyFeature.CALL_QUIET || this == BridgeyFeature.DIALER || forComputersOnly
+
+/** Never offered to another phone (nor, like every feature here, to a server). */
+val BridgeyFeature.forComputersOnly: Boolean get() = this == BridgeyFeature.CONTACTS_SYNC || this == BridgeyFeature.CALL_HISTORY_SYNC
 
 internal fun featureEnabledByLegacyPeer(feature: BridgeyFeature): Boolean =
     feature !in setOf(
         BridgeyFeature.CALLS, BridgeyFeature.PING, BridgeyFeature.LINKS, BridgeyFeature.MEDIA,
         BridgeyFeature.REMOTE_INPUT, BridgeyFeature.MAC_ACTIONS, BridgeyFeature.CAMERA, BridgeyFeature.SCREEN, BridgeyFeature.SMS, BridgeyFeature.CALL_QUIET,
-        BridgeyFeature.DIALER, BridgeyFeature.SCREEN_CONTROL,
+        BridgeyFeature.DIALER, BridgeyFeature.SCREEN_CONTROL, BridgeyFeature.CONTACTS_SYNC, BridgeyFeature.CALL_HISTORY_SYNC,
     )
 
 /** Features that start off until the person turns them on. */
@@ -78,7 +90,10 @@ internal fun featureEnabledByLegacyPeer(feature: BridgeyFeature): Boolean =
 const val CONNECT_AWAY_DEFAULT = true
 
 internal fun featureOnByDefault(feature: BridgeyFeature): Boolean =
-    feature !in setOf(BridgeyFeature.REMOTE_INPUT, BridgeyFeature.SCREEN, BridgeyFeature.SMS, BridgeyFeature.CALL_QUIET, BridgeyFeature.DIALER)
+    feature !in setOf(
+        BridgeyFeature.REMOTE_INPUT, BridgeyFeature.SCREEN, BridgeyFeature.SMS, BridgeyFeature.CALL_QUIET, BridgeyFeature.DIALER,
+        BridgeyFeature.CONTACTS_SYNC, BridgeyFeature.CALL_HISTORY_SYNC,
+    )
 
 data class BridgeySettingsState(
     val deviceName: String,
@@ -170,15 +185,23 @@ data class BridgeySettingsState(
      */
     val emailCodesChoice: Boolean? = null,
     /**
-     * Notifications > Codes > Use cloud when no device is reading (docs/mesh-and-codes.md, phase 2): off until chosen, never
-     * synced. Text messages only; email previews never go to the cloud.
+     * Notifications > Codes > Use Cloudflare for codes (docs/mesh-and-codes.md): the person's choice, or null when nobody
+     * chose: then it follows [phoneCodes] ([cloudCodes]). Never synced. Text messages only; email previews never go there.
      */
-    val cloudCodes: Boolean = false,
+    val cloudCodesChoice: Boolean? = null,
+    /**
+     * Notifications > Codes > Show codes on this phone (docs/mesh-and-codes.md, "The phone as a reader"): off until
+     * chosen, never synced. Finds codes in the text messages and mail this phone mirrors, on the phone.
+     */
+    val phoneCodes: Boolean = false,
     val shareAlwaysAsk: Boolean = false,
     val lastSharedMac: String? = null,
 ) {
     /** What Connect away from home does now: the choice, or on while there is none. */
     val connectAway: Boolean get() = connectAwayChoice ?: CONNECT_AWAY_DEFAULT
+
+    /** What Use Cloudflare for codes does now: the choice, or on once codes on this phone are. Nothing is sent before that. */
+    val cloudCodes: Boolean get() = cloudCodesChoice ?: phoneCodes
 
     /** What Also read codes in email does now: the choice, or on while there is none. */
     val emailCodes: Boolean get() = emailCodesChoice ?: dev.bridgey.android.codes.EMAIL_CODES_DEFAULT
@@ -210,6 +233,9 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
     private val preferences = context.getSharedPreferences("bridgey.settings", Context.MODE_PRIVATE)
     private val mutableState = MutableStateFlow(load(defaultDeviceName))
     val state: StateFlow<BridgeySettingsState> = mutableState.asStateFlow()
+
+    /** Set by the coordinator: null for a permanent device, else whether that guest's link is open ([dev.bridgey.android.guest.GuestRules]). */
+    @Volatile var guestOpen: (deviceId: String) -> Boolean? = { null }
 
     init {
         BridgeyLogging.policy = mutableState.value.logging
@@ -298,6 +324,8 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
     fun isEnabled(feature: BridgeyFeature, deviceId: String?): Boolean {
         val snapshot = mutableState.value
         if (!BuildGates.featureBuilt(feature)) return false
+        // A guest has files and links, whatever the switches say, and nothing else.
+        deviceId?.let(guestOpen)?.let { open -> return open && (feature == BridgeyFeature.FILES || feature == BridgeyFeature.LINKS) }
         if (feature.needsDeviceGrant && deviceId != null) {
             return snapshot.globalFeatures[feature] == true && snapshot.deviceFeatures[deviceId]?.get(feature) == true
         }
@@ -458,11 +486,39 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(connectAwayChoice = enabled)
     }
 
-    /** Use cloud when no device is reading: only ever switched by the person on this phone, after the consent dialog. */
+    /** Use Cloudflare for codes: only ever switched by the person on this phone. */
     fun setCloudCodes(enabled: Boolean) {
         // Turning it off also forgets the install id, so a later opt-in starts as a new install at the relay.
         preferences.edit().putBoolean(KEY_CLOUD_CODES, enabled).apply { if (!enabled) remove(KEY_CLOUD_INSTALL_ID) }.apply()
-        mutableState.value = mutableState.value.copy(cloudCodes = enabled)
+        mutableState.value = mutableState.value.copy(cloudCodesChoice = enabled)
+    }
+
+    /**
+     * The same switch in setup, where codes may still be off: on goes back to following codes on this phone, so nothing is
+     * sent if the answer is No.
+     */
+    fun setCloudCodesInSetup(enabled: Boolean) {
+        if (!enabled) return setCloudCodes(false)
+        preferences.edit().remove(KEY_CLOUD_CODES).apply()
+        mutableState.value = mutableState.value.copy(cloudCodesChoice = null)
+    }
+
+    /**
+     * Once, on the first start of a build where Cloudflare is on with codes on this phone (1.2): someone who already
+     * had codes on and never turned the cloud on keeps it off, as a choice of their own.
+     */
+    fun settleCloudCodes(codesAlreadyOn: Boolean) {
+        if (preferences.getBoolean(KEY_CLOUD_SETTLED, false)) return
+        val keepOff = codesAlreadyOn && !preferences.contains(KEY_CLOUD_CODES)
+        preferences.edit().putBoolean(KEY_CLOUD_SETTLED, true).apply { if (keepOff) putBoolean(KEY_CLOUD_CODES, false) }.apply()
+        if (keepOff) mutableState.value = mutableState.value.copy(cloudCodesChoice = false)
+    }
+
+    fun setPhoneCodes(enabled: Boolean) {
+        // Off turns a cloud nobody chose off with it, and its install id goes as in setCloudCodes.
+        val forgetId = !enabled && mutableState.value.cloudCodesChoice == null
+        preferences.edit().putBoolean(KEY_PHONE_CODES, enabled).apply { if (forgetId) remove(KEY_CLOUD_INSTALL_ID) }.apply()
+        mutableState.value = mutableState.value.copy(phoneCodes = enabled)
     }
 
     /** The times of the last hour's cloud reads, so the hourly limit survives a restart. */
@@ -545,6 +601,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
 
     /** Automatic clipboard for [deviceId], falling back to the global switch when unset. */
     fun isAutoClipboardEnabled(deviceId: String?): Boolean {
+        if (deviceId?.let(guestOpen) != null) return false
         val snapshot = mutableState.value
         return effectiveAutoClipboardEnabled(
             globalEnabled = snapshot.autoClipboardGlobal,
@@ -618,7 +675,8 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
             callsOnSpeaker = preferences.getBoolean(KEY_CALLS_ON_SPEAKER, false),
             connectAwayChoice = if (preferences.contains(KEY_CONNECT_AWAY)) preferences.getBoolean(KEY_CONNECT_AWAY, true) else null,
             emailCodesChoice = if (preferences.contains(KEY_EMAIL_CODES)) preferences.getBoolean(KEY_EMAIL_CODES, true) else null,
-            cloudCodes = preferences.getBoolean(KEY_CLOUD_CODES, false),
+            cloudCodesChoice = if (preferences.contains(KEY_CLOUD_CODES)) preferences.getBoolean(KEY_CLOUD_CODES, false) else null,
+            phoneCodes = preferences.getBoolean(KEY_PHONE_CODES, false),
             shareAlwaysAsk = preferences.getBoolean("share.alwaysAsk", false),
             lastSharedMac = preferences.getString("share.lastMac", null),
         )
@@ -653,6 +711,8 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         internal const val KEY_CONNECT_AWAY = "connect.away"
         internal const val KEY_EMAIL_CODES = "codes.email"
         private const val KEY_CLOUD_CODES = "codes.cloud_when_no_mac"
+        private const val KEY_CLOUD_SETTLED = "codes.cloud_settled"
+        private const val KEY_PHONE_CODES = "codes.on_phone"
         private const val KEY_CLOUD_INSTALL_ID = "codes.cloud_install_id"
         private const val KEY_CLOUD_HISTORY = "codes.cloud_history"
         private const val KEY_CLOUD_INSTALL_ID_AT = "codes.cloud_install_id_at"

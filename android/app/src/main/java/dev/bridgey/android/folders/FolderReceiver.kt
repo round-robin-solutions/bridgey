@@ -14,6 +14,9 @@ interface FolderReceiverListener {
     fun usedDestination(destination: FolderDestination) = Unit
     fun releaseOneOff(treeUri: String) = Unit
     fun lostAccess(placeLabel: String) = Unit
+
+    /** A folder that waited to go on will not: its sender cancelled it, or its 24 hours are over. */
+    fun gaveUp(folderTransferId: String) = Unit
 }
 
 /**
@@ -32,6 +35,8 @@ class FolderReceiver(
     private val runPlaces: (() -> Unit) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    /** The storage a journal's folder is in, or null when it is gone. */
+    private val storeFor: (FolderJournals.Record) -> TreeStore? = { null },
 ) {
     private val sessions = ConcurrentHashMap<String, FolderReceiveSession>()
     private val byTransfer = ConcurrentHashMap<String, FolderReceiveSession>()
@@ -134,6 +139,8 @@ class FolderReceiver(
         val payload = FolderCancelPayload.parse(json) ?: return
         val session = sessionFor(deviceId, payload.folderTransferId)
         if (session == null) {
+            // One that waits to go on, cancelled on the device that sends it.
+            if (sessions[payload.folderTransferId] == null) giveUp(payload.folderTransferId, deviceId)
             link.sendOuter(FolderKinds.CANCEL_ACK, payload.folderTransferId)
             return
         }
@@ -158,6 +165,36 @@ class FolderReceiver(
             transferId, fields, payload.optString("name"), payload.optLong("size", -1), payload.optString("sha256"),
         )
         return true
+    }
+
+    /** A folder that waits to go on is given up: its journal and its cut-off file go, what arrived stays. */
+    fun giveUp(folderTransferId: String, deviceId: String? = null): Boolean {
+        if (!isWireId(folderTransferId) || sessions.containsKey(folderTransferId)) return false
+        val record = journals?.read(folderTransferId)?.takeIf { deviceId == null || it.header.peerId == deviceId } ?: return false
+        journals.discard(record, storeFor)
+        tellEnded(listOf(record))
+        return true
+    }
+
+    /** Drops what waited for 24 hours. Call now and then; the process can live for weeks. */
+    fun expire() {
+        tellEnded(journals?.expire(sessions::containsKey, storeFor).orEmpty())
+    }
+
+    private fun tellEnded(records: List<FolderJournals.Record>) = records.forEach { record ->
+        record.header.oneOffTree?.let(listener::releaseOneOff)
+        listener.gaveUp(record.folderTransferId)
+    }
+
+    /** On start: the folders that were coming in show as waiting, so they can be cancelled. [nameOf] names their device. */
+    fun showWaiting(nameOf: (String) -> String?) {
+        journals?.all().orEmpty().filter { !sessions.containsKey(it.folderTransferId) }.forEach { record ->
+            val header = record.header
+            val name = nameOf(header.peerId) ?: return@forEach
+            listener.snapshot(FolderSnapshot(record.folderTransferId, header.peerId, name, header.rootName, header.files, header.bytes,
+                filesDone = minOf(record.done.size, header.files), destinationLabel = header.destinationLabel, choice = header.choice,
+                end = FolderEnd.INTERRUPTED, resumable = true))
+        }
     }
 
     private val droppedTransfers = java.util.Collections.synchronizedSet(LinkedHashSet<String>())

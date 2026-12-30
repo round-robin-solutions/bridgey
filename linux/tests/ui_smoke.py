@@ -54,10 +54,10 @@ def wait(what, check, timeout=20.0, step=0.2):
 class Peer:
     """The scripted phone: JSON lines out, commands in."""
 
-    def __init__(self, exe, port, recv_dir, name="Test phone"):
+    def __init__(self, exe, port, recv_dir, name="Test phone", extra=()):
         self.events = []
         self.lock = threading.Lock()
-        self.proc = subprocess.Popen([exe, "--name", name, "--port", str(port), "--allow", "--receive-dir", str(recv_dir), "--seconds", "900"],
+        self.proc = subprocess.Popen([exe, "--name", name, "--port", str(port), "--allow", "--receive-dir", str(recv_dir), "--seconds", "900", *extra],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -498,10 +498,279 @@ def run(args, lang, theme, full):
         notes.stop()
         player.stop()
 
+    if full:
+        results.append(phone_screen_check(args, tmp, out, lang, theme))
+        results.append(calls_check(args, tmp, out, lang, theme))
+        results.append(phone_files_check(args, tmp, out, lang, theme))
+        results.append(messages_check(args, tmp, out, lang, theme))
     if full and not args.skip_update:
         results.append(update_check(args, tmp, out, lang, theme))
     shutil.rmtree(tmp, ignore_errors=True)
     return results
+
+
+def phone_screen_check(args, tmp, out, lang, theme):
+    """The phone's screen from a peer that acts as a phone (a synthetic test clip): shown, controlled, turned, stopped
+    here, and stopped by the setting."""
+    app = App(args.app, tmp / "profile-screen", args.port + 4, lang)
+    peer = Peer(args.peer, args.port + 5, tmp, extra=("--phone",))
+    screen = lambda: app.ctl("screen state")
+    got = lambda op: peer.find(lambda e: e.get("what") == "sim_input" and e["detail"].get("op") == op)
+    try:
+        app.ctl(f"theme {theme}")
+        app.ctl(f"pair 127.0.0.1 {args.port + 5}")
+        wait("the code", lambda: (app.state()["pairing"] or {}).get("code"))
+        app.ctl("confirm")
+        wait("paired", lambda: (app.state()["pairing"] or {}).get("state") == "done")
+        app.ctl("close-dialogs")
+        assert not screen()["ready"], "off until chosen"
+        app.ctl("set showPhoneScreens true")
+        wait("the phone's screen on offer", lambda: screen()["ready"])
+        app.ctl("screen open")
+        # The first look through GStreamer's plugins can take a while.
+        wait("a picture", lambda: screen().get("drawn"), 60)
+        st = screen()
+        assert (st["phase"], st["width"], st["height"]) == ("Showing", 96, 160), st
+        assert not st["unlabelled"], f"buttons without a name: {st['unlabelled']}"
+        app.ctl("screen control")
+        wait("control", lambda: screen()["controlling"])
+        app.ctl(f"screen screenshot {out / f'09-phone-screen-{lang}-{theme}.png'}")
+        for command, op in (("tap", "touch"), ("type Привет", "text"), ("key", "key"), ("back", "navigate")):
+            assert app.ctl(f"screen {command}")["ok"], command
+            wait(f"{op} at the phone", lambda: got(op))
+        # The simulated phone turns on its side when it is told to go back.
+        wait("the phone's new shape", lambda: (screen()["width"], screen()["height"]) == (160, 96))
+        app.ctl("screen close")
+        wait("the stop at the phone", lambda: peer.find(lambda e: e.get("what") == "sim_stop" and e["detail"].get("reason") == "closed"))
+        assert not screen()["open"]
+        app.ctl("screen open")
+        wait("a picture again", lambda: screen().get("drawn"), 30)
+        app.ctl("set showPhoneScreens false")
+        wait("the end of the picture", lambda: screen()["phase"] == "Ended")
+        app.ctl("set showPhoneScreens true")
+        wait("the phone's screen on offer again", lambda: screen()["ready"])
+        app.ctl("screen again")
+        wait("Show again", lambda: screen().get("drawn"), 30)
+        # Quitting while a stream runs ends the app by itself.
+        app.ctl("quit")
+        app.proc.wait(10)
+    finally:
+        if app.proc.poll() is None:
+            app.stop()
+        peer.stop()
+    return "the phone's screen, with control"
+
+
+def messages_check(args, tmp, out, lang, theme):
+    """Text messages from a peer that acts as a phone (three canned conversations): off until chosen, opened and read, a
+    picture, drafts kept apart, a reply, a group left to the phone, a new message, and a text whose app has no Reply
+    answered from its notification."""
+    folder = tmp / "messages"
+    folder.mkdir()
+    notes = Notifications(folder)
+    app = App(args.app, folder / "profile", args.port + 8, lang)
+    peer = Peer(args.peer, args.port + 9, folder, extra=("--phone",))
+    messages = lambda command="": app.ctl(f"messages {command}".strip())
+    unread = lambda thread: next((c["unread"] for c in messages()["conversations"] if c["thread"] == thread), None)
+    try:
+        app.ctl(f"theme {theme}")
+        app.ctl(f"pair 127.0.0.1 {args.port + 9}")
+        wait("the code", lambda: (app.state()["pairing"] or {}).get("code"))
+        app.ctl("confirm")
+        wait("paired", lambda: (app.state()["pairing"] or {}).get("state") == "done")
+        app.ctl("close-dialogs")
+        app.ctl("page messages")
+        wait("text messages off until chosen", lambda: messages()["view"] == "status")
+        app.ctl("set textMessages true")
+        wait("the conversations", lambda: len(messages()["conversations"]) == 3)
+        assert messages()["conversations"][0]["title"] == "Asha", "unread ones come first"
+
+        messages("open 12")
+        wait("its messages", lambda: messages()["messages"] == 3)
+        wait("it is read", lambda: unread(12) == 0)
+        messages("write Nearly there")
+        messages("open 7")
+        wait("the picture", lambda: messages()["pictures"] == 1)
+        assert messages()["draft"] == "", "a draft stays with its conversation"
+        messages("open 12")
+        assert messages()["draft"] == "Nearly there" and messages()["canSend"], messages()
+        messages("send")
+        wait("the reply in the conversation", lambda: messages()["messages"] == 4 and messages()["draft"] == "")
+        app.ctl(f"screenshot {out / f'12-messages-{lang}-{theme}.png'}")
+        messages("open 3")
+        messages("write Hello all")
+        assert not messages()["canSend"], "a group is answered on the phone"
+        messages("write")
+
+        messages("new 112")
+        messages("write Hi")
+        messages("send")
+        wait("why it was refused", lambda: messages()["sent"] == ["refused"])
+        messages("new +44 7700 900456")
+        messages("write Hi")
+        messages("send")
+        wait("the conversation it belongs to", lambda: messages()["title"] == "Ravi")
+        missing = app.ctl("a11y")["unlabelled"]
+        assert not missing, f"buttons without a name: {missing}"
+        app.ctl("resize 400 760")
+        app.ctl(f"screenshot {out / f'13-messages-narrow-{lang}-{theme}.png'}")
+        messages("close")
+        app.ctl(f"screenshot {out / f'14-messages-list-narrow-{lang}-{theme}.png'}")
+
+        peer.send("notify " + json.dumps({"notificationId": "sms", "packageName": "com.example.sms", "applicationName": "SMS", "title": "Asha", "text": "See you at 6",
+                                          "timestamp": int(time.time() * 1000), "actions": [], "smsReply": True, "smsThreadId": 12}))
+        banner = wait("the text's banner", lambda: next((n for n in notes.all() if "Asha" in n.get("summary", "")), None))
+        assert "inline-reply" in banner["actions"], banner
+        notes.press(banner["id"], "reply:On my way")
+        time.sleep(1.0)
+        assert not [n for n in notes.all() if n.get("body", "") and "On my way" in n["body"]], "it went"
+        notes.press(banner["id"], "default")
+        wait("its conversation", lambda: messages()["title"] == "Asha")
+        app.ctl("set textMessages false")
+        wait("nothing kept once it is off", lambda: messages()["view"] == "status" and not messages()["conversations"])
+    finally:
+        app.stop()
+        peer.stop()
+        notes.stop()
+    return "text messages: read, reply, pictures, a new message"
+
+
+def calls_check(args, tmp, out, lang, theme):
+    """Calls through a peer that acts as a phone (canned contacts, recent calls and two SIMs): off until chosen, search,
+    the SIM question, the 3-second limit, an emergency number refused, WhatsApp, a tel: link that only fills the field
+    in, and an incoming call's banner and card."""
+    folder = tmp / "calls"
+    folder.mkdir()
+    notes = Notifications(folder)
+    app = App(args.app, folder / "profile", args.port + 6, lang)
+    peer = Peer(args.peer, args.port + 7, folder, extra=("--phone",))
+    calls = lambda: app.ctl("calls")
+    try:
+        app.ctl(f"theme {theme}")
+        app.ctl(f"pair 127.0.0.1 {args.port + 7}")
+        wait("the code", lambda: (app.state()["pairing"] or {}).get("code"))
+        app.ctl("confirm")
+        wait("paired", lambda: (app.state()["pairing"] or {}).get("state") == "done")
+        app.ctl("close-dialogs")
+        app.ctl("page calls")
+        wait("calls off until chosen", lambda: calls()["view"] == "OffHere")
+        app.ctl("set callsWindow true")
+        wait("the recent calls", lambda: calls()["view"] == "Ready" and len(calls()["rows"]) == 3)
+        assert not calls()["canCall"], "an empty field never redials"
+        app.ctl(f"screenshot {out / f'10-calls-{lang}-{theme}.png'}")
+
+        app.ctl("calls type an")
+        anna = wait("a contact", lambda: next((r for r in calls()["rows"] if r["voice"] == 4211 and r["video"] == 4212), None))
+        assert anna["title"] == "Anna Kapoor", anna
+        app.ctl("calls call")
+        wait("the SIM question", lambda: calls()["askingSim"])
+        app.ctl("calls sim 0")
+        wait("the call", lambda: calls()["good"] is True and not calls()["askingSim"] and calls()["canCall"])
+        app.ctl("calls type 112")
+        app.ctl("calls call")
+        too_soon = calls()
+        assert too_soon["good"] is False, too_soon
+        time.sleep(3.2)
+        app.ctl("calls call")
+        wait("the emergency number refused", lambda: calls()["good"] is False and calls()["notice"] != too_soon["notice"])
+        time.sleep(3.2)
+        app.ctl("calls type an")
+        wait("the contact again", lambda: calls()["rows"] and calls()["rows"][0]["video"])
+        app.ctl("calls whatsapp 0 video")
+        wait("WhatsApp waiting for a tap", lambda: calls()["good"] is True and calls()["canCall"])
+
+        before = calls()["notice"]
+        second = subprocess.run([args.app, "tel:+44%207700%20900123"], env=app.env, capture_output=True, timeout=30)
+        assert second.returncode == 0, second
+        wait("the number filled in", lambda: calls()["query"] == "+44 7700 900123")
+        time.sleep(0.5)
+        assert calls()["notice"] == before, "a link never dials by itself"
+
+        post = {"notificationId": "ring", "packageName": "com.example.phone", "applicationName": "Phone", "title": "Rohan Mehta", "text": "", "timestamp": int(time.time() * 1000),
+                "callType": "incoming", "actions": [{"actionToken": "d" * 64, "title": "Decline"}, {"actionToken": "e" * 64, "title": "Answer"}]}
+        peer.send("notify " + json.dumps(post))
+        ringing = lambda: [n for n in notes.all() if n.get("summary") == "Rohan Mehta"]
+        banner = wait("the call's banner", ringing)[0]
+        assert banner["actions"][2::2] == ["a0", "a1"], banner
+        wait("the call card", lambda: calls()["callCard"])
+        missing = app.ctl("a11y")["unlabelled"]
+        assert not missing, f"buttons without a name: {missing}"
+        app.ctl("resize 400 760")
+        app.ctl(f"screenshot {out / f'11-calls-narrow-{lang}-{theme}.png'}")
+        # The dialler takes its notification away and posts the same call again: nothing changes on screen.
+        peer.send("unnotify ring")
+        peer.send("notify " + json.dumps(post))
+        time.sleep(2.5)
+        assert calls()["callCard"] and len(ringing()) == 1, "one banner for one call"
+        peer.send("unnotify ring")
+        wait("the end of the call", lambda: not calls()["callCard"])
+        wait("the banner gone", lambda: any(n.get("closed") == banner["id"] for n in notes.all()))
+    finally:
+        app.stop()
+        peer.stop()
+        notes.stop()
+    return "calls through the phone, tel: links and incoming calls"
+
+
+def phone_files_check(args, tmp, out, lang, theme):
+    """Files of a peer that acts as a phone: its folders and photos with thumbnails, a folder downloaded twice under two
+    names, a file added to the folder on screen, and a whole folder sent."""
+    folder = tmp / "files"
+    inbox = folder / "phone"
+    inbox.mkdir(parents=True)
+    app = App(args.app, folder / "profile", args.port + 10, lang)
+    peer = Peer(args.peer, args.port + 11, inbox, extra=("--phone",))
+    files = lambda command="state": app.ctl(f"phone-files {command}")
+    jobs = lambda: files()["jobs"]
+    try:
+        app.ctl(f"theme {theme}")
+        app.ctl(f"pair 127.0.0.1 {args.port + 11}")
+        wait("the code", lambda: (app.state()["pairing"] or {}).get("code"))
+        app.ctl("confirm")
+        wait("paired", lambda: (app.state()["pairing"] or {}).get("state") == "done")
+        app.ctl("close-dialogs")
+        app.ctl("page phone_files")
+        wait("the places", lambda: files()["items"] == ["Download/Bridgey", "Pictures"])
+        files("open Download/Bridgey")
+        wait("the folder", lambda: files()["items"] == ["Trip", "notes.txt"])
+        files("open Trip")
+        wait("the folder inside with its thumbnails", lambda: files()["path"] == "Trip" and files()["thumbnails"] == 2)
+        app.ctl(f"screenshot {out / f'11-files-list-{lang}-{theme}.png'}")
+        files("up")
+        wait("back up", lambda: files()["items"] == ["Trip", "notes.txt"])
+
+        received = folder / "received"
+        for name in ("Trip", "Trip (1)"):
+            files("select Trip")
+            files(f"download {received}")
+            wait(f"{name} downloaded", lambda: jobs() and all(j["state"] == "Done" for j in jobs()) and (received / name / "Beach" / "sea.jpg").is_file())
+        assert len(jobs()) == 2 and not app.ctl("a11y")["unlabelled"], jobs()
+
+        mine = folder / "mine.txt"
+        mine.write_text("from Linux")
+        files(f"add {mine}")
+        wait("the file on the phone", lambda: jobs()[0]["state"] == "Done" and (inbox / "mine.txt").read_text() == "from Linux")
+
+        whole = folder / "Whole"
+        (whole / "Empty").mkdir(parents=True)
+        (whole / "a.txt").write_text("a")
+        peer.send("feature folders_draft1 1")
+        time.sleep(0.5)
+        app.ctl(f"send-from-shell {whole}")
+        wait("the whole folder on the phone", lambda: (inbox / "Whole" / "a.txt").is_file() and (inbox / "Whole" / "Empty").is_dir())
+        wait("its row in Activity", lambda: app.state()["activity"][0]["preview"] == "Whole" and app.state()["activity"][0]["status"] == "")
+
+        files("section 1")
+        wait("the photos", lambda: files()["items"] == ["IMG_0001.jpg", "IMG_0002.jpg"] and files()["thumbnails"] == 2)
+        app.ctl(f"screenshot {out / f'12-files-photos-{lang}-{theme}.png'}")
+        files("view")
+        wait("the same as a list", lambda: files()["shows"] == "list" and files()["thumbnails"] == 2)
+        app.ctl("set files false")
+        wait("Files off here", lambda: not files()["ready"] and files()["shows"] == "status")
+    finally:
+        app.stop()
+        peer.stop()
+    return "the phone's files, both ways"
 
 
 def update_check(args, tmp, out, lang, theme):

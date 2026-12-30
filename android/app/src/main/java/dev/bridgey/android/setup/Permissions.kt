@@ -51,6 +51,9 @@ data class PermissionFacts(
     val dualSim: Boolean = false,
     /** Calls window (off by default): Phone and calls, contacts and call history. */
     val dialerOn: Boolean = false,
+    /** Contacts, and call history, on computers (both off by default). */
+    val contactsSyncOn: Boolean = false,
+    val callHistorySyncOn: Boolean = false,
 )
 
 data class PermissionEntry(val kind: PermissionKind, val state: PermissionState) {
@@ -86,8 +89,8 @@ object PermissionCatalog {
             PermissionKind.LOGS -> facts.backgroundClipboardOn
             // Text messages; the lab Code reader test also asks, when it starts.
             PermissionKind.SMS -> facts.smsOn
-            PermissionKind.CONTACTS -> facts.smsOn || facts.dialerOn
-            PermissionKind.CALL_LOG -> facts.dialerOn
+            PermissionKind.CONTACTS -> facts.smsOn || facts.dialerOn || facts.contactsSyncOn
+            PermissionKind.CALL_LOG -> facts.dialerOn || facts.callHistorySyncOn
             PermissionKind.POST_NOTIFICATIONS, PermissionKind.BATTERY, PermissionKind.INSTALL_PACKAGES -> true
         }
         return if (needed) PermissionState.NOT_ALLOWED else PermissionState.NOT_NEEDED_YET

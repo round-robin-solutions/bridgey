@@ -101,8 +101,30 @@ internal fun GroupScope.dialerMoreRows(state: DialerSettingsState, actions: Dial
     }
 }
 
+/** Contacts on computers is on and Android does not allow Contacts: nothing is shared until it does. */
+internal fun GroupScope.contactsNeededRow(state: DialerSettingsState, actions: DialerSettingsActions) {
+    if (state.contactsAllowed) return
+    row { shape ->
+        DialerAccessRow(
+            shape, stringResource(R.string.phonebook_contacts_access), null, false,
+            BridgeyIcons.Contacts, actions.allowContacts,
+        )
+    }
+}
+
+/** Call history on computers, as [contactsNeededRow]. */
+internal fun GroupScope.callLogNeededRow(state: DialerSettingsState, actions: DialerSettingsActions) {
+    if (state.callLogAllowed) return
+    row { shape ->
+        DialerAccessRow(
+            shape, stringResource(R.string.phonebook_calls_access), null, false,
+            BridgeyIcons.Update, actions.allowCallLog,
+        )
+    }
+}
+
 @Composable
-private fun DialerAccessRow(shape: Shape, title: String, detail: String, allowed: Boolean, icon: ImageVector, onAllow: () -> Unit) {
+private fun DialerAccessRow(shape: Shape, title: String, detail: String?, allowed: Boolean, icon: ImageVector, onAllow: () -> Unit) {
     ListRow(
         shape, title, detail, icon, if (allowed) Tint.GREEN else Tint.NEUTRAL,
         detailWarning = !allowed,

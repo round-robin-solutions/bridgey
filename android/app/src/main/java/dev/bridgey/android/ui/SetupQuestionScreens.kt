@@ -320,6 +320,12 @@ private fun QuestionPage(question: SetupQuestion, state: SetupUiState, actions: 
                 }
             }
         }
+        // Showing codes on this phone turns this on, so it can be turned off here first.
+        if (question.id == "codes") {
+            item(key = "cloud") {
+                CodesCloudRow(RoundedCornerShape(20.dp), on = !state.settings.codes.cloudRefused, onChange = actions.settings.codes.setCloudCodesInSetup)
+            }
+        }
     }
 }
 

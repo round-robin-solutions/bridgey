@@ -19,10 +19,11 @@ final class DemoClient: CoreClient {
 
     func snapshot() throws -> CoreSnapshot {
         let on = ["clipboard": true, "files": true, "links": true, "ping": true, "battery": true, "find_device": true, "notifications": true]
-        let mac = on.merging(["screen_control_draft1": true]) { $1 }
-        let pixel = on.merging(["screen_draft1": true, "phone_control_draft1": true, "sms_draft1": true, "files_browse_draft1": true]) { $1 }
+        let mac = on.merging(["screen_control_draft1": true, "screen_draft1": true, "media": true, "folders_receive_draft1": true]) { $1 }
+        let pixel = on.merging(["screen_draft1": true, "phone_control_draft1": true, "screen_control_draft1": true, "sms_draft1": true, "files_browse_draft1": true,
+                                "dialer_draft1": true]) { $1 }
         return CoreSnapshot(
-            deviceId: deviceID, name: "Rahul’s iPhone", platform: "ios", port: 42_458, allowPairingSeconds: 0, defaults: on,
+            deviceId: deviceID, name: "My iPhone", platform: "ios", port: 42_458, allowPairingSeconds: 0, defaults: on,
             devices: [
                 .init(deviceId: Self.mac, name: "MacBook Pro", platform: "macos", connected: true, pairedAtMs: nil, lastConnectedMs: nil, local: on, remote: mac),
                 .init(deviceId: Self.pixel, name: "Pixel 9", platform: "android", connected: true, pairedAtMs: nil, lastConnectedMs: nil, local: on, remote: pixel),
@@ -64,7 +65,8 @@ final class DemoClient: CoreClient {
         case .screen, .display: demoScreen(area, deviceID: deviceID, command: command)
         case .sms: demoMessages(deviceID: deviceID, command: command)
         case .phoneFiles: demoPhoneFiles(deviceID: deviceID, command: command)
-        case .calls: ["ok": false, "error": "unsupported"]
+        case .calls: demoCalls(command: command)
+        case .share, .media: ["ok": true]
         }
     }
 
@@ -82,6 +84,9 @@ final class DemoClient: CoreClient {
     func setPresence(state: Int32, idleSeconds: UInt32) throws {}
     func setConnect(_ on: Bool, controlURL: String?) throws {}
     func setLinksOpen(_ on: Bool) throws {}
+    func hold(_ deviceID: String, on: Bool) throws {}
+    func setMediaViewer(_ on: Bool) throws {}
+    func resumeFoldersOnly() throws {}
 
     /// Fills the model for one screenshot: `home`, `pair`, `empty`, `setup`, `settings`.
     @MainActor
@@ -97,7 +102,7 @@ final class DemoClient: CoreClient {
         model.loadDemo(
             activity: [
                 ActivityItem(date: now.addingTimeInterval(-1 * minute), direction: .received, kind: .text, deviceName: "MacBook Pro",
-                             value: "Meeting moved to 4:30 in the Hudle room. Bring the Q3 numbers."),
+                             value: "Meeting moved to 4:30 in the big room. Bring the Q3 numbers."),
                 ActivityItem(date: now.addingTimeInterval(-6 * minute), direction: .sent, kind: .file, deviceName: "MacBook Pro",
                              value: "IMG_4021.HEIC"),
                 ActivityItem(date: now.addingTimeInterval(-14 * minute), direction: .sent, kind: .link, deviceName: "Pixel 9",
@@ -105,7 +110,7 @@ final class DemoClient: CoreClient {
                 ActivityItem(date: now.addingTimeInterval(-32 * minute), direction: .received, kind: .file, deviceName: "Pixel 9",
                              value: "Boarding pass.pdf", savedName: "Boarding pass.pdf"),
                 ActivityItem(date: now.addingTimeInterval(-58 * minute), direction: .sent, kind: .text, deviceName: "Studio PC",
-                             value: "ssh rb@studio.local", outcome: .failed, detail: "The connection ended first."),
+                             value: "ssh me@studio.local", outcome: .failed, detail: "The connection ended first."),
             ],
             transfers: [TransferItem(id: 1, deviceID: mac, deviceName: "MacBook Pro", name: "Site walkthrough.mov", incoming: true, bytes: 41_000_000, total: 96_000_000)],
             links: [LinkCard(deviceName: "MacBook Pro", url: URL(string: "https://github.com/round-robin-solutions/bridgey/pull/29")!)]
@@ -119,6 +124,7 @@ final class DemoClient: CoreClient {
         seedMessages(model, screen: screen)
         seedPhoneFiles(model, screen: screen)
         seedAlerts(model, screen: screen)
+        seedNext(model, screen: screen)
     }
 }
 

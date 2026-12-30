@@ -217,6 +217,9 @@ impl App {
                 let _ = c.set_feature(None, k, new);
             }
         }
+        if before.phonebook() != after.phonebook() {
+            self.apply_phonebook();
+        }
         if before.device_name != after.device_name {
             let _ = c.set_device_name(&crate::core::device_name(&after));
         }
@@ -329,6 +332,10 @@ impl App {
         let me = self.clone();
         glib::timeout_add_seconds_local(60, move || {
             me.push_battery();
+            // A guest's time left moves on.
+            if me.state.borrow().devices.iter().any(|d| d.guest.is_some()) {
+                me.refresh();
+            }
             glib::ControlFlow::Continue
         });
         // Activity (presence) every ten seconds and media players every two, on the D-Bus runtime.
@@ -492,7 +499,13 @@ impl App {
 
     pub fn send_text(self: &Rc<Self>, device: &str, text: &str, automatic: bool) {
         let name = self.state.borrow().name_of(device);
-        match self.core.client.send_clipboard(device, text) {
+        // A guest gets text to read, never the clipboard, and only when the person sends it.
+        let guest = self.state.borrow().device(device).is_some_and(|d| d.guest.is_some());
+        if guest && automatic {
+            return;
+        }
+        let sent = if guest { self.core.client.send_guest_text(device, text) } else { self.core.client.send_clipboard(device, text) };
+        match sent {
             Ok(request) => {
                 *self.last_sent.borrow_mut() = Some(text.to_string());
                 let preview = if self.settings.borrow().show_previews { crate::state::preview(text) } else { String::new() };
@@ -557,12 +570,12 @@ impl App {
 
     // ---- Files ----
 
+    /// Files, and whole folders, to a device; each gets a row in Activity.
     pub fn send_files(self: &Rc<Self>, device: &str, files: &[PathBuf]) {
         let name = self.state.borrow().name_of(device);
-        let mut skipped = 0;
         for f in files {
             if f.is_dir() {
-                skipped += 1;
+                ui::phone_files::send_folder(self, device, f);
                 continue;
             }
             match self.core.client.send_file(device, f, None, None) {
@@ -583,9 +596,6 @@ impl App {
                 }
                 Err(e) => self.toast(&tf("send.failed", &[&e.to_string()])),
             }
-        }
-        if skipped > 0 {
-            self.toast(t("send.no_folders"));
         }
         self.queue_render();
     }
@@ -642,6 +652,19 @@ impl App {
         });
     }
 
+    pub fn choose_and_send_folder(self: &Rc<Self>, device: Option<String>) {
+        let dialog = gtk::FileDialog::builder().title(t("phone_files.send_folder")).modal(true).build();
+        let me = self.clone();
+        dialog.select_multiple_folders(self.window().as_ref(), None::<&gio::Cancellable>, move |res| {
+            let Ok(list) = res else { return };
+            let folders: Vec<PathBuf> = (0..list.n_items()).filter_map(|i| list.item(i).and_downcast::<gio::File>()).filter_map(|f| f.path()).collect();
+            match &device {
+                Some(d) => me.send_files(d, &folders),
+                None => me.send_from_shell(folders),
+            }
+        });
+    }
+
     pub fn open_path(&self, path: &Path, folder: bool) {
         if folder {
             platform::launch::show_in_folder(path);
@@ -665,10 +688,28 @@ impl App {
     pub fn refresh(self: &Rc<Self>) {
         let snap = self.core.client.snapshot();
         self.state.borrow_mut().load_snapshot(&snap);
+        self.apply_phonebook();
         self.queue_render();
     }
 
+    /// A forgotten device leaves no allowance behind for a pairing later.
+    pub fn forget(self: &Rc<Self>, id: &str) {
+        let _ = self.core.client.forget(id);
+        let known = self.settings.borrow().phonebook().iter().any(|(_, _, allowed)| allowed.iter().any(|a| a == id));
+        if known {
+            self.update_settings(|s| {
+                s.contacts_sync_allowed.retain(|a| a != id);
+                s.call_history_sync_allowed.retain(|a| a != id);
+            });
+        }
+    }
+
     pub fn on_event(self: &Rc<Self>, e: Event) {
+        if let Event::Phone { area, device_id, what, id, json } = &e {
+            self.on_phone(*area, device_id, what, *id, json);
+            self.queue_render();
+            return;
+        }
         let connected = matches!(e, Event::Connected { .. } | Event::Features { .. });
         let fx = {
             let settings = self.settings.borrow().clone();
@@ -695,6 +736,17 @@ impl App {
                 }
             }
             Effect::RemoveNotification { device_id, notification_id } => self.notifier.remove_phone(&(device_id, notification_id)),
+            Effect::CallLeaving { device_id, notification_id } => {
+                let me = self.clone();
+                // As long as Windows waits.
+                glib::timeout_add_local_once(Duration::from_secs(2), move || {
+                    let gone = me.state.borrow_mut().call_gone(&device_id, &notification_id);
+                    if gone {
+                        me.notifier.remove_phone(&(device_id, notification_id));
+                        me.queue_render();
+                    }
+                });
+            }
             Effect::CopyCode(code) => {
                 self.set_clipboard(&code, edition::SHORT_NAME);
                 self.toast(&tf("code.copied", &[&code]));
@@ -711,6 +763,11 @@ impl App {
             Effect::FileArrived { path, name, from } => {
                 if self.settings.borrow().file_notifications {
                     self.notifier.file(&name, &from, &path);
+                }
+            }
+            Effect::GuestNotice { title, body } => {
+                if !self.window().is_some_and(|w| w.is_active()) {
+                    self.notifier.plain(&title, &body);
                 }
             }
             Effect::MediaCommand { device_id, request_id, action, value } => {
@@ -803,7 +860,12 @@ impl App {
         let c = &self.core.client;
         if action == "default" {
             self.present(token);
-            ui::window::show_page(self, "notifications");
+            // A text opens its conversation; anything else opens Notifications.
+            let messages = self.state.borrow().device(&key.0).is_some_and(|d| d.messages_ready());
+            match notice.n.sms_thread_id.filter(|_| messages) {
+                Some(thread) => ui::messages::open_conversation(self, &key.0, thread),
+                None => ui::window::show_page(self, "notifications"),
+            }
         } else if action == "dismiss" {
             let _ = c.dismiss_notification(&key.0, &key.1);
             self.state.borrow_mut().remove_notification(&key.0, &key.1);
@@ -827,6 +889,23 @@ impl App {
 
     pub fn reply(self: &Rc<Self>, key: &NoticeKey, action: usize, text: &str) {
         let Some(notice) = self.find_notice(key) else { return };
+        if action == crate::state::SMS_REPLY {
+            if !notice.sms_reply() {
+                return;
+            }
+            // What the phone could not send comes back as `reply_failed` (ui/messages.rs).
+            let answer = self.phone(bridgey_core::phone::Area::Sms, &key.0, &serde_json::json!({"op": "send", "notificationId": key.1, "body": text}));
+            if answer["ok"].as_bool() == Some(true) {
+                self.toast(&tf("notice.replied", &[&notice.n.title]));
+                self.reply_to.borrow_mut().take();
+            } else if answer["error"].as_str() == Some("invalid") {
+                self.toast(&tf("messages.too_long", &[&crate::model::messages::over(text).to_string()]));
+            } else {
+                self.toast(&tf("messages.away", &[&notice.device_name]));
+            }
+            self.queue_render();
+            return;
+        }
         let Some(a) = notice.n.actions.get(action) else { return };
         match self.core.client.notification_action(&key.0, &key.1, &a.token, Some(text)) {
             Ok(()) => self.toast(&tf("notice.replied", &[&notice.n.title])),
@@ -925,7 +1004,8 @@ impl App {
         });
     }
 
-    pub fn quit(&self) {
+    pub fn quit(self: &Rc<Self>) {
+        ui::phone_screen::close_all(self);
         self.ringer.stop();
         self.hold.borrow_mut().take();
         self.core.client.stop();

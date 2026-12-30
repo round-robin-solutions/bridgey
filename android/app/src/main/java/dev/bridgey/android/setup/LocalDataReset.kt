@@ -45,6 +45,8 @@ enum class ResetHook {
     CLEAR_MAC_ACTION_CATALOGS,
     /** v0.9: hand back the Do Not Disturb that Follow the Mac's Focus turned on, before the setting goes. */
     RELEASE_FOCUS,
+    /** Stop the code model's download and free the model, before its files go. */
+    DELETE_CODE_MODEL,
 }
 
 /** One line in a confirm dialog, with the places it deletes. Copy: strings_setup.xml `reset_item_<key>`. */
@@ -101,6 +103,8 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-transfers"), ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-sends"),
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME),
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME + ".tmp"),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.LateCancels.FILE_NAME),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.LateCancels.FILE_NAME + ".tmp"),
             ResetTarget.Path(ResetRoot.FILES, dev.bridgey.android.sharing.SharedSources.DIRECTORY),
         ),
     ),
@@ -182,6 +186,15 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Path(ResetRoot.NO_BACKUP, "connect-core-state.json.tmp"),
         ),
     ),
+    /** The downloaded code model, its unfinished download, and the record of its terms. */
+    CODE_MODEL(
+        "code_model",
+        listOf(
+            ResetTarget.Live(ResetHook.DELETE_CODE_MODEL),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.codes.CodeModelStore.DIRECTORY),
+            ResetTarget.Preferences(dev.bridgey.android.codes.CodeModelStore.PREFERENCES),
+        ),
+    ),
     CODES_LINK("codes", listOf(ResetTarget.Live(ResetHook.REMOVE_COMPANION_LINK), ResetTarget.Preferences("bridgey_codes"))),
     WHATS_NEW("whats_new", listOf(ResetTarget.Preferences(SetupStore.WHATS_NEW_PREFERENCES))),
 }
@@ -241,7 +254,7 @@ class LocalDataReset(private val environment: ResetEnvironment) {
 
         private val history = listOf(ResetItem.ACTIVITY, ResetItem.CLIPBOARD_HISTORY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)
         private val caches = listOf(
-            ResetItem.UPDATE_APKS, ResetItem.CLIPBOARD_CACHE, ResetItem.FOLDER_JOURNALS, ResetItem.MAC_ACTION_CATALOGS, ResetItem.OTHER_CACHES,
+            ResetItem.UPDATE_APKS, ResetItem.CLIPBOARD_CACHE, ResetItem.FOLDER_JOURNALS, ResetItem.MAC_ACTION_CATALOGS, ResetItem.CODE_MODEL, ResetItem.OTHER_CACHES,
         )
 
         fun items(choice: ResetChoice): List<ResetItem> = when (choice) {

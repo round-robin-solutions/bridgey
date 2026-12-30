@@ -13,7 +13,7 @@ screens without a confirmation prompt each time.
   controlled: Settings > Remote control on the Mac (This Mac's screen) and on Android
   (with Let Macs control this phone). Windows has no screen source yet; the switch comes
   with its screen work. iOS cannot be viewed or controlled unattended, so it
-  offers nothing.
+  has no such switch: every share starts at the device ([ios.md](ios.md)).
 - **Per-device overrides.** Each paired device's grant can still be Off, Ask each time or
   Allow without asking. A device with no choice of its own shows Default and follows the
   switch: on is Allow without asking, off is Off (the default before this decision).
@@ -67,7 +67,8 @@ screens without a confirmation prompt each time.
 
 ## Order of work
 
-Steps 1 to 3 are done. In step 4, Windows, Linux and iOS cannot be viewed or controlled yet.
+Steps 1 to 3 are done. In step 4, an iPhone or iPad can be viewed, never controlled. Windows and Linux cannot be
+viewed or controlled yet.
 
 1. Add shared Rust capability, session/grant, replay/rate and geometry rules.
    Keep old peers' view-only and touchpad behavior compatible.

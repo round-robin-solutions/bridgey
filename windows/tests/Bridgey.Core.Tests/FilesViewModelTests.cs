@@ -101,6 +101,8 @@ public sealed class FilesViewModelTests
     [InlineData("rejected", null, "Files is off on Pixel 9")]
     [InlineData("cancelled", "cancelled_remote", "Cancelled on Pixel 9")]
     [InlineData("interrupted", "disconnected", "The connection dropped")]
+    [InlineData("waiting", "waiting", "Waiting to continue")]
+    [InlineData("failed", "expired", "Waited 24 hours")]
     [InlineData("failed", "hash_mismatch", "The file didn't arrive intact")]
     [InlineData("failed", "no_space", "Not enough free space")]
     [InlineData("failed", "stalled", "No answer from Pixel 9")]
@@ -208,12 +210,13 @@ public sealed class FilesViewModelTests
     {
         var model = Connected();
         var phone = model.Devices.Single();
-        Assert.Equal(["Clipboard", "Files", "Battery", "Find device", "Ping", "Notifications", "Links", "Media controls", "Text messages", "Calls window", "Phone screen"], phone.Switches.Select(s => s.Title));
+        Assert.Equal(["Clipboard", "Files", "Battery", "Find device", "Ping", "Notifications", "Links", "Media controls", "Text messages", "Calls window", "Contacts", "Call history", "Phone screen"], phone.Switches.Select(s => s.Title));
         // Text messages, the Calls window and Phone screen are off until chosen.
-        Assert.All(phone.Switches.Where(s => s.Key is not ("sms_draft1" or "dialer_draft1" or "screen_draft1")), s => Assert.True(s.IsOn));
+        Assert.All(phone.Switches.Where(s => s.Key is not ("sms_draft1" or "dialer_draft1" or "screen_draft1" or SettingsViewModel.ContactsKey or SettingsViewModel.CallHistoryKey)), s => Assert.True(s.IsOn));
         Assert.False(phone.Switches.Single(s => s.Key == "screen_draft1").IsOn);
         Assert.False(phone.Switches.Single(s => s.Key == "sms_draft1").IsOn);
         Assert.False(phone.Switches.Single(s => s.Key == "dialer_draft1").IsOn);
+        Assert.All(phone.Switches.Where(s => SettingsViewModel.PhonebookKeys.Contains(s.Key)), s => Assert.False(s.IsOn));
         phone.Switches.Single(s => s.Key == "files").IsOn = false;
         Assert.Contains($"feature {Phone} files False", _client.Calls);
     }

@@ -35,6 +35,9 @@ enum Edition {
     /// names the group; KeychainStore falls back to the app's own Keychain when the entitlement is missing.
     static var keychainGroup: String? { info("BridgeyKeychainGroup") }
 
+    /// The broadcast extension that shares this device's screen, for iOS's own picker.
+    static var broadcastExtensionID: String? { Bundle.main.bundleIdentifier.map { "\($0).broadcast" } }
+
     /// Connect anywhere's control service (rr-edition.properties CONNECT_CONTROL_URL); nil: learned addresses only.
     static var connectControlURL: String? { info("BridgeyConnectControlURL") }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contacts and call history kept on computers (contacts_sync_draft1, call_history_sync_draft1). -->
+<resources>
+    <string name="phonebook_contacts_title">Контакты на компьютерах</string>
+    <string name="phonebook_contacts_detail">Имена, номера и маленькие фото хранятся на разрешённых компьютерах</string>
+    <string name="phonebook_calls_title">Журнал звонков на компьютерах</string>
+    <string name="phonebook_calls_detail">Последние 1000 звонков хранятся на разрешённых компьютерах</string>
+    <string name="phonebook_devices">Разрешённые компьютеры</string>
+    <string name="phonebook_contacts_access">Доступ к контактам</string>
+    <string name="phonebook_calls_access">Доступ к журналу звонков</string>
+</resources>

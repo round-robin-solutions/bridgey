@@ -289,13 +289,18 @@ enum PairingFileFormat {
         /// Raw P-256 private key bytes, base64.
         let identityKey: String
         let devices: [MacTrustedDevice]
+        /// Guests, apart from the devices: a build from before guests skips this key, so going back to one never turns a
+        /// guest into a permanent device.
+        var guests: [MacTrustedDevice]?
     }
 
     static func encode(_ value: MacPairingContents) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let devices = value.devices.values.sorted { $0.id < $1.id }
-        return try encoder.encode(File(version: version, identityKey: value.identityKey.base64EncodedString(), devices: devices))
+        let guests = devices.filter(\.isGuest)
+        return try encoder.encode(File(version: version, identityKey: value.identityKey.base64EncodedString(),
+                                       devices: devices.filter { !$0.isGuest }, guests: guests.isEmpty ? nil : guests))
     }
 
     static func decode(_ data: Data) throws -> MacPairingContents {
@@ -305,7 +310,8 @@ enum PairingFileFormat {
               (try? P256.Signing.PrivateKey(rawRepresentation: key)) != nil else {
             throw PairingFileError.invalidIdentityKey
         }
-        let byID = Dictionary(file.devices.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let all = file.devices.filter { !$0.isGuest } + (file.guests ?? []).filter(\.isGuest)
+        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         return MacPairingContents(identityKey: key, devices: validDevices(byID))
     }
 

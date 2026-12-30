@@ -145,7 +145,9 @@ enum CodeCards {
         var lines: [String] = []
         if let mark { lines.append(mark.text) }
         lines.append(card.copiedLine(now: now)
-            ?? String(format: L10n.text("codes.card.detail", fallback: "From %1$@ on %2$@"), card.sender, card.deviceName))
+            ?? String(format: card.fromMailbox
+                ? L10n.text("codes.card.detailMailbox", fallback: "From %1$@ to %2$@")
+                : L10n.text("codes.card.detail", fallback: "From %1$@ on %2$@"), card.sender, card.deviceName))
         lines.append(codeSourceLine(card.sources) + " \u{00B7} " + codeRelativeTime(card.postedAt, now: now))
         return lines.joined(separator: "\n")
     }

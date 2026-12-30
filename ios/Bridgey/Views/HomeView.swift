@@ -1,3 +1,4 @@
+import PhotosUI
 import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
@@ -7,11 +8,19 @@ import UniformTypeIdentifiers
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var screen: ScreenModel
+    @EnvironmentObject private var share: ShareScreenModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.brand) private var c
     @State private var sheet: HomeSheet?
     @State private var preview: URL?
+    /// The device the attachment is for, as it was when the menu was tapped.
+    @State private var attachTo: String?
     @State private var picking = false
+    /// The Files picker is for a folder.
+    @State private var folder = false
+    @State private var pickingPhotos = false
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var camera = false
     /// iPad: the device list stays beside the stream in both orientations.
     @State private var columns = NavigationSplitViewVisibility.all
 
@@ -39,8 +48,22 @@ struct HomeView: View {
             case let .device(id): NavigationStack { DeviceSettingsView(deviceID: id, closes: true) }
             }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case let .success(urls) = result, let device = model.target { model.sendFiles(urls, to: device) }
+        .sheet(isPresented: Binding(get: { share.choosing != nil }, set: { if !$0 { share.choosing = nil } })) {
+            if let id = share.choosing { ShareScreenView(deviceID: id) }
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: folder ? [.folder] : [.item], allowsMultipleSelection: !folder) { result in
+            guard case let .success(urls) = result, let device = model.device(attachTo), let first = urls.first else { return }
+            if folder { model.sendFolder(first, to: device) } else { model.sendFiles(urls, to: device) }
+        }
+        .photosPicker(isPresented: $pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+        .onChange(of: photos) {
+            guard !photos.isEmpty, let device = model.device(attachTo) else { return }
+            model.sendMedia(photos, to: device)
+            photos = []
+        }
+        .fullScreenCover(isPresented: $camera) {
+            CameraView { image in if let device = model.device(attachTo) { model.sendPhoto(image, to: device) } }
+                .ignoresSafeArea()
         }
         .quickLookPreview($preview)
     }
@@ -52,7 +75,16 @@ struct HomeView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !model.devices.isEmpty {
-                SendBar(attach: { picking = true })
+                SendBar { choice in
+                    attachTo = model.target?.id
+                    switch choice {
+                    case .files, .folder:
+                        folder = choice == .folder
+                        picking = true
+                    case .photos: pickingPhotos = true
+                    case .camera: camera = true
+                    }
+                }
             }
         }
         .background(c.bg.ignoresSafeArea())
@@ -61,6 +93,9 @@ struct HomeView: View {
             switch route {
             case let .messages(id): MessagesView(deviceID: id)
             case let .phoneFiles(id): PhoneFilesView(deviceID: id)
+            case let .calls(id): CallsView(deviceID: id)
+            case .clipboardHistory: ClipboardHistoryView()
+            case .notificationHistory: AlertHistoryView()
             }
         }
     }
@@ -71,6 +106,7 @@ struct HomeView: View {
 private struct HomeHeader: View {
     let showPair: Bool
     @Binding var sheet: HomeSheet?
+    @EnvironmentObject private var model: AppModel
     @Environment(\.brand) private var c
 
     var body: some View {
@@ -81,6 +117,12 @@ private struct HomeHeader: View {
                 .foregroundStyle(c.on)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
+            Menu {
+                Button { model.path = [.clipboardHistory] } label: { Label("Clipboard", systemImage: "doc.on.clipboard") }
+                Button { model.path = [.notificationHistory] } label: { Label("Notifications", systemImage: "bell") }
+            } label: { icon("clock.arrow.circlepath") }
+                .accessibilityLabel("History")
+                .accessibilityIdentifier("toolbar.history")
             if showPair {
                 button("plus", label: "Pair a device", id: "toolbar.pair") { sheet = .pair }
             }
@@ -94,18 +136,20 @@ private struct HomeHeader: View {
         .background(c.bg)
     }
 
-    private func button(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(c.on2)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(c.s2))
-                .contentShape(Circle())
-        }
-        .buttonStyle(PressScaleStyle())
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(id)
+    private func button(_ symbol: String, label: LocalizedStringKey, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { icon(symbol) }
+            .buttonStyle(PressScaleStyle())
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(id)
+    }
+
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(c.on2)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(c.s2))
+            .contentShape(Circle())
     }
 }
 
@@ -143,7 +187,9 @@ private struct StreamPane: View {
                     DeviceActions(device: target)
                         .padding(.horizontal, -16)
                 }
+                ShareCards()
                 AlertCards()
+                MediaCard()
                 if model.devices.isEmpty {
                     EmptyDevicesCard { sheet = .pair }
                 }
@@ -162,7 +208,19 @@ private struct StreamPane: View {
                     LinkCardView(card: card)
                         .transition(BrandMotion.arrival(reduce: reduce))
                 }
-                ForEach(model.transfers) { transfer in
+                ForEach(model.waiting) { group in
+                    WaitingCard(group: group)
+                        .transition(BrandMotion.arrival(reduce: reduce))
+                }
+                ForEach(model.folders) { folder in
+                    FolderCard(folder: folder)
+                        .transition(BrandMotion.arrival(reduce: reduce))
+                }
+                ForEach(batches, id: \.self) { batch in
+                    BatchCard(batch: batch)
+                        .transition(BrandMotion.arrival(reduce: reduce))
+                }
+                ForEach(model.transfers.filter { !batched($0) }) { transfer in
                     TransferCard(transfer: transfer)
                         .transition(BrandMotion.arrival(reduce: reduce))
                 }
@@ -187,10 +245,20 @@ private struct StreamPane: View {
             .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: model.activity.map(\.id))
             .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: model.links.map(\.id))
             .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: model.transfers.map(\.id))
+            .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: model.waiting)
+            .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: model.folders.map(\.id))
             .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: model.pairingRequest)
         }
         .scrollDismissesKeyboard(.interactively)
         .overlay(alignment: .top) { NoticeBanner() }
+    }
+
+    /// More than one file was sent at once, so they share a card.
+    private func batched(_ transfer: TransferItem) -> Bool { transfer.batch.flatMap { model.batches[$0] }.map { $0.total > 1 } ?? false }
+
+    private var batches: [UUID] {
+        var seen = Set<UUID>()
+        return model.transfers.filter(batched).compactMap(\.batch).filter { seen.insert($0).inserted }
     }
 }
 
@@ -303,7 +371,23 @@ struct DeviceMenu: View {
         if device.findReady {
             Button { model.alerts.ring(device) } label: { Label("Ring", systemImage: "bell.and.waves.left.and.right") }
         }
+        ConnectButton(device: device)
         Button { sheet = .device(device.id) } label: { Label("Device settings", systemImage: "slider.horizontal.3") }
+    }
+}
+
+/// Disconnect keeps a device off until Connect.
+struct ConnectButton: View {
+    let device: DeviceItem
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        if settings.disconnected.contains(device.id) {
+            Button { model.setConnected(device, true) } label: { Label("Connect", systemImage: "link") }
+        } else {
+            Button { model.setConnected(device, false) } label: { Label("Disconnect", systemImage: "xmark.circle") }
+        }
     }
 }
 
@@ -477,6 +561,73 @@ private struct TransferCard: View {
     }
 }
 
+/// Files sent together: how many have arrived, one bar and one Cancel.
+private struct BatchCard: View {
+    let batch: UUID
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let sent = model.batches[batch] {
+            let files = model.transfers.filter { $0.batch == batch }
+            let part = files.reduce(Double(sent.finished)) { $0 + $1.fraction } / Double(max(sent.total, 1))
+            ProgressCard(symbol: "arrow.up.doc", title: String(localized: "Sending \(sent.total) files to \(sent.deviceName)"),
+                         detail: String(localized: "\(sent.finished) of \(sent.total) sent"), fraction: part) { model.cancelBatch(batch) }
+        }
+    }
+}
+
+private struct FolderCard: View {
+    let folder: FolderSend
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        ProgressCard(symbol: "folder", title: folder.name,
+                     detail: folder.paused ? String(localized: "Waiting to continue")
+                         : folder.files > 0 ? String(localized: "\(folder.done) of \(folder.files) sent") : String(localized: "To \(folder.deviceName)"),
+                     fraction: folder.fraction) { model.cancel(folder) }
+    }
+}
+
+private struct WaitingCard: View {
+    let group: WaitingGroup
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        ProgressCard(symbol: "clock", title: String(localized: "Waiting for \(group.deviceName)"),
+                     detail: group.items.count == 1 ? group.items[0].value : String(localized: "\(group.items.count) items"), fraction: nil) { model.cancelWaiting(group) }
+            .accessibilityIdentifier("card.waiting")
+    }
+}
+
+/// Something under way with a Cancel.
+private struct ProgressCard: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    let fraction: Double?
+    let cancel: () -> Void
+    @Environment(\.brand) private var c
+
+    var body: some View {
+        CardShell {
+            HStack(spacing: 12) {
+                IconTile(symbol: symbol, tint: .blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(c.on).lineLimit(1).truncationMode(.middle)
+                    Text(detail).font(.caption).foregroundStyle(c.on2).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                Button(action: cancel) {
+                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(c.on2).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Cancel")
+            }
+            if let fraction { ProgressView(value: min(1, max(0, fraction))).tint(c.pri).accessibilityLabel(title) }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// A short message about what just went wrong, at the top, gone after a few seconds.
 private struct NoticeBanner: View {
     @EnvironmentObject private var model: AppModel
@@ -486,23 +637,32 @@ private struct NoticeBanner: View {
     var body: some View {
         ZStack {
             if let notice = model.notice {
-                Text(notice)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(c.on)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(Capsule().fill(c.s3).shadow(color: .black.opacity(c.isDark ? 0.4 : 0.12), radius: 12, y: 4))
-                    .padding(.horizontal, 24)
-                    .padding(.top, 8)
-                    .onTapGesture { model.notice = nil }
-                    .transition(reduce ? .opacity : .move(edge: .top).combined(with: .opacity))
-                    .task(id: notice) {
-                        try? await Task.sleep(for: .seconds(4))
-                        model.notice = nil
+                HStack(spacing: 12) {
+                    Text(notice)
+                    if let undo = model.undo {
+                        Button("Undo") {
+                            undo()
+                            model.notice = nil
+                        }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("notice.undo")
                     }
-                    .accessibilityAddTraits(.isStaticText)
-                    .onAppear { UIAccessibility.post(notification: .announcement, argument: notice) }
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(c.on)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(Capsule().fill(c.s3).shadow(color: .black.opacity(c.isDark ? 0.4 : 0.12), radius: 12, y: 4))
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+                .onTapGesture { model.notice = nil }
+                .transition(reduce ? .opacity : .move(edge: .top).combined(with: .opacity))
+                .task(id: notice) {
+                    try? await Task.sleep(for: .seconds(4))
+                    model.notice = nil
+                }
+                .onAppear { UIAccessibility.post(notification: .announcement, argument: notice) }
             }
         }
         .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: model.notice)
@@ -607,6 +767,9 @@ private struct ActivityRow: View {
     }
 
     @ViewBuilder private var menu: some View {
+        if model.canRetry(item) {
+            Button { model.retry(item) } label: { Label("Try again", systemImage: "arrow.clockwise") }
+        }
         if item.kind != .file {
             Button { model.copy(item) } label: { Label("Copy", systemImage: "doc.on.doc") }
         }
@@ -622,15 +785,20 @@ private struct ActivityRow: View {
         if item.kind == .text {
             ShareLink(item: item.value) { Label("Share", systemImage: "square.and.arrow.up") }
         }
+        if item.outcome != .sending {
+            Button(role: .destructive) { model.remove(item) } label: { Label("Delete", systemImage: "trash") }
+        }
     }
 }
 
 // MARK: - Send bar
 
 /// Text or a link to the chosen device, the clipboard with one tap on Paste (iOS asks no question for a paste the
-/// person taps), and files from the Files picker.
+/// person taps), and files, photos, a folder or a new photo. Files for a device that is away wait for it.
 private struct SendBar: View {
-    let attach: () -> Void
+    enum Attachment { case files, photos, folder, camera }
+
+    let attach: (Attachment) -> Void
     @EnvironmentObject private var model: AppModel
     @Environment(\.brand) private var c
     @FocusState private var focused: Bool
@@ -640,7 +808,7 @@ private struct SendBar: View {
         VStack(alignment: .leading, spacing: 8) {
             if model.devices.count > 1, let target {
                 Menu {
-                    ForEach(model.devices.filter(\.connected)) { device in
+                    ForEach(model.devices) { device in
                         Button(device.name) { model.targetID = device.id }
                     }
                 } label: {
@@ -654,12 +822,22 @@ private struct SendBar: View {
                 .accessibilityLabel("Send to \(target.name)")
             }
             HStack(alignment: .bottom, spacing: 8) {
-                Button(action: attach) {
+                Menu {
+                    Button { attach(.photos) } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+                    Button { attach(.files) } label: { Label("Files", systemImage: "doc") }
+                    if target?.foldersReady == true {
+                        Button { attach(.folder) } label: { Label("Folder", systemImage: "folder") }
+                    }
+                    if CameraView.available {
+                        Button { attach(.camera) } label: { Label("Take photo", systemImage: "camera") }
+                    }
+                } label: {
                     Image(systemName: "paperclip").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+                        .foregroundStyle(c.tbi)
+                        .background(Circle().fill(c.tb))
                 }
-                .foregroundStyle(c.tbi)
-                .background(Circle().fill(c.tb))
-                .disabled(target?.filesReady != true)
+                // A device that is away takes files when it is back.
+                .disabled(target.map { $0.connected && !$0.filesReady } ?? true)
                 .accessibilityLabel("Send files")
                 .accessibilityIdentifier("send.attach")
                 PasteButton(payloadType: String.self) { strings in

@@ -86,11 +86,27 @@
                                                 <TextBlock Text="{x:Bind Name, Mode=OneWay}" Style="{StaticResource BrandBody}" />
                                                 <TextBlock Text="{x:Bind Status, Mode=OneWay}" Style="{StaticResource BrandSecondary}" />
                                                 <TextBlock Text="Paired by link" Style="{StaticResource BrandSecondary}" Visibility="{x:Bind ByLink, Mode=OneWay}" />
+                                                <TextBlock Text="{x:Bind GuestText, Mode=OneWay}" Style="{StaticResource BrandSecondary}" Visibility="{x:Bind IsGuest, Mode=OneWay}" />
                                             </StackPanel>
                                         </Grid>
                                     </Expander.Header>
                                     <StackPanel Spacing="2">
-                                        <ItemsRepeater ItemsSource="{x:Bind Switches}">
+                                        <StackPanel Spacing="8" Visibility="{x:Bind IsGuest, Mode=OneWay}">
+                                            <Grid ColumnSpacing="16" Visibility="{x:Bind CanExtendGuest, Mode=OneWay}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="Accept all files" Style="{StaticResource BrandBody}" VerticalAlignment="Center" />
+                                                <ToggleSwitch Grid.Column="1" IsOn="{x:Bind GuestAcceptAll, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0"
+                                                              AutomationProperties.Name="Accept all files" />
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Button Content="Extend 1 hour" Click="{x:Bind ExtendGuest}" Visibility="{x:Bind CanExtendGuest, Mode=OneWay}" />
+                                                <Button Content="End now" Click="{x:Bind EndGuest}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <ItemsRepeater ItemsSource="{x:Bind Switches}" Visibility="{x:Bind IsPermanent, Mode=OneWay}">
                                             <ItemsRepeater.ItemTemplate>
                                                 <DataTemplate x:DataType="vm:FeatureSwitch">
                                                     <Grid ColumnSpacing="16" Padding="0,4">
@@ -107,7 +123,7 @@
                                         </ItemsRepeater>
                                         <Button Content="Turn on the usual features" Click="{x:Bind TurnOnUsualFeatures}" Margin="0,8,0,0"
                                                 Visibility="{x:Bind UsualOff, Mode=OneWay}" AutomationProperties.AutomationId="UsualFeatures" />
-                                        <Button Content="Forget this device" Click="{x:Bind Forget}" Margin="0,8,0,0" />
+                                        <Button Content="Forget this device" Click="{x:Bind Forget}" Margin="0,8,0,0" Visibility="{x:Bind IsPermanent, Mode=OneWay}" />
                                     </StackPanel>
                                 </Expander>
                             </DataTemplate>
@@ -442,6 +458,66 @@
                                 <ComboBoxItem Content="Last 50" />
                             </ComboBox>
                         </Grid>
+                    </Border>
+                    <Border Style="{StaticResource Row}">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Contacts" Style="{StaticResource BrandBody}" />
+                                    <TextBlock Text="Keeps a copy on this PC" Style="{StaticResource BrandSecondary}" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.ContactsSync, Mode=TwoWay}" AutomationProperties.Name="Contacts" AutomationProperties.AutomationId="ContactsSyncOn" />
+                            </Grid>
+                            <ItemsRepeater ItemsSource="{x:Bind Model.Devices}" Visibility="{x:Bind Settings.ContactsSync, Mode=OneWay}">
+                                <ItemsRepeater.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DeviceItem">
+                                        <Grid ColumnSpacing="16" Padding="0,4" Visibility="{x:Bind MayBePhone}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{x:Bind Name, Mode=OneWay}" Style="{StaticResource BrandSecondary}" VerticalAlignment="Center" />
+                                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind ContactsAllowed, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0"
+                                                          AutomationProperties.Name="{x:Bind Name, Mode=OneWay}" AutomationProperties.AutomationId="ContactsAllowed" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsRepeater.ItemTemplate>
+                            </ItemsRepeater>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Row}">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Call history" Style="{StaticResource BrandBody}" />
+                                    <TextBlock Text="Keeps a copy on this PC" Style="{StaticResource BrandSecondary}" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.CallHistorySync, Mode=TwoWay}" AutomationProperties.Name="Call history" AutomationProperties.AutomationId="CallHistorySyncOn" />
+                            </Grid>
+                            <ItemsRepeater ItemsSource="{x:Bind Model.Devices}" Visibility="{x:Bind Settings.CallHistorySync, Mode=OneWay}">
+                                <ItemsRepeater.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DeviceItem">
+                                        <Grid ColumnSpacing="16" Padding="0,4" Visibility="{x:Bind MayBePhone}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{x:Bind Name, Mode=OneWay}" Style="{StaticResource BrandSecondary}" VerticalAlignment="Center" />
+                                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind CallHistoryAllowed, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0"
+                                                          AutomationProperties.Name="{x:Bind Name, Mode=OneWay}" AutomationProperties.AutomationId="CallHistoryAllowed" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsRepeater.ItemTemplate>
+                            </ItemsRepeater>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
 

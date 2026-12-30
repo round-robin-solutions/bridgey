@@ -70,6 +70,10 @@ enum class ActivityKind(val key: String, val category: ActivityCategory, val mer
     SETTINGS_SYNCED("settings_synced", ActivityCategory.OTHER),
     /** Codes over cloud: this phone asked the relay for the code in one text message. Content: the outcome word. */
     CODE_CLOUD_READ("code_cloud_read", ActivityCategory.OTHER),
+    /** A guest link with a device began, brought text, or ended (docs/protocol.md "Guests"). Never the text. */
+    GUEST_STARTED("guest_started", ActivityCategory.OTHER),
+    GUEST_TEXT("guest_text", ActivityCategory.OTHER),
+    GUEST_ENDED("guest_ended", ActivityCategory.OTHER),
     ;
 
     val isFolder: Boolean get() = this == FOLDER_SENT || this == FOLDER_RECEIVED || this == FOLDER_INCOMPLETE

@@ -118,6 +118,21 @@ public sealed class PhoneFilesViewModelTests
     }
 
     [Fact]
+    public void More_than_100_items_download_in_parts()
+    {
+        var (_, files) = Connected();
+        Event("places", """{"requestId":"r-places","places":[{"placeId":"default","label":"Download/Bridgey","available":true}]}""");
+        files.Items[0].Open();
+        var entries = string.Join(",", Enumerable.Range(1, 201).Select(n => $$"""{"name":"{{n}}.txt","dir":false,"size":1,"thumb":false}"""));
+        Event("list", $$"""{"requestId":"r-list","placeId":"default","path":"","entries":[{{entries}}],"writable":false}""");
+        files.Download(files.Items.ToList());
+        var parts = _client.PhoneCommands.Select(c => JsonNode.Parse(c.Command)!).Where(c => c["op"]!.GetValue<string>() == "download").Select(c => c["items"]!.AsArray()).ToList();
+        Assert.Equal([100, 100, 1], parts.Select(p => p.Count));
+        Assert.Equal(201, parts.SelectMany(p => p).Select(i => i!["name"]!.GetValue<string>()).Distinct().Count());
+        Assert.Equal(["201.txt", "100 items", "100 items"], files.Activities.Select(a => a.Title));
+    }
+
+    [Fact]
     public void Adding_files_goes_to_the_open_folder_and_failures_read_plainly()
     {
         var (_, files) = Connected();

@@ -47,6 +47,8 @@ data class DeviceRing(
     val reconnect: ReconnectDisplay? = null,
     /** Connect anywhere: how a connected device is reached when it is not plain LAN (relay, direct, VPN). */
     val route: dev.bridgey.android.connect.ConnectRoute? = null,
+    /** Paired for a while only: the time left. */
+    val guest: GuestLeft? = null,
 ) {
     /** Offers "Retry now". */
     val canRetry: Boolean get() = trusted && reconnect != null && state != RingState.CONNECTED

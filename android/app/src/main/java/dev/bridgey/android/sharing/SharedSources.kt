@@ -94,6 +94,10 @@ internal class SharedSources(
         HoldResult.Held(described.map { kept.getValue(it.first) })
     }
 
+    /** Takes Android's lasting read grant for [uri] where the other app offers one. True when it is Bridgey's to give back. */
+    fun keepReading(uri: Uri): Boolean =
+        uri.authority != authority && resolver.persistedUriPermissions.none { it.isReadPermission && it.uri == uri } && takeLasting(uri)
+
     fun release(uris: Collection<Uri>) { uris.forEach { preparing -= it.toString() } }
 
     /** Whether the file can be read now: its app may have taken it back or deleted it. */

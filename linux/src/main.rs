@@ -7,7 +7,9 @@ mod control;
 mod core;
 mod history;
 mod i18n;
+mod model;
 mod paths;
+mod phone;
 mod platform;
 mod settings;
 mod state;
@@ -115,6 +117,9 @@ fn main() -> glib::ExitCode {
         if parsed.pair {
             a.present(None);
             ui::pair::open(&a);
+        }
+        if let Some(tel) = &parsed.tel {
+            ui::calls::open_tel(&a, tel);
         }
         if parsed.settings {
             a.present(None);
