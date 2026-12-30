@@ -1,18 +1,15 @@
 # Bridgey Protocol v1 compatibility contract
 
-Status: **draft for v0.10, to be frozen at 1.0.** It covers the native newline JSON transport that
-Bridgey 0.5/0.6 and Bridgey by Round Robin speak today. Nothing here is frozen yet: v0.10 is the
-stabilisation milestone, and this contract is what 1.0 is meant to freeze. Until then, treat the
-`upstream-v1` parts as fixed in practice (upstream peers depend on them) and the drafts as open. This page is the contract; [protocol.md](protocol.md) explains
-the design and behaviour of each feature in prose. Which entries 1.0 freezes, and how, is proposed in
-[protocol-v1.md](protocol-v1.md): the `v1` column in the tables below (core, extension, draft or deprecated). It has
-been frozen since 27 November 2026.
+Status: **frozen since 27 November 2026.** This is the contract for the native newline JSON transport that Bridgey
+0.5/0.6 and Bridgey by Round Robin speak. The `v1` column in the tables below (core, extension, draft or deprecated)
+says what is frozen: core and extension entries are, drafts may still change. [protocol-v1.md](protocol-v1.md) has the
+freeze and its rules, and [protocol.md](protocol.md) the design and behaviour of each feature.
 
 The machine-readable copy is [`protocol/messages.json`](../protocol/messages.json). It is the source:
 the tables at the end of this page are generated from it with
 `python3 protocol/tools/contract.py --write`, and `--check` fails when they are stale.
 
-## What 1.0 will freeze
+## What 1.0 freezes
 
 - **Framing.** One UTF-8 JSON object per line, ended by LF (a CR before the LF is ignored), at most
   65,536 bytes per frame before decoding and at most 32 levels of JSON nesting. Frames are strict
@@ -163,7 +160,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys 6 core, 28 extension, 18 draft; message kinds 30 core, 130 extension, 47 draft.
+v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 18 draft; message kinds 30 core, 130 extension, 47 draft.
 
 ### Feature keys
 
@@ -2131,7 +2128,7 @@ Sent after features.update and on every change, including a window that ended. R
 
 Answered by `agent.request_result`.
 
-The phone posts a notification that opens the device's permissions and marks the grants waiting for 24 hours or until Rahul decides. 3 an hour.
+The phone posts a notification that opens the device's permissions and marks the grants waiting for 24 hours or until the user decides. 3 an hour.
 
 `agent.request_result`
 

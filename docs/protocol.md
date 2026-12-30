@@ -1126,7 +1126,7 @@ even when another device asks.
 
 `auto: true` means nobody tapped Update all: the sender's "Update all devices automatically" or its
 command line started the run. The receiver refuses it with `busy` while its person is busy (any of the
-`busy` activities above), says which device started it ("Started automatically by Work Mac"), and
+`busy` activities above), says which device started it ("Started automatically by Office Mac"), and
 otherwise behaves as for any start. A start without `auto` is never refused for that reason. Retry is
 always sent without `auto`.
 
@@ -1893,7 +1893,7 @@ One folder transfer is active per direction per session.
 
 **Resume.** Both sides keep a journal per transfer until 24 hours after its last
 progress, and the sender resumes by itself whenever the devices reconnect in that
-window (Rahul, 2026-10-26). After a
+window. After a
 reconnect the sender resends the offer with the same `folderTransferId`,
 `resume: true` and the manifest; a receiver whose journal matches peer and
 `manifestSha256` answers `folders.accept` with its stored choice and
@@ -2325,7 +2325,7 @@ Status: **draft, edition-only** (Bridgey by Round Robin, 2026-11-03). The comman
 below never see any of it.
 
 An **agent device** is a headless Bridgey node (today the `bridgey` command, `platform` `cli`) that
-pairs with the phone like any device, has its own identity, and gets nothing until Rahul grants it.
+pairs with the phone like any device, has its own identity, and gets nothing until the phone's owner grants it.
 Grants are decided, stored and enforced on the phone. The agent only learns what it was granted, so it
 can give clear errors.
 
@@ -2381,7 +2381,7 @@ refuse them.
 | `agents_mirror_draft1` | the phone and the Mac, to each other, whenever both support it | `agents.*`, `codes.found`, `codes.read` |
 | `codes_detect_draft1` | the agent, while it has the code model runner and a model; the phone, while Detect codes is granted | `codes.candidate`, `codes.detected` ([Detect codes](#detect-codes-codes_detect_draft1)) |
 
-An agent's own map lists what it can do. The phone's map to an agent lists what Rahul granted: the
+An agent's own map lists what it can do. The phone's map to an agent lists what the phone's owner granted: the
 original keys `clipboard` (Set your clipboard), `files`, `battery`, `find_device` (which also covers
 `ping`) and `notifications` (always `false` for ordinary broadcasts), plus the draft keys above. The phone never
 pushes its own clipboard, notifications, text messages or settings to an agent device, whatever
@@ -2438,7 +2438,7 @@ never as HTML or links, with control and bidi characters removed.
 | --- | --- | --- |
 | `agent.hello` | agent to phone | `platform` (`cli`), `app` (at most 64 characters, for example `bridgey 0.1.0`), `os` (at most 64, for example `linux x86_64`). Once per session, after `features.update` |
 | `agent.grants` | phone to agent | `grants`: one object per grant: `key`, `state` (`on`, `off` or `waiting`), optional `window`, `grantedAt`, `expiresAt`, `scope` (Files: the folder). Sent after `features.update` and on every change. At most 8 KiB |
-| `agent.grant_request` | agent to phone | `requestId`, `keys` (1 to 10 grant names), optional `note` (at most 120). The phone posts "<device> asks for: <grants>" that opens the device's permissions, and marks those grants `waiting` for 24 hours or until Rahul decides. 3 an hour |
+| `agent.grant_request` | agent to phone | `requestId`, `keys` (1 to 10 grant names), optional `note` (at most 120). The phone posts "<device> asks for: <grants>" that opens the device's permissions, and marks those grants `waiting` for 24 hours or until the phone's owner decides. 3 an hour |
 | `agent.request_result` | phone to agent | `ref` (the request's `messageId`), `requestKind`, `status` `ok` or one of the codes below, optional `retryAfterMs`, `grant`. The answer to `agent.grant_request`, and the refusal of any agent request (`notify.post`, `ask.request`, `clipboard.update`, `clipboard.rich`, `clipboard.request`, `find.start`, `ping.request`, `files.offer`, `codes.query`) |
 | `notify.post` | agent to phone | `notifyId`, `title` (1 to 120), optional `body` (at most 1,000), `priority` (`normal` or `high`), optional `tag` (at most 64: replaces this device's earlier notification with that tag), optional `from` (at most 64, shown as "says it is from") |
 | `notify.result` | phone to agent | `notifyId`, `status` `posted` |
@@ -2488,7 +2488,7 @@ above.
 | `codes.found` | Mac to phone | `foundId`, `code` (4 to 12 characters), `service` (at most 64), `serviceKey` (the Mac's normalised service, 1 to 64; for a sender with no known service, the sender lowercased), `source` (`sms` or `email`), `app`, `notificationId` (the phone's, at most 512), `postedAt`. Sent for every code the Mac shows from that phone's notifications, only while the phone's latest `agents.state` lists an agent with Codes on. At most 1 KiB |
 | `codes.read` | phone to Mac | `deviceId` and `deviceName` (the agent), `service`, `source`, `app`, `at` (the same time as the phone's own audit entry for that read), `count`. Never the code. The Mac adds it to that agent's activity |
 | `agents.state` | phone to Mac | `agents`: one object per agent device: `deviceId`, `name`, `platform`, `app`, `os`, `pairedAt`, optional `lastSeenAt`, `online`, optional `route`, `grants` (as in `agent.grants`), `activity` (the newest 50 audit entries). Sent after `features.update` with the key on both sides and on every change, at most once a second. At most 44 KiB (45,056 bytes), so the encrypted frame stays under 65,536 |
-| `agents.grant_set` | Mac to phone | `requestId`, `deviceId`, `key`, `on`, `window` (with `on`). The phone applies it as if Rahul switched it on the phone, records it as "changed on <Mac name>", and sends `agents.state` |
+| `agents.grant_set` | Mac to phone | `requestId`, `deviceId`, `key`, `on`, `window` (with `on`). The phone applies it as if the owner switched it on the phone, records it as "changed on <Mac name>", and sends `agents.state` |
 
 The phone keeps codes from `codes.found` in memory only, for 15 minutes, at most 50, folded by
 `serviceKey` and code (a second Mac, or SMS and mail, adds to `via`). Codes are never written to disk or
@@ -2520,7 +2520,7 @@ prompt and guard as the Mac) reads code text messages for the phone when no Mac 
 - **When the phone sends one.** For a notification from the default SMS app that is not hidden, not a summary and
   not a call, and whose text passes the shared gate: only while some agent has Read codes on, no connected Mac reads
   codes for this phone (a Mac with `sms_codes_draft1` that this phone forwards notifications to, with or without the
-  mirror), and a connected agent advertised the key with Detect codes on. It goes to exactly one agent: the one Rahul
+  mirror), and a connected agent advertised the key with Detect codes on. It goes to exactly one agent: the one the owner
   gave Detect codes first (device IDs are chosen by the devices, so they never decide), at most 60 an hour per agent
   (taken when it is picked) and 20 waiting in all. The same notification with the same text is sent once in two
   minutes. Only the phone switches Detect codes; a Mac's `agents.grant_set` for it is refused.

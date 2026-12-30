@@ -1,6 +1,6 @@
 # Bridgey Protocol v1: compatibility contract
 
-Status: **frozen, 27 November 2026.** Proposed on 26 November and approved by Rahul on 27 November ("as recommended").
+Status: **frozen, 27 November 2026.**
 `protocol/v1-baseline.json` says `"frozen": true`, so the freeze check now fails on any breaking change. Nothing on the
 wire changed with the freeze. This page sets out which parts of the protocol 1.0 freezes, why, and how the freeze is kept.
 
@@ -25,14 +25,14 @@ The notable calls:
   upstream Bridgey or in every edition build since 0.10 Beta 11, and every platform speaks it (the CLI advertises
   `notifications` false).
 - **Update all is frozen** (`updates_draft1`), so any two v1 builds can always update each other.
-- **Fast transfers are core** (`files_fast_draft1`, the binary frames; Rahul, 26 November): every v1 build advertises
+- **Fast transfers are core** (`files_fast_draft1`, the binary frames): every v1 build advertises
   and speaks them. The key stays out of the keys every map must carry, because upstream Bridgey and pre-v1 builds never
   send it: a map without it marks such a peer, which keeps getting JSON chunks. The speed test kinds the same key gates
   stay optional extensions.
 - **Connect anywhere is frozen for the parts both peers must agree on**; the control service's own protocol (node
   auth, relay credentials) is versioned with the service, and the designed in-band ICE kinds stay draft.
 - **Agent devices are frozen** (the `bridgey` CLI on servers updates on its own schedule, so mixed versions are normal).
-  The condition in [open question 4](#open-questions-for-rahul) is met: the CLI checks every agent vector it writes or
+  The condition in [decision 4](#decisions) is met: the CLI checks every agent vector it writes or
   reads, and a contract test ties its code to `protocol/messages.json`.
 - **Recent or unfinished work stays draft:** screen sharing both ways and phone control, file resume, LAN first, the
   Calls window, call media quieting, smart notification routing and the share flow's two keys. Each shipped in the
@@ -101,10 +101,10 @@ Beta 2). The iOS app runs the same client but its first slice enables only pairi
 | `focus_sync_draft1` | extension | 0.9 Beta 1, 27 Oct | Android, Mac | 1 of 1 | |
 | `camera_draft1` | extension | 0.9 Beta 1, 27 Oct | Android, Mac | 2 of 2 | |
 | `updates_draft1` | extension | 0.10 Beta 4, 27 Oct | Android, Mac | 3 of 3 | Update all must keep working between any two v1 builds |
-| `files_fast_draft1` | core | 0.10 Beta 15, 30 Oct | Android, Mac, Windows, iOS (rust/client), CLI | 9 of 9 | Core by Rahul's call (26 Nov); missing in a map means a pre-v1 or upstream peer |
+| `files_fast_draft1` | core | 0.10 Beta 15, 30 Oct | Android, Mac, Windows, iOS (rust/client), CLI | 9 of 9 | Core by [decision 1](#decisions); missing in a map means a pre-v1 or upstream peer |
 | `sms_draft1` | extension | 0.10 Beta 6, 27 Oct | Android, Mac | 18 of 18 | No change since 28 Oct (Beta 9 added the last kinds) |
 | `settings_sync_draft1` | extension | 0.10 Beta 12, 29 Oct | Android, Mac | 4 of 4 | Last shape change 30 Oct; unknown settings keys are skipped, so new settings need no key |
-| `connect_draft1` | extension | 0.10 Beta 13, 30 Oct | Android, Mac, Windows, CLI | 3 of 3 built kinds | Peer parts only ([open question 5](#open-questions-for-rahul)) |
+| `connect_draft1` | extension | 0.10 Beta 13, 30 Oct | Android, Mac, Windows, CLI | 3 of 3 built kinds | Peer parts only ([decision 5](#decisions)) |
 | `agent_draft1` | extension | 0.10 Beta 21, 4 Nov | Android, CLI | 4 of 4 | CLI updates on its own schedule |
 | `notify_draft1` | extension | 0.10 Beta 21, 4 Nov | Android, CLI | 2 of 2 | |
 | `ask_draft1` | extension | 0.10 Beta 21, 4 Nov | Android, CLI | 8 of 8 | |
@@ -123,7 +123,7 @@ Beta 2). The iOS app runs the same client but its first slice enables only pairi
 | `lan_first_draft2` | draft | 1.0 Beta 5, 25 Nov | Android, Mac | behaviour only | 1 day old |
 | `call_quiet_draft1` | draft | 0.11 Beta 1, 15 Nov | Android, Mac | `call-media-v1.json` | 11 days old |
 | `notification_routing_draft1` | draft | 0.11 Beta 1, 15 Nov | Android, Mac, Windows | none of its own | 11 days old; [smart-device-routing.md](smart-device-routing.md) lists acceptance as outstanding |
-| `dialer_draft1` | draft | 0.11 Beta 3, 15 Nov | Android, Mac | `dialer-v1.json` | 11 days old; Windows M3 will add a third implementation |
+| `dialer_draft1` | draft | 0.11 Beta 3, 15 Nov | Android, Mac | `dialer-v1.json` | 11 days old; Windows adds a third implementation |
 | `device_presence_draft1` | draft | 0.10 Beta 27, 11 Nov | Android, Mac, Windows | `device-presence-v1.json` | Its consumers, routing and the share flow, still have acceptance outstanding |
 | `share_receive_draft1` | draft | 0.10 Beta 27, 11 Nov | Android, Mac | none | Share flow live checks are blocked ([phone-share-flow.md](phone-share-flow.md)) |
 | `handoff_takeover_draft1` | draft | 0.10 Beta 19, 1 Nov | Mac (to other Macs) | no messages | Macs sent it before the contract listed it (found by the v1 gaps work); a new entry starts as draft |
@@ -148,7 +148,7 @@ The full list is in the generated tables of [protocol-contract.md](protocol-cont
 
 ## Transport and envelope (core)
 
-Frozen as [protocol-contract.md](protocol-contract.md#what-10-will-freeze) and `protocol/messages.json` describe them
+Frozen as [protocol-contract.md](protocol-contract.md#what-10-freezes) and `protocol/messages.json` describe them
 today:
 
 - **Framing.** One UTF-8 JSON object per line, ended by LF (a CR before it is ignored). At most 65,536 bytes per frame
@@ -248,7 +248,7 @@ that show it, and keep the old key working. Once no new build needs to send the 
 
 ### Deprecation
 
-Proposed window ([open question 2](#open-questions-for-rahul)): a deprecated entry stays accepted and answered for at
+Window ([decision 2](#decisions)): a deprecated entry stays accepted and answered for at
 least 12 months after the first Stable release that stops sending it, and never while the
 [upgrade policy](upgrade-policy.md) still supports a build that needs it. Then it is retired as rule 6 of the contract
 says: never sent or advertised, ignored when received, and its key and kinds are never reused.
@@ -257,7 +257,7 @@ Deprecated behaviours today, not entries:
 
 | Behaviour | Kept for | Proposed end |
 | --- | --- | --- |
-| Protocol 1 reconnects (no commitment, no envelope tags) for pairs that never connected on protocol 2 | Upstream Bridgey and edition builds before 0.10 Beta 11, already paired | 12 months after Stable 1.0 ([open question 3](#open-questions-for-rahul)); never for a first pairing |
+| Protocol 1 reconnects (no commitment, no envelope tags) for pairs that never connected on protocol 2 | Upstream Bridgey and edition builds before 0.10 Beta 11, already paired | 12 months after Stable 1.0 ([decision 3](#decisions)); never for a first pairing |
 | A peer that has sent no `features.update` is treated as enabling the five original keys | Upstream builds before 0.2.1 | Same window as protocol 1 |
 
 ## Mixed-version guarantees
@@ -304,8 +304,8 @@ transport):
   baseline;
 - **info**: new vector cases not yet recorded. Never fails.
 
-`scripts/rr/tests/test_protocol_v1_freeze.py` runs the same check in the Python suite (RR CI's `python` task) and prints
-the report. It fails only when the freeze is enforced.
+`scripts/rr/tests/test_protocol_v1_freeze.py` runs the same check in the Python suite (the `python` CI task) and prints
+the report. It fails only when the freeze is enforced, which it is since 27 November 2026.
 
 There is no separate copy in the Kotlin, Swift or Rust suites on purpose. The Android, Mac, `rust/client` and `rust/cli`
 contract tests already fail when the code uses a kind that `messages.json` does not list for that platform, or the file
@@ -313,22 +313,10 @@ lists one the code never uses (Android, the Mac and the CLI also check the featu
 `contract.py` fails on any `_draftN` key in app sources that the file does not list), and between them the suites decode
 every pinned vector. A second diff in three languages could only disagree with this one.
 
-### Flipping it on
+### Changing something frozen
 
-When Rahul approves (in the same pull request):
-
-1. Apply his answers to the [open questions](#open-questions-for-rahul) to the `v1` fields, then run
-   `python3 protocol/tools/contract.py --write` and `python3 protocol/tools/v1_freeze.py --write-baseline`.
-2. Set `"frozen": true` at the top of `protocol/v1-baseline.json`.
-3. In `protocol/messages.json`, set `v1.state` to frozen with the date, update `contractStatus`, and reword the
-   `edition-draft` status so it no longer says a frozen key may change. `status` is not part of the frozen shape, so
-   relabelling it does not trip the check.
-4. Update the status lines of this page and [protocol-contract.md](protocol-contract.md), and tick the README's v1.0 item.
-
-To try enforcement without flipping: `BRIDGEY_PROTOCOL_V1_FROZEN=1 python3 protocol/tools/v1_freeze.py --check`, or the
-same variable on the Python suite.
-
-After the flip, a pull request that changes a frozen entry fails the `python` task. If the change is a wording fix or
+`"frozen": true` at the top of `protocol/v1-baseline.json` turns enforcement on (`BRIDGEY_PROTOCOL_V1_FROZEN=1` does the
+same for one run). A pull request that changes a frozen entry fails the `python` task. If the change is a wording fix or
 an agreed exception, `python3 protocol/tools/v1_freeze.py --write-baseline --amend "why"` records it; the baseline keeps
 each amendment with its date, reason and changes, so a reviewer sees it in the diff.
 
@@ -366,7 +354,7 @@ sends or receives the kind):
 - `rust/cli` has a contract test like the other platforms' (`src/contract_tests.rs`): every kind its code sends or
   handles is listed for `cli` with a direction an agent may use, nothing else is listed for `cli`, and every key in its
   `features.update` is in the contract. It also checks every `agent-v1.json` group it writes or reads
-  (`src/payloads.rs`), which is the condition in [open question 4](#open-questions-for-rahul).
+  (`src/payloads.rs`), which is the condition in [decision 4](#decisions).
 - How many `features.update` keys a receiver keeps, now written down ([above](#transport-and-envelope-core)).
 - The `calls.request` number: a JSON string only. Receivers are strict, so a number or any other type is answered
   `calls.rejected` on a real phone as in the tests.
@@ -389,7 +377,7 @@ sends or receives the kind):
   contract calls invalid from the phone (for example an answer with neither option nor text), where it used to cut it
   short or pass it through; no phone sends such messages.
 
-**Still open** (none blocks the flip):
+**Still open** (none blocked the freeze):
 
 - Partial: `browseRef` pins only the ref object inside the browse requests (`places.files`, `places.download`,
   `media.thumbnails`, `media.preview`, `media.range`) and `media.page`; `smsMessage` pins one message object of
@@ -401,7 +389,7 @@ sends or receives the kind):
   fields of `clipboard.error` and `settings.ack` than Android; the Mac reads `version` `1.0` or `true` as 1 on `codes.*`,
   where `rust/client` refuses both. None changes what a conforming sender gets.
 
-### Before the flip: the CLI and fast transfers (closed 27 November)
+### The CLI and fast transfers
 
 With `files_fast_draft1` core, every v1 implementation must advertise and speak binary frames. Android, the Mac,
 `rust/client` (Windows and iOS) and now the `bridgey` CLI do. The CLI advertises the key, reads binary frames once a
@@ -413,30 +401,18 @@ inbox) and resumes files both ways (`files_resume_draft1`). Its features map is 
 
 ## Decisions
 
-Rahul answered question 1 on 26 November and the rest on 27 November ("as recommended"), which approves the proposal as
-written.
-
-1. **Approve the split?** Core 6 keys and 30 kinds, extension 28 and 130, draft 12 and 42, nothing deprecated.
-   *Answered 26 November: approved, with fast transfers moved to core (Rahul: "Fast transfers is core").*
-2. **Deprecation window.** How long a deprecated entry keeps working. *Recommendation: at least 12 months after the
-   first Stable release that stops sending it, and never while the upgrade policy supports a build that needs it.*
-   *Answered 27 November: as recommended.*
-3. **Protocol 1 reconnects** for upstream Bridgey and pre-0.10 pairs. *Recommendation: keep them, accept-only and never
-   for a first pairing, until 12 months after Stable 1.0; offer protocol 2 to upstream meanwhile.*
-   *Answered 27 November: as recommended.*
-4. **Agent devices now?** The agent keys are frozen in this proposal. The CLI now checks every agent vector it writes or
-   reads. *Recommendation: freeze them; the CLI on servers updates separately, so it gains most from a freeze.*
-   *Answered 27 November: as recommended.*
-5. **Connect anywhere scope.** *Recommendation: freeze the peer parts (`connect.setup`, `connect.setup.ack`,
-   `connect.addresses`, the pair secret, sealed signals, the QUIC tunnel and `bridgey-auth-v2`); leave node auth and relay
-   credentials to the control service's own versioning; keep in-band ICE draft under a new key when built.*
-   *Answered 27 November: as recommended.*
-6. **Keep the `_draft1` names?** *Recommendation: yes. Renaming frozen keys to final names would mean advertising both
-   for a whole deprecation window, for no gain on the wire.*
-   *Answered 27 November: as recommended.*
-7. **When to flip.** *Recommendation: as soon as you approve, so the remaining 1.0 betas are already held to it; do not
-   wait for Stable.*
-   *Answered 27 November: as recommended.*
-8. **Gaps before the flip.** The CLI vectors and every missing extension vector are in. *Recommendation: flip now; close
-   the partial items during 1.x, and add vectors for any extension before its first change.*
-   *Answered 27 November: as recommended.*
+1. **The split:** core 6 keys and 30 kinds, extension 28 and 130, draft 13 and 42, nothing deprecated. Fast transfers are
+   core.
+2. **Deprecation window:** a deprecated entry keeps working for at least 12 months after the first Stable release that
+   stops sending it, and never stops while the upgrade policy supports a build that needs it.
+3. **Protocol 1 reconnects** for upstream Bridgey and pre-0.10 pairs stay, accept-only and never for a first pairing,
+   until 12 months after Stable 1.0. Protocol 2 is offered to upstream meanwhile.
+4. **Agent devices are frozen.** The CLI on servers updates separately, so it gains most from a freeze, and it checks
+   every agent vector it writes or reads.
+5. **Connect anywhere scope:** the peer parts are frozen (`connect.setup`, `connect.setup.ack`, `connect.addresses`, the
+   pair secret, sealed signals, the QUIC tunnel and `bridgey-auth-v2`). Node auth and relay credentials follow the control
+   service's own versioning. In-band ICE stays draft, under a new key when built.
+6. **The `_draft1` names stay.** Renaming frozen keys to final names would mean advertising both for a whole deprecation
+   window, for no gain on the wire.
+7. **The freeze began before Stable 1.0,** so the remaining 1.0 betas were already held to it.
+8. **Gaps:** the partial items above are closed during 1.x, and any extension gets vectors before its first change.

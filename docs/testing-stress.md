@@ -1,6 +1,6 @@
 # Stress tests: cancel, reconnect and multi-gigabyte transfers
 
-Roadmap v0.8, and phase 2 of moving tests off our own devices: a scripted peer stands in for the phone (against the
+A scripted peer stands in for the phone (against the
 Mac app) or for the Mac (against the Android app), so each app is tested without the other device.
 
 ## The pieces
@@ -52,7 +52,7 @@ the apps' own tests), Connect anywhere tunnels (the driver speaks LAN TCP only) 
 
 ## Running them
 
-On a Mac (the personal Mac now, GitHub's hosted macOS runner later):
+On a Mac:
 
 ```sh
 scripts/rr/stress-mac.sh --out /tmp/stress-mac            # everything, about 15 minutes and 15 GiB of disk
@@ -68,10 +68,10 @@ scripts/rr/stress-mac.sh --history 2000 --scenarios send-big,recv-big,small-send
 
 The instance (`in.roundrobin.bridgey.test.stress`, port 42497, Bonjour type `_bridgeyst._tcp`) has its own support
 folder, Keychain items, preferences and receive folder, so an installed Bridgey, its data and its pairings are never
-touched. The script deletes all of it at the end (`--keep` leaves it). Building holds `/tmp/app-build-mac.lock`
-(a directory: `mkdir` to take it, `rmdir` to release it, never a file).
+touched. The script deletes all of it at the end (`--keep` leaves it). Building holds a lock so two builds never run at
+once on one Mac: `/tmp/app-build-mac.lock`, a directory (`mkdir` takes it, `rmdir` releases it).
 
-Against the Android emulator, on the host that runs it, with the emulator already up (and its lock held):
+Against the Android emulator, on the host that runs it, with the emulator already up:
 
 ```sh
 cd android && ./gradlew :app:assembleStress          # or let the script build it

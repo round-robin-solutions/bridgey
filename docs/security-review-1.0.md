@@ -1,11 +1,12 @@
 # Security and privacy review, 1.0
 
-What we checked in Bridgey by Round Robin before 1.0, what we found and what changed. It covers `rr/main` at
+What we checked in Bridgey by Round Robin before 1.0, what we found and what changed. It covers commit
 `b5b39cf2` (2026-11-26) and everything added since the [0.10 review](security-review-0.10.md): Connect anywhere
 (core, control service, relays, Cloudflare credentials and the usage cap), LAN first, file resume, fast transfers and
 the speed test, the stress build and test hooks, the Transfers window, screen sharing both ways and phone control,
-browser extensions, agent CLI codes, the updaters, the Windows app and iOS. Accessibility and localisation are reviewed
-separately. This is our own review of our own code, not an outside audit.
+browser extensions, agent CLI codes, the updaters, the Windows app and iOS. Accessibility and localisation are
+[separate](accessibility-l10n-review-1.0.md). This is our own review of our own code, not an outside audit. Statuses
+were brought up to date on 30 December 2026.
 
 ## Scope and method
 
@@ -36,37 +37,36 @@ hooks, S screen and control, I IPC, updaters, Windows and iOS.
 
 ## Summary
 
-| | Found | Fixed in this branch | Open |
+| | Found | Fixed | Open |
 | --- | --- | --- | --- |
 | Critical | 0 | 0 | 0 |
 | High | 3 | 3 | 0 |
-| Medium | 9 | 6 | 3 |
-| Low | 27 | 14 (C5 and C11 in part) | 15 (including the rest of C5 and C11) |
+| Medium | 9 | 7 | 2 |
+| Low | 27 | 15 (C5 and C11 in part) | 14 (including the rest of C5 and C11) |
 
 Seven follow-ups from the 0.10 review are still open (O1).
 
-The fixes need no wire change. Three need a deploy after merge: the control service and the core (C1, C2, C6), the
-relays (C8, and the C4 firewall rule) and the codes worker (I4); see [Needs Rahul](#needs-rahul). The changes after the
-review of this branch (PR #67) are listed under [After review](#after-review).
+The fixes needed no wire change. The changes made after the fixes were reviewed themselves are under
+[After review](#after-review).
 
 | ID | Severity | Surface | Finding | Status |
 | --- | --- | --- | --- | --- |
-| C1 | High | Control service | Cloudflare credentials for anyone, and the hard cap did not stop credentials already out | Fixed, deploy pending |
+| C1 | High | Control service | Cloudflare credentials for anyone, and the hard cap did not stop credentials already out | Fixed |
 | F1 | High | Mac, session client | A link put where a kept partial waits was written through on resume | Fixed |
 | I1 | High | Windows | Another Windows user could reach the browser pipe | Fixed |
-| C2 | Medium | Control service | One client could stall the service's single lock; memory grew without bound | Fixed, deploy pending |
+| C2 | Medium | Control service | One client could stall the service's single lock; memory grew without bound | Fixed |
 | C3 | Medium | Core, apps | Dials to addresses learned on another network are not pinned (privacy) | Open, needs a wire change |
-| C4 | Medium | Relays | coturn could relay to its own host's addresses | Fixed 27 Nov: host firewall rule on both relay hosts |
+| C4 | Medium | Relays | coturn could relay to its own host's addresses | Fixed with a firewall rule on the relay host |
 | F2 | Medium | Windows | Received files had no mark of the web; one click ran them | Fixed |
 | F3 | Medium | Android, Mac | Any paired device could start speed tests without limit | Fixed |
 | S1 | Medium | Mac | The touchpad could press Allow on the screen prompt | Fixed |
 | S2 | Medium | Mac, Android | A controlling device could raise its own grants in Settings | Fixed |
-| I2 | Medium | Updaters | Update feeds are not signed (Mac, 0.10 F7; Windows) | Open, separate PR |
-| I4 | Medium | Codes worker | 0.10 F1: one client could use up the relay; unbounded chunked read | Fixed, deploy pending |
+| I2 | Medium | Updaters | Update feeds are not signed (Mac, 0.10 F7; Windows) | Open |
+| I4 | Medium | Codes worker | 0.10 F1: one client could use up the relay; unbounded chunked read | Fixed |
 | C5 | Low | Core | Unauthenticated direct tunnels could crowd out ICE tunnels | Fixed (QUIC Retry open) |
-| C6 | Low | Control service | `X-Real-IP` believed from any peer | Fixed, deploy pending |
-| C7 | Low | Control service | `/v1/status` is public | Fixed 27 Nov: tailnet only at the edge; port 18450 was already unreachable from outside |
-| C8 | Low | Relays | Relay logs kept without a limit | Fixed, deploy pending |
+| C6 | Low | Control service | `X-Real-IP` believed from any peer | Fixed |
+| C7 | Low | Control service | `/v1/status` is public | Fixed: refused from outside |
+| C8 | Low | Relays | Relay logs kept without a limit | Fixed |
 | C9 | Low | Core | Timing events carried IP addresses | Fixed |
 | C10 | Low | Core, Mac | Learned addresses not checked against their kind; restricted devices get a pair secret | Open |
 | C11 | Low | Core, control service | Signalling replay after a session ends; TURN answers matched by ID only; chunk size overflow | Overflow fixed, rest open |
@@ -81,9 +81,9 @@ review of this branch (PR #67) are listed under [After review](#after-review).
 | S5 | Low | Mac | An old input session or stream could be replayed once the memory rolled over | Fixed |
 | S6 | Low | Android | Consent prompts can be raised again and again | Open |
 | S7 | Low | Android, Mac | Prompts show the name the peer reports | Open |
-| S8 | Low | Mac | Settings sync can turn Remote control back on globally | Open, decision |
+| S8 | Low | Mac | Settings sync can turn Remote control back on globally | Open, product decision |
 | I5 | Low | Session client | Windows device names with more than one dot | Fixed |
-| I6 | Low | Extensions | The Firefox add-on ID is not reserved | Open, needs Rahul |
+| I6 | Low | Extensions | The Firefox add-on ID is not reserved | Open |
 | I7 | Low | iOS | A sharing app's suggested name could leave the outbox item | Fixed |
 | I8 | Low | iOS | App and share extension each save the whole trust record | Open |
 | I9 | Low | Windows | Update feed read in full before its size check | Fixed |
@@ -122,7 +122,8 @@ review of this branch (PR #67) are listed under [After review](#after-review).
   for warm credentials on another relay.
   Settings `budget_kbps` (0 turns the budget and revocations off), `budget_extra_s`, `mints_per_ip_hour`,
   `state_file`; `/v1/status` shows `credentialsOut` and `budget`. Details in
-  [connect-anywhere.md](connect-anywhere.md#94-cloudflare-realtime-turn).
+  [connect-anywhere.md](connect-anywhere.md#94-cloudflare-realtime-turn), with the values used now (40 Mbit/s and 6 hours
+  instead of the 100 Mbit/s and 12 hours here).
 - **Tests:** `cloudflare_credentials_out_stay_within_the_budget`,
   `cloudflare_revokes_replaced_credentials_first_and_live_warm_ones_last`,
   `cloudflare_readings_that_stop_end_minting_not_sessions`, `cloudflare_budget_off_means_no_budget_and_no_revocations`,
@@ -166,9 +167,8 @@ review of this branch (PR #67) are listed under [After review](#after-review).
 - **Evidence:** code path and documented Windows behaviour; a two-account test was not run.
 - **Fix:** each connection's user is checked with `RunAsClient` (the helper connects at identification level) and a
   client of another user, or an anonymous one, is refused.
-- **Tests:** the check compiles against .NET 10 on rr-dev-1 and in the Windows lane; there is no automated test with a
-  second Windows account (the hosted runner has one user). Recommended: a manual check with two accounts before
-  Stable.
+- **Tests:** there is no automated test with a second Windows account (the hosted runner has one user). No manual check
+  with two accounts is recorded either.
 
 ## Medium
 
@@ -195,21 +195,20 @@ review of this branch (PR #67) are listed under [After review](#after-review).
   whoever answers at that address on the current network receives the reconnect offer, which names the devices. This
   contradicts [connect-anywhere.md](connect-anywhere.md#54-what-each-party-sees) 5.4 for an active party on the
   device's network.
-- **Proposed fix (wire change, separate PR):** send the current certificate hash inside the session with
+- **Proposed fix (a wire change):** send the current certificate hash inside the session with
   `connect.addresses` and pin learned-address dials to it, or prove the pair secret before the first stream carries
   anything; dial a learned LAN address only on the network it was learned on (a keyed network tag); leave the device
   name out of reconnect offers.
 
-### C4. coturn could relay to its own host's addresses, open
+### C4. coturn could relay to its own host's addresses
 
 - **Where:** `server/relay/turnserver.conf.template:25-36`, `entrypoint.sh:54-56`.
 - **What:** the denied ranges covered private and special addresses but not the relay host's own public address, so
-  a client with credentials could reach UDP services bound on that host. Confidence: likely; the hosts' listening
-  ports were not checked from here.
+  a client with credentials could reach UDP services bound on that host.
 - **Why not in coturn:** denying the relay's own address breaks two peers on the same relay, and the core asks
   permission for every relay in the pool, its own included; coturn has no exception for itself and refuses the whole
-  request (review of PR #67).
-- **Proposed fix (relay hosts, at the next redeploy):** a host firewall rule that drops UDP from the relay's own
+  request.
+- **Fix:** a host firewall rule that drops UDP from the relay's own
   address and relay ports to anything but other relay ports, in
   [connect-anywhere-deploy.md](connect-anywhere-deploy.md#3-the-relays); check `ss -ulpn` on each host. The template
   now also denies 240.0.0.0/4.
@@ -224,7 +223,7 @@ review of this branch (PR #67) are listed under [After review](#after-review).
 - **Fix:** every received file gets `Zone.Identifier` with zone 3 before it is placed, and Open shows programs,
   scripts, shortcuts, installers and disk images in Explorer instead of opening them (as Android never opens a
   package, 0.10 L3).
-- **Tests:** `ReceivedFilesTests` (15 cases, run on rr-dev-1 and in the Windows lane); the stream is written on Windows
+- **Tests:** `ReceivedFilesTests` (15 cases); the stream is written on Windows
   only.
 
 ### F3. Any paired device could start speed tests without limit (Android, Mac)
@@ -269,7 +268,7 @@ review of this branch (PR #67) are listed under [After review](#after-review).
   assets without holding the signing key (a leaked repository token) could offer an older signed build as newer, a
   Nightly on Stable, or the other Windows architecture. Android is not affected: it checks the APK's own version code
   and signer.
-- **Proposed fix (release tooling, separate PR):** sign the appcast and set `SURequireSignedFeed`; on Windows sign
+- **Proposed fix (release tooling):** sign the appcast and set `SURequireSignedFeed`; on Windows sign
   `(app, channel, arch, version, build, sha256)` instead of the bare zip, or sign the feed, and keep accepting unsigned
   feeds only until one signed release has gone out on each channel.
 
@@ -279,7 +278,7 @@ review of this branch (PR #67) are listed under [After review](#after-review).
 - **What:** the per-address limit equalled the global one, a chunked body was read in full before the size check, and
   the worker did not check that the code appears in the message.
 - **Fix:** 10 calls a minute per address against 30 in all; the body is read only up to 2 KiB; a code not found in the
-  message as written is never returned. Needs a worker deploy.
+  message as written is never returned.
 - **Tests:** `a chunked body is read only up to the limit`, `a code that is not in the message is never returned`.
 
 ## Low
@@ -308,7 +307,6 @@ review of this branch (PR #67) are listed under [After review](#after-review).
 | # | Finding | Proposed fix |
 | --- | --- | --- |
 | C5 | No QUIC Retry under load, though the spec promises it | `incoming.retry()` when the source is not validated |
-| C7 | `/v1/status` is public and shows usage, tier and mint errors | Serve only `/health` publicly; keep the rest on the tailnet or behind Access (needs Rahul) |
 | C10 | `connect.addresses` entries are not checked against their kind; restricted tailnet devices and agents get a pair secret on the Mac | `lan` private, `vpn` CGNAT or Tailscale, `public6` global; decide whether restricted devices may connect from anywhere |
 | C11 | Sealed signalling can be replayed by the operator after a session ends (refusal of service only); TURN answers matched by transaction ID only | Remember ended session IDs for 5 minutes; check the source and integrity of TURN answers |
 | F4 | The Mac decrypts chunks off the main queue and queues writes without back-pressure | Read the next batch only when the main queue has drained, or cap queued bytes |
@@ -317,7 +315,7 @@ review of this branch (PR #67) are listed under [After review](#after-review).
 | S6 | A Mac can raise the phone's control prompt again and again; Allow has no tap delay; the capture dialog opens at once while Bridgey is in front | Back off after a decline; ignore Allow for 600 ms; route requests through a card |
 | S7 | Prompts and pills show the name the peer reports | Show the stored name of the pinned device |
 | S8 | Settings sync can turn the global Remote control switch back on while per-device grants persist (documented; now refused while controlled) | Ask on this Mac before a remote turn-on of a grant-gated feature (decision) |
-| I6 | The Firefox add-on ID `bridgey@roundrobin.in` is not reserved on AMO | Reserve it with an unlisted upload (needs Rahul) |
+| I6 | The Firefox add-on ID `bridgey@roundrobin.in` is not reserved on AMO | Reserve it with an unlisted upload |
 | I8 | The iOS app and share extension each save the whole trust record, so one can write back what the other removed | Re-read and merge before saving, or give the extension read-only storage |
 | I10 | The Windows update zip is checked by path and reopened to unpack (same user only); an unzip folder under `C:\` lets other users replace files | Check and unpack the same bytes; warn when the install folder is writable by others |
 | I11 | The Windows browser pipe can still be created first by another user, which blocks it (refusal of service only) | Keep one instance always open created with `FirstPipeInstance` |
@@ -329,7 +327,7 @@ review of this branch (PR #67) are listed under [After review](#after-review).
 - The own coturn relays accept any client's credentials request through the control service; this costs bandwidth,
   not money. With C1 fixed, a client can still use up the Cloudflare budget, after which grants go to the own pool:
   availability, not cost.
-- A warm relay username is per node and lasts 12 hours, so a relay or Cloudflare can link one device's addresses over
+- A warm relay username is per node and lasts 6 hours (12 when this was reviewed), so a relay or Cloudflare can link one device's addresses over
   that time. QUIC Initial packets show `bridgey` (SNI) and `bridgey/1` (ALPN), so the traffic is recognisable.
 - Any process of the same user can read codes from the Mac's local agent codes socket while that switch is on
   (documented); `WM_COPYDATA` from the same desktop can send files on Windows; the CLI's typed confirmation is checked
@@ -355,8 +353,7 @@ review of this branch (PR #67) are listed under [After review](#after-review).
   offer; the pin is stored before the answer goes out and no tunnel starts without one; Forget removes the pair secret,
   learned addresses and the core peer; the loopback bridge needs a one-time token compared in constant time. LAN first
   cannot move a session to an attacker: a new session must still authenticate.
-- **Earlier Connect review fixes** (`b97d39b8`, `e078e804`) hold; so do the fast-transfer fixes (`204eef76`) and the
-  mesh and codes fixes (`160562f6`, `d582a99d`, `36f8bfe8`, `395b66eb`, `8aed719f`).
+- **Earlier fixes** for Connect anywhere, fast transfers, and mesh pairing and codes hold.
 - **File resume:** a partial is chosen by the authenticated device, size, hash and current receive folder, never a
   path from the peer; the receiver picks the offset and a prefix hash leaves only when it matches, so there is no hash
   oracle; record part names are validated; limits of 4, 16, 20 GiB and 24 hours on all three; Forget removes partials.
@@ -386,11 +383,11 @@ review of this branch (PR #67) are listed under [After review](#after-review).
 
 ## Privacy summary
 
-What each party can see after this branch, and what it keeps.
+What each party can see, and what it keeps.
 
 | Party | Sees | Keeps |
 | --- | --- | --- |
-| Control service (`connect.roundrobin.in`) | Each node key and its address while connected; the app name, platform and version; the rendezvous IDs a node registers (so which node keys share a pair while online); per-relay round trips (coarse location); size and timing of sealed signals; relay grants | In memory: connections while open, pending grants for 2 hours, grant windows for an hour, per-address counts for an hour. Cloudflare credentials out (username, node ID, expiry, never the password) in memory and in the state file, until they expire (at most 12 hours) or are revoked. Logs carry no addresses or IDs; nginx access logs are off. Never sees device names, device IDs, identity keys, candidates, pins or content |
+| Control service (`connect.roundrobin.in`) | Each node key and its address while connected; the app name, platform and version; the rendezvous IDs a node registers (so which node keys share a pair while online); per-relay round trips (coarse location); size and timing of sealed signals; relay grants | In memory: connections while open, pending grants for 2 hours, grant windows for an hour, per-address counts for an hour. Cloudflare credentials out (username, node ID, expiry, never the password) in memory and in the state file, until they expire (at most 6 hours) or are revoked. Logs carry no addresses or IDs. Never sees device names, device IDs, identity keys, candidates, pins or content |
 | Own relays (coturn) | Both devices' public addresses and ports, timing, volume, the TURN username; QUIC packets | Session lines in Docker's log, at most about 30 MB (C8) |
 | Cloudflare TURN | The same as a relay, plus the usernames it minted | Cloudflare's own retention; the mint request carries only the lifetime |
 | Codes worker (Cloudflare Workers AI) | Only when the person chose the cloud option: message text (600 characters), sender (64), a random install ID and the address | Nothing (observability off, no logs) |
@@ -401,10 +398,10 @@ What each party can see after this branch, and what it keeps.
 
 ## After review
 
-The review of this branch (PR #67) found two blockers and four should-fix items in the first fixes. What changed:
+A second review, of the fixes themselves, found two blockers and four should-fix items in the first fixes. What changed:
 
 - **C4:** the first fix denied the relay's own addresses in coturn, which breaks two peers on the same relay and every
-  pool permission request. Removed; the protection moves to a host firewall rule (open, at the next redeploy).
+  pool permission request. Removed; the protection is a host firewall rule instead.
 - **C1:** revocation took warm credentials first, but sessions ride on them, and the core kept a dead warm allocation
   for hours. Now replaced credentials go first and a node's current warm one last; the core drops an allocation whose
   refresh fails and asks for warm credentials elsewhere. A stale reading stops minting instead of revoking everything,
@@ -428,49 +425,10 @@ The review of this branch (PR #67) found two blockers and four should-fix items 
   The budget is counted from the reading (it no longer shrinks during an interval), and saves of the state file are
   taken and written one at a time.
 - Not done: feedback when a switch is refused while the device is controlled. It needs new copy in both apps and
-  their translations, so it goes with the localisation review.
+  their translations.
 
-## Needs Rahul
+## Tests
 
-1. **Deploy the control service** (C1, C2, C6) after merge, and watch `credentialsOut`, `budget` and `cfOverBudget` in
-   `/v1/status`. Recommendation: deploy soon; Cloudflare spend is not bounded until then. The budget keeps 63
-   Cloudflare credentials out at zero usage, 36 at 400 GB, fewer past the soft cap; devices beyond it use the own
-   relays. If that is too tight once more devices are online, lower `budget_kbps` (it assumes the worst case) rather
-   than turn it off. Apps from this branch move off a revoked warm relay at their next keep-alive; older apps keep
-   trying it until their next network change or renewal, using session grants meanwhile only when a new session
-   cannot allocate. Cloudflare has been live since 2026-11-24 14:44 UTC, so spend is open until this deploys.
-2. **Mount a named volume for the state file** at `/var/lib/bridgey-rendezvous` in the Dokploy app (the coordinator
-   will add it at deploy; steps in [connect-anywhere-deploy.md](connect-anywhere-deploy.md#cloudflare-relay-live-since-2026-11-24-1444-utc)).
-   Without it the service keeps the file across container restarts but not across deploys, and after each deploy it
-   assumes the budget's worth of credentials is still out, so Cloudflare comes back gradually over 12 hours.
-3. **Redeploy the relays** (C8) with the host firewall rule for C4 in
-   [connect-anywhere-deploy.md](connect-anywhere-deploy.md#3-the-relays), and check `ss -ulpn` on each relay host.
-4. **Deploy the codes worker** (I4). The per-address limit is now 10 a minute; many phones behind one carrier address
-   share it.
-5. **Restrict `/v1/status`** (C7) to the tailnet or Cloudflare Access at nginx, and bind the published port 18450 to
-   127.0.0.1.
-6. **Approve signing the update feeds** (I2) in a separate release-tooling PR: Sparkle appcast with
-   `SURequireSignedFeed`, and a signed Windows tuple.
-7. **Reserve the Firefox add-on ID** (I6) on AMO with an unlisted upload.
-8. **Approve the C3 wire change** (certificate hash in `connect.addresses`, network-tagged LAN addresses) for a
-   separate PR.
-9. **Product decisions:** whether restricted tailnet devices may connect from anywhere (C10), a confirmation before a
-   synced turn-on of Remote control (S8), `FLAG_SECURE` for the Mac's screen on the phone (Info), and the 0.10 F3 and F4
-   decisions.
-
-## Tests and where they ran
-
-- **Rust** (rr-dev-1): `cargo test --workspace`, all passing; `cargo clippy --all-targets` on the control service,
-  core and session client, clean. The Windows-only code in the session client was type-checked for
-  `x86_64-pc-windows-msvc`.
-- **Windows C#** (rr-dev-1, Linux, against `libbridgey_core.so`): `Bridgey.Core.Tests`, 88 passing including the 15
-  new cases. The WinUI app (pipe check, Open) builds and its UI tests run only in the RR CI Windows lane.
-- **Android** (rr-dev-1, JVM): `SpeedTestIncomingTest`, `SpeedTestThreadTest`, `ControlledPhoneSettingsTest`,
-  `LocalDataResetTest`, `FolderSettingsTest`, `BridgeySettingsTest` and the `control` tests, all passing. Lint and the
-  full unit suite run in RR CI.
-- **Mac and iOS:** the personal Mac did not answer (ssh timed out twice during the review), so the Swift changes and
-  tests were not built locally. They run in the RR CI macOS lane (`swift test -Xswiftc -warnings-as-errors`, 1,872
-  tests) and the iOS lane, both green on the first reviewed head, and again on every push.
-- **Codes worker** (rr-dev-1): `node --test`, 28 passing.
-- **Scripts and config:** `sh -n` on the stress script; the relay entrypoint rendered with test addresses.
-- Nothing was run against production servers, real devices or installed apps.
+Every fix with a test names it above. The Rust, Android, Mac, iOS, Windows and codes worker suites passed with the
+fixes. The Windows app's pipe check and Open run only in the Windows CI task. Nothing was run against production
+servers, real devices or installed apps.

@@ -273,7 +273,7 @@ def _v1_summary(contract):
     def count(entries):
         return ", ".join(f"{sum(1 for e in entries if e.get('v1') == s)} {s}" for s in V1_STATUSES
                          if any(e.get("v1") == s for e in entries))
-    return (f"Proposed v1 statuses ([protocol-v1.md](protocol-v1.md), not frozen yet): feature keys {count(contract['features'])}; "
+    return (f"v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys {count(contract['features'])}; "
             f"message kinds {count(contract['messages'])}.")
 
 

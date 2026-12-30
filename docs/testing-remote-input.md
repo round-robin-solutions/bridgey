@@ -1,6 +1,6 @@
 # Remote control device test (draft `remote_input_draft1`)
 
-For a OnePlus 11 and a Mac, both on the same build of Bridgey by Round Robin. Unit tests cover
+For an Android phone (called OnePlus 11 below) and a Mac, both on the same build of Bridgey by Round Robin. Unit tests cover
 validation, bounds, the key allowlist, sequences, rate limits, the gesture state machine, display
 clamping and the audit log with fakes; they never post a real event. This list is what only the
 devices can show. Note anything surprising with the time, so it can be matched to the session log.

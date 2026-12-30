@@ -1,7 +1,7 @@
 # Phone files: thumbnails that always load, previews that never crash
 
-Status: built on `rr/phone-files-flawless` (2026-10-28) and tested live on the personal Mac against the
-Android 16 emulator with a 2,045-item library. Not yet tested on the OnePlus 11 (see the end).
+Design record from 28 October 2026. Released, and tested live on a Mac against an
+Android 16 emulator with a 2,045-item library. Not measured on a phone ([what is left](#6-still-to-confirm-on-a-phone)).
 
 This page explains why Photos and Videos showed only placeholders and why preview "crashed", what other
 products do, the design that replaced the old pipeline, and the live numbers before and after.
@@ -10,12 +10,12 @@ products do, the design that replaced the old pipeline, and the live numbers bef
 ## 1. What went wrong
 
 Each cause was reproduced live (a throwaway Mac build talking to the Android app on the emulator) or read
-from Rahul's own Mac. References are to the shipped code: beta 6 is `2a3f5e2`, beta 7 is `f2c4732`.
+from a Mac in daily use. Betas 5 to 7 are 0.10 betas.
 
 | # | Symptom | Cause | Where |
 | --- | --- | --- | --- |
 | 1 | Beta 5 and 6: every cell stays a placeholder | The grid's single request was replaced by the next flush before the phone could answer. The replaced request's handler then cleared the new request's bookkeeping and asked for another flush, every turn of the run loop. Live on beta 6: 2,403 cancels and 180 requests in 20 seconds, 0 of 36 visible cells filled after 15 seconds, the app at 100% CPU while idle | beta 6 `PhoneThumbnailScheduler.swift:211-223` (`finished` clears `current`, `requested`, then `scheduleFlush()`); `PhoneFilesController.swift:332` cancels the lane's previous job |
-| 2 | Rahul's "crash" at 01:24 on 28 October | No Swift crash: on the work Mac (beta 6) the process sat at 69% CPU for two minutes in that loop (`BridgeyMac_2026-10-28-012310_rb2.cpu_resource.diag`: every sample in `scheduleFlush` → `flush` → `cacheKey` → `PhoneFilesDigest.hex`), then was killed with SIGKILL at 01:24:25, right after ten seconds of typing in Raycast, and relaunched at 01:24:30. No crash report exists; the logs are consistent with a force quit of an app that felt hung | the loop in 1, plus `PhoneFiles.swift:292` (`String(format: "%02x")` per byte of every key, on every flush) |
+| 2 | Beta 6: a reported "crash" | No Swift crash: the process sat at 69% CPU for two minutes in that loop (every sample in `scheduleFlush` → `flush` → `cacheKey` → `PhoneFilesDigest.hex`), then was killed with SIGKILL and relaunched five seconds later. No crash report exists; the logs are consistent with a force quit of an app that felt hung | the loop in 1, plus `PhoneFiles.swift:292` (`String(format: "%02x")` per byte of every key, on every flush) |
 | 3 | Preview: nothing happens, then it opens much later or never | Space and the eye button downloaded the whole original before showing anything (two minutes for a 196 MB video on beta 7); a second press while it downloaded was dropped without a word; a preview download cut off by a disconnect stayed "waiting to resume" for the rest of the session, which blocked that item | `PhoneFilesWindow.swift:39-43`, `:68-75`; `PhoneFilesModel.swift:435`; `FolderReceiver.swift:479-480` |
 | 4 | Beta 7: pressing Play on a video quits the app | A real crash, 100% reproducible: SIGABRT, "failed to demangle superclass of VideoPlayerView from mangled name 'So12AVPlayerViewC'". SwiftUI's `VideoPlayer` lives in `_AVKit_SwiftUI`, which needs AVKit loaded; nothing in the app linked AVKit itself (`otool -L`), so creating the view aborted. Reproduced with a ten-line probe too | `PhoneFilesViews.swift:957` |
 | 5 | Beta 7: the window freezes during a download | `PhoneMediaGrid.body` regrouped the whole library on every model change, making a new `DateFormatter` for every item. With 2,000 items that is about 100 ms per redraw, and a download publishes progress four times a second: a sample showed the main thread 92% inside `DateFormatter` | `PhoneFilesViews.swift:466`, `PhoneFilesText.swift:101` |
@@ -26,7 +26,7 @@ from Rahul's own Mac. References are to the shipped code: beta 6 is `2a3f5e2`, b
 | 10 | One slow item holds back a whole screen | The phone sent thumbnails strictly in the order asked: a 50 MP photo (130 to 155 ms) or a video frame delayed every item behind it | `BrowseServer.kt:401-403` |
 | 11 | Risk, not seen live | Quick Look's data source and the drag-out file name were `nonisolated` methods wrapping `MainActor.assumeIsolated`, which traps if AppKit calls them off the main thread; the panel holds its data source without retaining it | `PhoneFilesInteraction.swift:117`, `:184-189` |
 
-Beta 7's two fixes (39e3796, 9cc99f3) were right about the loop and the EXIF thumbnails, but 4 to 11 remained.
+Beta 7's two fixes were right about the loop and the EXIF thumbnails, but 4 to 11 remained.
 
 ## 2. What others do
 
@@ -137,14 +137,14 @@ item would need a new `media.page` field; the phone's average-colour tint alread
 
 ## 4. Measured live
 
-Personal Mac (M4), the Android 16 emulator over `adb forward` (a loopback, not Wi-Fi), a library of 2,045
+An M4 Mac, the Android 16 emulator over `adb forward` (a loopback, not Wi-Fi), a library of 2,045
 items: 1,000 screenshots (1080 x 2412 and 1440 x 3216), 560 12 MP and 20 50 MP JPEGs (a third rotated by
 EXIF), 80 HEIC, 60 transparent PNGs, 250 small JPEGs, 57 videos (H.264 and HEVC 4K, portrait, rotated, one
 196 MB), panoramas, a 12,000 px tall screenshot, GIF, WebP, BMP and five damaged files. Each picture shows
 its own number, so a wrong thumbnail or rotation is visible. The Mac app was a throwaway build with its own
-bundle ID, folder and port; Rahul's Bridgey was not touched.
+bundle ID, folder and port.
 
-| Measure | Beta 6 | Beta 7 | This branch |
+| Measure | Beta 6 | Beta 7 | This design |
 | --- | --- | --- | --- |
 | First screen of thumbnails, cold (empty cache) | 0.24 s for the 4 top cells, then nothing below | 1.40 s for 4 cells | 0.44 s for 30 cells |
 | First screen from the disk cache | | | 0.07 s |
@@ -171,10 +171,10 @@ Android's in `BrowseServerTest` and `ImageAlphaTest`. The live run used a throwa
 `in.roundrobin.bridgey.e2etest`, support folder, log subsystem and port 42468, an auto-pair hook and a
 command folder for the test driver) that is made by a script outside the repository and never ships.
 
-## 6. Still to confirm on the OnePlus 11
+## 6. Still to confirm on a phone
 
 - Real Wi-Fi (the emulator link is a loopback): first-screen time, and thumbnails while a large file sends.
-- OxygenOS's MediaProvider: thumbnail sizes, HEIC and 50 MP camera photos from the OnePlus camera, and
+- A phone maker's MediaProvider (OxygenOS, for one): thumbnail sizes, HEIC and 50 MP camera photos, and
   whether its screenshots (RGBA PNG) now take the direct-decode path and how long that takes.
 - A library of 10,000 or more items, and partial photo access chosen through OxygenOS's picker.
-- The work Mac: Phone files open for a few minutes should stay near 1% CPU (no `cpu_resource.diag`).
+- Phone files open on the Mac for a few minutes should stay near 1% CPU (no `cpu_resource.diag`).

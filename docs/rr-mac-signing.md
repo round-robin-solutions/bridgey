@@ -1,9 +1,8 @@
 # macOS pairing storage and signing
 
-For the November 2026 distribution audit, see [Mac App Store eligibility](macos-app-store-audit.md)
-and [Developer ID readiness](macos-developer-id-readiness.md). The paths have separate requirements.
-
-Round Robin edition only. Findings from 2026-10-26, tested on macOS 27.0.1 with Sparkle 2.10.0.
+Published Mac builds are not signed with an Apple Developer ID and not notarised. This page explains what that means for
+pairing data and updates. Round Robin edition only; findings from October 2026, on macOS 27.0.1 with Sparkle 2.10.0. The
+Mac App Store edition is separate ([macos-store-edition.md](macos-store-edition.md)).
 
 ## Where the Mac keeps its pairing state
 
@@ -23,8 +22,8 @@ key). `MacPairingStore` (`macos/Sources/BridgeyMac/MacPairingStore.swift`):
 - skips writes when nothing changed.
 
 The app makes no other Keychain calls. The only `SecItem` use left is the one-time migration
-below. Sparkle keeps its own state in the app's defaults; the EdDSA signing key lives on
-rr-dev-1, not on any Mac.
+below. Sparkle keeps its own state in the app's defaults; the EdDSA signing key is
+never on a Mac.
 
 ## Why not the Keychain
 

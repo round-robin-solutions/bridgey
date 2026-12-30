@@ -1,15 +1,17 @@
 # Connect anywhere
 
-Status: architecture spec for Bridgey by Round Robin, 2026-10-25. **Phase 1 is built (2026-10-27,
-branch `rr/connect-anywhere`) and not deployed**: see [Phase 1 as built](#phase-1-as-built-2026-10-27)
-and the [deploy runbook](connect-anywhere-deploy.md). The protocol parts are edition-only until
+Design record from 25 October 2026. **Phase 1 is live**, on by default in the apps: routes, the QUIC tunnel, the
+control service and relays. The "as built" parts below say what exists; where the numbered design sections differ,
+the as-built parts are right. The resumable transfer engine (section 8), the relay agent, the ops dashboard and the
+network check are not built. To run the servers yourself: [connect-anywhere-deploy.md](connect-anywhere-deploy.md).
+The protocol parts are edition-only until
 upstream accepts them (draft section in [protocol.md](protocol.md#draft-connect-anywhere-connect_draft1)).
 The agent command is specified separately in [agent-cli.md](agent-cli.md).
 
 ## Phase 1 as built (2026-10-27)
 
-Rahul approved phase 1 on 2026-10-27: routes, the QUIC tunnel, the control service and the relay,
-behind an opt-in switch. The transfer engine (section 8) is not part of it.
+Phase 1 is the routes, the QUIC tunnel, the control service and the relay. The transfer engine (section 8) is not
+part of it.
 
 | Part | Built | Where |
 | --- | --- | --- |
@@ -20,8 +22,8 @@ behind an opt-in switch. The transfer engine (section 8) is not part of it.
 | Protocol | Draft key `connect_draft1` (instead of the `capabilities` array, per the contract's draft rule), `connect.setup`, `connect.setup.ack`, `connect.addresses`; in-band ICE and `connect.route` listed as designed | `protocol/messages.json`, `docs/protocol.md` |
 | Vectors | `connect-v1.json` from the Rust core (pair secret, pair check, rendezvous IDs, signal key, sealing, node auth, TURN credentials, transcript), checked by Rust, Python, Android and the Mac; `connectSetup` and `connectAddresses` in `protocol-v1.json` | `protocol/test-vectors` |
 
-Live test (2026-10-27, rr-dev-1 and the personal Mac; nothing public): the control service (its
-image) and coturn ran on rr-dev-1 bound to the tailnet only. The Android build on the emulator paired
+Live test (2026-10-27, a Linux server and a Mac, nothing public): the control service (its
+image) and coturn ran on the server, reachable over a tailnet only. The Android build on an emulator paired
 over TCP with `server/local/test_peer.py` (a headless peer with the same core), set up the pair
 secret, then reached it through the relay with LAN blocked:
 
@@ -34,7 +36,7 @@ secret, then reached it through the relay with LAN blocked:
 | What the relay saw | 4,077 relay packets captured; no device name, device ID, message kind or test marker in any of them |
 | Core size | 3.5 MB arm64-v8a, 4.1 MB x86_64 (release, stripped); the control service image is 2.6 MB |
 
-Calls made while building (for review):
+Choices made while building:
 
 - **No UniFFI yet.** The apps talk to the core through five C functions (Mac, `dlopen`) and four JNI
   functions (Android) carrying JSON commands and events. It keeps JNA and generated bindings out of
@@ -48,28 +50,26 @@ Calls made while building (for review):
   connection without QUIC migration. A move between a learned-address tunnel and an ICE tunnel is a
   new tunnel that replaces the old session under the existing duplicate rule.
 - **LAN sessions stay on today's TCP** when Bonjour finds the device; QUIC on the LAN is used for
-  learned addresses only. **Decided by Rahul (2026-10-27): keep TCP on the LAN for now**, so moving
+  learned addresses only. Moving
   LAN TCP sessions to QUIC (section 4.4) waits.
 - **Tunnels carry paired devices only.** A device that is not already paired gets no prompt over a
   tunnel; remote pairing by invite (section 6.6) is a later phase.
-- **The control service keeps no database in phase 1** (presence and limits in memory; SQLite comes
-  with the ops view).
+- **The control service keeps no database** (presence and limits in memory).
 - **Path MTU discovery is off** (QUIC packets stay at 1,200 bytes) so relayed and tailnet paths never
   black-hole.
 - **The Mac keeps the node key and pair secrets in a 0600 file** next to its pairing file, not the
   Keychain, because ad-hoc signed builds get a new Keychain partition on every update. Android wraps
   the pair secrets with a Keystore key and keeps the node key in the Keystore.
 
-Not built in phase 1: in-band ICE and ICE restarts (the session is re-raced instead), TURN over TCP
-and TLS on 443, Cloudflare TURN, the relay agent with allowance caps, the ops dashboard and alerts,
-the network check, port mapping, network tags in `connect.addresses`, remote pairing, the anonymous
-connection stats, and the mobile data question for large transfers (it belongs to the transfer
-engine).
+Not built in phase 1: in-band ICE and ICE restarts (the session is re-raced instead), the relay agent with allowance
+caps, an ops dashboard, the network check, port mapping, network tags in `connect.addresses`, and the mobile data
+question for large transfers (it belongs to the transfer engine). Cloudflare TURN and TURN over TLS on 443 came later
+([Cloudflare first](#cloudflare-first-2026-11-24)), and so did remote pairing of a server by invite. The apps send no
+connection statistics.
 
 ### Beta fit (2026-10-30)
 
-Rahul asked for the feature urgently on 2026-10-30. The branch was merged with rr/main (protocol 2
-pairing, settings sync, calmer reconnects) and fitted to it:
+How it was fitted to protocol 2 pairing, settings sync and the reconnect rules:
 
 - **Protocol 2 on tunnels.** A tunnel offer must come from a trusted device, carry
   `protocolVersion` 2 or later and no pairing commitment; anything else closes the tunnel
@@ -84,9 +84,8 @@ pairing, settings sync, calmer reconnects) and fitted to it:
 - **Fast relay takeover.** The away back-off and moved-address skipping apply to LAN dials only. A
   peer the control service reports online is raced at once, and the ICE attempt joins a race that
   started before the control service was up instead of the race failing first.
-- **Settings sync.** "Connect away from home" syncs as a feature switch (`connect.away`, after
-  rr/main's keys); older builds skip it.
-- **On by default (Rahul, 2026-10-30).** An exception to "off until chosen": a fresh install, and
+- **Settings sync.** "Connect away from home" syncs as a feature switch (`connect.away`); older builds skip it.
+- **On by default.** An exception to "off until chosen": a fresh install, and
   an existing one where nobody ever set the switch, has it on. An explicit off stays off, and a
   value synced from another device counts as a choice. Like `updates.auto_all`, a default nobody
   chose is never sent as a choice and never shows as "Different on" between two devices that both
@@ -109,15 +108,15 @@ pairing, settings sync, calmer reconnects) and fitted to it:
   instance (own bundle ID, support folder and port) driven by files in `/tmp/<bundle id>-control/`.
   Release builds compile none of it.
 
-Live test through the public servers (connect.roundrobin.in and relay-sg; Mac test instance on the
-personal Mac, signed release APK on the emulator, LAN blocked after pairing):
+Live test through the public servers (`connect.roundrobin.in` and a relay in Singapore; a Mac test instance, a
+signed release APK on an emulator, LAN blocked after pairing):
 
 | Measure | Result |
 | --- | --- |
 | Failover, LAN session to relay session | 3.4 s from blocking the LAN (the phone saw the close at 0.8 s) |
 | Over the relay | clipboard Mac to phone, a notification phone to Mac, a 300,041-byte file Mac to phone in about 1.8 s (SHA-256 matches) |
 | Cold start to a relay session | 3.4, 4.2 and 3.5 s from the app process starting to the authenticated relay session (10.8 s before ICE could join a race in progress) |
-| What the relay saw | 4,022 packets on rb-vps; no test marker, device name, device ID or message kind |
+| What the relay saw | 4,022 packets captured; no test marker, device name, device ID or message kind |
 
 Found in the live test and left for later:
 
@@ -129,9 +128,9 @@ Found in the live test and left for later:
   devices ran out, and with neither side holding a relay the emulator behind the Mac's NAT could not
   connect. The limit is 120 now (`server/rendezvous/bridgey-rendezvous.toml`).
 
-### Faster connects (2026-10-30, branch `rr/connect-fast`)
+### Faster connects (2026-10-30)
 
-Rahul's goal: under 1 s from the moment a connection is needed to an authenticated session through the relay.
+The goal: under 1 s from the moment a connection is needed to an authenticated session through the relay.
 What changed and the measured before and after: [connect-anywhere-latency.md](connect-anywhere-latency.md). In
 short, the timers above changed: no 1.5 s wait before a race (300 ms only when the peer's LAN address is on this
 network), no 1 s relay grace (a 50 ms head start for direct pairs instead), no 300 ms nomination window
@@ -139,11 +138,11 @@ network), no 1 s relay grace (a 50 ms head start for direct pairs instead), no 3
 each device keeps its own relay warm (off mobile data) with permissions for the whole pool; and a killed app
 reclaims the allocation it left on the relay instead of losing that relay for 10 minutes.
 
-### Cloudflare first (2026-11-24, branch `rr/cloudflare-relay`)
+### Cloudflare first (2026-11-24)
 
-Rahul decided on 2026-11-24: "we will use Cloudflare from now on" for the relay, with the own coturn pool (`bom`,
-`sin`, `sxb`) as the backup. At home his phone had fallen onto `sxb` in France at 419 ms and `sin` at up to
-1,167 ms; Cloudflare's anycast relay answers from the nearest Cloudflare location. What changed:
+Cloudflare's TURN service became the first relay, with Round Robin's own coturn relays as the backup. A phone in India
+had fallen onto a relay in France at 419 ms and one in Singapore at up to 1,167 ms; Cloudflare's anycast relay answers
+from the nearest Cloudflare location. What changed:
 
 - **Choice (section 9.3).** A client that says it can use Cloudflare grants gets Cloudflare first, whatever the
   round trips, while the month's usage is under the soft cap; between the soft and hard caps only when no own relay
@@ -157,17 +156,17 @@ Rahul decided on 2026-11-24: "we will use Cloudflare from now on" for the relay,
   9.4); a failed, slow (3 s) or unusable answer gives the client an own-pool grant instead.
 - **Never a charge.** Usage comes from Cloudflare's GraphQL analytics every 15 minutes (5 minutes past the soft
   cap): TURN plus SFU egress over the last 31 days, which is at least what any billing month counts. Soft 800 GB, hard
-  950 GB of the free 1,000 GB. No payment method or billing setting was touched.
+  950 GB of the free 1,000 GB.
 - **The core.** It sends the capability, uses `turn:turn.cloudflare.com:3478` over UDP and falls back to
   `turns:turn.cloudflare.com:443` (TLS, Web PKI) when UDP gets no answer, reaches Cloudflare over IPv4, paces what
   leaves through a Cloudflare allocation to the grant's 40 Mbit/s, and ranks Cloudflare relay candidates above the
   own pool's (section 4.2). Coturn grants work as before.
-- **Live check from rr-dev-1** (`rust/core/examples/turn_check.rs --cloudflare`, fresh credentials): STUN 5 ms;
+- **Live check from a Linux server** (`rust/core/examples/turn_check.rs --cloudflare`, fresh credentials): STUN 5 ms;
   UDP allocation 8 ms (relayed address IPv4, `104.30.x.x`); TLS on 443 connected in 28 ms and allocated in 40 ms; a
   STUN check relayed both ways between the UDP and TLS allocations; paced traffic 18 to 34 Mbit/s through the
-  relay with rr-dev-1 at load 40 to 57 (the pace is 40 Mbit/s); a wrong credential refused. Cloudflare refuses a
+  relay with that server at load 40 to 57 (the pace is 40 Mbit/s); a wrong credential refused. Cloudflare refuses a
   permission for its own address (403), so the core leaves it out (section 9.4).
-- **End to end on rr-dev-1** (this branch's control service, also as its `scratch` image, with the four variables;
+- **End to end** (the control service, also as its `scratch` image, with the four variables;
   two headless core nodes, `probe.rs --relay-only`): usage read over HTTPS from inside the image, warm grants minted
   per node, both nodes allocated on Cloudflare, the tunnel up through `cf` 204 to 607 ms after the race started, echo
   median 42 ms, an 8 MiB binary echo identical at both ends. Throughput on a loaded host is no guide; real devices
@@ -176,7 +175,7 @@ Rahul decided on 2026-11-24: "we will use Cloudflare from now on" for the relay,
 ## 1. Summary
 
 Connect anywhere lets two paired devices reach each other from any network, with no VPN on the
-phone and no accounts. It is the Blip replacement, phase 1: send files and folders of any size
+phone and no accounts. Its first use: send files and folders of any size
 between your own paired devices, from anywhere, and resume after network drops and app restarts.
 Sending to other people comes later.
 
@@ -193,31 +192,24 @@ Sending to other people comes later.
   sealed signalling between the two sides of a pair and hands out short-lived relay credentials.
   It knows devices only by a self-generated key and by rendezvous IDs derived from a secret that
   only the two paired devices hold.
-- **Relay pool:** Cloudflare Realtime TURN first (since 2026-11-24), within its free tier, with coturn on
-  oracle (Mumbai), rb-vps (Singapore) and rr-dev-1 (France) as the backup and for older clients. The pool keeps each
-  server under its traffic allowance with soft and hard caps per cycle.
+- **Relay pool:** Cloudflare Realtime TURN first (since 2026-11-24), within its free tier, with a coturn relay in
+  Mumbai as the backup and for older clients.
 - **Large transfers:** 1 MiB chunks with a SHA-256 each, a root hash per file, up to 8 parallel
   QUIC streams, and resume from the last durable chunk after reconnects and app restarts.
-- **Agent CLI:** a headless Rust node, paired like any device, with nothing granted until Rahul
-  switches it on.
+- **Agent CLI:** a headless Rust node, paired like any device, with nothing granted until the
+  phone's owner switches it on.
 - **One Rust core** (`bridgey-connect`, `bridgey-transfer`) is used by the Android app, the Mac app
   and the CLI. It is the start of the v2 shared core.
-- **Ops dashboard and alerts** live in the control service, behind Cloudflare Access with Google
-  sign-in for info@roundrobin.in (the RR CI pattern). Alert volume never grows with user count.
-- **Cost:** USD 0 per month up to about 1,000 active device pairs under conservative assumptions.
-  Cloudflare charges start only when the own pool (about 17 TB of relay traffic a month) is full
-  (section 10).
 
 ### Scope
 
-In scope: routes, learned addresses, direct internet, relay pool, control service, dashboard and
-alerts, resumable transfer of files and folders, the network check in onboarding, remote pairing
+In scope: routes, learned addresses, direct internet, relay pool, control service, resumable transfer of files and folders, the network check in onboarding, remote pairing
 (needed by the CLI), and the agent CLI.
 
 Not in this phase:
 
 - sending to other people;
-- store-and-forward when the other device is offline (possible later paid feature, section 8.11);
+- store-and-forward when the other device is offline (section 8.11);
 - the gallery manager (moved to v2, section 8.11);
 - iOS, Windows and Linux apps (v2).
 
@@ -236,32 +228,14 @@ Not in this phase:
 
 ## 2. Decisions this builds on
 
-Rahul's decisions of 2026-10-25 are in `outputs/bridgey/plan.md`, under "Away from home without a
-VPN on the phone" and "Blip replacement, agent CLI, relay pool, gallery". In short:
-
 - **Phase 1:** your own devices, any size, resumable, files and folders.
-- **Routes:**
-  - Routes are per paired device, in the order above, and the first route that answers wins.
-  - Addresses are learned while connected.
-  - Bridgey upgrades on network change, on foreground and every minute.
-- **Relay pool:**
-  - Self-hosted relays on oracle, rr-dev-1 and rb-vps. Production `rr-web` is excluded.
-  - Cloudflare Realtime TURN is the backup (first since 2026-11-24, see "Cloudflare first" above).
-  - Each server has a soft and a hard cap; the pool prefers the cheapest healthy relay near both devices.
-  - A dashboard shows usage against allowance.
-- **CLI:**
-  - A `bridgey` command, written in Rust.
-  - Each install is its own paired device with explicit grants.
-  - It never reads notifications unless granted.
-
-Corrections from Rahul, 2026-10-25:
-
-- The plans of the three servers are as listed in section 9.1.
-- The plan to retire rb-vps is cancelled.
-- Use one Cloudflare account only.
-- Add a network check to onboarding.
-- Store-and-forward and the gallery are out of this phase.
-- Alerting must never scale with the number of users.
+- **Routes** are per paired device, in the order above, and the first route that answers wins. Addresses are learned
+  while connected. Bridgey upgrades on network change, on foreground and every minute.
+- **Relays:** Cloudflare Realtime TURN within its free tier, and self-hosted coturn. One Cloudflare account only.
+- **CLI:** a `bridgey` command, written in Rust. Each install is its own paired device with explicit grants. It never
+  reads notifications unless granted.
+- **Reachability:** while "Connect away from home" is on, the phone keeps one light connection to the control service
+  so paired devices and agents can reach it. Push wake-ups to save battery are a later idea.
 
 ## 3. Architecture
 
@@ -275,19 +249,19 @@ Corrections from Rahul, 2026-10-25:
           +-----------------+------------------------+------------+
                             | UDP 42458                | WSS 443
                             v                          v
-      other device (direct)  or  relay pool         control service (rr-web)
-                                 bom sin sxb cf     presence, sealed signalling,
-                                 (coturn, CF TURN)  relay credentials, pool policy,
-                                                    usage, ops dashboard, alerts
+      other device (direct)  or  relay pool         control service
+                                 (CF TURN, coturn)  presence, sealed signalling,
+                                                    relay credentials, pool policy,
+                                                    usage
 ```
 
 | Component | What it does | Where |
 | --- | --- | --- |
 | Rust core | Routes, ICE, QUIC tunnel, TURN client, rendezvous client, network check, resumable transfer | Linked into both apps through UniFFI; built into the CLI |
 | Apps | UI, plugins, existing LAN TCP transport for upstream peers; call the core for every new route | Android, macOS |
-| CLI node | A full Bridgey device without UI, for agents | rr-dev-1, oracle, the Macs |
-| Control service (`bridgey-rendezvous`) | Presence mailbox, sealed signalling, node auth, relay credentials, pool selection, usage collection, ops view, alerts | Round Robin Dokploy on `rr-web` (section 6.7) |
-| Relays | coturn plus a small relay agent that counts traffic and enforces caps | oracle (`bom`), rb-vps (`sin`), rr-dev-1 (`sxb`) |
+| CLI node | A full Bridgey device without UI, for agents | Servers and Macs |
+| Control service (`bridgey-rendezvous`) | Presence mailbox, sealed signalling, node auth, relay credentials, pool selection, usage collection | `connect.roundrobin.in` (section 6.7) |
+| Relay (`bom`) | coturn, the backup | Mumbai |
 | Cloudflare Realtime TURN | The first relay (`cf`) for clients that can use it, within the free tier (since 2026-11-24) | Cloudflare, one account |
 
 What stays as it is:
@@ -391,10 +365,9 @@ Wi-Fi name: on Android the SSID needs location permission, which Bridgey does no
 
 How entries change:
 
-- When the peer reports new addresses, they replace the old ones, as in T3.
+- When the peer reports new addresses, they replace the old ones.
 - An entry expires 30 days after it was last seen or last worked.
-- An address that does not answer is skipped until the network changes. This follows T3: "A LAN
-  address that doesn't answer when you're away from home is checked briefly and skipped".
+- An address that does not answer is skipped until the network changes. (T3 Connect does the same.)
 
 ### 4.6 Upgrades and failover
 
@@ -446,10 +419,8 @@ block inbound IPv6 entirely
 ([forum](https://broadband.forum/threads/til-jiofiber-blocks-icmpv6-entirely.236569/), unverified).
 So IPv6 host candidates are hole-punched like IPv4: both sides check at once.
 
-For relays, `sin` and `sxb` have public IPv6. `bom` has none today: the check found only the
-tailnet ULA on oracle. Cloudflare relays only IPv4
-([FAQ](https://developers.cloudflare.com/realtime/turn/faq/)). An IPv6-only client therefore uses
-`sin` or `sxb` when it needs an IPv6 relay.
+The relays are IPv4 only: `bom` listens on IPv4, and Cloudflare relays only IPv4
+([FAQ](https://developers.cloudflare.com/realtime/turn/faq/)).
 
 ### 4.9 Port mapping (phase 2 stretch)
 
@@ -588,7 +559,7 @@ invalidates all pairings, as today.
 
 ### 6.1 The control service
 
-`bridgey-rendezvous` is one small Rust service (axum, tokio, SQLite).
+`bridgey-rendezvous` is one small Rust service (axum, tokio).
 
 What it does:
 
@@ -596,8 +567,7 @@ What it does:
 - forwards sealed signalling;
 - authenticates nodes;
 - issues relay credentials and applies the pool policy;
-- collects relay usage;
-- serves the ops dashboard and sends alerts.
+- reads Cloudflare's relay usage.
 
 It never carries file or session data.
 
@@ -732,7 +702,7 @@ Tailscale-style "birthday" probing of hard NATs is not planned. It costs battery
 
 ### 6.6 Remote pairing (QR code or link)
 
-Pairing today needs Bonjour on the same network. A server CLI is never on Rahul's Wi-Fi, so
+Pairing today needs Bonjour on the same network. A server CLI is never on your Wi-Fi, so
 remote pairing is required for phase 1.
 
 1. **Invite.** The inviter (`bridgey pair` or the app) makes
@@ -752,27 +722,23 @@ remote pairing is required for phase 1.
 
 ### 6.7 Where it runs, how it deploys, what it stores
 
-| Item | Plan |
+| Item | As built |
 | --- | --- |
-| Production | Round Robin Dokploy on `rr-web`, project "Bridgey", app `bridgey-rendezvous`, image `ghcr.io/round-robin-solutions/bridgey-rendezvous` built on rr-dev-1 (the one path). The build stage runs natively and cross-compiles: `FROM --platform=$BUILDPLATFORM`, target `aarch64-unknown-linux-musl`. Emulating a Rust build would be very slow, like the Bliss case. 1 replica, 256 MiB, 0.5 CPU, swarm health check `/health/ready`, start-first updates (clients reconnect with jitter). |
-| Why `rr-web` | It is a different failure domain from the relays, it is the standard production path (the same shape as the Forms relay), and signalling traffic is tiny. Alternative: oracle's personal Dokploy, if Bridgey should stay off production (open question). |
-| Hostname | `connect.roundrobin.in`, a DNS-only A record (unproxied). Third-party reports say Cloudflare's proxy closes idle WebSockets after about 100 s on free plans ([example](https://websocket.org/guides/infrastructure/cloudflare/)), which would force 45 s phone keep-alives. Host nginx vhost with WebSocket upgrade, `proxy_read_timeout 900s` and 64 KiB bodies; certbot webroot certificate. |
-| Ops hostname | `bridgey-ops.roundrobin.in`, proxied, behind Cloudflare Access (section 11). |
-| Storage | SQLite in volume `bridgey-rendezvous-data`. Schema changes are additive, with `MIGRATE_ON_START=1`, the same deliberate rule-5 exception as the Forms relay and Social. |
+| Image | `server/rendezvous/Dockerfile`: a static binary and its settings file on `scratch`, run as user 65534. One replica. |
+| Address | `connect.roundrobin.in`, not behind a proxy that closes idle WebSockets: a 100 s limit ([example](https://websocket.org/guides/infrastructure/cloudflare/)) would force phones to send keep-alives every 45 s. |
 | Kept in memory only | Presence (which socket holds which rendezvous ID), client IP addresses, pending sessions, rate-limit counters |
-| Kept in SQLite | Nodes (key hash, first and last seen, flags `trusted`/`banned`, counters); relays (config snapshot, health, usage per cycle); usage samples; session rows (sid hash, start, end, relay, bytes, node hashes, outcome); alert state and history. Never device names, rendezvous IDs, IP addresses (except temporary prefix bans with an expiry) or sealed bodies. |
-| Retention | 5-minute samples for 35 days, hourly for 13 months, daily kept. Session rows 30 days, then folded into daily totals. Alert history 90 days. Nodes unseen for 180 days are deleted. Logs 14 days, with no IP addresses at info level. |
-| Backups | A nightly `VACUUM INTO` snapshot in the app plus a Dokploy volume backup to `rr-dokploy-backups`, keep 14 (the Forms relay pattern). Everything can be rebuilt; relay agents keep their own cycle counters too. |
-| Health | `/health` (static), `/health/ready` (SQLite writable, config loaded), `/v1/status` (relay health, for the dashboard) |
-| Settings | One file, `bridgey-rendezvous.toml`: relays, caps, cycles, penalties, limits, alert thresholds. Only secrets come from the environment: TURN secrets per relay, relay agent tokens, the Cloudflare TURN key (`CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN`) and usage reading (`CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`), Telegram token and chat, the Access audience tag. Vault note `Keychain/Bridgey Connect`; the Cloudflare values are in 1Password (Infra, "Bridgey Connect: Cloudflare Realtime TURN"). |
-| Staging | oracle personal Dokploy at `connect.rbansal.xyz`, with a staging coturn on oracle (ports 3480/udp and tcp, relay range 59000 to 59499) capped at 10 GB a month. Nightly builds may point at staging. |
+| Kept on disk | One state file: the Cloudflare credentials still out, so the budget in section 9.4 survives a restart. No database, and never device names, device IDs or sealed bodies. |
+| Health | `/health` (static), `/health/ready`, `/v1/status` (relays, usage and counters; keep it private) |
+| Settings | One file, [`bridgey-rendezvous.toml`](../server/rendezvous/bridgey-rendezvous.toml): relays, caps, penalties and limits. Only secrets come from the environment: a TURN secret per coturn relay, the Cloudflare TURN key (`CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN`) and usage reading (`CF_ACCOUNT_ID`, `CF_ANALYTICS_TOKEN`). |
+
+Running it: [connect-anywhere-deploy.md](connect-anywhere-deploy.md).
 
 ### 6.8 When the control service is down
 
 LAN and private-network routes keep working, because direct dials need no control service.
 Relayed sessions continue until their grant expires (at most 2 hours). New sessions away from the
 local network fail with "Can't reach the device away from home right now". Devices retry presence
-with backoff. An external check alerts within 3 minutes (section 11.4).
+with backoff.
 
 ## 7. Stack choice
 
@@ -796,7 +762,7 @@ with backoff. An external check alerts within 3 minutes (section 11.4).
 | webrtc-rs `webrtc`/`rtc` 0.21 (Rust) | Sans-IO `rtc-ice` and `rtc-turn`. The async wrapper skips `turns:` and TCP TURN URLs ([source](https://github.com/webrtc-rs/webrtc/blob/v0.21.1/src/peer_connection/transport/turn_relayer.rs)) | SCTP. A 13 Mbit/s throughput issue ([#101](https://github.com/webrtc-rs/webrtc/issues/101)) was closed in 2026 after fixes | Rust everywhere | Pre-1.0 API churn, and no TURN over TLS in the wrapper today, which hotel Wi-Fi needs |
 | str0m 0.24 (Rust, sans-IO) | Its ICE agent is standalone as [`is`](https://docs.rs/is) 0.11. It has no TURN client: the application supplies relay candidates | SCTP data channels, 128 KiB default send buffer | Rust | Good ICE, but the data channel layer is built for media servers |
 | libdatachannel and libjuice (C, C++) | libjuice relays only over UDP; TCP and TLS TURN need libnice ([DOC.md](https://github.com/paullouisageneau/libdatachannel/blob/master/DOC.md)) | usrsctp | C and C++ build per platform; Rust bindings lag (datachannel-sys 0.23 vs libdatachannel 0.24.6) | Native build pain, not a Rust core |
-| iroh 1.4 (Rust, QUIC via noq) | Own hole punching; its relay is a DERP-derived HTTPS relay, self-hostable, not TURN ([iroh-relay](https://github.com/n0-computer/iroh/blob/main/iroh-relay/src/lib.rs)) | QUIC multipath | Rust; Kotlin through uniffi, built from source | The most complete package, but it cannot use coturn or Cloudflare TURN (Rahul's pool), and its identities are Ed25519 while Android Keystore keys are P-256 |
+| iroh 1.4 (Rust, QUIC via noq) | Own hole punching; its relay is a DERP-derived HTTPS relay, self-hostable, not TURN ([iroh-relay](https://github.com/n0-computer/iroh/blob/main/iroh-relay/src/lib.rs)) | QUIC multipath | Rust; Kotlin through uniffi, built from source | The most complete package, but it cannot use coturn or Cloudflare TURN (this pool), and its identities are Ed25519 while Android Keystore keys are P-256 |
 | Keep the custom protocol over a byte stream through our own TCP or WebSocket relay | None: TCP hole punching is unreliable | TCP | Any | Every byte off the local network is relayed, and Cloudflare TURN is unusable (UDP only to peers, no RFC 6062) |
 | **Recommended:** sans-IO ICE ([`rice-proto`](https://github.com/ystreet/librice) 0.4 with [`turn-client-proto`](https://docs.rs/turn-client-proto) 0.7) plus QUIC ([`quinn`](https://github.com/quinn-rs/quinn) 0.11) carrying the existing Bridgey frames | Standard TURN over UDP, TCP and TLS (rustls) | QUIC streams, Cubic congestion control, flow control, migration | One Rust core: UniFFI on Android and macOS, native in the CLI | Recommended |
 
@@ -809,7 +775,7 @@ split the v2 core across two languages.
 `turn-client-proto`), QUIC from `quinn` 0.11, rustls with the ring provider, and the existing
 Bridgey session on QUIC stream 0.**
 
-- **The relays Rahul chose.** It is the only option that uses coturn and Cloudflare TURN as
+- **The chosen relays.** It is the only option that uses coturn and Cloudflare TURN as
   decided, with TURN over TLS on 443 for hotel Wi-Fi.
 - **Built for big files.** QUIC gives congestion control, per-stream flow control (backpressure),
   parallel streams without head-of-line blocking across files, encryption of every header, and
@@ -868,10 +834,10 @@ Pins and spike exit criteria (phase 0):
 | Platform | How |
 | --- | --- |
 | Android | `libbridgey_core.so` built with cargo-ndk for arm64-v8a (x86_64 only in debug builds, for the emulator). UniFFI Kotlin bindings; async functions become `suspend`. Callbacks: a Keystore signer (identity and node keys never leave the Keystore) and a storage adapter for MediaStore and Storage Access Framework. Runs inside the existing connection service process. |
-| macOS | Static library in an xcframework (arm64 and x86_64), UniFFI Swift bindings, Keychain signer, `NWPathMonitor` feeding network changes. |
+| macOS | Static library in an xcframework (arm64 and x86_64 in this design; the published app is Apple silicon only), UniFFI Swift bindings, Keychain signer, `NWPathMonitor` feeding network changes. |
 | CLI | The same crates, statically linked (musl on Linux). |
 | Crypto | ring for P-256 ECDH and ECDSA (DER signatures, matching Android `SHA256withECDSA` and CryptoKit), HKDF, HMAC, AES-256-GCM and SHA-256; rustls on the ring provider. The Rust tests reuse `protocol/test-vectors/crypto-v1.properties`, so all three implementations agree byte for byte. |
-| CI | The RR CI `bridgey` project gains a `rust` task (`cargo test`, `cargo clippy -D warnings`) on the GitHub-hosted Linux lane. The `android` task adds the Rust toolchain and cargo-ndk; the `macos` task builds the xcframework. |
+| CI | `cargo test` and `cargo clippy -D warnings`; the Android and macOS jobs build the core for the apps. |
 
 ## 8. Large-file transfer (`transfer.v1`)
 
@@ -994,8 +960,8 @@ State files live in app-private, no-backup storage.
 
 ### 8.8 Folders
 
-The folders spec (`docs/folders-and-settings-sync.md`, branch `rr/folders-spec`) had not been
-written when this spec was. This section follows the decisions recorded in `plan.md`:
+The folders design is in [folders-and-settings-sync.md](folders-and-settings-sync.md) and came after this one. The
+decisions this section follows:
 
 - **Where it lands.** Three destination modes. The default is "choose on the Mac while sending"
   among the phone's granted folders; the others are "phone asks each time" and "fixed default
@@ -1049,10 +1015,7 @@ an ICE restart, and the transfer resumes.
 
 ### 8.11 Later: store-and-forward and the gallery
 
-**Store-and-forward** ("deliver later when the device comes online") is out of scope. It is a
-possible future paid feature (Rahul: "if we ever decide to charge users"). R2 would cost USD 0.015
-per GB-month after 10 GB, with free egress and Class A writes at USD 4.50 per million
-([R2 pricing](https://developers.cloudflare.com/r2/pricing/)). The design stays compatible:
+**Store-and-forward** ("deliver later when the device comes online") is out of scope. The design stays compatible:
 
 - chunks are content-addressed;
 - the root hash authenticates a whole file;
@@ -1070,89 +1033,29 @@ from this layer:
 
 ## 9. Relay pool
 
-**2026-11-27:** `sin` and `sxb` are retired (their hosts closed; Rahul: "drop the Bridgey Europe and Singapore
-relays. Don't move them"), and `bom` runs on rr-dev-2 (SSD Nodes, Mumbai, 206.51.227.16) instead of oracle. The pool is
-`cf` first and `bom` as the backup. The tables below are the design as written; rows for `sin` and `sxb` are history.
 Deploy details: [connect-anywhere-deploy.md](connect-anywhere-deploy.md).
 
 ### 9.1 Members
 
-| Relay | Host | Provider and plan | Location | Provider allowance | Measured baseline (read-only, 2026-10-25) | Bridgey caps per cycle | Rate caps | IPv6 relay |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `bom` | oracle | OCI Always Free, A1 Flex 4 OCPU / 24 GB; personal tenancy, Always Free only since 2026-10-25 | Mumbai, `ap-mumbai-1` ([OCI ranges](https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json)) | 10 TB/month outbound ([Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)), shared with everything in the tenancy; inbound free ([price list](https://www.oracle.com/cloud/price-list/)) | 141 GB out since 2026-10-06 (`enp0s6`), about 0.23 TB a month | Host egress: soft 6 TB, hard 8 TB | 1 Gbit/s in total; 50 Mbit/s per session | No (no public IPv6 on the VCN today) |
-| `sin` | rb-vps | OVH VPS-2 (4 vCores, 8 GB, 75 GB) | Singapore ([ARIN: VPS-SGP2](https://rdap.arin.net/registry/ip/15.235.211.41)) | 1 TB/month quota in Asia-Pacific, "Beyond this, the bandwidth is capped at 10 Mbps" ([OVHcloud Asia VPS](https://www.ovhcloud.com/asia/vps/)) | 566 GB in and 502 GB out since 2026-07-08 (`ens3`), about 0.3 TB a month both ways | Host total (in plus out, the conservative reading): soft 700 GB, hard 900 GB | 200 Mbit/s in total; 50 Mbit/s per session | Yes |
-| `sxb` | rr-dev-1 | Contabo Cloud VPS 12 (12 vCPU, 48 GB, 400 GB), 800 Mbit/s port | Lauterbourg, France (AS51167) | "Unlimited*": "No default bandwidth cap; a fair usage policy applies" and Contabo "reserves the right to throttle affected servers" ([Contabo docs](https://docs.contabo.com/docs/servers-hosting/vps/), [help](https://help.contabo.com/en/support/solutions/articles/103000271195-are-there-any-bandwidth-or-traffic-limits-at-contabo-)) | 140 GB out since 2026-10-18 (`eth0`), about 0.6 TB a month (builds, pushes, Syncthing) | Host egress: soft 8 TB, hard 10 TB; also a 24-hour average of at most 100 Mbit/s. All tunable. | 300 Mbit/s in total; 50 Mbit/s per session; lowest traffic priority | Yes |
-| `cf` | Cloudflare Realtime TURN | One TURN key (`bridgey-relay`, made 2026-11-24) in the Round Robin Solutions account | Anycast, the nearest Cloudflare location | 1,000 GB/month free, shared with the SFU; then USD 0.05/GB; only "data sent from the Cloudflare edge to the TURN client" is billed ([FAQ](https://developers.cloudflare.com/realtime/turn/faq/), [pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/)) | 0 | Free tier only (spend cap USD 0, decision 5): soft 800 GB, hard 950 GB over the last 31 days | 40 Mbit/s per allocation (client paced) | No (relays are IPv4 only) |
+| Relay | What | Location | Limits |
+| --- | --- | --- | --- |
+| `cf` | Cloudflare Realtime TURN, first for clients that can use it | Anycast, the nearest Cloudflare location | Free tier only: soft 800 GB, hard 950 GB over the last 31 days; 40 Mbit/s per allocation, paced by the client |
+| `bom` | coturn, the backup, and the only relay for older clients | Mumbai | 50 Mbit/s per session; totals set on the host |
 
-Notes on the members:
-
-- **Contabo history.** Older Contabo pages and forum reports mention a 32 TB package and
-  throttling after sustained high use. The current terms show only fair use, so the `sxb` caps are
-  Bridgey's own conservative budget.
-- **Latency.** rr-dev-1 is about 130 ms from India. From rr-dev-1 over the tailnet, oracle answered
-  in 151 ms and rb-vps in 171 ms. `sxb` is therefore Europe's relay and India's last own fallback.
-- **rb-vps** stays a long-term pool member: the earlier plan to retire it is cancelled (Rahul,
-  2026-10-25).
-
-How Rahul can confirm the points that are still open:
-
-| Relay | Open point | How to confirm |
-| --- | --- | --- |
-| `bom` | Whether the 10 TB is tenancy-wide and which month it uses, and what happens above it on an Always Free-only tenancy | OCI Console, Billing and Cost Management, Cost Analysis, filtered on outbound data transfer. Oracle does not document the overage case ("will only charge you for resource usage above the Always Free limits" applies after an upgrade), so the hard cap must hold. |
-| `sin` | The plan bought, whether the quota counts both directions, and the reset date | OVH Control Panel, Bare Metal Cloud, Virtual private servers, rb-vps, Home: the model and the datacentre. API `GET /vps/{serviceName}` returns `model` and `offerType`. OVH removed the VPS traffic endpoints ([ovhcloud-cli #204](https://github.com/ovh/ovhcloud-cli/issues/204)), so usage is measured on the host and the direction and reset date are a support question. |
-| `sxb` | Fair-use thresholds | Contabo Customer Control Panel, Your services (product "Cloud VPS 12", port speed). The API `GET /v1/compute/instances/{id}` shows the product. Ask support by email for written fair-use thresholds. |
-| `cf` | Billing month and usage | Cloudflare dashboard, Realtime, TURN, usage; GraphQL `callsTurnUsageAdaptiveGroups` (section 11.2). |
+Two more coturn relays, in Singapore and France, ran until 27 November 2026.
 
 ### 9.2 Allowance accounting
 
-Each relay host runs `bridgey-relay-agent`, a small Rust binary in the coturn compose stack with
-host networking and `NET_ADMIN`.
-
-**What it reads:**
-
-- **nftables counters** on the relay ports, in its own table. This is the real-time count of relay
-  bytes. coturn's own traffic counters only update when a session ends.
-
-  ```text
-  table inet bridgey_relay {
-    counter relay_in {}
-    counter relay_out {}
-    chain in  { type filter hook input  priority -10; udp dport { 3478, <relay range> } counter name relay_in
-                tcp dport { 3478, 5349 } counter name relay_in }
-    chain out { type filter hook output priority -10; udp sport { 3478, <relay range> } counter name relay_out
-                tcp sport { 3478, 5349 } counter name relay_out }
-  }
-  ```
-
-- **`/proc/net/dev`** on the public interface (`enp0s6`, `ens3`, `eth0`): the host total that the
-  provider counts.
-- **coturn Prometheus** on `127.0.0.1:9641`: `turn_total_allocations`, `turn_total_traffic_*`,
-  `turn_auth_credential_failures`, `turn_packet_dropped`. Per-user labels stay off, because coturn
-  warns they leak memory with ephemeral usernames
-  ([turnserver.conf](https://github.com/coturn/coturn/blob/4.18.0/examples/etc/turnserver.conf)).
-- **Per-session bytes** from coturn's session log lines, for per-node caps. The exact log format is
-  to be checked in phase 3.
-
-**Persistence and reporting:**
-
-- It keeps cycle counters on disk (`/var/lib/bridgey-relay/cycle.json`), because nftables counters
-  reset on reboot.
-- Every 60 s it sends them to the control service: `POST /v1/relay/usage`, signed with HMAC-SHA256
-  under a per-relay agent token (header `X-Bridgey-Relay-Sig` over timestamp and body).
-
-**Fail-closed.** At the hard cap the agent itself inserts an nftables `drop` for the TURN ports.
-It does this even if the control service is unreachable, so the provider limit holds. Clients then
-fail over to another relay.
-
-Cycle reset dates are set per relay in the config. Until confirmed, all four use the 1st of the
-month, 00:00 UTC; `sin` keeps a 10% margin because its reset date is unknown.
+Cloudflare usage is counted by the control service (section 9.4). A coturn relay has fixed rate and allocation limits
+and no per-cycle accounting. A per-host relay agent that counts traffic and closes the relay at a hard cap was
+designed and not built.
 
 ### 9.3 Selection policy
 
 When a `relay.request` arrives, the control service picks one relay for both sides of the session. A node's own
 (warm) relay, asked for with `relay.warm`, is picked the same way.
 
-**Cloudflare first (Rahul, 2026-11-24).** Built:
+**Cloudflare first (2026-11-24).** Built:
 
 | Cloudflare state | A client with `relay.cloudflare` (for a session: every node on it) | Any other client |
 | --- | --- | --- |
@@ -1161,49 +1064,14 @@ When a `relay.request` arrives, the control service picks one relay for both sid
 | At or above the hard cap (950 GB), no fresh reading, a failed mint in the last 1 to 15 minutes (doubling), or `exclude` lists `cf` | Own pool | Own pool |
 
 A claim reuses the session's relay, except that a client without the capability never gets Cloudflare (it gets the
-own pool). When a mint fails the grant goes to the own pool and the session's claim follows it there. The own pool is
-chosen as before: the lowest round trip plus penalty among the coturn relays with a secret (steps 1 to 5 below are
-the full design; phase 1 built the round trip and penalty only).
-
-1. **Eligible relays:**
-   - healthy: last health check under 60 s old, and the agent reported within the last 3 minutes;
-   - not draining;
-   - under the hard cap;
-   - under the rate cap and, for `sxb`, the 24-hour average cap;
-   - allocations under the quota;
-   - not in `exclude`.
-2. **Path round trip:** `rtt = rttA(r) + rttB(r) + penalty(r)`.
-   - Clients measure RTT with three STUN binding requests to each own relay's 3478/udp and to
-     `stun.cloudflare.com` while gathering, and cache it per network for 1 hour.
-   - Penalties are config: `bom` 0, `sin` 10 ms, `sxb` 40 ms (it is the build server), `cf` 0.
-3. **Near enough:** keep relays with `rtt` at most 400 ms; if none qualify, keep them all.
-4. **Cost tier** (the design before 2026-11-24; Cloudflare now comes first while it is under its soft cap):
-   - 0: an own relay under its soft cap;
-   - 1: an own relay between soft and hard cap, only if its projection stays under the hard cap
-     until the cycle ends;
-   - 2: Cloudflare under the free-tier hard cap;
-   - 3: Cloudflare paid, under the spend cap (USD 0 by decision 5, so never).
-5. **Choice:** sort by (tier, rtt) and take the first.
-
-There is no country table and no GeoIP. Among the own relays, the one with the lowest round trip is naturally the
-regional one:
-
-| Devices in | Usual order |
-| --- | --- |
-| Anywhere, with a client that can use Cloudflare | `cf`, then the own relays below |
-| India (and the Gulf) | `bom`, then `sin`, then `sxb` |
-| South-East Asia | `sin`, then `bom` |
-| Europe | `sxb` |
-| Elsewhere | Lowest round trip |
+own pool). When a mint fails the grant goes to the own pool and the session's claim follows it there. In the own pool the
+control service picks the lowest round trip plus penalty among the coturn relays with a secret.
+There is no country table and no GeoIP.
 
 **Stickiness and failover:**
 
-- A session keeps its relay until the relay fails or crosses its hard cap.
-- On failure the client sends `relay.request` with `exclude: ["bom"]`, makes the new allocation,
-  restarts ICE, and QUIC migrates.
-- New sessions rebalance by themselves.
-- While a Dokploy or RR CI build holds rr-dev-1's build slot (`iieon-slot`), `sxb` reports
-  `draining`, if `drain_when_building = true`. No new sessions start there; existing ones continue.
+- A session keeps its relay until the relay fails.
+- On failure the client asks for another relay with `exclude` listing the failed one, and the session is raced again.
 
 ### 9.4 Cloudflare Realtime TURN
 
@@ -1238,11 +1106,10 @@ month whatever day it starts; once the billing day is confirmed, `cycle_day` set
 GB here is 10^9 bytes. No reading under an hour old means no Cloudflare grants. `/v1/status` shows the reading, the
 tier and the last mint error.
 
-**The budget (security review 1.0).** The tier alone did not hold the cap: anyone can sign in with a new node key and
+**The budget ([security review 1.0](security-review-1.0.md)).** The tier alone did not hold the cap: anyone can sign in with a new node key and
 get a warm Cloudflare credential, and a credential keeps working until it expires, after usage has crossed the hard
 cap too. So the service counts every credential out (minted, not expired, revocation not confirmed) and mints another
-only while all of them, each at `budget_kbps` (100 Mbit/s, the top of Cloudflare's per-client rate, not the client's
-pace) until the next reading plus `budget_extra_s` (5 minutes: the analytics delay, about 30 seconds, and the time an
+only while all of them, each at `budget_kbps` (40 Mbit/s, the pace clients keep to) until the next reading plus `budget_extra_s` (5 minutes: the analytics delay, about 30 seconds, and the time an
 allocation takes to stop once its credential is revoked), would still stay under `hard_gb`. Past the soft cap usage is
 read every minute. At every reading the warm credentials a node has replaced (its newest is another one) with more
 than an hour left are revoked whatever the budget: an app restart left them unused. With a fresh reading the
@@ -1250,7 +1117,7 @@ credentials beyond the budget follow: other replaced ones, then session credenti
 credential only if the budget still has no room, since sessions ride on it, the newest first within each; at the hard
 cap all of them. A stale reading stops minting and revokes nothing more. Each address (an IPv4 address or an IPv6 /64) gets at most `mints_per_ip_hour` (30) Cloudflare
 credentials an hour. Over the budget or the address limit a grant goes to the own pool. With nothing used the budget is
-63 credentials; at 400 GB, 36; past the soft cap it shrinks towards zero. The list is kept in `state_file` across
+158 credentials; at 400 GB, 91; past the soft cap it shrinks towards zero. The list is kept in `state_file` across
 restarts (a volume keeps it across deploys); without it a start assumes the budget's worth is out, expiring evenly over
 the warm lifetime. Cloudflare does not limit allocations per credential, so a client that opens several can carry more
 than the budget assumes; the minute readings and the revocations stop it within the hard cap's 50 GB margin. In the
@@ -1261,7 +1128,7 @@ the relay refuses them does it ask for warm credentials on another relay. `/v1/s
 traffic from the relay to a peer that is not a TURN client is "not part of billing"
 ([FAQ](https://developers.cloudflare.com/realtime/turn/faq/)). If only the sending device holds the
 Cloudflare allocation, the bulk direction goes from Cloudflare to the peer, and only the reverse
-acknowledgements are billed. The cost projection does not count on this: billing rules can change.
+acknowledgements are billed. The caps do not count on this: billing rules can change.
 
 **Limits:**
 
@@ -1272,27 +1139,12 @@ acknowledgements are billed. The cost projection does not count on this: billing
   allocation the core therefore asks only for public peer addresses and leaves Cloudflare's own out of the pool
   permissions; on the own pool it asks as before.
 
-**Terms caution.** The Cloudflare Realtime service terms say it may be used "to enable video call
-functionality for your Internet Properties", and forbid using it "to operate or enable any
-telecommunications service"
-([service-specific terms, 2026-09-28](https://www.cloudflare.com/service-specific-terms-developer-platform/)).
-On the other side, the docs say "You can use TURN directly in your application too"
-([what is TURN](https://developers.cloudflare.com/realtime/turn/what-is-turn/)). Relaying file
-transfers is therefore a grey area. Rahul allowed Cloudflare on 2026-10-25 (decision 1) and made it the first relay
-on 2026-11-24. The pool still works without it: removing the TURN key from the environment, or `enabled = false` on
-the `cf` relay, sends every client back to the own pool.
+**Working without Cloudflare.** Removing the TURN key from the environment, or `enabled = false` on the `cf` relay,
+sends every client back to the own pool.
 
-**One account.** Splitting relay traffic over several Cloudflare accounts to multiply the free tier
-would breach the Self-Serve Subscription Agreement:
-
-- section 2.2.1(c) forbids use "intended to circumvent Service-specific usage limits, quotas";
-- section 2.2.1(e) forbids scripted account creation
-  ([terms, last updated 2025-09-12](https://www.cloudflare.com/terms/)).
-
-The design uses a single Cloudflare account. Paid overage is cheap (USD 5 per 100 GB) and appears in
-the cost projection. Legitimately separate accounts, such as a future customer with their own
-Cloudflare TURN key, fit as "bring your own TURN credentials": a pool entry of kind `cloudflare` or
-`coturn` with its own key, caps and policy, used only by that customer's devices.
+**One account.** The service uses a single Cloudflare account. Splitting traffic over several accounts to multiply the
+free tier would breach Cloudflare's terms ([Self-Serve Subscription Agreement](https://www.cloudflare.com/terms/),
+section 2.2.1). A self-hoster can use their own TURN key.
 
 ### 9.5 Relay credentials
 
@@ -1305,7 +1157,7 @@ credential = base64(HMAC-SHA1(static-auth-secret of that relay, username))
 ```
 
 - **Secrets.** Each relay has its own `static-auth-secret`, known only to the control service and
-  that relay (vault `Keychain/Bridgey Connect`). It is rotated yearly; grants are short, so a
+  that relay. It is rotated yearly; grants are short, so a
   rotation is a coturn restart of a few seconds after the control service switches.
 - **Lifetime.** Grants last 2 hours for both coturn and Cloudflare, and clients renew at 90
   minutes. One grant can move at most 45 GB (2 h at 50 Mbit/s), which bounds abuse per grant. If
@@ -1317,29 +1169,26 @@ credential = base64(HMAC-SHA1(static-auth-secret of that relay, username))
 
 | Limit | Default (config) |
 | --- | --- |
-| Concurrent relay sessions per node | 4 |
-| Relayed bytes per node | 50 GB a day, 300 GB per rolling 30 days; then `relay.denied` `node_capped` |
-| Relay grants per node | 30 an hour |
+| Concurrent relay sessions and relayed bytes per node | Designed (4 sessions; 50 GB a day, 300 GB per 30 days), not built |
+| Relay grants per node | 120 an hour |
 | Per-session bandwidth | 50 Mbit/s each direction on own relays (`max-bps=6250000`); 40 Mbit/s on Cloudflare |
-| Relay totals (`bps-capacity`) | `bom` 1 Gbit/s, `sin` 200 Mbit/s, `sxb` 300 Mbit/s |
-| Allocations (`total-quota`) | `bom` 2,000, `sin` 300, `sxb` 300; `user-quota` 2 per username |
-| Proof of work | Off; 16 bits when new nodes exceed 100 an hour; 20 bits under attack |
-| Bans | By node key hash, or temporarily by IPv4 /24 or IPv6 /48 with an expiry, from the ops view |
-| Trusted nodes | `trusted_nodes` in config (Rahul's own devices, if he wants) lifts the per-node caps, never the relay caps |
+| Relay totals (`bps-capacity`) and allocations (`total-quota`) | Set per relay host ([connect-anywhere-deploy.md](connect-anywhere-deploy.md#3-the-relays)); `user-quota` 2 per username |
+| Proof of work | Off (`pow_bits`) |
 
 ### 9.7 coturn configuration
 
 coturn 4.18.0 (2026-09-08), image `coturn/coturn:4.18.0` pinned by digest. Host networking, as
 coturn recommends for large port ranges
-([docker README](https://github.com/coturn/coturn/blob/4.18.0/docker/coturn/README.md)). Example for
-`bom`:
+([docker README](https://github.com/coturn/coturn/blob/4.18.0/docker/coturn/README.md)). The design's settings are
+below; what runs is [`turnserver.conf.template`](../server/relay/turnserver.conf.template), which has no TLS listener
+and no Prometheus:
 
 ```text
 listening-port=3478
 tls-listening-port=5349
 listening-ip=<private address>
 relay-ip=<private address>
-external-ip=92.4.95.94/<private address>
+external-ip=<public address>/<private address>
 min-port=50000
 max-port=59999
 realm=bridgey
@@ -1386,234 +1235,15 @@ What these settings mean:
 - `denied-peer-ip` blocks private, carrier-NAT, tailnet (100.64.0.0/10) and Docker
   (172.16.0.0/12) ranges, so nobody can use the relay to reach internal networks.
 
-For `sin` and `sxb`, the relay range is 60000 to 61999, with the `total-quota` and `bps-capacity`
-values from section 9.6.
-
-Compose sketch (`server/relay/compose.yml` in this repo, unbranded):
-
-```yaml
-services:
-  coturn:
-    image: coturn/coturn:4.18.0@sha256:<pinned digest>
-    network_mode: host
-    restart: unless-stopped
-    entrypoint: ["/usr/local/bin/bridgey-relay-agent", "exec-coturn"]   # renders the config into tmpfs
-    volumes: [relay-state:/var/lib/bridgey-relay, ./bridgey-relay-agent:/usr/local/bin/bridgey-relay-agent:ro]
-    tmpfs: [/run/coturn]
-    environment: [TURN_SECRET]
-    cpus: "${COTURN_CPUS}"        # bom 3.0, sin 1.0, sxb 1.5
-    mem_limit: 512m
-  relay-agent:
-    image: ghcr.io/round-robin-solutions/bridgey-relay-agent:<version>
-    network_mode: host
-    cap_add: [NET_ADMIN]
-    restart: unless-stopped
-    environment: [RELAY_ID, CONTROL_URL, AGENT_TOKEN, HOST_IFACE]
-    volumes: [relay-state:/var/lib/bridgey-relay]
-volumes:
-  relay-state: {}
-```
+The compose file is [`server/relay/compose.yml`](../server/relay/compose.yml).
 
 ### 9.8 Ports and firewalls
 
-| Host | Open to the internet | Where | Notes |
-| --- | --- | --- | --- |
-| oracle (`bom`) | 3478/udp, 3478/tcp, 5349/tcp, 50000-59999/udp | OCI VCN security list or a network security group, plus host iptables | Check the host rules before opening: Oracle's Ubuntu images ship restrictive iptables rules, and this host already opens ports for RustDesk and Traefik. 9641 stays on localhost. Optional later: TURN over TLS on 443 through a Traefik TCP router with `HostSNI(`turn-in.roundrobin.in`)` passthrough. |
-| rb-vps (`sin`) | 3478/udp, 3478/tcp, 5349/tcp, 60000-61999/udp | Host firewall | 443 belongs to host nginx, so TURN over TLS on 443 comes from Cloudflare |
-| rr-dev-1 (`sxb`) | 3478/udp, 3478/tcp, 5349/tcp, 60000-61999/udp | Host firewall (Contabo's panel firewall is optional) | Plus traffic shaping (section 9.10) |
-| rr-web | Nothing new: `connect.roundrobin.in` and `bridgey-ops.roundrobin.in` go through host nginx on 443 | | |
-| Servers running a CLI node | 42458/udp, optional | Provider and host firewall | Lets phones behind hard NAT reach the server directly; otherwise sessions use a relay ([agent-cli.md](agent-cli.md#network)) |
-
-DNS: `turn-in`, `turn-sg` and `turn-eu.roundrobin.in` as DNS-only A records (AAAA for `sg` and
-`eu`) in the Round Robin Cloudflare zone. TURN cannot pass Cloudflare's proxy.
-
-### 9.9 Deployment, approvals and AGENTS.md exceptions
-
-Everything below is a server change or spending decision. Nothing happens before Rahul approves,
-and every exception goes into `AGENTS.md` "Approved exceptions" and `context/DEPLOYMENT.md` when
-deployed.
-
-| Host | Deployment | Approval or exception needed |
+| Host | Open to the internet | Notes |
 | --- | --- | --- |
-| rr-web | `bridgey-rendezvous` as a normal production app through Round Robin Dokploy (the one path: build on rr-dev-1, GHCR, deploy, `/health/ready` gate); host nginx vhosts and certbot for `connect.roundrobin.in`; Dokploy domain plus Cloudflare Access for `bridgey-ops.roundrobin.in` | No exception for the app. `MIGRATE_ON_START=1` is listed as a deliberate rule-5 exception (single SQLite writer), like the Forms relay. DNS records in the Round Robin zone. |
-| oracle (`bom`) | Compose stack "Bridgey relay (bom)" in the personal Dokploy | Opening the relay ports in the OCI security list and host firewall. Adding coturn to `DEPLOYMENT.md` "Third-party pinned images" and the stack to "Compose stacks". The optional Traefik TCP router for 443 is its own change. |
-| rr-dev-1 (`sxb`) | It is the Dokploy build server (`rr-dev-1-builder`), not a deploy server, and DEPLOYMENT.md says it has "No production apps" | Exception, for example: "2026-1x-xx: Bridgey relay (coturn + relay agent) on rr-dev-1 as a compose stack, host network, CPU 1.5, 512 MiB, relay traffic capped at 300 Mbit/s and in the lowest traffic class, drains while the build slot is busy. Rahul: <quote>." Choose between registering rr-dev-1 as a deploy-type server in the personal Dokploy, or a plain compose stack like the reels-worker exception. Plus the firewall and `tc` changes. |
-| rb-vps (`sin`) | Dokploy was removed on 2026-10-08, and rb-vps runs "never production apps" | Exception for a public relay: attach rb-vps to the personal Dokploy as a deploy server, or run a plain compose stack. Record in DEPLOYMENT.md and plan.md that its retirement is cancelled (Rahul, 2026-10-25). Plus firewall changes. |
-| Cloudflare | One Realtime TURN key in the Round Robin Solutions account (`POST /accounts/{id}/calls/turn_keys`; `bridgey-relay`, made 2026-11-24), a user API token with Account Analytics Read on that account only for the usage reading; a Zero Trust organisation for Access | Free tier only (decision 5); no payment method or billing setting changed. Access is free for under 50 users ([Access plans](https://www.cloudflare.com/sase/products/access/)). |
-| Vault | `Keychain/Bridgey Connect`: TURN secrets per relay, relay agent tokens, Cloudflare TURN key ID and API token, Access audience tag, Telegram (reuse `@rahul_deploy_bot`) | Rule 1 of AGENTS.md |
-
-### 9.10 Protecting rr-dev-1 builds
-
-1. **CPU and memory.** coturn is limited to 1.5 CPUs and 512 MiB with a low CPU share; the relay
-   agent to 0.25 CPU.
-2. **Total rate.** Relay traffic is capped at 300 Mbit/s (`bps-capacity=37500000`) of the
-   800 Mbit/s port.
-3. **Traffic class.** `tc` HTB on `eth0` puts relay source ports in the lowest-priority class, so
-   build pushes to GHCR, pulls and Syncthing always win.
-4. **Sustained rate.** When the 24-hour average passes 80 Mbit/s, the control service stops
-   assigning new sessions to `sxb`; the limit is 100 Mbit/s.
-5. **Penalty.** `sxb` carries a 40 ms selection penalty, so only Europe, or overflow, lands there.
-6. **Draining.** `drain_when_building` makes `sxb` drain while a build runs.
-
-## 10. Cost projection
-
-Since 2026-11-24 Cloudflare carries relay traffic first, up to its hard cap of 950 GB a month, and the own pool takes
-the rest; the totals below still hold, because Cloudflare never goes past its free tier.
-
-Conservative assumptions (memory note "frugal by default"):
-
-| Assumption | Value | Basis |
-| --- | --- | --- |
-| Traffic away from home per active pair (phone plus Mac or CLI) | 20 GB a month; Rahul himself 200 GB | Blip-like use: photos, videos, folders. High on purpose. |
-| Share of that traffic needing a relay | 40% base, 60% in the sensitivity rows | Tailscale estimates direct "over 90% of the time" on typical networks ([blog](https://tailscale.com/blog/how-nat-traversal-works)). In India, Tailscale reports Jio and Airtel residential CGNAT as commonly symmetric ([Peer Relays post](https://tailscale.com/blog/peer-relays-international-networks)); IPv6 on Jio and Airtel mobile (88% to 93%) works the other way. |
-| Overhead | +5% (QUIC, TURN headers, acknowledgements) | |
-| Counting | Once at the relay's egress (both sides on the same relay). `sin` counts in and out. | Section 9.3 |
-| Regional mix | India 70%, South-East Asia 15%, Europe and the rest 15% | Rahul's users are mostly in India |
-| Cloudflare | Every relayed byte billed (the "server-to-peer not billed" saving ignored) | Section 9.4 |
-
-Own pool capacity per month at the hard caps, minus the measured baseline:
-
-| Relay | Capacity |
-| --- | --- |
-| `bom` | 8 - 0.25 = 7.75 TB |
-| `sin` | (900 - about 300 GB) / 2 = 0.3 TB, because in and out both count |
-| `sxb` | 10 - 0.6 = 9.4 TB |
-| **Total own** | **17.45 TB**, plus Cloudflare's 1 TB free |
-
-| Scenario | Active pairs | Away-from-home traffic | Relayed (40%, +5%) | Own pool takes | Cloudflare | Cloudflare USD a month |
-| --- | --- | --- | --- | --- | --- | --- |
-| A. Rahul only | 1, plus CLIs | 0.2 TB | 0.08 TB | All, on `bom` | 0 | 0 |
-| B. Early users | 100 | 2 TB | 0.84 TB | All | 0 | 0 |
-| C. Growing | 1,000 | 20 TB | 8.4 TB | All: India 5.9 TB on `bom` (under its 6 TB soft cap); South-East Asia 1.3 TB, of which `sin` takes 0.3 TB, `bom` about 0.1 TB up to its soft cap, and `sxb` the rest; Europe and the rest 1.3 TB on `sxb` | 0 | 0 |
-| D. Larger | 2,500 | 50 TB | 21 TB | 17.45 TB | 3,550 GB: 1,000 free, 2,550 paid | 127.50 |
-| E. Much larger | 5,000 | 100 TB | 42 TB | 17.45 TB | 24,550 GB: 23,550 paid | 1,177.50 |
-| C at 60% relay | 1,000 | 20 TB | 12.6 TB | All (India 8.8 TB: `bom` 7.75, the rest on `sxb`) | 0 | 0 |
-| D at 60% relay | 2,500 | 50 TB | 31.5 TB | 17.45 TB | 14,050 GB: 13,050 paid | 652.50 |
-
-For comparison, Cloudflare only, with no own relays, at the same 40%:
-
-| Scenario | Cloudflare USD a month |
-| --- | --- |
-| B | 0 (inside the free tier) |
-| C | 7,400 GB paid, 370 |
-| D | 20,000 GB paid, 1,000 |
-
-The own pool removes about USD 370 a month at scenario C.
-
-**Fixed monthly costs: USD 0 extra.**
-
-- oracle is Always Free; Contabo and OVH are already paid.
-- The control service uses about 256 MiB on rr-web.
-- Cloudflare Access is free for fewer than 50 users; Telegram is free; the domains exist.
-
-What the numbers mean:
-
-- **Up to about 1,000 active pairs, relaying is free.** With a USD 5 spend cap, Cloudflare stops
-  at 1,100 GB a month. In scenario D that would leave about 2.45 TB without a relay, so before D
-  arrives, either raise the cap or add capacity.
-- **Cheapest next capacity.** Upgrading the personal Oracle tenancy to Pay As You Go keeps the
-  10 TB free and bills Asia-Pacific egress at USD 0.025/GB above it
-  ([Oracle price API, part B93455](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD&partNumber=B93455)),
-  half Cloudflare's price. DEPLOYMENT.md records this as Rahul's decision. If South-East Asia
-  grows, a cheap Singapore relay would keep it off `sxb`.
-- **Trigger to grow:** the projected relayed bytes pass 80% of the own pool's hard caps two months
-  running.
-
-## 11. Dashboard and alerts
-
-### 11.1 Recommendation: an ops view inside the control service
-
-**Recommendation: a small ops view served by the control service at
-`https://bridgey-ops.roundrobin.in`, behind Cloudflare Access with Google sign-in for
-info@roundrobin.in only.** It copies the RR CI *pattern* (Access, JWT check, Telegram path), not
-RR CI's code. Reasons:
-
-- **The data is already there.** The control service holds usage, health, grants and Cloudflare
-  usage, so there is nothing new to deploy, back up or keep in sync.
-- **Separate concerns.** Bridgey's relays are product infrastructure for Round Robin users. RR CI
-  is a private build tool on the personal domain, and its deploys should not touch Bridgey
-  monitoring, nor the other way round.
-- **Separate failure domains.** RR CI runs on oracle, the same host as `bom`. The control service
-  on rr-web stays up when oracle is down, which is exactly when the dashboard matters.
-
-The fallback when Access is unavailable is a tailnet listener with a bearer token, as RR CI has.
-
-### 11.2 Metrics and sources
-
-| Metric | Source | Granularity |
-| --- | --- | --- |
-| Relay bytes in and out per relay; host totals; percentage of soft and hard cap this cycle; projected end of cycle (trend of the last 7 days) | Relay agent (nftables, `/proc/net/dev`) | 60 s, stored as 5-minute samples |
-| Current Mbit/s, active allocations, sessions, CPU, dropped packets, authentication failures | Relay agent, coturn Prometheus | 60 s |
-| Health: STUN round trip to 3478/udp; synthetic TURN allocate every 5 minutes; agent freshness | Control service probes | 60 s / 5 min |
-| Cloudflare egress and ingress this month, free-tier percentage, projected spend, concurrent connections | GraphQL `callsTurnUsageAdaptiveGroups` (`egressBytes`, `ingressBytes`, `concurrentConnections`, by `keyId` and `customIdentifier`) ([analytics](https://developers.cloudflare.com/realtime/turn/analytics/)) | Hourly. The data is sampled, so budgets add a 10% margin. |
-| Nodes online, presence sockets, sessions signalled per hour, relay grants per hour, relay rate (grants per session), relay by region | Control service | 5 min |
-| Route mix, connect success, time to connect (median, 95th percentile), NAT classes | Optional anonymous reports, only if Rahul enables them (open question 7) | Hourly |
-| Credential issuance, rate-limit hits, proof of work level, bans | Control service | 5 min |
-
-Retention is as in section 6.7: 5-minute samples for 35 days, hourly for 13 months, daily kept.
-
-Views:
-
-- **Overview:** one card per relay, with an allowance bar marked at soft and hard cap and the
-  projection, plus health, Mbit/s and sessions. A Cloudflare card shows free tier, paid GB and
-  spend.
-- **Connections:** aggregates only.
-- **Abuse:** top node hashes by bytes, proof of work, bans.
-- **Alerts:** current and history.
-- **Config:** read-only.
-
-There are no per-user pages: devices appear only as key hashes in the abuse view.
-
-### 11.3 Access control
-
-1. **Cloudflare Access.** An application on `bridgey-ops.roundrobin.in` with the Google identity
-   provider and the policy email equals `info@roundrobin.in`.
-2. **JWT check.** On every ops request the service verifies the `Cf-Access-Jwt-Assertion` header:
-   RS256, `kid` matched against `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`,
-   `aud` equal to the application's AUD tag, `iss` equal to the team domain
-   ([validating JWTs](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)).
-3. **Separate listener.** Ops routes are served only on the ops hostname's listener, never on
-   `connect.roundrobin.in`.
-4. **Admin actions.** Drain a relay, ban a node, change a cap: these need the same JWT plus a CSRF
-   token, and every one is written to the alert history.
-
-### 11.4 Alerts that never scale with users
-
-Alerts fire only on infrastructure symptoms and on aggregates with minimum sample sizes. Never per
-user, device or transfer.
-
-| Key | Severity | Fires when | Re-notify while firing |
-| --- | --- | --- | --- |
-| `control.down` | Page | `/health` fails 3 checks in 3 minutes. Checked from outside by the `bom` relay agent, which sends to Telegram directly, so a down control service still alerts. | 6 h |
-| `region.down:<relay>` | Page | The only own relay near most of its traffic is down for 5 minutes and Cloudflare is not available | 6 h |
-| `relay.down:<relay>` | Warn | Health fails for 5 minutes | 24 h |
-| `relay.allowance:<relay>` | Warn at 80% and 95%; page at 100% if no other relay has headroom | Cycle usage against the hard cap | On a new threshold only |
-| `relay.projection:<relay>` | Warn | Projected to pass the hard cap before the cycle ends | Once per cycle |
-| `cloudflare.free` | Warn | 80% of the free tier | On a new threshold only |
-| `cloudflare.spend` | Warn at 50%; page at 100% (Cloudflare grants stop) | Spend against the monthly cap | On a new threshold only |
-| `control.errors` | Warn | 5xx responses above 1% over 10 minutes, with at least 200 requests | 24 h |
-| `connect.relay_rate` | Warn | Relay grants above 60% of sessions over 1 hour, with at least 50 sessions | Daily at most |
-| `connect.failures` | Warn | More than 50 failed connects per 1,000 sessions over 1 hour, with at least 100 sessions (only if anonymous reports are on) | Daily at most |
-| `abuse.*`, `secret.age`, new nodes per day | Info | Proof of work turned on, bans, TURN secret older than 365 days | Daily digest only |
-
-How alerts are delivered:
-
-- **One state machine per key:** inactive, pending (the "for" period), firing, resolved. Bridgey
-  sends one message on firing and one on resolved, and re-notifies only on the interval above or
-  when severity rises.
-- **Grouping.** Alerts that fire within 60 s of each other, with the same group (relay or region),
-  go in one message.
-- **Global limit.** At most 6 messages an hour and 30 a day. Beyond that, one message an hour says
-  "N more alerts suppressed, see the dashboard".
-- **Daily digest** at 09:00 IST (03:30 UTC): info items, each relay's cycle percentage, Cloudflare
-  GB and spend, aggregate connection health.
-- **Severity.** Pages only for outages users feel. Warn messages go out normally. Info goes only
-  into the digest.
-- **Implementation:** a small in-house equivalent of Alertmanager's `group_by`, `group_wait`,
-  `repeat_interval` and inhibition, inside the control service. It sends through the same Telegram
-  path as RR CI (`rrci/outbound.py`: Bot API `sendMessage` to `@rahul_deploy_bot`'s chat, text
-  capped at 3,500 characters). A full Prometheus and Alertmanager pair would cost two more
-  containers for no gain at this size. If one is added later, these rules map one to one.
+| A coturn relay | 3478/udp and the relay range, 61000-62999/udp by default | The range stays above Linux's ephemeral ports. TURN cannot pass an HTTP proxy, so its DNS record must be DNS-only. Add the [relay host firewall rule](connect-anywhere-deploy.md#3-the-relays) |
+| The control service | 443/tcp, behind a reverse proxy | |
+| Servers running a CLI node | 42458/udp, optional | Lets phones behind hard NAT reach the server directly; otherwise sessions use a relay ([agent-cli.md](agent-cli.md#network)) |
 
 ## 12. Onboarding and UX
 
@@ -1641,7 +1271,7 @@ Run during onboarding and from Settings; it takes up to 5 s.
 | --- | --- |
 | UDP works | STUN binding to the nearest own relay and to `stun.cloudflare.com:3478` |
 | NAT mapping | Same mapped port from both servers means an easy NAT; different ports mean a hard one |
-| IPv6 | A global IPv6 address, plus a STUN binding over IPv6 to `sin` or `sxb` |
+| IPv6 | A global IPv6 address |
 | Relay over TLS | TCP and TLS reachability of 443 (Cloudflare) and 5349 (own) |
 | Path to a paired device | If one is online, a full connect, then the route that won |
 | VPN present | A Tailscale or other VPN interface |
@@ -1673,7 +1303,7 @@ service mandatory", "End-to-end encrypted off-LAN relay with direct connections 
 "Resume verified transfers after network interruption or application restart", "Resumable
 content-addressed transfers with end-to-end integrity verification", "QR-assisted pairing", "One-time
 remote permissions, including grants limited to a single session or time window" and "A private
-per-device audit log" ([README](../README.md#roadmap)). The architecture document already says
+per-device audit log" ([upstream README](https://github.com/singeol/bridgey#readme)). The architecture document already says
 "QUIC can be introduced later without changing plugin message contracts". This design keeps to that.
 
 How it stays upstream-friendly:
@@ -1684,8 +1314,8 @@ How it stays upstream-friendly:
   `CONNECT_CONTROL_URL=wss://connect.roundrobin.in/v1/ws`. An upstream build ships with no control
   service. LAN and private-network routes still work, and direct and relay routes start working
   once a user enters a self-hosted URL.
-- **Self-hostable.** `server/` holds the rendezvous service, the relay agent and one compose file
-  (rendezvous plus coturn), all MIT. Cloudflare is just one optional provider entry.
+- **Self-hostable.** `server/` holds the control service's image and settings and the coturn compose file, all MIT.
+  Cloudflare is just one optional provider entry.
 - **Optional** and off by default upstream; nothing in a LAN-only setup changes.
 
 What to offer upstream, in this order:
@@ -1700,52 +1330,29 @@ Risk: upstream may not want a Rust library inside its Kotlin and Swift apps. The
 implemented natively (Network.framework has QUIC on macOS 12 and later); the Rust core is offered,
 not required.
 
-## 14. Phased build plan
-
-Sizes are relative: S is about 1 unit, M about 2 to 3, L about 4 to 6. One unit is roughly one
-focused week.
-
-| Phase | What | Size | Needs | Done when |
-| --- | --- | --- | --- | --- |
-| P0. Spike | QUIC over ICE over TURN in Rust; pick `rice-proto` or `is`; Android build; size and throughput measured | S | | Section 7.3 exit criteria met |
-| P1. Routes and learned addresses | Rust core skeleton and UniFFI in both apps; QUIC tunnel with channel binding; QUIC on LAN between edition devices; direct dial to learned LAN and VPN addresses; route manager with upgrades; `connect.setup`, `connect.addresses`; route chip in the UI | L | P0 | Phone and Mac reach each other over Tailscale with no control service; LAN QUIC at least as fast as today's TCP; coming home moves the session to LAN within 60 s |
-| P2. Direct over the internet | Control service (presence, sealed signalling, node auth) on staging and production; STUN, IPv6, hole punching; in-band ICE restarts; network check and onboarding step; remote pairing by QR code | L | P1 | Phone on Jio or Airtel data and Mac on home broadband connect directly where the NATs allow; presence costs at most 2% battery a day |
-| P3. Relay pool, credentials, dashboard | coturn on `bom` first, then `sin` and `sxb` after approval; relay agent; selection; caps; Cloudflare provider; abuse limits; ops view; alerts | L | P2 | Any pair of networks connects, UDP-blocked included (TLS on 443); caps proven on staging with tiny limits; alert grouping and limits proven with a fault drill |
-| P4. Resumable transfer | `transfer.v1` in the core; storage adapters (MediaStore, Storage Access Framework, macOS, CLI); parallel streams; resume after reconnect and restart; folders per the folders spec; Android service and UIDT path; `files.v1` fallback | L | P1 (LAN); P3 for every network | A 20 GB phone-to-Mac transfer over a relay survives 3 forced drops and an app kill, re-sending at most 4 MiB per drop; LAN at least 30 MB/s |
-| P5. CLI phase 1 | Headless node; pair by QR; `send`, `clip`, `notify`, `ask` and `wait`, `ring`, `battery`, `status`; JSON and exit codes; grants, rate limits and audit log on Android; tarball and Homebrew | M | P2; P4 for large resumable sends; P3 for phones on UDP-blocked networks | An agent on rr-dev-1 asks "Approve / Deny" and gets Rahul's answer; a fresh CLI device has nothing granted |
-| P6. CLI phase 2 | Daemon (systemd, launchd); inbox for files from the phone; clipboard watch; `watch` event stream; MCP server mode; notification reading behind its own grant; time-window grants; `.deb`; self-update from the channel feeds | M | P5 | |
-
-The total is roughly 25 to 35 units for P0 to P4 and 4 to 6 for P5 and P6.
-
-This matches Rahul's build order: Connect anywhere is step 3 (P0 to P4), the CLI step 4 (P5 and
-P6). P5 can start right after P2 for agents on servers with public addresses (rr-dev-1, oracle):
-a phone behind CGNAT can reach a public server directly, so these need no relay.
-
 ## 15. Risks
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | Indian CGNAT mostly hard, so more relaying than assumed | Bandwidth use and cost | IPv6 first; port mapping on home routers (phase 2 stretch); 60% sensitivity row in the cost table; caps |
 | Jio's aggressive UDP timeouts | Drops, battery | 15 s keep-alives only while a session is active; 5-minute idle close |
-| Battery cost of presence and keep-alives | Users switch it off | Adaptive keep-alive; measured exit criterion; FCM or UnifiedPush wake-ups considered later (open question 8) |
-| Cloudflare terms scope Realtime to "video call functionality" | Cloudflare backup could be refused | Own pool first; Cloudflare behind a provider interface; ask Cloudflare or accept the risk (open question 1) |
-| Oracle overage behaviour undocumented for Always Free-only tenancies | Unexpected bill or block | Hard cap at 8 of 10 TB, enforced locally fail-closed; cost analysis check |
-| rb-vps quota: 1 TB with a 0.3 TB baseline, direction and reset date unknown | 10 Mbit/s throttle also hurts rb-vps's other jobs | Host-total cap at 900 GB, counting both directions; ask OVH |
-| Relay starves rr-dev-1 builds | Slow releases | Section 9.10 |
+| Battery cost of presence and keep-alives | Users switch it off | Adaptive keep-alive; measured exit criterion; FCM or UnifiedPush wake-ups considered later |
+| Cloudflare becomes unavailable to the service | No first relay | Cloudflare sits behind a provider interface; every client can use the own pool |
+| A relay host runs over its traffic allowance | Throttling or a bill | `bps-capacity` and `total-quota` per host; hard caps on Cloudflare |
 | Rust core inside both apps (UniFFI, async, JNI, size, CI time) | Delays P1 | P0 spike measures; transport-only core first; existing LAN TCP stays as fallback |
 | Library maturity (`rice-proto` 0.4 with "initial TURN support"; quinn 0.12 API change) | Rework | Sans-IO lets us swap ICE crates; wrap quinn's socket trait; pin versions |
-| UDP blocked (hotels, offices) | No direct route | TURN over TLS on 443 through Cloudflare; optional 443 on `bom` via SNI passthrough |
-| Abuse of an open-source app's free relays | Allowance used up | Node keys, proof of work, per-node caps, bans, hard caps |
-| Control service is a single point for off-LAN reachability | No new remote sessions while it is down | LAN and VPN routes keep working; relayed sessions survive up to 2 h; external alert |
+| UDP blocked (hotels, offices) | No direct route | TURN over TLS on 443 through Cloudflare |
+| Abuse of an open-source app's free relays | Allowance used up | Node keys, proof of work, per-node caps, hard caps |
+| Control service is a single point for off-LAN reachability | No new remote sessions while it is down | LAN and VPN routes keep working; relayed sessions survive up to 2 h |
 | New attack surface (UDP listener, signalling, QUIC parsing) | Security | Limits before parsing, QUIC Retry, fuzzing, security review before release |
-| macOS firewall prompt for an ad-hoc-signed app listening on UDP | Confusing first run | Test on both Macs; the existing local network permission flow |
+| macOS firewall prompt for an ad-hoc-signed app listening on UDP | Confusing first run | Test on more than one Mac; the existing local network permission flow |
 | Upstream declines | The edition diverges | Keep it optional and unbranded; edition-only until accepted |
 
 ## 16. Testing on real devices and networks
 
 Unit and simulation tests come first: sans-IO ICE with virtual NAT types (easy, hard, UDP blocked,
 IPv6 firewall), QUIC migration, resume with killed processes, and protocol fuzzing. Then the
-real-world matrix, which needs Rahul's OnePlus 11, the personal Mac, the work Mac, a second SIM or
+real-world matrix, which needs a phone, two Macs, a second SIM or
 hotspot and a few public networks:
 
 | Case | Expected |
@@ -1753,90 +1360,29 @@ hotspot and a few public networks:
 | Phone on Jio 5G, Mac on home broadband (JioFiber or Airtel) | Direct over IPv6 where possible; otherwise relay `bom` |
 | Phone on Airtel 4G, Mac on a hotspot from another phone (CGNAT on both sides) | Relay, with one allocation where possible |
 | Hotel, airport or cafe Wi-Fi with a captive portal and UDP blocked | TURN over TLS on 443 (Cloudflare) |
-| Office Wi-Fi (work Mac) | Direct or relay; record the NAT class |
+| Office Wi-Fi | Direct or relay; record the NAT class |
 | Tailscale on both, phone VPN on | Private network route with no control service |
 | Walk out of home mid-transfer (Wi-Fi to mobile), then come back | Resumes on direct or relay, then upgrades to LAN within 60 s |
 | Airplane mode for 2 minutes; app killed; phone rebooted; Mac sleep and wake | Each resumes the transfer with at most 1 chunk per stream re-sent |
 | Screen off for 1 hour with presence on; 24 hours of normal use | Battery Historian under 2% a day for presence; transfers continue under Doze |
-| CLI on rr-dev-1 (France) and oracle (Mumbai), phone on Jio | `ask` round trip; direct path to the public server |
-| Stop coturn on `bom` mid-transfer | Moves to `sin` or `cf` within 10 s; transfer continues |
-| Staging relay with a 1 GB hard cap | Soft-cap shift, hard-cap fail-closed, alerts once each, grouped |
+| CLI on servers in France and Mumbai, phone on Jio | `ask` round trip; direct path to the public server |
+| Stop the relay in use mid-transfer | Moves to another relay within 10 s; transfer continues |
 | 20 GB file and a folder of 10,000 small files, both directions | Throughput targets of section 8.1 |
 | An upstream Bridgey client | Today's LAN TCP, unchanged |
 
-## 17. Open questions for Rahul
-
-1. **Cloudflare terms.** Realtime is scoped "to enable video call functionality". Should the
-   Cloudflare backup go ahead as is, wait until we have asked Cloudflare, or stay off?
-2. **Cloudflare monthly spend cap** after the free 1,000 GB: USD 0 (free tier only), USD 5
-   (about 100 GB), or more?
-3. **Where the control service runs:** rr-web (proposed: production path, separate from the
-   relays) or oracle (keeps Bridgey off production)?
-4. **Hostnames:** `connect.roundrobin.in`, `bridgey-ops.roundrobin.in` and
-   `turn-in`/`turn-sg`/`turn-eu.roundrobin.in`, or a Bridgey domain?
-5. **Ops dashboard sign-in:** a new free Zero Trust organisation on the Round Robin Cloudflare
-   account, or the existing personal team that protects ci.rbansal.xyz?
-6. **Relays on rr-dev-1 and rb-vps:** approve the exceptions. For each, should it be registered as
-   a Dokploy deploy server, or run as a plain compose stack?
-7. **Anonymous connection reports** (route type, success, NAT class, nothing else) for the
-   dashboard's failure metrics: on by default in the edition, opt-in, or never? Upstream promises
-   no telemetry.
-8. **Reachable while idle:** should the phone keep its presence connection whenever "Away from
-   home" is on (needed for agents to reach it), and should push wake-ups (FCM or UnifiedPush) be
-   considered later?
-9. **Per-device relay caps for everyone:** 50 GB a day and 300 GB per 30 days? Should your own
-   devices be marked trusted (uncapped)?
-10. **Large transfers on mobile data:** default "Ask above 500 MB"?
-11. **Oracle budget:** is a hard cap of 8 of 10 TB right, given everything else on oracle shares
-    the 10 TB?
-
-Calls made in this spec without asking (please review):
-
-- QUIC is used on LAN between edition devices too, not only off the local network.
-- 1 MiB chunks; 4 streams (8 on LAN).
-- 2-hour relay grants.
-- The control service on a DNS-only hostname.
-- The ops view inside the control service rather than in RR CI.
-- "Away from home" placed under "Devices and permissions".
-- RTT-based relay choice with penalties instead of a country table.
-- `sin` counted in both directions.
-- A 40 ms penalty and build-time draining for `sxb`.
-
 ## 18. Sources
 
-**Read locally:**
-
-- `README.md`, `docs/protocol.md`, `docs/architecture.md`, `SECURITY.md`, `docs/rr-edition.md`,
-  `android/app/src/main/AndroidManifest.xml`, `PairingCoordinator.kt`, `ProtocolCrypto.swift`.
-- `outputs/bridgey/plan.md`, `context/DEPLOYMENT.md`, `AGENTS.md`, and rr-ci `rrci/outbound.py`.
-- Interface counters on oracle, rb-vps and rr-dev-1, and tailnet latency from rr-dev-1, read-only
-  on 2026-10-25.
-
-External sources, read 2026-10-25 unless dated:
+Read 2026-10-25 unless dated:
 
 | Topic | Sources |
 | --- | --- |
 | T3 Connect | [remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md) |
 | Cloudflare Realtime TURN | [overview](https://developers.cloudflare.com/realtime/turn/), [FAQ](https://developers.cloudflare.com/realtime/turn/faq/), [credentials](https://developers.cloudflare.com/realtime/turn/generate-credentials/), [analytics](https://developers.cloudflare.com/realtime/turn/analytics/), [RFC matrix](https://developers.cloudflare.com/realtime/turn/rfc-matrix/), [what is TURN](https://developers.cloudflare.com/realtime/turn/what-is-turn/), [pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) |
-| Cloudflare terms | [service-specific terms](https://www.cloudflare.com/service-specific-terms-developer-platform/), [Self-Serve Subscription Agreement](https://www.cloudflare.com/terms/) |
-| Other Cloudflare | [R2 pricing](https://developers.cloudflare.com/r2/pricing/), [Access JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/), [Access plans](https://www.cloudflare.com/sase/products/access/) |
-| Oracle | [Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm), [price list](https://www.oracle.com/cloud/price-list/), [public IP ranges](https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json) |
-| Contabo | [VPS docs](https://docs.contabo.com/docs/servers-hosting/vps/), [traffic limits](https://help.contabo.com/en/support/solutions/articles/103000271195-are-there-any-bandwidth-or-traffic-limits-at-contabo-), [API](https://api.contabo.com) |
-| OVHcloud | [Asia VPS](https://www.ovhcloud.com/asia/vps/), [Singapore VPS](https://www.ovhcloud.com/en-sg/vps/), [API schema](https://eu.api.ovh.com/1.0/vps.json), [ovhcloud-cli #204](https://github.com/ovh/ovhcloud-cli/issues/204), [ARIN RDAP 15.235.211.41](https://rdap.arin.net/registry/ip/15.235.211.41) |
+| Cloudflare terms | [Self-Serve Subscription Agreement](https://www.cloudflare.com/terms/) |
+| Other Cloudflare | [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
 | coturn | [repository](https://github.com/coturn/coturn), [4.18.0 release](https://github.com/coturn/coturn/releases/tag/4.18.0), [turnserver.conf](https://github.com/coturn/coturn/blob/4.18.0/examples/etc/turnserver.conf), [docker](https://github.com/coturn/coturn/blob/4.18.0/docker/coturn/README.md) |
 | Standards | [RFC 8445](https://www.rfc-editor.org/rfc/rfc8445), [RFC 8489](https://www.rfc-editor.org/rfc/rfc8489), [RFC 8656](https://www.rfc-editor.org/rfc/rfc8656), [RFC 6062](https://www.rfc-editor.org/rfc/rfc6062), [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000), [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001), [RFC 9443](https://www.rfc-editor.org/rfc/rfc9443), [RFC 8446](https://www.rfc-editor.org/rfc/rfc8446), [RFC 9266](https://www.rfc-editor.org/rfc/rfc9266), [RFC 8838](https://www.rfc-editor.org/rfc/rfc8838), [RFC 6887](https://www.rfc-editor.org/rfc/rfc6887), [RFC 8831](https://www.rfc-editor.org/rfc/rfc8831), [TURN REST draft](https://datatracker.ietf.org/doc/html/draft-uberti-behave-turn-rest-00) |
 | Libraries | [quinn](https://github.com/quinn-rs/quinn), [librice and rice-proto](https://github.com/ystreet/librice), [turn-client-proto](https://docs.rs/turn-client-proto), [str0m](https://github.com/algesten/str0m), [is](https://docs.rs/is), [webrtc-rs](https://github.com/webrtc-rs/webrtc), [libjuice](https://github.com/paullouisageneau/libjuice), [libdatachannel](https://github.com/paullouisageneau/libdatachannel), [iroh 1.0](https://www.iroh.computer/blog/v1), [iroh hole punching](https://docs.iroh.computer/concepts/holepunching), [noq](https://github.com/n0-computer/noq) |
 | WebRTC | [prebuilt libraries discontinued](https://groups.google.com/g/discuss-webrtc/c/Ozvbd0p7Q1Y/m/M4WN2cRKCwAJ), [dcSCTP options](https://webrtc.googlesource.com/src/+/refs/heads/main/net/dcsctp/public/dcsctp_options.h), [MDN data channels](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Using_data_channels), [Apple NWProtocolQUIC](https://developer.apple.com/documentation/network/nwprotocolquic) |
 | Android | [FGS timeout](https://developer.android.com/develop/background-work/services/fgs/timeout), [FGS types](https://developer.android.com/develop/background-work/services/fgs/service-types), [UIDT](https://developer.android.com/develop/background-work/background-tasks/uidt), [Doze](https://developer.android.com/training/monitoring-device-state/doze-standby), [background start limits](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start), [ConnectivityManager](https://developer.android.com/reference/android/net/ConnectivityManager) |
 | Networks | [Google IPv6](https://www.google.com/intl/en/ipv6/statistics.html), [APNIC India](https://stats.labs.apnic.net/ipv6/IN), [Tailscale NAT traversal](https://tailscale.com/blog/how-nat-traversal-works), [Tailscale Peer Relays (India CGNAT)](https://tailscale.com/blog/peer-relays-international-networks), [Tailscale 100.x](https://tailscale.com/kb/1015/100.x-addresses), [Tailscale IPv6](https://tailscale.com/kb/1033/ip-and-dns-addresses) |
-
-## Decisions confirmed by Rahul (2026-10-25)
-
-1. **Cloudflare TURN is allowed** for relaying Bridgey traffic (Rahul's decision on the terms question). Use it as backup and overflow behind our own pool, through the provider interface, on one Round Robin Cloudflare account. No splitting across accounts. **Changed 2026-11-24 (Rahul: "we will use Cloudflare from now on"):** Cloudflare is the first relay, the own pool the backup.
-2. **Control service:** on `rr-web` through Dokploy, like other Round Robin product services. LAN and private-network routes keep working if it is down.
-3. **Hostnames:** under `roundrobin.in`: `connect.roundrobin.in` for the control service, `relay-in.roundrobin.in` (oracle, Mumbai), `relay-sg.roundrobin.in` (rb-vps, Singapore), `relay-eu.roundrobin.in` (rr-dev-1, France), and a private ops dashboard.
-4. **Relays on rr-dev-1 and rb-vps run as Dokploy deploy targets:** add rr-dev-1 as a Dokploy deploy server (it stays the build server, so the relay is rate-limited and lowest priority), and reinstall Dokploy's agent on rb-vps as a deploy server. All three relays deploy through Dokploy, so no AGENTS.md exception is needed for them.
-5. **Cloudflare paid spend cap: USD 0.** Only the free 1,000 GB a month is used; when it runs out, Cloudflare is skipped until the next month and the own pool carries everything (or the transfer waits with a clear status if the pool is also at its caps).
-6. **Reachability:** while "Away from home" is on, the phone keeps one light connection to the control service so paired devices and agents can reach it. Push wake-ups to save battery come later.
-7. **Mobile data:** a user setting "Ask before using mobile data above", default 100 MB, adjustable (including "Always ask" and "Never ask").
-8. **Anonymous connection stats: on by default, opt-out** in Settings > Privacy. Route used, success or failure and timing class only; never names, files, addresses or device identifiers. The README and onboarding state this plainly, since it changes the upstream "no telemetry" position for the edition.

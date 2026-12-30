@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/round-robin-solutions/bridgey/security/advisories/new
+    about: Tell us privately. Please do not open a public issue.
+  - name: User guide
+    url: https://github.com/round-robin-solutions/bridgey/blob/rr/main/docs/user-guide.md
+    about: How to pair devices and use each feature.
+  - name: Troubleshooting
+    url: https://github.com/round-robin-solutions/bridgey/blob/rr/main/docs/troubleshooting.md
+    about: Common problems and fixes.

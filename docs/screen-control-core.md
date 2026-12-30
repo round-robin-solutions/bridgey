@@ -12,7 +12,7 @@ measure before moving working code across the FFI). Existing `screen_draft1` and
 `remote_input_draft1` behavior is unchanged.
 
 Android, macOS, Windows, Linux and iOS/iPadOS clients use this same contract when
-their native adapters are implemented. The requested experience includes both
+their native adapters are implemented. It covers both
 screen/control directions and persistent host-local grants; since 26 Nov a device
 without a choice of its own follows the host's Unattended access switch (never a
 server or agent; [decision](screen-control-decision.md)). A Bridgey grant never
@@ -150,11 +150,9 @@ surfaces. This module is not a video codec or a new transport stack.
 ## Verification and remaining work
 
 `scripts/rr/tests/test_screen_control_core.py` makes the scoped Rust tests a
-mandatory part of the existing owned Python task. It uses the installed tool
-homes through `rust-env.sh`, an attempt-temporary target directory, the worker's
-CPU allocation and no toolchain installation. Missing tools or zero selected
-tests fail. RR CI owns process termination and its overall deadline. Resource
-fit in that task must be established by an actual owned run.
+mandatory part of the Python CI task. It uses the installed tool
+homes through `rust-env.sh`, a temporary target directory and no toolchain
+installation. Missing tools or zero selected tests fail.
 
 Tests cover golden encoding/decoding, capability intersection, grants, changed
 identity/transport, nonce protection across process restart, authority replay,

@@ -3,7 +3,7 @@
 The Windows app: pairing with your phones, Macs and other computers (protocol 2), a home screen with each device's status and
 battery, clipboard text and files in both directions, and find device both ways. It runs from the notification area.
 Phone notifications show as Windows notifications with the phone's own buttons, a reply box and Dismiss, and on the
-Notifications page. Notifications from other milestones follow ([plan](../docs/session-client.md)).
+Notifications page.
 
 Links go both ways: a link another device sends opens at once (or waits on Home with Open), and a link typed or pasted
 into the send box goes to the chosen device with **Send link**. With Media controls on (off by default), the phone's media
@@ -84,7 +84,7 @@ The output goes to `windows/out`:
 - `test-results/`;
 - `logs/`.
 
-RR CI runs the same script on GitHub's hosted `windows-latest` runners, as the `windows` lane for pull requests
+CI runs the same script on GitHub's hosted `windows-latest` runners, as the `windows` task for pull requests
 that touch `windows/` or `rust/` (task definition: [`ci/rr-ci-windows-task.json`](../ci/rr-ci-windows-task.json)).
 
 The C# unit tests also run on Linux against `libbridgey_core.so`:
@@ -144,10 +144,9 @@ and `BRIDGEY_UPDATE_CURRENT_BUILD` point a separate profile's updater at a test 
 
 ## Not yet
 
-- Signing: Azure Trusted Signing or another certificate is a later decision.
+- Authenticode signing.
 - MSIX and winget.
 - Share from other apps: Windows offers Share targets only to packaged (MSIX) apps; Send to covers Explorer.
-- Sending folders.
 - Calls from tel: links in the browser extension and from other apps (the Mac asks first); call audio on this PC.
 - Phone files: previews, opening a file without downloading it, adding folders, and continuing a download or upload
   that broke off (it stops, and the files that arrived stay).

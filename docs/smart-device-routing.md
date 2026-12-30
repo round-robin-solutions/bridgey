@@ -1,6 +1,6 @@
 # Choose the Mac you are using
 
-Implementation branch: `rr/smart-device-routing`. Unreleased; owned compilation, device checks and three-Mac acceptance must pass before this is called ready.
+Released since 0.11 Beta 1 and always on. Some live checks are still open ([below](#not-checked-live)).
 
 Phone notifications can appear on several Macs because forwarding previously sent the same alert to every connected device. Smart notification routing chooses one place to interrupt you, while compatible other Macs receive the notification quietly. Notification history still follows each Mac's existing local-history setting; this does not turn on stored history.
 
@@ -24,7 +24,7 @@ Older Macs cannot understand quiet presentation. They receive an alert only when
 
 ## Sharing from the phone
 
-The system share sheet (**Send to device**, including links that used to go through Open on Mac) is the share flow from [phone share flow](phone-share-flow.md): its **When I share** setting, its grace/choose screens and its use of the Mac's activity are unchanged by this branch. Smart routing reads the same activity state; it does not add a second one.
+The system share sheet (**Send to device**, including links that used to go through Open on Mac) is the share flow from [phone share flow](phone-share-flow.md): its **When I share** setting, its grace/choose screens and its use of the Mac's activity are its own. Smart routing reads the same activity state; it does not add a second one.
 
 Attach picks its device from the sheet's title, and the generic Share screen tile shows a device list, including a single available device. Attach opens aimed at the device it was opened for, also when an earlier draft was meant for another; the picks stay. It also lists connected servers after the computers, for files only. The active Mac is suggested first, with the preferred notification Mac as a fallback suggestion. A suggestion does not send anything: choose a row and confirm the named destination. Explicit device-page actions remain addressed to that device.
 
@@ -40,9 +40,9 @@ Activity comes from the phone share flow's presence state: the Mac's **Share whe
 
 Samples use the encrypted, authenticated protocol-2 session and are kept in memory. The phone measures freshness using its own monotonic clock; it never compares wall clocks on different Macs. Samples expire after 20 seconds. Per-session sequence fences reject reordered samples and survive same-session activity-sharing off/on cycles even when the activity sample is discarded; replacement, disconnect, revocation and forgetting invalidate prior activity. The Mac samples aggregate idle time only while a trusted compatible phone subscribes, at approximately two-second intervals, and sends changes or a ten-second keepalive. Lock/sleep events report unavailable immediately. No server chooses the active device or stores this activity.
 
-Wire details: `device_presence_draft1` and `presence.state` are the share flow's; this branch adds only the optional `notification_routing_draft1` and the negotiated `notifications.post.presentation` and `eventId`. See the [protocol contract](protocol-contract.md). Both native parsers consume [shared presence vectors](../protocol/test-vectors/device-presence-v1.json).
+Wire details: `device_presence_draft1` and `presence.state` are the share flow's; routing adds only the optional `notification_routing_draft1` and the negotiated `notifications.post.presentation` and `eventId`. See the [protocol contract](protocol-contract.md). Both native parsers consume [shared presence vectors](../protocol/test-vectors/device-presence-v1.json).
 
-## Acceptance still required
+## Not checked live
 
 - Three-Mac transitions: typing/mouse use, idle, lock/unlock, sleep/wake, a preferred Mac offline, simultaneous activity and reconnect.
 - Ordinary alerts, notification updates, SMS and email codes, delayed code reads, overlapping calls, call ending and all-device media quieting.

@@ -10,8 +10,8 @@ the file manager: **Send to Bridgey** in Files (Nautilus) and Nemo (right-click,
 files go to Downloads/Bridgey (Settings > Sharing > Files changes it) and are never overwritten. A file that breaks off
 continues from where it stopped the next time it is sent. Folders can't be sent yet.
 
-Messages, the Calls window, Phone files and the phone's screen come in Linux M2: rust/client already has the desktop
-side of each (`sms.rs`, `calls.rs`, `phone_files.rs`, `screen.rs`, from Windows M3), so M2 adds their pages here.
+Messages, the Calls window, Phone files and the phone's screen are not here yet. rust/client already has the desktop
+side of each (`sms.rs`, `calls.rs`, `phone_files.rs`, `screen.rs`), so what is missing is their pages.
 
 ## What each desktop allows
 
@@ -82,7 +82,7 @@ and dark, then self-update from a local feed) and under headless sway (Wayland, 
 .deb and .rpm and starts the packaged app. Output in `linux/out`: `Bridgey-RR-<version>-linux-<arch>.deb` and `.rpm`,
 `SHA256SUMS`, `screenshots/` and `logs/`.
 
-RR CI runs it as the `linux` lane on GitHub's hosted `ubuntu-24.04` runners (task definitions:
+CI runs it as the `linux` task on GitHub's hosted `ubuntu-24.04` runners (task definitions:
 [`ci/rr-ci-linux-task.json`](../ci/rr-ci-linux-task.json)). The UI smoke test also runs under a headless GNOME
 compositor (`tests/headless-mutter.sh`, with `mutter` and `xwayland` installed).
 
@@ -118,7 +118,7 @@ smoke test drives.
 
 ## Not yet
 
-- Messages, the Calls window, Phone files and the phone's screen (Linux M2).
+- Messages, the Calls window, Phone files and the phone's screen.
 - This computer's screen on the phone.
 - The clipboard offer protocol (images and files on the clipboard itself, rather than as files).
 - Pairing data in the Secret Service (GNOME Keyring, KWallet).

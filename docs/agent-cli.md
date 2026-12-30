@@ -1,17 +1,17 @@
 # Agent CLI (`bridgey`)
 
-Status: phase 1 merged into `rr/main` and released as CLI 0.1.0 with app Beta 21.
-CLI 0.2.0 and app Beta 22 add tailnet pairing and codes without a Mac; see
-[mesh and codes, phase 2](mesh-and-codes.md#phase-2-2026-11-04) and the
-[setup guide](agent-cli-setup.md). The design below also describes deferred work.
-CLI 0.4.0 moves files and folders between a person's own machines without the phone. Its guide is
-[cli-machines.md](cli-machines.md), and [Your own machines](#your-own-machines-2026-12-28) below has what differs here.
+Design record for the `bridgey` command. To use it, read the [setup guide](agent-cli-setup.md) or
+[Files between your own machines](cli-machines.md).
 
-Original spec, 2026-10-25. **Phase 1 built on branch `rr/agent-cli`
-(2026-11-03)**, with the daemon brought forward from phase 2: see [As built](#as-built-2026-11-03). Setup:
-[agent-cli-setup.md](agent-cli-setup.md). Wire contract: [protocol.md, agent devices](protocol.md#draft-agent-devices-agent_draft1).
-Transport, relays and remote pairing come from [connect-anywhere.md](connect-anywhere.md). The
-wire messages are in the draft section of [protocol.md](protocol.md#draft-connect-anywhere-connect_draft1).
+Phase 1 is released (CLI 0.1.0). CLI 0.2.0 added tailnet pairing and codes without a Mac
+([mesh and codes, phase 2](mesh-and-codes.md#phase-2-2026-11-04)). CLI 0.4.0 moves files and folders between a person's
+own machines without the phone ([Your own machines](#your-own-machines-2026-12-28)). The numbered sections are the
+original design of 25 October 2026 and include work that is not built; where they differ from the code,
+[As built](#as-built-2026-11-03) is right.
+
+Wire contract: [protocol.md, agent devices](protocol.md#draft-agent-devices-agent_draft1). Transport, relays and remote
+pairing come from [connect-anywhere.md](connect-anywhere.md); their wire messages are in
+[protocol.md](protocol.md#draft-connect-anywhere-connect_draft1).
 
 ## As built (2026-11-03)
 
@@ -21,8 +21,8 @@ ICE, relays and QUIC tunnel are the apps' own, and every session is protocol 2 (
 
 | Topic | Built | Why |
 | --- | --- | --- |
-| Daemon | `bridgey daemon` in phase 1. `bridgey service install` writes and enables a systemd user unit (`~/.config/systemd/user/bridgey.service`) or a launchd agent (`~/Library/LaunchAgents/in.roundrobin.bridgey.cli.plist`). Without it, the first command starts the same process in the background and it exits after 10 minutes unused (`daemon.idle_exit`); every command goes through the socket either way | Rahul, 2026-11-03: runs on any VPS, keeps the connection warm. One code path, and two commands at once share one session |
-| Files | One folder, `~/.config/bridgey/` (`$XDG_CONFIG_HOME/bridgey`), the same on macOS: `config.toml`, `keys/` (PKCS#8 P-256, 0600, folder 0700), `state/` (trust records, audit log, core state), `run/daemon.sock` (0600, folder 0700, the peer's Unix user checked with SO_PEERCRED or getpeereid). No Keychain on macOS | Rahul's one-folder rule; the socket stays in the config folder so cron and ssh commands without `XDG_RUNTIME_DIR` find it |
+| Daemon | `bridgey daemon` in phase 1. `bridgey service install` writes and enables a systemd user unit (`~/.config/systemd/user/bridgey.service`) or a launchd agent (`~/Library/LaunchAgents/in.roundrobin.bridgey.cli.plist`). Without it, the first command starts the same process in the background and it exits after 10 minutes unused (`daemon.idle_exit`); every command goes through the socket either way | Runs on any VPS and keeps the connection warm. One code path, and two commands at once share one session |
+| Files | One folder, `~/.config/bridgey/` (`$XDG_CONFIG_HOME/bridgey`), the same on macOS: `config.toml`, `keys/` (PKCS#8 P-256, 0600, folder 0700), `state/` (trust records, audit log, core state), `run/daemon.sock` (0600, folder 0700, the peer's Unix user checked with SO_PEERCRED or getpeereid). No Keychain on macOS | One folder to find, back up or delete; the socket stays in the config folder so cron and ssh commands without `XDG_RUNTIME_DIR` find it |
 | Pairing | Remote pairing by invite (protocol.md); the CLI is the responder, the phone commits and reveals. The CLI's platform comes from the invite (`p: "cli"`) and `agent.hello`, not a new pairing field | An outer field would have to stay out of the envelope tag; the invite already reaches the phone first |
 | Grants | Names `files`, `clipboard`, `clipboard_request`, `notify`, `ask`, `ring`, `battery`, `codes`, `notifications`; details in `agent.grants`, enforcement on the phone. `ping` is covered by `ring` | One sound and a ring are the same kind of intrusion |
 | Refusals | Every refusal is `agent.request_result` (`not_granted`, `rate_limited`, ...), so there is no `ask.rejected` | One shape for all commands |
@@ -38,7 +38,7 @@ the grant. Considered:
 - *The CLI also pairs with each Mac and asks it.* Every server would need a second pairing per Mac,
   grants would live in two places, and the phone could not show or log code reads.
 - *The phone forwards previews and the CLI runs a Rust port of the guard.* That is a second pipeline
-  without the model, which Rahul ruled out ("don't reinvent the codes pipeline").
+  without the model, and one pipeline is enough.
 
 The broker keeps one pairing per server, one switch per server on the phone, and one audit trail (the
 phone logs each read and tells the Mac, which logs it too). A sleeping Mac finds nothing new; the phone
@@ -46,7 +46,7 @@ says how many Macs are reading (`readers`), so the CLI warns instead of waiting 
 before the Mac slept are still served for 15 minutes. A future Windows or Linux app on the v2 core sends
 `codes.found` the same way, so it plugs in without a protocol change.
 
-**Detect codes (2026-11-04, branch `rr/mesh-codes`).** A server can now also find codes when no Mac is
+**Detect codes (2026-11-04).** A server can now also find codes when no Mac is
 awake: the phone sends it code text messages (`codes.candidate`) only while it has the new grant Detect
 codes, and it reads them with the `bridgey-codes` crate, the Mac's model, prompt and guard ported to Rust
 and checked against the Mac's numbers. Design and threat model: [mesh-and-codes.md](mesh-and-codes.md);
@@ -96,7 +96,7 @@ above for servers with the grant.
 - **Switches** in `config.toml`: `transfers.fast` and `transfers.resume` (both `on`; `off` is for tests),
   `inbox.receive` (`on`), `inbox.dir` and `inbox.min_free`. The daemon reads them when it starts.
 
-Over loopback on rr-dev-1 (256 MiB to tmpfs, release build, median of five runs on a busy host), the CLI sent to
+Over loopback on a Linux server (256 MiB to tmpfs, release build, median of five runs on a busy host), the CLI sent to
 `rust/client` at 56 MiB/s before and 179 MiB/s in binary frames, and took files from it at 156 MiB/s. JSON chunks
 still run at about 70 MiB/s.
 
@@ -120,13 +120,9 @@ the transfer engine), `bridgey transfer resume|cancel` (resuming is sending the 
 `clip set --sensitive`, the Keychain on macOS, the Homebrew formula, `.deb`, the notifications grant
 (always off), and phase 2's `inbox` command (the inbox itself is built, above), `watch`, `mcp` and `update`.
 
-**Open questions (section 15), answered with the spec's recommendations until Rahul decides:** the
-binary is `bridgey`; `clip get` is in; agent files land in `Download/Bridgey/<device name>`; questions go
-to the phone only; the section 8 limits are the defaults.
-
 ## 1. What it is
 
-`bridgey` is a command that lets AI agents on rr-dev-1, oracle or the Macs reach Rahul's phone:
+`bridgey` is a command that lets AI agents on a server or a Mac reach your phone:
 
 - send files and folders;
 - set and request the clipboard;
@@ -135,7 +131,7 @@ to the phone only; the section 8 limits are the defaults.
 - ring the phone;
 - read its battery.
 
-Each install is its own paired device, and the phone grants it nothing until Rahul switches each
+Each install is its own paired device, and the phone grants it nothing until you switch each
 permission on.
 
 It is written in Rust on the same crates as the apps' new transport. It is the first piece of the
@@ -145,9 +141,9 @@ v2 shared core (section 12).
 
 | | Headless node (recommended) | Local control of the Mac app |
 | --- | --- | --- |
-| Where it works | Linux servers (rr-dev-1, oracle), Macs, later Windows | Macs only, and only while the app runs |
+| Where it works | Linux servers, Macs, later Windows | Macs only, and only while the app runs |
 | How it reaches the phone | Its own session over any route, relay included | The Mac app's session |
-| Identity and grants | Its own device, own grants, own audit trail on the phone | Borrows the Mac's identity; the phone cannot tell an agent from Rahul at the Mac |
+| Identity and grants | Its own device, own grants, own audit trail on the phone | Borrows the Mac's identity; the phone cannot tell an agent from the person at the Mac |
 | v2 value | It is the core: protocol, crypto, routes, transfer, plugins in Rust | None; it adds an IPC surface to the Swift app |
 | Cost | Needs remote pairing and the control service (P2) | Smaller, but a dead end |
 
@@ -158,9 +154,8 @@ convenience, as an `--via-app` mode, if it is ever wanted.
 ## 2. Install and pair
 
 ```sh
-brew install round-robin-solutions/tap/bridgey      # macOS and Linuxbrew
-# or: curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.1.0/install.sh | sh
-bridgey pair --name "rr-dev-1 agent"
+curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.4.2/install.sh | sh
+bridgey pair --name "build server agent"
 ```
 
 `bridgey pair` prints a QR code in the terminal, Unicode half blocks that are readable over SSH,
@@ -196,7 +191,7 @@ there is only one paired phone, that one is the default. Durations look like `30
 | `bridgey transfers` | Current and recent transfers | |
 | `bridgey transfer resume\|cancel ID` | Resume or cancel a transfer | |
 | `bridgey clip set [TEXT\|-]` | Put text on the phone's clipboard (`-` reads stdin) | `--html <file>`, `--sensitive` |
-| `bridgey clip get` | Ask the phone for its clipboard; Rahul taps Send on the phone | `--timeout` (default 2m) |
+| `bridgey clip get` | Ask the phone for its clipboard; the person taps Send on the phone | `--timeout` (default 2m) |
 | `bridgey notify TITLE [BODY]` | Post a notification | `--priority normal\|high`, `--tag`, `--from` |
 | `bridgey ask TITLE [BODY]` | Ask with answer buttons and wait | `-o, --option ID=LABEL` (1 to 3), `--text`, `--text-hint`, `--timeout` (default 30m, max 24h), `--require-unlock`, `--fail-unless ID`, `--no-wait`, `--keep-on-timeout`, `--from` |
 | `bridgey wait ASK_ID` | Wait for, or fetch, the answer to an earlier ask | `--timeout` |
@@ -214,15 +209,15 @@ Examples:
 
 ```sh
 # Ask for approval before a deploy; continue only on "approve"
-bridgey ask "Deploy rr-web?" "hopwire 1.4.2, 3 migrations" \
+bridgey ask "Deploy the website?" "Version 1.4.2, 3 migrations" \
   -o approve=Approve -o deny=Deny --require-unlock --timeout 20m --fail-unless approve --json \
   && ./deploy.sh
 
 # Send a build and a folder of screenshots
 bridgey send dist/app-release.apk ./screens --json
 
-# Tell Rahul something, quietly
-bridgey notify "Nightly passed" "bridgey 0.6.0-rr.2-nightly.20261026" --from "RR CI"
+# Say something, quietly
+bridgey notify "Nightly passed" "Build 1.2.0-nightly.20261230" --from "CI"
 
 # Free-text answer
 bridgey ask "Release notes headline?" --text --text-hint "One line" --timeout 1h --json
@@ -289,7 +284,7 @@ clear errors. A new CLI device starts with everything off, whatever the global s
 | --- | --- | --- |
 | Send you files and folders (`files`) | Deliver files to `Download/Bridgey/<device name>` or a granted folder | Optional limits: per transfer (default 2 GB), per day (default 5 GB) |
 | Set your clipboard (`clipboard`) | Write text or HTML to the phone clipboard | Existing feature key |
-| Ask for your clipboard (`clipboard_request`) | Request it; every request needs Rahul's tap | Android blocks background clipboard reads, so there is no silent read |
+| Ask for your clipboard (`clipboard_request`) | Request it; every request needs a tap on the phone | Android blocks background clipboard reads, so there is no silent read |
 | Send notifications (`notify`) | Post notifications in the "Agent messages" channel | |
 | Ask questions (`ask`) | Post questions with buttons in the "Agent questions" channel and receive answers | |
 | Ring your phone (`find_device`) | Start and stop Find Device | The phone stops agent rings after 60 s by itself |
@@ -297,7 +292,7 @@ clear errors. A new CLI device starts with everything off, whatever the global s
 | See your notifications (`notifications`) | Receive forwarded phone notifications | Never in a preset; its own screen with a warning; can be limited by app with the existing filters |
 
 - **Presets** on the pairing screen: "Messages and questions" (notify plus ask), "Files" and "Find
-  my phone" (ring plus battery). Rahul can still change each switch.
+  my phone" (ring plus battery). You can still change each switch.
 - **Time windows.** Each grant can expire: "for 1 hour", "today", "7 days" or "until I turn it
   off". This is upstream's "grants limited to a single session or time window". When a grant
   expires the phone sends `features.update`, and the CLI reports `not_granted`.
@@ -327,7 +322,7 @@ its pairing messages, so the phone applies agent defaults.
      [reference](https://developer.android.com/reference/android/app/Notification.Action.Builder#setAuthenticationRequired(boolean))).
      On older Android the tap opens Bridgey, which needs the unlock.
    - The phone replies `ask.posted`, or `ask.rejected` with a code.
-3. **Answered.** Rahul taps. The phone sends `ask.answer` with `askId`, `option` or `text` (at most
+3. **Answered.** The person taps. The phone sends `ask.answer` with `askId`, `option` or `text` (at most
    1,000 characters) and `answeredAt`. If the CLI is not connected, the phone keeps the answer for
    24 hours and delivers it on the next session, or when asked with `ask.status`.
 4. **Other endings:**
@@ -380,14 +375,14 @@ code 6. The CLI never retries on its own after a rate limit.
 - **Each entry:** time; command; device; outcome; a hash of the arguments. Never message text,
   clipboard content or file contents.
 - **The caller,** as far as it can be known: parent process name, Unix user, and `BRIDGEY_CALLER`
-  if the agent sets it (for example `claude:hopwire`).
+  if the agent sets it (for example `claude:website`).
 
 ## 10. Config, files and keys
 
 One settings file, `~/.config/bridgey/config.toml`:
 
 ```toml
-device_name = "rr-dev-1 agent"
+device_name = "build server agent"
 default_device = "OnePlus 11"
 control_url = "wss://connect.roundrobin.in/v1/ws"   # edition default; empty in upstream builds
 udp_port = 0                                        # 0 = any free port; set 42458 to accept direct paths
@@ -437,11 +432,10 @@ The CLI dials out. A phone behind CGNAT reaches a server with a public address d
 the server accepts the phone's packets.
 
 - **Direct paths to the server:** set `udp_port = 42458` and allow 42458/udp inbound in the
-  provider firewall (OCI security list on oracle) and in the host firewall. Without that, the phone
+  provider's firewall and in the host firewall. Without that, the phone
   is often behind a hard NAT, its packets arrive from an unexpected port, and the session falls
   back to a relay.
 - **On Macs at home** the CLI usually goes direct or over the LAN.
-- **Opening ports is a server change,** so it waits for Rahul's approval like the relay ports.
 
 ## 11. Packaging
 
@@ -449,14 +443,13 @@ the server accepts the phone's packets.
 | --- | --- | --- |
 | Linux x86_64 and aarch64 | `cargo zigbuild --release --target {x86_64,aarch64}-unknown-linux-musl`; static, rustls with ring, no OpenSSL | `bridgey-<version>-<target>.tar.gz` on GitHub Releases, plus `SHA256SUMS` |
 | macOS arm64 and x86_64 | `cargo build --release` for both, then `lipo` and an ad-hoc codesign | `bridgey-<version>-macos-universal.tar.gz` |
-| Homebrew | Formula `bridgey` in `round-robin-solutions/homebrew-tap` (the tap planned for the Mac app) | `brew install round-robin-solutions/tap/bridgey` |
+| Homebrew | Not built: a formula `bridgey` in `round-robin-solutions/homebrew-tap` | |
 | apt (phase 2) | `cargo deb` | `.deb` attached to the release. A signed apt repository only if needed (R2 behind Cloudflare, a dedicated signing key). |
 | Install script | Downloads the right tarball and checks it against `SHA256SUMS` before installing | `install.sh` asset |
 | Windows (v2) | `x86_64-pc-windows-msvc` | Later |
 
 - **Tags:** `cli-v0.1.0`, separate from the app tags, so CLI and app releases do not block each other.
-- **Builds:** on RR CI's GitHub-hosted lane (the repository is public), Linux on `ubuntu-latest`
-  and macOS on `macos-15`. The CLI needs no signing secrets beyond checksums.
+- **Builds:** `scripts/rr/cli/build-cli.sh`. The CLI needs no signing secrets beyond checksums.
 - **Self-update (phase 2):** the existing channel feeds (`stable.json`, `beta.json`,
   `nightly.json`) gain a `cli` entry per target with URL, SHA-256 and size. `bridgey update`
   follows the same "never downgrade" rule as the apps.
@@ -498,16 +491,13 @@ through `bridgey-ffi`.
   phone, never as HTML or links.
 - **Logs** on both sides hold no message text, clipboard content or file contents.
 
-## 15. Open questions for Rahul
+## 15. Defaults chosen
 
-1. **Binary name:** `bridgey` (may clash with a future upstream CLI) or `bridgey-rr`?
-2. **Phase 1 scope:** is `clip get`, which needs a tap on the phone every time, worth keeping in
-   phase 1?
-3. **Files from agents:** should they land in a subfolder per device
-   (`Download/Bridgey/<device name>`) by default?
-4. **Questions on the Mac:** should agents also be able to ask on the Macs (a Mac notification with
-   buttons), or the phone only for now?
-5. **Default limits:** are the defaults in section 8 right? For example, 20 asks an hour.
+1. The binary is `bridgey`. A future upstream CLI could clash with the name.
+2. `clip get` is in, although it needs a tap on the phone every time.
+3. Files from agents land in a subfolder per device, `Download/Bridgey/<device name>`.
+4. Agents ask questions on the phone only.
+5. The limits in section 8 are the defaults.
 
 ## 16. The Mac app's own command: `BridgeyMac --handoff`
 

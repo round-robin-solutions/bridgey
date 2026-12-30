@@ -77,7 +77,7 @@ is unchanged; the upstream app declares none of these permissions.
 
 ### Marking messages read from the Mac
 
-Feasibility, 2026-10-27 (Rahul then: later, not in that release). What is possible on Android 14
+Feasibility, 2026-10-27; not in that release. What is possible on Android 14
 to 16 for an app that is not the default SMS app:
 
 - **Through the SMS provider: no.** Android's reference says "Only the default SMS app (selected by

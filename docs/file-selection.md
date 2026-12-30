@@ -36,4 +36,4 @@ Android attach picker it adds eligible files from the current tab and keeps pick
 tabs, up to the existing 100-item limit. Unavailable folders and files without access are excluded.
 On Mac, files repeated across the send picker's groups appear once and receive one selection badge.
 
-These changes are on `rr/roadmap-call-media`; release and live-device acceptance are pending.
+Released since 0.11 Beta 1.

@@ -1,6 +1,6 @@
 # Files 2.0: phone files, media and folders both ways
 
-Status: built on `rr/files-browse` (2026-10-27), not yet device-tested. Second slice of Files 2.0
+Design record from 27 October 2026; released since the 0.10 betas. Second slice of Files 2.0
 after [folders-and-settings-sync.md](folders-and-settings-sync.md). Wire:
 [protocol.md](protocol.md#draft-phone-files-media-and-folders-both-ways), draft keys
 `files_browse_draft1` and `folders_receive_draft1`, so upstream peers never see any of it.
@@ -10,8 +10,8 @@ through the system Storage Access Framework", "Upload to and download from grant
 without broad storage permissions" and "Improve Finder, Quick Look, Downloads, and
 transfer-history integration", plus folders from the phone to the Mac.
 
-Rahul's bar (2026-10-27): very optimised and seamless, as few system pickers as possible, recent
-media and documents the way Telegram shows them, and media from the phone that feels instant.
+The aims: as few system pickers as possible, recent media and documents at hand the way Telegram shows
+them, and media from the phone that opens at once.
 
 ## 1. What the user sees
 
@@ -68,7 +68,7 @@ media and documents the way Telegram shows them, and media from the phone that f
   2,000), with search, filters (direction, device, result, folders) and Show in Finder. Show in
   Finder is also on every finished transfer row.
 
-- **Quick wins** (Rahul, 2026-10-27):
+- **Smaller additions:**
   - **Share › Bridgey** (a share extension built by build-app.sh, sandboxed; new extensions start
     off, so turn it on in System Settings › Extensions › Sharing) and **Services › Send to device
     with Bridgey**. Both open a small "Send to" chooser with device tiles, Tray and the chip.
@@ -95,22 +95,22 @@ media and documents the way Telegram shows them, and media from the phone that f
 
 ## 2. Decisions and judgement calls
 
-| # | Decision | Source |
+| # | Decision | Why, or where it came from |
 | --- | --- | --- |
-| B1 | Browsing and downloading need only "Let other devices browse this phone", on by default; writing (uploads, Replace from the other device) needs "Allow other devices to change files here", off by default | Rahul ("browsing allowed, writing needs the switch"); default on is a call, one line to flip |
+| B1 | Browsing and downloading need only "Let other devices browse this phone", on by default; writing (uploads, Replace from the other device) needs "Allow other devices to change files here", off by default | Reading is low risk between a person's own devices; writing can destroy files |
 | B2 | The write switch reuses the replace switch's preference key, so the current value carries over | Call |
 | B3 | Ordinary folders sent from the Mac's send sheet stay governed by "Folders sent to this phone"; the write switch gates only browser uploads | Call (keeps the first slice unchanged) |
 | B4 | Downloads, single files included, are `into` folder transfers answering `places.download`: verified, journaled and resumable like folders | Call |
 | B5 | Uploads never merge or replace: a clashing top-level item becomes "Name (1)" or "name (1).ext" | Call; deleting and renaming are out of scope |
-| B6 | Recent documents come only from granted places (Android has no other way without broad permission); media from MediaStore with `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO` (new), partial access handled. Access is `partial` only for the photos the person chose (Android 14+: `READ_MEDIA_VISUAL_USER_SELECTED` without `READ_MEDIA_IMAGES`); all photos without videos (what Bridgey once asked for) is `full`, and setup keeps asking for videos. It is read on every `media.list`, so Refresh or a reconnect clears the banner once all photos are allowed | Rahul |
-| B7 | Thumbnails: batched `media.thumbnails`, WebP (Android 11+) or JPEG, at most 24 KiB each, visible first, sized per item so the short edge covers a square grid cell on Retina (384 or 512 px longest edge by aspect; tall screenshots are capped by the protocol's 512 px at about 229 px across), up to three requests at once that are cancelled only when nothing in them is wanted, sent by the phone as each is ready, a low-priority lane that yields to file chunks and control messages. Design and numbers: [files-browse-performance.md](files-browse-performance.md) | Rahul's spec; sizes and pipeline a call |
-| B8 | Hover prefetch after 150 ms, at most 3 in flight, kept when more than half arrived, LAN routes only (Tailscale counts as relay) | Rahul |
+| B6 | Recent documents come only from granted places (Android has no other way without broad permission); media from MediaStore with `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO` (new), partial access handled. Access is `partial` only for the photos the person chose (Android 14+: `READ_MEDIA_VISUAL_USER_SELECTED` without `READ_MEDIA_IMAGES`); all photos without videos (what Bridgey once asked for) is `full`, and setup keeps asking for videos. It is read on every `media.list`, so Refresh or a reconnect clears the banner once all photos are allowed | Product requirement |
+| B7 | Thumbnails: batched `media.thumbnails`, WebP (Android 11+) or JPEG, at most 24 KiB each, visible first, sized per item so the short edge covers a square grid cell on Retina (384 or 512 px longest edge by aspect; tall screenshots are capped by the protocol's 512 px at about 229 px across), up to three requests at once that are cancelled only when nothing in them is wanted, sent by the phone as each is ready, a low-priority lane that yields to file chunks and control messages. Design and numbers: [files-browse-performance.md](files-browse-performance.md) | Product requirement; sizes and pipeline a call |
+| B8 | Hover prefetch after 150 ms, at most 3 in flight, kept when more than half arrived, LAN routes only (Tailscale counts as relay) | Product requirement |
 | B9 | The Mac serves no places: folders from the phone use the Mac's own setting (Received files, or ask) | Call |
-| B10 | Metadata stripping default: location only | Call (Rahul asked to choose) |
+| B10 | Metadata stripping default: location only | Call |
 | B11 | Quick drop Undo: the send starts at once and Undo cancels what it started | Call (more seamless than holding for 5 s) |
 | B12 | The menu bar moved from SwiftUI `MenuBarExtra` to an AppKit status item, so the panel can open from code without stealing a drag. The SwiftUI app's only scene is an uninserted `MenuBarExtra`: a lone `Settings` scene is opened by SwiftUI at launch as an empty window | Needed for menu-bar drops |
 | B13 | WebP encoding on the Mac uses a bundled libwebp 1.4.0 (BSD), since macOS cannot encode WebP | Call |
-| B14 | History keeps names whatever the Logging switch says (it is user-facing), but only in an owner-only file on the Mac; logs and diagnostics never carry names | Rahul |
+| B14 | History keeps names whatever the Logging switch says (it is user-facing), but only in an owner-only file on the Mac; logs and diagnostics never carry names | Product requirement |
 | B15 | An offer never accepted may be re-offered after a reconnect with the same ID | Call (nothing was written) |
 | B16 | The Share extension shows no UI of its own: it hands the items to Bridgey (private pasteboard plus a URL) and Bridgey shows the chooser | Call (one chooser for Share, Services and drops) |
 | B17 | No Bridgey switch for local notifications exists; only macOS authorization governs them | Call |
@@ -118,15 +118,15 @@ media and documents the way Telegram shows them, and media from the phone that f
 
 ## 3. Performance
 
-Budgets from Rahul: grid first paint under 150 ms from the cache and under 500 ms cold on LAN;
+Budgets: grid first paint under 150 ms from the cache and under 500 ms cold on LAN;
 scrolling at 60/120 fps; thumbnail fetches never block other traffic.
 
-Measured so far (no phone yet; "simulated LAN" means a fake phone with 4 ms round trip, 30 to
+Measured (no phone; "simulated LAN" means a fake phone with 4 ms round trip, 30 to
 40 MB/s, and 3 to 6 ms of phone work per thumbnail):
 
 | Measure | Result | Where |
 | --- | --- | --- |
-| Grid first paint from the disk cache, 36 thumbnails | 11.9 ms median, 13.0 ms max | Mac, personal M4, `PhoneFilesPerfTests` |
+| Grid first paint from the disk cache, 36 thumbnails | 11.9 ms median, 13.0 ms max | Mac (M4), `PhoneFilesPerfTests` |
 | Grid first paint cold, simulated LAN, real 256 px JPEGs (23.7 KB average) | 100.8 ms median | Mac |
 | Scrolling a 5,000-item grid in a real window, 900 frames | p50 0.24 ms, p95 3.25 ms, max 11.3 ms per frame | Mac |
 | Hover to open, without prefetch | 73.2 ms median, 77.4 ms p95 | Mac, simulated LAN |
@@ -144,7 +144,7 @@ payload in base64 again), so batching pays off for thumbnails under about 10 KB.
 form for thumbnails would double the density; deferred until device numbers show it matters.
 
 To measure on devices: `BRIDGEY_PERF=1 swift test --filter PhoneFilesPerfTests` on the Mac for
-the harness; with the OnePlus 11 connected, open Phone files cold (after clearing
+the harness; with a phone connected, open Phone files cold (after clearing
 `~/Library/Caches/in.roundrobin.bridgey/Thumbnails`) and warm, and time with
 `/usr/bin/log stream --predicate 'subsystem == "in.roundrobin.bridgey"'` (state lines only, no
 names). On the phone, Perfetto or `adb logcat` around opening the attach sheet.
@@ -175,7 +175,7 @@ names). On the phone, Perfetto or `adb logcat` around opening the attach sheet.
 - Copy and Download Optimised fetch like Quick Look (private cache, no resume after a disconnect;
   Retry is offered). At most 100 items per Copy, as for downloads.
 
-## 6. Device checklist (OnePlus 11 with the personal Mac)
+## 6. Device checklist
 
 | # | Check | Expected |
 | --- | --- | --- |

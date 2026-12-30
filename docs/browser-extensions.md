@@ -3,11 +3,10 @@
 Bridgey's extension sends the page you are on, or a link, from Chrome, Edge, Firefox, Brave or Arc to a phone
 or computer paired with Bridgey. It uses the link handoff the apps already have (`quick.request` with
 `feature: "links"`, opened at once where the receiving device allows it, see
-[protocol.md](protocol.md#open-links-right-away-links_open_draft1)). The roadmap item is "Package browser
-extensions for link handoff" (v0.9).
+[protocol.md](protocol.md#open-links-right-away-links_open_draft1)).
 
 - **Toolbar button:** a popup with the page, your devices and their state, **Send**, and your last five sends.
-- **Right-click** a page or a link: **Send this page to Pixel 8**, **Send link to Work Mac**.
+- **Right-click** a page or a link: **Send this page to Pixel 8**, **Send link to Office Mac**.
 - **Alt+Shift+S** sends the page to the device you used last (or the only one that can take it). **Alt+Shift+B**
   opens the popup. Both can be changed in the browser's extension shortcuts.
 - A `tel:` link goes to the chosen phone as a call request on the Mac, under Settings > Phone > Calls > When another
@@ -194,7 +193,7 @@ Edge also falls back to the Chromium and Chrome keys. `bridgey-browser-host.exe`
 manifests are written again at each start with the switch on, so a moved folder keeps working. A separate profile
 (`BRIDGEY_DATA_DIR`) never touches the registry.
 
-**Linux** (designed for the future Linux app, not built): manifests in `~/.config/google-chrome/`,
+**Linux** (designed, not built): manifests in `~/.config/google-chrome/`,
 `~/.config/chromium/`, `~/.config/microsoft-edge/`, `~/.config/BraveSoftware/Brave-Browser/` and
 `~/.config/vivaldi/` (each `NativeMessagingHosts/`), and `~/.mozilla/native-messaging-hosts/` for Firefox; the
 helper already looks for the app at `$XDG_RUNTIME_DIR/bridgey/browser.sock` (`0700` folder, `0600` socket,
@@ -207,7 +206,7 @@ sandbox without extra setup, so the Linux app should support distribution packag
 from apps that are not signed by Apple's Developer ID and notarised. Bridgey is ad-hoc signed today, so a Safari
 extension inside it would appear only after you turn on **Allow unsigned extensions** in Safari's Developer
 settings, which asks for your password and turns itself off every time Safari quits. That is not usable day to
-day, so this change does not ship the Safari extension. Safari's **Share > Bridgey** (the Share extension) already
+day, so there is no Safari extension. Safari's **Share > Bridgey** (the Share extension) already
 sends the current page from Safari today.
 
 What Safari requires:
@@ -226,7 +225,7 @@ What Safari requires:
 - Safari's **Add Temporary Extension** (Developer settings) loads a web extension folder for up to 24 hours or
   until Safari quits, but it has no containing app, so native messaging has nothing to talk to.
 
-The design for when Developer ID and notarisation are set up (docs/macos-developer-id-readiness.md):
+The design for when Developer ID and notarisation are set up:
 
 1. `macos/SafariExtension/`: `Info.plist` (`NSExtensionPointIdentifier` `com.apple.Safari.web-extension`,
    `NSExtensionPrincipalClass` `SafariExtension.WebExtensionHandler`), `Safari.entitlements`
@@ -242,27 +241,25 @@ The design for when Developer ID and notarisation are set up (docs/macos-develop
 4. The extension's `sendNativeMessage` in Safari ignores the application name and goes to the containing app's
    handler, so the JavaScript stays the same.
 
-What it needs from Rahul: the Developer ID Application certificate on the build Mac (or in RR CI's secret store),
-an App Store Connect API key for `notarytool`, and his OK to sign and notarise releases. The Apple Developer
-membership already exists. The Mac App Store edition (docs/macos-store-edition.md) could carry the Safari extension
-too, as part of that separate review.
+It needs a Developer ID Application certificate in the release build and notarised releases. The
+[Mac App Store edition](macos-store-edition.md) could carry the Safari extension too.
 
 ## Store submission
 
-Nothing has been submitted. What each store needs from Rahul:
+The extensions are not in any browser store. What each store needs from the maintainers:
 
 | Store | Account and fee | What happens | After approval |
 | --- | --- | --- | --- |
 | Chrome Web Store | A Google developer account, one-time US$5 registration, 2-Step Verification; optionally a verified publisher name "Round Robin" | Upload `Bridgey-RR-<version>-Chrome-store.zip` (no `key`; the store assigns the ID), the listing, screenshots, the privacy answers and the justification for `nativeMessaging`. Review takes days. | Add the store's ID to `chromiumExtensionIds` in `native-host.json` and ship the apps, so the helper and manifests accept it |
 | Microsoft Edge Add-ons | A Microsoft Partner Center developer account (free) | Upload `-Edge-store.zip`, listing and privacy answers. Review takes up to seven business days. | Add Edge's ID the same way |
 | Firefox Add-ons (AMO) | A Firefox account (free) | **Unlisted** signing: upload the Firefox zip, Mozilla signs it automatically within minutes, and the signed `.xpi` can go in our releases for permanent installs. **Listed** adds the public listing and a review. | Nothing: the add-on ID `bridgey@roundrobin.in` is fixed in the manifest |
-| Safari | The existing Apple Developer membership | Developer ID signing and notarisation of the Mac app (see Safari above), or the Mac App Store edition | |
+| Safari | An Apple Developer membership | Developer ID signing and notarisation of the Mac app (see Safari above), or the Mac App Store edition | |
 
-The stores also need a privacy policy URL; the website's privacy page (roundrobin.in/bridgey/privacy-security)
-covers it once it says what the extension does (a draft paragraph is in the listing folder). Build the store
+The stores also need a privacy policy URL that says what the extension does (a draft paragraph is in the listing
+folder). Build the store
 packages with `python3 extensions/browser/build.py --version <version> --out <dir> --store`.
 
-Listing text, privacy answers and screenshots, ready for approval:
+Listing text, privacy answers and screenshots:
 [extensions/browser/store/README.md](../extensions/browser/store/README.md).
 
 ## Tests

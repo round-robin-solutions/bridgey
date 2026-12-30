@@ -1,9 +1,10 @@
 # Security review, 0.10
 
 What we checked in Bridgey by Round Robin before 0.10, what we found, and what changed. The
-review covered `rr/main` at `b5a4cf1` (2026-10-27): the Android app, the Mac app, the shared
-protocol, the updaters and the codes relay in `services/otp-proxy`. It was a code review by four
-independent reviewers, one per area, plus targeted checks on a Mac. It is not an outside audit.
+review covered commit `b5a4cf1` (2026-10-27): the Android app, the Mac app, the shared
+protocol, the updaters and the codes relay in `services/otp-proxy`. It was our own code review, one reviewer per area,
+plus targeted checks on a Mac. It is not an outside audit. It is a record: fixes
+since then are in the [1.0 review](security-review-1.0.md).
 
 The threat model is the one in [SECURITY.md](../SECURITY.md): the Wi-Fi is hostile, anyone on it
 can advertise, connect, watch and change traffic, and a phone or Mac that was paired once may
@@ -23,7 +24,7 @@ from `b5a4cf1`.
 
 ## Summary
 
-| | Found | Fixed in this branch | Follow-up |
+| | Found | Fixed for 0.10 | Follow-up |
 | --- | --- | --- | --- |
 | High | 3 | 3 | 0 |
 | Medium | 15 | 15 | 0 |
@@ -247,7 +248,7 @@ middle simulation, and a decoder fuzz for the Mac payloads the reviewers listed
 
 ## Live pairing test
 
-On 2026-10-29, the Android debug build on an Android 16 emulator (`bridgey-api36`) against a
+On 2026-10-29, the Android debug build on an Android 16 emulator against a
 protocol 2 fake Mac (scratch harness, matching the shared vectors) passed 16 of 17 scenarios: not
 allowed then Allow pairing, the code on both ends, waiting, confirmed on the Mac first, paired,
 Don't match on either side, an older Bridgey (allowed and not), the answer-instead-of-reveal
@@ -257,16 +258,15 @@ harness (a battery prompt hid the device page, so Disconnect was never tapped); 
 `PairingCoordinatorNotArmedTest`, which drives the real coordinator and fails without it. A throwaway Mac build (own bundle ID, port and Bonjour type) probed by
 a fake phone refused an older Bridgey with `needs_protocol_2`, refused a committed offer with
 `not_armed` while not allowed, dropped unauthenticated control frames and capped connections from
-one address. Screenshots are in the Round Robin workspace under
-`outputs/bridgey/design/build-pairing-ux/`.
+one address.
 
 ## Checks run
 
 - Android: `:app:lintDebug :core:discovery:lintDebug :app:testDebugUnitTest
-  :core:discovery:testDebugUnitTest :app:assembleDebug assembleRelease` on rr-dev-1.
+  :core:discovery:testDebugUnitTest :app:assembleDebug assembleRelease`.
 - Mac: `swift test -Xswiftc -warnings-as-errors --skip MacTrustRegistryTests` (982 tests, 0
-  failures, twice) and `./build-app.sh` on the personal Mac (macOS 27.0.1, M4).
+  failures, twice) and `./build-app.sh` on an M4 Mac (macOS 27.0.1).
 - Python: `python3 -m unittest discover -s scripts/rr/tests`; `protocol/tools/contract.py --check`;
   `node --test` in `services/otp-proxy`.
 - Two-device pairing between an 0.10 phone and an 0.10 Mac was not run on hardware in this
-  review; it needs a check on the OnePlus 11 before release.
+  review.

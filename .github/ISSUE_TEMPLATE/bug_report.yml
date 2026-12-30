@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in Bridgey does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Do not paste clipboard text, messages, notifications, codes, phone numbers or file names. Hide them in screenshots too.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where does it go wrong?
+      multiple: true
+      options:
+        - Android
+        - Mac
+        - Windows
+        - Linux
+        - The bridgey command
+        - Browser extension
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Devices and Bridgey versions
+      description: List every device involved. The version is in Settings, under About. For the command, run `bridgey --version`.
+      placeholder: |
+        OnePlus 11, Android 16, Bridgey 1.1.0
+        MacBook Air M4, macOS 27, Bridgey 1.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: How were the devices connected?
+      options:
+        - Same Wi-Fi or local network
+        - Different networks
+        - Tailscale or another VPN
+        - They would not connect
+        - Not sure
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots or a diagnostics export. [Check the export](https://github.com/round-robin-solutions/bridgey/blob/rr/main/docs/diagnostics.md) before you attach it.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I have removed private content from the text, screenshots and files.
+          required: true

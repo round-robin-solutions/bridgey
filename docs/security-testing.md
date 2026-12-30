@@ -7,11 +7,8 @@ endpoint and would not exercise the encrypted Bridgey protocol.
 The project therefore uses layered checks:
 
 - Android Lint, Kotlin/JVM unit tests, Swift tests, compiler warnings as errors,
-  script syntax checks, and metadata validation on every pull request and push;
-- CodeQL `security-extended` analysis for Kotlin/Java and Swift on pull requests,
-  pushes to `main`, and a weekly schedule;
-- GitHub Dependency Review on pull requests and weekly Dependabot checks for
-  Gradle, SwiftPM, and GitHub Actions;
+  script syntax checks, and metadata validation on pull requests and pushes to `rr/main`;
+
 - negative tests for untrusted discovery fields, settings policy, manifest
   permissions, and protocol boundary behavior;
 - shared deterministic Android/macOS cryptographic vectors covering P-256 ECDH,
@@ -22,7 +19,14 @@ The project therefore uses layered checks:
 - diagnostics tests that ensure exported reports contain aggregate state but
   exclude file names and protocol identifiers.
 
+CodeQL, GitHub Dependency Review and Dependabot do not run in this repository. The
+workflow and settings for them came from upstream (`.github/workflows/security.yml`,
+`.github/dependabot.yml`); the workflow is turned off here, and Dependabot has never
+opened a pull request here.
+
 ## 0.6 review
+
+This is upstream's review of 0.6, when CodeQL ran on each change.
 
 - CodeQL SARIF is checked after upload on every analyzed branch/PR: High/Critical
   security findings or error-level quality results fail the job. A successful
@@ -45,13 +49,14 @@ The project therefore uses layered checks:
 
 Green CodeQL is not a full protocol audit. In particular, application-layer
 encryption is not the proposed TLS transport, and not all legacy envelope
-headers/acknowledgements are authenticated. A transport-wide authenticated
-envelope/sequence design and independent security review remain hardening work.
-Device/OEM acceptance is recorded separately in `testing-0.6.md`.
+headers/acknowledgements were authenticated in 0.6. Protocol 2 has since added an
+authenticated envelope with a replay window ([protocol.md](protocol.md#pairing-flow)).
+There has been no independent security audit. Results on devices are in
+[compatibility.md](compatibility.md).
 
 ## 1.0 review
 
-`docs/security-review-1.0.md` lists each finding with the test that guards it. New kinds of tests: the control
+[security-review-1.0.md](security-review-1.0.md) lists each finding with the test that guards it. New kinds of tests: the control
 service's Cloudflare budget and revocation against a fake clock and a local stand-in for Cloudflare's API; partial
 files swapped for links and hard links (Rust and Swift); injected events marked so they never press Allow; speed test,
 grant and reset limits on Android and the Mac; Windows file opening rules in the C# tests; and the codes worker's
