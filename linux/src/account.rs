@@ -25,6 +25,9 @@ use crate::platform::rt;
 use crate::state::Pairing;
 use crate::ui;
 
+/// This build has accounts and Continue with Tailscale (`ACCOUNTS_ENABLED`). Without them nothing here runs and nothing shows.
+pub const ENABLED: bool = crate::edition::ACCOUNTS_ENABLED;
+
 type Done = Result<(), String>;
 
 const POLL: Duration = Duration::from_secs(3);
@@ -203,6 +206,9 @@ pub fn opened(app: &Rc<App>) {
 
 /// Once the window is there: what the session client has, the services, and the timer.
 pub fn start(app: &Rc<App>) {
+    if !ENABLED {
+        return;
+    }
     refresh(app);
     let state = with(app, |a| a.status.state.clone());
     // Bridgey was closed on the way to a list: a check by a computer still counts, anything else starts again.
@@ -789,6 +795,9 @@ fn look(app: &Rc<App>) {
 
 /// Continue or Not me on the notification, or a click on it.
 pub fn from_notice(app: &Rc<App>, request: &str, yes: Option<bool>, token: Option<&str>) {
+    if !ENABLED {
+        return;
+    }
     let known = with(app, |a| a.asks.iter().find(|q| q.id() == request).cloned());
     match (known, yes) {
         (Some(q), Some(false)) => refuse(app, q),
@@ -835,6 +844,9 @@ fn stop_adding(app: &Rc<App>) {
 
 /// Pairing events of a device that joins, here or there. True when they are ours, so the pairing dialog leaves them alone.
 pub fn on_pairing(app: &Rc<App>, e: &Event) -> bool {
+    if !ENABLED {
+        return false;
+    }
     match e {
         Event::PairingWaiting { pairing, .. } => with(app, |a| a.joining.as_ref().is_some_and(|j| j.pairing == Some(*pairing)) || a.adding.as_ref().is_some_and(|d| d.pairing == *pairing)),
         Event::PairingCode { pairing, device_id, name, code } => {
@@ -1427,6 +1439,9 @@ fn sync(app: &Rc<App>, write: bool) {
 // ---- Events ----
 
 pub fn on_event(app: &Rc<App>, device_id: &str, what: &str, d: &Value) {
+    if !ENABLED {
+        return;
+    }
     let id = d["deviceId"].as_str().filter(|s| !s.is_empty()).unwrap_or(device_id).to_string();
     let name = d["name"].as_str().filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| app.state.borrow().name_of(&id));
     match what {

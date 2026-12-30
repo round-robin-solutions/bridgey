@@ -146,7 +146,9 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     let me = app.clone();
     account_row.connect_activated(move |_| open_account(&me));
     account_group.add(&account_row);
-    devices.add(&account_group);
+    if crate::account::ENABLED {
+        devices.add(&account_group);
+    }
     let pair_group = group(t("pair.title"), "");
     let pair_row = adw::ActionRow::builder().title(t("pair.title")).subtitle(t("settings.pair_detail")).activatable(true).build();
     pair_row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -374,6 +376,9 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
 
 /// The Account page, on top of Settings.
 pub fn open_account(app: &Rc<App>) {
+    if !crate::account::ENABLED {
+        return;
+    }
     open(app, None);
     if super::account::is_open() {
         return;

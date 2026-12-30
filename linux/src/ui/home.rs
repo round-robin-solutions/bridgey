@@ -57,7 +57,9 @@ pub fn build(app: &Rc<App>) -> Home {
     restore.connect_clicked(move |_| crate::account::restore(&me));
     let start = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
     start.append(&pair);
-    start.append(&restore);
+    if crate::account::ENABLED {
+        start.append(&restore);
+    }
     let empty = adw::StatusPage::builder().icon_name(crate::edition::APP_ID).title(t("home.empty.title")).description(t("home.empty.body")).child(&start).build();
     empty.add_css_class("compact");
 
