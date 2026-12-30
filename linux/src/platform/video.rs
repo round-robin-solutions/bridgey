@@ -1,5 +1,6 @@
-//! A phone's H.264 stream as pictures for GTK, with GStreamer: appsrc, h264parse, the best decoder this computer has
-//! (hardware first, by GStreamer's own ranks), videoconvert and appsink.
+//! A phone's H.264 stream as pictures for GTK, with GStreamer: appsrc, h264parse, the best known decoder this computer has
+//! (hardware first, by GStreamer's own ranks), videoconvert and appsink. The session client ends a stream whose pictures
+//! are larger than announced before a frame of it gets here (rust/client/src/h264.rs).
 //!
 //! Each stream has a thread of its own that pulls whole frames out of the session client. Nothing piles up: it takes a
 //! frame only when the decoder has room (the client drops frames and waits for a key frame when nobody takes them), the
@@ -119,6 +120,11 @@ fn h264() -> gst::Caps {
     gst::Caps::builder("video/x-h264").field("stream-format", "byte-stream").field("alignment", "au").build()
 }
 
+/// The decoders a phone's video may go to, each looked at by its own project: FFmpeg's and Cisco's in software, and the
+/// graphics card's through VA-API, NVIDIA, Intel and V4L2. GStreamer would take any other plugin that says it decodes H.264.
+const KNOWN: [&str; 9] =
+    ["avdec_h264", "openh264dec", "vah264dec", "vaapih264dec", "nvh264dec", "nvh264sldec", "qsvh264dec", "v4l2h264dec", "v4l2slh264dec"];
+
 /// The H.264 decoders this computer has, best first.
 fn installed() -> Vec<gst::ElementFactory> {
     if !["appsrc", "h264parse", "videoconvert", "appsink"].iter().all(|e| gst::ElementFactory::find(e).is_some()) {
@@ -127,7 +133,7 @@ fn installed() -> Vec<gst::ElementFactory> {
     let any = gst::Caps::builder("video/x-h264").build();
     let mut found: Vec<gst::ElementFactory> = gst::ElementFactory::factories_with_type(gst::ElementFactoryType::DECODER | gst::ElementFactoryType::MEDIA_VIDEO, gst::Rank::MARGINAL)
         .into_iter()
-        .filter(|f| f.can_sink_any_caps(&any))
+        .filter(|f| KNOWN.contains(&f.name().as_str()) && f.can_sink_any_caps(&any))
         .collect();
     found.sort_by_key(|f| std::cmp::Reverse(f.rank()));
     found
@@ -387,6 +393,7 @@ mod tests {
     fn a_frame_is_shown_without_waiting_for_the_next() {
         let decoders = decoders();
         assert!(!decoders.is_empty(), "the build image has an H.264 decoder");
+        assert!(decoders.iter().all(|f| KNOWN.contains(&f.name().as_str())));
         let (tx, rx) = async_channel::unbounded();
         let shared = Shared::new(tx);
         // One that needs hardware this machine lacks does not start; the next one does, as in `pump`.

@@ -1302,7 +1302,8 @@ Annex B start code. Every key frame carries the current SPS and PPS at its start
 can be decoded on its own and a size change (rotation) needs no separate message. B-frames are not
 used, so frames are decoded and shown in the order they arrive. The Mac drops an unfinished frame when
 a part of a later frame arrives, and drops frames until the next key frame after a lost or undecodable
-one. Frames over 64 parts (2 MiB) are dropped.
+one. Frames over 64 parts (2 MiB) are dropped. Windows, Linux and the iPhone read the size in each SPS, before cropping, and
+end the stream with `failed` when a side is over the longer announced side (or 1,920 if that is more) by more than 64.
 
 **Pacing (phone).** The phone sends a frame only while at most 6 frames and at most
 max(64 KiB, 250 ms at the current bit rate) are sent and not yet acknowledged. A frame that does not

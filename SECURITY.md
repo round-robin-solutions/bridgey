@@ -141,7 +141,8 @@ Logs and diagnostics leave out clipboard text, messages, notifications, codes an
 - **Screen and control:** your own paired devices can see and control a shared screen without asking each time while
   **Unattended access** is on, which is the default. The phone shares its screen only after you turn sharing on there.
   Control needs separate permission from the operating system. The device being viewed always shows who is connected, with
-  Stop. Servers never get this access. See [screen sharing](docs/screen-sharing.md).
+  Stop. Windows, Linux and the iPhone end a stream whose pictures are larger than it announced, and Linux gives video only to
+  decoders on a short list. Servers never get this access. See [screen sharing](docs/screen-sharing.md).
 - **Settings sync** is on by default, and asks before the first sync between two devices. Only four display and folder
   preferences are passed on to a third device. A paired device can turn a
   feature on or off here. It cannot grant a permission, change what one device may do, read keys or open the phone's
