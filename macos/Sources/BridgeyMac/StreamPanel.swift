@@ -376,7 +376,7 @@ struct BridgeyPanel: View {
         model.panelLayout = presentation.layout
         model.showsSetupReview = setupCenter.showsReviewBanner
         model.state = pairing.state
-        model.pairingFlow = pairing.pairingFlow
+        model.pairingFlow = pairing.pairingCard
         model.pairingArmedSeconds = pairing.armedRemainingSeconds
         model.pairingRequest = pairing.pairingRequest
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,

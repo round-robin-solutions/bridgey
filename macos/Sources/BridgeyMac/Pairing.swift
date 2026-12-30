@@ -346,7 +346,19 @@ final class PairingCoordinator: ObservableObject {
     }
     /// The pairing in progress only: connecting, waiting for Allow pairing, verification, paired or failed, else idle.
     /// Owns the prompt.
-    @Published private(set) var pairingFlow: PairingState = .idle { didSet { updatePairingAttention() } }
+    @Published private(set) var pairingFlow: PairingState = .idle {
+        didSet {
+            if pairingFlow != oldValue { account.pairingChanged(pairingFlow) }
+            updatePairingAttention()
+        }
+    }
+    /// The pairing card of the panel, Settings and setup: nothing while an account window has the pairing.
+    var pairingCard: PairingState { account.ownsPairing ? .idle : pairingFlow }
+    /// Optional account and Continue with Tailscale (AccountController.swift).
+    let account = AccountController()
+    private lazy var accountSettings = AccountSettings(account: account, settings: settings, sync: settingsSync)
+    /// Paired here with a code for the first time, until an account says what for.
+    fileprivate var accountNew: Set<String> = []
     /// Allow pairing: whether committed offers are answered now, the seconds left on the button's two minutes (0 when
     /// off or only held by an open pairing screen), and a device that tried while they were not.
     @Published private(set) var pairingArmed = false
@@ -755,6 +767,7 @@ final class PairingCoordinator: ObservableObject {
         self.trustRegistry = trustRegistry
         trustedDeviceIDs = trustRegistry.deviceIDs
         settings.guestOpen = { [weak self] in self?.trustRegistry.guestPhase($0).map { $0 == .open } }
+        settings.accountOnly = { [weak self] in self?.trustRegistry.isAccountOnly($0) == true }
         notificationPresenter.onDismiss = { [weak self] notificationID, deviceID in
             Task { @MainActor [weak self] in
                 self?.dismissAndroidNotification(notificationID, deviceID: deviceID)
@@ -1030,6 +1043,9 @@ final class PairingCoordinator: ObservableObject {
         configureConnect()
         sendFailures.watch(self)
         startReconnecting()
+        accountSettings.start()
+        // Before anything can connect: a device the list has dropped is gone from here on.
+        account.attach(self)
     }
 
     func refreshNotificationAuthorization() {
@@ -1277,7 +1293,7 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func updatePairingAttention() {
-        pairingAttention.update(request: pairingRequest, flow: pairingFlow, onScreen: MenuBarHost.isPanelOpen || pairingScreenOpen)
+        pairingAttention.update(request: pairingRequest, flow: pairingFlow, onScreen: MenuBarHost.isPanelOpen || pairingScreenOpen || account.ownsPairing)
     }
 
     private func clearPairingRequest() {
@@ -1393,7 +1409,9 @@ final class PairingCoordinator: ObservableObject {
     }
 
     func forget(deviceID: String) {
-        if isGuest(deviceID) { endGuest(deviceID) } else { forgetNow(deviceID) }
+        if isGuest(deviceID) { return endGuest(deviceID) }
+        forgetNow(deviceID)
+        account.forgot(deviceID)
     }
 
     /// Everything that could go on or go again for a device: when it is forgotten, and when it becomes a guest, which resumes
@@ -1445,7 +1463,7 @@ final class PairingCoordinator: ObservableObject {
     private func publish() {
         defer { phoneFilesController.phonesChanged(); refreshDevicePresence() }
         publishHealth()
-        let phones = registry.connections
+        let phones = registry.connections.filter { !trustRegistry.isAccountOnly($0.id) }
         if connectedPhones != phones { connectedPhones = phones }
         let targetID = registry.target(selected: selectedDeviceID)
         let target = phones.first { $0.id == targetID }
@@ -3450,7 +3468,8 @@ final class PairingCoordinator: ObservableObject {
 
     private func receive(_ message: PairingMessage, in current: Session) {
         // A server paired with this Mac may only keep the session up; anything else it sends is dropped.
-        if settings.isAgent(current.remoteDeviceID), !AgentPeerRules.macAccepts(message.kind) { return }
+        // Joining or checking a list is the one thing more a held-back device that is no server may talk about.
+        if settings.isAgent(current.remoteDeviceID), !AgentPeerRules.macAccepts(message.kind), !accountAdmits(message.kind, in: current) { return }
         // A guest link carries the kinds in GuestRules and nothing else, whatever either device's switches say. This runs
         // before anything is decrypted or handled.
         if current.authenticated, let phase = current.guest.phase {
@@ -3485,6 +3504,8 @@ final class PairingCoordinator: ObservableObject {
                 receiveQuickPayload(message, current: current)
             case "media.state":
                 receiveMediaState(message, in: current)
+            case AccountKinds.invite, AccountKinds.join, AccountKinds.joined, AccountKinds.list, AccountKinds.key:
+                try receiveAccountMessage(message, in: current)
             case "heartbeat.ping":
                 guard message.sessionId == current.id, registry.isActive(current) else { return }
                 current.heartbeatSupported = true
@@ -3720,6 +3741,9 @@ final class PairingCoordinator: ObservableObject {
                     settings.markAgent(phoneID)
                     sendFeatureState(to: current)
                 }
+                // Before anything else starts on this connection: who is on the list, and who is not any more.
+                accountFeatures(plaintext, server: AgentPeerRules.isAgent(draftKeys), from: current)
+                guard registry.isActive(current) else { return }
                 if settings.isAgent(phoneID) {
                     // A restricted device (a server, or anything paired over the tailnet until trusted): nothing it claims
                     // (settings sync, Focus, updates, texts, the agents mirror) is set up; only Connect anywhere, which keeps
@@ -4577,6 +4601,7 @@ final class PairingCoordinator: ObservableObject {
             }
         }
         current.authenticated = true
+        current.knownBefore = !prompted && !settings.isAgent(id)
         // Fast transfers only on protocol 2: binary frames are bound to the sender's ID like envelope tags.
         if let key = current.pairingKey, current.envelopeKey != nil {
             current.allowBinaryFrames(key: SessionSecurity.fastFrameKey(sessionKey: key), localDeviceID: current.tagSender, remoteDeviceID: current.remoteDeviceID)
@@ -4658,6 +4683,7 @@ final class PairingCoordinator: ObservableObject {
             // A server paired with this Mac: nothing on, except the tunnels that keep the pair reachable.
             var features = Dictionary(uniqueKeysWithValues: BridgeyFeature.allCases.map { ($0.rawValue, false) })
             features[connectFeatureKey] = connectAdvertised
+            features[accountFeatureKey] = accountShown(to: current)
             if let payload = try? JSONEncoder().encode(FeatureStatePayload(version: 1, features: features)),
                let sealed = try? encrypt(payload, key: key) {
                 current.send(PairingMessage(kind: "features.update", sessionId: current.id, messageId: UUID().uuidString.lowercased(),
@@ -4741,6 +4767,8 @@ final class PairingCoordinator: ObservableObject {
         features[lanFirstDraft2FeatureKey] = true
         // Draft, edition only: agent devices. A capability, so always on: this Mac finds codes and shows the phone's agents.
         features[agentsMirrorFeatureKey] = true
+        // Draft, edition only: on a list, joining one or waiting for a check. Never to a server.
+        features[accountFeatureKey] = accountShown(to: current)
         guard let payload = try? JSONEncoder().encode(FeatureStatePayload(version: 1, features: features)),
               let encrypted = try? encrypt(payload, key: key) else { return }
         current.send(PairingMessage(
@@ -5038,6 +5066,7 @@ final class PairingCoordinator: ObservableObject {
         }
         // The code shows: a parked pairing does not come back after this.
         parkedPairing = nil
+        if current.accountLook { account.lookAnswered(current.remoteHost) }
         current.token = UUID().uuidString.lowercased()
         current.promptedAt = systemUptimeClock()
         publishPrompt(current)
@@ -5142,6 +5171,9 @@ final class PairingCoordinator: ObservableObject {
         let known = Set(trustedDeviceIDs.flatMap { id in reconnect.addressBook.addresses(for: id).map(\.host) })
         tailnetPeers = TailnetStatus.discovered(snapshot.peers, answering: snapshot.answering, known: known,
                                                port: Int(BonjourDiscovery.defaultPort))
+        account.tailnetSeen(snapshot.peers.filter { peer in
+            peer.online && peer.address.map(snapshot.answering.contains) == true && peer.ips.allSatisfy { !known.contains($0) }
+        })
     }
 
     /// A user action: the official app owns login/VPN consent; Bridgey never changes its preferences.
@@ -5308,6 +5340,7 @@ final class PairingCoordinator: ObservableObject {
         let reason = reasons.joined(separator: "+")
         let now = clock.now
         mail.networkChanged()
+        account.wake()
         let ids = disconnectedTrustedIDs
         BridgeyLog.reconnect.notice("recovering after \(reason, privacy: .public) disconnected=\(ids.count, privacy: .public)")
         if now.timeIntervalSince(lastDiscoveryRestart) >= ReconnectPolicy.eventRestartSpacing {
@@ -6504,6 +6537,7 @@ final class PairingCoordinator: ObservableObject {
                 self.refreshNotificationAuthorization()
                 self.remoteInput.refreshAccessibility()
                 self.settingsSync.permissionsChanged()
+                self.account.becameActive()
                 if self.waitingForTailscaleReturn {
                     self.waitingForTailscaleReturn = false
                     Task { [weak self] in await self?.refreshTailnet() }
@@ -7477,8 +7511,11 @@ final class PairingCoordinator: ObservableObject {
 
     private func saveTrust(_ current: Session, guestUntil: Int64?) {
         guard let identityKey = current.remoteIdentityKey else { return }
+        // Known for a check on the person's list and nothing else: never written down. A code compared here makes a record.
+        if current.token == nil, trustRegistry.isAccountOnly(current.remoteDeviceID) { return }
         if current.envelopeKey != nil { protocolPins.pin(current.remoteDeviceID, version: SessionSecurity.protocolVersion) }
-        let wasTrusted = trustedIdentityKey(current.remoteDeviceID) != nil
+        let wasTrusted = trustedIdentityKey(current.remoteDeviceID) != nil && !trustRegistry.isAccountOnly(current.remoteDeviceID)
+        if current.token != nil, !wasTrusted, guestUntil == nil { accountNew.insert(current.remoteDeviceID) }
         // A first pairing over the tailnet starts restricted, whatever the device says it is: everything off until the
         // person taps Trust as my device (Settings > Devices). Being on the tailnet grants nothing by itself.
         // A new identity key counts too, also under a device ID this Mac already trusts (the ID is the other device's choice).
@@ -8150,6 +8187,14 @@ final class Session {
     /// The one tunnel of an invite `v: 2`, and the kind of device the other end says it is.
     var invite: MeshInvite?
     var remotePlatform: String?
+    /// Dialled because this device may be waiting to join the person's list (AccountController.swift).
+    var accountLook = false
+    /// Trusted before this session and not held back, so known not to be a server.
+    var knownBefore = false
+    /// The peer's features arrived in this session, they are a server's, and they have shown accounts.
+    var featuresSeen = false
+    var peerServer = false
+    var accountGreeted = false
     /// This Mac's kind, on the pairing frames of an invite only.
     var ownInvitePlatform: String? { invite == nil ? nil : MeshInvites.ownPlatform }
     /// A LAN first upgrade dial (LanFirst.swift) to a device that is already connected over a tunnel or VPN.
@@ -9994,5 +10039,184 @@ enum AgentPeerRules {
     /// The session itself and Connect anywhere's pair secret and addresses; nothing that reaches this Mac's things.
     static func macAccepts(_ kind: String) -> Bool {
         kind.hasPrefix("pairing.") || ["heartbeat.ping", "heartbeat.pong", "features.update", "connect.setup", "connect.setup.ack", "connect.addresses"].contains(kind)
+    }
+}
+
+// MARK: - Optional account and Continue with Tailscale (docs/protocol.md "Accounts", AccountController.swift)
+
+extension PairingCoordinator: AccountHost {
+    var accountMe: [String: Any]? {
+        identity.map { ["deviceId": deviceID.lowercased(), "key": $0.publicKey, "platform": MeshInvites.ownPlatform, "name": deviceName] }
+    }
+
+    func accountSign(_ data: Data) -> String? { identity?.sign(data) }
+    var accountControlled: Bool { settings.raisingBlocked() }
+    var accountConnectReady: Bool { connectAdvertised }
+    func accountTurnOnConnect() { settings.setConnectAway(true) }
+
+    /// A server, by its own word in this session or the kind it signed when it was paired.
+    private func accountServer(_ current: Session) -> Bool { current.peerServer || settings.invitedDevices[current.remoteDeviceID] == "cli" }
+
+    func accountPeer(_ id: String) -> AccountPeer? {
+        guard let current = registry.session(for: id), registry.isActive(current), !current.guest.isGuest, !isGuest(id), !accountServer(current),
+              let key = current.remoteIdentityKey else { return nil }
+        return AccountPeer(id: id, key: key)
+    }
+
+    func accountPath(_ id: String) -> AccountTailscale.Path? {
+        guard let current = registry.session(for: id), current.tunnel == nil, let path = current.connection.currentPath,
+              let remote = path.remoteEndpoint, case let .hostPort(_, port) = remote, let host = endpointHost(remote),
+              let local = path.localEndpoint.flatMap(endpointHost) else { return nil }
+        return AccountTailscale.Path(remote: host, port: Int(port.rawValue), local: local)
+    }
+
+    func accountName(_ id: String) -> String {
+        trustedDevices.first { $0.id == id }?.name ?? account.trust.members.first { $0.id == id }?.name
+            ?? registry.session(for: id)?.peerName ?? "Bridgey device"
+    }
+
+    func accountSend(_ message: AccountMessage) {
+        let data = Data(message.plaintext.utf8)
+        guard data.count <= AccountKinds.maximumBytes, accountPeer(message.to) != nil, let current = registry.session(for: message.to),
+              let key = current.pairingKey, let sealed = try? encrypt(data, key: key) else { return }
+        current.send(PairingMessage(kind: message.kind, sessionId: current.id, messageId: UUID().uuidString.lowercased(),
+                                    nonce: sealed.nonce, ciphertext: sealed.ciphertext))
+    }
+
+    func accountPaired() -> [AccountPaired] {
+        let platforms = devicePlatforms(self)
+        return trustedDevices.filter { !isGuest($0.id) && !settings.isAgent($0.id) }.map { device in
+            // The device says what it is when it answers. Until then an unknown kind only has to be one that may join.
+            AccountPaired(id: device.id, name: device.name, platform: platforms[device.id].flatMap { $0.isEmpty ? nil : $0 } ?? "android",
+                          connected: accountPeer(device.id) != nil)
+        }
+    }
+
+    func accountTrustRecords() -> [MacTrustedDevice] { trustRegistry.devices }
+
+    func accountNeedsSecret(_ id: String) -> Bool {
+        connect.store.pairSecret(id) == nil && trustRegistry.identityKey(for: id) != nil && !isGuest(id) && !trustRegistry.isAccountOnly(id)
+    }
+
+    func accountSetSecret(_ secret: Data, for id: String) {
+        connect.store.setPairSecret(secret, for: id)
+        connectSync()
+    }
+
+    func accountApply(_ plan: AccountTrustPlan, waiting: [AccountPeer]) -> Bool {
+        trustRegistry.setAccountOnly(waiting)
+        for id in plan.forget { forgetNow(id) }
+        for member in plan.add where trustRegistry.rememberListed(member.peer, name: member.name) {
+            // Every device with accounts speaks protocol 2: anything less in its name is not that device.
+            protocolPins.pin(member.id, version: SessionSecurity.protocolVersion)
+            trustedDeviceIDs.insert(member.id)
+            accountHold(member.id)
+            if registry.session(for: member.id) == nil { reconnect.disconnected(member.id, seenNow: false) } else { accountResend(member.id) }
+        }
+        plan.mark.forEach { trustRegistry.setAccount($0, true) }
+        plan.unmark.forEach { trustRegistry.setAccount($0, false) }
+        // Nobody stays connected whose key is not known here any more.
+        for id in registry.connectedIDs where !isGuest(id) && trustedIdentityKey(id) == nil { disconnect(deviceID: id) }
+        if !plan.forget.isEmpty || !plan.add.isEmpty {
+            connectSync()
+            publish()
+            diagnostics.record(category: "account", event: "trust_changed", detail: "added_\(plan.add.count)_removed_\(plan.forget.count)")
+        }
+        return plan.forget.allSatisfy { pairingStore.contents?.devices[$0] == nil }
+    }
+
+    /// What a new device of the list never starts with: seeing or controlling this Mac. Turned on here by hand, for each device.
+    private func accountHold(_ id: String) {
+        settings.setForDevice(id, feature: .remoteInput, enabled: false)
+        settings.setForDevice(id, feature: .macActions, enabled: false)
+        _ = macScreen.setGrant(.off, for: id)
+    }
+
+    /// After what is being sent now, so that the other device already knows this one when it reads them.
+    private func accountResend(_ id: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let current = self.registry.session(for: id) else { return }
+            self.sendFeatureState(to: current)
+            self.publish()
+        }
+    }
+
+    func accountWelcome(_ id: String) {
+        guard settings.invitedDevices[id] != "cli", registry.session(for: id)?.peerServer != true else { return }
+        settings.unmarkAgent(id)
+        settings.clearInvited(id)
+        if accountNew.remove(id) != nil { accountHold(id) }
+        accountResend(id)
+    }
+
+    func accountShownChanged() { sendFeatureState() }
+
+    func accountRefreshTailscale() async -> TailscaleSetupDisplay {
+        await refreshTailnet()
+        return tailscaleSetup
+    }
+
+    func accountOpenTailscale() { openTailscaleSetup() }
+
+    func accountStart(_ invite: MeshInvite) {
+        startInvite(invite, for: invite.madeHere ? max(0, invite.expiresAt.timeIntervalSinceNow)
+            : min(MeshInvites.reachWithin, max(0, invite.expiresAt.timeIntervalSinceNow)))
+    }
+
+    func accountConfirm(_ token: String) { confirm(token: token) }
+    func accountReject(_ token: String) { reject(token: token) }
+    func accountEndPairing() { cancel() }
+    func accountHoldPairing(_ on: Bool) { holdPairingArmed(on) }
+    func accountForget(_ id: String) { if accountNew.remove(id) != nil { forgetNow(id) } }
+
+    /// A quiet dial: a device that is not joining says no, and nothing shows here.
+    func accountLook(host: String, name: String) {
+        let paired = trustedDevices.contains { [$0.name, $0.announcedName].contains { $0?.caseInsensitiveCompare(name) == .orderedSame } }
+        guard identity != nil, !paired, pairingSession == nil, allowWait == nil,
+              let port = NWEndpoint.Port(rawValue: UInt16(clamping: BonjourDiscovery.defaultPort)) else { return }
+        dial(host: host, port: port, peerName: name, deviceID: nil).accountLook = true
+    }
+
+    /// Only a device with that ID answers, and only its pinned key gets past the handshake.
+    func accountDial(_ id: String, host: String) {
+        guard trustedIdentityKey(id) != nil, registry.session(for: id) == nil, !disconnectHold.holds(id),
+              trustRegistry.isAccountOnly(id) || reconnect.addressBook.addresses(for: id).isEmpty,
+              let port = NWEndpoint.Port(rawValue: UInt16(clamping: BonjourDiscovery.defaultPort)) else { return }
+        dial(host: host, port: port, peerName: accountName(id), deviceID: id)
+    }
+
+    /// `account_draft1` in this Mac's features for that device: never to a server or a guest, so not before it said what it is.
+    fileprivate func accountShown(to current: Session) -> Bool {
+        let id = current.remoteDeviceID
+        guard account.shown, !current.guest.isGuest, !accountServer(current), current.featuresSeen || current.knownBefore else { return false }
+        return !settings.isAgent(id) || accountHears(current)
+    }
+
+    /// A held-back device: only one that was paired with a code in this session, or that the list is waiting for.
+    private func accountHears(_ current: Session) -> Bool { current.token != nil || account.hears(current.remoteDeviceID) }
+
+    fileprivate func accountAdmits(_ kind: String, in current: Session) -> Bool {
+        AccountKinds.all.contains(kind) && current.authenticated && !accountServer(current) && accountHears(current)
+    }
+
+    fileprivate func accountFeatures(_ plaintext: Data, server: Bool, from current: Session) {
+        let first = !current.featuresSeen
+        let before = accountShown(to: current)
+        current.peerServer = server
+        current.featuresSeen = true
+        guard !server, let peer = accountPeer(current.remoteDeviceID) else { return }
+        if accountShown(to: current) != before { sendFeatureState(to: current) }
+        let greet = !current.accountGreeted && accountShown(to: current) && decodeFeatureFlag(plaintext, accountFeatureKey)
+        if greet { current.accountGreeted = true }
+        account.peerReady(peer, greet: greet, first: first)
+    }
+
+    fileprivate func receiveAccountMessage(_ message: PairingMessage, in current: Session) throws {
+        guard registry.isActive(current), message.sessionId == current.id, let key = current.pairingKey,
+              let messageID = message.messageId, current.acceptMessageID(messageID) else { return }
+        guard let nonce = message.nonce, let ciphertext = message.ciphertext,
+              let plaintext = try? decrypt(nonce: nonce, ciphertext: ciphertext, key: key) else { throw PairingError.invalidMessage }
+        guard let peer = accountPeer(current.remoteDeviceID) else { return }
+        account.receive(message.kind, plaintext, from: peer)
     }
 }

@@ -65,6 +65,14 @@ CONNECT_CONTROL_URL=$(sed -n "s/^CONNECT_CONTROL_URL=//p" ../rr-edition.properti
 if [ -n "$CONNECT_CONTROL_URL" ]; then
   "$PLIST_BUDDY" -c "Add :BridgeyConnectControlURL string $CONNECT_CONTROL_URL" "$APP_PATH/Contents/Info.plist"
 fi
+# Optional accounts: the sign-in service and the box service. While either is empty, Google and email are hidden and Continue
+# with Tailscale still works.
+ACCOUNTS_SIGN_IN_URL=$(sed -n "s/^ACCOUNTS_SIGN_IN_URL=//p" ../rr-edition.properties | tail -n 1)
+ACCOUNTS_BOX_URL=$(sed -n "s/^ACCOUNTS_BOX_URL=//p" ../rr-edition.properties | tail -n 1)
+if [ -n "$ACCOUNTS_SIGN_IN_URL" ] && [ -n "$ACCOUNTS_BOX_URL" ]; then
+  "$PLIST_BUDDY" -c "Add :BridgeyAccountsAuthURL string $ACCOUNTS_SIGN_IN_URL" "$APP_PATH/Contents/Info.plist"
+  "$PLIST_BUDDY" -c "Add :BridgeyAccountsURL string $ACCOUNTS_BOX_URL" "$APP_PATH/Contents/Info.plist"
+fi
 CODE_MODEL_MANIFEST_URL=$(edition_value OTP_MODEL_MANIFEST_URL)
 ASSET_URL_PREFIX=$(edition_value UPDATE_ASSET_URL_PREFIX)
 "$PLIST_BUDDY" -c "Add :BridgeyCodeModelManifestURL string $CODE_MODEL_MANIFEST_URL" "$APP_PATH/Contents/Info.plist"

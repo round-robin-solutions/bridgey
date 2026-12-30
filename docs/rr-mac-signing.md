@@ -90,6 +90,22 @@ password opens a whole mailbox, so it gets more than the pairing file does, with
 Considered and not used: the login Keychain (a login password prompt after every update, above), an Enclave key that needs Touch
 ID (a prompt whenever Bridgey starts), and asking for the password at every start.
 
+## Account and Tailscale list
+
+`account-v1.json` (`macos/Sources/BridgeyMac/AccountStore.swift`) is written when a person turns on an account or Continue with Tailscale. It is a
+private file like the two above: folder 0700, file 0600, atomic writes, left out of Time Machine, no Keychain and no prompt.
+
+- **The list and its keys** (`state`, from the shared code) are kept as the identity key is, in the file as they are. The box key in it opens the locked box at
+  the account service, and only together with a sign-in.
+- **The sign-in tokens** work from any computer, so they are sealed with a Secure Enclave key, as mailbox passwords are. On another Mac the file says "sign in".
+  The short-lived access token and a recovery key are only ever in memory.
+- A file this version cannot read is kept as it is. Nothing is written over it, and no new list starts in its place.
+- Devices that only the list vouches for are in `trust-v3.json` under `listed`, apart from `devices`. A build from before accounts skips them, because it could not
+  hear that one was removed. A device that waits for a check over Tailscale is never written down.
+
+Touch ID or the login password (`LAPolicy.deviceOwnerAuthentication`) is asked for right before adding, removing, restoring and making a recovery key. It guards the
+buttons. It does not encrypt anything, and a program running as this person can read the file, as it can the pairing file.
+
 ## Threat model of the file
 
 Same model as `~/.ssh/id_*`, Syncthing's `key.pem` and KDE Connect's private key:

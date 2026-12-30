@@ -13,6 +13,10 @@ struct MacTrustedDevice: Codable, Equatable {
     var ownEndsAt: Int64? = nil
     var peerEndsAt: Int64? = nil
     var guestSeenAt: Int64? = nil
+    /// On the person's signed list (AccountController.swift): `account` while it is, `listed` when the list made this record
+    /// and nobody compared a code with the device here.
+    var account: Bool? = nil
+    var listed: Bool? = nil
 
     var isGuest: Bool { guest == true }
 }
@@ -24,6 +28,9 @@ final class MacTrustRegistry {
     private var revoked = Set<String>()
     static let defaultsMigratedKey = "trust.defaultsMigrated"
     private(set) var guestClock: GuestClock
+    /// Devices waiting for a check, or the computers that can give it: their key is known, so that `account.*` can go between
+    /// them, and nothing else about them is trusted or written down (docs/protocol.md "Accounts").
+    private var accountOnly: [String: String] = [:]
 
     init(store: MacPairingStore = .shared, migrating defaultsStores: [UserDefaults] = [.standard]) {
         self.store = store
@@ -81,8 +88,30 @@ final class MacTrustRegistry {
 
     /// The pinned key. A guest past its end time is a stranger, also before the ticker deletes it.
     func identityKey(for deviceID: String) -> String? {
+        if isAccountOnly(deviceID) { return accountOnly[deviceID.lowercased()] }
         guard !revoked.contains(deviceID), guestPhase(deviceID).map({ $0 == .open }) ?? true else { return nil }
         return store.contents?.devices[deviceID]?.identityKey
+    }
+
+    /// Known for `account.*` alone. A device with a record of its own never is.
+    func isAccountOnly(_ deviceID: String) -> Bool { accountOnly[deviceID.lowercased()] != nil && !deviceIDs.contains(deviceID) }
+
+    func setAccountOnly(_ peers: [AccountPeer]) { accountOnly = Dictionary(peers.map { ($0.id, $0.key) }, uniquingKeysWith: { first, _ in first }) }
+
+    /// A device the list vouches for and this Mac has no record of: pinned to the key the signed list names. False when there
+    /// is a record already, whatever its key: a list never replaces a key a person confirmed.
+    func rememberListed(_ peer: AccountPeer, name: String) -> Bool {
+        guard UUID(uuidString: peer.id) != nil, !name.isEmpty, Data(base64Encoded: peer.key) != nil,
+              store.contents?.devices[peer.id] == nil else { return false }
+        let device = MacTrustedDevice(id: peer.id, name: name, identityKey: peer.key, account: true, listed: true)
+        guard store.updateDevices({ $0[peer.id] = device }) else { return false }
+        revoked.remove(peer.id)
+        return true
+    }
+
+    func setAccount(_ deviceID: String, _ on: Bool) {
+        guard let device = store.contents?.devices[deviceID], (device.account == true) != on else { return }
+        _ = store.updateDevices { $0[deviceID]?.account = on ? true : nil }
     }
 
     /// `guestUntil`: a guest from here on, saved in the same write as the key, so a crash never leaves a permanent device
@@ -104,6 +133,12 @@ final class MacTrustRegistry {
             device.ownEndsAt = known.ownEndsAt
             device.peerEndsAt = known.peerEndsAt
             device.guestSeenAt = known.guestSeenAt
+        }
+        // A reconnect saves the record again: what the list said about the same key stays. With a code compared here the
+        // record is the person's own, and outlives the list.
+        if let known = store.contents?.devices[deviceID], known.identityKey == identityKey, !device.isGuest {
+            device.account = known.account
+            device.listed = keepsGuest ? known.listed : nil
         }
         guard store.updateDevices({ $0[deviceID] = device }) else { return false }
         revoked.remove(deviceID)

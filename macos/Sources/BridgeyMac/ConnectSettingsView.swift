@@ -121,11 +121,14 @@ struct TailscaleSetupCard: View {
         }
     }
 
-    private var primaryTitle: String {
-        if display.hasApplication { return L10n.text("tailscale.action.open", fallback: "Open Tailscale") }
-        if display.hasCommandLine { return L10n.text("tailscale.action.help", fallback: "Setup guide") }
-        return L10n.text("tailscale.action.install", fallback: "Get Tailscale")
-    }
+    private var primaryTitle: String { tailscaleActionTitle(display) }
+}
+
+/// What the one button does: it opens the app, the command line's guide, or the download.
+func tailscaleActionTitle(_ display: TailscaleSetupDisplay) -> String {
+    if display.hasApplication { return L10n.text("tailscale.action.open", fallback: "Open Tailscale") }
+    if display.hasCommandLine { return L10n.text("tailscale.action.help", fallback: "Setup guide") }
+    return L10n.text("tailscale.action.install", fallback: "Get Tailscale")
 }
 
 /// "Same Wi-Fi", "Private network", "Direct" or "Relay (Mumbai)" next to a connected device.

@@ -47,6 +47,7 @@ struct SettingsCardView: View {
         case .thisMac: ThisMacCard(model: model, actions: actions)
         case .pairedDevices: PairedDevicesSection(model: model, actions: actions)
         case .pair: PairNewCard(model: model, actions: actions)
+        case .account: AccountCard(display: model.account, actions: actions.account)
         case .tailscale: TailscaleSetupCard(display: model.tailscaleSetup, actions: actions)
         case .away: ConnectAwayCard(model: model, actions: actions)
         case .battery: BatteryCard(model: model, actions: actions)
