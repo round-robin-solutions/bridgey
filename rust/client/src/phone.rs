@@ -1,6 +1,7 @@
 //! The phone's own features on this device (docs/session-client.md): text messages (`sms.rs`), the Calls window, the
-//! phone's files and its screen, one module each, its contacts and call history kept here (`phonebook.rs`), and a Mac's screen (`display.rs`), which
-//! follow the same pattern.
+//! phone's files and its screen, one module each, and what follows the same pattern: a Mac's screen (`display.rs`), the
+//! phone's contacts and call history kept here (`phonebook.rs`), this device's own screen on another device (`share.rs`)
+//! and what plays on a computer (`media.rs`).
 //!
 //! Each area follows one pattern, so a host learns it once:
 //! - The session hands every encrypted message of an area's kinds, opened and within the kind's size, to the client
@@ -16,7 +17,7 @@
 
 use serde_json::{json, Value};
 
-/// The event kind each area's events use (BridgeyEventKind 32 to 37 in the C ABI).
+/// The event kind each area's events use (BridgeyEventKind 32 to 39 in the C ABI).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Area {
     Sms,
@@ -27,6 +28,10 @@ pub enum Area {
     Display,
     /// Contacts and call history kept here (`contacts_sync_draft1`, `call_history_sync_draft1`, phonebook.rs).
     Phonebook,
+    /// This device's own screen on another device (share.rs).
+    Share,
+    /// What plays on a computer (media.rs).
+    Media,
 }
 
 impl Area {
@@ -39,6 +44,8 @@ impl Area {
             Area::Screen => 35,
             Area::Display => 36,
             Area::Phonebook => 37,
+            Area::Share => 38,
+            Area::Media => 39,
         }
     }
 }
@@ -64,11 +71,13 @@ pub struct State {
     pub(crate) screen: std::sync::Mutex<crate::screen::State>,
     pub(crate) display: std::sync::Mutex<crate::display::State>,
     pub(crate) phonebook: std::sync::Mutex<crate::phonebook::State>,
+    pub(crate) share: std::sync::Mutex<crate::share::State>,
+    pub(crate) media: std::sync::Mutex<crate::media::State>,
 }
 
 /// The area kind a session passes on, if any.
 pub fn incoming(kind: &str) -> Option<Incoming> {
-    crate::sms::incoming(kind).or_else(|| crate::calls::incoming(kind)).or_else(|| crate::phone_files::incoming(kind)).or_else(|| crate::screen::incoming(kind)).or_else(|| crate::display::incoming(kind)).or_else(|| crate::phonebook::incoming(kind))
+    crate::sms::incoming(kind).or_else(|| crate::calls::incoming(kind)).or_else(|| crate::phone_files::incoming(kind)).or_else(|| crate::screen::incoming(kind)).or_else(|| crate::display::incoming(kind)).or_else(|| crate::phonebook::incoming(kind)).or_else(|| crate::share::incoming(kind)).or_else(|| crate::media::incoming(kind))
 }
 
 /// A message of an area from a phone, opened by the session (the area's feature is on here).
@@ -80,6 +89,8 @@ pub(crate) fn receive(inner: &crate::client::Inner, area: Area, device_id: &str,
         Area::Screen => crate::screen::receive(inner, device_id, kind, plain),
         Area::Display => crate::display::receive(inner, device_id, kind, plain),
         Area::Phonebook => crate::phonebook::receive(inner, device_id, kind, plain),
+        Area::Share => crate::share::receive(inner, device_id, kind, plain),
+        Area::Media => crate::media::receive(inner, device_id, kind, plain),
     }
 }
 
@@ -92,6 +103,8 @@ pub(crate) fn command(inner: &crate::client::Inner, area: Area, device_id: &str,
         Area::Screen => crate::screen::command(inner, device_id, command),
         Area::Display => crate::display::command(inner, device_id, command),
         Area::Phonebook => crate::phonebook::command(inner, device_id, command),
+        Area::Share => crate::share::command(inner, device_id, command),
+        Area::Media => crate::media::command(inner, device_id, command),
     }
 }
 
@@ -103,6 +116,8 @@ pub(crate) fn features_changed(inner: &crate::client::Inner, device_id: &str) {
     crate::screen::features_changed(inner, device_id);
     crate::display::features_changed(inner, device_id);
     crate::phonebook::features_changed(inner, device_id);
+    crate::share::features_changed(inner, device_id);
+    crate::media::features_changed(inner, device_id);
 }
 
 /// The session with the device ended: requests in flight are dropped, what is kept stays.
@@ -113,6 +128,8 @@ pub(crate) fn disconnected(inner: &crate::client::Inner, device_id: &str) {
     crate::screen::disconnected(inner, device_id);
     crate::display::disconnected(inner, device_id);
     crate::phonebook::disconnected(inner, device_id);
+    crate::share::disconnected(inner, device_id);
+    crate::media::disconnected(inner, device_id);
 }
 
 /// The device was forgotten: everything kept for it goes.
@@ -123,6 +140,8 @@ pub(crate) fn forgotten(inner: &crate::client::Inner, device_id: &str) {
     crate::screen::forgotten(inner, device_id);
     crate::display::forgotten(inner, device_id);
     crate::phonebook::forgotten(inner, device_id);
+    crate::share::forgotten(inner, device_id);
+    crate::media::forgotten(inner, device_id);
 }
 
 /// A command's answer when it worked.

@@ -22,7 +22,7 @@ struct BridgeyApp: App {
         if let demo = options.demo {
             options.discovery = false
             settings.setupDone = demo != "setup"
-            settings.deviceName = "Rahul’s iPhone"
+            settings.deviceName = "My iPhone"
         }
         if let appearance = options.appearance { settings.appearance = appearance }
         let store: SecretStore = options.ephemeral ? MemorySecretStore() : HybridStore()
@@ -43,6 +43,11 @@ struct BridgeyApp: App {
                 .environmentObject(model.messages)
                 .environmentObject(model.phoneFiles)
                 .environmentObject(model.alerts)
+                .environmentObject(model.share)
+                .environmentObject(model.media)
+                .environmentObject(model.calls)
+                .environmentObject(model.clips)
+                .environmentObject(model.alertHistory)
                 .onChange(of: phase) { _, phase in
                     switch phase {
                     // Before setup has explained Local Network access, nothing touches the network.

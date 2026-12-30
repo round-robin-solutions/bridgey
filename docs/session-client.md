@@ -33,7 +33,8 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 | Phone files (`files_browse_draft1`: places, folders, photos and recent documents, thumbnails) and folders from the phone (`folders_draft1` receiving, `into` downloads) and to it (`into` uploads) | phone side | yes | none | yes, the desktop side (`phone_files.rs`, `folders.rs`): files to the folder being browsed; no folder journal or resume yet |
 | The phone's screen and control of it (`screen_draft1`, `phone_control_draft1`: requests, the stream, frames, acknowledgements, control input on the shared contract) | phone side | yes | `rust/proto` contract only | yes, the viewer and controller side (`screen.rs`); frames go to the host through `bridgey_screen_frame`, never the event queue |
 | A Mac's screen and control of it (`screen_control_draft1`, `display.*`: requests, the stream, frames, acknowledgements, control input on the shared contract) | viewer | source | `rust/proto` contract only | yes, the viewer and controller side (`display.rs`); frames go to the host through `bridgey_screen_frame`; this device says it is a viewer and controller, never a source or an input host |
-| This device's own screen to the phone (`screen_control_draft1`, `display.*`) | viewer | source | `rust/proto` contract | not yet: Windows does not advertise the key ([below](#not-covered-yet)) |
+| This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android phone) | source to computers, viewer of Macs | source to phones, viewer of phones | `rust/proto` contract | yes, the source side, view only (`share.rs`); the host captures and encodes. iOS uses it; Windows and Linux do not capture yet ([below](#not-covered-yet)) |
+| What plays on a computer, shown and controlled from this device (`media`) | yes | yes | none | yes (`media.rs`), for a host with no player of its own to offer (`bridgey_set_media_viewer`); iOS uses it |
 | Everything else (sending folders with a root, settings sync, Update all) | yes | yes | none | not yet: each moves when a new platform needs it |
 
 ## How it works
@@ -153,9 +154,29 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   `screen_control_draft1` from any device as "this Mac shows its screen". So a host turns `screen_control_draft1` on
   only for Macs and `screen_draft1` with `phone_control_draft1` only for phones (`bridgey_set_feature` per device, by
   the platform the device advertised), or a Mac would offer to show, or control, the host itself.
+- This device's own screen (area 7, `share.rs`, event kind 38) is the source side of both screen lanes, view only. `role`
+  says which one a device has: `phone` (`screen.*`, for a computer), `display` (`display.*`, for an Android phone) or `off`,
+  the default, which leaves everything as it was for hosts that only watch. While a device has a role, that lane's messages
+  from it are read as a viewer's. A request arrives as `request` and is answered `waiting` at once; the host then calls
+  `start` with the encoded size, or `answer` with `declined`, `busy`, `disabled` or `failed` (and `locked` or `permission` for
+  an Android phone). `start` without a request begins on its own to a computer, and answers `waiting: true` for an Android
+  phone until that asks. `started` means the viewer is ready; the host sends whole H.264 access units with
+  `bridgey_share_frame`, a key frame first and after every `keyframe` event, and follows `bitrate`. The library cuts frames
+  into parts, paces them as the phone does, sends the statistics and ends the stream after 6 s without an acknowledgement.
+  `geometry` announces a new size, `stop` takes `user`, `ended`, `locked`, `disabled` or `failed`. Other events: `stats`,
+  `request_ended`, `stopped` (`reason` and `by`: `viewer` or `here`).
+- What plays on a computer (area 8, `media.rs`, event kind 39): `state` carries the computer's `media.state` once checked,
+  `cleared` says it is gone, `command` sends toggle, pause, next, previous, seek or volume and is answered by `result`. One
+  command per computer is on its way at a time and four more wait. It needs `bridgey_set_media_viewer`: this device then
+  never shows `media_peers_draft1`, sends no state and refuses commands.
+- `bridgey_hold` keeps a trusted device off: its session closes, this end stops dialling it and refuses a session it starts,
+  until it is let go or paired again. It is kept in memory, so a host that keeps it across starts calls it right after
+  `bridgey_client_new`. `bridgey_set_features_only` limits what a client offers to the keys given, whatever the switches
+  say; iOS's broadcast extension offers one screen key.
 - ABI 1 grows only at the end: `BridgeyConfig` fields after `data_dir` are read only when `struct_size` covers
   them, and new event kinds are skipped by hosts that don't know them.
-- Two calls at the end of the C ABI are for tests only and never called by an app: `bridgey_simulate_phone_for_tests`
+- Three calls at the end of the C ABI are for tests only and never called by an app: `bridgey_set_lan_for_tests` (off, sessions
+  come up only over a Connect away from home tunnel), `bridgey_simulate_phone_for_tests`
   (this client answers as a simulated phone and Mac, as the scripted peer's `--phone` and `--mac` do) and
   `bridgey_send_as_phone_for_tests` (what a phone sends: notifications, codes status, link and media requests), so a
   host's own tests can run real sessions where no peer process can be started (the iOS simulator).
@@ -231,6 +252,9 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   nonce and the stream's counters, a display that changes size, Stop with its reasons, See Mac screens turned off here,
   the Mac taking its grant away, and a disconnect. `tests/ffi.rs` runs the same through the C ABI with the two
   tests-only calls.
+- This device's own screen: `src/share/tests.rs` reads what it writes with the viewers' own decoders and checks the pacing and
+  bit rate rules. `tests/share.rs` runs it against the shipped viewing side for both lanes: a request, frames, a turn, a
+  refusal, Stop from either end and a disconnect, and also a device kept off, a limited session and a computer's player.
 - `protocol/messages.json` lists `client` for the 120 kinds it speaks; a test fails if the sources and the list
   differ.
 
@@ -239,8 +263,8 @@ recorded session is regenerated with `BRIDGEY_WRITE_VECTORS=1 cargo test -p brid
 
 ## Not covered yet
 
-- This device's own screen on the phone (`screen_control_draft1`, `display.*`), with Windows as the source. It needs
-  Windows.Graphics.Capture for the display, a Media Foundation H.264 encoder (hardware where there is one) paced like
+- This device's own screen on the phone (`screen_control_draft1`, `display.*`), with Windows as the source. `share.rs` has the
+  wire and the pacing, view only. It still needs Windows.Graphics.Capture for the display, a Media Foundation H.264 encoder (hardware where there is one) paced like
   the phone's, a `SendInput` host behind the contract's `HostSession`, and the Mac's grant model kept on the PC: a
   per-device Default, Off, Ask each time and Allow without asking in DPAPI-protected storage bound to the pinned key,
   the Unattended access switch (on by default), servers and agents always Off, an indicator naming the viewer with

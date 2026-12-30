@@ -153,6 +153,8 @@ fn main() {
                             "4" | "screen" => bridgey_core::phone::Area::Screen,
                             "5" | "display" => bridgey_core::phone::Area::Display,
                             "6" | "phonebook" => bridgey_core::phone::Area::Phonebook,
+                            "7" | "share" => bridgey_core::phone::Area::Share,
+                            "8" | "media" => bridgey_core::phone::Area::Media,
                             _ => {
                                 out(json!({"event": "command", "ok": false, "error": "unknown area", "line": line}));
                                 continue;

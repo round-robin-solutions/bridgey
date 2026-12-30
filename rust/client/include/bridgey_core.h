@@ -189,6 +189,10 @@ enum BridgeyEventKind
   BRIDGEY_EVENT_KIND_DISPLAY = 36,
   // Contacts and call history kept here (BRIDGEY_PHONE_AREA_PHONEBOOK), as Sms.
   BRIDGEY_EVENT_KIND_PHONEBOOK = 37,
+  // This device's own screen on another device (BRIDGEY_PHONE_AREA_SHARE), as Sms.
+  BRIDGEY_EVENT_KIND_SHARE = 38,
+  // What plays on a computer (BRIDGEY_PHONE_AREA_MEDIA), as Sms.
+  BRIDGEY_EVENT_KIND_MEDIA = 39,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -238,6 +242,11 @@ enum BridgeyPhoneArea
   BRIDGEY_PHONE_AREA_DISPLAY = 5,
   // The phone's contacts and call history kept here (`contacts_sync_draft1`, `call_history_sync_draft1`).
   BRIDGEY_PHONE_AREA_PHONEBOOK = 6,
+  // This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android
+  // phone): this device as the source, view only. Frames go through bridgey_share_frame.
+  BRIDGEY_PHONE_AREA_SHARE = 7,
+  // What plays on a computer, and control of it (`media`); see bridgey_set_media_viewer.
+  BRIDGEY_PHONE_AREA_MEDIA = 8,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -630,6 +639,42 @@ int32_t bridgey_screen_frame(uint64_t handle,
                              int64_t *out_capture_micros,
                              uint32_t *out_flags);
 
+// Sends one frame of this device's own screen on a stream it started (the id of a BRIDGEY_EVENT_KIND_SHARE `started`
+// event): one H.264 access unit in Annex B, at most 2 MiB; a key frame (`key` 1) starts with its SPS and PPS.
+// `capture_micros` is the host's capture clock (only differences mean anything) and `age_ms` how long ago the picture was
+// captured. Frames never go through bridgey_phone. The bytes are copied before it returns.
+// Returns 1 when it went; 0 when it was left out to keep up with the link or while a key frame is awaited (a `keyframe`
+// event asks for one); `BRIDGEY_ERR_NOT_CONNECTED` once the stream has ended.
+//
+// # Safety
+// `data` is valid for `len` bytes.
+int32_t bridgey_share_frame(uint64_t handle,
+                            uint64_t stream,
+                            const uint8_t *data,
+                            size_t len,
+                            uint8_t key,
+                            int64_t capture_micros,
+                            uint32_t age_ms);
+
+// Keeps a trusted device off (`on` 1) until it is let go (0): its session closes, this end stops dialling it and refuses a
+// session it starts. In memory only: a host that keeps it across starts calls it again right after bridgey_client_new.
+//
+// # Safety
+// `device_id` is a NUL-terminated string valid for the call.
+int32_t bridgey_hold(uint64_t handle, const char *device_id, uint8_t on);
+
+// Offers only these features (`keys`, comma-separated feature keys), whatever the switches say; NULL lifts it. An iOS
+// broadcast extension's session shares the screen and nothing else.
+//
+// # Safety
+// `keys` is NULL or a NUL-terminated string valid for the call.
+int32_t bridgey_set_features_only(uint64_t handle,
+                                  const char *keys);
+
+// This device shows and controls what plays on computers and has no player of its own to offer (1), as on iOS. Off (0) by
+// default: `media` then offers this device's player (bridgey_set_media_state).
+int32_t bridgey_set_media_viewer(uint64_t handle, uint8_t on);
+
 // Copies `len` bytes into the buffer a storage `load` callback was given.
 //
 // # Safety
@@ -652,6 +697,11 @@ int32_t bridgey_send_as_phone_for_tests(uint64_t handle,
                                         const char *device_id,
                                         const char *kind,
                                         const char *json);
+
+// Tests only, never called by an app: 0 stops local network connections and closes the current ones, so a session can only
+// come up over a Connect away from home tunnel; 1 allows them again.
+int32_t bridgey_set_lan_for_tests(uint64_t handle,
+                                  uint8_t on);
 
 #ifdef __cplusplus
 }  // extern "C"

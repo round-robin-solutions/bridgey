@@ -49,6 +49,9 @@ struct OutboxItem: Codable, Identifiable, Equatable {
 /// One folder per item under the shared container's Outbox folder: item.json and, for a file, the file itself.
 /// Separate folders mean the app and the extension never write the same file.
 enum Outbox {
+    /// What waits for a device is dropped after a day, as on the phone and the Mac.
+    static let lifetime: TimeInterval = 86_400
+
     static var directory: URL { SharedStorage.root.appendingPathComponent("Outbox", isDirectory: true) }
 
     /// A file name another app suggested, as one plain name in the item's folder: its last component, without `/`,
@@ -79,6 +82,11 @@ enum Outbox {
         let folders = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         return folders.compactMap { folder in
             (try? Data(contentsOf: folder.appendingPathComponent("item.json"))).flatMap { try? JSONDecoder().decode(OutboxItem.self, from: $0) }
+        }
+        .filter { item in
+            guard Date().timeIntervalSince(item.created) >= lifetime else { return true }
+            remove(item)
+            return false
         }
         .sorted { $0.created < $1.created }
     }

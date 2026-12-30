@@ -68,6 +68,13 @@ impl FeatureMap {
         self.values.insert(key.to_string(), on);
     }
 
+    /// Turns off every key that is not in `only`.
+    pub fn limit(&mut self, only: &std::collections::HashSet<String>) {
+        for (key, on) in self.values.iter_mut() {
+            *on = *on && only.contains(key);
+        }
+    }
+
     pub fn keys(&self) -> impl Iterator<Item = (&str, bool)> {
         self.values.iter().map(|(k, v)| (k.as_str(), *v))
     }

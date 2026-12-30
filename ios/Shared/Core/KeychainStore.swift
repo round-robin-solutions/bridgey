@@ -70,8 +70,32 @@ final class KeychainStore: SecretStore, @unchecked Sendable {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure(status: status) }
     }
 
+    /// This device has been set up: there is an identity to connect with.
+    var hasIdentity: Bool { (try? load("identity")) != nil }
+
     /// Settings > Reset: this device's identity and every pairing.
     func removeAll() {
         for key in ["identity", "trust"] { try? remove(key) }
     }
+}
+
+/// The app's pairing data as an extension sees it: read from the Keychain, never written back. What the library saves in
+/// the extension stays in its memory. An extension that saved the whole trusted device list could put back a device the
+/// app forgot meanwhile, or drop one it has just paired (security review 1.0, I8).
+final class ReadOnlyStore: SecretStore, @unchecked Sendable {
+    private let source: SecretStore
+    private let lock = NSLock()
+    /// Values written here; nil for a removed one.
+    private var changed: [String: Data?] = [:]
+
+    init(_ source: SecretStore) { self.source = source }
+
+    func load(_ key: String) throws -> Data? {
+        if let value = lock.withLock({ changed[key] }) { return value }
+        return try source.load(key)
+    }
+
+    func store(_ key: String, _ value: Data) throws { lock.withLock { changed[key] = .some(value) } }
+
+    func remove(_ key: String) throws { lock.withLock { changed[key] = .some(nil) } }
 }

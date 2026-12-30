@@ -441,7 +441,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Calls.Readiness(item, item.CallsReady || kept);
         item.PhoneFilesReady = item.IsConnected && On(local, "files") && On(remote, "files") && On(remote, "files_browse_draft1");
         PhoneFiles.Readiness(item, item.PhoneFilesReady);
-        item.ScreenReady = item.IsConnected && item.MayBePhone && On(local, "screen_draft1") && On(remote, "screen_draft1");
+        item.ScreenReady = item.IsConnected && item.MayShareScreen && On(local, "screen_draft1") && On(remote, "screen_draft1");
         Screen.Readiness(item, item.ScreenReady);
         if (!(On(local, "battery") && On(remote, "battery"))) item.BatteryLevel = null;
         Raise(nameof(CanSendDraft));

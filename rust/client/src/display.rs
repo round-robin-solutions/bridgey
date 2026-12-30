@@ -1,7 +1,7 @@
 //! A Mac's screen on this device and control of it (`screen_control_draft1`, docs/protocol.md "Mac screen to phone"):
 //! the viewer and controller side, as the Android app does it (display/DisplayViewerHub.kt, DisplayProtocol.kt,
 //! DisplayController.kt), so the iOS app, and later Windows and Linux, can see and control a Mac. The source side (this
-//! device's own screen on another device) is not here. The pattern every area follows is in `phone.rs`; frames and the
+//! device's own screen on another device) is `share.rs`. The pattern every area follows is in `phone.rs`; frames and the
 //! control sender are screen.rs's.
 //!
 //! - Asking: `display.request` with this device's capabilities, one open request per Mac, at most one every 3 s,
@@ -443,6 +443,11 @@ fn end_control(s: &mut Stream, fx: &mut Effects, note: Option<String>) {
 pub(crate) fn receive(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) {
     if inner.simulating.load(Ordering::Relaxed) {
         sim_receive(inner, device_id, kind, plain);
+        return;
+    }
+    // This device shares its own screen with that one: the lane's messages from it are a viewer's (share.rs).
+    if crate::share::takes(inner, device_id, crate::share::Lane::Display) {
+        crate::share::receive(inner, device_id, kind, plain);
         return;
     }
     match kind {

@@ -47,6 +47,10 @@ enum CoreEventKind: UInt32, Sendable {
     case screen = 35
     /// A Mac's screen (screen_control_draft1, display.*), as `screen`.
     case display = 36
+    /// This device's own screen on another device (rust/client/src/share.rs), as `screen`.
+    case share = 38
+    /// What plays on a computer (rust/client/src/media.rs), as `screen`.
+    case media = 39
 }
 
 /// BridgeyPhoneArea: which of a device's own features a `phone` command is for.
@@ -57,6 +61,10 @@ enum PhoneArea: UInt32, Sendable {
     case screen = 4
     /// A Mac's screen (screen_control_draft1).
     case display = 5
+    /// This device's own screen on another device: this device is the source, view only.
+    case share = 7
+    /// What plays on a computer, and control of it.
+    case media = 8
 
     /// The event kind the area's events use.
     var eventKind: CoreEventKind {
@@ -66,6 +74,8 @@ enum PhoneArea: UInt32, Sendable {
         case .phoneFiles: .phoneFiles
         case .screen: .screen
         case .display: .display
+        case .share: .share
+        case .media: .media
         }
     }
 }
@@ -76,6 +86,15 @@ enum ScreenFramePull: Equatable, Sendable {
     case frame(length: Int, captureMicros: Int64, key: Bool, parameterSets: Bool)
     case timeout
     case tooLarge(needed: Int)
+    case ended
+}
+
+/// What `shareFrame` did with an encoded frame of this device's screen.
+enum ShareFrameResult: Equatable, Sendable {
+    case sent
+    /// Left out to keep up with the link, or while a key frame is awaited (a `keyframe` event asks for one).
+    case skipped
+    /// The stream has ended.
     case ended
 }
 
@@ -98,6 +117,14 @@ struct CoreEvent: Sendable, Equatable {
     var extra: String?
     var bytes: UInt64 = 0
     var total: UInt64 = 0
+}
+
+extension CoreEvent {
+    /// One area's event detail: `text` as a JSON object.
+    var json: [String: Any] {
+        guard let data = text?.data(using: .utf8) else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
 }
 
 /// A call bridgey_core refused, with its BRIDGEY_ERR_* code.
@@ -248,6 +275,10 @@ protocol CoreClient: AnyObject {
     /// Connect away from home, with the control service's URL (nil: learned addresses only).
     func setConnect(_ on: Bool, controlURL: String?) throws
     func setLinksOpen(_ on: Bool) throws
+    /// Keeps a device off until it is let go: Disconnect, and while the broadcast extension has the session with it.
+    func hold(_ deviceID: String, on: Bool) throws
+    /// This device shows what plays on computers and offers no player of its own.
+    func setMediaViewer(_ on: Bool) throws
 }
 
 extension CoreClient {
@@ -533,6 +564,25 @@ final class BridgeyCore: CoreClient, @unchecked Sendable {
 
     func setLinksOpen(_ on: Bool) throws { try check(bridgey_set_links_open(handle, on ? 1 : 0)) }
 
+    func hold(_ deviceID: String, on: Bool) throws { try check(bridgey_hold(handle, deviceID, on ? 1 : 0)) }
+
+    func setMediaViewer(_ on: Bool) throws { try check(bridgey_set_media_viewer(handle, on ? 1 : 0)) }
+
+    /// Offers only these features, whatever the switches say (the broadcast extension shares the screen and nothing else).
+    func setFeaturesOnly(_ keys: [String]) throws { try check(bridgey_set_features_only(handle, keys.joined(separator: ","))) }
+
+    /// One H.264 access unit (Annex B) of this device's screen, captured `ageMs` ago, on a stream it started. Any thread.
+    func shareFrame(_ stream: UInt64, data: Data, key: Bool, captureMicros: Int64, ageMs: UInt32) -> ShareFrameResult {
+        let rc = data.withUnsafeBytes { raw in
+            bridgey_share_frame(handle, stream, raw.bindMemory(to: UInt8.self).baseAddress, raw.count, key ? 1 : 0, captureMicros, ageMs)
+        }
+        switch rc {
+        case 1: return .sent
+        case 0, CoreError.invalidArgument: return .skipped
+        default: return .ended
+        }
+    }
+
     #if DEBUG
     /// Tests only: this client answers as a simulated Android phone and Mac (canned conversations, files, a screen clip),
     /// so unit tests run real sessions where no phone or Mac can start.
@@ -543,6 +593,10 @@ final class BridgeyCore: CoreClient, @unchecked Sendable {
     func sendAsPhoneForTests(_ deviceID: String, kind: String, json: String) throws {
         try check(bridgey_send_as_phone_for_tests(handle, deviceID, kind, json))
     }
+
+    /// Tests only: off closes local network connections and allows no new ones, so a session can only come up over a Connect
+    /// away from home tunnel.
+    func setLANForTests(_ on: Bool) throws { try check(bridgey_set_lan_for_tests(handle, on ? 1 : 0)) }
     #endif
 }
 

@@ -53,6 +53,20 @@ final class AppSettings: ObservableObject {
     @Published var screens: Bool { didSet { defaults.set(screens, forKey: "screens") } }
     /// Devices whose screen this device doesn't ask for (Device settings > Screen off).
     @Published var screensOff: Set<String> { didSet { defaults.set(Array(screensOff).sorted(), forKey: "screensOff") } }
+    /// Paired devices may ask to see this device's screen. iOS asks the person every time, and nobody can control it.
+    @Published var shareScreen: Bool { didSet { defaults.set(shareScreen, forKey: "shareScreen") } }
+    /// Devices that may not ask (Device settings > Share this screen off).
+    @Published var shareScreenOff: Set<String> { didSet { defaults.set(Array(shareScreenOff).sorted(), forKey: "shareScreenOff") } }
+    /// Keep text that went through Bridgey for 7 days, on this device only.
+    @Published var clipboardHistory: Bool { didSet { defaults.set(clipboardHistory, forKey: "clipboardHistory") } }
+    /// Keep the phone's alerts for 7 days, on this device only.
+    @Published var alertHistory: Bool { didSet { defaults.set(alertHistory, forKey: "alertHistory") } }
+    /// What plays on paired computers, with its controls.
+    @Published var mediaControls: Bool { didSet { defaults.set(mediaControls, forKey: "mediaControls") } }
+    /// The phone's contacts and recent calls, and calls placed through it.
+    @Published var callsWindow: Bool { didSet { defaults.set(callsWindow, forKey: "callsWindow") } }
+    /// Devices kept off until Connect.
+    @Published var disconnected: Set<String> { didSet { defaults.set(Array(disconnected).sorted(), forKey: "disconnected") } }
     /// The phone's conversations here. Off until chosen, as on the Mac and Windows.
     @Published var textMessages: Bool { didSet { defaults.set(textMessages, forKey: "textMessages") } }
     /// Keep conversations between launches (this device only, protected until first unlock).
@@ -87,6 +101,13 @@ final class AppSettings: ObservableObject {
         lastDeviceID = defaults.string(forKey: "lastDeviceID")
         screens = bool("screens", true)
         screensOff = Set(defaults.stringArray(forKey: "screensOff") ?? [])
+        shareScreen = bool("shareScreen", false)
+        shareScreenOff = Set(defaults.stringArray(forKey: "shareScreenOff") ?? [])
+        clipboardHistory = bool("clipboardHistory", false)
+        alertHistory = bool("alertHistory", false)
+        mediaControls = bool("mediaControls", false)
+        callsWindow = bool("callsWindow", false)
+        disconnected = Set(defaults.stringArray(forKey: "disconnected") ?? [])
         textMessages = bool("textMessages", false)
         keepConversations = bool("keepConversations", true)
         notifications = bool("notifications", true)

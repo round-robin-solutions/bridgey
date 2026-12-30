@@ -145,11 +145,14 @@ final class AlertsModel: ObservableObject, SessionFeature {
     static let limit = 50
     /// How long a call stays after the phone took its notification away without saying it ended.
     static let removalGrace: TimeInterval = 2
+    /// Another device rings this one for at most this long.
+    static let ringLimit: TimeInterval = 60
 
     private(set) weak var app: AppModel?
     private var client: CoreClient?
     private var watchers: Set<AnyCancellable> = []
     private var removals: [String: Task<Void, Never>] = [:]
+    private var ringEnd: Task<Void, Never>?
 
     @Published private(set) var notifications: [PhoneAlert] = []
     @Published private(set) var calls: [CallCard] = []
@@ -263,6 +266,7 @@ final class AlertsModel: ObservableObject, SessionFeature {
     // MARK: Notifications
 
     private func posted(_ alert: PhoneAlert) {
+        app?.alertHistory.record(alert)
         notifications.removeAll { $0.id == alert.id }
         notifications.insert(alert, at: 0)
         if notifications.count > Self.limit { notifications.removeLast(notifications.count - Self.limit) }
@@ -408,6 +412,12 @@ final class AlertsModel: ObservableObject, SessionFeature {
         guard !rings.contains(where: { $0.deviceID == deviceID && $0.direction == .incoming }) else { return }
         rings.insert(RingCard(deviceID: deviceID, deviceName: name(deviceID), direction: .incoming), at: 0)
         ringer.start()
+        ringEnd?.cancel()
+        ringEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.ringLimit))
+            guard !Task.isCancelled, let self else { return }
+            for ring in rings where ring.direction == .incoming { stop(ring) }
+        }
         announce(String(localized: "\(name(deviceID)) is ringing this \(UIDevice.current.localizedModel)"))
     }
 

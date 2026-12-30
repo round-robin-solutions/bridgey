@@ -15,12 +15,7 @@ protocol SessionFeature: AnyObject {
 enum Route: Hashable {
     case messages(deviceID: String)
     case phoneFiles(deviceID: String)
-}
-
-/// One area's event detail: `text` as a JSON object.
-extension CoreEvent {
-    var json: [String: Any] {
-        guard let data = text?.data(using: .utf8) else { return [:] }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-    }
+    case calls(deviceID: String)
+    case clipboardHistory
+    case notificationHistory
 }

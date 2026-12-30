@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 NS = {"x": "urn:oasis:names:tc:xliff:document:1.2"}
 ET.register_namespace("", NS["x"])
 # Names and symbols that stay as they are.
-UNCHANGED = {"Bridgey", "Bridgey by Round Robin", "Bridgey Share", "roundrobin.in/bridgey", "%@", "%lld", "·", "%@ · %@"}
+UNCHANGED = {"Bridgey", "Bridgey by Round Robin", "Bridgey Share", "BridgeyBroadcast", "roundrobin.in/bridgey", "%@", "%lld", "·", "%@ · %@"}
 
 
 def units(xliff):

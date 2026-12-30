@@ -79,7 +79,9 @@ final class ShareModel: ObservableObject {
         options.manualConnect = true
         let relay = ShareRelay(self)
         do {
-            let client = try BridgeyCore.start(options, store: KeychainStore()) { event in relay.post(event) }
+            let keychain = KeychainStore()
+            guard keychain.hasIdentity else { throw CoreError(code: CoreError.storage) }
+            let client = try BridgeyCore.start(options, store: ReadOnlyStore(keychain)) { event in relay.post(event) }
             self.client = client
             let snapshot = try client.snapshot()
             devices = snapshot.devices.map { Device(id: $0.deviceId, name: $0.name, platform: $0.platform) }

@@ -10,6 +10,8 @@
 		537A3EB16FD5CC86DEAFD81F /* BridgeyShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6C11C1D6E4474E1A2DF375F7 /* BridgeyShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6F23F6B4F87E18A5884C5809 /* Frameworks/BridgeyCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00A915076ED11553C11D085D /* Frameworks/BridgeyCore.xcframework */; };
 		DC4A108697BB2FEC6B8B18D8 /* Frameworks/BridgeyCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00A915076ED11553C11D085D /* Frameworks/BridgeyCore.xcframework */; };
+		B70A5D1E3C9F4E2186AD0C13 /* BridgeyBroadcast.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B70A5D1E3C9F4E2186AD0C12 /* BridgeyBroadcast.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B70A5D1E3C9F4E2186AD0C14 /* Frameworks/BridgeyCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00A915076ED11553C11D085D /* Frameworks/BridgeyCore.xcframework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -34,6 +36,13 @@
 			remoteGlobalIDString = C673B71425C12DFCE556C83D;
 			remoteInfo = Bridgey;
 		};
+		B70A5D1E3C9F4E2186AD0C15 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8A3644E94EDE01F4ABE61CA2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B70A5D1E3C9F4E2186AD0C11;
+			remoteInfo = BridgeyBroadcast;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -44,6 +53,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				537A3EB16FD5CC86DEAFD81F /* BridgeyShare.appex in Embed Foundation Extensions */,
+				B70A5D1E3C9F4E2186AD0C13 /* BridgeyBroadcast.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -61,12 +71,16 @@
 		984F23F90C7BBA65FA607C6E /* App-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "App-Info.plist"; sourceTree = "<group>"; };
 		AD4F01D05080B046949DDF50 /* Bridgey.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Bridgey.xcconfig; sourceTree = "<group>"; };
 		D6FC7989B79D6A37A57AD521 /* Bridgey.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Bridgey.entitlements; sourceTree = "<group>"; };
+		B70A5D1E3C9F4E2186AD0C12 /* BridgeyBroadcast.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BridgeyBroadcast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B70A5D1E3C9F4E2186AD0C17 /* Broadcast-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Broadcast-Info.plist"; sourceTree = "<group>"; };
+		B70A5D1E3C9F4E2186AD0C18 /* BridgeyBroadcast.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BridgeyBroadcast.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		31C500FD30BA467500574B7D /* Exceptions for "Bridgey" folder in "Bridgey" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				"Resources/Broadcast-InfoPlist.xcstrings",
 				"Resources/Share-InfoPlist.xcstrings",
 			);
 			target = C673B71425C12DFCE556C83D /* Bridgey */;
@@ -79,11 +93,39 @@
 			);
 			target = 69A67669A6DA380D4A57F246 /* BridgeyShare */;
 		};
+		B70A5D1E3C9F4E2186AD0C1A /* Exceptions for "Bridgey" folder in "BridgeyBroadcast" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"Resources/Broadcast-InfoPlist.xcstrings",
+				Resources/Localizable.xcstrings,
+			);
+			target = B70A5D1E3C9F4E2186AD0C11 /* BridgeyBroadcast */;
+		};
+		B70A5D1E3C9F4E2186AD0C1B /* Exceptions for "BroadcastExtension" folder in "Bridgey" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				BroadcastSession.swift,
+				ScreenEncoder.swift,
+			);
+			target = C673B71425C12DFCE556C83D /* Bridgey */;
+		};
+		B70A5D1E3C9F4E2186AD0C1C /* Exceptions for "Shared" folder in "BridgeyBroadcast" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"Resources/SpaceGrotesk-OFL.txt",
+				Resources/space_grotesk_semibold.ttf,
+				UI/Brand.swift,
+			);
+			target = B70A5D1E3C9F4E2186AD0C11 /* BridgeyBroadcast */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		306446022EACCD594681DEE4 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B70A5D1E3C9F4E2186AD0C1C /* Exceptions for "Shared" folder in "BridgeyBroadcast" target */,
+			);
 			path = Shared;
 			sourceTree = "<group>";
 		};
@@ -97,6 +139,7 @@
 			exceptions = (
 				31C500FD30BA467500574B7D /* Exceptions for "Bridgey" folder in "Bridgey" target */,
 				31C500FE30BA467500574B7D /* Exceptions for "Bridgey" folder in "BridgeyShare" target */,
+				B70A5D1E3C9F4E2186AD0C1A /* Exceptions for "Bridgey" folder in "BridgeyBroadcast" target */,
 			);
 			path = Bridgey;
 			sourceTree = "<group>";
@@ -114,6 +157,14 @@
 		8B4E3AE51B607AD19C14291B /* Modules */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Modules;
+			sourceTree = "<group>";
+		};
+		B70A5D1E3C9F4E2186AD0C19 /* BroadcastExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B70A5D1E3C9F4E2186AD0C1B /* Exceptions for "BroadcastExtension" folder in "Bridgey" target */,
+			);
+			path = BroadcastExtension;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -149,6 +200,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B70A5D1E3C9F4E2186AD0C1E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B70A5D1E3C9F4E2186AD0C14 /* Frameworks/BridgeyCore.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -157,6 +216,7 @@
 			children = (
 				110046D8AD379A9FFEA597B9 /* Bridgey.app */,
 				6C11C1D6E4474E1A2DF375F7 /* BridgeyShare.appex */,
+				B70A5D1E3C9F4E2186AD0C12 /* BridgeyBroadcast.appex */,
 				7FAF1C87A14443A096357399 /* BridgeyTests.xctest */,
 				38A1867573F9813E2C788F8B /* BridgeyUITests.xctest */,
 			);
@@ -169,6 +229,7 @@
 				55B87983A9A269110E36E858 /* Bridgey */,
 				306446022EACCD594681DEE4 /* Shared */,
 				8AA03AD7F806571D9CCDEAEC /* ShareExtension */,
+				B70A5D1E3C9F4E2186AD0C19 /* BroadcastExtension */,
 				448BD55B6B784512A40C7D9B /* BridgeyTests */,
 				681EBBF851A2F87428685294 /* BridgeyUITests */,
 				8B4E3AE51B607AD19C14291B /* Modules */,
@@ -184,8 +245,10 @@
 				AD4F01D05080B046949DDF50 /* Bridgey.xcconfig */,
 				984F23F90C7BBA65FA607C6E /* App-Info.plist */,
 				53ADA1EA7D3DD33F246C8DAD /* Share-Info.plist */,
+				B70A5D1E3C9F4E2186AD0C17 /* Broadcast-Info.plist */,
 				D6FC7989B79D6A37A57AD521 /* Bridgey.entitlements */,
 				887E53401EA812E326AB3CE4 /* BridgeyShare.entitlements */,
+				B70A5D1E3C9F4E2186AD0C18 /* BridgeyBroadcast.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -247,6 +310,29 @@
 			productReference = 6C11C1D6E4474E1A2DF375F7 /* BridgeyShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B70A5D1E3C9F4E2186AD0C11 /* BridgeyBroadcast */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B70A5D1E3C9F4E2186AD0C22 /* Build configuration list for PBXNativeTarget "BridgeyBroadcast" */;
+			buildPhases = (
+				B70A5D1E3C9F4E2186AD0C1D /* Sources */,
+				B70A5D1E3C9F4E2186AD0C1E /* Frameworks */,
+				B70A5D1E3C9F4E2186AD0C1F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				306446022EACCD594681DEE4 /* Shared */,
+				B70A5D1E3C9F4E2186AD0C19 /* BroadcastExtension */,
+			);
+			name = BridgeyBroadcast;
+			packageProductDependencies = (
+			);
+			productName = BridgeyBroadcast;
+			productReference = B70A5D1E3C9F4E2186AD0C12 /* BridgeyBroadcast.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		97F06D8A58F6D3DE40B98721 /* BridgeyUITests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = BB4BCCF66556D0022ECCFDD0 /* Build configuration list for PBXNativeTarget "BridgeyUITests" */;
@@ -283,6 +369,7 @@
 			);
 			dependencies = (
 				7EAE470B81432F4499D84B38 /* PBXTargetDependency */,
+				B70A5D1E3C9F4E2186AD0C16 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				306446022EACCD594681DEE4 /* Shared */,
@@ -312,6 +399,9 @@
 					69A67669A6DA380D4A57F246 = {
 						CreatedOnToolsVersion = 27.2;
 					};
+					B70A5D1E3C9F4E2186AD0C11 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 					97F06D8A58F6D3DE40B98721 = {
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = C673B71425C12DFCE556C83D;
@@ -338,6 +428,7 @@
 			targets = (
 				C673B71425C12DFCE556C83D /* Bridgey */,
 				69A67669A6DA380D4A57F246 /* BridgeyShare */,
+				B70A5D1E3C9F4E2186AD0C11 /* BridgeyBroadcast */,
 				17FD916D5DCC90E2A27129D0 /* BridgeyTests */,
 				97F06D8A58F6D3DE40B98721 /* BridgeyUITests */,
 			);
@@ -367,6 +458,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DF0BA468C3502B689C466027 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B70A5D1E3C9F4E2186AD0C1F /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -404,6 +502,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B70A5D1E3C9F4E2186AD0C1D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -421,6 +526,11 @@
 			isa = PBXTargetDependency;
 			target = C673B71425C12DFCE556C83D /* Bridgey */;
 			targetProxy = 4FCDE2120D9FB143A6887982 /* PBXContainerItemProxy */;
+		};
+		B70A5D1E3C9F4E2186AD0C16 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B70A5D1E3C9F4E2186AD0C11 /* BridgeyBroadcast */;
+			targetProxy = B70A5D1E3C9F4E2186AD0C15 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -607,6 +717,44 @@
 			};
 			name = Debug;
 		};
+		B70A5D1E3C9F4E2186AD0C20 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/BridgeyBroadcast.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/Broadcast-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BRIDGEY_BUNDLE_ID).broadcast";
+				PRODUCT_NAME = BridgeyBroadcast;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		B70A5D1E3C9F4E2186AD0C21 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/BridgeyBroadcast.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/Broadcast-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BRIDGEY_BUNDLE_ID).broadcast";
+				PRODUCT_NAME = BridgeyBroadcast;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -651,6 +799,15 @@
 			buildConfigurations = (
 				3366D95F46B6F443B444082F /* Debug */,
 				46A88DE1F11BC77B103FF4DE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B70A5D1E3C9F4E2186AD0C22 /* Build configuration list for PBXNativeTarget "BridgeyBroadcast" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B70A5D1E3C9F4E2186AD0C20 /* Debug */,
+				B70A5D1E3C9F4E2186AD0C21 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

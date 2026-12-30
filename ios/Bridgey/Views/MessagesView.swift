@@ -344,7 +344,7 @@ private struct MessageBubble: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if let part = row.partID { picture(part) }
                     if !row.body.isEmpty {
-                        Text(row.body)
+                        Text(MessageText.linked(row.body))
                             .font(.body)
                             .foregroundStyle(c.on)
                             .textSelection(.enabled)
@@ -417,6 +417,25 @@ private struct MessageBubble: View {
         let who = row.incoming ? String(localized: "Received") : String(localized: "Sent")
         let picture = row.partID != nil ? String(localized: "Picture.") + " " : ""
         return "\(who), \(meta). \(picture)\(row.body)"
+    }
+}
+
+/// A text with its links and phone numbers live.
+enum MessageText {
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue | NSTextCheckingResult.CheckingType.phoneNumber.rawValue)
+
+    static func linked(_ body: String) -> AttributedString {
+        var text = AttributedString(body)
+        let range = NSRange(body.startIndex..., in: body)
+        for match in detector?.matches(in: body, range: range) ?? [] {
+            let url: URL? = match.url ?? match.phoneNumber.flatMap { number in
+                URL(string: "tel:" + number.filter { $0.isASCII && ($0.isNumber || $0 == "+") })
+            }
+            guard let url, ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased() ?? ""),
+                  let found = Range(match.range, in: body), let live = Range(found, in: text) else { continue }
+            text[live].link = url
+        }
+        return text
     }
 }
 

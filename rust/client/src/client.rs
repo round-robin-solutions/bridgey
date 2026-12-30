@@ -227,6 +227,8 @@ struct State {
     opened_links: HashMap<String, Instant>,
     /// The last media.state sent to each device and when.
     media_sent: HashMap<String, (String, Instant)>,
+    /// Devices kept off (`hold`): no session with them, whichever end dials.
+    held: HashSet<String>,
 }
 
 /// A file to hash before it is offered.
@@ -303,6 +305,10 @@ pub(crate) struct Inner {
     pub(crate) phone: crate::phone::State,
     /// Tests and the scripted peer: phone requests from the other device are answered as a phone would.
     pub(crate) simulating: AtomicBool,
+    /// This device shows other devices' players and has none to offer (media.rs).
+    pub(crate) media_viewer: AtomicBool,
+    /// The only features this client offers (`set_features_only`); None: whatever the switches say.
+    only: RwLock<Option<HashSet<String>>>,
 }
 
 pub struct Client {
@@ -356,6 +362,8 @@ impl Client {
             discovery: Mutex::new(None),
             phone: Default::default(),
             simulating: AtomicBool::new(false),
+            media_viewer: AtomicBool::new(false),
+            only: RwLock::new(None),
         });
         if config.listen {
             let listener = runtime.block_on(bind(config.port)).map_err(|e| ClientError::Io(format!("port {}: {e}", config.port)))?;
@@ -572,6 +580,7 @@ impl Client {
                 n.notify_one();
             }
             st.wanted.remove(&id);
+            st.held.remove(&id);
         }
         crate::phone::forgotten(&self.inner, &id);
         self.inner.emit(Event::TrustChanged { device_id: id, name, trusted: false });
@@ -728,6 +737,61 @@ impl Client {
         self.inner.state.lock().unwrap().wanted.insert(id.clone());
         self.inner.ensure_loop(&id);
         Ok(())
+    }
+
+    /// Keeps a trusted device off (`on`) until it is let go: its session closes, this end stops dialling it and a session
+    /// it starts is refused. For Disconnect, and while another process of this device holds the session (iOS's broadcast
+    /// extension). In memory only, so a host that keeps it across starts says it again right after `start`.
+    pub fn hold(&self, device_id: &str, on: bool) -> Result<(), ClientError> {
+        self.inner.check()?;
+        let id = device_id.to_ascii_lowercase();
+        if self.inner.trust.lock().unwrap().get(&id).is_none() {
+            return Err(ClientError::UnknownDevice);
+        }
+        let (sessions, wake) = {
+            let mut st = self.inner.state.lock().unwrap();
+            let changed = if on { st.held.insert(id.clone()) } else { st.held.remove(&id) };
+            if !changed {
+                return Ok(());
+            }
+            let sessions: Vec<Handle> = if on { st.sessions.values().filter(|l| l.device_id.as_deref() == Some(id.as_str())).map(|l| l.handle.clone()).collect() } else { vec![] };
+            (sessions, st.loops.get(&id).cloned())
+        };
+        for s in sessions {
+            s.close("held");
+        }
+        if on {
+            if let Some(n) = wake {
+                n.notify_one();
+            }
+        } else {
+            self.inner.ensure_loop(&id);
+        }
+        if self.inner.connect.lock().unwrap().node.is_some() {
+            self.inner.sync_peers();
+        }
+        Ok(())
+    }
+
+    /// Offers only these feature keys, whatever the switches say; None lifts it. A broadcast extension's session shares the
+    /// screen and nothing else.
+    pub fn set_features_only(&self, keys: Option<&[&str]>) {
+        *self.inner.only.write().unwrap() = keys.map(|k| k.iter().map(|k| k.to_string()).collect());
+        let connected: Vec<String> = self.inner.state.lock().unwrap().connected.keys().cloned().collect();
+        for id in connected {
+            self.inner.send_policy(&id);
+            self.inner.phone_features_changed(&id);
+        }
+    }
+
+    /// This device shows and controls other devices' players and offers none of its own (iOS): with Media on it never shows
+    /// `media_peers_draft1`, sends no `media.state` and refuses media commands (media.rs). Off by default.
+    pub fn set_media_viewer(&self, on: bool) {
+        self.inner.media_viewer.store(on, Ordering::Relaxed);
+        let connected: Vec<String> = self.inner.state.lock().unwrap().connected.keys().cloned().collect();
+        for id in connected {
+            self.inner.send_policy(&id);
+        }
     }
 
     /// Where received files go from now on; None refuses files.
@@ -943,9 +1007,6 @@ impl Client {
         Ok(())
     }
 
-    /// Tests only: off stops local network connections (TCP), so sessions can only come up over Connect anywhere
-    /// tunnels; the current local sessions close.
-    #[doc(hidden)]
     /// Tests only (not in the C ABI): the node's status, this device's addresses, each device's learned addresses and
     /// the node's recent timing steps, to explain a tunnel that did not come up.
     #[doc(hidden)]
@@ -958,6 +1019,8 @@ impl Client {
         json!({"status": node.as_ref().map(|n| n.status()), "addresses": node.as_ref().map(|n| n.addresses()), "learned": learned, "trace": trace})
     }
 
+    /// Tests only (`bridgey_set_lan_for_tests` in the C ABI): off stops local network connections (TCP), so sessions can
+    /// only come up over Connect anywhere tunnels; the current local sessions close.
     #[doc(hidden)]
     pub fn set_lan_for_tests(&self, on: bool) {
         self.inner.lan.store(on, Ordering::Relaxed);
@@ -1060,6 +1123,15 @@ impl Client {
             return crate::phone::error("unknown_device");
         }
         crate::phone::command(&self.inner, area, &id, command)
+    }
+
+    /// One encoded frame of this device's own screen for a stream this end started (share.rs; `stream` is the id of its
+    /// `started` event): Ok(true) when it went, Ok(false) when it was left out.
+    pub fn share_frame(&self, stream: u64, data: &[u8], key: bool, capture_micros: i64, age_ms: u32) -> Result<bool, crate::share::FrameError> {
+        if self.inner.check().is_err() {
+            return Err(crate::share::FrameError::Ended);
+        }
+        crate::share::frame(&self.inner, stream, data, key, capture_micros, age_ms)
     }
 
     /// The next whole frame of a phone's or a Mac's screen stream (screen.rs, display.rs; `stream` is the id of its
@@ -1169,7 +1241,10 @@ impl Inner {
         policy.set(CONNECT_FEATURE, self.connect.lock().unwrap().node.is_some());
         // Macs may show and control this device's player as phones do: exactly while Media is on for the device.
         let media = policy.get("media");
-        policy.set(crate::quick::MEDIA_PEERS, media);
+        policy.set(crate::quick::MEDIA_PEERS, media && !self.media_viewer.load(Ordering::Relaxed));
+        if let Some(only) = self.only.read().unwrap().as_ref() {
+            policy.limit(only);
+        }
         policy
     }
 
@@ -1420,7 +1495,7 @@ impl Inner {
     fn ensure_loop(&self, device_id: &str) {
         let mut st = self.state.lock().unwrap();
         // A share extension keeps only the devices it was asked for connected.
-        if self.manual && !st.wanted.contains(device_id) {
+        if (self.manual && !st.wanted.contains(device_id)) || st.held.contains(device_id) {
             return;
         }
         if let Some(n) = st.loops.get(device_id) {
@@ -1461,9 +1536,14 @@ impl Inner {
         let mut fast_since = Instant::now();
         let mut first = true;
         loop {
-            if self.stopped.load(Ordering::SeqCst) || self.trust.lock().unwrap().get(&device_id).is_none() {
-                self.state.lock().unwrap().loops.remove(&device_id);
-                return;
+            let known = self.trust.lock().unwrap().get(&device_id).is_some();
+            {
+                // Checked and taken off under one lock, so a device let go (`hold`) meanwhile finds this loop or starts one.
+                let mut st = self.state.lock().unwrap();
+                if self.stopped.load(Ordering::SeqCst) || !known || st.held.contains(&device_id) {
+                    st.loops.remove(&device_id);
+                    return;
+                }
             }
             if self.state.lock().unwrap().connected.contains_key(&device_id) {
                 notify.notified().await;
@@ -1491,6 +1571,9 @@ impl Inner {
                     break;
                 }
                 let Ok(Ok(stream)) = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await else { continue };
+                if self.state.lock().unwrap().held.contains(&device_id) {
+                    break;
+                }
                 let (tx, mut rx) = mpsc::unbounded_channel();
                 let session = self.next_id();
                 let handle = session::spawn(session, stream, Role::Reconnect { device_id: device_id.clone() }, self.clone());
@@ -1570,6 +1653,7 @@ impl Inner {
                     "battery": st.battery.get(&d.device_id).map(|(level, charging)| json!({"level": level, "charging": charging})),
                     "away": d.pair_secret.is_some(),
                     "ringing": st.ringing.contains(&d.device_id),
+                    "held": st.held.contains(&d.device_id),
                 })
             })
             .collect();
@@ -1754,6 +1838,12 @@ impl session::Host for Inner {
         let device = auth.device_id.clone();
         let (attempt, watch) = {
             let mut st = self.state.lock().unwrap();
+            if auth.paired {
+                // Pairing again is choosing to connect.
+                st.held.remove(&device);
+            } else if st.held.contains(&device) {
+                return false;
+            }
             // One session per device: when both ends dialled, keep the one dialled by the lower device ID (the newer
             // one if the same side dialled both), unless the live one has gone silent; then the new one wins.
             if let Some(&old) = st.connected.get(&device) {
@@ -1944,6 +2034,7 @@ impl session::Host for Inner {
                 }
             }
             session::Event::QuickResult { device_id, request_id, accepted, opened } => {
+                crate::media::answered(self, &device_id, &request_id, accepted);
                 let mut st = self.state.lock().unwrap();
                 // Only the device the link went to can answer for it.
                 if st.pending.get(&request_id).is_some_and(|p| p.2 == Pending::Link && p.1 == device_id) {
@@ -2148,6 +2239,9 @@ impl Inner {
     /// media.state to one device that shows Media at both ends: when it changed, every ten seconds while playing, or
     /// at once (`force`, after its features arrive).
     fn send_media_state(&self, device_id: &str, force: bool) {
+        if self.media_viewer.load(Ordering::Relaxed) {
+            return;
+        }
         let Ok((handle, _)) = self.feature_session(device_id, "media") else { return };
         let payload = match self.media.lock().unwrap().clone() {
             Some(p) => p,
@@ -2193,7 +2287,7 @@ impl Inner {
                 reply(crate::quick::result_payload(&r.request_id, "links", true, Some(now), None))
             }
             "media" => {
-                let command = crate::quick::media_command(&r.action, &r.value).filter(|_| self.policy_for(&device_id).get("media"));
+                let command = crate::quick::media_command(&r.action, &r.value).filter(|_| self.policy_for(&device_id).get("media") && !self.media_viewer.load(Ordering::Relaxed));
                 match command {
                     Some((action, value)) => self.emit(Event::MediaCommand { device_id, request_id: r.request_id, action, value }),
                     None => reply(crate::quick::result_payload(&r.request_id, "media", false, None, None)),
@@ -2350,13 +2444,17 @@ impl Inner {
     /// is up already (then the node does not race for one).
     fn sync_peers(&self) {
         let Some(node) = self.connect.lock().unwrap().node.clone() else { return };
-        let connected: HashSet<String> = self.state.lock().unwrap().connected.keys().cloned().collect();
+        let (connected, held): (HashSet<String>, HashSet<String>) = {
+            let st = self.state.lock().unwrap();
+            (st.connected.keys().cloned().collect(), st.held.clone())
+        };
         let list: Vec<bridgey_connect::node::PeerConfig> = self
             .trust
             .lock()
             .unwrap()
             .all()
             .iter()
+            .filter(|d| !held.contains(&d.device_id))
             .filter_map(|d| {
                 let secret = d.pair_secret.clone()?;
                 let port = d.learned_port.unwrap_or(DEFAULT_PORT);
