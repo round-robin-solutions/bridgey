@@ -150,7 +150,9 @@ icon's menu.
   itself, turn on **Automatic clipboard** in **Settings > Sharing > Clipboard**. If you chose what to set up yourself, it may
   be on already.
 - **From Windows or Linux:** choose **Send clipboard** (Windows) or **Send copied item** (Linux) on the device or in the
-  icon's menu. **Automatic clipboard** in Settings sends copied text by itself; it is off until you turn it on.
+  icon's menu. **Automatic clipboard** in Settings sends copied text by itself; it is off until you turn it on. Some Linux
+  desktops let Bridgey see the clipboard only while it is in front, and Settings says so under **On this desktop**. There, use
+  **Send copied item**, and **Copy** on the notification for text from another device.
 - **From the phone:** tap **Send copied item** in the Bridgey notification, or add the **Send copied item** tile to Quick
   Settings. With **Automatic clipboard** on, a copy also goes by itself while Bridgey is open. Android 10 and later do not
   let an app read the clipboard in the background, so it cannot always be automatic.
@@ -249,7 +251,8 @@ Phone notifications can appear on your computer.
    the top, and you can search for the others.
 
 With more than one computer, an alert shows on the one you are using and the others keep a quiet copy. When none is in use it
-goes to your **Preferred device** (More options), or stays on the phone.
+goes to your **Preferred device** (More options), or stays on the phone. **Share when I'm using this Mac** (PC or computer) in Settings
+is how the phone knows. It learns whether there was recent input, never what you typed.
 
 You can dismiss, act on or reply to a notification from the computer when the phone app offers that. Dismissing it in one place
 dismisses it in the other. On Linux the buttons depend on your desktop, and Reply may open Bridgey first.
@@ -258,8 +261,8 @@ To hide one app on a computer, use the alert's menu on a Mac, **Show notificatio
 without banners** on Linux.
 
 On a Mac, click an alert to read it in full in the Alerts window. That window keeps nothing by default; **Keep alerts for 7
-days** in **Settings > Phone > Notifications** turns it on. Windows and Linux have a similar history switch, also off by
-default. A reply that could not be sent from a Mac comes back as a notification with its text and **Copy**.
+days** in **Settings > Phone > Notifications** turns it on. **Keep notification history** does it on Windows and
+Linux, also off by default: the last 7 days, at most 200 and never a code. Turning it off deletes them. Windows encrypts them; Linux does not. A reply that could not be sent from a Mac comes back as a notification with its text and **Copy**.
 
 ### Notification history on the phone
 
