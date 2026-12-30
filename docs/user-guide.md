@@ -13,7 +13,7 @@ Contents: [what works where](#what-works-where), [install](#install), [pair](#pa
 
 ## What works where
 
-This is what each computer can do with your phone in version 1.1.
+This is what each computer can do with your phone in version 1.2.
 
 | Feature | Mac | Windows | Linux |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ This is what each computer can do with your phone in version 1.1.
 | Control what plays on the computer from the phone | Yes | Yes | Yes |
 | See and control what plays on the phone | Yes | No | No |
 | Links, battery, Find device and Ping | Yes | Yes | Yes |
+| [Guests](#pair-with-a-guest) | Yes | Yes | Yes |
 | [Browser extension](#send-from-your-browser) | Yes | Yes | No |
 | Clipboard history | Yes | No | No |
 | [Update all](#update-all) | Yes | No | No |
@@ -87,6 +88,22 @@ Keep both on the same Wi-Fi and open Bridgey on both.
    someone else may be on the network.
 
 After this the devices reconnect on their own. To stop trusting a device, open it and choose **Forget**. Do it on both sides.
+
+### Pair with a guest
+
+To let a friend's phone send you files for a while, pair as above and turn on **Pair as a guest** next to the code. Choose 1
+hour, 4 hours or until midnight.
+
+- A guest sends you files, links and text, and gets what you send. Nothing else works between you. It needs the same Wi-Fi.
+- Each file asks first. **Accept all** takes the rest without asking, up to 2 GB a file, 200 files and 10 GB in all.
+- The device shows the time left. **Extend 1 hour** and **End now** are on its page on the phone, in its menu or Settings on
+  the Mac, and on its card on Windows and Linux.
+- When the time is up the link ends and both devices forget each other. A file on its way has two more minutes. To send
+  more, pair again.
+
+Your friend's Bridgey shows the time left too. On version 1.1 or older it does not: it can send files and links, may give up
+before you accept, and shows a device that went away once the time is up. Send again if that happens, or choose
+**Accept all** first.
 
 You can also pair over a private network such as [Tailscale](tailscale-setup.md), and a server with the
 [bridgey command](agent-cli-setup.md).

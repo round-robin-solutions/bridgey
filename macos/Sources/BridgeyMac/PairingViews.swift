@@ -8,7 +8,8 @@ import SwiftUI
  */
 
 struct PairingFlowActions {
-    var confirm: (String) -> Void = { _ in }
+    /// With a time, the other device is a guest here for that long.
+    var confirm: (String, GuestTime?) -> Void = { _, _ in }
     var reject: (String) -> Void = { _ in }
     var cancel: () -> Void = {}
     var retry: () -> Void = {}
@@ -107,6 +108,8 @@ struct PairingFlowContent: View {
     let state: PairingState
     let actions: PairingFlowActions
     var codeSize: CGFloat = 34
+    /// Chosen again for every code, by its token: a guest is never the answer left over from the pairing before.
+    @State private var guest: (token: String, time: GuestTime)?
     @Environment(\.brand) private var c
 
     var body: some View {
@@ -120,7 +123,7 @@ struct PairingFlowContent: View {
         case let .verification(prompt):
             verification(prompt)
         case let .paired(_, name):
-            header(symbol: "checkmark", tint: .green, title: PairingCopy.paired(name), detail: PairingCopy.pairedNext)
+            header(symbol: "checkmark", tint: .green, title: PairingCopy.paired(name), detail: guest == nil ? PairingCopy.pairedNext : nil)
             buttons { secondary(PairingCopy.done, actions.cancel) }
         case let .failed(reason, name, detail):
             header(symbol: "exclamationmark.triangle.fill", tint: .purple, title: PairingCopy.failedTitle,
@@ -192,11 +195,13 @@ struct PairingFlowContent: View {
 
     /// Don't match and Codes match, side by side; Codes match is the main action. No Return shortcut: confirming has to
     /// be a deliberate click after reading both screens.
-    private func decision(_ prompt: PairingPrompt) -> some View {
+    @ViewBuilder private func decision(_ prompt: PairingPrompt) -> some View {
+        let time = guest.flatMap { $0.token == prompt.token ? $0.time : nil }
+        GuestChoice(time: time) { picked in guest = picked.map { (prompt.token, $0) } }
         HStack(spacing: 8) {
             Button { actions.reject(prompt.token) } label: { Text(PairingCopy.mismatch).frame(maxWidth: .infinity) }
                 .buttonStyle(PillButtonStyle(kind: .outline, height: 32))
-            Button { actions.confirm(prompt.token) } label: { Text(PairingCopy.match).frame(maxWidth: .infinity) }
+            Button { actions.confirm(prompt.token, time) } label: { Text(PairingCopy.match).frame(maxWidth: .infinity) }
                 .buttonStyle(PillButtonStyle(kind: .gradient, height: 32))
         }
         .padding(.top, 2)
@@ -238,6 +243,34 @@ struct PairingFlowContent: View {
 
     private func secondary(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(title, action: action).buttonStyle(PillButtonStyle(kind: .outline, height: 30))
+    }
+}
+
+/// Under the code: pair as a guest, and for how long. Nil: the device stays paired.
+struct GuestChoice: View {
+    let time: GuestTime?
+    let set: (GuestTime?) -> Void
+    @Environment(\.brand) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(get: { time != nil }, set: { set($0 ? .hour : nil) })) {
+                Text(L10n.text("guest.pairAs", fallback: "Pair as a guest"))
+                    .font(BrandFont.body(12))
+                    .foregroundStyle(c.on)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            if let time {
+                Picker(L10n.text("guest.pairAs", fallback: "Pair as a guest"), selection: Binding(get: { time }, set: { set($0) })) {
+                    ForEach(GuestTime.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .transition(.opacity)
+            }
+        }
     }
 }
 

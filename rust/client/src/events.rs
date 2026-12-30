@@ -46,7 +46,8 @@ pub enum Event {
     /// Saved at `path` (incoming), or saved by the other device (outgoing). `name` is the name it was saved under.
     FileDone { transfer: u64, device_id: String, incoming: bool, name: String, path: Option<String>, size: u64 },
     /// `reason`: rejected (Files is off there), cancelled, cancelled_remote, not_accepted, not_confirmed, stalled,
-    /// verification_failed, unreadable, changed, storage, invalid, not_connected, interrupted, stopped.
+    /// verification_failed, unreadable, changed, storage, invalid, not_connected, interrupted, stopped. On a guest
+    /// link also declined, declined_remote, not_answered, guest_limit and guest_ended.
     FileFailed { transfer: u64, device_id: String, incoming: bool, name: String, reason: String },
     /// A link from a device, for the person to open or dismiss; never opened by the library. `open`: the device asked
     /// for it to open at once, this device's Open links right away is on, and it is not too soon after the last one,
@@ -81,6 +82,17 @@ pub enum Event {
     /// the change, `id` is the request it answers (0 for none) and `json` holds the detail; each area's module
     /// documents both.
     Phone { area: crate::phone::Area, device_id: String, what: String, id: u64, json: String },
+    /// A guest's file waits for the person: `answer_guest_file` with this transfer ID. `FileIncoming` (accepted) or
+    /// `FileFailed` follows with the same ID: declined, not_answered, cancelled_remote, guest_ended.
+    GuestFile { transfer: u64, device_id: String, name: String, size: u64 },
+    /// Text over a guest link, for the person to read or copy. Never put on the clipboard by itself.
+    GuestText { device_id: String, text: String },
+    /// A guest link began, was extended or shortened: `guest` in the snapshot has the time left.
+    GuestChanged { device_id: String },
+    /// The guest reached the limit on files (reported once per guest link).
+    GuestLimit { device_id: String },
+    /// A guest link ended and its record and keys are deleted here. `by_peer`: the other device ended it.
+    GuestEnded { device_id: String, name: String, by_peer: bool },
     Dropped { count: u64 },
     Error { text: String },
 }

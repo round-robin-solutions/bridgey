@@ -88,6 +88,8 @@ enum PairingFailure: String, Equatable, CaseIterable {
     /// The other device was not accepting pairings and Allow pairing was not tapped there within two minutes.
     case notAllowed
     case rateLimited
+    /// A guest over the tailnet or from another network: guests need the same network.
+    case guestNetwork
 
     func message(peerName name: String) -> String {
         switch self {
@@ -127,6 +129,8 @@ enum PairingFailure: String, Equatable, CaseIterable {
             String(format: L10n.text("pairing.failure.notAllowed", fallback: "%@ did not allow pairing in time. Open Bridgey there and tap Allow pairing, then try again."), name)
         case .rateLimited:
             String(format: L10n.text("pairing.failure.rateLimited", fallback: "%@ is refusing pairing for a minute after several attempts. Try again soon."), name)
+        case .guestNetwork:
+            String(format: L10n.text("pairing.failure.guestNetwork", fallback: "Guests need the same Wi-Fi. Join the one %@ is on, then pair again."), name)
         }
     }
 }

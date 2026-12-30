@@ -109,6 +109,7 @@ VECTORS = [
     ("protocol/test-vectors/call-media-v1.json", None, ["call_quiet_draft1"]),
     ("protocol/test-vectors/dialer-v1.json", None, ["dialer_draft1"]),
     ("protocol/test-vectors/media-peers-v1.json", None, ["media_peers_draft1"]),
+    ("protocol/test-vectors/guest-v1.json", None, ["guest_draft1"]),
     ("protocol/test-vectors/display-v1.json", None, ["screen_control_draft1"]),
     ("protocol/test-vectors/phone-control-v1.json", None, ["phone_control_draft1"]),
     ("rust/proto/test-vectors/screen-control-v1.json", None, ["screen_control_draft1"]),

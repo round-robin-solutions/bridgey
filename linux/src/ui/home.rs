@@ -166,6 +166,9 @@ fn status_line(d: &Device) -> String {
     if d.ringing {
         parts.push(t("device.ringing").into());
     }
+    if let Some(g) = &d.guest {
+        parts.push(g.text());
+    }
     parts.join(" · ")
 }
 
@@ -246,8 +249,16 @@ fn device_card(app: &Rc<App>, d: &Device) -> gtk::Box {
     }
     let (me, id) = (app.clone(), d.id.clone());
     item(t("device.settings"), Box::new(move || super::prefs::open(&me, Some(id.clone()))));
-    let (me, id, name) = (app.clone(), d.id.clone(), d.name.clone());
-    item(t("device.forget"), Box::new(move || forget(&me, &id, &name)));
+    if let Some(g) = d.guest.as_ref().filter(|g| g.own) {
+        let (me, id, on) = (app.clone(), d.id.clone(), !g.accept_all);
+        item(&format!("{}{}", if g.accept_all { "✓ " } else { "" }, t("guest.accept_all")), Box::new(move || {
+            let _ = me.core.client.accept_all_from_guest(&id, on);
+        }));
+    }
+    if d.guest.is_none() {
+        let (me, id, name) = (app.clone(), d.id.clone(), d.name.clone());
+        item(t("device.forget"), Box::new(move || forget(&me, &id, &name)));
+    }
     top.append(&more);
     card.append(&top);
 
@@ -277,6 +288,25 @@ fn device_card(app: &Rc<App>, d: &Device) -> gtk::Box {
         if actions.first_child().is_some() {
             card.append(&actions);
         }
+    }
+
+    if let Some(g) = &d.guest {
+        let row = gtk::Box::builder().spacing(6).build();
+        if g.own {
+            let extend = text_button(t("guest.extend"));
+            let (me, id) = (app.clone(), d.id.clone());
+            extend.connect_clicked(move |_| {
+                let _ = me.core.client.extend_guest(&id);
+            });
+            row.append(&extend);
+        }
+        let end = text_button(t("guest.end"));
+        let (me, id) = (app.clone(), d.id.clone());
+        end.connect_clicked(move |_| {
+            let _ = me.core.client.end_guest(&id);
+        });
+        row.append(&end);
+        card.append(&row);
     }
 
     // Files dropped on a card go to that device.
@@ -406,6 +436,43 @@ pub fn render(app: &Rc<App>) {
         });
         let _ = id;
         h.banners.append(&banner(&tf("pair.request", &[name]), false, vec![dismiss, allow]));
+    }
+    if let Some(ask) = st.guest_asks.first() {
+        let answer = |text: &str, accept: bool, all: bool| {
+            let b = text_button(text);
+            let (me, ask) = (app.clone(), ask.clone());
+            b.connect_clicked(move |_| {
+                let _ = me.core.client.answer_guest_file(ask.transfer, accept, all);
+                me.state.borrow_mut().guest_asks.retain(|a| a.transfer != ask.transfer && !(all && a.device_id == ask.device_id));
+                me.queue_render();
+            });
+            b
+        };
+        let accept = answer(t("guest.accept"), true, false);
+        accept.add_css_class("suggested-action");
+        let size = gtk::glib::format_size(ask.size);
+        let text = tf("guest.ask", &[&st.name_of(&ask.device_id), &ask.name, &size]);
+        h.banners.append(&banner(&text, false, vec![answer(t("guest.decline"), false, false), answer(t("guest.accept_all"), true, true), accept]));
+    }
+    if let Some((id, said)) = &st.guest_text {
+        let copy = text_button(t("guest.copy"));
+        copy.add_css_class("suggested-action");
+        let dismiss = text_button(t("common.dismiss"));
+        let (me, text, from) = (app.clone(), said.clone(), st.name_of(id));
+        copy.connect_clicked(move |_| {
+            // Not sent back to anyone by the automatic clipboard.
+            me.state.borrow_mut().last_received = Some(text.clone());
+            me.set_clipboard(&text, &from);
+            me.state.borrow_mut().guest_text = None;
+            me.queue_render();
+        });
+        let me = app.clone();
+        dismiss.connect_clicked(move |_| {
+            me.state.borrow_mut().guest_text = None;
+            me.queue_render();
+        });
+        let short: String = said.chars().take(600).collect();
+        h.banners.append(&banner(&tf("guest.said", &[&st.name_of(id), &short]), false, vec![dismiss, copy]));
     }
     if let Some((id, url)) = &st.pending_link {
         let open = text_button(t("link.open"));

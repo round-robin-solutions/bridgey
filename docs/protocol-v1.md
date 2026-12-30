@@ -130,6 +130,7 @@ Beta 2). The iOS app runs the same client but its first slice enables only pairi
 | `notification_app_off_draft1` | draft | after the freeze | Android, Mac | none | Added after the freeze under its own key: Stop forwarding an app from the Mac's activity stream |
 | `remote_edit_draft1` | draft | after the freeze | Android, Mac | `protocol-v1.json` (`remoteEdit`) | Added after the freeze under its own key: Copy and Paste in remote control, as `input.edit`, because `input.key` is frozen |
 | `media_peers_draft1` | draft | after the freeze | Android, Mac, Windows, Linux (rust/client) | `media-peers-v1.json` | Added after the freeze under its own key: the Mac shows and controls what plays on phones and other computers, with the frozen `quick.request` and `media.state`; no messages of its own |
+| `guest_draft1` | draft | after the freeze | Android, Mac, Windows, Linux (rust/client) | `guest-v1.json` | Added after the freeze under its own key: a device paired for a while. `guest.state` also goes to peers without the key, which ignore it |
 
 ### Message kinds
 

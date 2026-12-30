@@ -29,6 +29,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly ILinkOpener? _links;
     private readonly IMediaHost? _media;
     private (string Device, string Url)? _pendingLink;
+    /// <summary>Guests' files waiting for an answer, oldest first, and the last text a guest sent.</summary>
+    private readonly List<(ulong Transfer, string Device, string Name, long Size)> _guestFiles = new();
+    private (string Device, string Text)? _guestText;
     private string _connectState = "off";
     private readonly Dictionary<ulong, ActivityItem> _linksOut = new();
     private string _draft = "";
@@ -181,6 +184,58 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(PendingLinkText));
     }
 
+    /// <summary>A guest's file, waiting for Accept, Decline or Accept all.</summary>
+    public bool HasGuestFile => _guestFiles.Count > 0;
+    public string GuestFileText => _guestFiles.Count == 0 ? ""
+        : _guestFiles.Count == 1 ? $"{NameOf(_guestFiles[0].Device)} wants to send {_guestFiles[0].Name} ({ActivityItem.Size(_guestFiles[0].Size)})."
+        : $"{NameOf(_guestFiles[0].Device)} wants to send {_guestFiles[0].Name} ({ActivityItem.Size(_guestFiles[0].Size)}). {_guestFiles.Count - 1} more waiting.";
+
+    public void AcceptGuestFile() => AnswerGuestFile(true, false);
+    public void DeclineGuestFile() => AnswerGuestFile(false, false);
+    public void AcceptAllGuestFiles() => AnswerGuestFile(true, true);
+
+    private void AnswerGuestFile(bool accept, bool all)
+    {
+        if (_guestFiles.Count == 0) return;
+        var ask = _guestFiles[0];
+        Try(() => _client.AnswerGuestFile(ask.Transfer, accept, all));
+        if (all) _guestFiles.RemoveAll(f => f.Device == ask.Device);
+        else _guestFiles.RemoveAt(0);
+        GuestFilesChanged();
+    }
+
+    private void GuestFilesChanged()
+    {
+        Raise(nameof(HasGuestFile));
+        Raise(nameof(GuestFileText));
+    }
+
+    /// <summary>Text a guest sent: shown to read, on the clipboard only after Copy.</summary>
+    public bool HasGuestText => _guestText is not null;
+    public string GuestMessageText => _guestText is { } t ? $"{NameOf(t.Device)}: {(t.Text.Length > 600 ? t.Text[..600] + "…" : t.Text)}" : "";
+
+    public void CopyGuestText()
+    {
+        if (_guestText is not { } t) return;
+        // Not sent back to anyone by Automatic clipboard.
+        _lastReceived = t.Text;
+        _clipboard.SetText(t.Text);
+        DismissGuestText();
+    }
+
+    public void DismissGuestText()
+    {
+        _guestText = null;
+        Raise(nameof(HasGuestText));
+        Raise(nameof(GuestMessageText));
+    }
+
+    internal void SetGuestAcceptAll(DeviceItem device, bool on) => Try(() => _client.AcceptAllFromGuest(device.Id, on));
+
+    internal void ExtendGuest(DeviceItem device) => Try(() => _client.ExtendGuest(device.Id));
+
+    internal void EndGuest(DeviceItem device) => Try(() => _client.EndGuest(device.Id));
+
     /// <summary>The send box holds a web link and the device takes links: Send link offers it to the phone.</summary>
     public bool CanSendLink => _target is { LinksReady: true } && IsWebLink(_draft);
 
@@ -230,6 +285,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// the device in use. Only whether there was input and how long ago; never keys or apps.</summary>
     public void ReportActivity(uint idleSeconds, bool locked)
     {
+        foreach (var d in Devices.Where(d => d.IsGuest)) d.TickGuest(DateTime.UtcNow);
         try { _client.SetPresence(locked ? PresenceState.Locked : PresenceState.Input, idleSeconds); }
         catch (BridgeyException) { }
     }
@@ -306,7 +362,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool CanSendDraft => _draft.Length > 0 && _target is { IsConnected: true, ClipboardReady: true };
+    public bool CanSendDraft => _draft.Length > 0 && _target is { IsConnected: true, CanSendText: true };
 
     /// <summary>A short message about the last thing that went wrong, shown until dismissed.</summary>
     public string? Notice
@@ -375,6 +431,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             item.Charging = d.Battery?.Charging ?? false;
             item.IsRinging = d.Ringing;
             item.Away = d.Away;
+            item.ShowGuest(d.Guest, DateTime.UtcNow);
             if (d.Remote is not null) _remote[d.DeviceId] = d.Remote;
             UpdateReadiness(item, d.Local);
         }
@@ -420,8 +477,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         item.MessagesReady = item.IsConnected && item.MayBePhone && On(local, "sms_draft1") && On(remote, "sms_draft1");
         Messages.Readiness(item, item.MessagesReady);
         // Calls: Settings > Calls and this phone allowed; never an agent.
-        var calls = Settings.CallsWindow && Settings.IsCallsAllowed(item.Id);
-        if (local is not null)
+        item.GuestTextReady = item.IsConnected && item.IsGuest && On(local, "guest_draft1") && On(remote, "guest_draft1");
+        var calls = Settings.CallsWindow && Settings.IsCallsAllowed(item.Id) && !item.IsGuest;
+        // A guest has no switches to set.
+        if (local is not null && !item.IsGuest)
             foreach (var key in new[] { "dialer_draft1", "calls" })
                 if (On(local, key) != calls) Try(() => _client.SetFeature(item.Id, key, calls));
         item.CallsReady = item.IsConnected && item.MayBePhone && calls && !On(remote, "agent_draft1") && (On(remote, "dialer_draft1") || On(remote, "calls"));
@@ -470,6 +529,38 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 Raise(nameof(PairingRequestText));
                 Raise(nameof(HasPairingRequest));
                 break;
+            case BridgeyEventKind.GuestFile when e.DeviceId is not null:
+                _guestFiles.Add((e.Id, e.DeviceId, e.Name ?? "a file", (long)e.Total));
+                GuestFilesChanged();
+                _alerts.GuestWaiting($"{NameOf(e.DeviceId)} wants to send a file", $"{e.Name}, {ActivityItem.Size((long)e.Total)}");
+                break;
+            case BridgeyEventKind.GuestText when e.DeviceId is not null && e.Text is not null:
+                _guestText = (e.DeviceId, e.Text);
+                _alerts.GuestWaiting(NameOf(e.DeviceId), ActivityItem.PreviewOf(e.Text));
+                Raise(nameof(HasGuestText));
+                Raise(nameof(GuestMessageText));
+                AddActivity(new ActivityItem
+                {
+                    Direction = ActivityDirection.Received,
+                    Title = $"Text from {NameOf(e.DeviceId)} (guest)",
+                    Preview = Settings.ShowPreviews ? ActivityItem.PreviewOf(e.Text) : "",
+                });
+                break;
+            case BridgeyEventKind.GuestLimit when e.DeviceId is not null:
+                Notice = $"{NameOf(e.DeviceId)} reached the guest limit: 2 GB a file, 10 GB in all.";
+                break;
+            case BridgeyEventKind.GuestEnded when e.DeviceId is not null:
+                _guestFiles.RemoveAll(f => f.Device == e.DeviceId);
+                GuestFilesChanged();
+                AddActivity(new ActivityItem
+                {
+                    Direction = ActivityDirection.Received,
+                    Title = $"Guest link with {e.Name ?? "a device"} ended",
+                    Status = e.Status != 0 ? "Ended on the other device" : "",
+                });
+                Refresh();
+                break;
+            case BridgeyEventKind.GuestChanged:
             case BridgeyEventKind.TrustChanged:
             case BridgeyEventKind.EventsDropped:
                 Refresh();
@@ -622,7 +713,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (string.IsNullOrEmpty(text)) return false;
         try
         {
-            var request = _client.SendClipboard(device.Id, text);
+            // Automatic clipboard never reaches a guest: this is only what the person sends themselves.
+            if (automatic && device.IsGuest) return false;
+            var request = device.IsGuest ? _client.SendGuestText(device.Id, text) : _client.SendClipboard(device.Id, text);
             var row = new ActivityItem
             {
                 Direction = ActivityDirection.Sent,
@@ -741,6 +834,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (Directory.Exists(path))
             {
+                if (device.IsGuest)
+                {
+                    Notice = "Guests take files, not folders.";
+                    continue;
+                }
                 SendFolder(device, path);
                 continue;
             }
@@ -882,6 +980,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void UpdateTransfer(ulong request, TransferInfo t)
     {
         var device = NameOf(t.DeviceId);
+        // A guest's file that was accepted, or gave up waiting: its question goes.
+        if (_guestFiles.RemoveAll(f => f.Transfer == request) > 0) GuestFilesChanged();
         // A file refused before it started (no room) still gets a row saying so.
         var row = _transfers.TryGetValue(request, out var known) ? known
             : NewTransferRow(request, t.Incoming ? ActivityDirection.Received : ActivityDirection.Sent, t.Incoming ? $"{t.Name} from {device}" : $"{t.Name} to {device}");
@@ -910,12 +1010,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         TransferState.Sending or TransferState.Receiving => $"{ActivityItem.Size(t.Bytes)} of {ActivityItem.Size(t.Total)}",
         TransferState.Done => "",
         TransferState.Rejected => $"Files is off on {device}",
-        TransferState.Cancelled => t.Reason == "cancelled_remote" ? $"Cancelled on {device}" : "Cancelled",
+        TransferState.Cancelled => t.Reason switch
+        {
+            "cancelled_remote" => $"Cancelled on {device}",
+            "declined" => "Declined",
+            "declined_remote" => $"Declined on {device}",
+            "not_answered" => "Not accepted in time",
+            "guest_ended" => "The guest link ended",
+            _ => "Cancelled",
+        },
         TransferState.Interrupted => "The connection dropped",
         _ => t.Reason switch
         {
             "hash_mismatch" or "size_mismatch" or "invalid_chunk" or "not_verified" => "The file didn't arrive intact",
             "no_space" => "Not enough free space",
+            "guest_limit" => "Over the guest limit",
             "write_failed" => "Bridgey couldn't save the file",
             "read_failed" or "unreadable" => "Bridgey couldn't read the file",
             "file_changed" or "changed" => "The file changed while Bridgey was reading it. Try again when it has finished.",
@@ -952,7 +1061,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Devices.Remove(device);
         Messages.Forgotten(device.Id);
         Calls.Forgotten(device.Id);
-        Settings.SetCallsAllowed(device.Id, false);
+        if (!device.IsGuest) Settings.SetCallsAllowed(device.Id, false);
         PhoneFiles.Forgotten(device.Id);
     }
 

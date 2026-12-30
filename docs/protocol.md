@@ -135,7 +135,7 @@ advertises them explicitly. Draft keys (`clipboard_files_draft1`, `remote_input_
 show it. They send `remote_edit_draft1` while remote control is on and granted to that device. Phones, Macs and computers
 send `media_peers_draft1` while Media is on for that device ([Media of every device](#media-of-every-device-media_peers_draft1)).
 
-**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 51, and a sender
+**How many keys.** A map carries at most 128 keys, each 1 to 64 bytes (`protocol/messages.json` lists 52, and a sender
 sends only listed keys). A receiver reads every key it knows from any map that fits in a frame, however many other keys
 it holds, and never closes the session because a map is larger: Android and the Mac look up each key they know, and
 `rust/client` reads every listed key first and keeps unknown ones, for its host app, only until it holds 128. Keys over
@@ -2868,6 +2868,83 @@ binary frames do (protocol 2). The key adds no messages: only the detail of the 
   for any cancel; a client that ignores the detail loses nothing.
 - A receiver may also cap files across all its peers (Android takes 8 in all), so a sender within its 4 can still be
   refused `busy` while several devices send to the same receiver.
+
+## Draft: guests (`guest_draft1`)
+
+**Draft, edition only.** A guest is a device paired for a while: it may send files, links and text, and receive what the
+person sends to it. When the time is up the link closes and its record and key are deleted. Everything here is enforced
+by the side that chose guest, on its own, so it holds with a peer that is older, broken or hostile.
+
+### Choosing
+
+- A guest is an ordinary first pairing: the same commitment, the same six digits, the same confirmation on both
+  screens ([Pairing flow](#pairing-flow)). Next to the code each person can choose guest for their own side, for 1 hour,
+  4 hours or until midnight. Nothing in the pairing messages says so.
+- The time starts when the session authenticates. It is at least a minute and at most 24 hours, also after **Extend**,
+  which adds an hour.
+- The trust record gains `guest` (a Boolean; a record without it is a permanent device) and `expiresAt` (Unix ms), with
+  `ownEndsAt` and `peerEndsAt` (the end each side chose; `expiresAt` is the earlier) and `guestSeenAt`. Rust and the Mac
+  keep guests in a list of their own in the file, `guests`, which an older build skips.
+- Pairing again with a code starts over. Choosing guest drops what the device had here (its switches and the Connect
+  anywhere secret); not choosing it makes a guest permanent.
+
+### What a guest link carries
+
+An allow list, checked for every message in both directions before it is decrypted or sent. Anything else is dropped and
+the session stays; a `files.offer` outside the list is answered `files.rejected`.
+
+| While | Kinds |
+| --- | --- |
+| Open | `heartbeat.*`, `features.update`, `files.offer`, `files.accept`, `files.chunk`, `files.chunk.ack`, `files.complete`, `files.complete.ack`, `files.rejected`, `files.cancel`, `files.cancel.ack`, `quick.request`, `quick.result`, `guest.*`, `pairing.cancel` |
+| In the grace period | The same without `features.update`, `files.offer`, `files.accept`, `quick.*`, `guest.text`, `guest.text.ack` and `guest.wait` |
+| Over | Nothing: the session closes. `guest.state` with 0 may still leave |
+
+- `features.update` to a guest shows `files`, `links`, `guest_draft1`, `files_fast_draft1` and `files_parallel_draft1`, and
+  every other key as `false`. The guest's own map is read the same way, so nothing starts for it.
+- A guest's offers are single files: folders, clipboard files, resuming and files over 10 GiB are off.
+- `quick.request` is taken for `links` only, and `open` counts as `offer`: a guest's link never opens by itself.
+- Binary frames are file chunks only.
+
+### Files, links and text
+
+- Each file waits for the person, for 120 seconds, unless they chose **Accept all** for this guest. At most 4 wait at once;
+  a further offer is refused `busy`. The receiver sends `guest.wait` for a waiting offer, and the sender then waits up to
+  130 seconds instead of its usual time. A refusal is `files.cancel` with the encrypted detail `code` `declined`.
+- Limits per guest link: 2 GiB a file, 200 files and 10 GiB in all, counted by offered size when a file is accepted. They
+  outlast a reconnect. A file over them is refused with `code` `guest_limit`, also with Accept all on.
+- `guest.text` carries text to read, copied only by the person there. Links and texts together: 20 a minute.
+- These limits bind the guest. The guest's own side takes files from the device that chose it as from any paired device.
+
+### Ending
+
+- From the end time nothing new starts, and offers nobody accepted end. A file already moving may finish within
+  **120 seconds**. Then, or at once when nothing is moving, the session closes and the record goes.
+- **End now** skips the grace period. The side that ends it sends `guest.state` with `secondsLeft` 0 first.
+- Afterwards the device is a stranger: its reconnects get `pairing.cancel` with `not_trusted`, and it must pair again.
+- **The clock.** While Bridgey runs, guest time is the wall clock but never runs backwards: a counter that includes sleep
+  makes up for a clock that was moved back. A clock moved forward ends a guest early. At start a guest is deleted when its
+  time is over, when the clock is more than 2 minutes behind `guestSeenAt` (written once a minute), or when its end is more
+  than 24 hours away.
+
+### `guest.state` and peers
+
+The side that chose guest sends `{"version": 1, "secondsLeft": n}` as its first message on every session, before
+`features.update`, and again after Extend. The receiver becomes a guest link too: it applies the same allow list, shows
+the time left, ends at the same time and deletes its record. When both people chose guest, the earlier end holds.
+`guest.state` can only take away what the sender had there, so it needs no confirmation.
+
+A peer without the key ignores the message, as every version does with a kind it does not know. It sees a device with
+Files and Links on and everything else off, which later stops answering. It gives up on a waiting file in its own time
+(10 seconds on Android 1.1) and the person can send it again. It cannot send `guest.text`.
+
+### Same network only
+
+A guest session runs on a direct TCP socket, never a tunnel, and the peer's address must be private or link-local, or in
+this device's own subnet (the first 24 bits of IPv4, 64 of IPv6). Tailnet addresses are refused. `connect.*` is not on
+the list, so a guest never gets a pair secret. A pairing from elsewhere confirmed as guest fails and stores nothing.
+
+`protocol/test-vectors/guest-v1.json` pins the allow list, the clock, the start check, the limits, the addresses and the
+payloads for Android, the Mac and `rust/client`.
 
 ## Draft: files between machines (`machine_files_draft1`)
 

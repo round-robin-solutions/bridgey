@@ -45,6 +45,27 @@
                     <Button Content="Open" Style="{StaticResource AccentButtonStyle}" Click="OnOpenLink" AutomationProperties.AutomationId="OpenLink" />
                 </InfoBar.ActionButton>
             </InfoBar>
+            <InfoBar x:Name="GuestFileBar" IsOpen="{x:Bind Model.HasGuestFile, Mode=OneWay}" Severity="Informational" IsClosable="False"
+                     Message="{x:Bind Model.GuestFileText, Mode=OneWay}" AutomationProperties.AutomationId="GuestFileBar">
+                <InfoBar.IconSource>
+                    <FontIconSource Glyph="&#xE8A5;" />
+                </InfoBar.IconSource>
+                <InfoBar.ActionButton>
+                    <Button Content="Accept" Style="{StaticResource AccentButtonStyle}" Click="OnAcceptGuestFile" AutomationProperties.AutomationId="AcceptGuestFile" />
+                </InfoBar.ActionButton>
+                <InfoBar.Content>
+                    <StackPanel Orientation="Horizontal" Spacing="8" Padding="0,0,0,12">
+                        <Button Content="Decline" Click="OnDeclineGuestFile" AutomationProperties.AutomationId="DeclineGuestFile" />
+                        <Button Content="Accept all" Click="OnAcceptAllGuestFiles" AutomationProperties.AutomationId="AcceptAllGuestFiles" />
+                    </StackPanel>
+                </InfoBar.Content>
+            </InfoBar>
+            <InfoBar x:Name="GuestTextBar" IsOpen="{x:Bind Model.HasGuestText, Mode=OneWay}" Severity="Informational"
+                     Message="{x:Bind Model.GuestMessageText, Mode=OneWay}" CloseButtonClick="OnGuestTextDismissed" AutomationProperties.AutomationId="GuestTextBar">
+                <InfoBar.ActionButton>
+                    <Button Content="Copy" Style="{StaticResource AccentButtonStyle}" Click="OnCopyGuestText" AutomationProperties.AutomationId="CopyGuestText" />
+                </InfoBar.ActionButton>
+            </InfoBar>
             <InfoBar x:Name="UpdateBar" IsOpen="{x:Bind Model.Updates.ShowBanner, Mode=OneWay}" Severity="Success"
                      Message="{x:Bind Model.Updates.OfferLabel, Mode=OneWay}" CloseButtonClick="OnUpdateLater" AutomationProperties.AutomationId="UpdateBar">
                 <InfoBar.ActionButton>
@@ -86,6 +107,8 @@
                                            Foreground="{ThemeResource BrandOnBrush}" />
                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                     <TextBlock Text="{x:Bind Status, Mode=OneWay}" Style="{StaticResource BrandSecondary}" />
+                                    <TextBlock Text="{x:Bind GuestText, Mode=OneWay}" Style="{StaticResource BrandSecondary}" Visibility="{x:Bind IsGuest, Mode=OneWay}"
+                                               AutomationProperties.AutomationId="GuestLabel" />
                                     <StackPanel Orientation="Horizontal" Spacing="4" Visibility="{x:Bind HasBattery, Mode=OneWay}"
                                                 AutomationProperties.AutomationId="DeviceBattery" AutomationProperties.Name="{x:Bind BatteryText, Mode=OneWay}">
                                         <FontIcon Glyph="{x:Bind BatteryGlyph, Mode=OneWay}" FontSize="14" Foreground="{ThemeResource BrandOnBrush}" />
@@ -120,11 +143,15 @@
                             </Button>
                             <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8">
                                 <Button Content="Send clipboard" Style="{StaticResource AccentButtonStyle}" Click="{x:Bind SendClipboard}"
-                                        IsEnabled="{x:Bind ClipboardReady, Mode=OneWay}" AutomationProperties.AutomationId="SendClipboard" />
+                                        IsEnabled="{x:Bind CanSendText, Mode=OneWay}" AutomationProperties.AutomationId="SendClipboard" />
                                 <Button Content="Send files" Click="{x:Bind SendFiles}" IsEnabled="{x:Bind FilesReady, Mode=OneWay}"
                                         AutomationProperties.AutomationId="SendFiles" />
-                                <Button Content="Send folder" Click="{x:Bind SendFolder}" IsEnabled="{x:Bind FilesReady, Mode=OneWay}"
-                                        AutomationProperties.AutomationId="SendFolder" />
+                                <Button Content="Send folder" Click="{x:Bind SendFolder}" IsEnabled="{x:Bind FoldersReady, Mode=OneWay}"
+                                        Visibility="{x:Bind IsPermanent, Mode=OneWay}" AutomationProperties.AutomationId="SendFolder" />
+                                <Button Content="Extend 1 hour" Click="{x:Bind ExtendGuest}" Visibility="{x:Bind CanExtendGuest, Mode=OneWay}"
+                                        AutomationProperties.AutomationId="ExtendGuest" />
+                                <Button Content="End now" Click="{x:Bind EndGuest}" Visibility="{x:Bind IsGuest, Mode=OneWay}"
+                                        AutomationProperties.AutomationId="EndGuest" />
                                 <Button Content="Show screen" Click="{x:Bind ShowScreen}" Visibility="{x:Bind ScreenReady, Mode=OneWay}"
                                         AutomationProperties.AutomationId="ShowScreen" ToolTipService.ToolTip="See the phone's screen in a window" />
                             </StackPanel>

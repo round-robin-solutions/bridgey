@@ -160,7 +160,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 18 draft; message kinds 30 core, 130 extension, 47 draft.
+v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 19 draft; message kinds 30 core, 130 extension, 51 draft.
 
 ### Feature keys
 
@@ -218,6 +218,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 | `remote_edit_draft1` | edition-draft | draft | no | false |
 | `machine_files_draft1` | edition-draft | draft | no | false |
 | `media_peers_draft1` | edition-draft | draft | no | false |
+| `guest_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
 
@@ -244,7 +245,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 
 ### Messages
 
-207 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
+211 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
 
 #### `pairing.*`
 
@@ -2410,5 +2411,38 @@ Between two installs of the bridgey command only. For every request the receiver
 - `error`: with ok false: {code ([a-z_]{1,32}), message (at most 1,000 characters)}
 
 The other fields depend on the op (docs/protocol.md, Files between machines). An answer whose id nobody waits for is ignored.
+
+#### `guest.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `guest.state` | edition-draft | draft | either | guest_draft1 | yes | messageId | 1,024 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `guest.text` | edition-draft | draft | either | guest_draft1 | yes | messageId | 40,960 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `guest.text.ack` | edition-draft | draft | either | guest_draft1 | no | echoes messageId | frame | sessionId, messageId | android, macos, client |
+| `guest.wait` | edition-draft | draft | either | guest_draft1 | no | none | frame | sessionId, transferId | android, macos, client |
+
+`guest.state`
+
+- `version`: integer, 1
+- `secondsLeft`: integer 0..86400: how long the sender keeps the receiver as a guest, rounded up; 0 only when the sender ended it
+
+From the side that chose guest: first on every session, before its features.update, so also to peers that ignore the kind; again after Extend; 0 when it ends. The receiver treats the sender as a guest link too, ends when it does and deletes the sender's record. It only ever takes access away. A payload out of range is ignored.
+
+`guest.text`
+
+- `version`: integer, 1
+- `text`: string, 1 to 32,768 bytes of UTF-8
+
+Answered by `guest.text.ack`.
+
+Only on a guest link, in either direction. Shown to read, and copied only by the person: never put on the clipboard by the app. At most 20 links and texts a minute from one device; more are dropped. Text is never logged.
+
+`guest.text.ack`
+
+The text with this messageId is shown.
+
+`guest.wait`
+
+Only on a guest link, for a files.offer: the receiver is asking its person, who has 120 seconds. The sender lengthens its wait for the answer once, to at least 120 and at most 130 seconds past this message. files.accept or files.cancel follows.
 
 <!-- END GENERATED -->

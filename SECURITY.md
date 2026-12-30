@@ -131,6 +131,24 @@ One device can ask the devices connected to it to update.
 - **`BridgeyMac --update-all`** works only for the user running Bridgey. It goes through a private Unix socket that checks
   the caller's user.
 
+## Guests
+
+A guest is a device you pair for a while, such as a friend's phone. The code check is the same as for any pairing.
+
+- **What a guest can do:** send you files, links and text, and receive what you send. An allow list drops every other
+  message as it arrives, before it is read. It also covers what your device sends, so a guest never gets your clipboard,
+  notifications or settings.
+- **Files** wait for your answer unless you choose **Accept all**. A guest can send 2 GB a file, 200 files and 10 GB in all.
+  Links never open by themselves, and text reaches your clipboard only when you copy it.
+- **The end** is enforced on your device. The connection closes and the guest's key is deleted, also after a restart or
+  sleep. Moving your clock back does not give a guest more time. A file already on its way gets two more minutes.
+- **The same network only.** A guest cannot connect over a relay, a tailnet or a public address.
+
+What a hostile guest keeps is what you gave it: the files it received, your device's name and ID, and its address on your
+network while it was there. A file you accept can be harmful, as from anyone. Someone who can change your device's clock
+while Bridgey is closed could hide a short wait from it, but they already hold your device. The details are in
+[docs/protocol.md](docs/protocol.md#draft-guests-guest_draft1).
+
 ## Servers and the `bridgey` command
 
 - **A server starts with no access.** The phone gives each server nothing until you turn on each permission. The

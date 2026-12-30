@@ -575,6 +575,29 @@ struct PanelLiveCards: View {
                     }
                     .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
                 }
+                ForEach(model.guestAsks) { ask in
+                    LiveCard(symbol: "doc.badge.arrow.up", tint: .green, title: ask.title, detail: ask.detail) {
+                        Button(L10n.text("guest.decline", fallback: "Decline")) { actions.answerGuestFile(ask.id, false) }
+                            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                        Button(L10n.text("guest.acceptAll", fallback: "Accept all")) { actions.acceptAllFromGuest(ask.deviceID, true) }
+                            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                        Button(L10n.text("guest.accept", fallback: "Accept")) { actions.answerGuestFile(ask.id, true) }
+                            .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                    }
+                    .id("guestFile:\(ask.id)")
+                    .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
+                }
+                if let text = model.guestText {
+                    LiveCard(symbol: "text.bubble", tint: .blue,
+                             title: String(format: L10n.text("stream.guest.text", fallback: "Text from %@"), text.deviceName), detail: text.text, detailLines: 6) {
+                        Button(L10n.text("action.dismiss", fallback: "Dismiss")) { actions.guestTextDone(text.id, false) }
+                            .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
+                        Button(L10n.text("phonefiles.copy", fallback: "Copy")) { actions.guestTextDone(text.id, true) }
+                            .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                    }
+                    .id("guestText")
+                    .transition(BrandMotion.arrival(reduce: reduce).animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce)))
+                }
                 if let link = model.receivedLink {
                     LiveCard(symbol: "link", tint: .blue,
                              title: String(format: L10n.text("panel.link.title", fallback: "Link from %@"), model.receivedLinkFrom ?? L10n.text("stream.device.unknown", fallback: "your device")),
@@ -625,6 +648,8 @@ struct PanelLiveCards: View {
         keys += model.codes.map { "code:\($0.id)" }
         if model.codeModel != nil { keys.append("codeModel") }
         if model.ringing != nil { keys.append("ringing") }
+        keys += model.guestAsks.map { "guestFile:\($0.id)" }
+        if model.guestText != nil { keys.append("guestText") }
         if model.receivedLink != nil { keys.append("link") }
         if model.updateAll.showsPanelCard { keys.append("updateAll") }
         if model.showsUpdateCard { keys.append("update") }
@@ -1086,6 +1111,9 @@ func activityVisual(_ kind: ActivityKind) -> (symbol: String, tint: TileTint) {
     case .pingSent, .pingReceived: ("wave.3.right", .blue)
     case .findMac, .findPhone: ("location", .blue)
     case .paired: ("laptopcomputer.and.iphone", .purple)
+    case .guestStarted: ("timer", .purple)
+    case .guestText: ("text.bubble", .blue)
+    case .guestEnded: ("timer", .neutral)
     case .clipOfferSent, .clipOfferReceived, .clipPasted: ("doc.on.clipboard", .blue)
     case .clipPasteFailed: ("exclamationmark.circle", .neutral)
     case .folderSent, .folderReceived: ("folder", .green)

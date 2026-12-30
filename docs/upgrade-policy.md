@@ -133,6 +133,7 @@ and restores every `settings.*` key there.
 | Pairing state, Keychain (v1) | Keychain `in.roundrobin.bridgey.trust` / `trusted-devices-v1` and `in.roundrobin.bridgey.identity` / `p256-signing-v1` | Trust: JSON map, device id to `{id, name, identityKey}`. Identity: the raw 32-byte P-256 key | Beta 1 (696a99d), last written by Beta 7; moved to the file once, then retired with the marker | `trust/keychain-beta.1/` |
 | Pairing state, Keychain (v2) | Keychain `in.roundrobin.bridgey.trust` / `state-v2` | JSON `{identityKey (base64), devices: {id: {id, name, identityKey}}}` | Branch builds only (dbb157e), never in a tag | `trust/keychain-branch/` |
 | Pairing state, file (v3) | `~/Library/Application Support/in.roundrobin.bridgey/trust-v3.json` (0600, folder 0700, no backup) | `{version: 3, identityKey: base64 raw key, devices: [{id, name, identityKey}]}`, sorted keys, devices by id | Beta 8 (c23ae57) | `trust/trust-v3.*.json` |
+| | | Adds `guests`: the devices paired for a while, as `devices` with `guest`, `expiresAt`, `ownEndsAt`, `peerEndsAt` and `guestSeenAt` (Unix ms). Missing reads as none, and everything in `devices` is permanent. An older build skips the list, so going back never makes a guest permanent | 1.2 | `trust/trust-v3.guest.json` |
 | Pre-Keychain trust | defaults `trustedDeviceIDs`, `trusted.<id>.name`, `trusted.<id>.identityKey` | Strings | Upstream before 0.2 only; the edition never wrote it but still imports it | (MacTrustRegistryTests) |
 | Device id | defaults `deviceID` | Lower-case UUID | Upstream; Beta 1 | `settings/defaults.beta.*.plist` |
 | Settings | defaults `settings.*` | Beta 1: `deviceName`, `onboarding.completed`, `notificationHistory.enabled`, `receiveFolderPath`, `receiveFolderBookmark`, `global.<feature>`, `device.<id>.<feature>` | Beta 1 (upstream keys) | `settings/defaults.beta.1.plist` |
@@ -175,6 +176,7 @@ and restores every `settings.*` key there.
 | --- | --- | --- | --- | --- |
 | Identity key | Android Keystore alias `bridgey.identity.p256.v1` | EC P-256 signing key, never leaves the Keystore | Upstream 0.1 (fd97fd1), unchanged | name pinned in `StorageNamesTest` |
 | Trusted Macs | SharedPreferences `bridgey.trust` | `peer.<id>.name`, `peer.<id>.identityKey` (base64 public key); a key without a name shows as "Unknown device" | Upstream 0.1 (fd97fd1), unchanged | `shared_prefs/beta.*/bridgey.trust.xml` |
+| | | Adds `peer.<id>.guest` (Boolean) and the longs `expiresAt`, `ownEndsAt`, `peerEndsAt`, `guestSeenAt` for a device paired for a while; without `guest` the device is permanent, and a guest without `expiresAt` is deleted at start | 1.2 | `shared_prefs/guest/bridgey.trust.xml` |
 | Device id and service switch | SharedPreferences `bridgey` | `device_id` (UUID), `bridgey_enabled` | Upstream | `bridgey.xml` |
 | Onboarding | SharedPreferences `bridgey_onboarding` | `completed` | Upstream | `bridgey_onboarding.xml` |
 | Settings | SharedPreferences `bridgey.settings` | `device_name`, `global.<feature>`, `device.<id>.<feature>`, `notification.application.<package>`, `notification.disabled_packages` (string set), `calls.direct_enabled` | Beta 1 (upstream keys) | `shared_prefs/beta.1/` |
@@ -228,5 +230,6 @@ The Linux app (from M1) writes these; it has no released build yet, so there is 
 | Store | Where | Shape | Introduced | Fixture |
 | --- | --- | --- | --- | --- |
 | Pairing state | `~/.local/share/in.roundrobin.bridgey/core/*.json` (folder 0700, files 0600) | rust/client's `FileStorage`: the identity key, the trusted devices, Connect away from home's secrets and the resume records, as the agent CLI keeps them | Linux M1 | (rust/client's own tests) |
+| | `trust.json` there, and Windows' and iOS's `trust` value | `{version: 1, devices, guests}`: `guests` holds the devices paired for a while, as on the Mac | 1.2 | `core/trust.1.1.json`, `core/trust.guest.json` (`rust/client/src/trust.rs`) |
 | Settings | `~/.local/share/in.roundrobin.bridgey/settings.json` (0600) | camelCase JSON, one key per setting; a missing key reads as its default, a key of the wrong type falls back to its default on its own, unknown keys are ignored | Linux M1 | `settings.m1.json` (`linux/src/settings.rs`) |
 | Notification history (optional, off) | `notification-history.json` beside it (0600) | an array of notifications without codes or icons; 7 days, 200 items; a bad entry is dropped on its own | Linux M1 | (`linux/src/history.rs` tests) |

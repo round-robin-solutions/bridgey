@@ -26,6 +26,8 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
     private string _message = "";
     private string _address = "";
     private ulong? _pairing;
+    private bool _asGuest;
+    private int _guestChoice;
     private bool _open;
 
     public ObservableCollection<NearbyItem> Nearby => owner.Nearby;
@@ -82,6 +84,30 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
         get => _message;
         private set => Set(ref _message, value);
     }
+
+    /// <summary>Pair for a while only. Asked with every code, and off each time a new code shows.</summary>
+    public bool AsGuest
+    {
+        get => _asGuest;
+        set => Set(ref _asGuest, value);
+    }
+
+    public IReadOnlyList<string> GuestChoices { get; } = ["1 hour", "4 hours", "Until midnight"];
+
+    /// <summary>The place in <see cref="GuestChoices"/>; an hour unless the person picks another.</summary>
+    public int GuestChoice
+    {
+        get => _guestChoice;
+        set => Set(ref _guestChoice, value);
+    }
+
+    /// <summary>How long a guest stays from <paramref name="now"/> (this PC's local time).</summary>
+    public static TimeSpan GuestTime(int choice, DateTime now) => choice switch
+    {
+        1 => TimeSpan.FromHours(4),
+        2 => now.Date.AddDays(1) - now,
+        _ => TimeSpan.FromHours(1),
+    };
 
     /// <summary>An IP address, with an optional port: 192.168.1.20 or 100.101.102.103:42458.</summary>
     public string Address
@@ -159,7 +185,8 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
         if (_pairing is not { } p) return;
         try
         {
-            client.ConfirmPairing(p, true);
+            if (_asGuest) client.ConfirmPairingAsGuest(p, GuestTime(_guestChoice, DateTime.Now));
+            else client.ConfirmPairing(p, true);
             Message = $"Waiting for {_peerName} to confirm too.";
         }
         catch (BridgeyException)
@@ -214,6 +241,8 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
             case BridgeyEventKind.PairingCode:
                 // Ours, or another device pairing with this PC while the screen is open.
                 _pairing = e.Id;
+                AsGuest = false;
+                GuestChoice = 0;
                 PeerName = e.Name ?? "the other device";
                 Code = FormatCode(e.Text ?? "");
                 Message = $"Check that {_peerName} shows the same code.";
@@ -224,7 +253,9 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
                 {
                     _pairing = null;
                     PeerName = e.Name ?? _peerName;
-                    Message = $"{_peerName} is connected. Copy text on either device and send it from Home.";
+                    Message = _asGuest
+                        ? ""
+                        : $"{_peerName} is connected. Copy text on either device and send it from Home.";
                     State = PairingState.Done;
                 }
                 else if (e.Text == "cancelled")
@@ -247,6 +278,7 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
         "unreachable" => "Bridgey couldn't reach that device. Check it's on the same network with Bridgey open.",
         "needs_protocol_2" or "cancelled_remote:needs_protocol_2" => $"{peer} needs a newer Bridgey to pair. Update it, then try again.",
         "cancelled_remote:busy" or "refused:busy" => $"{peer} is pairing with another device. Try again in a moment.",
+        "guest_other_network" => "Guests need the same Wi-Fi. Join it, then pair again.",
         "cancelled_remote:rate_limited" => "Too many tries. Wait a minute, then try again.",
         "code_timeout" or "cancelled_remote:timeout" => "The code wasn't confirmed in time.",
         "cancelled_remote:cancelled" => $"Pairing was cancelled on {peer}.",

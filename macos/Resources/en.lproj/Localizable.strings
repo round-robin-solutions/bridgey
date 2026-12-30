@@ -2206,3 +2206,30 @@
 "cliphistory.settings.detail" = "Text and images sent or received, for 7 days. Passwords, codes and files are never kept.";
 "cliphistory.settings.clear" = "Clear…";
 "cliphistory.open" = "Open";
+
+/* Guests (Guests.swift) */
+"guest.pairAs" = "Pair as a guest";
+"guest.hour" = "1 hour";
+"guest.fourHours" = "4 hours";
+"guest.midnight" = "Until midnight";
+"guest.left.minutes" = "Guest, %d min left";
+"guest.left.hours" = "Guest, %d h left";
+"guest.left.hoursMinutes" = "Guest, %1$d h %2$d min left";
+"guest.ending" = "Guest, ending";
+"guest.extend" = "Extend 1 hour";
+"guest.end" = "End now";
+"guest.acceptAll.files" = "Accept all files";
+"guest.accept" = "Accept";
+"guest.decline" = "Decline";
+"guest.acceptAll" = "Accept all";
+"guest.file.title" = "%@ wants to send a file";
+"guest.limit" = "%@ reached the guest limit: 2 GB a file, 10 GB in all";
+"guest.limit.there" = "Over the guest limit on %@";
+"guest.declined.there" = "Declined on %@";
+"guest.ended" = "The guest link ended";
+"guest.text.sent" = "Text sent to %@";
+"guest.text.failed" = "%@ did not get the text";
+"pairing.failure.guestNetwork" = "Guests need the same Wi-Fi. Join the one %@ is on, then pair again.";
+"stream.guest.started" = "Guest link with %@";
+"stream.guest.text" = "Text from %@";
+"stream.guest.ended" = "Guest link with %@ ended";

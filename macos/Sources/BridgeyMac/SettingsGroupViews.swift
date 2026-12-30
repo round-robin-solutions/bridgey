@@ -142,7 +142,7 @@ struct PairedDevicesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if model.trustedDevices.isEmpty {
+            if model.trustedDevices.isEmpty && model.guestDevices.isEmpty {
                 SettingsCard {
                     SettingsRow(title: L10n.text("devices.none", fallback: "No paired devices yet"),
                                 subtitle: L10n.text("devices.none.detail", fallback: "Pair a device below. Both screens show a code; confirm it only if they match."),
@@ -154,6 +154,7 @@ struct PairedDevicesSection: View {
                 DeviceCard(device: device, model: model, actions: actions)
                 AgentsOnPhoneCard(phoneID: device.id, phoneName: device.name, model: model, actions: actions)
             }
+            ForEach(model.guestDevices) { GuestDeviceCard(device: $0, model: model, actions: actions) }
         }
         .id(SettingsCardScrollID(card: .pairedDevices))
     }

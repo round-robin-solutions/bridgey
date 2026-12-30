@@ -27,6 +27,8 @@ pub struct Device {
     pub ringing: bool,
     /// Connect away from home is set up with it.
     pub away: bool,
+    /// Paired for a while only.
+    pub guest: Option<Guest>,
     pub local: HashMap<String, bool>,
     pub remote: HashMap<String, bool>,
 }
@@ -44,6 +46,44 @@ impl Device {
     pub fn local_on(&self, key: &str) -> bool {
         Self::on(&self.local, key)
     }
+}
+
+/// A guest link, as the snapshot had it at `read`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Guest {
+    seconds_left: u64,
+    ending: bool,
+    /// Chosen on this computer, so Extend and Accept all are here.
+    pub own: bool,
+    pub accept_all: bool,
+}
+
+impl Guest {
+    fn read(v: Option<&Value>) -> Option<Guest> {
+        let g = v?.as_object()?;
+        let on = |k: &str| g.get(k).and_then(Value::as_bool).unwrap_or(false);
+        Some(Guest { seconds_left: g.get("secondsLeft").and_then(Value::as_u64).unwrap_or(0), ending: on("ending"), own: on("own"), accept_all: on("acceptAll") })
+    }
+
+    /// "Guest, 48 min left".
+    pub fn text(&self) -> String {
+        let minutes = self.seconds_left.div_ceil(60);
+        match (self.ending || minutes == 0, minutes / 60, minutes % 60) {
+            (true, ..) => t("guest.ending").to_string(),
+            (_, 0, m) => tf("guest.left_min", &[&m.to_string()]),
+            (_, h, 0) => tf("guest.left_h", &[&h.to_string()]),
+            (_, h, m) => tf("guest.left_h_min", &[&h.to_string(), &m.to_string()]),
+        }
+    }
+}
+
+/// A guest's file waiting for an answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GuestAsk {
+    pub transfer: u64,
+    pub device_id: String,
+    pub name: String,
+    pub size: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +153,8 @@ pub enum Effect {
     StopRinging,
     OpenLink(String),
     FileArrived { path: PathBuf, name: String, from: String },
+    /// A guest is waiting for an answer, or sent text.
+    GuestNotice { title: String, body: String },
     MediaCommand { device_id: String, request_id: String, action: String, value: Option<i64> },
     /// The phone asks for a Bluetooth LE advertisement Linux does not offer yet: answer no.
     RefuseAdvertise { device_id: String, service_uuid: String },
@@ -136,6 +178,10 @@ pub struct State {
     pub ringing_from: Option<String>,
     /// A link waiting for Open or Dismiss: (device ID, URL).
     pub pending_link: Option<(String, String)>,
+    /// Guests' files waiting for an answer, oldest first.
+    pub guest_asks: Vec<GuestAsk>,
+    /// The last text a guest sent, to read or copy: (device ID, text).
+    pub guest_text: Option<(String, String)>,
     pub connect_state: String,
     pub codes_status: HashMap<String, String>,
     /// Requests waiting for their answer: request ID to activity ID.
@@ -249,6 +295,7 @@ impl State {
                 battery: d["battery"].as_object().and_then(|b| Some((b.get("level")?.as_u64()?.min(100) as u8, b.get("charging")?.as_bool()?))),
                 ringing: d["ringing"].as_bool().unwrap_or(false),
                 away: d["away"].as_bool().unwrap_or(false),
+                guest: Guest::read(d.get("guest")),
                 local: map(d.get("local")),
                 remote: map(d.get("remote")),
                 id,
@@ -352,7 +399,25 @@ impl State {
                     }
                 }
             }
-            Event::TrustChanged { .. } | Event::Dropped { .. } => fx.push(Effect::Refresh),
+            Event::TrustChanged { .. } | Event::Dropped { .. } | Event::GuestChanged { .. } => fx.push(Effect::Refresh),
+            Event::GuestFile { transfer, device_id, name, size } => {
+                fx.push(Effect::GuestNotice { title: tf("guest.wants", &[&self.name_of(&device_id)]), body: name.clone() });
+                self.guest_asks.push(GuestAsk { transfer, device_id, name, size });
+            }
+            Event::GuestText { device_id, text } => {
+                let from = self.name_of(&device_id);
+                let shown = if settings.show_previews { preview(&text) } else { String::new() };
+                self.add_activity(Direction::Received, tf("activity.guest_text_from", &[&from]), shown.clone(), String::new());
+                self.guest_text = Some((device_id, text));
+                fx.push(Effect::GuestNotice { title: tf("activity.guest_text_from", &[&from]), body: shown });
+            }
+            Event::GuestLimit { device_id } => fx.push(Effect::Toast(tf("guest.limit", &[&self.name_of(&device_id)]))),
+            Event::GuestEnded { device_id, name, by_peer } => {
+                self.guest_asks.retain(|a| a.device_id != device_id);
+                let status = if by_peer { t("guest.ended_there") } else { "" };
+                self.add_activity(Direction::Received, tf("activity.guest_ended", &[&name]), String::new(), status.into());
+                fx.push(Effect::Refresh);
+            }
             Event::Clipboard { device_id, text, html } => {
                 let from = self.name_of(&device_id);
                 self.last_received = Some(text.clone());
@@ -373,6 +438,7 @@ impl State {
                 fx.push(Effect::Toast(tf("activity.ping_from", &[&from])));
             }
             Event::FileIncoming { transfer, device_id, name, size, .. } => {
+                self.guest_asks.retain(|a| a.transfer != transfer);
                 let from = self.name_of(&device_id);
                 let row = self.add_activity(Direction::Received, tf("activity.file_from", &[&from]), name, t("activity.receiving").into());
                 if let Some(a) = self.activity_mut(row) {
@@ -404,6 +470,7 @@ impl State {
                 }
             }
             Event::FileFailed { transfer, device_id, reason, .. } => {
+                self.guest_asks.retain(|a| a.transfer != transfer);
                 let status = if reason == "too_large" { too_large(self.file_limit_gb(&device_id)) } else { file_reason(&reason).to_string() };
                 if let Some(a) = self.transfers.remove(&transfer).and_then(|r| self.activity_mut(r)) {
                     a.status = status;
@@ -498,6 +565,10 @@ pub fn file_reason(reason: &str) -> &'static str {
         "rejected" => t("file.rejected"),
         "cancelled" => t("file.cancelled"),
         "cancelled_remote" => t("file.cancelled_remote"),
+        "declined" | "declined_remote" => t("guest.declined"),
+        "not_answered" => t("file.not_accepted"),
+        "guest_limit" => t("guest.over_limit"),
+        "guest_ended" => t("guest.ended"),
         "not_accepted" | "not_confirmed" => t("file.not_accepted"),
         "stalled" | "interrupted" | "not_connected" => t("file.interrupted"),
         "verification_failed" | "invalid" => t("file.changed"),
@@ -525,6 +596,7 @@ pub fn pairing_reason(reason: &str) -> &'static str {
         "code_timeout" | "cancelled_remote:timeout" => t("pair.failed.timeout"),
         "cancelled_remote:cancelled" => t("pair.failed.cancelled_there"),
         "identity_changed" => t("pair.failed.identity"),
+        "guest_other_network" => t("pair.failed.guest_network"),
         _ => t("pair.failed.other"),
     }
 }

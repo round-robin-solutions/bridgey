@@ -211,6 +211,9 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
     private val mutableState = MutableStateFlow(load(defaultDeviceName))
     val state: StateFlow<BridgeySettingsState> = mutableState.asStateFlow()
 
+    /** Set by the coordinator: null for a permanent device, else whether that guest's link is open ([dev.bridgey.android.guest.GuestRules]). */
+    @Volatile var guestOpen: (deviceId: String) -> Boolean? = { null }
+
     init {
         BridgeyLogging.policy = mutableState.value.logging
     }
@@ -298,6 +301,8 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
     fun isEnabled(feature: BridgeyFeature, deviceId: String?): Boolean {
         val snapshot = mutableState.value
         if (!BuildGates.featureBuilt(feature)) return false
+        // A guest has files and links, whatever the switches say, and nothing else.
+        deviceId?.let(guestOpen)?.let { open -> return open && (feature == BridgeyFeature.FILES || feature == BridgeyFeature.LINKS) }
         if (feature.needsDeviceGrant && deviceId != null) {
             return snapshot.globalFeatures[feature] == true && snapshot.deviceFeatures[deviceId]?.get(feature) == true
         }
@@ -545,6 +550,7 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
 
     /** Automatic clipboard for [deviceId], falling back to the global switch when unset. */
     fun isAutoClipboardEnabled(deviceId: String?): Boolean {
+        if (deviceId?.let(guestOpen) != null) return false
         val snapshot = mutableState.value
         return effectiveAutoClipboardEnabled(
             globalEnabled = snapshot.autoClipboardGlobal,

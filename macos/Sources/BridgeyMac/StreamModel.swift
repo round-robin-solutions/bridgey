@@ -47,6 +47,8 @@ struct DeviceRing: Identifiable, Equatable {
     var route: TransferRouteChip? = nil
     /// Disconnected here; it stays off until Connect.
     var held = false
+    /// Paired for a while only.
+    var guest: GuestView? = nil
 
     var canConnect: Bool { peer?.host != nil && peer?.port != nil && (state == .nearby) }
     /// Offers "Retry now", or Connect on a device disconnected here.
@@ -271,6 +273,9 @@ enum ActivityText {
         case .findMac: return format("stream.find.mac", "%@ rang this Mac", device)
         case .findPhone: return format("stream.find.phone", "Rang %@", device)
         case .paired: return format("stream.paired", "Paired with %@", device)
+        case .guestStarted: return format("stream.guest.started", "Guest link with %@", device)
+        case .guestText: return format("stream.guest.text", "Text from %@", device)
+        case .guestEnded: return format("stream.guest.ended", "Guest link with %@ ended", device)
         case .clipOfferSent, .clipOfferReceived, .clipPasted, .clipPasteFailed:
             return clipTitle(item, device: device, showPreviews: showPreviews)
         case .folderSent, .folderReceived, .folderIncomplete:
@@ -490,6 +495,7 @@ enum ActivityText {
 
 /// A ring's one-line status under the device name (short form, for narrow chips).
 func ringStatusText(_ ring: DeviceRing) -> String {
+    if let guest = ring.guest { return guest.left.text }
     if ring.held, ring.state != .connected, ring.state != .connecting { return L10n.text("ring.held", fallback: "Disconnected") }
     if let retry = ring.reconnect, ring.state != .connected {
         if retry.away { return L10n.text("ring.away", fallback: "Not nearby") }
@@ -510,6 +516,7 @@ func ringStatusText(_ ring: DeviceRing) -> String {
 /// "Can't reach. Retrying (last seen 02:56)" or, away for over an hour, "Not on this network (last
 /// seen 10:20)". Other states use the short text.
 func ringStatusDetail(_ ring: DeviceRing, now: Date, locale: Locale = .current, calendar: Calendar = .current) -> String {
+    if let guest = ring.guest { return guest.left.text }
     guard let retry = ring.reconnect, ring.state != .connected else { return ringStatusText(ring) }
     let base = retry.away
         ? L10n.text("ring.away.detail", fallback: "Not on this network")

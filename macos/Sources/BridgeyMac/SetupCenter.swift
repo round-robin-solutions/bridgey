@@ -208,7 +208,7 @@ final class SetupCenter: ObservableObject {
         actions.allow = { [weak self] in self?.manage($0) }
         actions.requestFromPage = { [weak self] in self?.requestFromPage($0) }
         actions.allowAll = { [weak self] in self?.allowAll($0) }
-        actions.confirmPairing = { [weak self] in self?.pairing?.confirm(token: $0) }
+        actions.confirmPairing = { [weak self] in self?.pairing?.confirm(token: $0, guest: $1) }
         actions.rejectPairing = { [weak self] in self?.pairing?.reject(token: $0) }
         actions.cancelPairing = { [weak self] in self?.pairing?.cancel() }
         actions.retryPairing = { [weak self] in self?.pairing?.retryPairing() }

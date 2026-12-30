@@ -55,6 +55,16 @@ public enum BridgeyEventKind : uint
     PhoneFiles = 34,
     /// <summary>The phone's screen, as <see cref="Sms"/>.</summary>
     Screen = 35,
+    /// <summary>A guest's file waits for the person. Id = transfer, Name, Total = size.</summary>
+    GuestFile = 40,
+    /// <summary>Text over a guest link, to read or copy.</summary>
+    GuestText = 41,
+    /// <summary>A guest link began or its end moved.</summary>
+    GuestChanged = 42,
+    /// <summary>The guest reached the limit on files (once per guest link).</summary>
+    GuestLimit = 43,
+    /// <summary>A guest link ended and is deleted here. Status = 1 when the other device ended it.</summary>
+    GuestEnded = 44,
     /// <summary>
     /// Not from the library: BridgeyClient folds the four file events into one per change, with the whole transfer as
     /// <see cref="TransferInfo"/> JSON in Text and its <see cref="TransferState"/> in Status. Id = transfer.
@@ -183,6 +193,16 @@ public interface IBridgeyClient : IDisposable
     void AllowPairing(TimeSpan duration);
     ulong Pair(string? deviceId, string? host, ushort port);
     void ConfirmPairing(ulong pairing, bool accept);
+    /// <summary>The code matches, and the other device is a guest here for this long.</summary>
+    void ConfirmPairingAsGuest(ulong pairing, TimeSpan duration);
+    void EndGuest(string deviceId);
+    /// <summary>An hour more, at most 24 hours from now.</summary>
+    void ExtendGuest(string deviceId);
+    /// <summary>The answer to a GuestFile event; <paramref name="all"/> accepts every file from that guest until it ends.</summary>
+    void AnswerGuestFile(ulong transfer, bool accept, bool all);
+    void AcceptAllFromGuest(string deviceId, bool on);
+    /// <summary>Text the other person reads and may copy; the result is a ClipboardSent event.</summary>
+    ulong SendGuestText(string deviceId, string text);
     void CancelPairing(ulong pairing);
     void Forget(string deviceId);
     ulong SendClipboard(string deviceId, string text);
@@ -385,6 +405,25 @@ public sealed unsafe class BridgeyClient : IBridgeyClient
 
     public void ConfirmPairing(ulong pairing, bool accept) => Check(NativeMethods.bridgey_pair_confirm(_handle, pairing, accept ? (byte)1 : (byte)0));
 
+    public void ConfirmPairingAsGuest(ulong pairing, TimeSpan duration) =>
+        Check(NativeMethods.bridgey_pair_confirm_guest(_handle, pairing, (uint)Math.Clamp(Math.Ceiling(duration.TotalSeconds), 60, 86_400)));
+
+    public void EndGuest(string deviceId) => Check(NativeMethods.bridgey_guest_end(_handle, deviceId));
+
+    public void ExtendGuest(string deviceId) => Check(NativeMethods.bridgey_guest_extend(_handle, deviceId));
+
+    public void AnswerGuestFile(ulong transfer, bool accept, bool all) =>
+        Check(NativeMethods.bridgey_guest_answer(_handle, transfer, accept ? (byte)1 : (byte)0, all ? (byte)1 : (byte)0));
+
+    public void AcceptAllFromGuest(string deviceId, bool on) => Check(NativeMethods.bridgey_guest_accept_all(_handle, deviceId, on ? (byte)1 : (byte)0));
+
+    public ulong SendGuestText(string deviceId, string text)
+    {
+        ulong request;
+        Check(NativeMethods.bridgey_guest_send_text(_handle, deviceId, text, &request));
+        return request;
+    }
+
     public void CancelPairing(ulong pairing) => Check(NativeMethods.bridgey_pair_cancel(_handle, pairing));
 
     public void Forget(string deviceId) => Check(NativeMethods.bridgey_forget(_handle, deviceId));
@@ -556,7 +595,7 @@ public sealed class TransferTracker
                     info.Reason = e.Text;
                     info.State = e.Text switch
                     {
-                        "cancelled" or "cancelled_remote" => "cancelled",
+                        "cancelled" or "cancelled_remote" or "declined" or "declined_remote" or "not_answered" or "guest_ended" => "cancelled",
                         "rejected" => "rejected",
                         "interrupted" or "stopped" or "not_connected" => "interrupted",
                         _ => "failed",
@@ -651,6 +690,17 @@ public sealed class SnapshotDevice
     public bool Ringing { get; set; }
     /// <summary>Connect away from home is set up with this device.</summary>
     public bool Away { get; set; }
+    /// <summary>Null for a permanent device.</summary>
+    public SnapshotGuest? Guest { get; set; }
+}
+
+/// <summary>A guest link: how long is left, and whether this PC chose it (then it offers Extend and Accept all).</summary>
+public sealed class SnapshotGuest
+{
+    public long SecondsLeft { get; set; }
+    public bool Ending { get; set; }
+    public bool Own { get; set; }
+    public bool AcceptAll { get; set; }
 }
 
 public sealed class SnapshotNearby

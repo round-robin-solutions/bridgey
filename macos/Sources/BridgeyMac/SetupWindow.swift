@@ -20,7 +20,7 @@ struct SetupActions {
     var allowAll: ([SetupPermission]) -> Void = { _ in }
     /// The pair step: Codes match and Don't match for the prompt with this token, Cancel or Close, Try again, and
     /// whether the step is on screen (it keeps pairing from the phone allowed while it is).
-    var confirmPairing: (String) -> Void = { _ in }
+    var confirmPairing: (String, GuestTime?) -> Void = { _, _ in }
     var rejectPairing: (String) -> Void = { _ in }
     var cancelPairing: () -> Void = {}
     var retryPairing: () -> Void = {}

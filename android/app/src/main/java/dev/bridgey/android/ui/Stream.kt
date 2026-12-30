@@ -105,6 +105,16 @@ sealed interface LiveCard {
         override val key get() = "link"
     }
 
+    /** A guest's file waits for Accept or Decline. */
+    data class GuestFile(val ask: dev.bridgey.android.guest.GuestAsk) : LiveCard {
+        override val key get() = "guestFile:${ask.transferId}"
+    }
+
+    /** Text from a guest, to read or copy. */
+    data class GuestText(val text: dev.bridgey.android.guest.GuestText) : LiveCard {
+        override val key get() = "guestText"
+    }
+
     data class Ringing(val deviceName: String) : LiveCard {
         override val key get() = "ringing"
     }
@@ -153,6 +163,9 @@ class LiveActions(
     val dismissPairingRequest: () -> Unit = {},
     val stopPairing: () -> Unit = {},
     val updateAll: UpdateAllActions = UpdateAllActions(),
+    val answerGuestFile: (transferId: String, accept: Boolean) -> Unit = { _, _ -> },
+    val acceptAllFromGuest: (deviceId: String) -> Unit = {},
+    val guestTextDone: (id: String, copy: Boolean) -> Unit = { _, _ -> },
 )
 
 /** The clock for live countdowns; screenshots fix it. */
@@ -170,6 +183,9 @@ fun ActivityKind.visual(): Pair<ImageVector, Tint> = when (this) {
     ActivityKind.PING_SENT, ActivityKind.PING_RECEIVED -> BridgeyIcons.Sensors to Tint.BLUE
     ActivityKind.FIND_MAC, ActivityKind.FIND_PHONE -> BridgeyIcons.MyLocation to Tint.BLUE
     ActivityKind.PAIRED -> BridgeyIcons.Devices to Tint.PURPLE
+    ActivityKind.GUEST_STARTED -> BridgeyIcons.Timer to Tint.PURPLE
+    ActivityKind.GUEST_TEXT -> BridgeyIcons.ContentPaste to Tint.BLUE
+    ActivityKind.GUEST_ENDED -> BridgeyIcons.Timer to Tint.NEUTRAL
     ActivityKind.CLIP_OFFER_SENT, ActivityKind.CLIP_OFFER_RECEIVED, ActivityKind.CLIP_PASTED -> BridgeyIcons.ContentPaste to Tint.BLUE
     ActivityKind.CLIP_PASTE_FAILED -> BridgeyIcons.Error to Tint.NEUTRAL
     ActivityKind.FOLDER_SENT, ActivityKind.FOLDER_RECEIVED -> BridgeyIcons.Folder to Tint.GREEN
@@ -225,6 +241,9 @@ private fun itemTitleWithoutPreview(item: ActivityItem, device: String): String 
     ActivityKind.FIND_MAC -> stringResource(R.string.stream_find_mac_title, device)
     ActivityKind.FIND_PHONE -> stringResource(R.string.stream_find_phone_title, device)
     ActivityKind.PAIRED -> stringResource(R.string.stream_paired_title, device)
+    ActivityKind.GUEST_STARTED -> stringResource(R.string.stream_guest_started, device)
+    ActivityKind.GUEST_TEXT -> stringResource(R.string.stream_guest_text, device)
+    ActivityKind.GUEST_ENDED -> stringResource(R.string.stream_guest_ended, device)
     ActivityKind.FOLDER_SENT, ActivityKind.FOLDER_RECEIVED, ActivityKind.FOLDER_INCOMPLETE -> FolderText.itemTitle(LocalContext.current, item, device)
     ActivityKind.UPDATE_AUTO_DONE, ActivityKind.UPDATE_AUTO_WAITING, ActivityKind.UPDATE_AUTO_SKIPPED,
     ActivityKind.UPDATE_AUTO_STARTED_BY, ActivityKind.UPDATE_AUTO_FAILED -> autoUpdateItemTitle(item, device)
@@ -249,6 +268,7 @@ fun itemDetail(item: ActivityItem, device: String): String = when (item.kind) {
     ActivityKind.PING_SENT, ActivityKind.PING_RECEIVED -> stringResource(R.string.stream_ping_detail)
     ActivityKind.FIND_MAC, ActivityKind.FIND_PHONE -> stringResource(R.string.stream_find_detail)
     ActivityKind.PAIRED -> stringResource(R.string.stream_paired_detail)
+    ActivityKind.GUEST_STARTED, ActivityKind.GUEST_TEXT, ActivityKind.GUEST_ENDED -> ""
     ActivityKind.FOLDER_SENT, ActivityKind.FOLDER_RECEIVED, ActivityKind.FOLDER_INCOMPLETE -> FolderText.itemDetail(LocalContext.current, item, device)
     ActivityKind.UPDATE_AUTO_DONE, ActivityKind.UPDATE_AUTO_WAITING, ActivityKind.UPDATE_AUTO_SKIPPED,
     ActivityKind.UPDATE_AUTO_STARTED_BY, ActivityKind.UPDATE_AUTO_FAILED -> stringResource(R.string.stream_update_auto_detail)
@@ -414,6 +434,8 @@ internal fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, l
         is LiveCard.Transfer -> (if (card.transfer.kind == dev.bridgey.android.TransferKind.FOLDER) BridgeyIcons.Folder else BridgeyIcons.Description) to Tint.GREEN
         is LiveCard.Batch -> (if (card.batch.photos) BridgeyIcons.Image else BridgeyIcons.Description) to Tint.GREEN
         is LiveCard.Link -> BridgeyIcons.Link to Tint.BLUE
+        is LiveCard.GuestFile -> BridgeyIcons.Description to Tint.GREEN
+        is LiveCard.GuestText -> BridgeyIcons.ContentPaste to Tint.BLUE
         is LiveCard.Ringing -> BridgeyIcons.MyLocation to Tint.PURPLE
         is LiveCard.Media -> BridgeyIcons.MusicNote to Tint.BLUE
         is LiveCard.Reconnecting -> (if (card.struggling) BridgeyIcons.WifiOff else BridgeyIcons.Sync) to (if (card.struggling) Tint.NEUTRAL else Tint.BLUE)
@@ -444,6 +466,23 @@ internal fun LiveCardRow(card: LiveCard, actions: LiveActions, first: Boolean, l
                     CardActions {
                         TonalPillButton(stringResource(R.string.action_dismiss), actions.dismissLink, tint = Tint.NEUTRAL)
                         TonalPillButton(stringResource(R.string.action_open), actions.openLink)
+                    }
+                }
+                is LiveCard.GuestFile -> {
+                    val ask = card.ask
+                    val size = android.text.format.Formatter.formatShortFileSize(LocalContext.current, ask.size)
+                    CardText(stringResource(R.string.guest_file_title, ask.deviceName), stringResource(R.string.guest_file_detail, ask.name, size), singleLineDetail = false)
+                    GuestFileActions(
+                        onDecline = { actions.answerGuestFile(ask.transferId, false) },
+                        onAcceptAll = { actions.acceptAllFromGuest(ask.deviceId) },
+                        onAccept = { actions.answerGuestFile(ask.transferId, true) },
+                    )
+                }
+                is LiveCard.GuestText -> {
+                    CardText(stringResource(R.string.stream_guest_text, card.text.deviceName), card.text.text, singleLineDetail = false)
+                    CardActions {
+                        TonalPillButton(stringResource(R.string.action_dismiss), { actions.guestTextDone(card.text.id, false) }, tint = Tint.NEUTRAL)
+                        TonalPillButton(stringResource(R.string.action_copy), { actions.guestTextDone(card.text.id, true) })
                     }
                 }
                 is LiveCard.Ringing -> {

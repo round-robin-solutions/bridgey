@@ -51,6 +51,15 @@ pub fn format_code(code: &str) -> String {
     }
 }
 
+/// The choices in the dialog, in order: an hour, four hours, until midnight here.
+fn guest_seconds(choice: u32) -> u64 {
+    match choice {
+        1 => 4 * 3_600,
+        2 => gtk::glib::DateTime::now_local().map_or(3_600, |n| 86_400 - (n.hour() * 3_600 + n.minute() * 60 + n.second()).clamp(0, 86_399) as u64),
+        _ => 3_600,
+    }
+}
+
 pub fn open(app: &Rc<App>) {
     if let Some(d) = OPEN.with(|o| o.borrow().as_ref().map(|(d, ..)| d.clone())) {
         d.present(app.window().as_ref());
@@ -207,13 +216,25 @@ pub fn render(app: &Rc<App>) {
             code_label.add_css_class("code");
             code_label.update_property(&[gtk::accessible::Property::Label(&tf("pair.code_label", &[&code.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ")]))]);
             content.append(&code_label);
+            let guest = adw::SwitchRow::builder().title(t("guest.choice")).build();
+            let times = gtk::StringList::new(&[t("guest.for_1h"), t("guest.for_4h"), t("guest.for_midnight")]);
+            let time = adw::ComboRow::builder().title(t("guest.for")).model(&times).visible(false).build();
+            guest.bind_property("active", &time, "visible").build();
+            let group = adw::PreferencesGroup::new();
+            group.add(&guest);
+            group.add(&time);
+            content.append(&group);
             let buttons = gtk::Box::builder().spacing(12).halign(gtk::Align::Center).homogeneous(true).build();
             let no = text_button(t("pair.no_match"));
             let yes = text_button(t("pair.match"));
             yes.add_css_class("suggested-action");
             let me = app.clone();
             yes.connect_clicked(move |_| {
-                let _ = me.core.client.confirm_pairing(pairing, true);
+                let _ = if guest.is_active() {
+                    me.core.client.confirm_pairing_as_guest(pairing, guest_seconds(time.selected()))
+                } else {
+                    me.core.client.confirm_pairing(pairing, true)
+                };
             });
             let me = app.clone();
             no.connect_clicked(move |_| {

@@ -18,6 +18,7 @@ pub mod fast;
 pub mod features;
 pub mod ffi;
 pub mod folders;
+pub mod guest;
 pub mod notifications;
 pub mod phone;
 pub mod phone_files;
