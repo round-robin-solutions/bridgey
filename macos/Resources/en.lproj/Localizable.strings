@@ -2206,3 +2206,10 @@
 "cliphistory.settings.detail" = "Text and images sent or received, for 7 days. Passwords, codes and files are never kept.";
 "cliphistory.settings.clear" = "Clear…";
 "cliphistory.open" = "Open";
+"phonebook.contacts.title" = "Contacts";
+"phonebook.contacts.delete" = "Contacts on this Mac";
+"phonebook.history.title" = "Call history";
+"phonebook.history.delete" = "Call history on this Mac";
+"phonebook.copy" = "Keeps a copy on this Mac";
+"phonebook.delete" = "Delete now";
+"calls.away" = "Connect %@ to call.";

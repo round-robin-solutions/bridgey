@@ -124,6 +124,8 @@ class SharedPrefsMigrationTest(private val release: Int) {
             .plus(BridgeyFeature.CALL_QUIET to false)
             // The Calls window starts off on every install, and each Mac needs its own permission.
             .plus(BridgeyFeature.DIALER to false)
+            .plus(BridgeyFeature.CONTACTS_SYNC to false)
+            .plus(BridgeyFeature.CALL_HISTORY_SYNC to false)
         assertEquals(globals, state.globalFeatures)
 
         val macA = mutableMapOf(BridgeyFeature.NOTIFICATIONS to false, BridgeyFeature.CALLS to true)

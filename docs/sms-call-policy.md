@@ -171,6 +171,19 @@ through the phone's WhatsApp. Upstream Bridgey's v0.5 decision above is unchange
   release with recent calls would need the "Cross-device synchronization or transfer of SMS or calls"
   exception and its declaration form.
 
+## Bridgey by Round Robin: contacts and call history on a computer (2026-12-30)
+
+Drafts `contacts_sync_draft1` and `call_history_sync_draft1` (see [protocol.md](protocol.md)) let a computer keep a copy of the
+phone's contacts, and of its newest 1,000 calls.
+
+- **Declared:** nothing new. `READ_CONTACTS` and `READ_CALL_LOG` were already there; there is no `WRITE_CONTACTS`.
+- **Asked only when chosen.** Two switches, off by default on both devices, each allowed for each computer. Turning one on asks
+  for its own permission only.
+- **Data path.** Inside the encrypted session to the person's own paired computers, one way. Never to servers, agent devices or
+  other phones. The copy is deleted when either switch goes off, the permission goes or the phone is forgotten. Nothing is
+  logged.
+- **Google Play.** Left out of the Play build, with both permissions.
+
 ### Distribution and Google Play
 
 The edition is distributed through GitHub releases, not Google Play, so no Play declaration applies

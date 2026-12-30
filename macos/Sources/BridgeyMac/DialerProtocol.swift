@@ -105,6 +105,8 @@ struct RecentCall: Equatable, Identifiable, Hashable {
     let date: Int
     let duration: Int
     var subId: Int?
+    /// The SIM's label, from the history kept on this Mac (Phonebook); the phone's own answer has `subId`.
+    var sim: String?
 
     var at: Date { Date(timeIntervalSince1970: TimeInterval(date) / 1000) }
     var title: String { name ?? (address.isEmpty ? L10n.text("calls.private", fallback: "Private number") : address) }

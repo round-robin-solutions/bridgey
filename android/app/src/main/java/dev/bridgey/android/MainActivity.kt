@@ -628,6 +628,8 @@ internal val PermissionOrder = listOf(
     listOf(BridgeyFeature.CALLS),
     listOf(BridgeyFeature.CALL_QUIET),
     listOf(BridgeyFeature.DIALER),
+    listOf(BridgeyFeature.CONTACTS_SYNC),
+    listOf(BridgeyFeature.CALL_HISTORY_SYNC),
     listOf(BridgeyFeature.MEDIA),
     listOf(BridgeyFeature.REMOTE_INPUT),
     listOf(BridgeyFeature.SCREEN_CONTROL),
@@ -1360,6 +1362,8 @@ private fun BridgeyApp(
                                     settings, device.id, device.name, connection?.state?.remoteFeatures,
                                     sync = syncUi.switches.devices[device.id] != false,
                                     syncOffRemote = connection != null && device.id in syncUi.offOn,
+                                    phone = connection?.state?.remotePhone == true ||
+                                        (rings.firstOrNull { it.deviceId == device.id }?.platform ?: devicePlatform(null, null, device.name)) in setOf("android", "ios", "ipados"),
                                 )
                             },
                         )
@@ -1411,6 +1415,9 @@ private fun BridgeyApp(
                                 if (feature == BridgeyFeature.SMS && on && BuildGates.sms) messagesPermissions.askAll()
                                 // The Calls window asks for Phone, contacts and call history only now, when it is turned on.
                                 if (feature == BridgeyFeature.DIALER && on) dialerPermissions.askAll()
+                                // Contacts and call history on computers: each asks for its own only.
+                                if (feature == BridgeyFeature.CONTACTS_SYNC && on && !dialerPermissions.contactsAllowed) dialerPermissions.askContacts()
+                                if (feature == BridgeyFeature.CALL_HISTORY_SYNC && on && !dialerPermissions.callLogAllowed) dialerPermissions.askCallLog()
                                 // Calls includes answering and ending them: asks for Phone, or carries on when allowed.
                                 if (feature == BridgeyFeature.CALLS && on) permissionPrompt = PermissionPrompt.DirectCalls
                                 if (feature == BridgeyFeature.CALL_QUIET && on && !notificationAccessEnabled) {

@@ -77,6 +77,8 @@ enum ResetItem: String, CaseIterable {
     case macActionsAudit
     /// Text messages: the conversations this Mac kept (the phones keep theirs).
     case textMessages
+    /// Contacts and call history this Mac kept (Phonebook).
+    case phonebook
     case codeModel, clipboardCache, folderJournals, otherCaches
     case settings
     case trustedDevices, identityKeys, reconnectAddresses, appRecords
@@ -90,6 +92,7 @@ enum ResetItem: String, CaseIterable {
         case .transferHistory: L10n.setup("reset.item.transfers", fallback: "Transfer history, and sends that wait for a device")
         case .macActionsAudit: L10n.setup("reset.item.macActionsAudit", fallback: "Mac actions log")
         case .textMessages: L10n.setup("reset.item.textMessages", fallback: "Text messages kept on this Mac (your phone keeps them)")
+        case .phonebook: L10n.setup("reset.item.phonebook", fallback: "Contacts and call history kept on this Mac")
         case .codeModel: L10n.setup("reset.item.codeModel", fallback: "Code model (Codes from messages, On this Mac)")
         case .clipboardCache: L10n.setup("reset.item.clipboardCache", fallback: "Clipboard cache")
         case .folderJournals: L10n.setup("reset.item.folderJournals", fallback: "Folder transfer journals (interrupted folders will not resume)")
@@ -153,6 +156,7 @@ struct LocalDataLocations {
         case .transferHistory: [support.appendingPathComponent(TransferHistoryStore.fileName)]
         case .macActionsAudit: [support.appendingPathComponent(MacActionsAuditStore.fileName)]
         case .textMessages: [support.appendingPathComponent(SmsStore.folderName, isDirectory: true)]
+        case .phonebook: [support.appendingPathComponent(PhonebookStore.folderName, isDirectory: true)]
         case .codeModel: [support.appendingPathComponent("Models", isDirectory: true)]
         case .clipboardCache: [support.appendingPathComponent("ClipboardCache", isDirectory: true)]
         // Folders this Mac sends (FolderTransfers) and receives from phones (FolderReceives, Files 2.0).
@@ -186,7 +190,7 @@ struct LocalDataReset {
     }
 
     static func items(_ choice: ResetChoice) -> [ResetItem] {
-        let activity: [ResetItem] = [.activityStream, .notificationHistory, .diagnostics, .remoteAudit, .transferHistory, .macActionsAudit, .textMessages]
+        let activity: [ResetItem] = [.activityStream, .notificationHistory, .diagnostics, .remoteAudit, .transferHistory, .macActionsAudit, .textMessages, .phonebook]
         let caches: [ResetItem] = [.codeModel, .clipboardCache, .folderJournals, .otherCaches]
         switch choice {
         case .activity: return activity

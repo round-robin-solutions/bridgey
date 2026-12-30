@@ -173,6 +173,8 @@ internal fun setupFacts(context: Context, settings: SettingsState, paired: Boole
             SetupSetting.FEATURE_LINKS to BridgeyFeature.LINKS,
             SetupSetting.FEATURE_BATTERY to BridgeyFeature.BATTERY,
             SetupSetting.FEATURE_SMS to BridgeyFeature.SMS,
+            SetupSetting.FEATURE_CONTACTS_SYNC to BridgeyFeature.CONTACTS_SYNC,
+            SetupSetting.FEATURE_CALL_HISTORY_SYNC to BridgeyFeature.CALL_HISTORY_SYNC,
         ).forEach { (setting, feature) -> put(setting, settings.switchOn(feature).toString()) }
         // The switch is on while Ping is; quick setup promises Find itself.
         put(SetupSetting.FEATURE_FIND_DEVICE, settings.featureOn(BridgeyFeature.FIND_DEVICE).toString())
@@ -247,6 +249,8 @@ internal fun applySetupChange(
         SetupSetting.FEATURE_FIND_DEVICE -> setGlobal(BridgeyFeature.FIND_DEVICE, on)
         SetupSetting.FEATURE_BATTERY -> setGlobal(BridgeyFeature.BATTERY, on)
         SetupSetting.FEATURE_SMS -> setGlobal(BridgeyFeature.SMS, on)
+        SetupSetting.FEATURE_CONTACTS_SYNC -> setGlobal(BridgeyFeature.CONTACTS_SYNC, on)
+        SetupSetting.FEATURE_CALL_HISTORY_SYNC -> setGlobal(BridgeyFeature.CALL_HISTORY_SYNC, on)
         SetupSetting.SMS_REPLY_AS_SMS -> settings.setSmsReplyAsSms(on)
         SetupSetting.AUTO_CLIPBOARD -> settings.setAutoClipboardGlobal(on)
         SetupSetting.DIRECT_CALLS -> settings.setDirectCallsEnabled(on)
@@ -435,6 +439,7 @@ internal fun SetupRoute(
             PermissionKind.SMS -> listOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS)
             PermissionKind.CONTACTS -> listOf(Manifest.permission.READ_CONTACTS)
             PermissionKind.CALL_LOG -> listOf(Manifest.permission.READ_CALL_LOG)
+            PermissionKind.CALL_LOG -> listOf(Manifest.permission.READ_CALL_LOG)
             else -> emptyList()
         }
     }.distinct()
@@ -548,6 +553,8 @@ internal fun permissionFacts(context: Context, settings: SettingsState): Permiss
         smsOn = settings.featureOn(BridgeyFeature.SMS),
         dualSim = settings.messages.dualSim,
         dialerOn = settings.featureOn(BridgeyFeature.DIALER),
+        contactsSyncOn = settings.featureOn(BridgeyFeature.CONTACTS_SYNC),
+        callHistorySyncOn = settings.featureOn(BridgeyFeature.CALL_HISTORY_SYNC),
     )
 }
 
@@ -591,7 +598,8 @@ internal fun PermissionsRoute(
             PermissionKind.SMS -> if (allowed) context.openAppInfo() else onOpenSection(SettingsSection.MESSAGES)
             PermissionKind.CONTACTS -> when {
                 allowed -> context.openAppInfo()
-                settings.featureOn(BridgeyFeature.SMS) || !settings.featureOn(BridgeyFeature.DIALER) -> onOpenSection(SettingsSection.MESSAGES)
+                settings.featureOn(BridgeyFeature.SMS) || !(settings.featureOn(BridgeyFeature.DIALER) || settings.featureOn(BridgeyFeature.CONTACTS_SYNC)) ->
+                    onOpenSection(SettingsSection.MESSAGES)
                 else -> onOpenSection(SettingsSection.CALLS)
             }
             PermissionKind.CALL_LOG -> if (allowed) context.openAppInfo() else onOpenSection(SettingsSection.CALLS)

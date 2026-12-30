@@ -195,6 +195,8 @@ struct SettingsModel {
     var smsPhone: SmsPhoneDisplay = .noPhone
     /// Settings > Calls > Calls window (draft dialer_draft1).
     var callsWindow = CallsWindowSettings()
+    /// Settings > Contacts and Call history: which of them this Mac has a copy of, from any phone.
+    var phonebookKept: Set<PhonebookBook> = []
     /// Paired devices known to be Macs (they cannot place calls).
     var macDevices: Set<String> = []
     /// General > Sync settings with paired devices, and each phone's own switch (missing is on).
@@ -372,6 +374,7 @@ struct SettingsActions {
     var setCallsShowWhatsApp: (Bool) -> Void = { _ in }
     var setCallsRecentCount: (Int) -> Void = { _ in }
     var openCalls: () -> Void = {}
+    var deletePhonebook: (PhonebookBook) -> Void = { _ in }
     var setSettingsSync: (Bool) -> Void = { _ in }
     var setSettingsSyncForDevice: (String, Bool) -> Void = { _, _ in }
     /// Choose what syncs.
@@ -1092,6 +1095,7 @@ extension BridgeyFeature {
         case .remoteInput: L10n.text("feature.remoteInput.detail", fallback: "Let a device you allow move the pointer, type and change slides")
         case .macActions: L10n.text("feature.macActions.detail", fallback: "Lock, sleep, volume, apps and Shortcuts from a phone you allow")
         case .dialer: L10n.text("calls.window.detail", fallback: "A keypad, your phone\u{2019}s contacts and recent calls. Calls go through the phone.")
+        case .contactsSync, .callHistorySync: L10n.text("phonebook.copy", fallback: "Keeps a copy on this Mac")
         }
     }
 }
@@ -1910,6 +1914,7 @@ struct LiveSettingsView: View {
         model.smsPhone = pairing.textMessagesDisplay
         model.callsWindow = CallsWindowSettings(sim: settings.callsSim, showWhatsApp: settings.callsShowWhatsApp,
                                                 recentCount: settings.callsRecentCount, whatsAppOnMac: WhatsAppOnMac.isInstalled)
+        model.phonebookKept = Set(PhonebookBook.allCases.filter { book in pairing.trustedDevices.contains { pairing.phonebook.keeps($0.id, book) } })
         model.macDevices = Set(model.rings.filter { $0.platform == "macos" }.compactMap(\.deviceID))
             .union(pairing.connectedPhones.filter { $0.state.remoteHandoffTakeover }.map(\.id))
         model.settingsSyncEnabled = settingsSync.enabled
@@ -1992,6 +1997,7 @@ struct LiveSettingsView: View {
         actions.setCallsShowWhatsApp = { settings.setCallsShowWhatsApp($0) }
         actions.setCallsRecentCount = { settings.setCallsRecentCount($0) }
         actions.openCalls = { CallsWindowController.show(pairing: pairing) }
+        actions.deletePhonebook = { pairing.deletePhonebook($0) }
         actions.setSettingsSync = { settingsSync.setEnabled($0) }
         actions.setSettingsSyncForDevice = { id, on in settingsSync.setEnabled(on, for: id) }
         actions.setSyncs = { key, on in settingsSync.setSyncs(key, on) }

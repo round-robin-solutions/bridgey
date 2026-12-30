@@ -164,7 +164,7 @@ private struct RemoteNotificationPayload: Codable {
     let packageName: String
     let applicationName: String
     let notificationId: String
-    let title: String
+    var title: String
     let text: String
     let timestamp: Int64
     let actions: [RemoteNotificationActionPayload]?
@@ -454,6 +454,8 @@ final class PairingCoordinator: ObservableObject {
     let textMessages = TextMessages()
     /// Calls window (draft dialer_draft1): each phone's status, contact search and recent calls, in memory only.
     let phoneCalls = PhoneCalls()
+    /// Contacts and call history kept on this Mac (drafts contacts_sync_draft1, call_history_sync_draft1), per phone.
+    let phonebook = Phonebook()
     /// Connection health per paired phone (no addresses, names or content).
     @Published private(set) var connectionHealth: [String: ConnectionHealthSnapshot] = [:]
     private var healthRecords: [String: DeviceHealthRecord] = [:]
@@ -865,6 +867,19 @@ final class PairingCoordinator: ObservableObject {
         }
         phoneCalls.isAvailable = { [weak self] id in self?.callsAvailable(for: id) == true }
         phoneCalls.recentCount = { [weak self] in self?.settings.callsRecentCount ?? 20 }
+        phonebook.isOn = { [weak self] id, book in self?.settings.isEnabled(book.feature, for: id) == true }
+        phonebook.isAvailable = { [weak self] id, book in self?.phonebookAvailable(for: id, book) == true }
+        phonebook.send = { [weak self] id, kind, payload in
+            guard let self, self.phonebookAvailable(for: id, .of(kind: kind)), let current = self.registry.session(for: id) else { return false }
+            return self.sendQuickPayload(kind: kind, payload: payload, to: current)
+        }
+        phonebook.onNamesChanged = { [weak self] id in self?.textMessages.namesChanged(id) }
+        textMessages.nameFor = { [weak self] id, address in self?.phonebook.name(for: address, phoneID: id) }
+        textMessages.keptContacts = { [weak self] id, query in
+            (self?.phonebook.search(query, phoneID: id, limit: 20) ?? []).flatMap { contact in
+                contact.numbers.map { SmsContact(name: contact.name, address: $0.address, label: $0.label) }
+            }
+        }
         remoteInput.isAllowed = { [weak self] id in self?.isFeatureAvailable(.remoteInput, for: id) == true }
         remoteInput.send = { [weak self] id, kind, payload in
             guard let self, let current = self.registry.session(for: id) else { return false }
@@ -965,6 +980,8 @@ final class PairingCoordinator: ObservableObject {
                     self.sendFeatureState()
                     // Calls window: a phone no longer allowed here loses what this Mac kept for it.
                     for id in self.phoneCalls.phones.keys where !self.callsAvailable(for: id) { self.phoneCalls.forget(id) }
+                    // Contacts and call history: a copy whose switch is off here goes, with the phone away too.
+                    for device in self.trustedDevices { self.phonebookPolicyChanged(device.id) }
                     self.refreshCallMediaPeers()
                     self.callMedia.settingsChanged()
                     self.publishRemoteCall()
@@ -1338,6 +1355,7 @@ final class PairingCoordinator: ObservableObject {
         focusSync.forget(deviceID)
         textMessages.forget(deviceID)
         phoneCalls.forget(deviceID)
+        phonebook.forget(deviceID)
         settingsSync.forget(deviceID)
         reconnect.forget(deviceID)
         setDisconnectHold(deviceID, false)
@@ -1392,6 +1410,7 @@ final class PairingCoordinator: ObservableObject {
         replyReceipts.lost(deviceID: id).forEach { BridgeyNotice.post($0) }
         textMessages.disconnected(id)
         phoneCalls.disconnected(id)
+        phonebook.disconnected(id)
         settingsSync.sessionEnded(id)
         var record = healthRecords[id] ?? DeviceHealthRecord()
         record.connectedSince = nil
@@ -3579,7 +3598,7 @@ final class PairingCoordinator: ObservableObject {
                 // Remembered only with both keys: a build that remembers this Mac too (docs/protocol.md "LAN first").
                 lanFirstMemory.record(phoneID, advertised: LanFirstMemory.advertises(plaintext))
                 registry.update(phoneID) { link in
-                    link.remoteFeatures = features
+                    link.remoteFeatures = features.merging(flagFeatures.map { ($0, decodeFeatureFlag(plaintext, $0.rawValue)) }) { $1 }
                     link.featureStateReceived = true
                     link.smsFeaturesReceived = true
                     link.remoteClipboardFiles = clipboardFiles
@@ -3663,6 +3682,8 @@ final class PairingCoordinator: ObservableObject {
                 }
                 // Calls window: a phone that stops allowing this Mac takes its status and lists with it.
                 if !callsAvailable(for: phoneID) { phoneCalls.forget(phoneID) }
+                // Contacts and call history: turned off on the phone, this Mac deletes its copy. The phone's status starts a sync.
+                phonebookPolicyChanged(phoneID)
                 // Settings sync: a snapshot once both sides show the key, or the end of syncing when one stops.
                 settingsSync.refresh(phoneID)
                 if draftKeys[connectFeatureKey] == true { sendConnectAddresses(to: current) }
@@ -3786,13 +3807,14 @@ final class PairingCoordinator: ObservableObject {
                       let presentation = NotificationPresentation.decode(plaintext, negotiated:
                         current.remoteProtocol >= 2 && current.envelopeKey != nil &&
                         registry.state(for: current.remoteDeviceID)?.remoteNotificationRouting == true),
-                      let payload = try? JSONDecoder().decode(RemoteNotificationPayload.self, from: plaintext),
-                      !payload.packageName.isEmpty,
-                      !payload.applicationName.isEmpty,
-                      payload.callType == nil || normalizedRemoteCallType(payload.callType) != nil,
-                      (!payload.title.isEmpty || !payload.text.isEmpty) else {
+                      let received = try? JSONDecoder().decode(RemoteNotificationPayload.self, from: plaintext),
+                      !received.packageName.isEmpty,
+                      !received.applicationName.isEmpty,
+                      received.callType == nil || normalizedRemoteCallType(received.callType) != nil,
+                      (!received.title.isEmpty || !received.text.isEmpty) else {
                     throw PairingError.invalidMessage
                 }
+                let payload = named(received, from: current.remoteDeviceID)
                 // Mute <App> on this Mac: no banner, code card or stream row; the history keeps it, as for a quiet alert.
                 let muted = !settings.mutedAlertApps.shows(packageName: payload.packageName, callType: payload.callType)
                 let ticket = notificationPresentations.receive(deviceID: current.remoteDeviceID,
@@ -4212,6 +4234,8 @@ final class PairingCoordinator: ObservableObject {
                 receiveTextMessage(message, in: current)
             case let kind where kind.hasPrefix("dialer."):
                 receiveDialerMessage(message, in: current)
+            case let kind where PhonebookKinds.fromPhone.contains(kind):
+                receivePhonebookMessage(message, in: current)
             case let kind where kind.hasPrefix("speed."):
                 receiveSpeedMessage(message, in: current)
             case "settings.snapshot", "settings.update", "settings.ack", "settings.error":
@@ -4458,6 +4482,8 @@ final class PairingCoordinator: ObservableObject {
         features[smsFeatureKey] = settings.smsEnabled
         // Draft, edition only: the Calls window, while it is on and allowed for this phone, protocol 2 only.
         features[dialerFeatureKey] = callsAdvertised(to: current)
+        // Draft, edition only: contacts and call history kept here, each while it is on and allowed for this phone.
+        for book in PhonebookBook.allCases { features[book.feature.rawValue] = phonebookAdvertised(to: current, book) }
         // Draft, edition only: settings sync, while the global and this phone's switches are on.
         features[settingsSyncFeatureKey] = settingsSync.advertised(for: current.remoteDeviceID)
         // Draft, edition only: Connect anywhere, while its switch is on and the core runs.
@@ -8230,13 +8256,31 @@ extension PairingCoordinator {
     /// Connected phones the window can pick from (allowed or not yet).
     var callsPhones: [PhoneConnection] { connectedPhones.filter { callsSource($0.id) } }
 
+    /// The Calls window's phones: the connected ones, then those that are away with contacts or calls kept here.
+    var callsWindowPhones: [CallsPhoneItem] {
+        let connected = callsPhones.map { CallsPhoneItem(id: $0.id, name: $0.name) }
+        let away = trustedDevices.filter { device in
+            !connectedPhones.contains { $0.id == device.id } && settings.isEnabled(.dialer, for: device.id) && callsKept(device.id)
+        }
+        return connected + away.map { CallsPhoneItem(id: $0.id, name: $0.name) }
+    }
+
+    private func callsKept(_ id: String) -> Bool { PhonebookBook.allCases.contains { phonebook.keeps(id, $0) } }
+
+    /// Recent calls to show: the phone's own answer, else the history kept here; with contact names where a call has none.
+    func knownRecents(_ id: String) -> [RecentCall] {
+        let data = phoneCalls.data(id)
+        return data.recentsLoaded ? phonebook.named(data.recents, phoneID: id) : phonebook.recents(id)
+    }
+
     /// What the window shows for `id`.
     func callsAvailability(for id: String) -> CallsAvailability {
-        guard let phone = connectedPhones.first(where: { $0.id == id }) else { return .noPhone }
+        guard let phone = connectedPhones.first(where: { $0.id == id }) else { return callsKept(id) ? .ready : .noPhone }
         if !settings.isEnabled(.dialer, for: id) { return .macOff(phone.name) }
         if let current = registry.session(for: id), current.remoteProtocol < 2 || current.envelopeKey == nil { return .phoneTooOld(phone.name) }
         if phone.state.remoteFeatures[.dialer] != true { return .phoneOff(phone.name) }
-        return phoneCalls.data(id).status == nil ? .loading(phone.name) : .ready
+        // What is kept here shows at once; calling waits for the phone's status.
+        return phoneCalls.data(id).status == nil && !callsKept(id) ? .loading(phone.name) : .ready
     }
 
     /// The window's Turn On (and Settings): the switch here, and this phone's permission. Off forgets what was kept.
@@ -8254,6 +8298,54 @@ extension PairingCoordinator {
         let phoneID = current.remoteDeviceID
         guard callsAvailable(for: phoneID) else { return }
         phoneCalls.receive(kind: message.kind, data: data, from: phoneID)
+    }
+}
+
+// MARK: - Contacts and call history (drafts contacts_sync_draft1, call_history_sync_draft1)
+
+extension PairingCoordinator {
+    /// What this Mac advertises to `current`: on and allowed for it, on a protocol 2 session, never to a Mac or a server.
+    fileprivate func phonebookAdvertised(to current: Session, _ book: PhonebookBook) -> Bool {
+        settings.isEnabled(book.feature, for: current.remoteDeviceID) && current.remoteProtocol >= 2 && current.envelopeKey != nil
+            && !settings.isAgent(current.remoteDeviceID) && registry.state(for: current.remoteDeviceID)?.remoteHandoffTakeover != true
+    }
+
+    /// On and allowed at both ends, connected, and the other end is a phone.
+    func phonebookAvailable(for id: String, _ book: PhonebookBook) -> Bool {
+        guard callsSource(id), let current = registry.session(for: id), phonebookAdvertised(to: current, book) else { return false }
+        return registry.state(for: id)?.remoteFeatures[book.feature] == true
+    }
+
+    /// A switch here or the phone's map changed: a copy that is not allowed any more goes.
+    fileprivate func phonebookPolicyChanged(_ id: String) {
+        let link = registry.session(for: id) == nil ? nil : registry.state(for: id).flatMap { $0.featureStateReceived ? $0 : nil }
+        guard let link else {
+            phonebook.policyChanged(id, phoneAllows: nil)
+            return
+        }
+        phonebook.policyChanged(id) { link.remoteFeatures[$0.feature] == true }
+    }
+
+    /// Settings: Delete now, for every phone.
+    func deletePhonebook(_ book: PhonebookBook) {
+        for device in trustedDevices where phonebook.keeps(device.id, book) { phonebook.deleteNow(device.id, book) }
+        objectWillChange.send()
+    }
+
+    fileprivate func receivePhonebookMessage(_ message: PairingMessage, in current: Session) {
+        guard registry.isActive(current), message.sessionId == current.id,
+              let key = current.pairingKey, let id = message.messageId, current.acceptMessageID(id),
+              let nonce = message.nonce, let ciphertext = message.ciphertext,
+              let data = try? decrypt(nonce: nonce, ciphertext: ciphertext, key: key) else { return }
+        phonebook.receive(kind: message.kind, data: data, from: current.remoteDeviceID)
+    }
+
+    /// A text or call from a number the phone showed no name for: the contact kept here.
+    fileprivate func named(_ payload: RemoteNotificationPayload, from deviceID: String) -> RemoteNotificationPayload {
+        guard let name = phonebook.name(for: payload.title, phoneID: deviceID) else { return payload }
+        var copy = payload
+        copy.title = name
+        return copy
     }
 }
 

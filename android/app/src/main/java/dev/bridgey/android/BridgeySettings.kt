@@ -61,16 +61,28 @@ enum class BridgeyFeature(val key: String, val title: String) {
      * (screen_control_draft1). On by default here: the Mac is the gate (off by default, granted per phone there).
      */
     SCREEN_CONTROL("screen_control_draft1", "See Mac screens"),
+
+    /**
+     * Draft, edition only: this phone's contacts (names, numbers, small photos, starred) kept on the computers allowed.
+     * Off by default, and each computer needs its own permission. Not in the Play build.
+     */
+    CONTACTS_SYNC("contacts_sync_draft1", "Contacts on computers"),
+
+    /** Draft, edition only: this phone's newest calls kept on the computers allowed, as [CONTACTS_SYNC]. */
+    CALL_HISTORY_SYNC("call_history_sync_draft1", "Call history on computers"),
 }
 
 /** Off for a device until it is allowed there: the global switch alone allows nothing. */
-val BridgeyFeature.needsDeviceGrant: Boolean get() = this == BridgeyFeature.CALL_QUIET || this == BridgeyFeature.DIALER
+val BridgeyFeature.needsDeviceGrant: Boolean get() = this == BridgeyFeature.CALL_QUIET || this == BridgeyFeature.DIALER || forComputersOnly
+
+/** Never offered to another phone (nor, like every feature here, to a server). */
+val BridgeyFeature.forComputersOnly: Boolean get() = this == BridgeyFeature.CONTACTS_SYNC || this == BridgeyFeature.CALL_HISTORY_SYNC
 
 internal fun featureEnabledByLegacyPeer(feature: BridgeyFeature): Boolean =
     feature !in setOf(
         BridgeyFeature.CALLS, BridgeyFeature.PING, BridgeyFeature.LINKS, BridgeyFeature.MEDIA,
         BridgeyFeature.REMOTE_INPUT, BridgeyFeature.MAC_ACTIONS, BridgeyFeature.CAMERA, BridgeyFeature.SCREEN, BridgeyFeature.SMS, BridgeyFeature.CALL_QUIET,
-        BridgeyFeature.DIALER, BridgeyFeature.SCREEN_CONTROL,
+        BridgeyFeature.DIALER, BridgeyFeature.SCREEN_CONTROL, BridgeyFeature.CONTACTS_SYNC, BridgeyFeature.CALL_HISTORY_SYNC,
     )
 
 /** Features that start off until the person turns them on. */
@@ -78,7 +90,10 @@ internal fun featureEnabledByLegacyPeer(feature: BridgeyFeature): Boolean =
 const val CONNECT_AWAY_DEFAULT = true
 
 internal fun featureOnByDefault(feature: BridgeyFeature): Boolean =
-    feature !in setOf(BridgeyFeature.REMOTE_INPUT, BridgeyFeature.SCREEN, BridgeyFeature.SMS, BridgeyFeature.CALL_QUIET, BridgeyFeature.DIALER)
+    feature !in setOf(
+        BridgeyFeature.REMOTE_INPUT, BridgeyFeature.SCREEN, BridgeyFeature.SMS, BridgeyFeature.CALL_QUIET, BridgeyFeature.DIALER,
+        BridgeyFeature.CONTACTS_SYNC, BridgeyFeature.CALL_HISTORY_SYNC,
+    )
 
 data class BridgeySettingsState(
     val deviceName: String,

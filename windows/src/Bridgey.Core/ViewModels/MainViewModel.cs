@@ -108,6 +108,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             foreach (var d in Devices) UpdateReadiness(d);
             Calls.SettingsChanged();
         };
+        Settings.PhonebookChanged += () =>
+        {
+            foreach (var d in Devices) UpdateReadiness(d);
+            ShowKept();
+        };
+        Settings.PhonebookDeleteRequested += DeleteKept;
+        ShowKept();
         Settings.KeepConversationsChanged += Messages.Keep;
         if (!Settings.KeepConversations) Messages.Keep(false);
     }
@@ -425,7 +432,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             foreach (var key in new[] { "dialer_draft1", "calls" })
                 if (On(local, key) != calls) Try(() => _client.SetFeature(item.Id, key, calls));
         item.CallsReady = item.IsConnected && item.MayBePhone && calls && !On(remote, "agent_draft1") && (On(remote, "dialer_draft1") || On(remote, "calls"));
-        Calls.Readiness(item, item.CallsReady);
+        // Contacts and Call history: each its own switch and phones, never a computer. The library deletes a copy whose key goes off.
+        if (local is not null)
+            foreach (var key in SettingsViewModel.PhonebookKeys)
+            {
+                var keep = item.MayBePhone && Settings.IsPhonebookOn(key) && Settings.IsPhonebookAllowed(key, item.Id);
+                if (On(local, key) != keep) Try(() => _client.SetFeature(item.Id, key, keep));
+            }
+        // With the phone away, the Calls page still shows what is kept here.
+        var kept = !item.IsConnected && item.MayBePhone && calls && SettingsViewModel.PhonebookKeys.Any(key => Keeps(item.Id, key));
+        Calls.Readiness(item, item.CallsReady || kept);
         item.PhoneFilesReady = item.IsConnected && On(local, "files") && On(remote, "files") && On(remote, "files_browse_draft1");
         PhoneFiles.Readiness(item, item.PhoneFilesReady);
         item.ScreenReady = item.IsConnected && item.MayBePhone && On(local, "screen_draft1") && On(remote, "screen_draft1");
@@ -448,6 +464,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Notifications.Handle(e);
         Messages.Handle(e);
         Calls.Handle(e);
+        if (e.Kind == BridgeyEventKind.Phonebook) ShowKept();
         PhoneFiles.Handle(e);
         Screen.Handle(e);
         switch (e.Kind)
@@ -676,8 +693,39 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         UpdateReadiness(device);
     }
 
+    /// <summary>bridgey_core has a copy of this phone's contacts or call history.</summary>
+    private bool Keeps(string deviceId, string key)
+    {
+        try
+        {
+            var state = JsonNode.Parse(_client.Phone(PhoneArea.Phonebook, deviceId, """{"op":"state"}"""));
+            return MessagesViewModel.Bool(state?[key == SettingsViewModel.ContactsKey ? "contacts" : "history"]?["kept"]);
+        }
+        catch (Exception e) when (e is BridgeyException or JsonException) { return false; }
+    }
+
+    private void ShowKept()
+    {
+        Settings.ContactsKept = Devices.Any(d => Keeps(d.Id, SettingsViewModel.ContactsKey));
+        Settings.CallHistoryKept = Devices.Any(d => Keeps(d.Id, SettingsViewModel.CallHistoryKey));
+    }
+
+    /// <summary>Delete now. A new copy starts when the phone next connects, unless the switch is turned off.</summary>
+    private void DeleteKept(string key)
+    {
+        var command = new JsonObject { ["op"] = "delete", ["what"] = key == SettingsViewModel.ContactsKey ? "contacts" : "history" }.ToJsonString();
+        foreach (var d in Devices.Where(d => Keeps(d.Id, key)).ToList()) Try(() => _client.Phone(PhoneArea.Phonebook, d.Id, command));
+        ShowKept();
+        foreach (var d in Devices) UpdateReadiness(d);
+    }
+
     internal void SetDeviceFeature(string deviceId, string key, bool on)
     {
+        if (SettingsViewModel.PhonebookKeys.Contains(key) && Find(deviceId) is { } source)
+        {
+            source.AllowPhonebook(key, on);
+            return;
+        }
         if (key == "dialer_draft1" && Find(deviceId) is { } phone)
         {
             phone.CallsAllowed = on;
@@ -953,6 +1001,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Messages.Forgotten(device.Id);
         Calls.Forgotten(device.Id);
         Settings.SetCallsAllowed(device.Id, false);
+        foreach (var key in SettingsViewModel.PhonebookKeys) Settings.SetPhonebookAllowed(key, device.Id, false);
+        ShowKept();
         PhoneFiles.Forgotten(device.Id);
     }
 

@@ -29,8 +29,8 @@ class SetupMessagesTest {
         val sms = SetupQuestions.permission(PermissionKind.SMS)!!
         assertEquals(listOf(SettingChange.off(SetupSetting.FEATURE_SMS)), sms.offWhenRefused)
         assertTrue(sms.runtime)
-        // Contacts only adds names: refusing it changes nothing.
-        assertTrue(SetupQuestions.permission(PermissionKind.CONTACTS)!!.offWhenRefused.isEmpty())
+        // For Text messages contacts only add names: refusing them turns off Contacts on computers, never Text messages.
+        assertEquals(listOf(SettingChange.off(SetupSetting.FEATURE_CONTACTS_SYNC)), SetupQuestions.permission(PermissionKind.CONTACTS)!!.offWhenRefused)
     }
 
     @Test

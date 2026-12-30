@@ -51,6 +51,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bridgey.android.BridgeyFeature
+import dev.bridgey.android.forComputersOnly
 import dev.bridgey.android.R
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.MotionMode
@@ -183,6 +184,8 @@ val DeviceChoices: List<DeviceChoice> = listOf(
     DeviceChoice(R.string.feature_links, listOf(BridgeyFeature.LINKS), SettingsCard.LINKS),
     DeviceChoice(R.string.feature_battery, listOf(BridgeyFeature.BATTERY), SettingsCard.BATTERY),
     DeviceChoice(R.string.devices_sync_title, emptyList(), SettingsCard.SYNC),
+    DeviceChoice(R.string.phonebook_contacts_title, listOf(BridgeyFeature.CONTACTS_SYNC), SettingsCard.CALLS, R.string.phonebook_contacts_title),
+    DeviceChoice(R.string.phonebook_calls_title, listOf(BridgeyFeature.CALL_HISTORY_SYNC), SettingsCard.CALLS, R.string.phonebook_calls_title),
 )
 
 /**
@@ -199,6 +202,8 @@ data class SettingsDevice(
     val autoClipboard: Boolean = true,
     val sync: Boolean = true,
     val syncOffRemote: Boolean = false,
+    /** Another phone: features only computers get are not offered for it. */
+    val phone: Boolean = false,
 )
 
 /** A paired device for the chips, read from the stored settings exactly as the device page read its switches. */
@@ -210,6 +215,7 @@ fun settingsDevice(
     remoteFeatures: Map<BridgeyFeature, Boolean>?,
     sync: Boolean,
     syncOffRemote: Boolean,
+    phone: Boolean = false,
 ): SettingsDevice = SettingsDevice(
     id = id,
     name = name,
@@ -218,6 +224,7 @@ fun settingsDevice(
     autoClipboard = settings.isAutoClipboardEnabled(id),
     sync = sync,
     syncOffRemote = syncOffRemote,
+    phone = phone,
 )
 
 /** What a feature chip writes: the device page's switch's write, for each feature behind it. */
@@ -231,7 +238,8 @@ data class DeviceChip(val id: String, val name: String, val checked: Boolean, va
 /** The chips for a per-device feature choice, exactly as the device page's switch read and wrote it. */
 fun featureChips(state: SettingsState, features: List<BridgeyFeature>, set: (String, List<BridgeyFeature>, Boolean) -> Unit): List<DeviceChip> {
     val globallyOff = features.all { state.globalFeatures[it] == false }
-    return state.devices.map { device ->
+    val devices = if (features.all { it.forComputersOnly }) state.devices.filterNot { it.phone } else state.devices
+    return devices.map { device ->
         val remotelyOff = features.all { it in device.remoteOff }
         DeviceChip(
             device.id, device.name,

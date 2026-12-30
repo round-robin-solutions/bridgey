@@ -25,6 +25,7 @@ This is what each computer can do with your phone in version 1.1.
 | [Codes from messages](#codes-from-messages) | Yes | Yes | Limited on Android 15 and later |
 | Text messages | Yes | Yes | No |
 | Calls through the phone | Yes | Yes | No |
+| [Contacts and call history with the phone away](#calls) | Yes | Yes | No |
 | Browse the phone's files and photos | Yes | Yes | No |
 | See and control the phone's screen | Yes | Yes | No |
 | See and control the computer from the phone | Yes | No | No |
@@ -271,6 +272,18 @@ Calls work on a Mac and on Windows. The phone places and takes every call, so th
   and Phone access allowed on the phone, the call starts at once. Otherwise the phone shows a notification naming the Mac; tap it
   within two minutes to review the number in the dialler.
 - **Emergency numbers:** Bridgey never dials them for you. Call from the phone.
+- **Contacts and call history on a computer:** two switches that keep a copy on a Mac or a Windows PC, so names show on
+  messages, calls and notifications, and you can search while the phone is away. Each is off by default and works without the
+  other. Calling still needs the phone.
+  1. On the phone, open **Settings > Notifications and calls > Calls** and turn on **Contacts on computers** or **Call history on
+     computers**. Allow the access Android asks for, then pick the computer under **Allowed computers**.
+  2. On the computer, turn on **Contacts** or **Call history** in **Settings > Phone** on a Mac or **Settings > Calls** on
+     Windows, and pick the phone.
+
+  The computer gets names, numbers with their labels, small photos and which contacts are starred, and your last 1,000 calls
+  with the number, name, time, length and SIM. It never changes anything on the phone. The copy is deleted when you turn the
+  switch off on either device or forget the phone. **Delete now** deletes it straight away; a new copy is made when the phone
+  next connects, unless you turn the switch off. The Google Play version of Bridgey does not have these switches.
 - **Start calls on speaker:** a switch in the phone's **Calls** card, off by default. Phone calls you start from a computer open on
   the phone's loudspeaker, unless a headset is connected. WhatsApp decides its own sound.
 - **Quiet media during calls:** a switch in the phone's **Calls** card. What is playing pauses when a call starts and resumes after
@@ -477,9 +490,9 @@ On the phone:
 | Notifications (Android 13+) | The connection notification, transfer progress and Send copied item |
 | Notification access | Forwarding phone notifications, codes, what the phone plays, and the notification history on the phone |
 | SMS | Text messages: your conversations on the computer and sending replies |
-| Contacts | Text messages and the Calls window: names instead of numbers, and finding a contact |
+| Contacts | Text messages and the Calls window: names instead of numbers, and finding a contact. Contacts on computers |
 | Phone | Call status and Answer, Decline, Hang up; choosing the SIM |
-| Call history | Recent calls in the Calls window |
+| Call history | Recent calls in the Calls window. Call history on computers |
 | Camera | Taking a photo when a Mac asks for one, after you tap, and scanning a server's pairing code |
 | Do Not Disturb access | Following a Mac's Focus |
 | Bridgey control (Accessibility) | Letting a device you allow tap and type on the phone while it sees the screen |

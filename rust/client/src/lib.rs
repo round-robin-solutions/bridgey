@@ -20,6 +20,7 @@ pub mod ffi;
 pub mod folders;
 pub mod notifications;
 pub mod phone;
+pub mod phonebook;
 pub mod phone_files;
 pub mod quick;
 pub mod resume;

@@ -16,7 +16,7 @@
     <string name="dialer_macs">Устройства, с которых можно звонить</string>
     <string name="dialer_note">Звук звонка остаётся на этом телефоне или в его наушниках. Android не даёт приложениям передавать его на другое устройство.</string>
     <string name="perm_call_log_name">Журнал звонков</string>
-    <string name="perm_call_log_why">Окно звонков: показывает недавние звонки на компьютере.</string>
+    <string name="perm_call_log_why">Окно звонков и журнал звонков на компьютерах: показывает недавние звонки на компьютере.</string>
     <string name="perm_call_log_without">Компьютер не показывает недавние звонки.</string>
     <string name="dialer_channel">Звонки с компьютера</string>
     <string name="dialer_channel_detail">Звонки, запрошенные с компьютера, которые ждут вашего нажатия</string>

@@ -5,7 +5,9 @@
 //! - The wire: the phone's answers decoded as strictly as protocol/test-vectors/dialer-v1.json pins them, the requests
 //!   this device writes, and the number check the callsRequest vectors of protocol-v1.json pin.
 //! - The phone places every call; call audio stays on the phone or its earbuds. Contacts and recent calls are asked for
-//!   while the window is open and kept in memory only. A search goes a moment after typing stops, and an answer to an
+//!   while the window is open and kept in memory only. Where contacts or call history are kept here (phonebook.rs), the
+//!   rows come from there at once, and with the phone away too (`kept` in `state` says which are); a call still needs
+//!   the phone. A search goes a moment after typing stops, and an answer to an
 //!   older search is dropped. One call at a time, at most one every 3 seconds (the phone's own limit). A call to a
 //!   phone with the Calls window off on either end goes as `calls.request` when both ends show `calls`.
 //! - Never for agent devices (a map with `agent_draft1`).
@@ -119,6 +121,8 @@ pub struct Recent {
     pub date: i64,
     pub duration: i64,
     pub sub_id: Option<i64>,
+    /// The SIM's label, from the call history kept here (phonebook.rs); the phone's own answer has `sub_id`.
+    pub sim: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -292,7 +296,7 @@ pub fn decode_recent(value: &Value) -> Option<Recent> {
         v => Some(non_negative(v).filter(|s| *s <= i64::from(i32::MAX))?),
     };
     let kind = if matches!(raw, "incoming" | "outgoing" | "missed" | "rejected" | "blocked" | "voicemail") { raw } else { "incoming" };
-    Some(Recent { id, address: address.to_string(), name, kind: kind.to_string(), date, duration, sub_id })
+    Some(Recent { id, address: address.to_string(), name, kind: kind.to_string(), date, duration, sub_id, sim: None })
 }
 
 /// `dialer.recents_result`: more than 50 is malformed; an invalid call is dropped; an error empties the list.
@@ -816,7 +820,7 @@ fn contact_json(c: &Contact) -> Value {
 }
 
 fn recent_json(r: &Recent) -> Value {
-    json!({"id": r.id, "address": r.address, "name": r.name, "type": r.kind, "date": r.date, "duration": r.duration, "subId": r.sub_id})
+    json!({"id": r.id, "address": r.address, "name": r.name, "type": r.kind, "date": r.date, "duration": r.duration, "subId": r.sub_id, "sim": r.sim})
 }
 
 fn row_json(row: &Row) -> Value {
@@ -838,8 +842,43 @@ fn row_json(row: &Row) -> Value {
     v
 }
 
+/// Recent calls: the phone's own answer while it is here, else the history kept on this device; with contact names.
+fn known_recents(inner: &Inner, device_id: &str) -> Vec<Recent> {
+    let (loaded, mut list) = with(inner, device_id, |p| (p.recents_loaded, p.recents.clone()));
+    if !loaded {
+        if let Some(kept) = crate::phonebook::recents(inner, device_id, "", 1_000) {
+            return kept.into_iter().map(|c| Recent { id: c.id, address: c.address, name: c.name, kind: c.kind, date: c.date, duration: c.duration, sub_id: None, sim: c.sim }).collect();
+        }
+    }
+    for r in list.iter_mut().filter(|r| r.name.is_none()) {
+        r.name = crate::phonebook::name_for(inner, device_id, &r.address);
+    }
+    list
+}
+
+/// Contacts for what is typed: the phone's answer (with its WhatsApp rows), else the contacts kept on this device.
+fn known_contacts(inner: &Inner, device_id: &str, query: &str) -> Vec<Contact> {
+    let trimmed = query.trim();
+    let answered = with(inner, device_id, |p| if p.contacts_query == trimmed { p.contacts.clone() } else { vec![] });
+    if !answered.is_empty() || trimmed.is_empty() {
+        return answered;
+    }
+    let kept = crate::phonebook::search(inner, device_id, trimmed, MAX_CONTACTS).unwrap_or_default();
+    kept.into_iter()
+        .map(|c| Contact {
+            id: c.id,
+            name: c.name,
+            starred: c.starred,
+            numbers: c.numbers.into_iter().map(|n| Number { address: n.address, label: n.label }).collect(),
+            whatsapp: vec![],
+        })
+        .collect()
+}
+
 fn state_json(inner: &Inner, device_id: &str) -> Value {
     let (on, upstream) = (available(inner, device_id), both(inner, device_id, CALLS));
+    let recents = known_recents(inner, device_id);
+    let kept = json!({"contacts": crate::phonebook::search(inner, device_id, "", 1).is_some(), "history": crate::phonebook::recents(inner, device_id, "", 1).is_some()});
     with(inner, device_id, |p| {
         let mut o = Map::new();
         o.insert("available".into(), json!(on));
@@ -851,7 +890,8 @@ fn state_json(inner: &Inner, device_id: &str) -> Value {
                        "sims": s.sims.iter().map(|x| json!({"subId": x.sub_id, "slot": x.slot, "label": x.label})).collect::<Vec<_>>()})
             }).unwrap_or(Value::Null),
         );
-        o.insert("recents".into(), json!(p.recents.iter().map(recent_json).collect::<Vec<_>>()));
+        o.insert("kept".into(), kept);
+        o.insert("recents".into(), json!(recents.iter().take(MAX_RECENTS).map(recent_json).collect::<Vec<_>>()));
         o.insert("recentsLoaded".into(), json!(p.recents_loaded));
         o.insert("recentsError".into(), json!(p.recents_error));
         o.insert("loadingRecents".into(), json!(p.loading_recents));
@@ -884,12 +924,9 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
         Some("rows") => {
             let query = command.get("query").and_then(Value::as_str).unwrap_or("");
             let limit = command.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 50) as usize;
-            with(inner, device_id, |p| {
-                // Contacts only for the query they answered.
-                let contacts = if p.contacts_query == query.trim() { p.contacts.clone() } else { vec![] };
-                let list: Vec<Value> = rows(query, &contacts, &p.recents, limit).iter().map(row_json).collect();
-                phone::ok(json!({"rows": list, "searching": p.searching}))
-            })
+            let (contacts, recents) = (known_contacts(inner, device_id, query), known_recents(inner, device_id));
+            let list: Vec<Value> = rows(query, &contacts, &recents, limit).iter().map(row_json).collect();
+            phone::ok(json!({"rows": list, "searching": with(inner, device_id, |p| p.searching)}))
         }
         Some("call") => call(inner, device_id, command),
         Some("whatsapp") => whatsapp(inner, device_id, command),

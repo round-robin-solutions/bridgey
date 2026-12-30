@@ -98,6 +98,22 @@ class BuildGatesTest {
         assertFalse("another Mac still needs its own", settings.isEnabled(BridgeyFeature.DIALER, "other"))
     }
 
+    /** Contacts and call history on computers: off by default, each computer on its own, and not in the Play build at all. */
+    @Test
+    fun contactsAndCallHistoryOnComputersNeedBothSwitchesAndAreNotInPlay() {
+        val settings = BridgeySettings(context, "Phone", dev.bridgey.android.setup.DefaultsGeneration.FEATURES_ON)
+        listOf(BridgeyFeature.CONTACTS_SYNC, BridgeyFeature.CALL_HISTORY_SYNC).forEach { feature ->
+            assertFalse(settings.state.value.globalFeatures[feature] == true)
+            settings.setForDevice("mac", feature, true)
+            assertFalse("allowed, but the switch is off", settings.isEnabled(feature, "mac"))
+            settings.setGlobal(feature, true)
+            assertEquals(!play, settings.isEnabled(feature, "mac"))
+            assertFalse(settings.isEnabled(feature, "other"))
+        }
+        assertEquals(!play, SetupFeatures.all.any { it.id == "contacts_sync" })
+        assertEquals(!play, SetupFeatures.all.any { it.id == "call_history" })
+    }
+
     @Test
     fun setupAndSettingsOnlyOfferBuiltFeatures() {
         assertEquals(!play, SetupFeatures.all.any { it.id == "messages" })

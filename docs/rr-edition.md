@@ -427,6 +427,19 @@ in [sms-call-policy.md](sms-call-policy.md).
 - **Play build.** Keypad and SIM choice only (no contacts or call history), see the policy note.
 - Settings sync does not carry the Calls window switch: it needs each device's own permission anyway.
 
+### Contacts and call history on a computer (draft protocol)
+
+A copy of the phone's contacts, and of its newest calls, on a Mac or Windows PC, so names show and search works
+with the phone away (`rust/client` has the desktop side for Linux too). Wire format: `contacts_sync_draft1` and `call_history_sync_draft1` in `docs/protocol.md`.
+
+- **Two choices, off until chosen, per device on both sides.** Phone: Settings > Notifications and calls > Calls > Contacts on
+  computers, and Call history on computers, then the computers under Allowed computers. Mac: Settings > Phone > Contacts, and
+  Call history, then each phone. Windows: Settings > Calls. Never offered to servers, agent devices or other phones.
+- **One way.** A computer never edits the phone's contacts or history. Calling still needs the phone.
+- **Privacy.** The copy is protected as each app protects its text message cache, and deleted when either switch goes off, the
+  permission goes, the phone is forgotten, or with Delete now. Names and numbers are never logged.
+- **Play build.** Not there. Settings sync does not carry the switches.
+
 ### Settings search
 
 Command-F on the Mac, the search button on Android's Settings home. Results are grouped by page; choosing one

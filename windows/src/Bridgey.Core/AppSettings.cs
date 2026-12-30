@@ -76,6 +76,13 @@ public sealed class AppSettings
     public bool CallsWindow { get; set; }
     /// <summary>Phones this PC may call through (device IDs), each off until allowed, as on the Mac.</summary>
     public List<string> CallsAllowed { get; set; } = new();
+    /// <summary>Contacts: a phone's contacts kept on this PC. Off until chosen, as on the Mac.</summary>
+    public bool ContactsSync { get; set; }
+    /// <summary>Phones whose contacts this PC keeps (device IDs), each off until allowed.</summary>
+    public List<string> ContactsSyncAllowed { get; set; } = new();
+    /// <summary>Call history: a phone's newest calls kept on this PC, with a switch and phones of its own.</summary>
+    public bool CallHistorySync { get; set; }
+    public List<string> CallHistorySyncAllowed { get; set; } = new();
     /// <summary>The SIM to call from on a phone with two: ask, sim1 or sim2.</summary>
     public string CallsSim { get; set; } = "ask";
     /// <summary>WhatsApp voice and video calls through the phone's WhatsApp.</summary>

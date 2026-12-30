@@ -152,6 +152,7 @@ fn main() {
                             "3" | "files" => bridgey_core::phone::Area::PhoneFiles,
                             "4" | "screen" => bridgey_core::phone::Area::Screen,
                             "5" | "display" => bridgey_core::phone::Area::Display,
+                            "6" | "phonebook" => bridgey_core::phone::Area::Phonebook,
                             _ => {
                                 out(json!({"event": "command", "ok": false, "error": "unknown area", "line": line}));
                                 continue;
