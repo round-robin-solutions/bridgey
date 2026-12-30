@@ -74,7 +74,6 @@
     <string name="account_add">Add</string>
     <string name="account_finishing">Adding %1$s</string>
     <string name="account_invited_title">%1$s wants to add this phone to your devices</string>
-    <string name="account_same_title">Use the same settings as your other devices?</string>
     <string name="account_devices">Your devices</string>
     <string name="account_unlisted">Paired with this phone only</string>
     <string name="account_this_phone">This phone</string>

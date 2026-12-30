@@ -170,12 +170,6 @@ internal fun AccountHostEffects(controller: AccountController) {
                 { TextButton(onClick = { controller.remove(id) }) { Text(stringResource(R.string.account_remove_named, notice.name), color = dev.bridgey.android.ui.theme.BridgeyTheme.colors.warn) } }
             },
         )
-        state.sameSettings -> AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.account_same_title)) },
-            confirmButton = { TextButton(onClick = { controller.answerSameSettings(use = true) }) { Text(stringResource(R.string.sync_first_use)) } },
-            dismissButton = { TextButton(onClick = { controller.answerSameSettings(use = false) }) { Text(stringResource(R.string.sync_first_keep)) } },
-        )
     }
 }
 

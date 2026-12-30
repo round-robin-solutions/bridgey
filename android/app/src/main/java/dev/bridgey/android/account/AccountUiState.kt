@@ -99,8 +99,6 @@ data class AccountUiState(
     val pages: List<AccountPage> = emptyList(),
     val approval: Approval? = null,
     val invitation: Invitation? = null,
-    /** "Use the same settings as your other devices?" */
-    val sameSettings: Boolean = false,
     /** The recovery key notice was closed; it stays on the account page. */
     val noticeClosed: Long = 0L,
     val boxProblem: BoxProblem? = null,

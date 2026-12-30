@@ -1,6 +1,8 @@
 package dev.bridgey.android.account
 
 import dev.bridgey.android.PairingState
+import dev.bridgey.android.sync.ListSettings
+import dev.bridgey.android.sync.SettingsSyncController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -49,8 +51,10 @@ class AccountController(
     private val signIn: AccountSignIn?,
     private val box: AccountBox?,
     private val settings: AccountSettings,
-    /** A synced setting, a switch or an app choice may have changed here. */
+    /** A switch for one device or an app choice may have changed here. */
     private val settingsChanged: Flow<Unit>,
+    /** Settings sync, which decides what the list's settings change here and what goes on the list. Given once the list is read. */
+    private val sync: SettingsSyncController,
     private val notices: AccountNotices,
     private val tailscale: () -> TailscaleReach,
     private val controlUrl: () -> String,
@@ -91,9 +95,15 @@ class AccountController(
     private var lastWrite = 0L
     private var wentBackAt = 0L
 
-    /** The settings as they were when last shared, so only what the person changes here goes out. */
-    @Volatile private var baseline: Map<String, Any> = emptyMap()
-    @Volatile private var firstSettings = false
+    /** The core's last answer to `data`, and what settings sync last heard about the list. */
+    @Volatile private var listData: JSONObject? = null
+    private var told: String? = null
+
+    /** The settings this phone keeps different (settings sync's part of its own data); null until it said so. */
+    @Volatile private var keeps: JSONObject? = null
+
+    /** This phone was set up again and has just joined: an older phone's own choices come next. */
+    @Volatile private var takesOver = false
 
     /** The device whose code was compared for this phone to join, until its session is ready. */
     @Volatile private var joinWith: AccountPeer? = null
@@ -124,9 +134,12 @@ class AccountController(
             ui.update { it.copy(available = (reply as? AccountReply.Refused)?.error != AccountCore.UNAVAILABLE, signedIn = signIn?.signedIn()) }
             if ((reply as? AccountReply.Refused)?.error == AccountCore.STATE) ui.update { it.copy(problem = AccountProblem.STATE) }
             if (!ui.value.available) return@launch
-            baseline = settings.values()
+            if (reply is AccountReply.Ok) {
+                sync.list = listSettings
+                sync.listChanged()
+            }
             launch { host.pairingFlow.collect(::pairingChanged) }
-            launch { settingsChanged.collectLatest { delay(SETTLE_MILLIS); share() } }
+            launch { settingsChanged.collectLatest { delay(SETTLE_MILLIS); shareOwn() } }
             // The delay stands still while the phone sleeps, so this never wakes it.
             while (isActive) {
                 if (!resting()) tick()
@@ -170,8 +183,32 @@ class AccountController(
         }
         refresh()
         if (status.phase == AccountPhase.ON) scope.launch(telling) { introduce() }
+        if (readList()) scope.launch(telling) { sync.listChanged(); shareOwn() }
         json.optJSONArray("news").objects().forEach { news -> scope.launch(telling) { heard(news) } }
         if (status.write) writeSoon()
+    }
+
+    /** Reads the settings and own data again. True when settings sync has to hear of it. Only under [ops]. */
+    private fun readList(): Boolean {
+        listData = if (status.phase == AccountPhase.ON) (core.run(JSONObject().put("op", "data")) as? AccountReply.Ok)?.json else null
+        val now = "${status.phase} ${ui.value.members.map { it.deviceId }} ${listData?.optJSONObject("settings")} ${listData?.optJSONObject("own")} ${listData?.optBoolean("pending")}"
+        return (now != told).also { told = now }
+    }
+
+    private val listSettings = object : ListSettings {
+        override fun on() = status.phase == AccountPhase.ON
+        override fun others() = ui.value.members.filterNot { it.self }.map { it.deviceId }
+        override fun name(deviceId: String) = nameOf(deviceId)
+        // Just joined, and the others' settings are still on their way: an empty list would look as if nobody had chosen any.
+        override fun data() = listData?.takeUnless { it.optBoolean("pending") }
+        override fun put(values: Map<String, Any>) {
+            scope.launch(telling) { op("settings.put") { put("values", JSONObject(values)) } }
+        }
+        override fun keep(values: Map<String, Any>) {
+            keeps = JSONObject(values)
+            scope.launch(telling) { shareOwn() }
+        }
+        override fun joining() = status.phase == AccountPhase.JOINING
     }
 
     /** Listed devices that never met find each other away from home with a secret both work out for themselves. */
@@ -200,8 +237,7 @@ class AccountController(
             "reset" -> offTheList()
             "recovery_changed" -> news.optLong("endsAt").takeIf { it > 0 }?.let { notices.recoveryChanged(nameOf(news.text("by")).orEmpty(), it) }
             "conflict" -> ui.update { it.copy(conflict = true) }
-            "settings" -> theirSettings(news.optJSONArray("keys").strings())
-            "own" -> if (firstSettings && ui.value.restoring) theirSettings(emptyList())
+            "own" -> takeOver()
         }
     }
 
@@ -441,9 +477,6 @@ class AccountController(
 
     private fun begin(way: AccountWay) {
         val answer = op("start") { put("via", way.wire) }.orFail()
-        // The first values on the list are the ones chosen here.
-        baseline = emptyMap()
-        share()
         val key = answer.text("recoveryKey")
         ui.update { it.copy(pages = if (key == null) emptyList() else listOf(AccountPage.NewKey(key)), problem = null) }
     }
@@ -585,6 +618,7 @@ class AccountController(
 
     private fun restored(json: JSONObject) {
         recoveryKey = null
+        takesOver = true
         takeOver()
         val key = json.text("recoveryKey")
         ui.update { it.copy(pages = listOf(if (key != null) AccountPage.NewKey(key) else AccountPage.Join(JoinStep.Done("", deviceOnly = false))), problem = null) }
@@ -729,11 +763,10 @@ class AccountController(
         answerTimer?.cancel()
         withdraw()
         hold(false)
-        // The settings come right after.
-        firstSettings = !deviceOnly && !waiting
+        takesOver = !deviceOnly && !waiting && ui.value.restoring
         val done = if (waiting) JoinStep.Check else JoinStep.Done(joinedThrough?.name.orEmpty(), deviceOnly)
         ui.update { it.copy(pages = listOf(AccountPage.Join(done)), problem = null, invitation = null) }
-        if (firstSettings) baseline = settings.values()
+        takeOver()
     }
 
     /** Done on the last page. */
@@ -951,22 +984,18 @@ class AccountController(
         }
     }
 
-    // MARK: settings and own data
+    // MARK: own data
 
-    /** What the person changed here goes on the list, signed; so does this phone's own data. */
-    private fun share() {
-        if (status.phase != AccountPhase.ON || ui.value.sameSettings) return
-        val data = (op("data") as? AccountReply.Ok)?.json ?: return
-        val records = data.optJSONObject("settings") ?: JSONObject()
-        val now = settings.values()
-        val changed = now.filter { (key, value) -> baseline[key] != value && records.optJSONObject(key)?.opt("value") != value }
-        baseline = now
-        if (changed.isNotEmpty()) op("settings.put") { put("values", JSONObject(changed)) }
+    /** This phone's own data goes on the list when it changed: its name, switches and app choices, and what it keeps different. */
+    private fun shareOwn() {
+        if (status.phase != AccountPhase.ON) return
         val self = host.self()
-        val own = settings.own(self.name.trim(), ui.value.members.filterNot { it.self }.map { it.deviceId })
-        if (same(data.optJSONObject("own")?.optJSONObject(self.deviceId), own)) return
+        val there = listData?.optJSONObject("own")?.optJSONObject(self.deviceId)
+        val own = settings.own(self.name.trim(), ui.value.members.filterNot { it.self }.map { it.deviceId }, keeps ?: there?.optJSONObject("keeps"))
         // A name the list cannot carry as it is stays out: the other devices keep the one they know.
-        if (op("own.put") { put("data", own) } is AccountReply.Refused) op("own.put") { put("data", own.apply { remove("name") }) }
+        for (data in listOf(own, JSONObject(own.toString()).apply { remove("name") })) {
+            if (same(there, data) || op("own.put") { put("data", data) } is AccountReply.Ok) return
+        }
     }
 
     /** Equal whatever the order of the fields. */
@@ -975,38 +1004,14 @@ class AccountController(
         else -> a == b
     }
 
-    private fun theirSettings(keys: List<String>) {
-        val records = (op("data") as? AccountReply.Ok)?.json?.optJSONObject("settings") ?: return
-        val first = firstSettings
-        firstSettings = false
-        when {
-            // A phone being set up has chosen nothing yet. Any other is asked once, before its settings change.
-            first && ui.value.restoring -> return takeOver()
-            first -> return ui.update { it.copy(sameSettings = settings.differs(records)) }
-            ui.value.sameSettings -> return
-            else -> settings.apply(records, keys)
-        }
-        baseline = settings.values()
-    }
-
-    fun answerSameSettings(use: Boolean) {
-        scope.launch(Dispatchers.IO) {
-            if (use) (op("data") as? AccountReply.Ok)?.json?.optJSONObject("settings")?.let { settings.apply(it) }
-            baseline = settings.values()
-            ui.update { it.copy(sameSettings = false) }
-        }
-    }
-
-    /** Settings, and what the person's newest other phone kept for itself: its switches and its notification apps. */
+    /** What the person's newest other phone kept for itself, its switches and its notification apps, once that has arrived. */
     private fun takeOver() {
-        val data = (op("data") as? AccountReply.Ok)?.json ?: return
-        data.optJSONObject("settings")?.let { settings.apply(it) }
+        if (!takesOver) return
         val members = ui.value.members
         val older = members.filter { !it.self && it.platform == "android" }.sortedByDescending { it.addedAt }
-        older.firstNotNullOfOrNull { data.optJSONObject("own")?.optJSONObject(it.deviceId) }?.let { own ->
-            settings.takeOver(own, members.filterNot { it.self }.map { it.deviceId })
-        }
-        baseline = settings.values()
+        val own = older.firstNotNullOfOrNull { listData?.optJSONObject("own")?.optJSONObject(it.deviceId) } ?: return
+        takesOver = false
+        settings.takeOver(own, members.filterNot { it.self }.map { it.deviceId })
     }
 
     // MARK: the box

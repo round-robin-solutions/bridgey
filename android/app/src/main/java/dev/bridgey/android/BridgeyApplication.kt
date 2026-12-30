@@ -278,7 +278,7 @@ class BridgeyApplication : Application() {
             },
         )
         sync.attach(synced)
-        startAccount(synced)
+        startAccount()
         sync.onSynced = { deviceId, deviceName, changes ->
             activityLog.record(
                 dev.bridgey.android.activity.ActivityKind.SETTINGS_SYNCED, deviceId, deviceName,
@@ -310,7 +310,7 @@ class BridgeyApplication : Application() {
      * Accounts: off until the person turns one on. Google and email need the services' addresses, which are empty in
      * rr-edition.properties for now; Continue with Tailscale needs nothing of ours.
      */
-    private fun startAccount(synced: Map<dev.bridgey.android.sync.SyncKey, dev.bridgey.android.sync.SyncedSetting>) {
+    private fun startAccount() {
         val store = dev.bridgey.android.account.KeystoreAccountStore(File(noBackupFilesDir, dev.bridgey.android.account.KeystoreAccountStore.DIRECTORY))
         accountStore = store
         val authAddress = dev.bridgey.android.account.accountAddress(BuildConfig.ACCOUNTS_SIGN_IN_URL)
@@ -322,8 +322,9 @@ class BridgeyApplication : Application() {
             core = dev.bridgey.android.account.AccountCore(store, pairing::self, pairing::sign),
             signIn = signIn,
             box = signIn?.let { dev.bridgey.android.account.AccountBox(boxAddress!!, it) },
-            settings = dev.bridgey.android.account.AccountSettings(settings, synced) { pairing.settingsSync.switches.value.enabled },
-            settingsChanged = combine(settings.state, uiPreferences.showPreviews) { _, _ -> },
+            settings = dev.bridgey.android.account.AccountSettings(settings),
+            settingsChanged = settings.state.map { },
+            sync = pairing.settingsSync,
             notices = dev.bridgey.android.account.AccountNotifier(this),
             tailscale = { dev.bridgey.android.tailscale.TailscaleNetwork.reach(this) },
             controlUrl = ::controlUrl,

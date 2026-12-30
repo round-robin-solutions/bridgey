@@ -75,7 +75,6 @@
     <string name="account_add">Добавить</string>
     <string name="account_finishing">Добавляется %1$s</string>
     <string name="account_invited_title">%1$s хочет добавить этот телефон к вашим устройствам</string>
-    <string name="account_same_title">Использовать настройки других ваших устройств?</string>
     <string name="account_devices">Ваши устройства</string>
     <string name="account_unlisted">Связаны только с этим телефоном</string>
     <string name="account_this_phone">Этот телефон</string>
