@@ -2,13 +2,14 @@
 //! the list of the person's own devices. The session client holds the list and makes and checks every signature; this
 //! only turns its answers into words. The flows are in `account.rs`, the widgets in `ui/account.rs`.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::time::Instant;
 
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
-use crate::accounts::{LockedBox, Options};
+use crate::accounts::{LockedBox, Options, Signed};
 use crate::i18n::{t, tf};
 use crate::platform::tailscale::Tailscale;
 use crate::settings::AppSettings;
@@ -28,6 +29,19 @@ pub struct Member {
     pub entry: String,
     pub added_at: i64,
     pub this: bool,
+    /// Who added it, when that device has taken itself off since.
+    pub adder_left: Option<String>,
+}
+
+/// A device that claims the ID of another one. Shown, and never trusted.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Double {
+    pub entry: String,
+    pub name: String,
+    pub platform: String,
+    /// Who added it, when that device is on the list.
+    pub by: Option<String>,
+    pub by_name: Option<String>,
 }
 
 /// The session client's `status` and the members of `trust`.
@@ -42,9 +56,10 @@ pub struct Status {
     key_missing: bool,
     unconfirmed: bool,
     pub write: bool,
-    /// Who made a new recovery key (a device ID or an entry), and when the old one stops (Unix ms).
-    notice: Option<(String, i64)>,
+    /// One device fills the list, and nothing more goes into the box.
+    full: bool,
     pub members: Vec<Member>,
+    pub doubles: Vec<Double>,
 }
 
 impl Status {
@@ -53,26 +68,30 @@ impl Status {
             return None;
         }
         let s = &answer["status"];
-        let mut members: Vec<Member> = answer["trust"]["members"]
+        let trust = &answer["trust"];
+        let mut members: Vec<Member> = trust["members"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|m| m["deviceId"].is_string())
             .map(|m| Member {
                 id: text(m, "deviceId"),
-                name: text(m, "name"),
+                name: device_name(m),
                 platform: text(m, "platform"),
                 entry: text(m, "entry"),
                 added_at: m["addedAt"].as_i64().unwrap_or(0),
                 this: m["self"] == true,
+                adder_left: (m["adderLeft"] == true).then(|| m["addedByName"].as_str().unwrap_or(t("account.a_device")).to_string()),
             })
             .collect();
         members.sort_by(|a, b| b.this.cmp(&a.this).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-        let notice = s["recoveryNotice"].as_object().map(|n| {
-            let by = &n.get("by").cloned().unwrap_or_default();
-            let by = by.as_str().map(str::to_string).unwrap_or_else(|| if by["deviceId"].is_string() { text(by, "deviceId") } else { text(by, "entry") });
-            (by, n.get("endsAt").and_then(Value::as_i64).unwrap_or(0))
+        let doubles = trust["doubles"].as_array().into_iter().flatten().filter(|d| d["entry"].is_string());
+        let doubles = doubles.map(|d| {
+            let by = d["addedBy"].as_str().filter(|id| members.iter().any(|m| m.id == *id && !m.this)).map(str::to_string);
+            let by_name = d["addedByName"].as_str().map(str::to_string);
+            Double { entry: text(d, "entry"), name: device_name(d), platform: text(d, "platform"), by, by_name }
         });
+        let doubles = doubles.collect();
         Some(Status {
             state: text(s, "state"),
             via: s["via"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_string)).collect(),
@@ -80,7 +99,8 @@ impl Status {
             key_missing: s["keyMissing"] == true,
             unconfirmed: s["unconfirmed"] == true,
             write: s["write"] == true,
-            notice,
+            full: s["full"] == true,
+            doubles,
             members,
         })
     }
@@ -169,6 +189,24 @@ pub enum Then {
     Meet { id: String, link: String },
     SignOut,
     Approve(Adding),
+    /// Work that the service wanted a fresh sign-in for.
+    Write,
+    /// Without a call right after a fresh sign-in, which does the same.
+    ReplaceEarlier(Option<Signed>),
+    PutBack(Signed),
+    SignOutOthers,
+    Accept { key: String, found: LockedBox, keep: Option<Vec<String>> },
+}
+
+/// A device with a tick.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Choice {
+    pub id: String,
+    pub name: String,
+    /// Who added it and when: what tells two devices of one name apart.
+    pub detail: String,
+    /// It only claims to be another one: shown, and never ticked.
+    pub off: bool,
 }
 
 /// One step of what the person is doing.
@@ -184,16 +222,22 @@ pub enum Step {
     FirstOrNext,
     Tailscale(Tailscale),
     Stored,
-    /// The recovery key, shown once: it lives only here and is gone when the step is.
-    Key { key: String, offer: bool },
+    /// The recovery key. It lives only here, and the session client keeps it until it is saved, so closing Bridgey loses
+    /// nothing. `first`: of a new list, so the other devices are offered next; a list started again asks them itself.
+    Key { key: String, first: bool },
     NewKey,
+    /// Without the present key nobody can tell this computer from a stolen one: it starts a list of its own, and each other
+    /// device asks its person. The same when a list that began with Tailscale gets an account.
+    StartAgain { account: bool },
     Waiting { note: String },
     TheirCode { name: String, code: String },
     WaitingFor { name: String, joining: bool },
     /// A phone said yes on the Tailscale way; a listed computer still has to see this one on its own Tailscale.
     WaitForCheck,
     UseKey,
-    Preview { key: String, found: LockedBox, names: Vec<String>, changed: i64, clean: bool },
+    Preview { key: String, found: LockedBox, names: Vec<String>, changed: i64, rows: Vec<(Choice, String)> },
+    /// A list started again: who comes along.
+    Who { key: String, found: LockedBox, rows: Vec<(Choice, String)> },
     Connecting,
     /// Pairing with a device that Tailscale shows.
     Meeting { name: String },
@@ -203,7 +247,13 @@ pub enum Step {
     Added { name: String, waits: bool, unchecked: bool },
     /// News that needs no answer.
     Told(String),
-    Offer(Vec<(String, String)>),
+    Offer(Vec<Choice>),
+    /// The device to remove added others, and nothing is removed yet.
+    Brought { which: &'static str, id: String, name: String, devices: Vec<Choice>, yes: Instant },
+    SignOutOthers,
+    SignInAgain { browser: bool, then: Then },
+    /// A careful question that the person opened.
+    Open(Ask),
     Asked { name: String },
     Delete { browser: bool },
     Problem { text: String, button: String, then: Then },
@@ -224,8 +274,12 @@ pub enum Ask {
     Question(Adding),
     /// A code that came while the person was on another step.
     Code { adding: Adding, code: String },
-    /// A paired device offers its list to this computer.
-    Invited { from: String, name: String },
+    /// A paired device offers its list to this computer. `again`: it started the list anew.
+    Invited { from: String, name: String, again: bool },
+    /// A device took itself off. What it had added stays, unless the person says otherwise.
+    Left { key: String, name: String, id: String, added: String },
+    /// Somebody deleted the box, or put another in its place.
+    BoxDeleted { on: i64, devices: Vec<String>, revision: String, call: Signed },
 }
 
 impl Ask {
@@ -235,7 +289,15 @@ impl Ask {
             Ask::Question(a) => &a.device_id,
             Ask::Code { .. } => "code",
             Ask::Invited { from, .. } => from,
+            Ask::Left { key, .. } => key,
+            Ask::BoxDeleted { .. } => "box",
         }
+    }
+
+    /// Answered only on purpose, as a stolen device can bring it about: it waits among the notices until it is opened, and no
+    /// button takes the keyboard by itself.
+    pub fn careful(&self) -> bool {
+        matches!(self, Ask::Invited { again: true, .. } | Ask::BoxDeleted { .. })
     }
 
     pub fn title(&self) -> String {
@@ -250,7 +312,9 @@ impl Ask {
             })
             .to_string(),
             Ask::Question(a) | Ask::Code { adding: a, .. } => tf("account.add.name", &[&a.name]),
-            Ask::Invited { name, .. } => tf("account.invited", &[name]),
+            Ask::Invited { name, again, .. } => tf(if *again { "account.again.join" } else { "account.invited" }, &[name]),
+            Ask::Left { name, added, .. } => tf("account.left.added", &[name, added]),
+            Ask::BoxDeleted { on, .. } => tf("account.box_deleted", &[&date(*on)]),
         }
     }
 }
@@ -271,8 +335,8 @@ pub struct Account {
     /// The one field of a step.
     pub value: String,
     pub only_here: bool,
-    /// Devices turned off in Offer.
-    pub skip: HashSet<String>,
+    /// The devices with a tick, on a step that has them.
+    pub chosen: HashSet<String>,
     pub error: String,
     pub working: bool,
     pub signing_in: bool,
@@ -280,6 +344,20 @@ pub struct Account {
     pub box_gone: bool,
     pub went_back: bool,
     pub conflict: bool,
+    /// The account still has the box of the list this computer left behind when it started again. Inside: the call that takes
+    /// it away.
+    pub earlier: Option<Option<Signed>>,
+    /// The service wants a fresh sign-in before it takes a first box.
+    pub wants_sign_in: bool,
+    /// Who started the list again with the recovery key; said once.
+    pub restarted: Option<String>,
+    /// The deletion of the box of a list left behind, signed while this computer was still on it. Sent once the new recovery
+    /// key is saved, and never written down.
+    pub leaves: Option<Signed>,
+    /// Looking for a deleted box.
+    pub looking: bool,
+    /// This computer was set up again: the choices of the person's newest other Linux computer come first.
+    pub takes_own: bool,
     /// Why the list can't be brought up to date, when waiting will not help.
     pub trouble: String,
     pub write_due: bool,
@@ -308,7 +386,7 @@ pub struct Card {
     pub command: &'static str,
     pub field: &'static str,
     pub secret: bool,
-    pub choices: Vec<(String, String)>,
+    pub choices: Vec<Choice>,
     pub scope: bool,
     /// Devices on this network to ask directly.
     pub nearby: bool,
@@ -316,6 +394,8 @@ pub struct Card {
     pub secondary: &'static str,
     pub link: &'static str,
     pub danger: bool,
+    /// The keyboard goes to neither button.
+    pub careful: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -325,21 +405,24 @@ pub struct Row {
     pub detail: String,
     pub platform: String,
     pub remove: bool,
-    /// "Add" or "Trust on all my devices".
-    pub add: Option<&'static str>,
+    /// "Add", "Trust on all my devices", or for a second device with another one's ID to remove who added it.
+    pub add: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fix {
-    Remove,
-    NewKey,
     SignIn,
+    SignInAgain,
     RemakeBox,
+    ReplaceEarlier,
+    UseKey,
+    /// Opens a careful question.
+    Answer(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Close {
-    Key(i64),
+    Restarted,
     WentBack,
     Conflict,
     Differs,
@@ -377,7 +460,8 @@ pub fn last_four(typed: &str) -> String {
 pub fn problem(code: &str) -> &'static str {
     t(match code {
         "offline" => "account.error.offline",
-        "signed_out" => "account.error.signed_out",
+        "signed_out" | "sign_in_again" => "account.error.signed_out",
+        "other_person" => "account.error.other_person",
         "invalid_grant" | "INVALID_EMAIL_OR_PASSWORD" => "account.error.password",
         "INVALID_CODE" | "INVALID_SETUP_TOKEN" => "account.error.code",
         "ACCOUNT_MISMATCH" | "INVALID_PASSWORD" => "account.error.password_only",
@@ -420,13 +504,23 @@ pub fn restricted(d: &Device) -> bool {
 }
 
 impl Account {
-    /// The card on the page: the person's own step first, then questions from other devices.
+    /// The card on the page: the person's own step, then a key that is still to be saved, then what other devices ask.
     pub fn card(&self) -> Option<Card> {
-        match (&self.step, self.asks.front()) {
-            (Some(step), _) => Some(self.step_card(step)),
-            (None, Some(ask)) => Some(ask_card(ask)),
-            _ => None,
+        match &self.step {
+            Some(step) => Some(self.step_card(step)),
+            None if self.save_first() => Some(Card { title: t("account.key").into(), text: t("account.key.detail").into(), primary: t("account.key.show").into(), ..Default::default() }),
+            None => self.asked().map(ask_card),
         }
+    }
+
+    /// Bridgey was closed before the recovery key was saved: that comes before everything else on the page.
+    pub fn save_first(&self) -> bool {
+        self.status.on() && self.status.key_unsaved()
+    }
+
+    /// The oldest question that shows by itself.
+    pub fn asked(&self) -> Option<&Ask> {
+        self.asks.iter().find(|q| !q.careful())
     }
 
     fn step_card(&self, step: &Step) -> Card {
@@ -495,8 +589,15 @@ impl Account {
             },
             Step::NewKey => Card {
                 title: t("account.new_key").into(),
-                text: t("account.new_key.detail").into(),
                 field: t("account.new_key.old"),
+                primary: t("account.continue").into(),
+                secondary: cancel,
+                link: t("account.new_key.lost"),
+                ..Default::default()
+            },
+            Step::StartAgain { account } => Card {
+                title: t(if *account { "account.again.account" } else { "account.again" }).into(),
+                text: t("account.again.detail").into(),
                 primary: t("account.continue").into(),
                 secondary: cancel,
                 ..Default::default()
@@ -525,21 +626,48 @@ impl Account {
                 secondary: cancel,
                 ..Default::default()
             },
-            Step::Preview { names, changed, clean, .. } => Card {
-                title: t(if *clean { "account.older_only" } else { "account.restore_these" }).into(),
-                text: if *clean {
-                    t("account.new_list.detail").into()
-                } else if *changed > 0 {
-                    tf("account.last_changed", &[&date(*changed)])
-                } else {
-                    String::new()
-                },
+            Step::Preview { names, changed, .. } => Card {
+                title: t("account.restore_these").into(),
+                text: if *changed > 0 { tf("account.last_changed", &[&date(*changed)]) } else { String::new() },
                 lines: names.clone(),
-                primary: t(if *clean { "account.new_list" } else { "account.restore" }).into(),
+                primary: t("account.restore").into(),
                 secondary: cancel,
-                link: if *clean { "" } else { t("account.new_list_instead") },
+                link: t("account.who.some"),
                 ..Default::default()
             },
+            Step::Who { rows, .. } => Card {
+                title: t(if rows.is_empty() { "account.who.none" } else { "account.who" }).into(),
+                text: t(if rows.is_empty() { "account.who.key" } else { "account.who.detail" }).into(),
+                choices: rows.iter().map(|(row, _)| row.clone()).collect(),
+                primary: t("account.who.start").into(),
+                secondary: cancel,
+                ..Default::default()
+            },
+            Step::Brought { name, devices, .. } => Card {
+                title: tf("account.brought", &[name]),
+                choices: devices.clone(),
+                primary: t("account.remove").into(),
+                secondary: cancel,
+                danger: true,
+                ..Default::default()
+            },
+            Step::SignOutOthers => Card {
+                title: t("account.others").into(),
+                text: t("account.others.detail").into(),
+                primary: t("account.sign_out").into(),
+                secondary: t("common.not_now"),
+                ..Default::default()
+            },
+            Step::SignInAgain { browser, .. } => Card {
+                title: t("account.sign_in_again").into(),
+                text: self.signed_email.clone(),
+                field: if *browser { "" } else { t("account.password") },
+                secret: true,
+                primary: t(if *browser { "account.google" } else { "account.continue" }).into(),
+                secondary: cancel,
+                ..Default::default()
+            },
+            Step::Open(ask) => ask_card(ask),
             Step::MyCode { code } => code_card(self.adding.as_ref().map(|a| a.name.as_str()).unwrap_or_default(), code),
             Step::Added { name, waits, unchecked } => Card {
                 title: tf(if *waits { "account.check_other" } else { "account.added" }, &[name]),
@@ -609,7 +737,7 @@ impl Account {
     }
 
     /// The list, then the paired devices that are not on it.
-    pub fn rows(&self, paired: &[Device], settings: &AppSettings) -> Vec<Row> {
+    pub fn rows(&self, paired: &[Device]) -> Vec<Row> {
         let mut rows: Vec<Row> = self
             .status
             .members
@@ -618,9 +746,10 @@ impl Account {
                 let here = paired.iter().find(|d| d.id == m.id);
                 Row {
                     id: m.id.clone(),
-                    name: here.map(|d| d.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| m.name.clone()),
+                    name: m.name.clone(),
                     detail: match here {
                         _ if m.this => t("settings.this_computer").into(),
+                        _ if m.adder_left.is_some() => tf("account.adder_left", &[m.adder_left.as_deref().unwrap_or_default()]),
                         Some(d) if d.connected => t("device.connected").into(),
                         _ if m.added_at > 0 => tf("account.added_on", &[&date(m.added_at)]),
                         _ => String::new(),
@@ -631,6 +760,14 @@ impl Account {
                 }
             })
             .collect();
+        rows.extend(self.status.doubles.iter().map(|d| Row {
+            id: d.entry.clone(),
+            name: tf("account.second", &[&d.name]),
+            detail: not_trusted(d.by_name.as_deref()),
+            platform: d.platform.clone(),
+            remove: true,
+            add: d.by.as_ref().and(d.by_name.as_ref()).map(|by| tf("account.remove_name", &[by])),
+        }));
         if self.status.on() {
             rows.extend(self.may_add(paired).map(|d| Row {
                 id: d.id.clone(),
@@ -638,7 +775,7 @@ impl Account {
                 detail: t("account.only_here").into(),
                 platform: d.platform.clone().unwrap_or_default(),
                 remove: false,
-                add: Some(t(if settings.account_only_here.contains(&d.id) { "account.trust_everywhere" } else { "account.add" })),
+                add: Some(t(if d.only_here { "account.trust_everywhere" } else { "account.add" }).into()),
             }));
             rows.extend(self.places.iter().map(|p| Row {
                 id: p.host.clone(),
@@ -646,7 +783,7 @@ impl Account {
                 detail: t("account.on_tailscale").into(),
                 platform: p.platform.clone(),
                 remove: false,
-                add: Some(t("account.add")),
+                add: Some(t("account.add").into()),
             }));
         }
         rows
@@ -657,16 +794,22 @@ impl Account {
     }
 
     pub fn notices(&self, settings: &AppSettings) -> Vec<Notice> {
-        let mut out = Vec::new();
-        if !self.status.on() {
+        let plain = |text: String| Notice { text, fix: None, close: None, home: false };
+        let mut out: Vec<Notice> = self
+            .asks
+            .iter()
+            .filter(|q| q.careful())
+            .map(|q| Notice { fix: Some((t("account.answer").into(), Fix::Answer(q.id().to_string()))), ..plain(q.title()) })
+            .collect();
+        if !self.status.on() || self.asked().is_some() {
             return out;
         }
-        let plain = |text: String| Notice { text, fix: None, close: None, home: false };
-        if let Some(n) = self.key_notice(settings) {
-            out.push(n);
+        // These can cost the person their devices, so Home says them too.
+        if let Some(who) = &self.restarted {
+            out.push(Notice { close: Some(Close::Restarted), home: true, ..plain(tf("account.restarted", &[who])) });
         }
-        if self.status.key_unsaved() {
-            out.push(Notice { fix: Some((t("account.make_new_key").into(), Fix::NewKey)), home: true, ..plain(t("account.key_unsaved").into()) });
+        if self.status.full {
+            out.push(Notice { fix: Some((t("account.use_key").into(), Fix::UseKey)), home: true, ..plain(t("account.full").into()) });
         }
         if self.services && !self.signed_in && settings.account_sign_in_ended {
             out.push(Notice { fix: Some((t("account.sign_in").into(), Fix::SignIn)), ..plain(t("account.signed_out").into()) });
@@ -686,6 +829,12 @@ impl Account {
         if self.box_gone {
             out.push(Notice { fix: Some((t("account.box_gone.fix").into(), Fix::RemakeBox)), ..plain(t("account.box_gone").into()) });
         }
+        if self.earlier.is_some() {
+            out.push(Notice { fix: Some((t("account.earlier.fix").into(), Fix::ReplaceEarlier)), ..plain(t("account.earlier").into()) });
+        }
+        if self.wants_sign_in {
+            out.push(Notice { fix: Some((t("account.sign_in").into(), Fix::SignInAgain)), ..plain(t("account.wants_sign_in").into()) });
+        }
         if self.went_back {
             out.push(Notice { close: Some(Close::WentBack), ..plain(t("account.went_back").into()) });
         }
@@ -695,32 +844,11 @@ impl Account {
         out
     }
 
-    /// The device that made the new recovery key, when it is another one.
-    pub fn key_maker(&self) -> Option<&Member> {
-        let (by, _) = self.status.notice.as_ref()?;
-        self.status.members.iter().find(|m| !m.this && (&m.id == by || &m.entry == by))
-    }
-
-    /// A recovery key made on another device: who, when the old one stops, and Remove for that device.
-    pub fn key_notice(&self, settings: &AppSettings) -> Option<Notice> {
-        let ends = self.status.notice.as_ref()?.1;
-        if settings.account_key_notice_seen == ends {
-            return None;
-        }
-        let maker = self.key_maker();
-        Some(Notice {
-            text: match maker {
-                Some(m) => tf("account.key_changed", &[&m.name, &date(ends)]),
-                None => tf("account.key_stops", &[&date(ends)]),
-            },
-            fix: maker.map(|m| (tf("account.remove_name", &[&m.name]), Fix::Remove)),
-            close: Some(Close::Key(ends)),
-            home: true,
-        })
-    }
-
     /// One line on Home while something about the account waits for the person.
     pub fn home(&self, settings: &AppSettings) -> Option<String> {
+        if self.save_first() {
+            return Some(t("account.key").into());
+        }
         if let Some(ask) = self.asks.front() {
             return Some(ask.title());
         }
@@ -743,9 +871,137 @@ fn ask_card(ask: &Ask) -> Card {
     match ask {
         Ask::Request { .. } => Card { title: ask.title(), primary: t("account.continue").into(), secondary: t("account.not_me"), ..Default::default() },
         Ask::Question(_) => Card { title: ask.title(), scope: true, primary: t("account.add").into(), secondary: t("account.not_me"), ..Default::default() },
-        Ask::Invited { .. } => Card { title: ask.title(), primary: t("account.add").into(), secondary: t("account.not_me"), ..Default::default() },
+        Ask::Invited { again: false, .. } => Card { title: ask.title(), primary: t("account.add").into(), secondary: t("account.not_me"), ..Default::default() },
+        Ask::Invited { name, again: true, .. } => Card {
+            title: ask.title(),
+            text: t("account.again.only_you").into(),
+            primary: tf("account.again.join_name", &[name]),
+            secondary: t("account.no"),
+            link: t("common.not_now"),
+            careful: true,
+            ..Default::default()
+        },
+        Ask::Left { .. } => Card { title: ask.title(), primary: t("account.keep").into(), secondary: t("account.remove"), ..Default::default() },
+        Ask::BoxDeleted { devices, .. } => Card {
+            title: ask.title(),
+            lines: devices.clone(),
+            primary: t("account.put_back").into(),
+            secondary: t("account.no"),
+            link: t("common.not_now"),
+            careful: true,
+            ..Default::default()
+        },
         Ask::Code { adding, code } => code_card(&adding.name, code),
     }
+}
+
+/// The devices in an answer, with their names.
+pub fn choices(devices: &Value) -> Vec<Choice> {
+    devices.as_array().into_iter().flatten().filter(|d| d["deviceId"].is_string()).map(|d| Choice { id: text(d, "deviceId"), name: device_name(d), ..Default::default() }).collect()
+}
+
+fn device_name(d: &Value) -> String {
+    Some(text(d, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| t("device.unnamed").into())
+}
+
+/// Who can come along when the list starts again, and the device ID behind each row. Each row is one entry on the list, so a
+/// second one with a known device's ID shows, with who added it and when.
+pub fn who(found: &Value) -> Vec<(Choice, String)> {
+    let mut out = vec![];
+    for key in ["devices", "removed"] {
+        for d in found[key].as_array().into_iter().flatten().filter(|d| d["entry"].is_string() && d["deviceId"].is_string()) {
+            let when = d["addedAt"].as_i64().filter(|at| *at > 0).map(date);
+            let added = match (d["addedByName"].as_str(), when) {
+                (Some(by), Some(when)) => tf("account.added_by_on", &[by, &when]),
+                (Some(by), None) => tf("account.added_by", &[by]),
+                (None, Some(when)) => tf("account.added_on", &[&when]),
+                _ => String::new(),
+            };
+            let lines = [if key == "removed" { t("account.who.removed") } else { "" }, &added, if d["same"] == true { t("account.who.same") } else { "" }];
+            let detail = lines.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+            out.push((Choice { id: text(d, "entry"), name: device_name(d), detail, off: false }, text(d, "deviceId")));
+        }
+    }
+    for d in found["doubles"].as_array().into_iter().flatten() {
+        out.push((Choice { id: text(d, "entry"), name: tf("account.second", &[&device_name(d)]), detail: not_trusted(d["addedByName"].as_str()), off: true }, text(d, "deviceId")));
+    }
+    out
+}
+
+fn not_trusted(by: Option<&str>) -> String {
+    by.map_or_else(|| t("account.second.not_trusted").into(), |by| tf("account.second.by", &[by]))
+}
+
+// ---- This computer's own data on the list: which apps are muted, and each device's switches set by hand ----
+
+/// The switches in Settings > Devices that come back on a computer that is set up again. Not the ones that show or control a
+/// screen, and not calls, contacts and call history, which the phone has to allow for each computer, as on the Mac.
+const KEPT: [&str; 10] = ["clipboard", "files", "battery", "find_device", "ping", "notifications", "links", "media", "settings_sync_draft1", "sms_draft1"];
+/// One device's own data has 4 KB on the list, and the session client adds its part.
+const OWN_BYTES: usize = 3_000;
+
+fn is_package(name: &str) -> bool {
+    (1..=255).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+}
+
+/// The person's own choices: the switches of listed devices that are not where the default has them.
+fn switches(members: &[Member], devices: &[Device], defaults: &HashMap<String, bool>) -> Map<String, Value> {
+    let mut out = Map::new();
+    for d in devices.iter().filter(|d| members.iter().any(|m| m.id == d.id)) {
+        let set = KEPT.iter().filter_map(|k| d.local.get(*k).filter(|on| **on != defaults.get(*k).copied().unwrap_or(false)).map(|on| (k.to_string(), json!(on))));
+        let set: Map<String, Value> = set.collect();
+        if !set.is_empty() {
+            out.insert(d.id.clone(), Value::Object(set));
+        }
+    }
+    out
+}
+
+/// What to put on the list for this computer, or None when it is there already.
+pub fn own_data(there: &Value, members: &[Member], devices: &[Device], defaults: &HashMap<String, bool>, muted: &[String]) -> Option<Value> {
+    let size = |m: &Map<String, Value>| Value::Object(m.clone()).to_string().len();
+    let mut switches = switches(members, devices, defaults);
+    let mut muted: Vec<&String> = muted.iter().filter(|p| is_package(p)).collect();
+    muted.sort();
+    // The apps go first.
+    while !muted.is_empty() && muted.iter().map(|p| p.len() + 9).sum::<usize>() + size(&switches) > OWN_BYTES {
+        muted.truncate(muted.len() / 2);
+    }
+    if size(&switches) > OWN_BYTES {
+        switches.clear();
+    }
+    let apps: Map<String, Value> = muted.into_iter().map(|p| (p.clone(), json!(false))).collect();
+    let empty = Map::new();
+    let had = |key: &str| there[key].as_object().unwrap_or(&empty).clone();
+    if had("apps") == apps && had("switches") == switches {
+        return None;
+    }
+    let mut own = there.as_object().cloned().unwrap_or_default();
+    // What this computer keeps different is the session client's part; it puts that back itself.
+    own.remove("keeps");
+    own.insert("apps".into(), Value::Object(apps));
+    own.insert("switches".into(), Value::Object(switches));
+    Some(Value::Object(own))
+}
+
+/// What a computer that was set up again takes over: the apps to mute, and the switches (device, key, on) where nothing was
+/// chosen here.
+pub fn own_before(own: &Value, me: &str, members: &[Member], devices: &[Device], defaults: &HashMap<String, bool>) -> (Vec<String>, Vec<(String, String, bool)>) {
+    let mut others: Vec<&Member> = members.iter().filter(|m| !m.this && m.platform == "linux" && own[&m.id].is_object()).collect();
+    others.sort_by_key(|m| -m.added_at);
+    let before = if own[me].is_object() { &own[me] } else { others.first().map_or(&Value::Null, |m| &own[&m.id]) };
+    let muted = before["apps"].as_object().into_iter().flatten().filter(|(_, shown)| **shown == false).map(|(p, _)| p.clone()).collect();
+    let made = switches(members, devices, defaults);
+    let mut set = vec![];
+    for m in members.iter().filter(|m| !m.this) {
+        for (key, on) in before["switches"][&m.id].as_object().into_iter().flatten() {
+            let chosen = made.get(&m.id).is_some_and(|d| d.get(key).is_some());
+            if let (Some(on), true, false) = (on.as_bool(), KEPT.contains(&key.as_str()), chosen) {
+                set.push((m.id.clone(), key.clone(), on));
+            }
+        }
+    }
+    (muted, set)
 }
 
 /// One page with the recovery key, as a PDF made here: nothing else sees the key.
@@ -780,16 +1036,15 @@ pub fn key_pdf(key: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn phone(id: &str) -> Device {
         Device { id: id.into(), name: "Pixel 9".into(), platform: Some("android".into()), connected: true, ..Default::default() }
     }
 
-    fn on(notice: Value) -> Account {
+    fn on(recovery: &str) -> Account {
         let status = Status::read(&json!({
             "ok": true,
-            "status": {"state": "on", "via": ["account"], "recovery": "set", "recoveryNotice": notice},
+            "status": {"state": "on", "via": ["account"], "recovery": recovery, "full": recovery == "full"},
             "trust": {"members": [
                 {"deviceId": "b", "name": "Work Mac", "platform": "macos", "entry": "e2"},
                 {"deviceId": "a", "name": "Laptop", "platform": "linux", "entry": "e1", "self": true}
@@ -807,38 +1062,133 @@ mod tests {
 
     #[test]
     fn servers_guests_and_restricted_devices_are_never_offered() {
-        let a = on(Value::Null);
+        let a = on("set");
         let server = Device { platform: Some("cli".into()), ..phone("s") };
         let guest = Device { guest: Some(Default::default()), ..phone("g") };
         let by_link = Device { usual_off: true, ..phone("l") };
         let unknown = Device { platform: None, ..phone("u") };
         let paired = [phone("p"), server, guest, by_link, unknown, phone("b")];
         assert_eq!(a.may_add(&paired).map(|d| d.id.as_str()).collect::<Vec<_>>(), ["p"]);
-        let rows = a.rows(&paired, &AppSettings::default());
+        let rows = a.rows(&paired);
         assert_eq!(rows.iter().map(|r| (r.id.as_str(), r.remove, r.add.is_some())).collect::<Vec<_>>(), [("a", false, false), ("b", true, false), ("p", false, true)]);
     }
 
     #[test]
-    fn a_replaced_recovery_key_names_its_maker_until_it_is_closed() {
-        let a = on(json!({"by": "b", "endsAt": 1_800_000_000_000i64}));
-        let mut settings = AppSettings::default();
-        let n = &a.notices(&settings)[0];
-        assert!(n.text.contains("Work Mac") && n.fix.as_ref().is_some_and(|f| f.1 == Fix::Remove) && n.home);
-        // Made here: nothing to remove.
-        assert!(on(json!({"by": "a", "endsAt": 1})).key_notice(&settings).unwrap().fix.is_none());
-        settings.account_key_notice_seen = 1_800_000_000_000;
-        assert!(a.key_notice(&settings).is_none());
+    fn a_device_for_this_computer_only_is_offered_to_all() {
+        let paired = [Device { only_here: true, ..phone("p") }];
+        assert_eq!(on("set").rows(&paired)[2].add.as_deref(), Some(t("account.trust_everywhere")));
     }
 
-    /// A question from elsewhere never takes the place of a key that is shown only once.
+    /// Closed before the key was saved: nothing else on the page comes first, and there is no way past it.
     #[test]
-    fn a_question_waits_for_the_persons_own_step() {
-        let mut a = on(Value::Null);
-        a.asks.push_back(Ask::Invited { from: "p".into(), name: "Pixel 9".into() });
-        a.step = Some(Step::Key { key: "7K2M-Q9XR-4TBV-H3WN-8PDC-J5FY-6ZGA".into(), offer: true });
-        assert_eq!(a.card().unwrap().key.len(), 7);
+    fn an_unsaved_key_comes_before_everything_else() {
+        let mut a = on("unsaved");
+        a.asks.push_back(Ask::Invited { from: "p".into(), name: "Pixel 9".into(), again: false });
+        let card = a.card().unwrap();
+        assert_eq!((card.title.as_str(), card.secondary, card.link), (t("account.key"), "", ""));
+        assert_eq!(a.home(&AppSettings::default()).as_deref(), Some(t("account.key")));
+        a.step = Some(Step::Key { key: "7K2M-Q9XR-4TBV-H3WN-8PDC-J5FY-6ZGA".into(), first: true });
+        let card = a.card().unwrap();
+        assert_eq!((card.key.len(), card.secondary, card.link), (7, "", ""));
         a.step = None;
+        a.status = on("set").status;
         assert!(a.card().unwrap().title.contains("Pixel 9"));
+    }
+
+    /// A stolen device can bring these about: each waits as a notice, neither hides the other, and no button has the keyboard.
+    #[test]
+    fn careful_questions_wait_until_they_are_opened() {
+        let mut a = on("set");
+        let call = Signed { method: "POST", path: "/v1/box/deleted/v7".into(), body: "{}".into(), writer: "w".into(), signature: "s".into() };
+        a.asks.push_back(Ask::Invited { from: "m".into(), name: "Study Mac".into(), again: true });
+        a.asks.push_back(Ask::BoxDeleted { on: 1_767_400_000_000, devices: vec!["Laptop".into()], revision: "v7".into(), call });
+        assert!(a.card().is_none());
+        let fixes: Vec<_> = a.notices(&AppSettings::default()).into_iter().filter_map(|n| n.fix.map(|f| f.1)).collect();
+        assert_eq!(fixes, [Fix::Answer("m".into()), Fix::Answer("box".into())]);
+        a.step = Some(Step::Open(a.asks[0].clone()));
+        let card = a.card().unwrap();
+        assert!(card.careful && card.title.starts_with("Study Mac") && !card.text.is_empty());
+        // Also while this computer is on no list.
+        a.step = None;
+        a.status = Status::default();
+        assert_eq!(a.notices(&AppSettings::default()).len(), 2);
+    }
+
+    #[test]
+    fn a_new_key_made_elsewhere_and_a_full_list_are_said() {
+        let mut a = on("full");
+        a.restarted = Some("Work Mac".into());
+        let notices = a.notices(&AppSettings::default());
+        assert!(notices[0].text.contains("Work Mac") && notices[0].close == Some(Close::Restarted));
+        assert_eq!(notices[1].fix.as_ref().map(|f| f.1.clone()), Some(Fix::UseKey));
+        assert_eq!(a.home(&AppSettings::default()), Some(notices[0].text.clone()));
+    }
+
+    /// A row for each entry, two with one ID too, and a new one has its own date.
+    #[test]
+    fn starting_clean_has_a_row_for_each_entry() {
+        let rows = who(
+            &json!({
+                "devices": [{"deviceId": "m", "name": "Mac", "entry": "e1"}, {"deviceId": "m", "name": "Mac", "entry": "e2", "addedByName": "Phone", "addedAt": 1_767_400_000_000i64, "same": true}],
+                "removed": [{"deviceId": "t", "name": "Tablet", "entry": "e3"}],
+                "doubles": [{"deviceId": "x", "name": "Laptop", "entry": "e4"}]
+            }),
+        );
+        assert_eq!(rows.iter().map(|(c, id)| (c.id.as_str(), id.as_str())).collect::<Vec<_>>(), [("e1", "m"), ("e2", "m"), ("e3", "t"), ("e4", "x")]);
+        assert_eq!(rows[0].0.detail, "");
+        assert!(rows[1].0.detail.contains("Phone") && rows[1].0.detail.ends_with(t("account.who.same")));
+        assert_eq!(rows[2].0.detail, t("account.who.removed"));
+        assert_eq!(rows.iter().map(|(c, _)| c.off).collect::<Vec<_>>(), [false, false, false, true]);
+    }
+
+    /// A second device with a listed one's ID is shown, marked, with Remove for it and for the one that added it.
+    #[test]
+    fn a_second_device_with_one_id_is_shown_and_marked() {
+        let trust = json!({
+            "members": [{"deviceId": "p", "name": "Phone", "adderLeft": true}],
+            "doubles": [
+                {"entry": "e9", "deviceId": "m", "name": "Study Mac", "platform": "macos", "addedBy": "p", "addedByName": "Phone"},
+                {"entry": "e8", "deviceId": "m", "name": "Study Mac", "platform": "macos", "addedBy": "gone", "addedByName": null}
+            ]
+        });
+        let rows = Account { status: Status::read(&json!({"ok": true, "status": {"state": "on"}, "trust": trust})).unwrap(), ..Default::default() }.rows(&[]);
+        assert_eq!(rows[0].detail, tf("account.adder_left", &[t("account.a_device")]));
+        assert_eq!((rows[1].id.as_str(), rows[1].remove, rows[1].add.clone()), ("e9", true, Some(tf("account.remove_name", &["Phone"]))));
+        assert_eq!(rows[1].detail, tf("account.second.by", &["Phone"]));
+        assert_eq!((rows[2].detail.as_str(), rows[2].add.clone()), (t("account.second.not_trusted"), None));
+    }
+
+    /// The switches set by hand and the muted apps go along; the screen's never do.
+    #[test]
+    fn own_data_has_the_choices_made_by_hand() {
+        let a = on("set");
+        let defaults = HashMap::from([("clipboard".to_string(), true), ("files".to_string(), true)]);
+        let local = HashMap::from([("clipboard".to_string(), false), ("files".to_string(), true), ("screen_draft1".to_string(), true)]);
+        let devices = [Device { local: local.clone(), ..phone("b") }, Device { local, ..phone("not listed") }];
+        let muted = ["org.example.chat".to_string(), "not a package".to_string()];
+        let own = own_data(&json!({"name": "Laptop", "keeps": {"a": "b"}}), &a.status.members, &devices, &defaults, &muted).unwrap();
+        assert_eq!(own, json!({"name": "Laptop", "apps": {"org.example.chat": false}, "switches": {"b": {"clipboard": false}}}));
+        assert_eq!(own_data(&own, &a.status.members, &devices, &defaults, &muted), None);
+        let many: Vec<String> = (0..500).map(|n| format!("org.example.app{n}")).collect();
+        assert!(own_data(&Value::Null, &a.status.members, &devices, &defaults, &many).unwrap().to_string().len() < 4_000);
+    }
+
+    /// Taken from the newest other Linux computer, except where something was chosen here.
+    #[test]
+    fn a_computer_set_up_again_takes_its_choices_back() {
+        let mut a = on("set");
+        for (id, at) in [("old", 1), ("new", 2)] {
+            a.status.members.push(Member { id: id.into(), platform: "linux".into(), added_at: at, ..Default::default() });
+        }
+        let defaults = HashMap::from([("clipboard".to_string(), true)]);
+        let devices = [Device { local: HashMap::from([("clipboard".to_string(), false)]), ..phone("b") }];
+        let own = json!({
+            "old": {"apps": {"org.example.old": false}},
+            "new": {"apps": {"org.example.chat": false, "org.example.mail": true}, "switches": {"b": {"clipboard": true, "files": false, "screen_draft1": true}, "gone": {"files": false}}}
+        });
+        let (muted, set) = own_before(&own, "a", &a.status.members, &devices, &defaults);
+        assert_eq!(muted, ["org.example.chat"]);
+        assert_eq!(set, [("b".to_string(), "files".to_string(), false)]);
     }
 
     #[test]

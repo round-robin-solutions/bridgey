@@ -7,7 +7,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use bridgey_core::phone::Area;
@@ -15,10 +15,10 @@ use bridgey_core::Event;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
 
-use crate::accounts::{BoxState, Found, LockedBox, Service, Wrote};
+use crate::accounts::{locked, BoxState, Found, LockedBox, Service, Signed, Wrote};
 use crate::app::App;
 use crate::i18n::{t, tf};
-use crate::model::account::{key_pdf, last_four, problem as words, Account, Adding, Ask, Close, Fix, Joining, Place, Status, Step, Then, Via};
+use crate::model::account::{choices, key_pdf, last_four, own_before, own_data, problem as words, who, Account, Adding, Ask, Choice, Close, Fix, Joining, Place, Status, Step, Then, Via};
 use crate::platform::tailscale::{self, Tailscale};
 use crate::platform::unlock::{self, Unlock};
 use crate::platform::rt;
@@ -38,6 +38,8 @@ const TAILSCALE_WITHIN: Duration = Duration::from_secs(600);
 const ANSWER_WITHIN: Duration = Duration::from_secs(180);
 /// The session client keeps a yes for two minutes, for a device that has not asked to join yet.
 const ASK_WITHIN: Duration = Duration::from_secs(150);
+/// Between two reminders to save the recovery key (ms).
+const REMIND: u64 = 86_400_000;
 
 // ---- Small tools ----
 
@@ -209,6 +211,8 @@ pub fn start(app: &Rc<App>) {
     if !ENABLED {
         return;
     }
+    let client = app.core.client.clone();
+    app.accounts.set_core(move |c| client.phone(Area::Account, "", &c));
     refresh(app);
     let state = with(app, |a| a.status.state.clone());
     // Bridgey was closed on the way to a list: a check by a computer still counts, anything else starts again.
@@ -233,14 +237,21 @@ pub fn start(app: &Rc<App>) {
     let mut minutes = 0u32;
     glib::timeout_add_seconds_local(60, move || {
         minutes += 1;
-        let (waiting, due) = with(&me, |a| (a.joining.as_ref().filter(|j| j.with.is_none()).map(|j| j.via), a.write_due));
+        let (waiting, due) = with(&me, |a| (a.joining.as_ref().filter(|j| j.with.is_none()).map(|j| j.via), a.write_due && !a.wants_sign_in));
         if let Some(via) = waiting {
             allow_pairing(&me);
             if via == Via::Tailscale {
                 core(&me, json!({"op": "tailscale"}));
             }
         }
-        // The session client ends an old recovery key when status is asked, at least once a day.
+        let now = crate::state::now_ms();
+        if with(&me, |a| a.save_first() && a.step.is_none()) && now.saturating_sub(me.settings.borrow().account_key_asked_at) > REMIND {
+            me.update_settings(|s| s.account_key_asked_at = now);
+            notify(&me, t("account.key"), "");
+        }
+        if with(&me, |a| a.leaves.is_some()) {
+            key_saved(&me);
+        }
         if minutes.is_multiple_of(60) {
             refresh(&me);
             sync(&me, false);
@@ -265,7 +276,57 @@ pub fn refresh(app: &Rc<App>) {
         a.signed_in = service.signed_in();
         a.signed_email = service.email();
     });
+    take_own(app);
+    share_own(app);
     app.queue_render();
+}
+
+// ---- This computer's own data on the list ----
+
+/// What each device put on the list, once all of it is here.
+fn own(app: &Rc<App>) -> Option<Value> {
+    let data = core(app, json!({"op": "data"}));
+    (data["ok"] == true && data["pending"] != true).then(|| data["own"].clone())
+}
+
+fn take_own(app: &Rc<App>) {
+    if !with(app, |a| a.takes_own && a.status.on()) {
+        return;
+    }
+    // Just joined: what the others have is still on its way.
+    let Some(own) = own(app) else { return };
+    let (muted, set) = {
+        let (state, account) = (app.state.borrow(), app.account.borrow());
+        own_before(&own, app.core.client.device_id(), &account.status.members, &state.devices, &state.defaults)
+    };
+    for (id, key, on) in &set {
+        let _ = app.core.client.set_feature(Some(id), key, *on);
+    }
+    // Nothing is shared before all of it is taken.
+    app.refresh();
+    app.update_settings(|s| {
+        for package in muted {
+            if !s.muted_apps.contains(&package) {
+                s.muted_apps.push(package);
+            }
+        }
+    });
+    with(app, |a| a.takes_own = false);
+}
+
+/// The muted apps and the switches set by hand come back on a computer that is set up again.
+pub fn share_own(app: &Rc<App>) {
+    if !ENABLED || !with(app, |a| a.status.on() && !a.takes_own) {
+        return;
+    }
+    let Some(own) = own(app) else { return };
+    let data = {
+        let (state, account, settings) = (app.state.borrow(), app.account.borrow(), app.settings.borrow());
+        own_data(&own[app.core.client.device_id()], &account.status.members, &state.devices, &state.defaults, &settings.muted_apps)
+    };
+    if let Some(data) = data {
+        core(app, json!({"op": "own.put", "data": data}));
+    }
 }
 
 // ---- Turning it on and signing in ----
@@ -350,23 +411,44 @@ pub fn forgot(app: &Rc<App>) {
 pub fn google(app: &Rc<App>) {
     let me = app.clone();
     run(app, async move {
-        let cancel = Arc::new(AtomicBool::new(false));
-        show(&me, Some(Step::Browser(cancel.clone())));
-        let (tx, rx) = async_channel::bounded::<String>(1);
-        let opener = me.clone();
-        glib::spawn_future_local(async move {
-            if let Ok(url) = rx.recv().await {
-                opener.open_link(&url);
-            }
-        });
-        let result = off(&me, move |s| s.browser(|url| drop(tx.send_blocking(url)), &cancel)).await;
-        if result.is_err() {
-            show(&me, None);
-        }
-        result?;
-        me.present(None);
+        in_browser(&me).await?;
         signed_in(&me).await
     });
+}
+
+/// Signs in in the browser. `cancelled` when the person went back.
+async fn in_browser(app: &Rc<App>) -> Done {
+    let cancel = Arc::new(AtomicBool::new(false));
+    show(app, Some(Step::Browser(cancel.clone())));
+    let (tx, rx) = async_channel::bounded::<String>(1);
+    let opener = app.clone();
+    glib::spawn_future_local(async move {
+        if let Ok(url) = rx.recv().await {
+            opener.open_link(&url);
+        }
+    });
+    let result = off(app, move |s| s.browser(|url| drop(tx.send_blocking(url)), &cancel)).await;
+    if result.is_err() {
+        show(app, None);
+    }
+    result?;
+    app.present(None);
+    Ok(())
+}
+
+/// Work the service may want a fresh sign-in for: then the person says who they are, and it goes on.
+fn fresh(app: &Rc<App>, result: Done, then: Then) -> Done {
+    match result {
+        Err(code) if code == "sign_in_again" => {
+            sign_in_again(app, then);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+fn sign_in_again(app: &Rc<App>, then: Then) {
+    show(app, Some(Step::SignInAgain { browser: app.accounts.by_browser(), then }));
 }
 
 pub fn continue_signed_in(app: &Rc<App>) {
@@ -439,15 +521,8 @@ async fn find_devices(app: &Rc<App>) -> Done {
     }
     let there = off(app, |s| s.read_box(None)).await? != Found::None;
     match (on, there) {
-        // An account for a list that so far had only Tailscale: the same list, now with a recovery key and a box.
-        (true, false) => {
-            if unlocked(app).await? {
-                let made = op(app, json!({"op": "recovery.new", "unlocked": true}))?;
-                show_key(app, &made, false)?;
-            } else {
-                show(app, None);
-            }
-        }
+        // An account for a list that so far had only Tailscale.
+        (true, false) => show(app, Some(Step::StartAgain { account: true })),
         (true, true) => trouble(app, "other_list", "account.sign_out", Then::SignOut),
         (false, true) => join(app, Via::Account).await?,
         (false, false) if restoring => show(app, Some(Step::NothingThere)),
@@ -469,10 +544,79 @@ fn first(app: &Rc<App>, via: &str) -> Done {
     }
 }
 
-fn show_key(app: &Rc<App>, answer: &Value, offer: bool) -> Done {
+fn show_key(app: &Rc<App>, answer: &Value, first: bool) -> Done {
     let key = answer["recoveryKey"].as_str().ok_or("invalid")?.to_string();
-    show(app, Some(Step::Key { key, offer }));
+    // The next reminder comes in a day, not at once.
+    app.update_settings(|s| s.account_key_asked_at = crate::state::now_ms());
+    show(app, Some(Step::Key { key, first }));
     Ok(())
+}
+
+/// Bridgey was closed before the key was saved.
+async fn show_saved_key(app: &Rc<App>) -> Done {
+    if !unlocked(app).await? {
+        return Ok(());
+    }
+    let answer = op(app, json!({"op": "recovery.show", "unlocked": true}))?;
+    show_key(app, &answer, false)
+}
+
+/// The first box waited for the key. The box of a list left behind goes only now, and makes room for it.
+fn key_saved(app: &Rc<App>) {
+    let Some(call) = with(app, |a| a.leaves.clone()) else { return sync(app, true) };
+    let ready = with(app, |a| {
+        let ready = !a.status.key_unsaved() && a.signed_in && !a.syncing;
+        a.syncing |= ready;
+        ready
+    });
+    if !ready {
+        return;
+    }
+    let app = app.clone();
+    glib::spawn_future_local(async move {
+        let gone = off(&app, move |s| {
+            let gone = s.delete_box(Some(&call));
+            s.reset();
+            gone
+        })
+        .await;
+        // Offline: again in a minute. Anything else: somebody wrote the old box meanwhile, and the page offers to replace it.
+        let again = matches!(gone.err().as_deref(), Some("offline" | "unavailable" | "slow_down" | "signed_out"));
+        with(&app, |a| {
+            a.syncing = false;
+            if !again {
+                a.leaves = None;
+            }
+        });
+        if !again {
+            sync(&app, true);
+        }
+    });
+}
+
+/// This computer starts a list of its own.
+async fn start_again(app: &Rc<App>) -> Done {
+    let (by_account, signed_in) = with(app, |a| (a.status.by_account(), a.signed_in));
+    let mut leaves = None;
+    if by_account && signed_in {
+        // The deletion is signed while this computer is still on the old list, and sent after the new key is saved.
+        leaves = off(app, |s| match s.read_box(None)? {
+            Found::Box(b) => Ok(s.sign("DELETE", "/v1/account".into(), json!({"revision": b.revision}).to_string()).ok()),
+            _ => Ok(None),
+        })
+        .await?;
+    }
+    if !unlocked(app).await? {
+        return Ok(());
+    }
+    let made = op(app, json!({"op": "recovery.new", "unlocked": true}))?;
+    with(app, |a| a.leaves = leaves);
+    quietly(app, |s| {
+        s.reset();
+        Ok(())
+    });
+    refresh(app);
+    show_key(app, &made, false)
 }
 
 pub fn continue_with_tailscale(app: &Rc<App>) {
@@ -565,6 +709,10 @@ async fn join(app: &Rc<App>, via: Via) -> Done {
             show(app, Some(Step::Waiting { note: String::new() }));
             let ends = made["expiresAt"].as_i64().unwrap_or(0);
             poll(app, id, approval, ends);
+        }
+        Err(code) if code == "sign_in_again" => {
+            stop_joining(app);
+            sign_in_again(app, Then::Join(via));
         }
         // The recovery key works without anyone's answer, and so does pairing on the same network.
         Err(code) => {
@@ -678,47 +826,80 @@ fn use_key(app: &Rc<App>) {
 /// Shows what the key opens before anything changes.
 async fn preview(app: &Rc<App>, key: String) -> Done {
     op(app, json!({"op": "recovery.check", "recoveryKey": key}))?;
-    let Found::Box(now) = off(app, |s| s.read_box(None)).await? else { return Err("no_box".into()) };
-    let (found, opened, clean) = match op(app, json!({"op": "restore", "recoveryKey": key, "box": now.sealed, "revision": now.revision})) {
-        Ok(opened) => (now, opened, false),
-        Err(code) if matches!(code.as_str(), "wrong_key" | "cannot_open") => {
-            // Someone with a listed device may have replaced the key: an older copy still opens, and then only a new list
-            // with this computer alone is safe.
-            let (client, k) = (app.core.client.clone(), key.clone());
-            let older = off(app, move |s| {
-                s.older(|b| Some(client.phone(Area::Account, "", &json!({"op": "restore", "recoveryKey": k, "box": b.sealed, "revision": b.revision, "clean": true}))).filter(|a| a["ok"] == true))
-            })
-            .await?;
-            let (found, opened) = older.ok_or(code)?;
-            (found, opened, true)
-        }
-        Err(code) => return Err(code),
-    };
-    let name = |d: &Value| d.as_str().or_else(|| d["name"].as_str()).map(str::to_string);
-    let names = opened["devices"].as_array().into_iter().flatten().filter_map(name).collect();
-    show(app, Some(Step::Preview { key, found, names, changed: opened["lastChange"].as_i64().unwrap_or(0), clean }));
+    let (found, opened) = opens(app, &key).await?;
+    let rows = who(&opened);
+    // On the list already, or without a box, all the key can do is start it again.
+    if found.sealed.is_empty() || with(app, |a| a.status.on()) {
+        choose_who(app, key, found, rows);
+        return Ok(());
+    }
+    let names = choices(&opened["devices"]).into_iter().map(|c| c.name).collect();
+    show(app, Some(Step::Preview { key, found, names, changed: opened["lastChange"].as_i64().unwrap_or(0), rows }));
     Ok(())
 }
 
-/// `replace`: the copy at the service was locked with another key, and the person said that it may go.
-async fn accept(app: &Rc<App>, key: String, found: LockedBox, clean: bool, replace: bool) -> Done {
+/// The account's box, or the one somebody deleted: a thief can put a box of their own in its place.
+async fn opens(app: &Rc<App>, key: &str) -> Result<(LockedBox, Value), String> {
+    let tries = |b: &LockedBox| op(app, json!({"op": "restore", "recoveryKey": key, "box": b.sealed, "revision": b.revision}));
+    let now = match off(app, |s| s.read_box(None)).await? {
+        Found::Box(b) => Some(b),
+        _ => None,
+    };
+    if let Some(b) = &now {
+        match tries(b) {
+            Ok(opened) => return Ok((b.clone(), opened)),
+            Err(code) if matches!(code.as_str(), "wrong_key" | "cannot_open") => {}
+            Err(code) => return Err(code),
+        }
+    }
+    let boxes = off(app, Service::deleted).await?;
+    let answer = core(app, json!({"op": "box.deleted", "boxes": boxes, "recoveryKey": key}));
+    let there = boxes.iter().find(|b| b["revision"].is_string() && b["revision"] == answer["found"]["revision"]).and_then(|b| locked(b).ok());
+    if let Some(mut deleted) = there {
+        deleted.put_back = Signed::read(&answer["found"]["call"]);
+        if let Ok(opened) = tries(&deleted) {
+            return Ok((deleted, opened));
+        }
+    }
+    // A device that is on the list, or came off it lately, still knows it: enough to start it again.
+    if let Ok(opened) = op(app, json!({"op": "restore", "recoveryKey": key, "clean": true})) {
+        let revision = now.map(|b| b.revision).unwrap_or_default();
+        return Ok((LockedBox { sealed: String::new(), revision, answer: Value::Null, put_back: None }, opened));
+    }
+    Err(if now.is_some() { "wrong_key" } else { "no_box" }.into())
+}
+
+/// Nothing is ticked beforehand: a ticked device is trusted without another yes.
+fn choose_who(app: &Rc<App>, key: String, found: LockedBox, rows: Vec<(Choice, String)>) {
+    with(app, |a| a.chosen.clear());
+    show(app, Some(Step::Who { key, found, rows }));
+}
+
+/// `keep`: None restores the list as it is; else it starts again with these entries.
+async fn accept(app: &Rc<App>, key: String, found: LockedBox, keep: Option<Vec<String>>) -> Done {
     if !unlocked(app).await? {
         return Ok(());
     }
-    let mut command = json!({"op": "restore", "recoveryKey": key, "box": found.sealed, "accept": true, "unlocked": true});
-    if clean {
-        command["clean"] = json!(true);
+    let mut command = json!({"op": "restore", "recoveryKey": key, "accept": true, "unlocked": true});
+    for (part, value) in [("box", &found.sealed), ("revision", &found.revision)] {
+        if !value.is_empty() {
+            command[part] = json!(value);
+        }
     }
-    // Without a revision it makes the first box, in place of the one that goes.
-    if !replace {
-        command["revision"] = json!(found.revision);
+    if let Some(keep) = keep {
+        command["keep"] = json!(keep);
     }
+    let was_on = with(app, |a| a.status.on());
     let answer = op(app, command)?;
-    let (client, write) = (app.core.client.clone(), answer["write"].clone());
+    let (client, write, put_back) = (app.core.client.clone(), answer["write"].clone(), found.put_back);
     // The session client holds the restored list aside until the service has its box.
     let wrote = off(app, move |s| {
-        if replace {
-            s.delete_box()?;
+        if let Some(call) = put_back {
+            match s.send_signed(&call) {
+                // Back already, from a try that broke off after it. If it is not, the write below says so.
+                Err(code) if code == "not_found" => {}
+                other => drop(other?),
+            }
         }
         s.put_restored(&|c| client.phone(Area::Account, "", &c), &write)
     })
@@ -731,10 +912,14 @@ async fn accept(app: &Rc<App>, key: String, found: LockedBox, clean: bool, repla
             _ => Err("cannot_open".into()),
         };
     }
-    with(app, |a| a.restoring = false);
+    with(app, |a| {
+        a.restoring = false;
+        a.leaves = None;
+        a.takes_own = !was_on;
+    });
     refresh(app);
     if answer["recoveryKey"].is_string() {
-        return show_key(app, &answer, true);
+        return show_key(app, &answer, false);
     }
     show(app, None);
     Ok(())
@@ -745,7 +930,12 @@ async fn accept(app: &Rc<App>, key: String, found: LockedBox, clean: bool, repla
 fn ask(app: &Rc<App>, question: Ask) {
     with(app, |a| {
         a.asks.retain(|q| q.id() != question.id());
-        a.asks.push_back(question);
+        // A list started again is why the box went, too: that question comes first.
+        if matches!(question, Ask::Invited { again: true, .. }) {
+            a.asks.push_front(question);
+        } else {
+            a.asks.push_back(question);
+        }
     });
     app.queue_render();
 }
@@ -777,7 +967,16 @@ fn look(app: &Rc<App>) {
     }
     let app = app.clone();
     glib::spawn_future_local(async move {
-        let Ok(mut waiting) = off(&app, Service::approvals).await else { return };
+        let mut waiting = match off(&app, Service::approvals).await {
+            Ok(waiting) => waiting,
+            Err(code) => {
+                // The box does not name this computer: what it holds now says why.
+                if code == "not_a_writer" {
+                    sync(&app, false);
+                }
+                return;
+            }
+        };
         waiting.retain(|a| a.state == "waiting");
         let known: Vec<String> = with(&app, |a| a.asks.iter().filter(|q| matches!(q, Ask::Request { .. })).map(|q| q.id().to_string()).collect());
         for gone in known.iter().filter(|id| !waiting.iter().any(|w| w.id == **id)) {
@@ -866,7 +1065,7 @@ pub fn on_pairing(app: &Rc<App>, e: &Event) -> bool {
             let adding = Adding { pairing: *pairing, device_id: device_id.clone(), name: name.clone(), only_here: false };
             with(app, |a| a.adding = Some(adding.clone()));
             // Never in place of a step the person is on: a recovery key is shown only once.
-            let free = with(app, |a| a.step.is_none() || a.card().is_some_and(|c| c.busy));
+            let free = with(app, |a| a.step.is_none() && !a.save_first() || a.card().is_some_and(|c| c.busy));
             if free {
                 show(app, Some(Step::MyCode { code: code.clone() }));
             } else {
@@ -977,12 +1176,7 @@ fn tell(app: &Rc<App>, news: String) {
 }
 
 fn approved(app: &Rc<App>, adding: Adding, waits: bool) {
-    app.update_settings(|s| {
-        s.account_only_here.retain(|d| *d != adding.device_id);
-        if adding.only_here {
-            s.account_only_here.push(adding.device_id.clone());
-        }
-    });
+    app.refresh();
     refresh(app);
     show(app, Some(Step::Added { name: adding.name, waits, unchecked: false }));
 }
@@ -998,11 +1192,11 @@ fn meet_on_tailscale(app: &Rc<App>, place: Place) -> Done {
 // ---- Devices that are paired already ----
 
 fn offer(app: &Rc<App>) {
-    let devices: Vec<(String, String)> = {
+    let devices: Vec<Choice> = {
         let (state, account) = (app.state.borrow(), app.account.borrow());
-        account.may_add(&state.devices).filter(|d| d.connected).map(|d| (d.id.clone(), d.name.clone())).collect()
+        account.may_add(&state.devices).filter(|d| d.connected).map(|d| Choice { id: d.id.clone(), name: d.name.clone(), ..Default::default() }).collect()
     };
-    with(app, |a| a.skip.clear());
+    with(app, |a| a.chosen = devices.iter().map(|d| d.id.clone()).collect());
     show(app, (!devices.is_empty()).then_some(Step::Offer(devices)));
 }
 
@@ -1031,21 +1225,27 @@ pub fn add(app: &Rc<App>, id: &str) {
         if let Some(place) = place {
             return meet_on_tailscale(&me, place);
         }
-        let (name, connected) = {
+        // Beside a second device with another one's ID: the one that added it.
+        let adder = with(&me, |a| a.status.doubles.iter().find(|d| d.entry == id).and_then(|d| Some((d.by.clone()?, d.by_name.clone()?))));
+        if let Some((by, name)) = adder {
+            return ask_remove(&me, by, name).await;
+        }
+        let (name, connected, only_here) = {
             let state = me.state.borrow();
-            (state.name_of(&id), state.device(&id).is_some_and(|d| d.connected))
+            let d = state.device(&id);
+            (state.name_of(&id), d.is_some_and(|d| d.connected), d.is_some_and(|d| d.only_here))
         };
         if !connected {
             return Err("not_connected".into());
         }
-        if !me.settings.borrow().account_only_here.contains(&id) {
+        if !only_here {
             return invite_paired(&me, vec![(id, name)]).await;
         }
         if !unlocked(&me).await? {
             return Ok(());
         }
         op(&me, json!({"op": "approve", "deviceId": id, "scope": "all", "unlocked": true}))?;
-        me.update_settings(|s| s.account_only_here.retain(|d| *d != id));
+        me.refresh();
         refresh(&me);
         Ok(())
     });
@@ -1055,15 +1255,66 @@ pub fn add(app: &Rc<App>, id: &str) {
 
 pub fn remove(app: &Rc<App>, id: &str, name: &str) {
     let (me, id, name) = (app.clone(), id.to_string(), name.to_string());
-    run(app, async move {
-        if !confirm(&me, &tf("account.remove_title", &[&name]), t("account.remove_detail"), t("account.remove")).await || !unlocked(&me).await? {
+    let second = with(app, |a| a.status.doubles.iter().any(|d| d.entry == id));
+    run(app, async move { if second { take_off(&me, "entry", id, name, None, None).await } else { ask_remove(&me, id, name).await } });
+}
+
+async fn ask_remove(app: &Rc<App>, id: String, name: String) -> Done {
+    if !confirm(app, &tf("account.remove_title", &[&name]), t("account.remove_detail"), t("account.remove")).await {
+        return Ok(());
+    }
+    take_off(app, "deviceId", id, name, None, None).await
+}
+
+/// `which`: "deviceId", or "entry" for a second device with the ID of another one. `keep`: of the devices it brought, the ones
+/// that stay; None before the person was asked, and then nothing is removed yet. `yes`: when the person unlocked for this device,
+/// as one Remove asks once, for a minute.
+async fn take_off(app: &Rc<App>, which: &'static str, id: String, name: String, keep: Option<Vec<String>>, yes: Option<Instant>) -> Done {
+    let yes = match yes.filter(|at| at.elapsed() < Duration::from_secs(60)) {
+        Some(at) => at,
+        None if unlocked(app).await? => Instant::now(),
+        None => return Ok(()),
+    };
+    let off_list = |keep: Option<&Vec<String>>| {
+        let mut command = json!({"op": "remove", "unlocked": true});
+        command[which] = json!(id);
+        if let Some(keep) = keep {
+            command["keep"] = json!(keep);
+        }
+        core(app, command)
+    };
+    let mut answer = off_list(keep.as_ref());
+    if keep.is_none() && answer["error"] == "brought" {
+        // Those this computer itself stands on stay in any case, so there is nothing to ask about them.
+        let asked: Vec<Value> = answer["devices"].as_array().into_iter().flatten().filter(|d| d["needed"] != true).cloned().collect();
+        let devices = choices(&json!(asked));
+        if !devices.is_empty() {
+            with(app, |a| a.chosen = devices.iter().map(|d| d.id.clone()).collect());
+            show(app, Some(Step::Brought { which, id, name, devices, yes }));
             return Ok(());
         }
-        op(&me, json!({"op": "remove", "deviceId": id, "unlocked": true}))?;
-        me.device_removed(&id);
-        refresh(&me);
-        Ok(())
-    });
+        answer = off_list(Some(&vec![]));
+    }
+    if answer["ok"] != true {
+        return Err(answer["error"].as_str().unwrap_or("invalid").to_string());
+    }
+    if which == "deviceId" {
+        app.device_removed(&id);
+    }
+    show(app, None);
+    refresh(app);
+    if with(app, |a| a.signed_in) {
+        // At once: until the box is written, the service still takes the removed device's word.
+        sync_now(app, true).await;
+        show(app, Some(Step::SignOutOthers));
+    }
+    Ok(())
+}
+
+async fn sign_out_others(app: &Rc<App>) -> Done {
+    off(app, Service::sign_out_others).await?;
+    show(app, None);
+    Ok(())
 }
 
 pub fn new_key(app: &Rc<App>) {
@@ -1099,9 +1350,9 @@ pub fn leave(app: &Rc<App>) {
             return Ok(());
         }
         op(&me, json!({"op": "leave"}))?;
-        me.update_settings(|s| s.account_only_here.clear());
         with(&me, |a| {
-            (a.box_gone, a.went_back, a.conflict, a.write_due) = (false, false, false, false);
+            (a.box_gone, a.went_back, a.conflict, a.wants_sign_in, a.write_due) = (false, false, false, false, false);
+            (a.leaves, a.earlier, a.restarted) = (None, None, None);
             a.trouble.clear();
         });
         refresh(&me);
@@ -1115,29 +1366,31 @@ pub fn delete(app: &Rc<App>) {
 }
 
 pub fn fix(app: &Rc<App>, what: Fix) {
+    let me = app.clone();
     match what {
-        Fix::NewKey => new_key(app),
         Fix::SignIn => sign_in_page(app),
-        Fix::Remove => {
-            if let Some((id, name)) = with(app, |a| a.key_maker().map(|m| (m.id.clone(), m.name.clone()))) {
-                remove(app, &id, &name);
-            }
+        Fix::SignInAgain => sign_in_again(app, Then::Write),
+        Fix::UseKey => use_key(app),
+        Fix::ReplaceEarlier => {
+            let call = with(app, |a| a.earlier.clone().flatten());
+            again(app, Then::ReplaceEarlier(call));
         }
-        Fix::RemakeBox => {
-            let me = app.clone();
-            run(app, async move {
-                op(&me, json!({"op": "box.gone"}))?;
-                with(&me, |a| a.box_gone = false);
-                sync(&me, true);
-                Ok(())
-            });
+        Fix::Answer(id) => {
+            let question = with(app, |a| a.asks.iter().find(|q| q.id() == id).cloned());
+            show(app, question.map(Step::Open));
         }
+        Fix::RemakeBox => run(app, async move {
+            op(&me, json!({"op": "box.gone"}))?;
+            with(&me, |a| a.box_gone = false);
+            sync(&me, true);
+            Ok(())
+        }),
     }
 }
 
 pub fn close_notice(app: &Rc<App>, which: Close) {
     match which {
-        Close::Key(ends) => app.update_settings(|s| s.account_key_notice_seen = ends),
+        Close::Restarted => with(app, |a| a.restarted = None),
         Close::WentBack => with(app, |a| a.went_back = false),
         Close::Conflict => with(app, |a| a.conflict = false),
         Close::Differs => with(app, |a| {
@@ -1156,14 +1409,16 @@ fn close(app: &Rc<App>) {
 }
 
 pub fn primary(app: &Rc<App>) {
-    let (step, question, value) = with(app, |a| (a.step.clone(), a.asks.front().cloned(), a.value.trim().to_string()));
+    let (step, question, value) = with(app, |a| (a.step.clone(), a.asked().cloned(), a.value.trim().to_string()));
+    let me = app.clone();
     let Some(step) = step else {
-        if let Some(q) = question {
+        if with(app, |a| a.save_first()) {
+            run(app, async move { show_saved_key(&me).await });
+        } else if let Some(q) = question {
             agree(app, q);
         }
         return;
     };
-    let me = app.clone();
     match step {
         Step::EmailCode => run(app, async move {
             let code: String = value.chars().filter(char::is_ascii_digit).collect();
@@ -1181,7 +1436,7 @@ pub fn primary(app: &Rc<App>) {
             show(app, None);
         }
         Step::Tailscale(_) => continue_with_tailscale(app),
-        Step::Key { key, offer: more } => {
+        Step::Key { key, first } => {
             if last_four(&value) != last_four(&key) {
                 with(app, |a| a.error = t("account.key.wrong_four").into());
                 app.queue_render();
@@ -1191,25 +1446,22 @@ pub fn primary(app: &Rc<App>) {
                 op(&me, json!({"op": "recovery.saved"}))?;
                 refresh(&me);
                 show(&me, None);
-                if more {
+                if first {
                     offer(&me);
                 }
-                sync(&me, true);
+                key_saved(&me);
                 Ok(())
             });
         }
         Step::NewKey => run(app, async move {
-            let mut command = json!({"op": "recovery.new", "unlocked": true});
-            if !value.is_empty() {
-                op(&me, json!({"op": "recovery.check", "recoveryKey": value}))?;
-                command["oldKey"] = json!(value);
-            }
+            op(&me, json!({"op": "recovery.check", "recoveryKey": value}))?;
             if !unlocked(&me).await? {
                 return Ok(());
             }
-            let made = op(&me, command)?;
+            let made = op(&me, json!({"op": "recovery.new", "oldKey": value, "unlocked": true}))?;
             show_key(&me, &made, false)
         }),
+        Step::StartAgain { .. } => run(app, async move { start_again(&me).await }),
         Step::TheirCode { name, .. } => {
             if let Some(pairing) = with(app, |a| a.joining.as_ref().and_then(|j| j.pairing)) {
                 let _ = app.core.client.confirm_pairing(pairing, true);
@@ -1218,17 +1470,40 @@ pub fn primary(app: &Rc<App>) {
         }
         Step::MyCode { .. } => codes_match(app),
         Step::UseKey => run(app, async move { preview(&me, value).await }),
-        Step::Preview { key, found, clean, .. } => run(app, async move {
-            // The copy there now was locked with another key and only goes when the person says so, before anything changes.
-            if clean && !confirm(&me, t("account.replace.title"), t("account.replace.detail"), t("account.replace")).await {
-                return Ok(());
+        Step::Preview { key, found, .. } => again(app, Then::Accept { key, found, keep: None }),
+        Step::Who { key, found, rows } => {
+            let keep: Vec<(String, String)> = with(app, |a| rows.into_iter().filter(|(row, _)| a.chosen.contains(&row.id)).map(|(row, id)| (row.id, id)).collect());
+            let devices: std::collections::HashSet<_> = keep.iter().map(|(_, id)| id).collect();
+            if devices.len() < keep.len() {
+                with(app, |a| a.error = t("account.error.two").into());
+                app.queue_render();
+                return;
             }
-            accept(&me, key, found, clean, clean).await
-        }),
+            again(app, Then::Accept { key, found, keep: Some(keep.into_iter().map(|(entry, _)| entry).collect()) });
+        }
         Step::Offer(devices) => run(app, async move {
-            let skip = with(&me, |a| a.skip.clone());
-            invite_paired(&me, devices.into_iter().filter(|(id, _)| !skip.contains(id)).collect()).await
+            let chosen = with(&me, |a| a.chosen.clone());
+            invite_paired(&me, devices.into_iter().filter(|d| chosen.contains(&d.id)).map(|d| (d.id, d.name)).collect()).await
         }),
+        Step::Brought { which, id, name, devices, yes } => run(app, async move {
+            let chosen = with(&me, |a| a.chosen.clone());
+            let keep = devices.into_iter().map(|d| d.id).filter(|id| !chosen.contains(id)).collect();
+            take_off(&me, which, id, name, Some(keep), Some(yes)).await
+        }),
+        Step::SignOutOthers => again(app, Then::SignOutOthers),
+        Step::SignInAgain { browser, then } => run(app, async move {
+            if browser {
+                in_browser(&me).await?;
+            } else {
+                let (email, password) = with(&me, |a| (a.signed_email.clone(), a.value.clone()));
+                off(&me, move |s| s.password(&email, &password)).await?;
+            }
+            with(&me, |a| a.wants_sign_in = false);
+            refresh(&me);
+            show(&me, None);
+            carry_on(&me, then).await
+        }),
+        Step::Open(question) => agree(app, question),
         Step::Delete { browser: true } => {
             app.open_link(&app.accounts.delete_page());
             show(app, None);
@@ -1253,30 +1528,46 @@ fn again(app: &Rc<App>, then: Then) {
         Then::Close => close(app),
         Then::SignIn => sign_in_page(app),
         Then::FindDevices => continue_signed_in(app),
-        Then::Join(via) => run(app, async move { join(&me, via).await }),
         Then::UseKey => use_key(app),
         Then::TurnOnConnect(then) => {
             app.update_settings(|s| s.connect_away = true);
             again(app, *then);
         }
-        Then::Meet { id, link } => run(app, async move { meet(&me, id, link).await }),
-        Then::SignOut => run(app, async move {
-            sign_out(&me).await;
-            show(&me, None);
+        then => run(app, async move { carry_on(&me, then).await }),
+    }
+}
+
+/// The steps that take a while, also right after a fresh sign-in.
+async fn carry_on(app: &Rc<App>, then: Then) -> Done {
+    match then.clone() {
+        Then::Join(via) => join(app, via).await,
+        Then::Meet { id, link } => meet(app, id, link).await,
+        Then::SignOut => {
+            sign_out(app).await;
+            show(app, None);
             Ok(())
-        }),
+        }
         Then::Approve(adding) => {
             with(app, |a| a.adding = Some(adding.clone()));
-            run(app, async move { approve(&me, adding).await });
+            approve(app, adding).await
         }
+        Then::Write => {
+            sync(app, true);
+            Ok(())
+        }
+        Then::ReplaceEarlier(call) => replace_earlier(app, call).await,
+        Then::PutBack(call) => fresh(app, put_back(app, call).await, then),
+        Then::SignOutOthers => fresh(app, sign_out_others(app).await, then),
+        Then::Accept { key, found, keep } => fresh(app, accept(app, key, found, keep).await, then),
+        Then::Back(_) | Then::Close | Then::SignIn | Then::FindDevices | Then::UseKey | Then::TurnOnConnect(_) => Ok(()),
     }
 }
 
 pub fn secondary(app: &Rc<App>) {
-    let (step, question) = with(app, |a| (a.step.clone(), a.asks.front().cloned()));
+    let (step, question) = with(app, |a| (a.step.clone(), a.asked().cloned()));
     let me = app.clone();
     match (step, question) {
-        (None, Some(q)) => refuse(app, q),
+        (Some(Step::Open(q)), _) | (None, Some(q)) => refuse(app, q),
         (Some(Step::Browser(cancel)), _) => cancel.store(true, Ordering::Relaxed),
         (Some(Step::FirstOrNext), _) => run(app, async move { first(&me, "tailscale") }),
         (Some(Step::Connecting | Step::Meeting { .. } | Step::WaitingFor { joining: false, .. }), _) => stop_adding(app),
@@ -1310,12 +1601,8 @@ pub fn link(app: &Rc<App>) {
             reject_theirs(app);
             use_key(app);
         }
-        Some(Step::Preview { key, found, .. }) => run(app, async move {
-            if confirm(&me, t("account.new_list.title"), t("account.new_list.others"), t("account.new_list")).await {
-                accept(&me, key, found, true, false).await?;
-            }
-            Ok(())
-        }),
+        Some(Step::Preview { key, found, rows, .. }) => choose_who(app, key, found, rows),
+        Some(Step::NewKey) => show(app, Some(Step::StartAgain { account: false })),
         _ => close(app),
     }
 }
@@ -1360,6 +1647,8 @@ fn agree(app: &Rc<App>, question: Ask) {
             run(app, async move { approve(&me, adding).await });
         }
         Ask::Invited { from, .. } => answer_invite(app, &from, true),
+        Ask::Left { key, .. } => answered(app, &key),
+        Ask::BoxDeleted { call, .. } => again(app, Then::PutBack(call)),
     }
 }
 
@@ -1376,14 +1665,47 @@ fn refuse(app: &Rc<App>, question: Ask) {
             // Paired it stays, as a device of this computer only.
             core(app, json!({"op": "decline", "deviceId": adding.device_id}));
         }
-        Ask::Invited { from, .. } => answer_invite(app, &from, false),
+        Ask::Invited { from, again, .. } => {
+            answer_invite(app, &from, false);
+            if again {
+                // It can be why the box went, and that question may have waited for this answer.
+                look_anew(app);
+            }
+        }
+        Ask::Left { key, id, added, .. } => {
+            answered(app, &key);
+            let me = app.clone();
+            run(app, async move { ask_remove(&me, id, added).await });
+        }
+        Ask::BoxDeleted { revision, .. } => {
+            answered(app, "box");
+            show(app, None);
+            core(app, json!({"op": "box.deleted", "no": revision}));
+            sync(app, false);
+        }
     }
 }
 
+/// Reads the box again even when it has not changed.
+fn look_anew(app: &Rc<App>) {
+    let app = app.clone();
+    glib::spawn_future_local(async move {
+        let _ = off(&app, |s| {
+            s.reset();
+            Ok(())
+        })
+        .await;
+        sync(&app, false);
+    });
+}
+
 fn answer_invite(app: &Rc<App>, from: &str, yes: bool) {
-    answered(app, from);
-    if let Err(code) = op(app, json!({"op": "invite.answer", "deviceId": from, "yes": yes})) {
-        fail(app, &code);
+    match op(app, json!({"op": "invite.answer", "deviceId": from, "yes": yes})) {
+        Ok(_) => {
+            answered(app, from);
+            show(app, None);
+        }
+        Err(code) => fail(app, &code),
     }
 }
 
@@ -1391,10 +1713,64 @@ fn answer_invite(app: &Rc<App>, from: &str, yes: bool) {
 
 /// One at a time; what comes meanwhile runs after it. Offline, the next look or minute tries again.
 fn sync(app: &Rc<App>, write: bool) {
+    let app = app.clone();
+    glib::spawn_future_local(async move { sync_now(&app, write).await });
+}
+
+async fn sync_now(app: &Rc<App>, write: bool) {
     let ready = with(app, |a| {
         a.write_due |= write;
-        let ready = !a.syncing && a.signed_in && a.status.on();
+        // The old list's box is still there and goes first.
+        let ready = !a.syncing && a.signed_in && a.status.on() && a.leaves.is_none();
         a.syncing |= ready;
+        ready
+    });
+    if !ready {
+        return;
+    }
+    let (due, unsaved) = with(app, |a| {
+        a.trouble.clear();
+        (std::mem::take(&mut a.write_due) || a.status.write, a.status.key_unsaved())
+    });
+    let client = app.core.client.clone();
+    let result = off(app, move |s| s.sync(&|c| client.phone(Area::Account, "", &c), due, unsaved)).await;
+    with(app, |a| a.syncing = false);
+    let reached = result.is_ok();
+    match result {
+        Ok(BoxState::Fine) => {
+            with(app, |a| (a.box_gone, a.earlier, a.wants_sign_in) = (false, None, false));
+        }
+        Ok(BoxState::Earlier(call)) => with(app, |a| a.earlier = Some(call)),
+        // `box_lost` says why, and what to do about it.
+        Ok(BoxState::Lost) => {}
+        Ok(BoxState::WentBack) => {
+            // Once can be a restored backup. Again within a day is worth saying.
+            let now = crate::state::now_ms();
+            let last = app.settings.borrow().account_went_back_at;
+            app.update_settings(|s| s.account_went_back_at = now);
+            with(app, |a| a.went_back = last > 0 && now.saturating_sub(last) < 86_400_000);
+        }
+        Err(code) => with(app, |a| {
+            a.write_due |= due;
+            a.wants_sign_in = code == "sign_in_again";
+            if matches!(code.as_str(), "newer" | "state") {
+                a.trouble = words(&code).into();
+            }
+        }),
+    }
+    refresh(app);
+    // Something changed while this ran.
+    if reached && with(app, |a| a.write_due) {
+        sync(app, true);
+    }
+}
+
+/// Somebody deleted the box, or put another in its place: a stolen device can. The service keeps deleted ones for seven days,
+/// and only the person puts one back.
+fn box_lost(app: &Rc<App>, why: String) {
+    let ready = with(app, |a| {
+        let ready = a.signed_in && a.status.on() && !a.looking && a.leaves.is_none() && !a.asks.iter().any(|q| matches!(q, Ask::BoxDeleted { .. }));
+        a.looking |= ready;
         ready
     });
     if !ready {
@@ -1402,38 +1778,61 @@ fn sync(app: &Rc<App>, write: bool) {
     }
     let app = app.clone();
     glib::spawn_future_local(async move {
-        let (due, unsaved) = with(&app, |a| {
-            a.trouble.clear();
-            (std::mem::take(&mut a.write_due) || a.status.write, a.status.key_unsaved())
+        let boxes = off(&app, Service::deleted).await;
+        with(&app, |a| a.looking = false);
+        let Ok(boxes) = boxes else { return };
+        let answer = core(&app, json!({"op": "box.deleted", "boxes": boxes}));
+        if answer["ok"] != true {
+            return;
+        }
+        let found = &answer["found"];
+        if let Some(call) = Signed::read(&found["call"]) {
+            let devices = found["devices"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(str::to_string)).collect();
+            let question = Ask::BoxDeleted { on: found["deletedAt"].as_i64().unwrap_or(0), devices, revision: found["revision"].as_str().unwrap_or_default().to_string(), call };
+            notify(&app, &question.title(), "");
+            ask(&app, question);
+            return;
+        }
+        with(&app, |a| {
+            // No new box while a device asks this computer to its new list, which brings its own.
+            a.box_gone = why == "no_box" && !a.asks.iter().any(Ask::careful);
         });
-        let client = app.core.client.clone();
-        let result = off(&app, move |s| s.sync(&|c| client.phone(Area::Account, "", &c), due, unsaved)).await;
-        with(&app, |a| a.syncing = false);
-        let reached = result.is_ok();
-        match result {
-            Ok(BoxState::Fine) => with(&app, |a| a.box_gone = false),
-            Ok(BoxState::Gone) => with(&app, |a| a.box_gone = true),
-            Ok(BoxState::OtherList) => trouble(&app, "other_list", "account.sign_out", Then::SignOut),
-            Ok(BoxState::WentBack) => {
-                // Once can be a restored backup. Again within a day is worth saying.
-                let now = crate::state::now_ms();
-                let last = app.settings.borrow().account_went_back_at;
-                app.update_settings(|s| s.account_went_back_at = now);
-                with(&app, |a| a.went_back = last > 0 && now.saturating_sub(last) < 86_400_000);
-            }
-            Err(code) => with(&app, |a| {
-                a.write_due |= due;
-                if matches!(code.as_str(), "newer" | "state") {
-                    a.trouble = words(&code).into();
-                }
-            }),
-        }
-        refresh(&app);
-        // Something changed while this ran.
-        if reached && with(&app, |a| a.write_due) {
-            sync(&app, true);
-        }
+        app.queue_render();
     });
+}
+
+/// Then the page shows the list, so that the person can remove the device that did it.
+async fn put_back(app: &Rc<App>, call: Signed) -> Done {
+    off(app, move |s| {
+        s.send_signed(&call)?;
+        s.reset();
+        Ok(())
+    })
+    .await?;
+    answered(app, "box");
+    show(app, None);
+    sync_now(app, true).await;
+    Ok(())
+}
+
+async fn replace_earlier(app: &Rc<App>, call: Option<Signed>) -> Done {
+    let gone = off(app, move |s| {
+        s.delete_box(call.as_ref())?;
+        s.reset();
+        Ok(())
+    })
+    .await;
+    match gone {
+        Err(code) if matches!(code.as_str(), "sign_in_again" | "not_a_writer") => {
+            sign_in_again(app, Then::ReplaceEarlier(None));
+            return Ok(());
+        }
+        other => other?,
+    }
+    with(app, |a| a.earlier = None);
+    show(app, None);
+    sync_now(app, true).await;
+    Ok(())
 }
 
 // ---- Events ----
@@ -1460,7 +1859,7 @@ pub fn on_event(app: &Rc<App>, device_id: &str, what: &str, d: &Value) {
             }
         }
         "invited" => {
-            let question = Ask::Invited { from: id, name };
+            let question = Ask::Invited { from: id, name, again: d["again"] == true };
             notify(app, &question.title(), "");
             ask(app, question);
         }
@@ -1507,6 +1906,12 @@ pub fn on_event(app: &Rc<App>, device_id: &str, what: &str, d: &Value) {
             });
             refresh(app);
         }
+        // Taken off by somebody, and brought back by a list started again with the recovery key.
+        "joined" if d["again"] == true => {
+            refresh(app);
+            app.refresh();
+            notify(app, t("account.back_again"), "");
+        }
         "joined" => joined(app, d["waiting"] == true),
         "added" => {
             // Every device added elsewhere is said out loud, so one nobody expected is noticed.
@@ -1516,19 +1921,44 @@ pub fn on_event(app: &Rc<App>, device_id: &str, what: &str, d: &Value) {
             refresh(app);
         }
         "removed" => {
-            if id == app.core.client.device_id() {
+            answered(app, &format!("left {id}"));
+            let me = id == app.core.client.device_id();
+            if me {
                 notify(app, t("account.removed"), "");
             } else {
                 app.device_removed(&id);
             }
             refresh(app);
-        }
-        "recovery_changed" => {
-            refresh(app);
-            let notice = with(app, |a| a.key_notice(&app.settings.borrow()));
-            if let Some(n) = notice {
-                notify(app, &n.text, "");
+            if !me && d["left"] == true {
+                notify(app, &tf("account.left", &[&name]), "");
+                for b in choices(&d["brought"]) {
+                    if with(app, |a| a.status.members.iter().any(|m| m.id == b.id && !m.this)) {
+                        ask(app, Ask::Left { key: format!("left {}", b.id), name: name.clone(), id: b.id, added: b.name });
+                    }
+                }
             }
+        }
+        "same_id" => {
+            refresh(app);
+            let news = match d["byName"].as_str() {
+                Some(by) => tf("account.second.news", &[&name, by]),
+                None => tf("account.second.news_unknown", &[&name]),
+            };
+            notify(app, &news, "");
+        }
+        "restarted" => {
+            let by = d["by"].as_str().unwrap_or_default();
+            if by != app.core.client.device_id() {
+                let who = with(app, |a| a.status.members.iter().find(|m| m.id == by).map(|m| m.name.clone())).unwrap_or_else(|| t("account.one_of_yours").into());
+                notify(app, &tf("account.restarted", &[&who]), "");
+                with(app, |a| a.restarted = Some(who));
+                refresh(app);
+            }
+        }
+        "box_lost" => box_lost(app, d["why"].as_str().unwrap_or_default().to_string()),
+        "own" | "settings" => {
+            take_own(app);
+            share_own(app);
         }
         "conflict" => {
             with(app, |a| {
@@ -1552,6 +1982,7 @@ fn joined(app: &Rc<App>, waiting: bool) {
     with(app, |a| {
         // Done: nothing left to cancel.
         a.joining = None;
+        a.takes_own |= a.restoring && !waiting;
         a.restoring &= waiting;
     });
     if !app.pairing_open.get() {

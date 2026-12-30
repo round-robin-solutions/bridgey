@@ -33,6 +33,8 @@ pub struct Device {
     pub usual_off: bool,
     /// Paired for a while only.
     pub guest: Option<Guest>,
+    /// Approved for this computer only, and not on the person's list (the Account page).
+    pub only_here: bool,
     pub local: HashMap<String, bool>,
     pub remote: HashMap<String, bool>,
 }
@@ -205,6 +207,8 @@ pub enum Effect {
 pub struct State {
     pub this_id: String,
     pub devices: Vec<Device>,
+    /// The switches as a device that was never changed has them.
+    pub defaults: HashMap<String, bool>,
     pub nearby: Vec<Nearby>,
     pub activity: VecDeque<Activity>,
     pub notifications: VecDeque<PhoneNotice>,
@@ -337,6 +341,7 @@ impl State {
                 by_link: d["pairedBy"] == "invite",
                 usual_off: d["usualFeatures"] == false && d["platform"] != "cli",
                 guest: Guest::read(d.get("guest")),
+                only_here: d["accountScope"] == "device",
                 local: map(d.get("local")),
                 remote: map(d.get("remote")),
                 id,
@@ -344,6 +349,13 @@ impl State {
         }
         devices.sort_by(|a, b| b.connected.cmp(&a.connected).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
         self.devices = devices;
+        self.defaults = map(snap.get("defaults"));
+        // Files that wait to go on, whose events may have been missed.
+        for w in snap["waiting"].as_array().into_iter().flatten() {
+            if let Some(transfer) = w["transfer"].as_u64() {
+                self.file_waits(transfer, w["deviceId"].as_str().unwrap_or_default(), w["name"].as_str().unwrap_or_default().to_string());
+            }
+        }
         self.nearby.clear();
         for n in snap["nearby"].as_array().into_iter().flatten() {
             if n["trusted"].as_bool().unwrap_or(false) {
@@ -365,6 +377,23 @@ impl State {
             if !self.devices.iter().any(|d| &d.id == from && d.connected) {
                 self.ringing_from = None;
             }
+        }
+    }
+
+    /// A file that was cut off and goes on by itself.
+    fn file_waits(&mut self, transfer: u64, device_id: &str, name: String) {
+        let row = match self.transfers.get(&transfer) {
+            Some(row) => *row,
+            None => {
+                let to = self.name_of(device_id);
+                let row = self.add_activity(Direction::Sent, tf("activity.file_to", &[&to]), name, String::new());
+                self.transfers.insert(transfer, row);
+                row
+            }
+        };
+        if let Some(a) = self.activity_mut(row) {
+            a.status = t("file.waiting").into();
+            a.waiting = Some(transfer);
         }
     }
 
@@ -505,19 +534,7 @@ impl State {
             }
             // Not the end: the same transfer goes on by itself when the device is back.
             Event::FileFailed { transfer, device_id, incoming: false, name, reason } if reason == "waiting" => {
-                let row = match self.transfers.get(&transfer) {
-                    Some(row) => *row,
-                    None => {
-                        let to = self.name_of(&device_id);
-                        let row = self.add_activity(Direction::Sent, tf("activity.file_to", &[&to]), name, String::new());
-                        self.transfers.insert(transfer, row);
-                        row
-                    }
-                };
-                if let Some(a) = self.activity_mut(row) {
-                    a.status = t("file.waiting").into();
-                    a.waiting = Some(transfer);
-                }
+                self.file_waits(transfer, &device_id, name);
             }
             Event::FileDone { transfer, device_id, incoming, name, path, .. } => {
                 let row = self.transfers.remove(&transfer);

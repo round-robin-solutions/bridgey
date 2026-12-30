@@ -24,8 +24,8 @@ thread_local! {
 /// Everything the page is drawn from; it is drawn again only when this changes, so a field keeps the keyboard.
 #[derive(Clone, Debug, PartialEq)]
 enum View {
-    TurnOn { title: &'static str, signed_in: Option<String>, google: bool, email: bool, create: bool, tailscale: bool, back: bool, error: String, ready: bool },
-    Card { card: Box<Card>, nearby: Vec<(Option<String>, String, String, u16)>, error: String, working: bool },
+    TurnOn { notices: Vec<Notice>, title: &'static str, signed_in: Option<String>, google: bool, email: bool, create: bool, tailscale: bool, back: bool, error: String, ready: bool },
+    Card { notices: Vec<Notice>, card: Box<Card>, nearby: Vec<(Option<String>, String, String, u16)>, error: String, working: bool },
     Manage { title: String, notices: Vec<Notice>, rows: Vec<Row>, on: bool, by_account: bool, signed_in: bool, services: bool, ready: bool },
 }
 
@@ -56,6 +56,8 @@ pub fn closed() {
 
 fn view(app: &App) -> View {
     let (a, state, settings) = (app.account.borrow(), app.state.borrow(), app.settings.borrow());
+    // What needs the person, also above a question from another device. Their own step has the page to itself.
+    let notices = if a.step.is_none() && !a.save_first() { a.notices(&settings) } else { vec![] };
     if let Some(card) = a.card() {
         let mut nearby = vec![];
         if card.nearby {
@@ -66,13 +68,13 @@ fn view(app: &App) -> View {
             let more: Vec<_> = state.nearby.iter().filter(|n| !nearby.iter().any(|(_, name, ..)| *name == n.name)).map(|n| (n.device_id.clone(), n.name.clone(), n.host.clone(), n.port)).collect();
             nearby.extend(more);
         }
-        return View::Card { card: Box::new(card), nearby, error: a.error.clone(), working: a.working };
+        return View::Card { notices, card: Box::new(card), nearby, error: a.error.clone(), working: a.working };
     }
     if a.manages() {
         return View::Manage {
             title: a.manage_title(),
-            notices: a.notices(&settings),
-            rows: a.rows(&state.devices, &settings),
+            notices,
+            rows: a.rows(&state.devices),
             on: a.status.on(),
             by_account: a.status.by_account(),
             signed_in: a.signed_in,
@@ -82,6 +84,7 @@ fn view(app: &App) -> View {
     }
     let known = a.signed_in && !a.signing_in;
     View::TurnOn {
+        notices,
         title: a.turn_on_title(),
         signed_in: known.then(|| a.signed_email.clone()),
         google: a.services && a.options.google && !known,
@@ -109,9 +112,13 @@ pub fn render(app: &Rc<App>) {
     };
     *p.drawn.borrow_mut() = Some(now.clone());
     clear(&p.content);
+    let (View::TurnOn { notices, .. } | View::Card { notices, .. } | View::Manage { notices, .. }) = &now;
+    for n in notices {
+        p.content.append(&notice(app, n));
+    }
     let focus = match &now {
         View::TurnOn { .. } => turn_on(app, &p.content, &now),
-        View::Card { card, nearby, error, working } => draw_card(app, &p.content, card, nearby, error, *working),
+        View::Card { card, nearby, error, working, .. } => draw_card(app, &p.content, card, nearby, error, *working),
         View::Manage { .. } => {
             manage(app, &p.content, &now);
             None
@@ -181,7 +188,7 @@ fn typed(app: &Rc<App>, entry: &impl IsA<gtk::Editable>, set: fn(&mut Account, S
 }
 
 fn turn_on(app: &Rc<App>, content: &gtk::Box, v: &View) -> Option<gtk::Widget> {
-    let View::TurnOn { title, signed_in, google, email, create, tailscale, back, error, ready } = v else { return None };
+    let View::TurnOn { title, signed_in, google, email, create, tailscale, back, error, ready, .. } = v else { return None };
     content.append(&heading(title));
     let ways = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).build();
     if let Some(who) = signed_in {
@@ -251,7 +258,8 @@ fn turn_on(app: &Rc<App>, content: &gtk::Box, v: &View) -> Option<gtk::Widget> {
 }
 
 fn draw_card(app: &Rc<App>, content: &gtk::Box, c: &Card, nearby: &[(Option<String>, String, String, u16)], error: &str, working: bool) -> Option<gtk::Widget> {
-    content.append(&heading(&c.title));
+    let title = heading(&c.title);
+    content.append(&title);
     if !c.text.is_empty() {
         let l = label(&c.text, &["brand-dim"]);
         l.set_xalign(0.5);
@@ -304,17 +312,19 @@ fn draw_card(app: &Rc<App>, content: &gtk::Box, c: &Card, nearby: &[(Option<Stri
     }
     if !c.choices.is_empty() {
         let group = adw::PreferencesGroup::new();
-        for (id, name) in &c.choices {
-            let row = adw::SwitchRow::builder().title(super::prefs::esc(name)).active(!app.account.borrow().skip.contains(id)).build();
-            let (me, id) = (app.clone(), id.clone());
-            row.connect_active_notify(move |r| {
+        for choice in &c.choices {
+            let check = gtk::CheckButton::builder().active(app.account.borrow().chosen.contains(&choice.id)).sensitive(!choice.off).valign(gtk::Align::Center).build();
+            let (me, id) = (app.clone(), choice.id.clone());
+            check.connect_toggled(move |c| {
                 let mut a = me.account.borrow_mut();
-                if r.is_active() {
-                    a.skip.remove(&id);
+                if c.is_active() {
+                    a.chosen.insert(id.clone());
                 } else {
-                    a.skip.insert(id.clone());
+                    a.chosen.remove(&id);
                 }
             });
+            let row = adw::ActionRow::builder().title(super::prefs::esc(&choice.name)).subtitle(super::prefs::esc(&choice.detail)).activatable_widget(&check).build();
+            row.add_prefix(&check);
             group.add(&row);
         }
         content.append(&group);
@@ -386,6 +396,11 @@ fn draw_card(app: &Rc<App>, content: &gtk::Box, c: &Card, nearby: &[(Option<Stri
         buttons.append(&b);
         focus = focus.or(Some(b.upcast()));
     }
+    if c.careful {
+        // Nothing is answered by the next key: the keyboard goes to the title, which a screen reader reads.
+        title.set_focusable(true);
+        focus = Some(title.upcast());
+    }
     content.append(&buttons);
     if !c.link.is_empty() {
         let b = flat(c.link);
@@ -405,8 +420,8 @@ fn notice(app: &Rc<App>, n: &Notice) -> gtk::Box {
     row.append(&text);
     if let Some((words, fix)) = &n.fix {
         let b = text_button(words);
-        let (me, fix) = (app.clone(), *fix);
-        b.connect_clicked(move |_| flow::fix(&me, fix));
+        let (me, fix) = (app.clone(), fix.clone());
+        b.connect_clicked(move |_| flow::fix(&me, fix.clone()));
         row.append(&b);
     }
     if let Some(which) = n.close {
@@ -426,15 +441,12 @@ fn icon(platform: &str) -> &'static str {
 }
 
 fn manage(app: &Rc<App>, content: &gtk::Box, v: &View) {
-    let View::Manage { title, notices, rows, on: listed, by_account, signed_in, services, ready } = v else { return };
-    for n in notices {
-        content.append(&notice(app, n));
-    }
+    let View::Manage { title, rows, on: listed, by_account, signed_in, services, ready, .. } = v else { return };
     let group = adw::PreferencesGroup::builder().title(super::prefs::esc(title)).build();
     for r in rows {
         let row = adw::ActionRow::builder().title(super::prefs::esc(&r.name)).subtitle(super::prefs::esc(&r.detail)).build();
         row.add_prefix(&gtk::Image::from_icon_name(icon(&r.platform)));
-        if let Some(words) = r.add {
+        if let Some(words) = &r.add {
             let b = text_button(words);
             b.set_sensitive(*ready);
             b.update_property(&[gtk::accessible::Property::Label(&format!("{words}: {}", r.name))]);

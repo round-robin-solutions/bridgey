@@ -29,6 +29,8 @@ public sealed partial class AccountViewModel : ObservableObject
 
     private JsonNode? _status;
     private List<Member> _members = [];
+    /// <summary>Devices that claim the ID of another one. Shown, and never trusted.</summary>
+    private List<Double> _doubles = [];
     private SignInOptions _options = new(true, true, 1);
     private AccountCard? _card;
     /// <summary>Questions from other devices, oldest first; each waits until the person's own step is done.</summary>
@@ -42,6 +44,18 @@ public sealed partial class AccountViewModel : ObservableObject
     private bool _boxGone;
     private bool _wentBack;
     private bool _conflict;
+    /// <summary>The account still has the box of the list this PC left behind when it started again.</summary>
+    private bool _earlier;
+    /// <summary>The service wants a fresh sign-in before it takes a first box.</summary>
+    private bool _wantsSignIn;
+    /// <summary>Who started the list again with the recovery key; said once.</summary>
+    private string? _restarted;
+    /// <summary>
+    /// The deletion of the box of a list left behind, signed while this PC was still on it. Sent once the new recovery key
+    /// is saved, and never written down.
+    /// </summary>
+    private SignedCall? _leaves;
+    private bool _looking;
     private string _home = "";
     /// <summary>Requests at the service among the questions.</summary>
     private readonly HashSet<string> _requests = [];
@@ -62,7 +76,9 @@ public sealed partial class AccountViewModel : ObservableObject
 
     private sealed record Place(string Name, string? Platform, string Host, ushort Port);
 
-    private sealed record Member(string Id, string Name, string? Platform, string Entry, long AddedAt, bool Self);
+    private sealed record Member(string Id, string Name, string? Platform, string Entry, long AddedAt, bool Self, string? AdderLeft);
+
+    private sealed record Double(string Entry, string Name, string? Platform, string? ById, string? ByName);
 
     /// <summary>This PC is on its way to a list.</summary>
     private sealed class Joining(string via)
@@ -95,9 +111,10 @@ public sealed partial class AccountViewModel : ObservableObject
         _host = host;
         Enabled = enabled ?? Edition.AccountsEnabled;
         if (!Enabled) return;
-        settings.MutedAppsChanged += ShareApps;
+        settings.MutedAppsChanged += ShareOwn;
         if (service is null) return;
         _box = new AccountBox(Core, service);
+        service.Sign = SignCall;
         service.Ended += () => owner.Post(() =>
         {
             _box.Reset();
@@ -145,8 +162,15 @@ public sealed partial class AccountViewModel : ObservableObject
     private bool ByAccount => Uses("account");
     private string Recovery => Read.Text(_status?["recovery"]) ?? "none";
 
-    public AccountCard Card => _card ?? (_asks.Count > 0 ? _asks[0].Card : AccountCard.None);
-    public bool ShowsCard => _card is not null || _asks.Count > 0;
+    private bool KeyUnsaved => IsOn && Recovery == "unsaved";
+
+    /// <summary>The person's own step, then a key that is still to be saved, then what other devices ask.</summary>
+    public AccountCard Card => _card ?? (KeyUnsaved ? _saveFirst ??= SaveFirst() : Asked ?? AccountCard.None);
+    private AccountCard? _saveFirst;
+    /// <summary>The oldest question that shows by itself. A careful one waits among the notices until the person opens it.</summary>
+    private AccountCard? Asked => _asks.FirstOrDefault(q => !q.Card.Careful).Card;
+    public bool ShowsCard => _card is not null || KeyUnsaved || Asked is not null;
+    public bool ShowsNotices => _card is null && !KeyUnsaved;
     public bool ShowsManage => !ShowsCard && !_signingIn && State is "on" or "device";
     public bool ShowsTurnOn => !ShowsCard && !ShowsManage;
 
@@ -208,7 +232,7 @@ public sealed partial class AccountViewModel : ObservableObject
     public string SignInText => ByAccount ? "Sign in" : "Add an account";
 
     /// <summary>One line on Home while something about the account waits for the person.</summary>
-    public string HomeText => _asks.Count > 0 ? _asks[0].Card.Title : _card is null ? _home : "";
+    public string HomeText => KeyUnsaved ? "Save your recovery key" : _asks.Count > 0 ? _asks[0].Card.Title : _card is null ? _home : "";
     public bool HasHomeText => HomeText.Length > 0;
 
     private void Changed()
@@ -238,14 +262,17 @@ public sealed partial class AccountViewModel : ObservableObject
         foreach (var m in _members)
         {
             var paired = _owner.Devices.FirstOrDefault(d => d.Id == m.Id);
-            var detail = m.Self ? "This PC" : paired?.IsConnected == true ? "Connected" : m.AddedAt > 0 ? $"Added {AccountText.Date(m.AddedAt)}" : "";
-            devices.Add(new AccountDevice(m.Id, paired?.Name is { Length: > 0 } name ? name : m.Name, detail, AccountText.Glyph(m.Platform), m.Self ? null : () => Run(() => RemoveAsync(m.Id, m.Name)), "", null));
+            var detail = m.Self ? "This PC" : m.AdderLeft is { } adder ? $"Added by {adder}, which left by itself" : paired?.IsConnected == true ? "Connected" : m.AddedAt > 0 ? $"Added {AccountText.Date(m.AddedAt)}" : "";
+            devices.Add(new AccountDevice(m.Id, m.Name, detail, AccountText.Glyph(m.Platform), m.Self ? null : () => Run(() => RemoveAsync(m.Id, m.Name)), "", null));
         }
+        foreach (var d in _doubles)
+            devices.Add(new AccountDevice(d.Entry, $"A second {d.Name}", NotTrusted(d.ByName), AccountText.Glyph(d.Platform),
+                () => Run(() => TakeOffAsync("entry", d.Entry, $"the second {d.Name}", null)),
+                d.ById is null || d.ByName is null ? "" : $"Remove {d.ByName}", d is { ById: { } by, ByName: { } adder } ? () => Run(() => RemoveAsync(by, adder)) : null));
         if (IsOn)
             foreach (var d in MayAdd())
             {
-                var here = _settings.Values.AccountOnlyHere.Contains(d.Id);
-                devices.Add(new AccountDevice(d.Id, d.Name, "Only this PC", AccountText.Glyph(d.Platform), null, here ? "Trust on all my devices" : "Add", () => Run(() => here ? TrustEverywhereAsync(d) : InviteAsync([d]))));
+                devices.Add(new AccountDevice(d.Id, d.Name, "Only this PC", AccountText.Glyph(d.Platform), null, d.OnlyHere ? "Trust on all my devices" : "Add", () => Run(() => d.OnlyHere ? TrustEverywhereAsync(d) : InviteAsync([d]))));
             }
 
         if (IsOn)
@@ -255,42 +282,29 @@ public sealed partial class AccountViewModel : ObservableObject
         Fill(Devices, devices, d => $"{d.Id}|{d.Name}|{d.Detail}|{d.AddText}");
         var notices = new List<AccountNotice>();
         _home = "";
-        if (IsOn) AddNotices(notices);
+        foreach (var (_, card) in _asks.Where(q => q.Card.Careful)) notices.Add(new(card.Title, "Answer", () => Show(card)));
+        if (IsOn && Asked is null) AddNotices(notices);
         Fill(Notices, notices, n => $"{n.Text}|{n.Button}");
     }
 
+    private static string NotTrusted(string? by) => by is null ? "Not trusted" : $"Added by {by}. Not trusted.";
+
     private void AddNotices(List<AccountNotice> notices)
     {
-        if (KeyNotice() is { } key) notices.Add(key);
-        if (Recovery == "unsaved") notices.Add(new("Your recovery key was not saved.", "Make a new one", NewKey));
-        // These two can cost the person their devices, so Home says them too.
-        if (notices.Count > 0) _home = notices[0].Text;
+        if (_restarted is { } who) notices.Add(new($"{who} made a new recovery key. The old one no longer works.", "", null, () => { _restarted = null; Changed(); }));
+        if (AccountBox.Is(_status, "full")) notices.Add(new("Your list is full. Remove the device that is filling it, or start again with your recovery key.", "Use my recovery key", () => Run(UseKey)));
+        // These can cost the person their devices, so Home says them too.
+        if (_asks.Count == 0 && notices.Count > 0) _home = notices[0].Text;
         if (HasServices && !SignedIn && _settings.Values.AccountSignInEnded) notices.Add(new("This PC was signed out.", "Sign in", SignInAgain));
         foreach (var name in _differs) notices.Add(new($"{name} was set up again. Pair it with this PC again.", "", null, () => { _differs.Remove(name); Changed(); }));
         if (_trouble.Length > 0) notices.Add(new(_trouble, "", null));
         if (AccountBox.Is(_status, "keyMissing")) notices.Add(new("Open Bridgey on another of your devices to finish adding this PC.", "", null));
         if (AccountBox.Is(_status, "unconfirmed")) notices.Add(new("Check this list. No other device has confirmed it yet.", "", null));
         if (_boxGone) notices.Add(new("The copy of your devices on the account is gone.", "Make it again", () => Run(RemakeBoxAsync)));
+        if (_earlier) notices.Add(new("This account still has your earlier list.", "Replace it", () => Run(() => ReplaceEarlierAsync(Call(_box?.Replaces)))));
+        if (_wantsSignIn) notices.Add(new("Sign in again to keep a copy on your account.", "Sign in", () => AskWho(() => SyncAsync(true))));
         if (_wentBack) notices.Add(new("The account on the server went back to an older copy.", "", null, () => { _wentBack = false; Changed(); }));
         if (_conflict) notices.Add(new("Another device started a new list at the same time. This PC kept the first one.", "", null, () => { _conflict = false; Changed(); }));
-    }
-
-    /// <summary>A recovery key made on another device: who, when the old one stops, and Remove for that device.</summary>
-    private AccountNotice? KeyNotice()
-    {
-        if (_status?["recoveryNotice"] is not JsonObject notice) return null;
-        var ends = notice["endsAt"] is JsonValue v && v.TryGetValue<long>(out var at) ? at : 0;
-        if (_settings.Values.AccountKeyNoticeSeen == ends) return null;
-        var by = notice["by"] is JsonObject o ? Read.Text(o["deviceId"]) ?? Read.Text(o["entry"]) : Read.Text(notice["by"]);
-        var maker = _members.FirstOrDefault(m => m.Id == by || m.Entry == by);
-        void Close()
-        {
-            _settings.Values.AccountKeyNoticeSeen = ends;
-            _settings.Save();
-            Changed();
-        }
-        if (maker is null or { Self: true }) return new($"Your old recovery key stops on {AccountText.Date(ends)}.", "", null, Close);
-        return new($"{maker.Name} made a new recovery key. The old one stops on {AccountText.Date(ends)}.", $"Remove {maker.Name}", () => Run(() => RemoveAsync(maker.Id, maker.Name)), Close);
     }
 
     /// <summary>Paired with this PC and not on the list, to offer. bridgey_core refuses the others itself: never a server, a guest, or a device by a link without its usual features.</summary>
@@ -313,6 +327,16 @@ public sealed partial class AccountViewModel : ObservableObject
         try { return JsonNode.Parse(_client.Phone(PhoneArea.Account, "", command.ToJsonString())) as JsonObject ?? Failed("invalid"); }
         catch (Exception e) when (e is BridgeyException or JsonException) { return Failed("stopped"); }
     }
+
+    private SignedCall? SignCall(string method, string path, string body)
+    {
+        var answer = Core(new JsonObject { ["op"] = "box.call", ["method"] = method, ["path"] = path, ["body"] = body });
+        return AccountBox.Is(answer, "ok") ? new SignedCall(method, path, body, Read.Text(answer["writer"]) ?? "", Read.Text(answer["signature"]) ?? "") : null;
+    }
+
+    /// <summary>A call bridgey_core made and signed whole.</summary>
+    private static SignedCall? Call(JsonNode? c) => c is JsonObject && Read.Text(c["method"]) is { } method && Read.Text(c["path"]) is { } path
+        ? new SignedCall(method, path, Read.Text(c["body"]) ?? "", Read.Text(c["writer"]) ?? "", Read.Text(c["signature"]) ?? "") : null;
 
     private static JsonObject Failed(string error) => new() { ["ok"] = false, ["error"] = error };
 
@@ -341,54 +365,100 @@ public sealed partial class AccountViewModel : ObservableObject
         if (AccountBox.Is(answer, "ok"))
         {
             _status = answer["status"]?.DeepClone();
-            _members = answer["trust"]?["members"] is JsonArray list ? [.. list.Select(Listed).OfType<Member>().OrderByDescending(m => m.Self).ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase)] : [];
+            var trust = answer["trust"];
+            _members = trust?["members"] is JsonArray list ? [.. list.Select(Listed).OfType<Member>().OrderByDescending(m => m.Self).ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase)] : [];
+            _doubles = trust?["doubles"] is JsonArray twice ? [.. twice.OfType<JsonObject>().Where(d => Read.Text(d["entry"]) is not null).Select(d => new Double(Read.Text(d["entry"])!, Read.Text(d["name"]) ?? "device",
+                Read.Text(d["platform"]), _members.FirstOrDefault(m => m.Id == Read.Text(d["addedBy"]) && !m.Self)?.Id, Read.Text(d["addedByName"])))] : [];
         }
         Changed();
-        Apps();
+        Own();
     }
 
-    // App choices. Settings go over the list by themselves (bridgey_core); which apps are muted here is this PC's own data.
+    // This PC's own data: which apps are muted, and each device's switches set by hand. Settings go over the list by
+    // themselves (bridgey_core).
+
+    /// <summary>
+    /// The switches in Settings > Devices that come back on a PC that is set up again. Not the ones that show or control a
+    /// screen, and not calls, contacts and call history, which the phone has to allow for each PC, as on the Mac.
+    /// </summary>
+    private static readonly string[] Kept = ["clipboard", "files", "battery", "find_device", "ping", "notifications", "links", "media", "settings_sync_draft1", "sms_draft1"];
 
     /// <summary>This PC was set up again: the choices of the person's newest other PC come first.</summary>
-    private bool _takesApps;
+    private bool _takesOwn;
 
-    private void Apps()
+    private void Own()
     {
-        TakeApps();
-        ShareApps();
+        TakeOwn();
+        ShareOwn();
     }
 
-    private void TakeApps()
+    private void TakeOwn()
     {
-        if (!_takesApps || !IsOn) return;
+        if (!_takesOwn || !IsOn) return;
         var data = Core(new JsonObject { ["op"] = "data" });
         // Just joined: what the others have is still on its way.
         if (!AccountBox.Is(data, "ok") || AccountBox.Is(data, "pending")) return;
-        _takesApps = false;
-        var theirs = _members.Where(m => !m.Self && m.Platform == "windows").OrderByDescending(m => m.AddedAt).Select(m => data["own"]?[m.Id]?["apps"]).OfType<JsonObject>().FirstOrDefault();
-        foreach (var package in theirs?.Where(a => a.Value is JsonValue v && v.TryGetValue<bool>(out var shown) && !shown).Select(a => a.Key).ToList() ?? []) _owner.Notifications.TakeMuted(package);
+        try { TakeOwn(data); }
+        // Only now: each switch set there would share this PC's half-taken choices.
+        finally { _takesOwn = false; }
     }
 
-    private void ShareApps()
+    private void TakeOwn(JsonObject data)
     {
-        if (!IsOn || _takesApps) return;
-        var there = Core(new JsonObject { ["op"] = "data" })["own"]?[_client.DeviceId] as JsonObject;
-        HashSet<string> known = there?["apps"] is JsonObject apps ? [.. apps.Select(a => a.Key)] : [];
+        var own = data["own"] as JsonObject;
+        var before = own?[_client.DeviceId] as JsonObject
+            ?? _members.Where(m => !m.Self && m.Platform == "windows").OrderByDescending(m => m.AddedAt).Select(m => own?[m.Id]).OfType<JsonObject>().FirstOrDefault();
+        if (before is null) return;
+        foreach (var (package, shown) in Choices(before["apps"]))
+            if (!shown) _owner.Notifications.TakeMuted(package);
+        var made = Switches();
+        foreach (var m in _members.Where(m => !m.Self))
+            foreach (var (key, on) in Choices((before["switches"] as JsonObject)?[m.Id]))
+                if (Kept.Contains(key) && !made.ContainsKey((m.Id, key))) _owner.SetDeviceFeature(m.Id, key, on);
+    }
+
+    private static List<(string Key, bool On)> Choices(JsonNode? map) =>
+        map is JsonObject o ? [.. o.Where(c => c.Value is JsonValue v && v.TryGetValue<bool>(out _)).Select(c => (c.Key, c.Value!.GetValue<bool>()))] : [];
+
+    /// <summary>What the person chose for one listed device: a switch that is not where the default has it.</summary>
+    private SortedDictionary<(string Device, string Key), bool> Switches()
+    {
+        var made = new SortedDictionary<(string, string), bool>();
+        Snapshot now;
+        try { now = _client.Snapshot(); }
+        catch (BridgeyException) { return made; }
+        foreach (var d in now.Devices.Where(d => _members.Any(m => m.Id == d.DeviceId)))
+            foreach (var key in Kept)
+                if (d.Local.TryGetValue(key, out var on) && on != now.Defaults.GetValueOrDefault(key)) made[(d.DeviceId, key)] = on;
+        return made;
+    }
+
+    internal void ShareOwn()
+    {
+        if (!Enabled || !IsOn || _takesOwn) return;
+        var data = Core(new JsonObject { ["op"] = "data" });
+        if (!AccountBox.Is(data, "ok") || AccountBox.Is(data, "pending")) return;
+        var there = (data["own"] as JsonObject)?[_client.DeviceId] as JsonObject;
+        var switches = new JsonObject();
+        foreach (var device in Switches().GroupBy(c => c.Key.Device))
+            switches[device.Key] = new JsonObject(device.Select(c => KeyValuePair.Create(c.Key.Key, (JsonNode?)c.Value)));
         var muted = _settings.Values.MutedApps.Where(IsPackage).Order(StringComparer.Ordinal).ToList();
-        // One device's own data has 4 KB on the list.
-        while (muted.Sum(p => p.Length + 9) > 3_000) muted.RemoveRange(muted.Count / 2, muted.Count - muted.Count / 2);
-        if (known.SetEquals(muted)) return;
+        // One device's own data has 4 KB on the list, and bridgey_core adds its part. The apps go first.
+        while (muted.Count > 0 && muted.Sum(p => p.Length + 9) + switches.ToJsonString().Length > 3_000) muted.RemoveRange(muted.Count / 2, muted.Count - muted.Count / 2);
+        if (switches.ToJsonString().Length > 3_000) switches = new JsonObject();
+        var apps = new JsonObject(muted.Select(p => KeyValuePair.Create(p, (JsonNode?)JsonValue.Create(false))));
+        if (JsonNode.DeepEquals(there?["apps"] ?? new JsonObject(), apps) && JsonNode.DeepEquals(there?["switches"] ?? new JsonObject(), switches)) return;
         var own = there?.DeepClone() as JsonObject ?? new JsonObject();
         // What this PC keeps different is bridgey_core's part; it puts that back itself.
         own.Remove("keeps");
-        own["apps"] = new JsonObject(muted.Select(p => KeyValuePair.Create(p, (JsonNode?)JsonValue.Create(false))));
+        (own["apps"], own["switches"]) = (apps, switches);
         Core(new JsonObject { ["op"] = "own.put", ["data"] = own });
     }
 
     private static bool IsPackage(string name) => name.Length is > 0 and <= 255 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
     private static Member? Listed(JsonNode? m) => Read.Text(m?["deviceId"]) is { } id
-        ? new Member(id, Read.Text(m!["name"]) ?? "A device", Read.Text(m["platform"]), Read.Text(m["entry"]) ?? "", m["addedAt"] is JsonValue v && v.TryGetValue<long>(out var at) ? at : 0, AccountBox.Is(m, "self"))
+        ? new Member(id, Read.Text(m!["name"]) ?? "A device", Read.Text(m["platform"]), Read.Text(m["entry"]) ?? "", m["addedAt"] is JsonValue v && v.TryGetValue<long>(out var at) ? at : 0, AccountBox.Is(m, "self"), AccountBox.Is(m, "adderLeft") ? Read.Text(m["addedByName"]) ?? "a device" : null)
         : null;
 
     /// <summary>
@@ -575,21 +645,59 @@ public sealed partial class AccountViewModel : ObservableObject
 
     public void Google() => Run(async () =>
     {
+        if (await InBrowserAsync()) await SignedInAsync();
+    });
+
+    /// <summary>False when the person cancelled.</summary>
+    private async Task<bool> InBrowserAsync()
+    {
         using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-        var card = new AccountCard { Title = "Finish signing in in your browser", Busy = true, Secondary = "Cancel" };
         // Cancel has to work while this step runs, so it does not go through Run.
         _cancelBrowser = cancel;
-        Show(card);
+        Show(new AccountCard { Title = "Finish signing in in your browser", Busy = true, Secondary = "Cancel" });
         try { await _service!.BrowserAsync(_host!.OpenBrowser, cancel.Token); }
         catch (OperationCanceledException)
         {
             Show(null);
-            return;
+            return false;
         }
         finally { _cancelBrowser = null; }
         _host!.Show();
-        await SignedInAsync();
-    });
+        return true;
+    }
+
+    /// <summary>Work the service may want a fresh sign-in for: then the person says who they are, and it goes on.</summary>
+    private async Task FreshAsync(Func<Task> work)
+    {
+        try { await work(); }
+        catch (AccountException e) when (e.Code == "sign_in_again") { AskWho(work); }
+    }
+
+    private void AskWho(Func<Task> then)
+    {
+        var browser = _service!.ByBrowser;
+        Show(new AccountCard
+        {
+            Title = "Sign in again",
+            Text = _service.Email,
+            Field = browser ? "" : "Password",
+            Secret = true,
+            Primary = browser ? "Continue with Google" : "Continue",
+            OnPrimary = async card =>
+            {
+                if (browser)
+                {
+                    if (!await InBrowserAsync()) return;
+                }
+                else await _service.PasswordAsync(_service.Email, card.Value);
+                _wantsSignIn = false;
+                Show(null);
+                await then();
+            },
+            Secondary = "Cancel",
+            OnSecondary = _ => Close(),
+        });
+    }
 
     private CancellationTokenSource? _cancelBrowser;
 
@@ -618,7 +726,7 @@ public sealed partial class AccountViewModel : ObservableObject
             if (Recovery == "none")
             {
                 var (there, _) = await _service!.BoxAsync(null);
-                if (there is null) await StepUpAsync();
+                if (there is null) StepUp();
                 else OtherList();
                 return;
             }
@@ -646,7 +754,7 @@ public sealed partial class AccountViewModel : ObservableObject
         var answer = Do("start", ("via", via));
         _restoring = false;
         Refresh();
-        if (Read.Text(answer["recoveryKey"]) is { } key) ShowKey(key, offer: true);
+        if (Read.Text(answer["recoveryKey"]) is { } key) ShowKey(key, first: true);
         else Offer();
         return Task.CompletedTask;
     }
@@ -697,30 +805,96 @@ public sealed partial class AccountViewModel : ObservableObject
 
     // The recovery key
 
-    /// <summary>Shown once. The key lives only in this card, and is gone when the card is.</summary>
-    private void ShowKey(string key, bool offer) => Show(new AccountCard
+    private const string WhyKey = "If a device is stolen, this key is how you take your devices back. We do not have it.";
+
+    /// <summary>
+    /// The key, with one way on: its last four characters. It lives only in this card, and bridgey_core keeps it until then,
+    /// so closing Bridgey here loses nothing.
+    /// </summary>
+    /// <param name="first">Of a new list, so the other devices are offered next. A list started again asks them itself.</param>
+    private void ShowKey(string key, bool first = false)
+    {
+        // The next reminder comes in a day, not at once.
+        _settings.Values.AccountKeyAskedAt = DateTimeOffset.UtcNow;
+        _settings.Save();
+        Show(new AccountCard
+        {
+            Title = "Save your recovery key",
+            Text = WhyKey,
+            Key = [.. key.Split('-')],
+            Field = "Last four characters",
+            Primary = "Done",
+            OnPrimary = card =>
+            {
+                if (AccountText.LastFour(card.Value) != AccountText.LastFour(key))
+                {
+                    card.Error = "These are not the last four characters.";
+                    return Task.CompletedTask;
+                }
+                Do("recovery.saved");
+                Show(null);
+                Refresh();
+                if (first) Offer();
+                // Not waited for: the next step must not hang on the network.
+                _ = KeySavedAsync();
+                return Task.CompletedTask;
+            },
+        });
+    }
+
+    /// <summary>Bridgey was closed before the key was saved: this comes before everything else on the page.</summary>
+    private AccountCard SaveFirst() => new()
     {
         Title = "Save your recovery key",
-        Text = "We cannot recover it for you.",
-        Key = [.. key.Split('-')],
-        Field = "Last four characters",
-        Primary = "Done",
-        OnPrimary = card =>
+        Text = WhyKey,
+        Primary = "Show the key",
+        OnPrimary = async _ =>
         {
-            if (AccountText.LastFour(card.Value) != AccountText.LastFour(key))
-            {
-                card.Error = "These are not the last four characters.";
-                return Task.CompletedTask;
-            }
-            Do("recovery.saved");
-            Show(null);
-            Refresh();
-            if (offer) Offer();
-            // Not waited for: the next step must not hang on the network.
-            _ = SyncAsync(true);
-            return Task.CompletedTask;
+            if (!await UnlockAsync("Show your recovery key")) return;
+            ShowKey(Read.Text(Do("recovery.show", ("unlocked", true))["recoveryKey"]) ?? throw new AccountException("invalid"));
         },
-    });
+    };
+
+    /// <summary>The first box waited for the key. The box of a list left behind goes only now, and makes room for it.</summary>
+    private async Task KeySavedAsync()
+    {
+        if (_leaves is not { } call)
+        {
+            await SyncAsync(true);
+            return;
+        }
+        if (KeyUnsaved || !SignedIn || _syncing) return;
+        _syncing = true;
+        try
+        {
+            await _service!.DeleteBoxAsync(call);
+            _leaves = null;
+        }
+        catch (AccountException e)
+        {
+            // Offline: again in a minute. Anything else: somebody wrote the old box meanwhile, and the page offers to
+            // replace it.
+            if (e.Code is not ("offline" or "unavailable" or "slow_down" or "signed_out")) _leaves = null;
+            if (_leaves is not null) return;
+        }
+        finally { _syncing = false; }
+        _box!.Reset();
+        await SyncAsync(true);
+    }
+
+    /// <param name="call">Signed for the earlier list. Null right after a fresh sign-in, which does the same.</param>
+    private async Task ReplaceEarlierAsync(SignedCall? call)
+    {
+        try { await _service!.DeleteBoxAsync(call); }
+        catch (AccountException e) when (e.Code is "sign_in_again" or "not_a_writer")
+        {
+            AskWho(() => ReplaceEarlierAsync(null));
+            return;
+        }
+        _earlier = false;
+        _box!.Reset();
+        await SyncAsync(true);
+    }
 
     public void CopyKey() => _host?.CopySecret(string.Join('-', Card.Key));
 
@@ -739,31 +913,55 @@ public sealed partial class AccountViewModel : ObservableObject
     public void NewKey() => Show(new AccountCard
     {
         Title = "New recovery key",
-        Text = "Without the old key, it still works for 7 days.",
-        Field = "Old recovery key, if you have it",
+        Field = "Your recovery key now",
         Primary = "Continue",
         OnPrimary = async card =>
         {
             var old = card.Value.Trim();
-            if (old.Length > 0) Do("recovery.check", ("recoveryKey", old));
+            Do("recovery.check", ("recoveryKey", old));
             if (!await UnlockAsync("Make a new recovery key")) return;
-            var answer = old.Length > 0 ? Do("recovery.new", ("oldKey", old), ("unlocked", true)) : Do("recovery.new", ("unlocked", true));
-            ShowKey(Read.Text(answer["recoveryKey"]) ?? throw new AccountException("invalid"), offer: false);
+            ShowKey(Read.Text(Do("recovery.new", ("oldKey", old), ("unlocked", true))["recoveryKey"]) ?? throw new AccountException("invalid"));
+        },
+        Secondary = "Cancel",
+        OnSecondary = _ => Close(),
+        Link = "I do not have it",
+        OnLink = _ =>
+        {
+            StartAgain("Start your list again?");
+            return Task.CompletedTask;
+        },
+    });
+
+    /// <summary>
+    /// Without the present key nobody can tell this PC from a stolen one, so it starts a list of its own and every other
+    /// device asks its person. The same when a list that began with Tailscale gets an account.
+    /// </summary>
+    private void StartAgain(string title) => Show(new AccountCard
+    {
+        Title = title,
+        Text = "Each of your other devices will ask you once.",
+        Primary = "Continue",
+        OnPrimary = async _ =>
+        {
+            SignedCall? leaves = null;
+            if (ByAccount && SignedIn)
+            {
+                // The deletion is signed while this PC is still on the old list, and sent after the new key is saved.
+                var (box, _) = await _service!.BoxAsync(null);
+                if (box is not null) leaves = SignCall("DELETE", "/v1/account", new JsonObject { ["revision"] = box.Revision }.ToJsonString());
+            }
+            if (!await UnlockAsync("Start your list again")) return;
+            var answer = Do("recovery.new", ("unlocked", true));
+            _leaves = leaves;
+            _box?.Reset();
+            Refresh();
+            ShowKey(Read.Text(answer["recoveryKey"]) ?? throw new AccountException("invalid"));
         },
         Secondary = "Cancel",
         OnSecondary = _ => Close(),
     });
 
-    /// <summary>From Tailscale alone to an account: the same list, now with a recovery key and a box.</summary>
-    private async Task StepUpAsync()
-    {
-        if (!await UnlockAsync("Add your account"))
-        {
-            if (_card is null or { Busy: true }) Show(null);
-            return;
-        }
-        ShowKey(Read.Text(Do("recovery.new", ("unlocked", true))["recoveryKey"]) ?? throw new AccountException("invalid"), offer: false);
-    }
+    private void StepUp() => StartAgain("Add your account?");
 
     // This PC joins
 
@@ -792,6 +990,12 @@ public sealed partial class AccountViewModel : ObservableObject
         {
             var offer = Do("request.make", ("link", Read.Text(made["link"])));
             joining.Approval = (await _service!.AskAsync(Read.Text(offer["offer"]) ?? "", joining.Cancel.Token)).Id;
+        }
+        catch (AccountException e) when (e.Code == "sign_in_again")
+        {
+            StopJoining();
+            AskWho(AskAsync);
+            return;
         }
         catch (AccountException e)
         {
@@ -957,62 +1161,119 @@ public sealed partial class AccountViewModel : ObservableObject
     private async Task PreviewAsync(string key)
     {
         Do("recovery.check", ("recoveryKey", key));
-        var (box, _) = await _service!.BoxAsync(null);
-        if (box is null) throw new AccountException("no_box");
-        LockedBox use = box;
-        JsonObject found;
-        var clean = false;
-        try { found = Do("restore", ("recoveryKey", key), ("box", use.Box), ("revision", use.Revision)); }
-        catch (AccountException e) when (e.Code is "wrong_key" or "cannot_open")
+        var (box, found) = await OpensAsync(key);
+        // On the list already, or without a box, all the key can do is start it again.
+        if (IsOn || box.Box.Length == 0)
         {
-            // Someone with a listed device may have replaced the key: an older copy still opens, and then only a new
-            // list with this PC alone is safe.
-            if (await OlderAsync(key) is not { } older) throw;
-            (use, found, clean) = (older.Box, older.Found, true);
+            ChooseWho(key, box, found);
+            return;
         }
-        var names = found["devices"] is JsonArray list ? list.Select(d => Read.Text((d as JsonObject)?["name"]) ?? Read.Text(d)).OfType<string>().ToList() : [];
         var changed = found["lastChange"] is JsonValue v && v.TryGetValue<long>(out var at) ? AccountText.Date(at) : "";
         Show(new AccountCard
         {
-            Title = clean ? "Your key opens an older copy only" : "Restore these devices?",
-            Text = clean ? "This PC starts a new list, and every other device has to join again." : changed.Length > 0 ? $"Last changed {changed}" : "",
-            Lines = names,
-            Primary = clean ? "Start a new list" : "Restore",
-            OnPrimary = async _ =>
-            {
-                // The copy there now was locked with another key and only goes when the person says so, before anything changes.
-                if (clean && (_host is null || !await _host.ConfirmAsync("Replace the copy on the account?", "It was made with another recovery key.", "Replace"))) return;
-                await AcceptAsync(key, use, clean, replace: clean);
-            },
+            Title = "Restore these devices?",
+            Text = changed.Length > 0 ? $"Last changed {changed}" : "",
+            Lines = [.. Named(found["devices"]).Select(d => d.Name)],
+            Primary = "Restore",
+            OnPrimary = _ => FreshAsync(() => AcceptAsync(key, box, null)),
             Secondary = "Cancel",
             OnSecondary = _ => Close(),
-            Link = clean ? "" : "Start a new list instead",
-            OnLink = async _ =>
+            Link = "Start again with some of them",
+            OnLink = _ =>
             {
-                if (_host is not null && await _host.ConfirmAsync("Start a new list?", "Every other device has to join again.", "Start")) await AcceptAsync(key, use, clean: true, replace: false);
+                ChooseWho(key, box, found);
+                return Task.CompletedTask;
             },
         });
     }
 
-    private async Task<(LockedBox Box, JsonObject Found)?> OlderAsync(string key)
+    /// <summary>The account's box, or the one somebody deleted: a thief can put a box of their own in its place.</summary>
+    private async Task<(LockedBox Box, JsonObject Found)> OpensAsync(string key)
     {
-        foreach (var revision in await _service!.VersionsAsync())
+        JsonObject Try(LockedBox b) => Core(new JsonObject { ["op"] = "restore", ["recoveryKey"] = key, ["box"] = b.Box, ["revision"] = b.Revision });
+        var (box, _) = await _service!.BoxAsync(null);
+        if (box is not null)
         {
-            if (await _service.VersionAsync(revision) is not { } box) continue;
-            var found = Core(new JsonObject { ["op"] = "restore", ["recoveryKey"] = key, ["box"] = box.Box, ["revision"] = box.Revision, ["clean"] = true });
-            if (AccountBox.Is(found, "ok")) return (box, found);
+            var opened = Try(box);
+            if (AccountBox.Is(opened, "ok")) return (box, opened);
+            if (Read.Text(opened["error"]) is not ("wrong_key" or "cannot_open") and var error) throw new AccountException(error ?? "invalid");
         }
-        return null;
+        // A device that is on the list, or came off it lately, still knows it: enough to start it again.
+        var own = Core(new JsonObject { ["op"] = "restore", ["recoveryKey"] = key, ["clean"] = true });
+        var boxes = await _service.DeletedAsync();
+        if (Core(new JsonObject { ["op"] = "box.deleted", ["boxes"] = boxes.DeepClone(), ["recoveryKey"] = key })["found"] is JsonObject found
+            && boxes.FirstOrDefault(b => Read.Text((b as JsonObject)?["revision"]) == Read.Text(found["revision"])) is { } entry)
+        {
+            var deleted = Read.Locked(entry) with { PutBack = found["call"]?.DeepClone() as JsonObject };
+            var opened = Try(deleted);
+            if (AccountBox.Is(opened, "ok")) return (deleted, opened);
+        }
+        if (AccountBox.Is(own, "ok")) return (new LockedBox("", box?.Revision ?? "", []), own);
+        throw new AccountException(box is null ? "no_box" : "wrong_key");
     }
 
-    /// <param name="replace">The copy at the service was locked with another key, and the person said that it may go.</param>
-    private async Task AcceptAsync(string key, LockedBox box, bool clean, bool replace)
+    private static string Row(JsonObject d, bool removed)
+    {
+        var when = d["addedAt"] is JsonValue v && v.TryGetValue<long>(out var at) && at > 0 ? AccountText.Date(at) : "";
+        var added = (Read.Text(d["addedByName"]), when) switch
+        {
+            ({ } by, "") => $"Added by {by}",
+            ({ } by, _) => $"Added by {by}, {when}",
+            (_, "") => "",
+            _ => $"Added {when}",
+        };
+        string[] lines = [removed ? "Removed" : "", added, AccountBox.Is(d, "same") ? "Two devices claim to be this one. Tick only the one you know." : ""];
+        return string.Join('\n', lines.Where(l => l.Length > 0));
+    }
+
+    private static List<(string Id, string Name, string? Platform)> Named(JsonNode? devices) =>
+        devices is JsonArray list ? [.. list.OfType<JsonObject>().Where(d => Read.Text(d["deviceId"]) is not null).Select(d => (Read.Text(d["deviceId"])!, Read.Text(d["name"]) ?? "A device", Read.Text(d["platform"])))] : [];
+
+    /// <summary>A list started again: who comes along. Also devices that were taken off, which a thief may have done.</summary>
+    private void ChooseWho(string key, LockedBox box, JsonObject found)
+    {
+        // Each row is one entry on the list, so a second one with a known device's ID shows, with who added it and when.
+        // Nothing is ticked beforehand: a ticked device is trusted without another yes.
+        var ids = new Dictionary<string, string>();
+        var picks = new List<AccountPick>();
+        foreach (var part in new[] { "devices", "removed" })
+            foreach (var d in (found[part] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                if (Read.Text(d["entry"]) is not { } entry || Read.Text(d["deviceId"]) is not { } id) continue;
+                ids[entry] = id;
+                picks.Add(new AccountPick(Read.Text(d["name"]) ?? "A device", AccountText.Glyph(Read.Text(d["platform"])), null, entry) { Chosen = false, Detail = Row(d, part == "removed") });
+            }
+        foreach (var d in (found["doubles"] as JsonArray ?? []).OfType<JsonObject>())
+            picks.Add(new AccountPick($"A second {Read.Text(d["name"]) ?? "device"}", AccountText.Glyph(Read.Text(d["platform"])), null) { Chosen = false, CanChoose = false, Detail = NotTrusted(Read.Text(d["addedByName"])) });
+        Show(new AccountCard
+        {
+            Title = picks.Count > 0 ? "Which devices are yours?" : "Start again with this PC alone?",
+            Text = picks.Count > 0 ? "The others come off, and your recovery key changes." : "Your recovery key changes.",
+            Choices = picks,
+            Primary = "Start again",
+            OnPrimary = card =>
+            {
+                List<string> keep = [.. picks.Where(p => p.Chosen).Select(p => p.DeviceId)];
+                if (keep.Select(e => ids[e]).Distinct().Count() < keep.Count)
+                {
+                    card.Error = "Tick only one of two devices that claim to be the same.";
+                    return Task.CompletedTask;
+                }
+                return FreshAsync(() => AcceptAsync(key, box, keep));
+            },
+            Secondary = "Cancel",
+            OnSecondary = _ => Close(),
+        });
+    }
+
+    /// <param name="keep">Null restores the list as it is; else it starts again with these devices.</param>
+    private async Task AcceptAsync(string key, LockedBox box, List<string>? keep)
     {
         if (!await UnlockAsync("Restore your devices")) return;
-        var command = new JsonObject { ["op"] = "restore", ["recoveryKey"] = key, ["box"] = box.Box, ["accept"] = true, ["unlocked"] = true };
-        if (clean) command["clean"] = true;
-        // Without a revision it makes the first box, in place of the one that goes.
-        if (!replace) command["revision"] = box.Revision;
+        var command = new JsonObject { ["op"] = "restore", ["recoveryKey"] = key, ["accept"] = true, ["unlocked"] = true };
+        if (box.Box.Length > 0) command["box"] = box.Box;
+        if (box.Revision.Length > 0) command["revision"] = box.Revision;
+        if (keep is not null) command["keep"] = new JsonArray([.. keep.Select(id => (JsonNode?)JsonValue.Create(id))]);
         var answer = Core(command);
         if (!AccountBox.Is(answer, "ok")) throw new AccountException(Read.Text(answer["error"]) ?? "invalid");
         if (answer["write"] is not JsonObject write) throw new AccountException("invalid");
@@ -1020,7 +1281,12 @@ public sealed partial class AccountViewModel : ObservableObject
         var written = false;
         try
         {
-            if (replace) await _service!.DeleteBoxAsync();
+            if (Call(box.PutBack) is { } back)
+            {
+                try { await _service!.SendAsync(back); }
+                // Back already, from a try that broke off after it. If it is not, the write below says so.
+                catch (AccountException e) when (e.Code == "not_found") { }
+            }
             switch (await _box!.PutAsync(write))
             {
                 case BoxWrite.Changed:
@@ -1037,9 +1303,10 @@ public sealed partial class AccountViewModel : ObservableObject
             if (!written) Core(new JsonObject { ["op"] = "restore.cancel" });
         }
         _restoring = false;
-        _takesApps = true;
+        _takesOwn = !IsOn;
+        _leaves = null;
         Refresh();
-        if (Read.Text(answer["recoveryKey"]) is { } made) ShowKey(made, offer: true);
+        if (Read.Text(answer["recoveryKey"]) is { } made) ShowKey(made);
         else Show(null);
     }
 
@@ -1051,7 +1318,12 @@ public sealed partial class AccountViewModel : ObservableObject
         if (!SignedIn || !IsOn || _adding is not null) return;
         IReadOnlyList<Approval> waiting;
         try { waiting = await _service!.ApprovalsAsync(); }
-        catch (AccountException) { return; }
+        catch (AccountException e)
+        {
+            // The box does not name this PC: what it holds now says why.
+            if (e.Code == "not_a_writer") await SyncAsync(false);
+            return;
+        }
         foreach (var gone in _requests.Where(id => waiting.All(a => a.Id != id || a.State != "waiting")).ToList())
         {
             _requests.Remove(gone);
@@ -1075,10 +1347,10 @@ public sealed partial class AccountViewModel : ObservableObject
         }
     }
 
-    private void Queue(string id, AccountCard card)
+    private void Queue(string id, AccountCard card, bool first = false)
     {
         _asks.RemoveAll(q => q.Id == id);
-        _asks.Add((id, card));
+        _asks.Insert(first ? 0 : _asks.Count, (id, card));
         Changed();
     }
 
@@ -1268,7 +1540,7 @@ public sealed partial class AccountViewModel : ObservableObject
             },
         };
         // Never in place of a step the person is on: a recovery key is shown only once.
-        if (_card is null or { Busy: true }) Show(card);
+        if (_card is null && !KeyUnsaved || _card is { Busy: true }) Show(card);
         else Queue("code", card);
         _host?.Notify($"Add {adding.Name} to your devices?");
     }
@@ -1349,9 +1621,7 @@ public sealed partial class AccountViewModel : ObservableObject
 
     private void Approved(Adding adding, bool waits)
     {
-        _settings.Values.AccountOnlyHere.Remove(adding.DeviceId);
-        if (adding.Scope == "device") _settings.Values.AccountOnlyHere.Add(adding.DeviceId);
-        _settings.Save();
+        _owner.Refresh();
         Refresh();
         if (waits) Tell(HasToConfirm(adding.Name));
         else Tell($"{adding.Name} is added", "Showing and controlling screens stays off until you turn it on.");
@@ -1423,19 +1693,65 @@ public sealed partial class AccountViewModel : ObservableObject
         Show(new AccountCard { Title = devices.Count == 1 ? $"Say yes on {devices[0].Name}" : "Say yes on each device", Primary = "Done", OnPrimary = _ => Close() });
     }
 
-    private void Invited(string from, string name) => Queue("invited " + from, new AccountCard
+    private void Invited(string from, string name, bool again)
     {
-        Title = $"{name} asks to add this PC to your devices",
-        Primary = "Add",
-        OnPrimary = _ => AnswerInvite(from, true),
-        Secondary = "Not me",
-        OnSecondary = _ => AnswerInvite(from, false),
-    });
+        Queue("invited " + from, again
+            ? new AccountCard
+            {
+                // A stolen device can send this too, so nothing here is answered by a stray Enter.
+                Title = $"{name} started your devices again. Join?",
+                Text = "Only say yes if you did this yourself.",
+                Careful = true,
+                Primary = $"Join {name}",
+                OnPrimary = _ => AnswerInvite(from, true),
+                Secondary = "No",
+                OnSecondary = async _ =>
+                {
+                    await AnswerInvite(from, false);
+                    // It can be why the box went, and that question may have waited for this answer.
+                    _box?.Reset();
+                    await SyncAsync(false);
+                },
+                Link = "Not now",
+                OnLink = _ => Close(),
+            }
+            : new AccountCard
+            {
+                Title = $"{name} asks to add this PC to your devices",
+                Primary = "Add",
+                OnPrimary = _ => AnswerInvite(from, true),
+                Secondary = "Not me",
+                OnSecondary = _ => AnswerInvite(from, false),
+            }, first: again);
+    }
+
+    /// <summary>A device took itself off. What it had added stays, unless the person says otherwise for each.</summary>
+    private void Left(string name, JsonNode? brought)
+    {
+        foreach (var (id, added, _) in Named(brought).Where(b => _members.Any(m => m.Id == b.Id && !m.Self)))
+            Queue("left " + id, new AccountCard
+            {
+                Title = $"{name} left your devices. It had added {added}.",
+                Primary = "Keep",
+                OnPrimary = _ =>
+                {
+                    Unqueue("left " + id);
+                    return Task.CompletedTask;
+                },
+                Secondary = "Remove",
+                OnSecondary = _ =>
+                {
+                    Unqueue("left " + id);
+                    return RemoveAsync(id, added);
+                },
+            });
+    }
 
     private Task AnswerInvite(string from, bool yes)
     {
-        Unqueue("invited " + from);
         Do("invite.answer", ("deviceId", from), ("yes", yes));
+        Unqueue("invited " + from);
+        Show(null);
         return Task.CompletedTask;
     }
 
@@ -1444,8 +1760,7 @@ public sealed partial class AccountViewModel : ObservableObject
         if (!device.IsConnected) throw new AccountException("not_connected");
         if (!await UnlockAsync($"Trust {device.Name} on all your devices")) return;
         Do("approve", ("deviceId", device.Id), ("scope", "all"), ("unlocked", true));
-        _settings.Values.AccountOnlyHere.Remove(device.Id);
-        _settings.Save();
+        _owner.Refresh();
         Refresh();
     }
 
@@ -1454,10 +1769,66 @@ public sealed partial class AccountViewModel : ObservableObject
     private async Task RemoveAsync(string id, string name)
     {
         if (_host is null || !await _host.ConfirmAsync($"Remove {name}?", "A device that is offline trusts it until it next connects.", "Remove")) return;
-        if (!await UnlockAsync($"Remove {name}")) return;
-        Do("remove", ("deviceId", id), ("unlocked", true));
-        _owner.AccountRemoved(id);
+        await TakeOffAsync("deviceId", id, name, null);
+    }
+
+    /// <param name="which">"deviceId", or "entry" for a second device with the ID of another one.</param>
+    /// <param name="keep">Of the devices it brought, the ones that stay. Null before the person was asked: then nothing is removed yet.</param>
+    /// <param name="yes">When the person unlocked for this device: one Remove asks once, for a minute.</param>
+    private async Task TakeOffAsync(string which, string id, string name, List<string>? keep, DateTimeOffset? yes = null)
+    {
+        if (yes is null || DateTimeOffset.UtcNow - yes > TimeSpan.FromMinutes(1))
+        {
+            if (!await UnlockAsync($"Remove {name}")) return;
+            yes = DateTimeOffset.UtcNow;
+        }
+        JsonObject Remove(List<string>? stay)
+        {
+            var command = new JsonObject { ["op"] = "remove", [which] = id, ["unlocked"] = true };
+            if (stay is not null) command["keep"] = new JsonArray([.. stay.Select(d => (JsonNode?)JsonValue.Create(d))]);
+            return Core(command);
+        }
+        var answer = Remove(keep);
+        if (keep is null && Read.Text(answer["error"]) == "brought")
+        {
+            // Those this PC itself stands on stay in any case, so there is nothing to ask about them.
+            var asked = new JsonArray([.. (answer["devices"] as JsonArray ?? []).Where(d => !AccountBox.Is(d, "needed")).Select(d => d?.DeepClone())]);
+            var picks = Named(asked).Select(d => new AccountPick(d.Name, AccountText.Glyph(d.Platform), null, d.Id)).ToList();
+            if (picks.Count > 0)
+            {
+                Show(new AccountCard
+                {
+                    Title = $"{name} also added these. Remove them too?",
+                    Choices = picks,
+                    Primary = "Remove",
+                    OnPrimary = _ => TakeOffAsync(which, id, name, [.. picks.Where(p => !p.Chosen).Select(p => p.DeviceId)], yes),
+                    Secondary = "Cancel",
+                    OnSecondary = _ => Close(),
+                });
+                return;
+            }
+            answer = Remove([]);
+        }
+        if (!AccountBox.Is(answer, "ok")) throw new AccountException(Read.Text(answer["error"]) ?? "invalid");
+        if (which == "deviceId") _owner.AccountRemoved(id);
+        Show(null);
         Refresh();
+        if (!SignedIn) return;
+        // At once: until the box is written, the service still takes the removed device's word.
+        await SyncAsync(true);
+        Show(new AccountCard
+        {
+            Title = "Sign out your other devices?",
+            Text = "They sign in again and stay on the list.",
+            Primary = "Sign out",
+            OnPrimary = _ => FreshAsync(async () =>
+            {
+                await _service!.SignOutOthersAsync();
+                Show(null);
+            }),
+            Secondary = "Not now",
+            OnSecondary = _ => Close(),
+        });
     }
 
     public void SaveCopy() => Run(async () =>
@@ -1491,9 +1862,8 @@ public sealed partial class AccountViewModel : ObservableObject
         var text = !alone ? "This PC leaves your list of devices." : ByAccount ? "Only your recovery key brings this list back." : "This list is gone for good.";
         if (_host is null || !await _host.ConfirmAsync("Leave your devices?", text, "Leave")) return;
         Do("leave");
-        _settings.Values.AccountOnlyHere.Clear();
-        _settings.Save();
-        (_boxGone, _wentBack, _conflict, _writeDue, _trouble) = (false, false, false, false, "");
+        _leaves = null;
+        (_boxGone, _earlier, _wentBack, _conflict, _wantsSignIn, _writeDue, _restarted, _trouble) = (false, false, false, false, false, false, null, "");
         _box?.Reset();
         Refresh();
     });
@@ -1529,21 +1899,23 @@ public sealed partial class AccountViewModel : ObservableObject
     private async Task SyncAsync(bool write)
     {
         _writeDue |= write;
+        // The old list's box is still there and goes first.
+        if (_leaves is not null) return;
         if (_syncing || !SignedIn || !IsOn || _box is null) return;
         _syncing = true;
         var reached = false;
+        var due = _writeDue || AccountBox.Is(_status, "write");
         try
         {
-            var due = _writeDue || AccountBox.Is(_status, "write");
             _writeDue = false;
             _trouble = "";
-            switch (await _box.CheckAsync(due, Recovery == "unsaved"))
+            switch (await _box.CheckAsync(due, KeyUnsaved))
             {
-                case BoxState.Gone:
-                    _boxGone = true;
+                case BoxState.Lost:
+                    // box_lost says why, and what to do about it.
                     break;
-                case BoxState.OtherList:
-                    OtherList();
+                case BoxState.Earlier:
+                    _earlier = true;
                     break;
                 case BoxState.WentBack:
                     // Once can be a restored backup. Again within a day is worth saying.
@@ -1553,20 +1925,80 @@ public sealed partial class AccountViewModel : ObservableObject
                     _wentBack = last is { } then && DateTimeOffset.UtcNow - then < TimeSpan.FromDays(1);
                     break;
                 default:
-                    _boxGone = false;
+                    (_boxGone, _earlier, _wantsSignIn) = (false, false, false);
                     break;
             }
             reached = true;
         }
         catch (AccountException e)
         {
-            _writeDue |= write;
+            _writeDue |= due;
             _trouble = e.Code is "newer" or "state" ? AccountText.Of(e.Code) : "";
+            _wantsSignIn = e.Code == "sign_in_again";
         }
         finally { _syncing = false; }
         Refresh();
         // Something changed while this ran.
         if (reached && _writeDue) _ = SyncAsync(true);
+    }
+
+    private const string BoxAsk = "box";
+
+    /// <summary>
+    /// Somebody deleted the box, or put another in its place: a stolen device can. The service keeps deleted ones for
+    /// seven days, and only the person puts one back.
+    /// </summary>
+    private async Task BoxLostAsync(string why)
+    {
+        if (!SignedIn || !IsOn || _looking || _leaves is not null || _asks.Any(q => q.Id == BoxAsk)) return;
+        _looking = true;
+        try
+        {
+            var boxes = await _service!.DeletedAsync();
+            var answer = Core(new JsonObject { ["op"] = "box.deleted", ["boxes"] = boxes });
+            if (!AccountBox.Is(answer, "ok")) return;
+            if (answer["found"] is JsonObject found && Call(found["call"]) is { } call)
+            {
+                var deleted = found["deletedAt"] is JsonValue v && v.TryGetValue<long>(out var at) ? AccountText.Date(at) : "";
+                var title = $"The copy on your account was deleted on {deleted}. Put it back?";
+                Queue(BoxAsk, new AccountCard
+                {
+                    Title = title,
+                    Lines = found["devices"] is JsonArray names ? [.. names.Select(Read.Text).OfType<string>()] : [],
+                    Careful = true,
+                    Primary = "Put it back",
+                    OnPrimary = _ => FreshAsync(() => PutBackAsync(call)),
+                    Secondary = "No",
+                    Link = "Not now",
+                    OnLink = _ => Close(),
+                    OnSecondary = card =>
+                    {
+                        Unqueue(BoxAsk);
+                        Show(null);
+                        Core(new JsonObject { ["op"] = "box.deleted", ["no"] = Read.Text(found["revision"]) });
+                        _ = SyncAsync(false);
+                        return Task.CompletedTask;
+                    },
+                });
+                _host?.Notify(title);
+                return;
+            }
+            // No new box while a device asks this PC to its new list, which brings its own.
+            _boxGone = why == "no_box" && !_asks.Any(q => q.Card.Careful);
+            Changed();
+        }
+        catch (AccountException) { }
+        finally { _looking = false; }
+    }
+
+    /// <summary>Then the page shows the list, so that the person can remove the device that did it.</summary>
+    private async Task PutBackAsync(SignedCall call)
+    {
+        await _service!.SendAsync(call);
+        Unqueue(BoxAsk);
+        _box!.Reset();
+        Show(null);
+        await SyncAsync(true);
     }
 
     private async Task RemakeBoxAsync()
@@ -1585,8 +2017,14 @@ public sealed partial class AccountViewModel : ObservableObject
             AllowPairing();
             if (waiting.Via == "tailscale") Core(new JsonObject { ["op"] = "tailscale" });
         }
-        if (_writeDue) _ = SyncAsync(true);
-        // The core ends an old recovery key when status is asked, at least once a day.
+        if (_leaves is not null) _ = KeySavedAsync();
+        else if (_writeDue && !_wantsSignIn) _ = SyncAsync(true);
+        if (KeyUnsaved && _card is null && DateTimeOffset.UtcNow - (_settings.Values.AccountKeyAskedAt ?? default) > TimeSpan.FromDays(1))
+        {
+            _settings.Values.AccountKeyAskedAt = DateTimeOffset.UtcNow;
+            _settings.Save();
+            _host?.Notify("Save your recovery key");
+        }
         if (++_minutes % 60 != 0) return;
         Refresh();
         _ = SyncAsync(false);
@@ -1649,11 +2087,17 @@ public sealed partial class AccountViewModel : ObservableObject
                 Refresh();
                 break;
             case "invited":
-                Invited(id, name);
-                _host?.Notify($"{name} asks to add this PC to your devices");
+                Invited(id, name, AccountBox.Is(d, "again"));
+                _host?.Notify(_asks.First(q => q.Id == "invited " + id).Card.Title);
                 break;
             case "joined":
-                Joined(AccountBox.Is(d, "waiting"));
+                if (AccountBox.Is(d, "again"))
+                {
+                    // Taken off by somebody, and brought back by a list started again with the recovery key.
+                    Refresh();
+                    _host?.Notify("This PC is back on your list of devices");
+                }
+                else Joined(AccountBox.Is(d, "waiting"));
                 break;
             case "added":
                 // Every device added elsewhere is said out loud, so one nobody expected is noticed.
@@ -1661,13 +2105,27 @@ public sealed partial class AccountViewModel : ObservableObject
                 Refresh();
                 break;
             case "removed":
+                Unqueue("left " + id);
                 if (id == _client.DeviceId) _host?.Notify("This PC was removed from your devices");
                 else _owner.AccountRemoved(id);
                 Refresh();
+                if (AccountBox.Is(d, "left") && id != _client.DeviceId)
+                {
+                    _host?.Notify($"{name} left your devices");
+                    Left(name, d?["brought"]);
+                }
                 break;
-            case "recovery_changed":
+            case "same_id":
                 Refresh();
-                if (KeyNotice() is { } notice) _host?.Notify(notice.Text);
+                _host?.Notify(Read.Text(d?["byName"]) is { } adder ? $"A second {name}, added by {adder}. Not trusted." : $"A second {name}. Not trusted.");
+                break;
+            case "restarted" when Read.Text(d?["by"]) != _client.DeviceId:
+                _restarted = _members.FirstOrDefault(m => m.Id == Read.Text(d?["by"]))?.Name ?? "One of your devices";
+                Refresh();
+                _host?.Notify($"{_restarted} made a new recovery key. The old one no longer works.");
+                break;
+            case "box_lost":
+                _ = BoxLostAsync(Read.Text(d?["why"]) ?? "");
                 break;
             case "conflict":
                 if (Read.Text(d?["error"]) == "newer") _trouble = AccountText.Of("newer");
@@ -1675,7 +2133,7 @@ public sealed partial class AccountViewModel : ObservableObject
                 Refresh();
                 break;
             case "own" or "settings":
-                Apps();
+                Own();
                 break;
             case "reset":
                 Refresh();
@@ -1714,7 +2172,7 @@ public sealed partial class AccountViewModel : ObservableObject
         // Done: nothing left to cancel.
         _joining = null;
         via?.Cancel.Cancel();
-        _takesApps |= _restoring;
+        _takesOwn |= _restoring;
         _restoring = false;
         try { _client.AllowPairing(TimeSpan.Zero); }
         catch (BridgeyException) { }

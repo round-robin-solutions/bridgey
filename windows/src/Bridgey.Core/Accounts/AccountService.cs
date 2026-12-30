@@ -18,8 +18,15 @@ public sealed class AccountException(string code) : Exception(code)
 
 public sealed record SignInOptions(bool SignUp, bool Google, int MinPassword);
 
-/// <summary>The locked box as the service has it. Only bridgey_core reads what is inside.</summary>
-public sealed record LockedBox(string Box, string Revision);
+/// <summary>
+/// The locked box as the service has it. Only bridgey_core reads what is inside, and it gets the whole answer: who may
+/// write there is the service's word, which it compares with the list.
+/// </summary>
+/// <param name="PutBack">The signed call that puts it back first, for one that was deleted.</param>
+public sealed record LockedBox(string Box, string Revision, JsonObject Answer, JsonObject? PutBack = null);
+
+/// <summary>A call only listed devices may make: who signs, and the signature over its method, path and body.</summary>
+public sealed record SignedCall(string Method, string Path, string Body, string Writer, string Signature);
 
 public sealed record Approval(string Id, string State, string Offer, long ExpiresAt);
 
@@ -29,7 +36,7 @@ public enum BoxWrite
     Written,
     /// <summary>Someone wrote first: read, merge and write again.</summary>
     Changed,
-    /// <summary>This PC was removed, or was never listed. Not tried again.</summary>
+    /// <summary>This PC was removed or was never listed, or the box goes by another recovery key. Not tried again.</summary>
     NotAWriter,
 }
 
@@ -85,6 +92,12 @@ public sealed class AccountService
     public string Issuer => _signIn + "/api/auth";
     public string DeletePage => _signIn + "/delete-account";
 
+    /// <summary>
+    /// Signs a call for listed devices (bridgey_core's box.call): method, path, body. Null while this PC is on no list; the
+    /// service then refuses the call.
+    /// </summary>
+    public Func<string, string, string, SignedCall?>? Sign { get; set; }
+
     /// <summary>The service refused to renew the sign-in. Not raised when the person signs out.</summary>
     public event Action? Ended;
 
@@ -92,7 +105,7 @@ public sealed class AccountService
 
     public async Task<SignInOptions> OptionsAsync(CancellationToken cancel = default)
     {
-        var body = Expect(await SendAsync(new HttpRequestMessage(HttpMethod.Get, $"{_signIn}/native/v1/config?client_id={Client}"), cancel).ConfigureAwait(false));
+        var body = Expect(await RequestAsync(new HttpRequestMessage(HttpMethod.Get, $"{_signIn}/native/v1/config?client_id={Client}"), cancel).ConfigureAwait(false));
         bool On(string key) => body?[key] is JsonValue v && v.TryGetValue<bool>(out var on) && on;
         var min = body?["password"]?["min_length"] is JsonValue m && m.TryGetValue<int>(out var n) ? n : 1;
         return new SignInOptions(On("sign_up"), On("google"), min);
@@ -105,7 +118,7 @@ public sealed class AccountService
     public Task ResetPasswordAsync(string email, CancellationToken cancel = default) => EmailAsync("password-reset", email, cancel);
 
     private async Task EmailAsync(string what, string email, CancellationToken cancel) =>
-        Expect(await SendAsync(Post($"{_signIn}/native/v1/{what}", new JsonObject { ["client_id"] = Client, ["email"] = email }), cancel).ConfigureAwait(false));
+        Expect(await RequestAsync(Post($"{_signIn}/native/v1/{what}", new JsonObject { ["client_id"] = Client, ["email"] = email }), cancel).ConfigureAwait(false));
 
     public Task PasswordAsync(string email, string password, CancellationToken cancel = default) =>
         InAppAsync(new JsonObject { ["type"] = "password", ["email"] = email, ["password"] = password }, cancel);
@@ -118,7 +131,7 @@ public sealed class AccountService
     {
         var (verifier, challenge) = Pkce();
         var state = Secret();
-        var answer = Expect(await SendAsync(Post($"{_signIn}/native/v1/authorize", new JsonObject
+        var answer = Expect(await RequestAsync(Post($"{_signIn}/native/v1/authorize", new JsonObject
         {
             ["client_id"] = Client, ["redirect_uri"] = InAppRedirect, ["scope"] = Scopes, ["resource"] = _box,
             ["code_challenge"] = challenge, ["code_challenge_method"] = "S256", ["state"] = state, ["credential"] = credential,
@@ -145,10 +158,35 @@ public sealed class AccountService
 
     private async Task RedeemAsync(string code, string verifier, string redirect, bool byBrowser, CancellationToken cancel)
     {
-        var answer = Expect(await SendAsync(Form("/oauth2/token", ("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier),
+        var answer = Expect(await RequestAsync(Form("/oauth2/token", ("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier),
             ("redirect_uri", redirect), ("client_id", Client), ("resource", _box)), cancel).ConfigureAwait(false));
         var id = Text(answer?["id_token"]);
-        Take(answer, new JsonObject { ["email"] = EmailIn(id), ["browser"] = byBrowser });
+        var record = new JsonObject { ["email"] = ClaimIn(id, "email"), ["person"] = ClaimIn(id, "sub"), ["browser"] = byBrowser };
+        // Nothing else touches the sign-in while one takes the place of another.
+        await _refreshing.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        JsonObject? before;
+        try
+        {
+            before = Kept;
+            if (before is not null && Text(before["person"]) != Text(record["person"]))
+            {
+                // Asked to sign in again, and somebody else did: this PC stays with the account it has.
+                await RevokeAsync(Text(answer?["refresh_token"])).ConfigureAwait(false);
+                throw new AccountException("other_person");
+            }
+            Take(answer, record);
+        }
+        finally { _refreshing.Release(); }
+        // The new one is saved; the one it replaces would stay until it runs out.
+        if (before is not null) await RevokeAsync(Text(before["refresh"])).ConfigureAwait(false);
+    }
+
+    /// <summary>Ends one sign-in at the service, when it can be reached.</summary>
+    private async Task RevokeAsync(string? refresh)
+    {
+        if (refresh is null) return;
+        try { await RequestAsync(Form("/oauth2/revoke", ("token", refresh), ("token_type_hint", "refresh_token"), ("client_id", Client)), default).ConfigureAwait(false); }
+        catch (AccountException) { }
     }
 
     /// <summary>Keeps the new refresh token before anything uses the access token that came with it.</summary>
@@ -169,13 +207,13 @@ public sealed class AccountService
         return access;
     }
 
-    /// <summary>The address in the ID token, for the screen only. It came straight from the token endpoint over TLS.</summary>
-    internal static string EmailIn(string? idToken)
+    /// <summary>The address (for the screen) or the person in the ID token, which came straight from the token endpoint over TLS.</summary>
+    internal static string ClaimIn(string? idToken, string claim)
     {
         try
         {
             var part = idToken?.Split('.') is [_, var claims, _] ? claims : "";
-            return Text(JsonNode.Parse(Base64Url.DecodeFromChars(part))?["email"]) ?? "";
+            return Text(JsonNode.Parse(Base64Url.DecodeFromChars(part))?[claim]) ?? "";
         }
         catch (Exception e) when (e is JsonException or FormatException) { return ""; }
     }
@@ -191,7 +229,7 @@ public sealed class AccountService
             {
                 if (_access is { } access && access != refused && DateTime.UtcNow < _accessUntil) return access;
             }
-            var reply = await SendAsync(Form("/oauth2/token", ("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", Client), ("resource", _box)), cancel).ConfigureAwait(false);
+            var reply = await RequestAsync(Form("/oauth2/token", ("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", Client), ("resource", _box)), cancel).ConfigureAwait(false);
             // Signed out meanwhile, or signed in anew: this answer belongs to a sign-in that is over, and saving it would look
             // like a stolen token to the service.
             if (!ReferenceEquals(Kept, kept)) throw new AccountException("signed_out");
@@ -211,15 +249,14 @@ public sealed class AccountService
     {
         var kept = Kept;
         Forget();
-        if (kept is null || !Available) return;
-        try
-        {
-            await SendAsync(Form("/oauth2/revoke", ("token", Text(kept["refresh"]) ?? ""), ("token_type_hint", "refresh_token"), ("client_id", Client)), default).ConfigureAwait(false);
-            if (Text(kept["id"]) is { } id)
-                await SendAsync(new HttpRequestMessage(HttpMethod.Get, $"{Issuer}/oauth2/end-session?id_token_hint={Uri.EscapeDataString(id)}&client_id={Client}"), default).ConfigureAwait(false);
-        }
-        catch (AccountException) { }
+        if (kept is not null && Available) await RevokeAsync(Text(kept["refresh"])).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Ends every sign-in but this one. Without a password only within ten minutes of signing in, else `sign_in_again`.
+    /// </summary>
+    public async Task SignOutOthersAsync(CancellationToken cancel = default) =>
+        Expect(await AuthorisedAsync(() => Post($"{_signIn}/native/v1/sign-out", new JsonObject { ["client_id"] = Client, ["keep_this"] = true }), cancel).ConfigureAwait(false));
 
     /// <summary>Deletes the account and, through the sign-in service, the box.</summary>
     public async Task DeleteAsync(string password, CancellationToken cancel = default)
@@ -253,44 +290,37 @@ public sealed class AccountService
         return (Locked(Expect(reply)), false);
     }
 
-    private static LockedBox Locked(JsonNode? body) => Text(body?["box"]) is { } box && Text(body?["revision"]) is { } revision ? new LockedBox(box, revision) : throw new AccountException("unavailable");
+    internal static LockedBox Locked(JsonNode? body) => body is JsonObject answer && Text(answer["box"]) is { } box && Text(answer["revision"]) is { } revision ? new LockedBox(box, revision, answer) : throw new AccountException("unavailable");
 
     /// <summary>Sends what bridgey_core signed, byte for byte.</summary>
     public async Task<(BoxWrite Result, string? Revision)> WriteBoxAsync(string body, string writer, string signature, CancellationToken cancel = default)
     {
-        var reply = await AuthorisedAsync(() =>
-        {
-            var request = new HttpRequestMessage(HttpMethod.Put, _box + "/v1/box") { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body)) };
-            request.Content.Headers.ContentType = new MediaTypeHeaderValue(Json);
-            request.Headers.TryAddWithoutValidation("Bridgey-Writer", writer);
-            request.Headers.TryAddWithoutValidation("Bridgey-Signature", signature);
-            return request;
-        }, cancel).ConfigureAwait(false);
+        var reply = await AuthorisedAsync(() => Signed(new SignedCall("PUT", "/v1/box", body, writer, signature)), cancel).ConfigureAwait(false);
         if (reply.Status == 412) return (BoxWrite.Changed, null);
-        if (reply.Status == 403 && Text(reply.Body?["error"]) == "not_a_writer") return (BoxWrite.NotAWriter, null);
+        if (reply.Status == 403 && Text(reply.Body?["error"]) is "not_a_writer" or "recovery_key_only") return (BoxWrite.NotAWriter, null);
         return (BoxWrite.Written, Text(Expect(reply)?["revision"]) ?? throw new AccountException("unavailable"));
     }
 
-    /// <summary>The revisions the service still has, newest first.</summary>
-    public async Task<IReadOnlyList<string>> VersionsAsync(CancellationToken cancel = default) =>
-        Expect(await AuthorisedAsync(() => Get("/v1/box/versions"), cancel).ConfigureAwait(false))?["versions"] is JsonArray list
-            ? [.. list.Select(v => Text(v?["revision"])).OfType<string>()] : [];
+    /// <summary>The boxes somebody deleted that the service still has, as it answers.</summary>
+    public async Task<JsonArray> DeletedAsync(CancellationToken cancel = default) =>
+        Expect(await AuthorisedAsync(() => Get("/v1/box/deleted"), cancel).ConfigureAwait(false))?["boxes"] is JsonArray boxes ? (JsonArray)boxes.DeepClone() : [];
 
-    public async Task<LockedBox?> VersionAsync(string revision, CancellationToken cancel = default)
+    /// <summary>
+    /// Deletes the box of a list that this PC has left behind; the sign-in stays. Signed by a listed device, or without
+    /// <paramref name="call"/> only within ten minutes of signing in (`sign_in_again`). Only after the person said so.
+    /// </summary>
+    public async Task DeleteBoxAsync(SignedCall? call, CancellationToken cancel = default)
     {
-        var reply = await AuthorisedAsync(() => Get($"/v1/box/versions/{Uri.EscapeDataString(revision)}"), cancel).ConfigureAwait(false);
-        return reply.Status == 404 ? null : Locked(Expect(reply));
-    }
-
-    /// <summary>Start fresh: the box and its versions go, the sign-in stays. Only after the person said so.</summary>
-    public async Task DeleteBoxAsync(CancellationToken cancel = default)
-    {
-        Expect(await AuthorisedAsync(() => new HttpRequestMessage(HttpMethod.Delete, _box + "/v1/account"), cancel).ConfigureAwait(false));
+        Expect(await AuthorisedAsync(() => call is null ? new HttpRequestMessage(HttpMethod.Delete, _box + "/v1/account") : Signed(call), cancel).ConfigureAwait(false));
         await Task.Delay(AfterDeletion, cancel).ConfigureAwait(false);
         string? old;
         lock (_gate) old = _access;
         await AccessAsync(old, cancel).ConfigureAwait(false);
     }
+
+    /// <summary>Sends a call bridgey_core signed, as it is.</summary>
+    public async Task SendAsync(SignedCall call, CancellationToken cancel = default) =>
+        Expect(await AuthorisedAsync(() => Signed(call), cancel).ConfigureAwait(false));
 
     // Approval requests
 
@@ -301,7 +331,7 @@ public sealed class AccountService
     }
 
     public async Task<IReadOnlyList<Approval>> ApprovalsAsync(CancellationToken cancel = default) =>
-        Expect(await AuthorisedAsync(() => Get("/v1/approvals"), cancel).ConfigureAwait(false))?["approvals"] is JsonArray list
+        Expect(await AuthorisedAsync(() => Listed(HttpMethod.Get, "/v1/approvals"), cancel).ConfigureAwait(false))?["approvals"] is JsonArray list
             ? [.. list.Select(Read).OfType<Approval>()] : [];
 
     /// <summary>Null once the request is gone: expired or cancelled.</summary>
@@ -315,11 +345,11 @@ public sealed class AccountService
 
     /// <summary>Lets the asking device know that this one is on its way. It adds nobody.</summary>
     public async Task AnswerAsync(string id, CancellationToken cancel = default) =>
-        Expect(await AuthorisedAsync(() => Post($"{_box}/v1/approvals/{Uri.EscapeDataString(id)}/answer", new JsonObject { ["reply"] = Base64Url.EncodeToString("{\"v\":1}"u8) }), cancel).ConfigureAwait(false));
+        Expect(await AuthorisedAsync(() => Listed(HttpMethod.Post, $"/v1/approvals/{Uri.EscapeDataString(id)}/answer", new JsonObject { ["reply"] = Base64Url.EncodeToString("{\"v\":1}"u8) }), cancel).ConfigureAwait(false));
 
     /// <summary>Not me: the service refuses new requests for a day.</summary>
     public async Task DeclineAsync(string id, CancellationToken cancel = default) =>
-        Expect(await AuthorisedAsync(() => Post($"{_box}/v1/approvals/{Uri.EscapeDataString(id)}/decline", new JsonObject()), cancel).ConfigureAwait(false));
+        Expect(await AuthorisedAsync(() => Listed(HttpMethod.Post, $"/v1/approvals/{Uri.EscapeDataString(id)}/decline"), cancel).ConfigureAwait(false));
 
     public async Task WithdrawAsync(string id, CancellationToken cancel = default) =>
         Expect(await AuthorisedAsync(() => new HttpRequestMessage(HttpMethod.Delete, $"{_box}/v1/approvals/{Uri.EscapeDataString(id)}"), cancel).ConfigureAwait(false));
@@ -330,12 +360,32 @@ public sealed class AccountService
 
     private HttpRequestMessage Get(string path) => new(HttpMethod.Get, _box + path);
 
+    /// <summary>A call for listed devices, signed for this very method, path and body.</summary>
+    private HttpRequestMessage Listed(HttpMethod method, string path, JsonObject? body = null)
+    {
+        var text = body?.ToJsonString() ?? "";
+        return Signed(Sign?.Invoke(method.Method, path, text) ?? throw new AccountException("not_a_writer"));
+    }
+
+    private HttpRequestMessage Signed(SignedCall call)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(call.Method), _box + call.Path);
+        if (call.Body.Length > 0)
+        {
+            request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(call.Body));
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue(Json);
+        }
+        request.Headers.TryAddWithoutValidation("Bridgey-Writer", call.Writer);
+        request.Headers.TryAddWithoutValidation("Bridgey-Signature", call.Signature);
+        return request;
+    }
+
     private static HttpRequestMessage Post(string url, JsonObject body) => new(HttpMethod.Post, url) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, Json) };
 
     private HttpRequestMessage Form(string path, params (string Key, string Value)[] fields) =>
         new(HttpMethod.Post, Issuer + path) { Content = new FormUrlEncodedContent(fields.Select(f => KeyValuePair.Create(f.Key, f.Value))) };
 
-    private async Task<Reply> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    private async Task<Reply> RequestAsync(HttpRequestMessage request, CancellationToken cancel)
     {
         if (!Available) throw new AccountException("unavailable");
         using (request)
@@ -362,7 +412,7 @@ public sealed class AccountService
         {
             var request = make();
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            var reply = await SendAsync(request, cancel).ConfigureAwait(false);
+            var reply = await RequestAsync(request, cancel).ConfigureAwait(false);
             if (reply.Status is not (401 or 410)) return reply;
             if (tries > 0)
             {
@@ -379,7 +429,9 @@ public sealed class AccountService
     private static JsonNode? Expect(Reply reply)
     {
         if (reply.Status is >= 200 and < 300) return reply.Body;
-        throw new AccountException(reply.Status >= 500 ? "unavailable" : Text(reply.Body?["code"]) ?? Text(reply.Body?["error"]) ?? "unavailable");
+        var code = Text(reply.Body?["code"]) ?? Text(reply.Body?["error"]) ?? "unavailable";
+        // The two services write this one differently.
+        throw new AccountException(reply.Status >= 500 ? "unavailable" : code == "SIGN_IN_AGAIN" ? "sign_in_again" : code);
     }
 
     internal static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;

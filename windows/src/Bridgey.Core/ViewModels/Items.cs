@@ -192,6 +192,9 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
         set => Set(ref _screenReady, value);
     }
 
+    /// <summary>Approved for this PC only, and not on the person's list (Settings > Account).</summary>
+    public bool OnlyHere { get; set; }
+
     /// <summary>Connect away from home is set up with this device (it can reach this PC on other networks).</summary>
     public bool Away
     {

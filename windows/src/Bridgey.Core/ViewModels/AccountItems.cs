@@ -9,7 +9,7 @@ public sealed partial class AccountDevice(string id, string name, string detail,
     public string Glyph { get; } = glyph;
     public bool CanRemove => remove is not null;
     public string RemoveLabel => $"Remove {Name}";
-    /// <summary>"Add" or "Trust on all my devices"; empty for a device already on the list.</summary>
+    /// <summary>"Add", "Trust on all my devices", or for a second device with another one's ID to remove who added it.</summary>
     public string AddText { get; } = add;
     public string AddLabel => $"{AddText}: {Name}";
     public bool CanAdd => addRun is not null;
@@ -37,6 +37,12 @@ public sealed partial class AccountPick(string name, string glyph, Action? run, 
     public string Name { get; } = name;
     public string Glyph { get; } = glyph;
     public string DeviceId { get; } = deviceId;
+    /// <summary>Who added it and when, under its name: what tells two devices of one name apart.</summary>
+    public string Detail { get; set; } = "";
+    public bool HasDetail => Detail.Length > 0;
+    /// <summary>False for a device that only claims to be another one: shown, and never ticked.</summary>
+    public bool CanChoose { get; set; } = true;
+    public void Toggle() => Chosen = !Chosen;
     public bool Chosen
     {
         get => _chosen;
@@ -77,6 +83,8 @@ public sealed partial class AccountCard : ObservableObject
     public bool AsksScope { get; set; }
     public string Field { get; set; } = "";
     public bool Secret { get; set; }
+    /// <summary>Answered only on purpose: it waits among the notices until it is opened, and no button takes the keyboard by itself.</summary>
+    public bool Careful { get; set; }
     public string Primary { get; set; } = "";
     public string Secondary { get; set; } = "";
     public string Link { get; set; } = "";

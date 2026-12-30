@@ -465,6 +465,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             item.Charging = d.Battery?.Charging ?? false;
             item.IsRinging = d.Ringing;
             item.Away = d.Away;
+            item.OnlyHere = d.AccountScope == "device";
             item.ByLink = d.PairedBy == "invite";
             item.UsualOff = !d.UsualFeatures && d.Platform != "cli";
             item.ShowGuest(d.Guest, DateTime.UtcNow);
@@ -480,6 +481,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         if (snapshot.Connect is { } connect) ConnectState = connect.State;
         foreach (var t in snapshot.Transfers.Where(t => t.State is "queued" or "offered" or "sending" or "receiving")) UpdateTransfer(t.Request, t);
+        foreach (var w in snapshot.Waiting)
+        {
+            // Its row may have missed the event that says so; how far it got stays on the bar.
+            if (_transfers.TryGetValue(w.Transfer, out var row)) (row.Transfer, row.Status) = (TransferState.Waiting, "Waiting to continue");
+            else UpdateTransfer(w.Transfer, new TransferInfo { Request = w.Transfer, DeviceId = w.DeviceId, Name = w.Name, Total = w.Size, State = "waiting" });
+        }
         Nearby.Clear();
         foreach (var n in snapshot.Nearby.Where(n => !n.Trusted && n.Host is not null))
             Nearby.Add(new NearbyItem(this) { DeviceId = n.DeviceId, Name = n.Name, Platform = n.Platform, Host = n.Host!, Port = (ushort)(n.Port ?? 0) });
@@ -810,6 +817,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         Try(() => _client.SetFeature(device.Id, "clipboard", on));
         UpdateReadiness(device);
+        Account.ShareOwn();
     }
 
     /// <summary>Settings > Calls: whether this PC may call through the device.</summary>
@@ -850,6 +858,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (key == "clipboard") device.ShowClipboardAllowed(on);
             UpdateReadiness(device);
         }
+        Account.ShareOwn();
     }
 
     internal void Ping(DeviceItem device) => Try(() => _client.Ping(device.Id));

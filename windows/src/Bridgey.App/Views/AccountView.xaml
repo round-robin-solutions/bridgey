@@ -21,218 +21,220 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid>
-        <!-- Turning it on, signing in, or joining from a PC that was set up again. -->
-        <Border x:Name="TurnOnPanel" Style="{StaticResource BrandCard}" Padding="28,24" MaxWidth="440" HorizontalAlignment="Left" VerticalAlignment="Top"
-                Visibility="{x:Bind Account.ShowsTurnOn, Mode=OneWay}" AutomationProperties.AutomationId="AccountTurnOn">
-            <StackPanel Spacing="10" Width="380">
-                <TextBlock Text="{x:Bind Account.TurnOnTitle, Mode=OneWay}" Style="{StaticResource StepTitle}" Margin="0,0,0,6" AutomationProperties.HeadingLevel="Level2" />
-                <Button Style="{StaticResource WideAccent}" Content="{x:Bind Account.ContinueText, Mode=OneWay}" Click="OnContinueSignedIn"
-                        Visibility="{x:Bind Account.ShowsContinue, Mode=OneWay}" IsEnabled="{x:Bind Account.Ready, Mode=OneWay}" />
-                <Button Style="{StaticResource WideButton}" Click="OnGoogle" Visibility="{x:Bind Account.ShowsBrowser, Mode=OneWay}" IsEnabled="{x:Bind Account.Ready, Mode=OneWay}"
-                        AutomationProperties.Name="Continue with Google" AutomationProperties.AutomationId="AccountGoogle">
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Viewbox Width="18" Height="18">
-                            <Canvas Width="18" Height="18">
-                                <Path Fill="#4285F4" Data="M 17.64 9.2 c 0 -.637 -.057 -1.251 -.164 -1.84 H 9 v 3.481 h 4.844 c -.209 1.125 -.843 2.078 -1.796 2.717 v 2.258 h 2.908 c 1.702 -1.567 2.684 -3.874 2.684 -6.615 z" />
-                                <Path Fill="#34A853" Data="M 9 18 c 2.43 0 4.467 -.806 5.956 -2.18 l -2.908 -2.259 c -.806 .54 -1.837 .86 -3.048 .86 -2.344 0 -4.328 -1.584 -5.036 -3.711 H .957 v 2.332 C 2.438 15.983 5.482 18 9 18 z" />
-                                <Path Fill="#FBBC05" Data="M 3.964 10.71 c -.18 -.54 -.282 -1.117 -.282 -1.71 s .102 -1.17 .282 -1.71 V 4.958 H .957 C .347 6.173 0 7.548 0 9 s .348 2.827 .957 4.042 l 3.007 -2.332 z" />
-                                <Path Fill="#EA4335" Data="M 9 3.58 c 1.321 0 2.508 .454 3.44 1.345 l 2.582 -2.58 C 13.463 .891 11.426 0 9 0 5.482 0 2.438 2.017 .957 4.958 L 3.964 7.29 C 4.672 5.163 6.656 3.58 9 3.58 z" />
-                            </Canvas>
-                        </Viewbox>
-                        <TextBlock Text="Continue with Google" />
+    <StackPanel Spacing="8">
+        <!-- What needs the person. -->
+        <ItemsRepeater ItemsSource="{x:Bind Account.Notices}" Visibility="{x:Bind Account.ShowsNotices, Mode=OneWay}" AutomationProperties.AutomationId="AccountNotices">
+            <ItemsRepeater.Layout>
+                <StackLayout Spacing="8" />
+            </ItemsRepeater.Layout>
+            <ItemsRepeater.ItemTemplate>
+                <DataTemplate x:DataType="vm:AccountNotice">
+                    <InfoBar IsOpen="True" Severity="Warning" Message="{x:Bind Text}" IsClosable="{x:Bind CanClose}" Tag="{x:Bind}" CloseButtonClick="OnNoticeClosed">
+                        <InfoBar.ActionButton>
+                            <Button Content="{x:Bind Button}" Click="{x:Bind Run}" Visibility="{x:Bind HasButton}" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                </DataTemplate>
+            </ItemsRepeater.ItemTemplate>
+        </ItemsRepeater>
+        <Grid>
+            <!-- Turning it on, signing in, or joining from a PC that was set up again. -->
+            <Border x:Name="TurnOnPanel" Style="{StaticResource BrandCard}" Padding="28,24" MaxWidth="440" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Visibility="{x:Bind Account.ShowsTurnOn, Mode=OneWay}" AutomationProperties.AutomationId="AccountTurnOn">
+                <StackPanel Spacing="10" Width="380">
+                    <TextBlock Text="{x:Bind Account.TurnOnTitle, Mode=OneWay}" Style="{StaticResource StepTitle}" Margin="0,0,0,6" AutomationProperties.HeadingLevel="Level2" />
+                    <Button Style="{StaticResource WideAccent}" Content="{x:Bind Account.ContinueText, Mode=OneWay}" Click="OnContinueSignedIn"
+                            Visibility="{x:Bind Account.ShowsContinue, Mode=OneWay}" IsEnabled="{x:Bind Account.Ready, Mode=OneWay}" />
+                    <Button Style="{StaticResource WideButton}" Click="OnGoogle" Visibility="{x:Bind Account.ShowsBrowser, Mode=OneWay}" IsEnabled="{x:Bind Account.Ready, Mode=OneWay}"
+                            AutomationProperties.Name="Continue with Google" AutomationProperties.AutomationId="AccountGoogle">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Viewbox Width="18" Height="18">
+                                <Canvas Width="18" Height="18">
+                                    <Path Fill="#4285F4" Data="M 17.64 9.2 c 0 -.637 -.057 -1.251 -.164 -1.84 H 9 v 3.481 h 4.844 c -.209 1.125 -.843 2.078 -1.796 2.717 v 2.258 h 2.908 c 1.702 -1.567 2.684 -3.874 2.684 -6.615 z" />
+                                    <Path Fill="#34A853" Data="M 9 18 c 2.43 0 4.467 -.806 5.956 -2.18 l -2.908 -2.259 c -.806 .54 -1.837 .86 -3.048 .86 -2.344 0 -4.328 -1.584 -5.036 -3.711 H .957 v 2.332 C 2.438 15.983 5.482 18 9 18 z" />
+                                    <Path Fill="#FBBC05" Data="M 3.964 10.71 c -.18 -.54 -.282 -1.117 -.282 -1.71 s .102 -1.17 .282 -1.71 V 4.958 H .957 C .347 6.173 0 7.548 0 9 s .348 2.827 .957 4.042 l 3.007 -2.332 z" />
+                                    <Path Fill="#EA4335" Data="M 9 3.58 c 1.321 0 2.508 .454 3.44 1.345 l 2.582 -2.58 C 13.463 .891 11.426 0 9 0 5.482 0 2.438 2.017 .957 4.958 L 3.964 7.29 C 4.672 5.163 6.656 3.58 9 3.58 z" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock Text="Continue with Google" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource WideButton}" Click="OnTailscale" Visibility="{x:Bind Account.ShowsTailscale, Mode=OneWay}" IsEnabled="{x:Bind Account.Ready, Mode=OneWay}"
+                            AutomationProperties.Name="Continue with Tailscale" AutomationProperties.AutomationId="AccountTailscale">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Viewbox Width="18" Height="18">
+                                <Path Width="18" Height="18" Fill="{ThemeResource BrandOnBrush}"
+                                      Data="M 1 9 a 2 2 0 1 0 4 0 2 2 0 1 0 -4 0 z M 7 9 a 2 2 0 1 0 4 0 2 2 0 1 0 -4 0 z M 13 9 a 2 2 0 1 0 4 0 2 2 0 1 0 -4 0 z M 7 15 a 2 2 0 1 0 4 0 2 2 0 1 0 -4 0 z" />
+                            </Viewbox>
+                            <TextBlock Text="Continue with Tailscale" />
+                        </StackPanel>
+                    </Button>
+                    <StackPanel Spacing="10" Margin="0,6,0,0" Visibility="{x:Bind Account.ShowsEmail, Mode=OneWay}">
+                        <TextBox Header="Email" InputScope="EmailSmtpAddress" IsSpellCheckEnabled="False" MaxLength="254"
+                                 Text="{x:Bind Account.Email, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="AccountEmail" />
+                        <PasswordBox Header="Password" Password="{x:Bind Account.Password, Mode=TwoWay}" KeyDown="OnPasswordKeyDown"
+                                     AutomationProperties.AutomationId="AccountPassword" />
+                        <Button Style="{StaticResource WideAccent}" Content="Create account" Click="OnCreate" Visibility="{x:Bind Account.CanCreate, Mode=OneWay}"
+                                IsEnabled="{x:Bind Account.Ready, Mode=OneWay}" AutomationProperties.AutomationId="AccountCreate" />
+                        <Button Style="{StaticResource WideAccent}" Content="Sign in" Click="OnSignIn" Visibility="{x:Bind Account.ShowsSignIn, Mode=OneWay}"
+                                IsEnabled="{x:Bind Account.Ready, Mode=OneWay}" AutomationProperties.AutomationId="AccountSignIn" />
                     </StackPanel>
-                </Button>
-                <Button Style="{StaticResource WideButton}" Click="OnTailscale" Visibility="{x:Bind Account.ShowsTailscale, Mode=OneWay}" IsEnabled="{x:Bind Account.Ready, Mode=OneWay}"
-                        AutomationProperties.Name="Continue with Tailscale" AutomationProperties.AutomationId="AccountTailscale">
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Viewbox Width="18" Height="18">
-                            <Path Width="18" Height="18" Fill="{ThemeResource BrandOnBrush}"
-                                  Data="M 1 9 a 2 2 0 1 0 4 0 2 2 0 1 0 -4 0 z M 7 9 a 2 2 0 1 0 4 0 2 2 0 1 0 -4 0 z M 13 9 a 2 2 0 1 0 4 0 2 2 0 1 0 -4 0 z M 7 15 a 2 2 0 1 0 4 0 2 2 0 1 0 -4 0 z" />
-                        </Viewbox>
-                        <TextBlock Text="Continue with Tailscale" />
+                    <TextBlock x:Name="FormError" Text="{x:Bind Account.Error, Mode=OneWay}" Style="{StaticResource BrandSecondary}" Foreground="{ThemeResource BrandWarnBrush}"
+                               Visibility="{x:Bind Account.HasError, Mode=OneWay}" AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="AccountError" />
+                    <StackPanel HorizontalAlignment="Center">
+                        <HyperlinkButton Content="I already have an account" Click="OnHaveAccount" HorizontalAlignment="Center" Visibility="{x:Bind Account.CanCreate, Mode=OneWay}" />
+                        <HyperlinkButton Content="Forgot your password?" Click="OnForgot" HorizontalAlignment="Center" Visibility="{x:Bind Account.ShowsSignIn, Mode=OneWay}" />
+                        <HyperlinkButton Content="Use another account" Click="OnUseAnother" HorizontalAlignment="Center" Visibility="{x:Bind Account.ShowsContinue, Mode=OneWay}" />
+                        <HyperlinkButton Content="What we store" Click="OnWhatWeStore" HorizontalAlignment="Center" AutomationProperties.AutomationId="AccountStored" />
+                        <HyperlinkButton Content="Back" Click="OnBack" HorizontalAlignment="Center" Visibility="{x:Bind Account.CanGoBack, Mode=OneWay}" />
                     </StackPanel>
-                </Button>
-                <StackPanel Spacing="10" Margin="0,6,0,0" Visibility="{x:Bind Account.ShowsEmail, Mode=OneWay}">
-                    <TextBox Header="Email" InputScope="EmailSmtpAddress" IsSpellCheckEnabled="False" MaxLength="254"
-                             Text="{x:Bind Account.Email, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="AccountEmail" />
-                    <PasswordBox Header="Password" Password="{x:Bind Account.Password, Mode=TwoWay}" KeyDown="OnPasswordKeyDown"
-                                 AutomationProperties.AutomationId="AccountPassword" />
-                    <Button Style="{StaticResource WideAccent}" Content="Create account" Click="OnCreate" Visibility="{x:Bind Account.CanCreate, Mode=OneWay}"
-                            IsEnabled="{x:Bind Account.Ready, Mode=OneWay}" AutomationProperties.AutomationId="AccountCreate" />
-                    <Button Style="{StaticResource WideAccent}" Content="Sign in" Click="OnSignIn" Visibility="{x:Bind Account.ShowsSignIn, Mode=OneWay}"
-                            IsEnabled="{x:Bind Account.Ready, Mode=OneWay}" AutomationProperties.AutomationId="AccountSignIn" />
                 </StackPanel>
-                <TextBlock x:Name="FormError" Text="{x:Bind Account.Error, Mode=OneWay}" Style="{StaticResource BrandSecondary}" Foreground="{ThemeResource BrandWarnBrush}"
-                           Visibility="{x:Bind Account.HasError, Mode=OneWay}" AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="AccountError" />
-                <StackPanel HorizontalAlignment="Center">
-                    <HyperlinkButton Content="I already have an account" Click="OnHaveAccount" HorizontalAlignment="Center" Visibility="{x:Bind Account.CanCreate, Mode=OneWay}" />
-                    <HyperlinkButton Content="Forgot your password?" Click="OnForgot" HorizontalAlignment="Center" Visibility="{x:Bind Account.ShowsSignIn, Mode=OneWay}" />
-                    <HyperlinkButton Content="Use another account" Click="OnUseAnother" HorizontalAlignment="Center" Visibility="{x:Bind Account.ShowsContinue, Mode=OneWay}" />
-                    <HyperlinkButton Content="What we store" Click="OnWhatWeStore" HorizontalAlignment="Center" AutomationProperties.AutomationId="AccountStored" />
-                    <HyperlinkButton Content="Back" Click="OnBack" HorizontalAlignment="Center" Visibility="{x:Bind Account.CanGoBack, Mode=OneWay}" />
-                </StackPanel>
-            </StackPanel>
-        </Border>
+            </Border>
 
-        <!-- One step: a question, a code, a key or one field. -->
-        <Border x:Name="CardPanel" Style="{StaticResource BrandCard}" Padding="28,24" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Top"
-                Visibility="{x:Bind Account.ShowsCard, Mode=OneWay}" AutomationProperties.AutomationId="AccountCard">
-            <StackPanel Spacing="16" Width="460">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{x:Bind Account.Card.Title, Mode=OneWay}" Style="{StaticResource StepTitle}" AutomationProperties.HeadingLevel="Level2"
-                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="AccountCardTitle" />
-                    <TextBlock Text="{x:Bind Account.Card.Text, Mode=OneWay}" Style="{StaticResource BrandSecondary}" Visibility="{x:Bind Account.Card.HasText, Mode=OneWay}" />
-                </StackPanel>
-                <Border Background="{ThemeResource BrandCodeBrush}" CornerRadius="16" Padding="28,16" HorizontalAlignment="Left"
-                        BorderBrush="{StaticResource BrandAuroraBrush}" BorderThickness="2" Visibility="{x:Bind Account.Card.HasCode, Mode=OneWay}">
-                    <TextBlock Text="{x:Bind Account.Card.Code, Mode=OneWay}" FontFamily="{StaticResource BrandHeadingFont}" FontSize="44" FontWeight="SemiBold"
-                               CharacterSpacing="80" Foreground="{ThemeResource BrandOnBrush}" AutomationProperties.AutomationId="AccountCode" />
-                </Border>
-                <ItemsRepeater ItemsSource="{x:Bind Account.Card.Lines, Mode=OneWay}" Visibility="{x:Bind Account.Card.HasLines, Mode=OneWay}">
-                    <ItemsRepeater.Layout>
-                        <StackLayout Spacing="6" />
-                    </ItemsRepeater.Layout>
-                    <ItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="x:String">
-                            <TextBlock Text="{x:Bind}" Style="{StaticResource BrandBody}" />
-                        </DataTemplate>
-                    </ItemsRepeater.ItemTemplate>
-                </ItemsRepeater>
-                <StackPanel Spacing="12" Visibility="{x:Bind Account.Card.HasKey, Mode=OneWay}">
-                    <Border Background="{ThemeResource BrandCodeBrush}" CornerRadius="12" Padding="20,16">
-                        <ItemsRepeater ItemsSource="{x:Bind Account.Card.Key, Mode=OneWay}" AutomationProperties.Name="Recovery key">
-                            <ItemsRepeater.Layout>
-                                <UniformGridLayout MaximumRowsOrColumns="4" MinItemWidth="96" MinRowSpacing="10" />
-                            </ItemsRepeater.Layout>
-                            <ItemsRepeater.ItemTemplate>
-                                <DataTemplate x:DataType="x:String">
-                                    <TextBlock Text="{x:Bind}" FontFamily="{StaticResource BrandHeadingFont}" FontSize="22" FontWeight="SemiBold" CharacterSpacing="40"
-                                               Foreground="{ThemeResource BrandOnBrush}" />
-                                </DataTemplate>
-                            </ItemsRepeater.ItemTemplate>
-                        </ItemsRepeater>
-                    </Border>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="Copy" Click="OnCopyKey" AutomationProperties.Name="Copy the recovery key" />
-                        <Button Content="Save as PDF" Click="OnSaveKey" AutomationProperties.Name="Save the recovery key as a PDF" />
+            <!-- One step: a question, a code, a key or one field. -->
+            <Border x:Name="CardPanel" Style="{StaticResource BrandCard}" Padding="28,24" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Visibility="{x:Bind Account.ShowsCard, Mode=OneWay}" AutomationProperties.AutomationId="AccountCard">
+                <StackPanel Spacing="16" Width="460">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="{x:Bind Account.Card.Title, Mode=OneWay}" Style="{StaticResource StepTitle}" AutomationProperties.HeadingLevel="Level2"
+                                   AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="AccountCardTitle" />
+                        <TextBlock Text="{x:Bind Account.Card.Text, Mode=OneWay}" Style="{StaticResource BrandSecondary}" Visibility="{x:Bind Account.Card.HasText, Mode=OneWay}" />
                     </StackPanel>
+                    <Border Background="{ThemeResource BrandCodeBrush}" CornerRadius="16" Padding="28,16" HorizontalAlignment="Left"
+                            BorderBrush="{StaticResource BrandAuroraBrush}" BorderThickness="2" Visibility="{x:Bind Account.Card.HasCode, Mode=OneWay}">
+                        <TextBlock Text="{x:Bind Account.Card.Code, Mode=OneWay}" FontFamily="{StaticResource BrandHeadingFont}" FontSize="44" FontWeight="SemiBold"
+                                   CharacterSpacing="80" Foreground="{ThemeResource BrandOnBrush}" AutomationProperties.AutomationId="AccountCode" />
+                    </Border>
+                    <ItemsRepeater ItemsSource="{x:Bind Account.Card.Lines, Mode=OneWay}" Visibility="{x:Bind Account.Card.HasLines, Mode=OneWay}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="6" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{x:Bind}" Style="{StaticResource BrandBody}" />
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                    <StackPanel Spacing="12" Visibility="{x:Bind Account.Card.HasKey, Mode=OneWay}">
+                        <Border Background="{ThemeResource BrandCodeBrush}" CornerRadius="12" Padding="20,16">
+                            <ItemsRepeater ItemsSource="{x:Bind Account.Card.Key, Mode=OneWay}" AutomationProperties.Name="Recovery key">
+                                <ItemsRepeater.Layout>
+                                    <UniformGridLayout MaximumRowsOrColumns="4" MinItemWidth="96" MinRowSpacing="10" />
+                                </ItemsRepeater.Layout>
+                                <ItemsRepeater.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <TextBlock Text="{x:Bind}" FontFamily="{StaticResource BrandHeadingFont}" FontSize="22" FontWeight="SemiBold" CharacterSpacing="40"
+                                                   Foreground="{ThemeResource BrandOnBrush}" />
+                                    </DataTemplate>
+                                </ItemsRepeater.ItemTemplate>
+                            </ItemsRepeater>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Copy" Click="OnCopyKey" AutomationProperties.Name="Copy the recovery key" />
+                            <Button Content="Save as PDF" Click="OnSaveKey" AutomationProperties.Name="Save the recovery key as a PDF" />
+                        </StackPanel>
+                    </StackPanel>
+                    <ItemsRepeater ItemsSource="{x:Bind Account.Card.Choices, Mode=OneWay}" Visibility="{x:Bind Account.Card.HasChoices, Mode=OneWay}">
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AccountPick">
+                                <!-- One way and a click: two-way, x:Bind has no conversion from the box's bool?. -->
+                                <CheckBox IsChecked="{x:Bind Chosen, Mode=OneWay}" Click="{x:Bind Toggle}" IsEnabled="{x:Bind CanChoose}" AutomationProperties.Name="{x:Bind Name}" AutomationProperties.HelpText="{x:Bind Detail}">
+                                    <StackPanel>
+                                        <TextBlock Text="{x:Bind Name}" Style="{StaticResource BrandBody}" />
+                                        <TextBlock Text="{x:Bind Detail}" Style="{StaticResource BrandSecondary}" Visibility="{x:Bind HasDetail}" />
+                                    </StackPanel>
+                                </CheckBox>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                    <RadioButtons SelectedIndex="{x:Bind Account.Card.Scope, Mode=TwoWay}" MaxColumns="2" Visibility="{x:Bind Account.Card.AsksScope, Mode=OneWay}"
+                                  AutomationProperties.Name="Which devices trust it" AutomationProperties.AutomationId="AccountScope">
+                        <RadioButton Content="All my devices" />
+                        <RadioButton Content="Only this PC" />
+                    </RadioButtons>
+                    <StackPanel Orientation="Horizontal" Spacing="12" Visibility="{x:Bind Account.Card.Spins, Mode=OneWay}">
+                        <ProgressRing IsActive="{x:Bind Account.Card.Spins, Mode=OneWay}" Width="22" Height="22" AutomationProperties.Name="Waiting" />
+                    </StackPanel>
+                    <!-- Devices nearby answer at once, without waiting for them to look. -->
+                    <ItemsRepeater ItemsSource="{x:Bind Account.Card.Nearby, Mode=OneWay}" Visibility="{x:Bind Account.Card.HasNearby, Mode=OneWay}">
+                        <ItemsRepeater.Layout>
+                            <StackLayout Spacing="8" />
+                        </ItemsRepeater.Layout>
+                        <ItemsRepeater.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AccountPick">
+                                <Button Click="{x:Bind Run}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" CornerRadius="10"
+                                        AutomationProperties.Name="{x:Bind Name}">
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" />
+                                        <TextBlock Text="{x:Bind Name}" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsRepeater.ItemTemplate>
+                    </ItemsRepeater>
+                    <StackPanel Spacing="6">
+                        <TextBox x:Name="CardField" Header="{x:Bind Account.Card.Field, Mode=OneWay}" Text="{x:Bind Account.Card.Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" KeyDown="OnFieldKeyDown" Visibility="{x:Bind Account.Card.HasPlainField, Mode=OneWay}"
+                                 AutomationProperties.AutomationId="AccountField" />
+                        <PasswordBox x:Name="CardSecret" Header="{x:Bind Account.Card.Field, Mode=OneWay}" Password="{x:Bind Account.Card.Value, Mode=TwoWay}"
+                                     KeyDown="OnFieldKeyDown" Visibility="{x:Bind Account.Card.HasSecretField, Mode=OneWay}" AutomationProperties.AutomationId="AccountSecret" />
+                        <TextBlock x:Name="CardError" Text="{x:Bind Account.Card.Error, Mode=OneWay}" Style="{StaticResource BrandSecondary}" Foreground="{ThemeResource BrandWarnBrush}"
+                                   Visibility="{x:Bind Account.Card.HasError, Mode=OneWay}" AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="AccountCardError" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="CardPrimary" Content="{x:Bind Account.Card.Primary, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="OnPrimary"
+                                Visibility="{x:Bind Account.Card.HasPrimary, Mode=OneWay}" IsEnabled="{x:Bind Account.Card.Ready, Mode=OneWay}" AutomationProperties.AutomationId="AccountPrimary" />
+                        <Button x:Name="CardSecondary" Content="{x:Bind Account.Card.Secondary, Mode=OneWay}" Click="OnSecondary"
+                                Visibility="{x:Bind Account.Card.HasSecondary, Mode=OneWay}" AutomationProperties.AutomationId="AccountSecondary" />
+                    </StackPanel>
+                    <HyperlinkButton Content="{x:Bind Account.Card.Link, Mode=OneWay}" Click="OnLink" Padding="0,4" Visibility="{x:Bind Account.Card.HasLink, Mode=OneWay}"
+                                     AutomationProperties.AutomationId="AccountLink" />
                 </StackPanel>
-                <ItemsRepeater ItemsSource="{x:Bind Account.Card.Choices, Mode=OneWay}" Visibility="{x:Bind Account.Card.HasChoices, Mode=OneWay}">
-                    <ItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="vm:AccountPick">
-                            <Grid ColumnSpacing="16" Padding="0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Name}" Style="{StaticResource BrandBody}" VerticalAlignment="Center" />
-                                <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Chosen, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" AutomationProperties.Name="{x:Bind Name}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsRepeater.ItemTemplate>
-                </ItemsRepeater>
-                <RadioButtons SelectedIndex="{x:Bind Account.Card.Scope, Mode=TwoWay}" MaxColumns="2" Visibility="{x:Bind Account.Card.AsksScope, Mode=OneWay}"
-                              AutomationProperties.Name="Which devices trust it" AutomationProperties.AutomationId="AccountScope">
-                    <RadioButton Content="All my devices" />
-                    <RadioButton Content="Only this PC" />
-                </RadioButtons>
-                <StackPanel Orientation="Horizontal" Spacing="12" Visibility="{x:Bind Account.Card.Spins, Mode=OneWay}">
-                    <ProgressRing IsActive="{x:Bind Account.Card.Spins, Mode=OneWay}" Width="22" Height="22" AutomationProperties.Name="Waiting" />
-                </StackPanel>
-                <!-- Devices nearby answer at once, without waiting for them to look. -->
-                <ItemsRepeater ItemsSource="{x:Bind Account.Card.Nearby, Mode=OneWay}" Visibility="{x:Bind Account.Card.HasNearby, Mode=OneWay}">
+            </Border>
+
+            <!-- On: the devices, and the account itself. -->
+            <StackPanel x:Name="ManagePanel" Spacing="8" Visibility="{x:Bind Account.ShowsManage, Mode=OneWay}" AutomationProperties.AutomationId="AccountManage">
+                <TextBlock Text="{x:Bind Account.ManageTitle, Mode=OneWay}" Style="{StaticResource BrandSectionTitle}" TextTrimming="CharacterEllipsis" />
+                <ItemsRepeater ItemsSource="{x:Bind Account.Devices}" AutomationProperties.AutomationId="AccountDevices">
                     <ItemsRepeater.Layout>
                         <StackLayout Spacing="8" />
                     </ItemsRepeater.Layout>
                     <ItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="vm:AccountPick">
-                            <Button Click="{x:Bind Run}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" CornerRadius="10"
-                                    AutomationProperties.Name="{x:Bind Name}">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" />
-                                    <TextBlock Text="{x:Bind Name}" />
-                                </StackPanel>
-                            </Button>
+                        <DataTemplate x:DataType="vm:AccountDevice">
+                            <Border Style="{StaticResource BrandCard}" Padding="16,10">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind Name}" Style="{StaticResource BrandBody}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{x:Bind Detail}" Style="{StaticResource BrandSecondary}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="{x:Bind AddText}" Click="{x:Bind Add}" Visibility="{x:Bind CanAdd}" AutomationProperties.Name="{x:Bind AddLabel}" />
+                                        <Button Content="Remove" Click="{x:Bind Remove}" Visibility="{x:Bind CanRemove}" AutomationProperties.Name="{x:Bind RemoveLabel}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </DataTemplate>
                     </ItemsRepeater.ItemTemplate>
                 </ItemsRepeater>
-                <StackPanel Spacing="6">
-                    <TextBox x:Name="CardField" Header="{x:Bind Account.Card.Field, Mode=OneWay}" Text="{x:Bind Account.Card.Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" KeyDown="OnFieldKeyDown" Visibility="{x:Bind Account.Card.HasPlainField, Mode=OneWay}"
-                             AutomationProperties.AutomationId="AccountField" />
-                    <PasswordBox x:Name="CardSecret" Header="{x:Bind Account.Card.Field, Mode=OneWay}" Password="{x:Bind Account.Card.Value, Mode=TwoWay}"
-                                 KeyDown="OnFieldKeyDown" Visibility="{x:Bind Account.Card.HasSecretField, Mode=OneWay}" AutomationProperties.AutomationId="AccountSecret" />
-                    <TextBlock x:Name="CardError" Text="{x:Bind Account.Card.Error, Mode=OneWay}" Style="{StaticResource BrandSecondary}" Foreground="{ThemeResource BrandWarnBrush}"
-                               Visibility="{x:Bind Account.Card.HasError, Mode=OneWay}" AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="AccountCardError" />
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
+                    <Button Content="{x:Bind Account.SignInText, Mode=OneWay}" Click="OnHaveAccount" Visibility="{x:Bind Account.CanSignIn, Mode=OneWay}" />
+                    <Button Content="New recovery key" Click="OnNewKey" Visibility="{x:Bind Account.CanMakeKey, Mode=OneWay}" AutomationProperties.AutomationId="AccountNewKey" />
+                    <Button Content="Save a copy" Click="OnSaveCopy" Visibility="{x:Bind Account.IsOn, Mode=OneWay}" AutomationProperties.AutomationId="AccountSaveCopy" />
+                    <Button Content="What we store" Click="OnWhatWeStore" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="CardPrimary" Content="{x:Bind Account.Card.Primary, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="OnPrimary"
-                            Visibility="{x:Bind Account.Card.HasPrimary, Mode=OneWay}" IsEnabled="{x:Bind Account.Card.Ready, Mode=OneWay}" AutomationProperties.AutomationId="AccountPrimary" />
-                    <Button x:Name="CardSecondary" Content="{x:Bind Account.Card.Secondary, Mode=OneWay}" Click="OnSecondary"
-                            Visibility="{x:Bind Account.Card.HasSecondary, Mode=OneWay}" AutomationProperties.AutomationId="AccountSecondary" />
+                    <Button Content="Sign out" Click="OnSignOut" Visibility="{x:Bind Account.SignedIn, Mode=OneWay}" AutomationProperties.AutomationId="AccountSignOut" />
+                    <Button Content="Leave" Click="OnLeave" AutomationProperties.AutomationId="AccountLeave" />
+                    <Button Content="Delete account" Click="OnDelete" Foreground="{ThemeResource BrandWarnBrush}" Visibility="{x:Bind Account.SignedIn, Mode=OneWay}"
+                            AutomationProperties.AutomationId="AccountDelete" />
                 </StackPanel>
-                <HyperlinkButton Content="{x:Bind Account.Card.Link, Mode=OneWay}" Click="OnLink" Padding="0,4" Visibility="{x:Bind Account.Card.HasLink, Mode=OneWay}"
-                                 AutomationProperties.AutomationId="AccountLink" />
             </StackPanel>
-        </Border>
-
-        <!-- On: what needs the person, the devices, and the account itself. -->
-        <StackPanel x:Name="ManagePanel" Spacing="8" Visibility="{x:Bind Account.ShowsManage, Mode=OneWay}" AutomationProperties.AutomationId="AccountManage">
-            <ItemsRepeater ItemsSource="{x:Bind Account.Notices}">
-                <ItemsRepeater.Layout>
-                    <StackLayout Spacing="8" />
-                </ItemsRepeater.Layout>
-                <ItemsRepeater.ItemTemplate>
-                    <DataTemplate x:DataType="vm:AccountNotice">
-                        <InfoBar IsOpen="True" Severity="Warning" Message="{x:Bind Text}" IsClosable="{x:Bind CanClose}" Tag="{x:Bind}" CloseButtonClick="OnNoticeClosed">
-                            <InfoBar.ActionButton>
-                                <Button Content="{x:Bind Button}" Click="{x:Bind Run}" Visibility="{x:Bind HasButton}" />
-                            </InfoBar.ActionButton>
-                        </InfoBar>
-                    </DataTemplate>
-                </ItemsRepeater.ItemTemplate>
-            </ItemsRepeater>
-            <TextBlock Text="{x:Bind Account.ManageTitle, Mode=OneWay}" Style="{StaticResource BrandSectionTitle}" TextTrimming="CharacterEllipsis" />
-            <ItemsRepeater ItemsSource="{x:Bind Account.Devices}" AutomationProperties.AutomationId="AccountDevices">
-                <ItemsRepeater.Layout>
-                    <StackLayout Spacing="8" />
-                </ItemsRepeater.Layout>
-                <ItemsRepeater.ItemTemplate>
-                    <DataTemplate x:DataType="vm:AccountDevice">
-                        <Border Style="{StaticResource BrandCard}" Padding="16,10">
-                            <Grid ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="18" />
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{x:Bind Name}" Style="{StaticResource BrandBody}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{x:Bind Detail}" Style="{StaticResource BrandSecondary}" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Content="{x:Bind AddText}" Click="{x:Bind Add}" Visibility="{x:Bind CanAdd}" AutomationProperties.Name="{x:Bind AddLabel}" />
-                                    <Button Content="Remove" Click="{x:Bind Remove}" Visibility="{x:Bind CanRemove}" AutomationProperties.Name="{x:Bind RemoveLabel}" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsRepeater.ItemTemplate>
-            </ItemsRepeater>
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
-                <Button Content="{x:Bind Account.SignInText, Mode=OneWay}" Click="OnHaveAccount" Visibility="{x:Bind Account.CanSignIn, Mode=OneWay}" />
-                <Button Content="New recovery key" Click="OnNewKey" Visibility="{x:Bind Account.CanMakeKey, Mode=OneWay}" AutomationProperties.AutomationId="AccountNewKey" />
-                <Button Content="Save a copy" Click="OnSaveCopy" Visibility="{x:Bind Account.IsOn, Mode=OneWay}" AutomationProperties.AutomationId="AccountSaveCopy" />
-                <Button Content="What we store" Click="OnWhatWeStore" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Sign out" Click="OnSignOut" Visibility="{x:Bind Account.SignedIn, Mode=OneWay}" AutomationProperties.AutomationId="AccountSignOut" />
-                <Button Content="Leave" Click="OnLeave" AutomationProperties.AutomationId="AccountLeave" />
-                <Button Content="Delete account" Click="OnDelete" Foreground="{ThemeResource BrandWarnBrush}" Visibility="{x:Bind Account.SignedIn, Mode=OneWay}"
-                        AutomationProperties.AutomationId="AccountDelete" />
-            </StackPanel>
-        </StackPanel>
-    </Grid>
+        </Grid>
+    </StackPanel>
 </UserControl>
