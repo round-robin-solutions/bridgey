@@ -65,8 +65,12 @@ CONNECT_CONTROL_URL=$(sed -n "s/^CONNECT_CONTROL_URL=//p" ../rr-edition.properti
 if [ -n "$CONNECT_CONTROL_URL" ]; then
   "$PLIST_BUDDY" -c "Add :BridgeyConnectControlURL string $CONNECT_CONTROL_URL" "$APP_PATH/Contents/Info.plist"
 fi
-# Optional accounts: the sign-in service and the box service. While either is empty, Google and email are hidden and Continue
-# with Tailscale still works.
+# Optional accounts and Continue with Tailscale: at 0 the app has none of it (Edition.accountsEnabled).
+if [ "$(edition_value ACCOUNTS_ENABLED)" = 1 ]; then
+  "$PLIST_BUDDY" -c "Add :BridgeyAccountsEnabled bool true" "$APP_PATH/Contents/Info.plist"
+fi
+# The sign-in service and the box service. While either is empty, Google and email are hidden and Continue with Tailscale still
+# works.
 ACCOUNTS_SIGN_IN_URL=$(sed -n "s/^ACCOUNTS_SIGN_IN_URL=//p" ../rr-edition.properties | tail -n 1)
 ACCOUNTS_BOX_URL=$(sed -n "s/^ACCOUNTS_BOX_URL=//p" ../rr-edition.properties | tail -n 1)
 if [ -n "$ACCOUNTS_SIGN_IN_URL" ] && [ -n "$ACCOUNTS_BOX_URL" ]; then

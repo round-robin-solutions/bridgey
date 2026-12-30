@@ -23,6 +23,10 @@ enum Edition {
         (Bundle.main.object(forInfoDictionaryKey: "BridgeyUpstreamBase") as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// Accounts and Continue with Tailscale (rr-edition.properties ACCOUNTS_ENABLED, put in Info.plist by build-app.sh). Off:
+    /// nothing of them shows, runs, is stored, sent or answered.
+    static let accountsEnabled = Bundle.main.object(forInfoDictionaryKey: "BridgeyAccountsEnabled") as? Bool == true
+
     /// About's credit line: "Built on Bridgey 0.6.0-rc.2 by Semyon Mikhailov (MIT)".
     static var credit: String {
         guard let upstreamBase else { return L10n.text("about.credit", fallback: "Built on Bridgey by Semyon Mikhailov (MIT)") }

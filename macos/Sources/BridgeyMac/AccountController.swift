@@ -139,6 +139,8 @@ final class AccountController: ObservableObject {
     var listed: Bool { status.state == .on }
     /// `account_draft1` in this Mac's features: only while it is on a list, joining or waiting.
     var shown: Bool { ![.off, .removed, .reset].contains(status.state) }
+    /// What this Mac's features say about accounts; nil in a build without them, which leaves the key out.
+    var advertised: Bool? { available ? shown : nil }
     /// The pairing on screen belongs to this Mac's joining or to an approval, so its own window shows it.
     var ownsPairing: Bool { approving || joining }
     private var joining: Bool {
@@ -684,7 +686,7 @@ final class AccountController: ObservableObject {
     }
 
     func receive(_ kind: String, _ plaintext: Data, from peer: AccountPeer) {
-        guard AccountKinds.all.contains(kind), plaintext.count <= AccountKinds.maximumBytes, let text = String(data: plaintext, encoding: .utf8) else { return }
+        guard available, AccountKinds.all.contains(kind), plaintext.count <= AccountKinds.maximumBytes, let text = String(data: plaintext, encoding: .utf8) else { return }
         let answer = take(core.run("receive", ["device": peer.json, "kind": kind, "plaintext": text]))
         switch (answer.ok ? "" : answer.error) {
         case "conflict": notice(AccountNotice(id: "conflict", kind: .conflict))
@@ -808,7 +810,7 @@ final class AccountController: ObservableObject {
     /// People compared a code with this device, whatever for, and its pairing is about to be written down: an earlier removal
     /// on the list must not take it away again.
     func paired(_ peer: AccountPeer) {
-        guard store.record.state != nil else { return }
+        guard available, store.record.state != nil else { return }
         take(core.run("paired", ["device": peer.json]))
     }
 
@@ -890,6 +892,7 @@ final class AccountController: ObservableObject {
 
     /// The network came back, or (`opened`) the person opened Bridgey here, as a new device asks them to.
     func wake(opened: Bool = false) {
+        guard available else { return }
         if opened { openedAt = Date() }
         guard status.state != .off || signedIn, Date().timeIntervalSince(lastLook) > 15 else { return }
         if opened { looks = [:] }

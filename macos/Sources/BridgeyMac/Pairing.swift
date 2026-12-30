@@ -4693,7 +4693,7 @@ final class PairingCoordinator: ObservableObject {
             // A server paired with this Mac: nothing on, except the tunnels that keep the pair reachable.
             var features = Dictionary(uniqueKeysWithValues: BridgeyFeature.allCases.map { ($0.rawValue, false) })
             features[connectFeatureKey] = connectAdvertised
-            features[accountFeatureKey] = accountShown(to: current)
+            if account.advertised != nil { features[accountFeatureKey] = accountShown(to: current) }
             if let payload = try? JSONEncoder().encode(FeatureStatePayload(version: 1, features: features)),
                let sealed = try? encrypt(payload, key: key) {
                 current.send(PairingMessage(kind: "features.update", sessionId: current.id, messageId: UUID().uuidString.lowercased(),
@@ -4778,7 +4778,7 @@ final class PairingCoordinator: ObservableObject {
         // Draft, edition only: agent devices. A capability, so always on: this Mac finds codes and shows the phone's agents.
         features[agentsMirrorFeatureKey] = true
         // Draft, edition only: on a list, joining one or waiting for a check. Never to a server.
-        features[accountFeatureKey] = accountShown(to: current)
+        if account.advertised != nil { features[accountFeatureKey] = accountShown(to: current) }
         guard let payload = try? JSONEncoder().encode(FeatureStatePayload(version: 1, features: features)),
               let encrypted = try? encrypt(payload, key: key) else { return }
         current.send(PairingMessage(
