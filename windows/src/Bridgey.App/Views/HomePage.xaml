@@ -19,21 +19,22 @@
         <TextBlock Text="{x:Bind Model.StatusText, Mode=OneWay}" Style="{StaticResource BrandHeadline}"
                    AutomationProperties.AutomationId="HomeStatus" />
 
+        <!-- A closed bar is collapsed too: closed alone, it still takes its share of the spacing. -->
         <StackPanel Grid.Row="1" Spacing="8">
-            <InfoBar x:Name="RequestBar" IsOpen="{x:Bind Model.HasPairingRequest, Mode=OneWay}" Severity="Informational"
+            <InfoBar x:Name="RequestBar" IsOpen="{x:Bind Model.HasPairingRequest, Mode=OneWay}" Visibility="{x:Bind Model.HasPairingRequest, Mode=OneWay}" Severity="Informational"
                      Message="{x:Bind Model.PairingRequestText, Mode=OneWay}" CloseButtonClick="OnRequestClosed"
                      AutomationProperties.AutomationId="PairingRequest">
                 <InfoBar.ActionButton>
                     <Button Content="Allow" Click="OnAllowRequest" />
                 </InfoBar.ActionButton>
             </InfoBar>
-            <InfoBar x:Name="AccountBar" IsOpen="{x:Bind Model.Account.HasHomeText, Mode=OneWay}" Severity="Informational" IsClosable="False"
+            <InfoBar x:Name="AccountBar" IsOpen="{x:Bind Model.Account.HasHomeText, Mode=OneWay}" Visibility="{x:Bind Model.Account.HasHomeText, Mode=OneWay}" Severity="Informational" IsClosable="False"
                      Message="{x:Bind Model.Account.HomeText, Mode=OneWay}" AutomationProperties.AutomationId="AccountBar">
                 <InfoBar.ActionButton>
                     <Button Content="Open" Click="OnOpenAccount" AutomationProperties.AutomationId="OpenAccount" />
                 </InfoBar.ActionButton>
             </InfoBar>
-            <InfoBar x:Name="RingingBar" IsOpen="{x:Bind Model.IsRinging, Mode=OneWay}" Severity="Informational" IsClosable="False"
+            <InfoBar x:Name="RingingBar" IsOpen="{x:Bind Model.IsRinging, Mode=OneWay}" Visibility="{x:Bind Model.IsRinging, Mode=OneWay}" Severity="Informational" IsClosable="False"
                      Message="{x:Bind Model.RingingText, Mode=OneWay}" AutomationProperties.AutomationId="RingingBar">
                 <InfoBar.IconSource>
                     <FontIconSource Glyph="&#xEA8F;" />
@@ -42,7 +43,7 @@
                     <Button Content="Stop" Style="{StaticResource AccentButtonStyle}" Click="OnStopRinging" AutomationProperties.AutomationId="StopRinging" />
                 </InfoBar.ActionButton>
             </InfoBar>
-            <InfoBar x:Name="LinkBar" IsOpen="{x:Bind Model.HasPendingLink, Mode=OneWay}" Severity="Informational"
+            <InfoBar x:Name="LinkBar" IsOpen="{x:Bind Model.HasPendingLink, Mode=OneWay}" Visibility="{x:Bind Model.HasPendingLink, Mode=OneWay}" Severity="Informational"
                      Message="{x:Bind Model.PendingLinkText, Mode=OneWay}" CloseButtonClick="OnLinkDismissed" AutomationProperties.AutomationId="LinkBar">
                 <InfoBar.IconSource>
                     <FontIconSource Glyph="&#xE71B;" />
@@ -51,7 +52,7 @@
                     <Button Content="Open" Style="{StaticResource AccentButtonStyle}" Click="OnOpenLink" AutomationProperties.AutomationId="OpenLink" />
                 </InfoBar.ActionButton>
             </InfoBar>
-            <InfoBar x:Name="GuestFileBar" IsOpen="{x:Bind Model.HasGuestFile, Mode=OneWay}" Severity="Informational" IsClosable="False"
+            <InfoBar x:Name="GuestFileBar" IsOpen="{x:Bind Model.HasGuestFile, Mode=OneWay}" Visibility="{x:Bind Model.HasGuestFile, Mode=OneWay}" Severity="Informational" IsClosable="False"
                      Message="{x:Bind Model.GuestFileText, Mode=OneWay}" AutomationProperties.AutomationId="GuestFileBar">
                 <InfoBar.IconSource>
                     <FontIconSource Glyph="&#xE8A5;" />
@@ -66,19 +67,19 @@
                     </StackPanel>
                 </InfoBar.Content>
             </InfoBar>
-            <InfoBar x:Name="GuestTextBar" IsOpen="{x:Bind Model.HasGuestText, Mode=OneWay}" Severity="Informational"
+            <InfoBar x:Name="GuestTextBar" IsOpen="{x:Bind Model.HasGuestText, Mode=OneWay}" Visibility="{x:Bind Model.HasGuestText, Mode=OneWay}" Severity="Informational"
                      Message="{x:Bind Model.GuestMessageText, Mode=OneWay}" CloseButtonClick="OnGuestTextDismissed" AutomationProperties.AutomationId="GuestTextBar">
                 <InfoBar.ActionButton>
                     <Button Content="Copy" Style="{StaticResource AccentButtonStyle}" Click="OnCopyGuestText" AutomationProperties.AutomationId="CopyGuestText" />
                 </InfoBar.ActionButton>
             </InfoBar>
-            <InfoBar x:Name="UpdateBar" IsOpen="{x:Bind Model.Updates.ShowBanner, Mode=OneWay}" Severity="Success"
+            <InfoBar x:Name="UpdateBar" IsOpen="{x:Bind Model.Updates.ShowBanner, Mode=OneWay}" Visibility="{x:Bind Model.Updates.ShowBanner, Mode=OneWay, FallbackValue=Collapsed}" Severity="Success"
                      Message="{x:Bind Model.Updates.OfferLabel, Mode=OneWay}" CloseButtonClick="OnUpdateLater" AutomationProperties.AutomationId="UpdateBar">
                 <InfoBar.ActionButton>
                     <Button Content="Install" Style="{StaticResource AccentButtonStyle}" Click="OnInstallUpdate" AutomationProperties.AutomationId="BannerInstall" />
                 </InfoBar.ActionButton>
             </InfoBar>
-            <InfoBar x:Name="NoticeBar" IsOpen="{x:Bind Model.HasNotice, Mode=OneWay}" Severity="Warning"
+            <InfoBar x:Name="NoticeBar" IsOpen="{x:Bind Model.HasNotice, Mode=OneWay}" Visibility="{x:Bind Model.HasNotice, Mode=OneWay}" Severity="Warning"
                      Message="{x:Bind Model.Notice, Mode=OneWay}" CloseButtonClick="OnNoticeClosed" AutomationProperties.AutomationId="Notice" />
         </StackPanel>
 
