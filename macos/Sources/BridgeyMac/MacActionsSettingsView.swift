@@ -19,13 +19,12 @@ struct MacActionsCards: View {
 
     var body: some View {
         let on = model.globalFeatures[.macActions] == true
-        FeatureCard(card: .macActions, toggle: featureToggle(.macActions, model, actions),
-                    footnote: L10n.text("actions.footnote", fallback: "A phone can only pick from this list, and only if you allow that phone in Devices. It never sends commands, and Bridgey never runs anything else.")) {
+        FeatureCard(card: .macActions, toggle: featureToggle(.macActions, model, actions)) {
             SyncStatusLine(key: .featureMacActions, model: model, actions: actions)
             ForEach(Self.commonSwitches) { item in switchRow(item, on: on) }
             if on && model.macActions.isOn(.lock) && !model.accessibilityTrusted {
                 SettingsRow(title: L10n.text("remote.accessibility", fallback: "Accessibility access"),
-                            subtitle: L10n.text("actions.lock.accessibility", fallback: "Lock screen presses the macOS Lock Screen shortcut, which needs Accessibility. Turn on Bridgey in Privacy & Security > Accessibility."),
+                            subtitle: L10n.text("actions.lock.accessibility", fallback: "Needed to lock the screen"),
                             subtitleIsWarning: true) {
                     Button(L10n.text("remote.accessibility.open", fallback: "Open System Settings"), action: actions.openAccessibilitySettings)
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
@@ -39,10 +38,9 @@ struct MacActionsCards: View {
                                ? L10n.text("actions.grant.globalOffShort", fallback: "Mac actions is off on this Mac") : nil)
         } more: {
             ForEach(MacActionSwitch.allCases.filter { !Self.commonSwitches.contains($0) }) { item in switchRow(item, on: on) }
-            SettingsCard(title: L10n.text("actions.apps", fallback: "Apps a phone can open"),
-                         footnote: String(format: L10n.text("actions.apps.detail", fallback: "Up to %d apps. The phone sees their names; it can only open them."), MacActionsConfig.maximumApps)) {
+            SettingsCard(title: L10n.text("actions.apps", fallback: "Apps a phone can open")) {
                 ForEach(Array(model.macActions.apps.enumerated()), id: \.element.id) { index, app in
-                    SettingsRow(title: app.name, subtitle: app.bundleID, divider: index > 0) {
+                    SettingsRow(title: app.name, divider: index > 0) {
                         Button(L10n.text("action.remove", fallback: "Remove")) { actions.removeMacActionApp(app.bundleID) }
                             .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
                     }
@@ -56,8 +54,7 @@ struct MacActionsCards: View {
                 .settingsSearchSkip()
             }
             .settingsSearchAnchor(L10n.text("actions.apps", fallback: "Apps a phone can open"))
-            SettingsCard(title: L10n.text("actions.shortcuts", fallback: "Shortcuts a phone can run"),
-                         footnote: L10n.text("actions.shortcuts.detail", fallback: "From the Shortcuts app on this Mac. They run with no input from the phone, one at a time, for up to a minute.")) {
+            SettingsCard(title: L10n.text("actions.shortcuts", fallback: "Shortcuts a phone can run")) {
                 ForEach(Array(model.macActions.shortcuts.enumerated()), id: \.element.id) { index, shortcut in
                     SettingsRow(title: shortcut.name, divider: index > 0) {
                         Button(L10n.text("action.remove", fallback: "Remove")) { actions.removeMacActionShortcut(shortcut.id) }
@@ -80,8 +77,7 @@ struct MacActionsCards: View {
                 .settingsSearchSkip()
             }
             .settingsSearchAnchor(L10n.text("actions.shortcuts", fallback: "Shortcuts a phone can run"))
-            SettingsCard(title: L10n.text("actions.log", fallback: "Action log"),
-                         footnote: L10n.text("actions.log.detail", fallback: "Kept only on this Mac, for 30 days: which phone asked for what, when, and whether it ran.")) {
+            SettingsCard(title: L10n.text("actions.log", fallback: "Action log")) {
                 if model.macActionsAudit.isEmpty {
                     SettingsRow(title: L10n.text("actions.log.empty", fallback: "No actions yet"), divider: false) { EmptyView() }
                 } else {
@@ -107,8 +103,7 @@ struct MacActionsCards: View {
     }
 
     private func switchRow(_ item: MacActionSwitch, on: Bool) -> some View {
-        SettingsToggle(title: macActionSwitchTitle(item), subtitle: switchNote(item), subtitleIsWarning: switchWarning(item),
-                       isOn: model.macActions.isOn(item), set: { actions.setMacActionSwitch(item, $0) })
+        SettingsToggle(title: macActionSwitchTitle(item), isOn: model.macActions.isOn(item), set: { actions.setMacActionSwitch(item, $0) })
             .disabled(!on)
     }
 
@@ -133,16 +128,6 @@ struct MacActionsCards: View {
         return choices.prefix(200).map { name in PopUpMenuItem(title: name) { actions.addMacActionShortcut(name) } }
     }
 
-    private func switchNote(_ item: MacActionSwitch) -> String? {
-        switch item {
-        case .lock: L10n.text("actions.lock.detail", fallback: "Locks this Mac like Control-Command-Q")
-        case .sleep: L10n.text("actions.sleep.detail", fallback: "Puts this Mac to sleep; the phone reconnects when it wakes")
-        case .screensaver: nil
-        case .volume: L10n.text("actions.volume.detail", fallback: "Up, down, mute and a level, for the current output")
-        }
-    }
-
-    private func switchWarning(_ item: MacActionSwitch) -> Bool { false }
 }
 
 func macActionSwitchTitle(_ item: MacActionSwitch) -> String {
@@ -204,7 +189,7 @@ func macActionOutcomeText(_ outcome: String) -> String {
 
 /// Settings > Devices > [phone]: how the connection is doing. No addresses.
 struct ConnectionHealthRow: View {
-    let health: ConnectionHealthSnapshot?
+    let health: ConnectionHealthSnapshot
     let now: Date
 
     var body: some View {
@@ -212,7 +197,6 @@ struct ConnectionHealthRow: View {
     }
 
     private var lines: [String] {
-        guard let health else { return [L10n.text("health.none", fallback: "Nothing measured yet")] }
         var lines: [String] = []
         if health.connected {
             var first = [routeText(health.route)]
@@ -241,15 +225,18 @@ struct ConnectionHealthRow: View {
             if let at = health.lastDropAt { text += ", " + at.formatted(date: Calendar.current.isDate(at, inSameDayAs: now) ? .omitted : .abbreviated, time: .shortened) }
             second.append(text)
         }
-        second.append(String(format: L10n.text("health.reconnects", fallback: "Reconnects today: %d"), health.reconnectsToday))
-        lines.append(second.joined(separator: " \u{00B7} "))
+        if health.reconnectsToday > 0 {
+            second.append(String(format: L10n.text("health.reconnects", fallback: "Reconnects today: %d"), health.reconnectsToday))
+        }
+        if !second.isEmpty { lines.append(second.joined(separator: " \u{00B7} ")) }
         switch health.discovery {
         case .denied: lines.append(L10n.text("health.discovery.denied", fallback: "Discovery is not working: check Local Network access"))
         case .stopped: lines.append(L10n.text("health.discovery.stopped", fallback: "Discovery is stopped"))
         case .browsing:
-            lines.append(health.discoveryVisible
-                ? L10n.text("health.discovery.visible", fallback: "Seen on this network now")
-                : L10n.text("health.discovery.notVisible", fallback: "Not seen on this network now"))
+            // Connected already says it is in reach.
+            if !health.connected, !health.discoveryVisible {
+                lines.append(L10n.text("health.discovery.notVisible", fallback: "Not seen on this network now"))
+            }
         }
         return lines
     }
@@ -280,13 +267,13 @@ func chooseAllowedApps() -> [AllowedApp] {
 struct BatteryAlertsRow: View {
     let thresholds: BatteryAlertThresholds
     let enabled: Bool
-    /// The device it is for, under the title (the Battery card lists one row per device; the card says what it does).
-    var device: String?
+    /// The device it is for, under the title (the Battery card lists one row per device).
+    let device: String
     let set: (BatteryAlertThresholds) -> Void
 
     var body: some View {
         SettingsRow(title: L10n.text("battery.alerts", fallback: "Battery alerts"),
-                    subtitle: device ?? L10n.text("battery.alerts.detail", fallback: "A notification when a device runs low, and when it has charged. Once per charge.")) {
+                    subtitle: device) {
             ChoiceButton(value: label(L10n.text("battery.alerts.low", fallback: "Low"), thresholds.low)) {
                 BatteryAlertThresholds.lowChoices.map { value in
                     PopUpMenuItem(title: choiceTitle(value), checked: value == thresholds.low) {

@@ -248,6 +248,7 @@ struct FeatureCard<Content: View, More: View>: View {
     var headerAnchor: String?
     /// Under the card, or at the end of More options when there is one.
     var footnote: String?
+    /// Off while More options would open on nothing (its feature is off).
     private let hasMore: Bool
     private let content: Content
     private let more: More
@@ -258,7 +259,7 @@ struct FeatureCard<Content: View, More: View>: View {
     @Environment(\.settingsSearchHighlight) private var highlight
 
     init(card: SettingsCardID, title: String? = nil, detail: String? = nil, toggle: CardToggle? = nil, headerAnchor: String? = nil,
-         footnote: String? = nil, @ViewBuilder content: () -> Content, @ViewBuilder more: () -> More) {
+         footnote: String? = nil, showsMore: Bool = true, @ViewBuilder content: () -> Content, @ViewBuilder more: () -> More) {
         self.card = card
         self.title = title
         self.detail = detail
@@ -267,7 +268,7 @@ struct FeatureCard<Content: View, More: View>: View {
         self.footnote = footnote
         self.content = content()
         self.more = more()
-        hasMore = true
+        hasMore = showsMore
     }
 
     private var open: Bool { expanded || expandAll || highlight?.expand == card }

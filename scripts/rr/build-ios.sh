@@ -115,8 +115,8 @@ PEER_PIDS=""
 stop_peers() {
   for pid in $PEER_PIDS; do kill "$pid" 2>/dev/null || true; done
   PEER_PIDS=""
-  # The tails feeding the peers' commands end with them.
-  pkill -f "tail -n +1 -f $OUT/peer-" 2>/dev/null || true
+  # The tails feeding the peers' commands end with them. The pattern is a regular expression: a bare + matches nothing here.
+  pkill -f "tail -n [+]1 -f $OUT/peer-" 2>/dev/null || true
 }
 cleanup() {
   stop_peers

@@ -139,6 +139,11 @@ final class SettingsSearchRegistryTests: XCTestCase {
         model.smsEnabled = true
         model.historyEnabled = true
         model.codesEnabled = true
+        // What the rows that only show while something is wrong wait for.
+        model.notificationsAuthorized = false
+        model.codeAccess = .status(.notLinked)
+        model.connectAway = true
+        model.health = Dictionary(uniqueKeysWithValues: trusted.map { ($0.id, ConnectionHealthSnapshot(deviceID: $0.id, record: nil, connected: false, discoveryVisible: false, discovery: .browsing, now: Date())) })
         model.connect = ConnectDisplay(available: true, controlConfigured: true)
         model.connect.debug = true
         model.agents = AgentsDisplay(phones: [phoneID: AgentsMirrorPhoneState(agents: [
@@ -355,6 +360,32 @@ final class SettingsSearchRegistryTests: XCTestCase {
         XCTAssertEqual(top("одноразовый код")?.id, "notifications.codes")
         XCTAssertEqual(top("обновление")?.card, .updates)
         XCTAssertEqual(top("сброс")?.group, .privacy)
+        // Words of lines and rows that are gone still reach the setting.
+        XCTAssertEqual(top("facetime")?.card, .callQuiet)
+        XCTAssertEqual(top("group pictures")?.card, .messages)
+        XCTAssertEqual(top("encryption")?.card, .away)
+        XCTAssertEqual(top("proton mail")?.id, "notifications.codesEmail")
+        XCTAssertEqual(top("metadata")?.card, .files)
+    }
+
+    /// When macOS has allowed everything and the devices are in reach, the rows that ask for it are gone.
+    func testRowsThatAskAreGoneWhenAllIsWell() {
+        var model = fullModel
+        model.notificationsAuthorized = true
+        model.accessibilityTrusted = true
+        model.screenRecordingAllowed = true
+        model.codeAccess = .status(.allowed)
+        model.connect.running = true
+        model.connect.presence = "online"
+        let ids = Set(SettingsSearchRegistry.entries(model).map(\.id))
+        let asking = ["notifications.mac", "remote.accessibility", "media.macActionsAccessibility", "remote.displayShare.recording", "notifications.codesAccess", "away.status"]
+        for id in asking { XCTAssertFalse(ids.contains(id), id) }
+        for group in [SettingsGroup.devices, .phone, .control] {
+            let known = Set(SettingsSearchRegistry.entries(model).compactMap(Self.anchor))
+            for row in recorded(group, model, expanded: true) { XCTAssertTrue(known.contains(row), Self.describe(row)) }
+        }
+        let before = Set(SettingsSearchRegistry.entries(fullModel).map(\.id))
+        for id in asking { XCTAssertTrue(before.contains(id), id) }
     }
 
     func testOldSubPagesJoinTheirGroup() {

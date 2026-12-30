@@ -131,7 +131,6 @@ struct SettingsModel {
     var pauseForCalls = false
     var callMediaMode: CallMediaMode = .pauseThenMute
     var callMediaRestoration: CallMediaRestoration = .restoreAndResume
-    var callMediaManual = false
     var callMediaStatuses: [String: String] = [:]
     var callMediaRecovery: [CallMediaRecoveryItem] = []
     var callMediaCanRestoreSound = false
@@ -342,7 +341,6 @@ struct SettingsActions {
     var setPauseForCalls: (Bool) -> Void = { _ in }
     var setCallMediaMode: (CallMediaMode) -> Void = { _ in }
     var setCallMediaRestoration: (CallMediaRestoration) -> Void = { _ in }
-    var setManualCall: (Bool) -> Void = { _ in }
     var checkCallMediaRecovery: () -> Void = {}
     var restoreCallMediaSound: () -> Void = {}
     var setRingForCalls: (Bool) -> Void = { _ in }
@@ -936,7 +934,7 @@ struct AutoClipboardToggle: View {
 
     var body: some View {
         SettingsToggle(title: L10n.text("settings.autoClipboard", fallback: "Automatic clipboard"),
-                       subtitle: subtitle ?? L10n.text("settings.autoClipboard.detail", fallback: "Copy on one device, paste on the other."),
+                       subtitle: subtitle ?? L10n.text("settings.autoClipboard.detail", fallback: "What you copy goes to your other devices"),
                        subtitleIsWarning: subtitleIsWarning, sync: sync,
                        isOn: isOn, set: set)
     }
@@ -1057,7 +1055,7 @@ struct PhoneLinksRow: View {
 
     var body: some View {
         SettingsRow(title: L10n.text("settings.phoneLinks", fallback: "Phone links"),
-                    subtitle: status ?? L10n.text("settings.phoneLinks.detail", fallback: "Open tel: links from browsers and other apps with Bridgey, to call from the phone. The browser still asks first.")) {
+                    subtitle: status) {
             Button(L10n.text("settings.phoneLinks.use", fallback: "Use Bridgey"), action: use)
                 .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
         }
@@ -1164,7 +1162,7 @@ struct DeviceCard: View {
             }
             .padding(.vertical, 8)
             .settingsSearchAnchor(device.name)
-            ConnectionHealthRow(health: model.health[device.id], now: model.now)
+            if let health = model.health[device.id] { ConnectionHealthRow(health: health, now: model.now) }
             // What this Mac shares with the device is now chosen in each feature's card (its Devices row).
         }
         // Rows here have the same titles in every device's card: search tells them apart by device.
@@ -1253,11 +1251,10 @@ struct PairNewCard: View {
 
     var body: some View {
         let nearby = model.rings.filter { !$0.trusted }
-        FeatureCard(card: .pair, headerAnchor: SettingsCardID.pair.title,
-                    footnote: L10n.text("devices.pair.detail", fallback: "Open Bridgey on both devices, on the same Wi-Fi or Tailscale network. Confirm only if the codes match.")) {
+        FeatureCard(card: .pair, headerAnchor: SettingsCardID.pair.title) {
             SettingsRow(
                 title: L10n.text("panel.lookAgain", fallback: "Look for devices again"),
-                subtitle: model.rediscoverStatus ?? L10n.text("devices.lookAgain.detail", fallback: "Announces this Mac again and retries every paired device now")
+                subtitle: model.rediscoverStatus
             ) {
                 Button(L10n.text("devices.lookAgain.action", fallback: "Look again")) { actions.lookForDevices() }
                     .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
@@ -1291,8 +1288,7 @@ struct PairAddressRow: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        SettingsRow(title: L10n.text("devices.pair.address", fallback: "Pair by tailnet name or address"),
-                    subtitle: L10n.text("devices.pair.address.detail", fallback: "For a device on your tailnet. Tap Allow pairing there first."), divider: true) {
+        SettingsRow(title: L10n.text("devices.pair.address", fallback: "Pair by tailnet name or address")) {
             if snapshot {
                 // ImageRenderer cannot draw an AppKit text field: screenshots show its placeholder instead.
                 Text(L10n.text("devices.pair.address.placeholder", fallback: "work or 100.64.0.10"))
@@ -1328,8 +1324,7 @@ struct MediaPlayerRow: View {
     let actions: SettingsActions
 
     var body: some View {
-        SettingsRow(title: L10n.text("settings.media.player", fallback: "Player"),
-                    subtitle: L10n.text("settings.media.player.detail", fallback: "Automatic follows whatever is playing on this Mac. Or pick one app.")) {
+        SettingsRow(title: L10n.text("settings.media.player", fallback: "Player")) {
             ChoiceButton(value: model.mediaPlayer.buttonTitle) {
                 model.mediaChoices.map { player in
                     PopUpMenuItem(title: player.menuTitle, checked: player == model.mediaPlayer) { actions.setPlayer(player) }
@@ -1348,8 +1343,7 @@ struct OtherAppCallsRow: View {
     let actions: SettingsActions
 
     var body: some View {
-        SettingsRow(title: L10n.text("settings.calls.otherApps", fallback: "When another app asks to call"),
-                    subtitle: L10n.text("settings.calls.otherApps.detail", fallback: "Covers tel: links and the Call with Bridgey RR item in the Services menu. Calls you start in Bridgey go through without asking.")) {
+        SettingsRow(title: L10n.text("settings.calls.otherApps", fallback: "When another app asks to call")) {
             ChoiceButton(value: otherAppCallPolicyTitle(model.otherAppCallPolicy)) {
                 MacOtherAppCallPolicy.allCases.map { policy in
                     PopUpMenuItem(title: otherAppCallPolicyTitle(policy), checked: policy == model.otherAppCallPolicy) { actions.setOtherAppCallPolicy(policy) }
@@ -1374,7 +1368,6 @@ struct RingForCallsToggle: View {
 
     var body: some View {
         SettingsToggle(title: L10n.text("settings.calls.ring", fallback: "Ring for incoming calls"),
-                       subtitle: L10n.text("settings.calls.ring.detail", fallback: "A soft ring repeats until you answer, decline or hide the call."),
                        divider: divider, isOn: model.ringForCalls, set: actions.setRingForCalls)
     }
 }
@@ -1386,7 +1379,6 @@ struct PauseForCallsToggle: View {
 
     var body: some View {
         SettingsToggle(title: L10n.text("settings.media.pauseForCalls", fallback: "Pause media during phone calls"),
-                       subtitle: L10n.text("settings.media.pauseForCalls.detail", fallback: "Playback stays paused after the call; resume it when ready."),
                        divider: divider, isOn: model.pauseForCalls, set: actions.setPauseForCalls)
     }
 }
@@ -1398,18 +1390,13 @@ struct NotificationPermissionRow: View {
 
     var body: some View {
         SettingsRow(title: L10n.text("settings.macNotifications", fallback: "Mac notifications"),
-                    subtitle: model.notificationsAuthorized
-                        ? L10n.text("settings.macNotifications.on", fallback: "Allowed, so your phone\u{2019}s alerts appear here")
-                        : L10n.text("settings.macNotifications.off", fallback: "Not allowed yet; your phone\u{2019}s alerts can\u{2019}t appear"),
-                    subtitleIsWarning: !model.notificationsAuthorized,
-                    divider: divider) {
-            if !model.notificationsAuthorized {
-                Button(model.notificationPermissionDetermined
-                       ? L10n.text("panel.notifications.settings", fallback: "Open Settings")
-                       : L10n.text("panel.notifications.enable", fallback: "Allow"),
-                       action: actions.enableNotifications)
-                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-            }
+                    subtitle: L10n.text("settings.macNotifications.off", fallback: "Not allowed yet; your phone\u{2019}s alerts can\u{2019}t appear"),
+                    subtitleIsWarning: true, divider: divider) {
+            Button(model.notificationPermissionDetermined
+                   ? L10n.text("panel.notifications.settings", fallback: "Open Settings")
+                   : L10n.text("panel.notifications.enable", fallback: "Allow"),
+                   action: actions.enableNotifications)
+                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
         }
     }
 }
@@ -1422,7 +1409,7 @@ struct NotificationHistoryCard: View {
     var body: some View {
         SettingsCard(title: L10n.text("settings.history", fallback: "Notification history")) {
             SettingsToggle(title: L10n.text("settings.history.toggle", fallback: "Keep alerts for 7 days"),
-                           subtitle: L10n.text("settings.history.detail", fallback: "Off by default. Keeps at most 200 alerts, with their text, on this Mac. Turning it off deletes them."),
+                           subtitle: L10n.text("settings.history.detail", fallback: "Turning this off deletes them"),
                            divider: false, isOn: model.historyEnabled, set: actions.setHistoryEnabled)
             SettingsRow(title: L10n.text("alerts.window", fallback: "Alerts")) {
                 Button(L10n.text("action.open", fallback: "Open"), action: actions.openAlerts)
@@ -1441,7 +1428,7 @@ struct TextMessagesCard: View {
         FeatureCard(card: .messages,
                     toggle: CardToggle(title: L10n.text("sms.toggle", fallback: "Your phone\u{2019}s texts on this Mac"), isOn: model.smsEnabled,
                                        sync: model.sync(.featureSms, actions), set: actions.setSmsEnabled),
-                    footnote: L10n.text("sms.toggle.detail", fallback: "Read and answer conversations in the Messages window, and reply from text notifications. Off by default. Messages travel only between your phone and this Mac, encrypted; Bridgey never becomes the phone\u{2019}s default SMS app.")) {
+                    showsMore: model.smsEnabled) {
             SyncStatusLine(key: .featureSms, model: model, actions: actions)
             if model.smsEnabled {
                 SettingsRow(title: phoneTitle, subtitle: phoneDetail, subtitleIsWarning: phoneWarning, divider: true) {
@@ -1449,8 +1436,6 @@ struct TextMessagesCard: View {
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
                 }
                 .settingsSearchSkip()
-                SettingsRow(title: L10n.text("sms.limits", fallback: "Group conversations and pictures"),
-                            subtitle: L10n.text("sms.limits.detail", fallback: "You can read them here. Reply to groups and send pictures from your phone."), divider: true) { EmptyView() }
             }
         } more: {
             if model.smsEnabled { TextMessagesStorageCard(model: model, actions: actions) }
@@ -1472,20 +1457,18 @@ struct TextMessagesCard: View {
         }
     }
 
-    private var phoneDetail: String {
+    /// Only what keeps texts from working in full; nothing when all is well.
+    private var phoneDetail: String? {
         switch model.smsPhone {
-        case .noPhone: return L10n.text("sms.state.noPhone.detail", fallback: "New messages arrive when your phone connects.")
+        case .noPhone: return nil
         case .phoneOff: return L10n.text("sms.state.phoneOff", fallback: "Off on the phone. Turn on Text messages in Bridgey there.")
         case .waiting: return L10n.text("sms.state.waiting", fallback: "Waiting for the phone\u{2026}")
         case let .ready(_, status):
             guard status.read else { return L10n.text("sms.state.permission", fallback: "SMS is not allowed on the phone yet. Allow it on Bridgey\u{2019}s Permissions page there.") }
-            var lines = [status.send ? L10n.text("sms.state.ready", fallback: "Reading and sending allowed")
-                                     : L10n.text("sms.state.readOnly", fallback: "Reading allowed; sending is not allowed on the phone")]
+            var lines: [String] = []
+            if !status.send { lines.append(L10n.text("sms.state.readOnly", fallback: "Reading allowed; sending is not allowed on the phone")) }
             if !status.contacts { lines.append(L10n.text("sms.state.noContacts", fallback: "Names hidden until Contacts is allowed on the phone")) }
-            if status.sims.count > 1 {
-                lines.append(String(format: L10n.text("sms.state.sims", fallback: "SIMs: %@"), status.sims.map(simTitle).joined(separator: ", ")))
-            }
-            return lines.joined(separator: ". ")
+            return lines.isEmpty ? nil : lines.joined(separator: ". ")
         }
     }
 }
@@ -1499,10 +1482,8 @@ struct TextMessagesStorageCard: View {
     var body: some View {
         SettingsCard(title: L10n.text("sms.onThisMac", fallback: "On this Mac")) {
             SettingsToggle(title: L10n.text("sms.keep", fallback: "Keep conversations on this Mac"),
-                           subtitle: L10n.text("sms.keep.detail", fallback: "Up to 200 conversations, readable only by your account, so they open instantly. Off: they load from the phone each time. Images are never kept."),
                            divider: false, isOn: model.smsKeepOnMac, set: actions.setSmsKeepOnMac)
-            SettingsRow(title: L10n.text("sms.delete", fallback: "Delete messages on this Mac"),
-                        subtitle: L10n.text("sms.delete.detail", fallback: "Your phone keeps every message."), divider: true) {
+            SettingsRow(title: L10n.text("sms.delete", fallback: "Delete messages on this Mac")) {
                 Button(L10n.text("sms.delete.button", fallback: "Delete")) { confirmDelete = true }
                     .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
             }
@@ -1531,54 +1512,42 @@ struct LoggingCard: View {
     }
 
     var body: some View {
-        FeatureCard(card: .logging,
-                    footnote: L10n.text("settings.logging.note", fallback: "Logs stay on this Mac; you choose what goes into exported diagnostics. Names and text only reach the local log.")) {
-            SettingsRow(title: L10n.text("settings.diagnostics.export", fallback: "Export diagnostics"),
-                        subtitle: L10n.text("settings.diagnostics.detail", fallback: "A bounded event log without clipboard text, notification content, file names, addresses or device identifiers.")) {
+        FeatureCard(card: .logging) {
+            SettingsRow(title: L10n.text("settings.diagnostics.export", fallback: "Export diagnostics")) {
                 Button(L10n.text("action.export", fallback: "Export\u{2026}"), action: actions.exportDiagnostics)
                     .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
             }
-            SettingsRow(title: L10n.text("settings.logging.clear", fallback: "Clear logs"),
-                        subtitle: L10n.text("settings.logging.clear.detail", fallback: "Deletes the diagnostics log on this Mac")) {
+            SettingsRow(title: L10n.text("settings.logging.clear", fallback: "Clear logs")) {
                 Button(L10n.text("action.clear", fallback: "Clear")) { confirmClear = true }
                     .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
             }
         } more: {
             Group {
             SettingsToggle(title: L10n.text("settings.logging.connection", fallback: "Connection events"),
-                           subtitle: L10n.text("settings.logging.connection.detail", fallback: "Discovery, pairing, connects and reconnects"),
                            isOn: policy.connection) { on in set { $0.connection = on } }
             SettingsToggle(title: L10n.text("settings.logging.calls", fallback: "Call events"),
-                           subtitle: L10n.text("settings.logging.calls.detail", fallback: "Call states and the caller\u{2019}s name, so call problems can be traced"),
                            isOn: policy.calls) { on in set { $0.calls = on } }
             SettingsToggle(title: L10n.text("settings.logging.callNumbers", fallback: "Include phone numbers"),
-                           subtitle: L10n.text("settings.logging.callNumbers.detail", fallback: "Off masks numbers in call events"),
                            isOn: policy.callNumbers) { on in set { $0.callNumbers = on } }
                 .disabled(!policy.calls)
                 .padding(.leading, 16)
             SettingsToggle(title: L10n.text("settings.logging.notifications", fallback: "Notification events"),
-                           subtitle: L10n.text("settings.logging.notifications.detail", fallback: "Which app posted and what happened to it"),
                            isOn: policy.notifications) { on in set { $0.notifications = on } }
             SettingsToggle(title: L10n.text("settings.logging.notificationContent", fallback: "Notification titles and text"),
-                           subtitle: L10n.text("settings.logging.notificationContent.detail", fallback: "Adds what the notification says"),
                            isOn: policy.notificationContent) { on in set { $0.notificationContent = on } }
                 .disabled(!policy.notifications)
                 .padding(.leading, 16)
             }
             Group {
             SettingsToggle(title: L10n.text("settings.logging.clipboard", fallback: "Clipboard events"),
-                           subtitle: L10n.text("settings.logging.clipboard.detail", fallback: "Sends and receipts, without the content"),
                            isOn: policy.clipboard) { on in set { $0.clipboard = on } }
             SettingsToggle(title: L10n.text("settings.logging.clipboardPreviews", fallback: "Clipboard previews"),
-                           subtitle: L10n.text("settings.logging.clipboardPreviews.detail", fallback: "Adds the first 40 characters"),
                            isOn: policy.clipboardPreviews) { on in set { $0.clipboardPreviews = on } }
                 .disabled(!policy.clipboard)
                 .padding(.leading, 16)
             SettingsToggle(title: L10n.text("settings.logging.fileNames", fallback: "File names"),
-                           subtitle: L10n.text("settings.logging.fileNames.detail", fallback: "Adds file and folder names to transfer events"),
                            isOn: policy.fileNames) { on in set { $0.fileNames = on } }
             SettingsToggle(title: L10n.text("settings.logging.remote", fallback: "Remote control sessions"),
-                           subtitle: L10n.text("settings.logging.remote.detail", fallback: "When a session ends and why; the remote control audit keeps its own record"),
                            isOn: policy.remoteControl) { on in set { $0.remoteControl = on } }
             }
         }
@@ -1618,16 +1587,13 @@ struct AboutPane: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .settingsSearchAnchor(SettingsSearchRegistry.version)
             .overlay(alignment: .top) { Rectangle().fill(c.olv).frame(height: 1) }
-            SettingsRow(title: Edition.credit,
-                        subtitle: L10n.text("about.license", fallback: "Open source under the MIT License.")) {
+            SettingsRow(title: Edition.credit) {
                 Button(L10n.text("about.original", fallback: "Original project")) { actions.openURL(Edition.upstreamProjectURL) }
                     .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
             }
         } more: {
             SettingsRow(title: L10n.text("about.fonts", fallback: "Fonts"),
                         subtitle: L10n.text("about.fonts.detail", fallback: "Space Grotesk and Inter, under the SIL Open Font License 1.1.")) { EmptyView() }
-            SettingsRow(title: L10n.text("about.network", fallback: "Your data"),
-                        subtitle: L10n.text("about.network.detail", fallback: "On the same network your devices talk directly. Away from home they may use a relay that sees only encrypted data.")) { EmptyView() }
             LicencesCard()
         }
     }
@@ -1922,8 +1888,9 @@ struct LiveSettingsView: View {
         model.pauseForCalls = media.pauseForCalls
         model.callMediaMode = settings.callMediaMode
         model.callMediaRestoration = settings.callMediaRestoration
-        model.callMediaManual = pairing.callMedia.manualActive
-        model.callMediaStatuses = Dictionary(uniqueKeysWithValues: pairing.trustedDevices.map { ($0.id, pairing.callMedia.resultSummary($0.id)) })
+        model.callMediaStatuses = Dictionary(uniqueKeysWithValues: pairing.trustedDevices.compactMap { device in
+            pairing.callMedia.resultSummary(device.id).map { (device.id, $0) }
+        })
         model.callMediaRecovery = pairing.callMedia.recoveryItems
         model.callMediaCanRestoreSound = pairing.callMedia.canRestoreSound
         model.ringForCalls = settings.ringForIncomingCalls
@@ -2183,7 +2150,6 @@ struct LiveSettingsView: View {
         actions.setPauseForCalls = { media.pauseForCalls = $0 }
         actions.setCallMediaMode = { settings.setCallMediaMode($0) }
         actions.setCallMediaRestoration = { settings.setCallMediaRestoration($0) }
-        actions.setManualCall = { pairing.callMedia.setManualCall($0) }
         actions.checkCallMediaRecovery = { pairing.callMedia.checkSoundRecovery() }
         actions.restoreCallMediaSound = { pairing.callMedia.restoreSoundNow() }
         actions.setRingForCalls = { enabled in

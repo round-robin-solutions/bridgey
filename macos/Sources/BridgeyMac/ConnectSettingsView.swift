@@ -7,13 +7,18 @@ func connectStatusText(_ display: ConnectDisplay, enabled: Bool) -> String {
     if !display.running { return L10n.text("connect.status.starting", fallback: "Starting\u{2026}") }
     switch display.presence {
     case "online": return L10n.text("connect.status.online", fallback: "On. Your devices can reach this Mac from other networks.")
-    case "disabled": return L10n.text("connect.status.noService", fallback: "On, for the same Wi-Fi and private networks only. This build has no Round Robin service.")
-    case "unreachable": return L10n.text("connect.status.unreachable", fallback: "On, but the Round Robin service can't be reached. Same Wi-Fi and private networks still work; Bridgey keeps trying.")
-    default: return L10n.text("connect.status.connecting", fallback: "On. Reaching the Round Robin service\u{2026}")
+    case "disabled": return L10n.text("connect.status.noService", fallback: "This build has no Round Robin service")
+    case "unreachable": return L10n.text("connect.status.unreachable", fallback: "The Round Robin service can\u{2019}t be reached")
+    default: return L10n.text("connect.status.connecting", fallback: "Connecting\u{2026}")
     }
 }
 
-/// Devices > Connect away from home (docs/connect-anywhere.md, section 12.1): the switch, its status, then in More
+/// The row shows only while something is in the way: off and online are what the switch already says.
+func connectNeedsStatus(_ display: ConnectDisplay, enabled: Bool) -> Bool {
+    !display.available || (enabled && !(display.running && display.presence == "online"))
+}
+
+/// Devices > Connect away from home (docs/connect-anywhere.md, section 12.1): the switch, its status while it is not up, then in More
 /// options the identity reset and, in test builds, the service address and relay only.
 struct ConnectAwayCard: View {
     let model: SettingsModel
@@ -22,14 +27,14 @@ struct ConnectAwayCard: View {
 
     var body: some View {
         FeatureCard(card: .away,
-                    detail: L10n.text("connect.detail", fallback: "Reach your paired devices from any network. They connect directly when they can, or through a Round Robin relay that only sees encrypted data. No account needed."),
+                    detail: L10n.text("connect.detail", fallback: "Encrypted data may pass through a Round Robin relay"),
                     toggle: CardToggle(title: SettingsPane.away.title, isOn: model.connectAway && model.connect.available,
-                                       enabled: model.connect.available, set: actions.setConnectAway),
-                    footnote: L10n.text("connect.privacy", fallback: "Relays and the Round Robin service never see names, files or messages. Turning this off stops Bridgey\u{2019}s internet connection service. Same Wi-Fi and independently connected Tailscale devices can still connect.")) {
-            SettingsRow(title: L10n.text("connect.status", fallback: "Status"), subtitle: connectStatusText(model.connect, enabled: model.connectAway)) { EmptyView() }
+                                       enabled: model.connect.available, set: actions.setConnectAway)) {
+            if connectNeedsStatus(model.connect, enabled: model.connectAway) {
+                SettingsRow(title: L10n.text("connect.status", fallback: "Status"), subtitle: connectStatusText(model.connect, enabled: model.connectAway)) { EmptyView() }
+            }
         } more: {
-            SettingsRow(title: L10n.text("connect.reset", fallback: "Reset away-from-home identity"),
-                        subtitle: L10n.text("connect.reset.detail", fallback: "A new key for the Round Robin service, and new secrets with your devices. Pairings stay.")) {
+            SettingsRow(title: L10n.text("connect.reset", fallback: "Reset away-from-home identity")) {
                 Button(L10n.text("connect.reset.action", fallback: "Reset")) { actions.resetConnectIdentity() }
                     .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
                     .disabled(!model.connect.running)
@@ -43,7 +48,6 @@ struct ConnectAwayCard: View {
                             .onSubmit { actions.setConnectControlURL(controlURL) }
                     }
                     SettingsToggle(title: L10n.text("connect.debug.relayOnly", fallback: "Relay only"),
-                                   subtitle: L10n.text("connect.debug.relayOnly.detail", fallback: "Blocks every other route, to test the relay"),
                                    isOn: model.connect.relayOnly, set: actions.setConnectRelayOnly)
                 }
                 .onAppear { controlURL = model.connect.controlURL }
@@ -66,22 +70,6 @@ func tailscaleStatusText(_ display: TailscaleSetupDisplay) -> String {
     }
 }
 
-func tailscaleSetupDetail(_ display: TailscaleSetupDisplay) -> String {
-    if display.hasCommandLine && !display.hasApplication {
-        return L10n.text("tailscale.detail.cli", fallback: "A command-line installation is detected. Connect it to your Tailscale network, then check again. Bridgey does not change its settings.")
-    }
-    switch display.state {
-    case .checking: return L10n.text("tailscale.detail.checking", fallback: "Checking the official Tailscale app on this Mac.")
-    case .notInstalled: return L10n.text("tailscale.detail.notInstalled", fallback: "Optional: install the official Tailscale app on both devices and sign in to the same Tailscale network. Bridgey also works over Wi-Fi and Connect away from home.")
-    case .needsLogin: return L10n.text("tailscale.detail.needsLogin", fallback: "Open Tailscale and sign in. Use the same Tailscale network on your other device, then return here.")
-    case .stopped: return L10n.text("tailscale.detail.stopped", fallback: "Open Tailscale and connect. Keep it connected on both devices, then return here.")
-    case .needsApproval: return L10n.text("tailscale.detail.needsApproval", fallback: "Your Tailscale administrator needs to approve this Mac before it can connect.")
-    case .starting: return L10n.text("tailscale.detail.starting", fallback: "Tailscale is starting. Check again in a moment; Wi-Fi connections keep working.")
-    case .running: return L10n.text("tailscale.detail.running", fallback: "Bridgey looks for devices on this Tailscale network automatically. Open Bridgey on the other device and allow pairing, then compare the codes.")
-    case .unavailable: return L10n.text("tailscale.detail.unavailable", fallback: "Open Tailscale to check its connection, then try again. Bridgey has not changed your Tailscale settings.")
-    }
-}
-
 struct TailscaleSetupCard: View {
     let display: TailscaleSetupDisplay
     let actions: SettingsActions
@@ -90,32 +78,26 @@ struct TailscaleSetupCard: View {
 
     var body: some View {
         FeatureCard(card: .tailscale, headerAnchor: "Tailscale") {
-            VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Text(tailscaleStatusText(display))
-                    .font(BrandFont.body(13, .semibold))
+                    .font(BrandFont.body(13, .medium))
                     .foregroundStyle(c.on)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("tailscale-status")
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: display.state)
-                Text(tailscaleSetupDetail(display))
-                    .font(BrandFont.body(12))
-                    .foregroundStyle(c.on2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 90, alignment: .topLeading)
-                    .contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: display.state)
-                HStack(spacing: 8) {
-                    Button(primaryTitle, action: actions.openTailscaleSetup)
-                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-                        .disabled(display.state == .checking)
-                        .accessibilityIdentifier("tailscale-open")
-                    Button(L10n.text("tailscale.action.check", fallback: "Check again"), action: actions.checkTailscale)
-                        .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
-                        .disabled(display.refreshing)
-                        .accessibilityIdentifier("tailscale-check")
-                }
+                Button(L10n.text("tailscale.action.check", fallback: "Check again"), action: actions.checkTailscale)
+                    .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
+                    .disabled(display.refreshing)
+                    .accessibilityIdentifier("tailscale-check")
+                Button(primaryTitle, action: actions.openTailscaleSetup)
+                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                    .disabled(display.state == .checking)
+                    .accessibilityIdentifier("tailscale-open")
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .top) { Rectangle().fill(c.olv).frame(height: 1) }
         }

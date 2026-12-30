@@ -244,8 +244,7 @@ struct SendOptimizationSettings: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        SettingsCard(title: L10n.text("optimize.title", fallback: "Before sending"),
-                     footnote: L10n.text("optimize.note", fallback: "Copies are made on this Mac before sending; originals never change. The chip in the send sheet and the Tray changes this for one send.")) {
+        SettingsCard(title: L10n.text("optimize.title", fallback: "Before sending")) {
             SendPreviewView(state: preview)
                 .padding(.vertical, 10)
             SettingsRow(title: L10n.text("optimize.images", fallback: "Photos"), subtitle: nil) {
@@ -277,16 +276,12 @@ struct SendOptimizationSettings: View {
                 }
             }
             SettingsToggle(title: L10n.text("optimize.strip.location", fallback: "Remove location"),
-                           subtitle: L10n.text("optimize.strip.location.detail", fallback: "Where a photo was taken. On by default."),
                            isOn: options.stripLocation) { var next = options; next.stripLocation = $0; change(next) }
             SettingsToggle(title: L10n.text("optimize.strip.camera", fallback: "Remove camera details"),
-                           subtitle: L10n.text("optimize.strip.camera.detail", fallback: "Make, model, lens and serial numbers."),
                            isOn: options.stripCamera) { var next = options; next.stripCamera = $0; change(next) }
             SettingsToggle(title: L10n.text("optimize.strip.dates", fallback: "Remove dates"),
-                           subtitle: L10n.text("optimize.strip.dates.detail", fallback: "When it was taken. Photo galleries sort by this."),
                            isOn: options.stripDates) { var next = options; next.stripDates = $0; change(next) }
-            SettingsRow(title: L10n.text("optimize.videos", fallback: "Videos"),
-                        subtitle: L10n.text("optimize.videos.detail", fallback: "HEVC with this Mac's hardware encoder")) {
+            SettingsRow(title: L10n.text("optimize.videos", fallback: "Videos")) {
                 ChoiceButton(value: videoTitle(options.videoMode)) {
                     SendOptimization.VideoMode.allCases.map { mode in
                         PopUpMenuItem(title: videoTitle(mode), checked: options.videoMode == mode) { var next = options; next.videoMode = mode; change(next) }
@@ -311,11 +306,10 @@ struct SendPreviewState: Equatable {
     var originalBytes: Int64 = 0
     var optimizedBytes: Int64?
     var working = false
-    var detail = ""
 
     static func == (a: SendPreviewState, b: SendPreviewState) -> Bool {
         a.original === b.original && a.optimized === b.optimized && a.originalBytes == b.originalBytes
-            && a.optimizedBytes == b.optimizedBytes && a.working == b.working && a.detail == b.detail
+            && a.optimizedBytes == b.optimizedBytes && a.working == b.working
     }
 }
 
@@ -335,10 +329,6 @@ struct SendPreviewView: View {
                     .opacity(state.working ? 0.6 : 1)
                     .animation(BrandMotion.animation(BrandMotion.fade, reduce: reduce), value: state.working)
             }
-            Text(state.detail)
-                .font(BrandFont.body(11))
-                .foregroundStyle(c.on2)
-                .lineLimit(2)
         }
     }
 
@@ -417,32 +407,20 @@ final class SendPreviewModel: ObservableObject {
         task = Task.detached(priority: .userInitiated) { [weak self] in
             try? await Task.sleep(nanoseconds: 120_000_000)
             if Task.isCancelled { return }
-            let started = Date()
             let item = try? await SendOptimizer.optimize(sample, with: options, cache: cache)
-            let elapsed = Date().timeIntervalSince(started)
             let output = item?.output ?? sample
             let longEdge = options.imageMode == .optimize ? options.maxEdge : nil
             // CGImage is Sendable on every SDK we build with; NSImage is not on the macOS 15 SDK
             // (Xcode 16, GitHub's macos-15 runners), so the NSImage is made on the main actor.
             let pixels = Self.cropPixels(output, longEdge: longEdge)
             let bytes = item?.outputBytes ?? Int64((try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-            let dimensions = Self.dimensions(output)
             await MainActor.run { [weak self] in
                 guard let self, !Task.isCancelled else { return }
                 self.state.optimized = pixels.map(Self.previewImage)
                 self.state.optimizedBytes = bytes
                 self.state.working = false
-                self.state.detail = String(format: L10n.text("optimize.preview.detail", fallback: "Sample photo, %@ sent as %@ (%d ms on this Mac)"),
-                                           "2400 \u{00D7} 1600", dimensions, Int(elapsed * 1000))
             }
         }
-    }
-
-    nonisolated private static func dimensions(_ url: URL) -> String {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int else { return "" }
-        return "\(width) \u{00D7} \(height) \(url.pathExtension.uppercased())"
     }
 
     /// The centre 360 x 240 of the original's pixel grid (a resized copy is scaled back up to match).

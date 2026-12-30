@@ -41,25 +41,9 @@ enum AgentsText {
     }
 
     /// The detail line. Files names its folder: the grant's scope, or the agent's folder under Download/Bridgey.
-    static func grantDetail(_ key: AgentGrantKey, agent: AgentDevice) -> String {
-        switch key {
-        case .files:
-            if let scope = agent.grant(.files)?.scope, !scope.isEmpty {
-                let prefix = "Download/Bridgey/"
-                let name = scope.hasPrefix(prefix) ? String(scope.dropFirst(prefix.count)) : scope
-                return String(format: L10n.agents("grant.files.detail", fallback: "To Download/Bridgey/%1$@"), name)
-            }
-            return String(format: L10n.agents("grant.files.detail", fallback: "To Download/Bridgey/%1$@"), agent.name)
-        case .clipboard: return L10n.agents("grant.clipboard.detail", fallback: "Text it copies lands on your phone")
-        case .clipboardRequest: return L10n.agents("grant.clipboard_request.detail", fallback: "You tap Send each time")
-        case .notify: return L10n.agents("grant.notify.detail", fallback: "In Agent messages")
-        case .ask: return L10n.agents("grant.ask.detail", fallback: "In Agent questions, with answer buttons")
-        case .ring: return L10n.agents("grant.ring.detail", fallback: "Stops by itself after 60 seconds")
-        case .battery: return L10n.agents("grant.battery.detail", fallback: "Level and charging")
-        case .codes: return L10n.agents("grant.codes.detail", fallback: "One-time codes your Mac finds in messages and mail")
-        case .codesDetect: return L10n.agents("grant.codes_detect.detail", fallback: "Reads your code messages when no other device is reading")
-        case .notifications: return L10n.agents("grant.notifications.detail", fallback: "Current notifications allowed by the phone; read only")
-        }
+    /// Only where the name does not say what the server gets.
+    static func grantDetail(_ key: AgentGrantKey) -> String? {
+        key == .codesDetect ? L10n.agents("grant.codes_detect.detail", fallback: "Reads your code messages when no other device is reading") : nil
     }
 
     static func window(_ window: AgentGrantWindow) -> String {
@@ -209,7 +193,7 @@ struct AgentsOnPhoneCard: View {
         if let state = model.agents.phones[phoneID], !state.agents.isEmpty {
             let live = model.agents.live.contains(phoneID)
             SettingsCard(title: String(format: L10n.agents("mac.section", fallback: "Servers paired with %1$@"), phoneName),
-                         footnote: live ? note : String(format: L10n.agents("mac.lastKnown", fallback: "%1$@ is not connected. This is the last state it sent."), phoneName) + " " + note) {
+                         footnote: live ? nil : String(format: L10n.agents("mac.lastKnown", fallback: "%1$@ is not connected. This is the last state it sent."), phoneName)) {
                 ForEach(Array(state.agents.enumerated()), id: \.element.id) { index, agent in
                     AgentBlock(agent: agent, phoneID: phoneID, phoneName: phoneName, live: live, divider: index > 0,
                                startsOpen: index == 0, model: model, actions: actions)
@@ -219,10 +203,6 @@ struct AgentsOnPhoneCard: View {
         }
     }
 
-    private var note: String {
-        L10n.agents("mac.note", fallback: "Permissions live on the phone. Changes here apply there.") + " "
-            + String(format: L10n.agents("mac.forget", fallback: "To forget a server, open it in Bridgey on %1$@ and choose Forget in its menu."), phoneName)
-    }
 }
 
 private enum AgentTab: CaseIterable {
@@ -333,10 +313,6 @@ private struct AgentBlock: View {
 
     private var permissions: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.agents("section", fallback: "What this server can do"))
-                .font(BrandFont.body(12, .semibold))
-                .foregroundStyle(c.on2)
-                .padding(.bottom, 2)
             ForEach(AgentGrantKey.allCases, id: \.self) { key in
                 AgentGrantRow(agent: agent, key: key, phoneID: phoneID, phoneName: phoneName, live: live,
                               pending: model.agents.pending[AgentsMirror.pendingKey(phone: phoneID, agent: agent.deviceId, key: key)],
@@ -463,7 +439,7 @@ private struct AgentGrantRow: View {
         let isOn = AgentsMirrorRules.shownOn(grant, pending: pending, now: now)
         Toggle(isOn: Binding(get: { isOn }, set: { change($0) })) {
             HStack(spacing: 10) {
-                RowText(title: AgentsText.grantTitle(key), subtitle: AgentsText.grantDetail(key, agent: agent))
+                RowText(title: AgentsText.grantTitle(key), subtitle: AgentsText.grantDetail(key))
                 Text(pending == nil ? AgentsText.state(grant, now: now)
                                     : String(format: L10n.agents("mac.pending", fallback: "Changing on %1$@"), phoneName))
                     .font(BrandFont.body(12, .medium))

@@ -8,20 +8,12 @@ struct HandoffDisplay: Equatable {
     var overridden = false
     var failed = false
 
-    /// "Apple Handoff: off", or nil before the first read.
-    var stateLine: String? {
-        guard let state else { return nil }
-        if state.isOff { return L10n.text("settings.handoff.stateOff", fallback: "Apple Handoff: off") }
-        if state.advertising.allows && state.receiving.allows { return L10n.text("settings.handoff.stateOn", fallback: "Apple Handoff: on") }
-        return L10n.text("settings.handoff.statePartly", fallback: "Apple Handoff: partly on")
-    }
 }
 
 enum HandoffText {
     static var title: String { L10n.text("settings.handoff.title", fallback: "Let Bridgey handle copy and paste") }
     static var detail: String {
-        L10n.text("settings.handoff.detail",
-                  fallback: "Turns off Apple Handoff on this Mac, so it does not clash with Bridgey when you copy. AirDrop keeps working. Turn this off to put Handoff back the way it was.")
+        L10n.text("settings.handoff.detail", fallback: "Turns off Apple Handoff on this Mac")
     }
     static var overridden: String { L10n.text("settings.handoff.overridden", fallback: "Handoff was turned back on in System Settings.") }
     static var reapply: String { L10n.text("settings.handoff.reapply", fallback: "Turn off again") }
@@ -44,8 +36,6 @@ struct HandoffTakeoverRows: View {
             line(HandoffText.failed, warning: true, button: nil) {}
         } else if handoff.overridden {
             line(HandoffText.overridden, warning: true, button: HandoffText.reapply, action: actions.reapplyHandoffTakeover)
-        } else if let state = handoff.stateLine {
-            line(state, warning: false, button: nil) {}
         }
         SyncStatusLine(key: .handoffTakeover, model: model, actions: actions)
     }

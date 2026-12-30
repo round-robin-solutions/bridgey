@@ -12,10 +12,6 @@ import SwiftUI
 enum AutoUpdateText {
     static var title: String { L10n.text("autoUpdate.title", fallback: "Update all devices automatically") }
 
-    static var subtitle: String {
-        L10n.text("autoUpdate.subtitle", fallback: "New versions install on your connected devices first, then on this Mac. Waits while you\u{2019}re on a call or sending files.")
-    }
-
     /// "call in progress", for "Waiting: call in progress".
     static func busy(_ busy: UpdateBusy) -> String {
         switch busy {
@@ -110,30 +106,17 @@ enum AutoUpdateText {
         case .notApplied:
             lines.append(L10n.text("autoUpdate.notApplied", fallback: "The last update didn\u{2019}t apply here, so it isn\u{2019}t tried again on its own."))
         case .off, .nothingToDo, .start:
-            lines.append(display.channel == .stable
-                ? L10n.text("autoUpdate.checks.stable", fallback: "Checks every 6 hours")
-                : L10n.text("autoUpdate.checks.fast", fallback: "Checks every 30 minutes"))
+            break
         }
-        if let last = display.lastRun { lines.append(lastRun(last, now: display.now)) }
+        // A run that worked needs no line.
+        if let last = display.lastRun, last.finished, !last.later, last.failed > 0 { lines.append(lastRun(last, now: display.now)) }
         return lines
     }
 
-    /// "Last automatic update: 14:02, 3 of 3 updated to 0.10.0-rr.1-beta.11".
+    /// "Last automatic update: 14:02, 2 of 3 updated, 1 didn't finish".
     static func lastRun(_ run: AutoRunRecord, now: Date) -> String {
-        let when = clock(run.at, now: now)
-        let result: String
-        if !run.finished {
-            result = L10n.text("autoUpdate.last.running", fallback: "in progress")
-        } else if run.later {
-            result = L10n.text("autoUpdate.last.later", fallback: "this Mac put off with Later")
-        } else if run.failed > 0 {
-            result = String(format: L10n.text("autoUpdate.last.failed", fallback: "%1$d of %2$d updated, %3$d didn\u{2019}t finish"), run.updated, run.total, run.failed)
-        } else if let version = run.version {
-            result = String(format: L10n.text("autoUpdate.last.done", fallback: "%1$d of %2$d updated to %3$@"), run.updated, run.total, version)
-        } else {
-            result = String(format: L10n.text("autoUpdate.last.count", fallback: "%1$d of %2$d updated"), run.updated, run.total)
-        }
-        return String(format: L10n.text("autoUpdate.last", fallback: "Last automatic update: %1$@, %2$@"), when, result)
+        let result = String(format: L10n.text("autoUpdate.last.failed", fallback: "%1$d of %2$d updated, %3$d didn\u{2019}t finish"), run.updated, run.total, run.failed)
+        return String(format: L10n.text("autoUpdate.last", fallback: "Last automatic update: %1$@, %2$@"), clock(run.at, now: now), result)
     }
 
     // MARK: The notice
@@ -190,7 +173,7 @@ struct AutoUpdateSettingsRows: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        SettingsToggle(title: AutoUpdateText.title, subtitle: AutoUpdateText.subtitle, isOn: display.enabled, set: set)
+        SettingsToggle(title: AutoUpdateText.title, isOn: display.enabled, set: set)
             .disabled(!display.available)
         let lines = AutoUpdateText.statusLines(display)
         if !lines.isEmpty {
@@ -218,16 +201,15 @@ struct AutoUpdateSettingsRows: View {
         switch display.decision {
         case .wait, .later, .waitForIdle, .yield, .retry: return "hourglass"
         case .running: return "arrow.down.circle"
-        case .notApplied: return "exclamationmark.circle"
-        default: return "checkmark.circle"
+        default: return "exclamationmark.circle"
         }
     }
 
     private func tint(_ index: Int) -> Color {
         if index > 0 { return c.on2 }
         switch display.decision {
-        case .wait, .later, .waitForIdle, .yield, .retry, .notApplied: return c.on2
-        default: return c.good
+        case .running: return c.good
+        default: return c.on2
         }
     }
 }

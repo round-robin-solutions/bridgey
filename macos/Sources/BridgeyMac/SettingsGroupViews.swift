@@ -147,9 +147,7 @@ struct PairedDevicesSection: View {
         VStack(alignment: .leading, spacing: 16) {
             if model.trustedDevices.isEmpty && model.guestDevices.isEmpty {
                 SettingsCard {
-                    SettingsRow(title: L10n.text("devices.none", fallback: "No paired devices yet"),
-                                subtitle: L10n.text("devices.none.detail", fallback: "Pair a device below. Both screens show a code; confirm it only if they match."),
-                                divider: false) { EmptyView() }
+                    SettingsRow(title: L10n.text("devices.none", fallback: "No paired devices yet"), divider: false) { EmptyView() }
                 }
                 .settingsSearchSkip()
             }
@@ -168,8 +166,7 @@ struct BatteryCard: View {
     let actions: SettingsActions
 
     var body: some View {
-        FeatureCard(card: .battery, toggle: featureToggle(.battery, model, actions),
-                    footnote: L10n.text("battery.alerts.detail", fallback: "A notification when a device runs low, and when it has charged. Once per charge.")) {
+        FeatureCard(card: .battery, toggle: featureToggle(.battery, model, actions)) {
             FeatureSyncLine(feature: .battery, model: model, actions: actions)
             DeviceChoicesRow(feature: SettingsCardID.battery.title, chips: DeviceChoices.feature(.battery, model, actions))
         } more: {
@@ -204,14 +201,12 @@ struct ClipboardCard: View {
 
     var body: some View {
         let on = model.globalFeatures[.clipboard] != false
-        FeatureCard(card: .clipboard, toggle: featureToggle(.clipboard, model, actions),
-                    footnote: L10n.text("settings.autoClipboard.note", fallback: "Works while both devices are connected and Clipboard is on for both. Passwords and other concealed clips are never sent. With an older Bridgey on the other device, or with Copy images and files off, only text up to 32 KiB moves.")) {
+        FeatureCard(card: .clipboard, toggle: featureToggle(.clipboard, model, actions)) {
             FeatureSyncLine(feature: .clipboard, model: model, actions: actions)
             AutoClipboardToggle(isOn: model.autoClipboard, sync: model.sync(.autoClipboard, actions), set: actions.setAutoClipboard)
                 .disabled(!on)
             SyncStatusLine(key: .autoClipboard, model: model, actions: actions)
             SettingsToggle(title: L10n.text("settings.clipboardFiles", fallback: "Copy images and files"),
-                           subtitle: L10n.text("settings.clipboardFiles.detail", fallback: "Images, videos, files and long text. Big items move when you paste."),
                            sync: model.sync(.clipboardFiles, actions), isOn: model.clipboardFiles, set: actions.setClipboardFiles)
                 .disabled(!on)
             SyncStatusLine(key: .clipboardFiles, model: model, actions: actions)
@@ -219,8 +214,7 @@ struct ClipboardCard: View {
             ClipboardHistorySettings(model: model, actions: actions)
         } more: {
             HandoffTakeoverRows(model: model, actions: actions)
-            SettingsRow(title: L10n.text("settings.clipboardEager", fallback: "Send right away up to"),
-                        subtitle: L10n.text("settings.clipboardEager.detail", fallback: "Smaller copies move as soon as you copy, so pasting is instant.")) {
+            SettingsRow(title: L10n.text("settings.clipboardEager", fallback: "Send right away up to")) {
                 ChoiceButton(value: eagerLimitTitle(model.clipboardEagerLimit)) {
                     ClipboardEagerLimit.allCases.map { limit in
                         PopUpMenuItem(title: eagerLimitTitle(limit), checked: limit == model.clipboardEagerLimit) {
@@ -233,8 +227,7 @@ struct ClipboardCard: View {
             .opacity(on && model.clipboardFiles ? 1 : 0.5)
             DeviceChoicesRow(feature: L10n.text("settings.autoClipboard", fallback: "Automatic clipboard"),
                            chips: DeviceChoices.autoClipboard(model, actions),
-                           title: L10n.text("settings.autoClipboard.perDevice", fallback: "Automatic clipboard on"),
-                           subtitle: model.autoClipboard ? nil : L10n.text("settings.autoClipboard.offEverywhere", fallback: "Off for every device, in Clipboard"))
+                           title: L10n.text("settings.autoClipboard.perDevice", fallback: "Automatic clipboard on"))
             ShortcutsCard(model: model, actions: actions, only: [.clipboard])
         }
     }
@@ -248,7 +241,6 @@ struct ClipboardHistorySettings: View {
     var body: some View {
         SettingsCard {
             SettingsToggle(title: L10n.text("cliphistory.settings", fallback: "Keep clipboard history"),
-                           subtitle: L10n.text("cliphistory.settings.detail", fallback: "Text and images sent or received, for 7 days. Passwords, codes and files are never kept."),
                            divider: false, isOn: model.clipboardHistory, set: actions.setClipboardHistory)
             SettingsRow(title: L10n.text("cliphistory.title", fallback: "Clipboard History")) {
                 Button(L10n.text("cliphistory.settings.clear", fallback: "Clear\u{2026}"), action: actions.clearClipboardHistory)
@@ -272,17 +264,15 @@ struct FilesCard: View {
                            isOn: model.autoResumeFiles, set: actions.setAutoResumeFiles)
             DeviceChoicesRow(feature: SettingsCardID.files.title, chips: DeviceChoices.feature(.files, model, actions))
         } more: {
-            SettingsCard(footnote: L10n.text("settings.folders.note", fallback: "These are the defaults; the send sheet can change them for one folder. Links and Finder aliases are never sent.")) {
+            SettingsCard {
                 SettingsToggle(title: L10n.text("settings.folders.hidden", fallback: "Include hidden files when sending folders"),
-                               subtitle: L10n.text("settings.folders.hidden.detail", fallback: "Files and folders whose names start with a dot, such as .gitignore or .config."),
                                divider: false, sync: model.sync(.folderIncludeHidden, actions), isOn: model.folderIncludeHidden, set: actions.setFolderIncludeHidden)
                 SyncStatusLine(key: .folderIncludeHidden, model: model, actions: actions)
                 SettingsToggle(title: L10n.text("settings.folders.system", fallback: "Include system files when sending folders"),
-                               subtitle: L10n.text("settings.folders.system.detail", fallback: "Clutter the system makes, such as .DS_Store, ._ files and Thumbs.db."),
                                sync: model.sync(.folderIncludeSystem, actions), isOn: model.folderIncludeSystem, set: actions.setFolderIncludeSystem)
                 SyncStatusLine(key: .folderIncludeSystem, model: model, actions: actions)
             }
-            SettingsCard(footnote: L10n.text("settings.folders.receive.note", fallback: "Folders from other devices keep their structure. Received files get a Where from line in Finder.")) {
+            SettingsCard {
                 SettingsRow(title: L10n.text("settings.folders.receive", fallback: "Folders sent to this Mac"),
                             subtitle: nil, divider: false, sync: model.sync(.folderDestination, actions)) {
                     ChoiceButton(value: folderReceiveModeTitle(model.folderReceiveMode)) {
@@ -302,12 +292,10 @@ struct FilesCard: View {
                 }
                 SyncStatusLine(key: .folderConflict, model: model, actions: actions)
                 SettingsToggle(title: L10n.text("settings.files.tag", fallback: "Tag received files in Finder"),
-                               subtitle: L10n.text("settings.files.tag.detail", fallback: "Adds the Bridgey tag, so Finder can list everything received from other devices."),
                                isOn: model.tagReceivedFiles, set: actions.setTagReceivedFiles)
             }
-            SettingsCard(footnote: L10n.text("camera.settings.note", fallback: "In the menu bar panel, click your phone and choose Take a Photo. The phone opens its camera once it is unlocked; the photo lands in Received files.")) {
+            SettingsCard {
                 SettingsToggle(title: L10n.text("camera.settings.clipboard", fallback: "Copy photos from the phone camera to the clipboard"),
-                               subtitle: L10n.text("camera.settings.clipboard.detail", fallback: "Ready to paste as soon as the photo arrives"),
                                divider: false, isOn: model.cameraCopyToClipboard, set: actions.setCameraCopyToClipboard)
             }
             PhoneFilesQualitySettingsCard()
@@ -322,12 +310,8 @@ struct MediaSettingsCard: View {
     let actions: SettingsActions
 
     var body: some View {
-        FeatureCard(card: .media,
-                    detail: L10n.text("settings.media.panel", fallback: "Adds a player to the menu bar panel, and lets your devices control what plays on this Mac"),
-                    toggle: featureToggle(.media, model, actions),
-                    footnote: model.mediaDetail.isEmpty
-                        ? L10n.text("settings.media.detail", fallback: "Music and Spotify: macOS asks once to let Bridgey control them. Other apps work while they show in Now Playing on this Mac.")
-                        : model.mediaDetail) {
+        FeatureCard(card: .media, toggle: featureToggle(.media, model, actions),
+                    footnote: model.mediaDetail.isEmpty ? nil : model.mediaDetail) {
             FeatureSyncLine(feature: .media, model: model, actions: actions)
             MediaPlayerRow(model: model, actions: actions)
             DeviceChoicesRow(feature: SettingsCardID.media.title, chips: DeviceChoices.feature(.media, model, actions))
@@ -343,7 +327,6 @@ struct LinksCard: View {
         FeatureCard(card: .links, toggle: featureToggle(.links, model, actions)) {
             FeatureSyncLine(feature: .links, model: model, actions: actions)
             SettingsToggle(title: L10n.text("settings.links.openRightAway", fallback: "Open links from other devices right away"),
-                           subtitle: L10n.text("settings.links.openRightAway.detail", fallback: "Links shared from other devices open in the browser. Turn this off to keep them in Bridgey's menu bar."),
                            isOn: model.openLinksRightAway, set: actions.setOpenLinksRightAway)
                 .disabled(model.globalFeatures[.links] == false)
             BrowserSupportCard(display: model.browserSupport, actions: actions)
@@ -363,13 +346,12 @@ struct NotificationsCard: View {
     var body: some View {
         FeatureCard(card: .notifications, toggle: featureToggle(.notifications, model, actions)) {
             FeatureSyncLine(feature: .notifications, model: model, actions: actions)
-            NotificationPermissionRow(model: model, actions: actions)
+            if !model.notificationsAuthorized { NotificationPermissionRow(model: model, actions: actions) }
             DeviceChoicesRow(feature: SettingsCardID.notifications.title, chips: DeviceChoices.feature(.notifications, model, actions))
             MutedAlertAppsRows(model: model, actions: actions)
             NotificationHistoryCard(model: model, actions: actions)
         } more: {
             SettingsToggle(title: L10n.text("settings.presence.share", fallback: "Share when I'm using this Mac"),
-                           subtitle: L10n.text("settings.presence.detail", fallback: "Helps other devices send here. Only activity status and time since input are shared."),
                            isOn: model.shareActivityStatus, set: actions.setShareActivityStatus)
         }
     }
@@ -379,16 +361,18 @@ struct NotificationsCard: View {
 struct MutedAlertAppsRows: View {
     let model: SettingsModel
     let actions: SettingsActions
+    @Environment(\.brand) private var c
 
     var body: some View {
-        SettingsRow(title: L10n.text("settings.mutedApps", fallback: "Muted apps"),
-                    subtitle: model.mutedAlertApps.isEmpty
-                        ? L10n.text("settings.mutedApps.empty", fallback: "None. Mute an app from an alert in the menu bar.")
-                        : L10n.text("settings.mutedApps.detail", fallback: "Their alerts don\u{2019}t show on this Mac. Your other devices still get them.")) {
-            EmptyView()
+        SettingsRow(title: L10n.text("settings.mutedApps", fallback: "Muted apps")) {
+            if model.mutedAlertApps.isEmpty {
+                Text(L10n.text("settings.mutedApps.none", fallback: "None"))
+                    .font(BrandFont.body(12))
+                    .foregroundStyle(c.on2)
+            }
         }
         ForEach(model.mutedAlertApps) { app in
-            SettingsRow(title: app.name, subtitle: app.name == app.packageName ? nil : app.packageName) {
+            SettingsRow(title: app.name) {
                 Button(L10n.text("settings.mutedApps.unmute", fallback: "Unmute")) { actions.unmuteAlertApp(app.packageName) }
                     .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
             }
@@ -405,9 +389,9 @@ struct CallsCard: View {
         FeatureCard(card: .calls, toggle: featureToggle(.calls, model, actions)) {
             FeatureSyncLine(feature: .calls, model: model, actions: actions)
             RingForCallsToggle(model: model, actions: actions)
-            OtherAppCallsRow(model: model, actions: actions)
             DeviceChoicesRow(feature: SettingsCardID.calls.title, chips: DeviceChoices.feature(.calls, model, actions))
         } more: {
+            OtherAppCallsRow(model: model, actions: actions)
             PhoneLinksRow(status: model.phoneLinkStatus, use: actions.usePhoneLinks)
             PauseForCallsToggle(model: model, actions: actions)
             ShortcutsCard(model: model, actions: actions, only: [.call])
@@ -422,10 +406,9 @@ struct PhoneScreenCard: View {
     let actions: SettingsActions
 
     var body: some View {
-        FeatureCard(card: .phoneScreen, detail: PhoneScreenSettings.switchDetail,
+        FeatureCard(card: .phoneScreen,
                     toggle: CardToggle(title: PhoneScreenSettings.switchTitle, isOn: model.phoneScreenEnabled,
-                                       sync: model.sync(.featureScreen, actions), set: actions.setPhoneScreen),
-                    footnote: PhoneScreenSettings.footnote) {
+                                       sync: model.sync(.featureScreen, actions), set: actions.setPhoneScreen)) {
             SyncStatusLine(key: .featureScreen, model: model, actions: actions)
         }
     }
@@ -441,11 +424,9 @@ struct ActivityCard: View {
     var body: some View {
         FeatureCard(card: .activity) {
             SettingsToggle(title: L10n.text("settings.previews", fallback: "Show previews in activity"),
-                           subtitle: L10n.text("settings.previews.detail", fallback: "Clipboard text, app names and callers. Off keeps only what happened."),
                            sync: model.sync(.activityPreviews, actions), isOn: model.showPreviews, set: actions.setShowPreviews)
             SyncStatusLine(key: .activityPreviews, model: model, actions: actions)
-            SettingsRow(title: L10n.text("settings.activity.clear", fallback: "Clear activity"),
-                        subtitle: L10n.text("settings.activity.detail", fallback: "Kept only on this Mac, for 7 days. Never in diagnostics.")) {
+            SettingsRow(title: L10n.text("settings.activity.clear", fallback: "Clear activity")) {
                 Button(L10n.text("action.clear", fallback: "Clear")) { confirmClear = true }
                     .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
                     .disabled(model.activityCount == 0)
@@ -471,7 +452,6 @@ struct GeneralCard: View {
                            subtitle: model.loginItemMessage, subtitleIsWarning: model.loginItemMessage != nil,
                            isOn: model.launchAtLogin, set: actions.setLaunchAtLogin)
             SettingsToggle(title: L10n.text("settings.reduceMotion", fallback: "Reduce motion"),
-                           subtitle: L10n.text("settings.reduceMotion.detail", fallback: "Fade between screens; nothing moves or bounces"),
                            sync: model.sync(.reduceMotion, actions), isOn: model.reduceMotion, set: actions.setReduceMotion)
             SyncStatusLine(key: .reduceMotion, model: model, actions: actions)
         } more: {

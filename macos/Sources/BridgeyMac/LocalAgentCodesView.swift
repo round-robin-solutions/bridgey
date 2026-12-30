@@ -2,23 +2,19 @@ import SwiftUI
 
 enum LocalAgentCodesText {
     static var title: String { L10n.text("localCodes.title", fallback: "Local agent codes") }
-    static var footnote: String { L10n.text("localCodes.footnote", fallback: "Uses Codes from messages. Codes stay in memory on this Mac and clear when switched off.") }
     static var toggle: String { L10n.text("localCodes.toggle", fallback: "Let local agents read codes") }
-    static var detail: String { L10n.text("localCodes.detail", fallback: "Off by default. Any process running as you can read them.") }
+    static var detail: String { L10n.text("localCodes.detail", fallback: "Any app you run can read them") }
     static var lifetime: String { L10n.text("localCodes.lifetime", fallback: "Keep codes for") }
-    static var lifetimeDetail: String { L10n.text("localCodes.lifetimeDetail", fallback: "1 to 30 minutes. Default: 10.") }
     static var minutes: String { L10n.text("localCodes.minutes", fallback: "Minutes") }
     static var minutesLabel: String { L10n.text("localCodes.minutesLabel", fallback: "Code lifetime in minutes") }
     static var unit: String { L10n.text("localCodes.unit", fallback: "min") }
     static var blocked: String { L10n.text("localCodes.blocked", fallback: "Blocked senders") }
-    static var blockedDetail: String { L10n.text("localCodes.blockedDetail", fallback: "One name or app per line. Matches part of the name, ignoring punctuation and case.") }
     static var blockedLabel: String { L10n.text("localCodes.blockedLabel", fallback: "Blocked senders, one per line") }
     static var defaults: String { L10n.text("localCodes.defaults", fallback: "Use defaults") }
     static var defaultsHelp: String { L10n.text("localCodes.defaultsHelp", fallback: "Banks and payment apps") }
     static var save: String { L10n.text("localCodes.save", fallback: "Save") }
     static var invalid: String { L10n.text("localCodes.invalid", fallback: "Enter a whole number from 1 to 30.") }
     static var unavailable: String { L10n.text("localCodes.unavailable", fallback: "Local access couldn't start. Switch off, then on to retry.") }
-    static var clear: String { L10n.text("localCodes.clear", fallback: "Changes clear saved codes.") }
 }
 
 
@@ -44,13 +40,13 @@ struct LocalAgentCodesCard: View {
     }
 
     var body: some View {
-        SettingsCard(title: LocalAgentCodesText.title, footnote: LocalAgentCodesText.footnote) {
+        SettingsCard(title: LocalAgentCodesText.title) {
             LocalAgentCodeSwitch(isOn: options.enabled, set: { on in
                 var next = options
                 next.enabled = on
                 set(next)
             })
-            SettingsRow(title: LocalAgentCodesText.lifetime, subtitle: LocalAgentCodesText.lifetimeDetail) {
+            SettingsRow(title: LocalAgentCodesText.lifetime) {
                 HStack(spacing: 6) {
                     TextField(LocalAgentCodesText.minutes, text: $minutes)
                         .textFieldStyle(.plain)
@@ -67,7 +63,7 @@ struct LocalAgentCodesCard: View {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                RowText(title: LocalAgentCodesText.blocked, subtitle: LocalAgentCodesText.blockedDetail)
+                RowText(title: LocalAgentCodesText.blocked)
                 TextEditor(text: $blocked)
                     .font(BrandFont.body(12))
                     .foregroundStyle(c.on)
@@ -82,16 +78,17 @@ struct LocalAgentCodesCard: View {
                     Button(LocalAgentCodesText.defaults) { blocked = LocalAgentCodeOptions.defaultBlockedSenders.joined(separator: "\n") }
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 30))
                         .help(LocalAgentCodesText.defaultsHelp)
-                    Spacer()
+                    // What went wrong shows between the buttons, so nothing below moves.
+                    Text(problem ?? "")
+                        .font(BrandFont.body(12))
+                        .foregroundStyle(c.tpi)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(problem == nil ? [] : .updatesFrequently)
+                        .accessibilityHidden(problem == nil)
                     Button(LocalAgentCodesText.save, action: save)
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 30))
                         .disabled(!hasEdits)
                 }
-                Text(invalid ? LocalAgentCodesText.invalid : unavailable ? LocalAgentCodesText.unavailable : LocalAgentCodesText.clear)
-                    .font(BrandFont.body(12))
-                    .foregroundStyle(invalid || unavailable ? c.tpi : c.on2)
-                    .frame(minHeight: 30, alignment: .topLeading)
-                    .accessibilityAddTraits(invalid || unavailable ? .updatesFrequently : [])
             }
             .padding(.vertical, 8)
             .settingsSearchAnchor(LocalAgentCodesText.blocked)
@@ -101,6 +98,7 @@ struct LocalAgentCodesCard: View {
     private var rules: [String] {
         blocked.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
+    private var problem: String? { invalid ? LocalAgentCodesText.invalid : unavailable ? LocalAgentCodesText.unavailable : nil }
     private var hasEdits: Bool { minutes != String(options.minutes) || rules != options.blockedSenders }
     private func save() {
         guard let value = Int(minutes.trimmingCharacters(in: .whitespaces)), (1...30).contains(value) else { invalid = true; return }

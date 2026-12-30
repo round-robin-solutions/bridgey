@@ -317,13 +317,6 @@ final class HandoffTakeoverTests: XCTestCase {
         }
     }
 
-    func testSettingsLine() {
-        XCTAssertNil(HandoffDisplay().stateLine)
-        XCTAssertEqual(HandoffDisplay(state: .off).stateLine, "Apple Handoff: off")
-        XCTAssertEqual(HandoffDisplay(state: .systemDefault).stateLine, "Apple Handoff: on")
-        XCTAssertEqual(HandoffDisplay(state: HandoffState(advertising: .unset, receiving: .no)).stateLine, "Apple Handoff: partly on")
-    }
-
     /// The app's model: the switch applies through the queue and shows the result.
     @MainActor
     func testTheAppModelAppliesAndShows() async {

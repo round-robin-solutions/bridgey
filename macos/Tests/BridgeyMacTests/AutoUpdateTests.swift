@@ -480,20 +480,24 @@ final class AutoUpdateTests: XCTestCase {
 
     func testSettingsLines() {
         var display = AutoUpdateDisplay(enabled: true, choice: nil, available: true, checksOff: false, channel: .beta, decision: .nothingToDo, now: t0)
-        XCTAssertEqual(AutoUpdateText.statusLines(display), ["Checks every 30 minutes"])
-        display.channel = .stable
-        XCTAssertEqual(AutoUpdateText.statusLines(display), ["Checks every 6 hours"])
+        XCTAssertEqual(AutoUpdateText.statusLines(display), [], "nothing to say when all is well")
         display.decision = .wait(.call, device: "OnePlus 11", until: t0)
         var run = autoRun()
         run.result(from: highPhone, UpdateStartResult(requestID: run.phones[0].requestID!), now: t0)
         run.status(from: highPhone, status(app: "0.10.0-rr.1-beta.11", build: 263_020_900), now: t0)
         run.local(status(.ready, target: "0.10.0-rr.1-beta.11", targetBuild: 263_020_900, platform: .macos), now: t0)
         run.later(now: t0)
-        display.lastRun = AutoRunRecord(run: run)
+        var record = AutoRunRecord(run: run)
+        display.lastRun = record
+        XCTAssertEqual(AutoUpdateText.statusLines(display), ["Waiting: call in progress on OnePlus 11"], "a run that worked or was put off needs no line")
+        record.later = false
+        record.finished = true
+        record.failed = 1
+        display.lastRun = record
         let lines = AutoUpdateText.statusLines(display)
         XCTAssertEqual(lines.first, "Waiting: call in progress on OnePlus 11")
         XCTAssertTrue(lines.last?.hasPrefix("Last automatic update: ") == true)
-        XCTAssertTrue(lines.last?.hasSuffix("this Mac put off with Later") == true)
+        XCTAssertTrue(lines.last?.hasSuffix("1 didn\u{2019}t finish") == true, lines.last ?? "")
         display.enabled = false
         display.checksOff = true
         display.choice = true

@@ -172,6 +172,10 @@ icon's menu.
 
 Anything marked sensitive, for example by a password manager, is not sent by itself.
 
+**Apple Handoff on a Mac:** its Universal Clipboard can clash with Bridgey when you copy. **Let Bridgey handle copy and paste** in
+**Settings > Sharing > Clipboard > More options** turns Handoff off. AirDrop keeps working. Turn the switch off and Handoff goes back the
+way it was.
+
 The phone's connection notification can be swiped away on Android 14 and later. It stays away until a device connects or
 disconnects. While nothing is connected it offers **Retry now**. **Turn off** leaves a "Bridgey is off" notification with
 **Turn on**.
@@ -227,7 +231,15 @@ and Email opens a draft.
   that name is already there, the phone asks.
 - **Hidden files in folders:** a folder skips hidden files (names that start with a dot, such as `.gitignore`) and system
   clutter (`.DS_Store`, `Thumbs.db`). The Mac has two switches to include them, in **Settings > Sharing > Files > More
-  options**. Both are off by default.
+  options**. Both are off by default. The send sheet can change this for one folder. Links and Finder aliases are never sent.
+- **Smaller photos and videos from a Mac:** choose a size in **Settings > Sharing > Files > More options > Before sending**. Bridgey makes
+  a smaller copy and never changes the original. The location is taken out of photos unless you turn that off. The send sheet can
+  change all of this for one send. **Copy and download from the phone** uses the same sizes; with **Photos** at their original
+  size it makes photos 2048 px and videos 1080p.
+- **Dropping files on the Mac's menu bar icon:** hold them over the icon to choose a device or the Tray. A quick drop goes to the
+  device you last sent to.
+- **A photo from the phone's camera:** click the phone in the Mac's panel and choose **Take a Photo**. The phone opens its camera once it is
+  unlocked, and the photo lands in Received files.
 
 ## Send from your browser
 
@@ -261,8 +273,17 @@ To hide one app on a computer, use the alert's menu on a Mac, **Show notificatio
 without banners** on Linux.
 
 On a Mac, click an alert to read it in full in the Alerts window. That window keeps nothing by default; **Keep alerts for 7
-days** in **Settings > Phone > Notifications** turns it on. **Keep notification history** does it on Windows and
-Linux, also off by default: the last 7 days, at most 200 and never a code. Turning it off deletes them. Windows encrypts them; Linux does not. A reply that could not be sent from a Mac comes back as a notification with its text and **Copy**.
+days** in **Settings > Phone > Notifications** turns it on. Windows and Linux have the same switch, also off by
+default. A computer keeps the last 200 alerts at most and never a code, and turning the switch off deletes them. Windows encrypts them; Linux
+does not. A reply that could not be sent from a Mac comes back as a notification with its text and **Copy**.
+
+### Focus and Do Not Disturb with a Mac
+
+- **Share the Mac's Focus:** turn on **Settings > Phone > Focus > Share Focus with your devices**. macOS does not tell apps about a Focus,
+  so also add Bridgey to it: **System Settings > Focus**, choose the Focus, then **Focus filters**. The action **Share Focus with Devices** in
+  a Shortcuts automation does the same.
+- **Follow another device:** turn on **Follow another device's Do Not Disturb** and pick the Shortcuts to run when it turns on and off.
+  Each Shortcut needs the **Set Focus** action.
 
 ### Notification history on the phone
 
@@ -324,6 +345,8 @@ earbuds.
   For a call on the Mac itself, such as FaceTime or Zoom, right-click Bridgey's menu bar icon and choose **I'm on a Call**. The
   panel's **Calls** button has it too: right-click it, or press and hold. The panel then shows **On a call**; choose **End**
   when you are done.
+  On a Mac, muting needs macOS 14.2 or later and System Audio Recording access. Bridgey throws the sound away; it records and sends
+  nothing. After the call it puts back only what it changed.
 - **Phone links on a Mac:** **Settings > Phone > Calls > More options > Phone links > Use Bridgey** sends `tel:` links from your
   browser to Bridgey.
 
@@ -346,6 +369,9 @@ default. The phone's notifications must already reach the computer.
    Linux cannot make the link yet, so there you see codes only if the phone is already linked to a Mac or PC.
 3. The phone then says **Code access: allowed**. If it says **hidden by Android** or **not linked**, see
    [no code appears](troubleshooting.md#no-code-appears-for-a-text-message).
+
+**What the Mac option does.** The model is Gemma 3 270M by Google, fine-tuned by Round Robin. Message text and codes stay on the Mac.
+The licences are in **Settings > App > About > More options**.
 
 **What the cloud option sends.** The Mac sends each message that looks like it has a code, up to 600 characters with its sender, through
 Round Robin's relay to Cloudflare Workers AI. Links, phone numbers and other long numbers are taken out first. Neither the text nor the code is stored or logged by the relay. All users share a free
@@ -379,6 +405,8 @@ code can be found on the phone either.
 
 On a Mac, a copied code is marked so that clipboard managers skip it, and is cleared after 60 seconds. Codes and message text are
 never written to logs or diagnostics.
+
+To let programs on your Mac read new codes, see [Local agent codes](local-agent-codes.md).
 
 ### Codes from your email accounts
 
@@ -455,6 +483,8 @@ On a Mac you can also:
 
 These choices stay on the Mac. Deleting a conversation removes it from the Mac only, and it comes back when a new message arrives in it.
 An archived one comes back too, unless it is muted. Turning Text messages off, or forgetting the phone, deletes the copy on the Mac.
+The Mac keeps up to 200 conversations so that they open at once, and never the pictures. To load them from the phone each time, turn off
+**Keep conversations on this Mac** in **Settings > Phone > Text messages > More options**.
 
 When the connection drops while a text is going out, the computer says the phone didn't confirm it. It may have been sent, so Bridgey asks
 before it sends the text again.
@@ -473,6 +503,16 @@ This works with a Mac. It is off on both sides until you turn it on.
 
 The Mac keeps a record of sessions for 30 days (device, times and counts, never what you typed). You can clear it in the same place.
 
+### Mac actions
+
+A phone can lock the Mac, change its volume, put it to sleep, start the screen saver, open apps and run Shortcuts.
+
+1. On the Mac, turn on **Settings > Control > Mac actions** and choose the phone in its Devices row. Locking needs Accessibility access.
+2. Under **More options**, add the apps and Shortcuts the phone may use. It can only pick from that list. Shortcuts run one at a time, with
+   no input from the phone, for up to a minute.
+
+The Mac keeps a log for 30 days: which phone asked for what, when, and whether it ran.
+
 ### See and control the phone's screen
 
 This works from a Mac, a Windows PC or a Linux computer.
@@ -484,7 +524,7 @@ This works from a Mac, a Windows PC or a Linux computer.
 4. To also tap and type on the phone from the computer, turn on **Bridgey control** in Android's accessibility settings. Bridgey has a
    button that opens them. Then choose **Control** in the window.
 
-The phone always shows that it is being viewed, with **Stop**. If nobody is there to approve Android's question, a phone with
+The phone always shows that it is being viewed, with **Stop**. Nothing is recorded; the computer keeps only the screenshots you save. If nobody is there to approve Android's question, a phone with
 Android 11 or later and Bridgey control on sends screenshots instead, about 3 a second. Tap **Use video** on the phone for a smooth
 picture.
 
@@ -516,7 +556,8 @@ the Mac, **Settings > Media and actions** on Windows, or **Settings > Control** 
 - **The phone needs notification access** to see what its apps play. Bridgey does not read your notifications for this.
 - **What the phone shows:** title, artist, artwork and the app's name, to your own Macs only. An app that is off in **Notification apps**
   is left out. To share nothing, turn off Media controls on the phone.
-- **Which player on the Mac:** **Settings > Sharing > Media > Player**. Automatic follows whatever plays.
+- **Which player on the Mac:** **Settings > Sharing > Media > Player**. Automatic follows whatever plays. macOS asks once before Bridgey
+  may control Music or Spotify. Other apps work while they show in Now Playing.
 
 Titles and artwork go only between your own paired devices, never to servers, and are not kept.
 
@@ -532,6 +573,8 @@ Your paired devices stay connected when they are not on the same Wi-Fi, with no 
 - **Turn it off.** **Settings > Devices > Connect away from home** on the phone, the Mac or Linux, and **Settings > Away from home** on
   Windows. With settings sync on, turning it off on the phone or a Mac turns it off on the others too. It stays off, including after
   updates. The same Wi-Fi keeps working either way.
+- **Start again with a new key.** **Reset away-from-home identity**, under **More options** on the Mac, makes a new key for the service and new
+  secrets with your devices. Pairings stay.
 
 If you already use Tailscale, Bridgey can use that private network too, and it does not depend on the switch above. See
 [Connect Bridgey through Tailscale](tailscale-setup.md).
@@ -627,6 +670,11 @@ asks whether to use the other's settings or keep its own.
 - **Turn it off** for every device with **Sync settings with paired devices** in Settings > App (General on Windows and Linux), or for one
   device on its own page.
 
+## Battery alerts
+
+Your computer says when a device runs low and when it has charged, once per charge. On a Mac, choose the levels for each device in
+**Settings > Devices > Battery > More options**.
+
 ## Permissions
 
 Bridgey asks for each optional permission only when a feature needs it. If you decline, only that feature stays off.
@@ -665,8 +713,12 @@ On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There 
 - **Reset settings:** your preferences, back to defaults. The notification history is deleted. Pairings and activity stay.
 - **Erase everything:** settings, activity, histories, logs, caches, the code model and paired devices. You must pair again.
 
-On the Mac, **Settings > Privacy > Reset Bridgey on this Mac** has smaller choices too, such as only activity and logs, or only downloaded models and
-caches.
+On the Mac, **Settings > Privacy > Reset Bridgey on this Mac** has smaller choices too. Each lists what goes and what stays before you confirm:
+
+- **Activity and logs:** also the notification history, the text messages kept on the Mac, and the remote control and Mac actions logs.
+- **Downloaded models and caches:** the code model has to be downloaded again.
+- **Settings:** back to defaults, and setup runs again. Pairings and history stay.
+- **Everything, including pairings:** all of the above. You must pair again.
 
 Windows and Linux have no reset yet. To start again there, quit Bridgey and delete its data folder, which is listed under
 [uninstall](install.md#uninstall).

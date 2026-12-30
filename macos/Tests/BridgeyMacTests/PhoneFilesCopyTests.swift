@@ -395,7 +395,7 @@ final class PhoneFilesCopyTests: XCTestCase {
         let added = ["phonefiles.copy", "phonefiles.copy.optimized", "phonefiles.copy.original", "phonefiles.download.optimized",
                      "phonefiles.download.original", "phonefiles.download.choose", "phonefiles.download.help.optimized",
                      "phonefiles.download.help.original", "phonefiles.activity.copy", "phonefiles.copied", "settings.phoneFiles.quality",
-                     "settings.phoneFiles.quality.note", "settings.phoneFiles.quality.optimized", "settings.phoneFiles.quality.original"]
+                     "settings.phoneFiles.quality.optimized", "settings.phoneFiles.quality.original"]
         for language in ["en", "ru"] {
             let bundle = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("Resources/\(language).lproj/Localizable.strings")
