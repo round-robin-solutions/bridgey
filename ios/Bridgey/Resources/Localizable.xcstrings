@@ -336,7 +336,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ включил сигнал на этом %2$@"
+            "value" : "%1$@ ищет этот %2$@"
           }
         }
       }
@@ -1146,7 +1146,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Просим %@ подать сигнал…"
+            "value" : "Начинаем поиск %@…"
           }
         }
       }
@@ -4003,7 +4003,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Конфиденциальность и безопасность"
+            "value" : "Приватность и безопасность"
           }
         }
       }
@@ -4283,7 +4283,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Позвонить"
+            "value" : "Найти"
           }
         }
       }
@@ -4293,7 +4293,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сигнал на %@"
+            "value" : "Поиск %@"
           }
         }
       }
@@ -4999,7 +4999,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выключить сигнал"
+            "value" : "Выключить звук"
           }
         }
       }
@@ -5009,7 +5009,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выключить сигнал на %@"
+            "value" : "Выключить звук на %@"
           }
         }
       }

@@ -33,7 +33,7 @@ The phone's page has no title of its own since 27 December 2026: the server's na
 | `clipboard_request` | Ask for your clipboard | You tap Send each time | Запрашивать ваш буфер обмена | Каждый раз вы нажимаете «Отправить» |
 | `notify` | Send you notifications | In Agent messages | Присылать вам уведомления | В канале «Сообщения агентов» |
 | `ask` | Ask you questions | In Agent questions, with answer buttons | Задавать вам вопросы | В канале «Вопросы агентов», с кнопками ответа |
-| `ring` | Ring your phone | Stops by itself after 60 seconds | Звонить на ваш телефон | Сам замолкает через 60 секунд |
+| `ring` | Ring your phone | Stops by itself after 60 seconds | Включать звук, чтобы найти телефон | Сам замолкает через 60 секунд |
 | `battery` | See battery | Level and charging | Видеть заряд батареи | Уровень и зарядка |
 | `codes` | Read codes | One-time codes your Mac finds in messages and mail | Читать коды | Одноразовые коды, которые Mac находит в сообщениях и почте |
 | `codes_detect` | Detect codes | Reads your code messages when no other device is reading | Находить коды | Читает сообщения с кодами, когда их не читает ни одно другое устройство |
@@ -77,7 +77,7 @@ Action titles and outcomes in the Activity tab (phone and Mac), and the Mac's ex
 | activity.notify | Sent a notification | Отправил уведомление |
 | activity.ask | Asked a question | Задал вопрос |
 | activity.answer | Got your answer | Получил ваш ответ |
-| activity.ring | Rang your phone | Звонил на ваш телефон |
+| activity.ring | Rang your phone | Включил звук, чтобы найти телефон |
 | activity.ping | Checked the connection | Проверил связь |
 | activity.battery | Saw battery | Увидел заряд батареи |
 | activity.clipboard.set | Set your clipboard | Изменил ваш буфер обмена |

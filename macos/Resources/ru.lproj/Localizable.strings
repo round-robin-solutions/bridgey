@@ -428,7 +428,7 @@
 "settings.phoneLinks.notBundle" = "Не удалось зарегистрировать: запустите установленное приложение Bridgey.";
 "settings.phoneLinks.use" = "Использовать Bridgey";
 "settings.previews" = "Показывать превью в активности";
-"settings.privacy" = "Конфиденциальность";
+"settings.privacy" = "Приватность";
 "settings.quickActions" = "Быстрые действия";
 "settings.receivedFiles" = "Полученные файлы";
 "settings.reduceMotion" = "Меньше движения";
@@ -1326,9 +1326,9 @@
 "intent.ping.description" = "Проигрывает один короткий сигнал на сопряжённом устройстве.";
 "intent.ping.done" = "Пинг отправлен на %@.";
 "intent.ping.title" = "Пинг устройства";
-"intent.ring.description" = "Звонит на сопряжённом устройстве, пока вы не остановите звук там или в Bridgey. Mac замолкает через минуту.";
-"intent.ring.done" = "%@ звонит.";
-"intent.ring.title" = "Позвонить на моё устройство";
+"intent.ring.description" = "Включает звук на сопряжённом устройстве, чтобы его найти. Звук играет, пока вы не выключите его там или в Bridgey. Mac замолкает через минуту.";
+"intent.ring.done" = "На %@ играет звук.";
+"intent.ring.title" = "Найти моё устройство";
 "intent.sent" = "Отправлено на %@.";
 "intent.text" = "Текст";
 "intent.text.description" = "Помещает текст в буфер обмена сопряжённого устройства.";
@@ -1980,7 +1980,7 @@
 "settings.group.sharing" = "Обмен";
 "settings.group.phone" = "Телефон";
 "settings.group.control" = "Управление";
-"settings.group.privacy" = "Конфиденциальность";
+"settings.group.privacy" = "Приватность";
 "settings.group.app" = "Приложение";
 "settings.group.devices.count" = "%1$@, связано: %2$d";
 "settings.card.paired" = "Связанные устройства";

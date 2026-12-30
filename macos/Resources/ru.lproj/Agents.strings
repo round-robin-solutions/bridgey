@@ -11,7 +11,7 @@
 "grant.clipboard_request" = "Запрашивать ваш буфер обмена";
 "grant.notify" = "Присылать вам уведомления";
 "grant.ask" = "Задавать вам вопросы";
-"grant.ring" = "Звонить на ваш телефон";
+"grant.ring" = "Включать звук, чтобы найти телефон";
 "grant.battery" = "Видеть заряд батареи";
 "grant.codes" = "Читать коды";
 "grant.codes_detect" = "Находить коды";
@@ -44,7 +44,7 @@
 "activity.notify" = "Отправил уведомление";
 "activity.ask" = "Задал вопрос";
 "activity.answer" = "Получил ваш ответ";
-"activity.ring" = "Звонил на ваш телефон";
+"activity.ring" = "Включил звук, чтобы найти телефон";
 "activity.ping" = "Проверил связь";
 "activity.battery" = "Увидел заряд батареи";
 "activity.clipboard.set" = "Изменил ваш буфер обмена";
