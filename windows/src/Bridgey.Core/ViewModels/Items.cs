@@ -519,6 +519,7 @@ public sealed partial class ActivityItem : ObservableObject
             Raise(nameof(CanOpen));
             Raise(nameof(IsDeterminate));
             Raise(nameof(IsWaiting));
+            Raise(nameof(CanRetry));
             Raise(nameof(ShowsProblem));
         }
     }
@@ -555,6 +556,11 @@ public sealed partial class ActivityItem : ObservableObject
     public bool CanOpen => _transfer == TransferState.Done && Direction == ActivityDirection.Received && _path is not null;
 
     public void Cancel() => Owner?.CancelTransfer(this);
+
+    /// <summary>It was cut off and goes on by itself; this tries now.</summary>
+    public bool CanRetry => _transfer == TransferState.Waiting;
+
+    public void Retry() => Owner?.RetryTransfer(this);
 
     public void Open() => Owner?.OpenFile(this);
 

@@ -153,6 +153,7 @@
                                 <TextBlock Text="{x:Bind Text, Mode=OneWay}" Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button Content="Try again" Click="{x:Bind Retry}" Visibility="{x:Bind CanRetry, Mode=OneWay}" AutomationProperties.AutomationId="RetryUpload" />
                                 <Button Content="Cancel" Click="{x:Bind Cancel}" Visibility="{x:Bind Running, Mode=OneWay}" />
                                 <Button Content="Show in folder" Click="{x:Bind ShowFolder}" Visibility="{x:Bind CanShow, Mode=OneWay}"
                                         AutomationProperties.AutomationId="ShowDownload" />

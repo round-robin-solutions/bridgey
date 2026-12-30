@@ -532,6 +532,8 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
 
     internal void Cancel(FileActivity a) => Command(new JsonObject { ["op"] = a.IsDownload ? "cancel_download" : "cancel_upload", [a.IsDownload ? "requestId" : "uploadId"] = a.Id }, a.DeviceId);
 
+    internal void Retry(FileActivity a) => Command(new JsonObject { ["op"] = "retry_upload", ["uploadId"] = a.Id }, a.DeviceId);
+
     internal void Clear(FileActivity a) => Activities.Remove(a);
 
     /// <summary>Show in folder on a finished download: the host opens Explorer there.</summary>
@@ -549,9 +551,11 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
         var a = Activities.FirstOrDefault(x => x.Id == id && x.IsDownload == download);
         if (a is null)
         {
-            // A folder the phone sends on its own lands in the receive folder; it shows here too.
-            if (!download || !Bool(d["pushed"])) return;
-            a = new FileActivity(this, id, true, device) { Title = Str(d["rootName"]) ?? "Folder" };
+            // A folder the phone sends on its own lands in the receive folder; it shows here too. So does what the last run of
+            // Bridgey left to continue; a whole folder going out (no destination) shows on Home.
+            var left = Str(d["state"]) == "paused" && (download || d["destination"] is not null);
+            if (!left && !(download && Bool(d["pushed"]))) return;
+            a = new FileActivity(this, id, download, device) { Title = Str(d["rootName"]) is { Length: > 0 } root ? root : download ? "Folder" : $"{Long(d["files"])} files" };
             Activities.Insert(0, a);
         }
         a.Update(d, _nameOf(device));
@@ -706,6 +710,7 @@ public sealed partial class FileActivity(PhoneFilesViewModel owner, string id, b
     private double _progress;
     private bool _running = true;
     private bool _failed;
+    private bool _canRetry;
     private string? _folder;
 
     public string Id { get; } = id;
@@ -766,6 +771,8 @@ public sealed partial class FileActivity(PhoneFilesViewModel owner, string id, b
     internal void Update(JsonNode d, string phone)
     {
         var state = PhoneFilesViewModel.Str(d["state"]) ?? "";
+        // A download goes on when the phone sends it again.
+        CanRetry = state == "paused" && !IsDownload;
         var files = PhoneFilesViewModel.Long(d["files"]);
         var done = PhoneFilesViewModel.Long(d["filesDone"]);
         var bytes = PhoneFilesViewModel.Long(d["bytes"]);
@@ -817,7 +824,14 @@ public sealed partial class FileActivity(PhoneFilesViewModel owner, string id, b
         }
     }
 
+    public bool CanRetry
+    {
+        get => _canRetry;
+        private set => Set(ref _canRetry, value);
+    }
+
     public void Cancel() => owner.Cancel(this);
+    public void Retry() => owner.Retry(this);
     public void Clear() => owner.Clear(this);
     public void ShowFolder() => owner.ShowFolder(this);
 }

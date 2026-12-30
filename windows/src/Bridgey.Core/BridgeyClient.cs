@@ -222,6 +222,8 @@ public interface IBridgeyClient : IDisposable
     /// <summary>Queues a file for a connected device; the result is the request ID its Transfer events carry.</summary>
     ulong SendFile(string deviceId, string path);
     void CancelTransfer(ulong request);
+    /// <summary>A file that waits to continue goes now, when its device is connected.</summary>
+    void RetryTransfer(ulong request);
     /// <summary>This PC's battery, or null when it has none.</summary>
     void SetBattery(int? level, bool charging);
     void Find(string deviceId, bool ring);
@@ -474,6 +476,8 @@ public sealed unsafe class BridgeyClient : IBridgeyClient
         Transfers.Sent(transfer, deviceId, path);
         return transfer;
     }
+
+    public void RetryTransfer(ulong request) => Check(NativeMethods.bridgey_retry_file(_handle, request));
 
     public void CancelTransfer(ulong request) => Check(NativeMethods.bridgey_cancel_file(_handle, request));
 

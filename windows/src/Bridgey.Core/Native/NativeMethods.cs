@@ -103,6 +103,9 @@ internal static unsafe partial class NativeMethods
     public static partial int bridgey_cancel_file(ulong handle, ulong transfer);
 
     [LibraryImport(Library)]
+    public static partial int bridgey_retry_file(ulong handle, ulong transfer);
+
+    [LibraryImport(Library)]
     public static partial int bridgey_set_battery(ulong handle, int level, byte charging);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]

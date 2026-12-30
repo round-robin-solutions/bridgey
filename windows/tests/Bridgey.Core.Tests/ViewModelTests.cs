@@ -59,6 +59,7 @@ internal sealed class FakeClient : IBridgeyClient
         Files.Add((deviceId, path));
         return ++_next;
     }
+    public void RetryTransfer(ulong request) => Calls.Add($"retry-transfer {request}");
     public void CancelTransfer(ulong request) => Calls.Add($"cancel-transfer {request}");
     public void SetBattery(int? level, bool charging) => Calls.Add($"battery {level} {charging}");
     public void Find(string deviceId, bool ring) => Calls.Add($"find {deviceId} {ring}");

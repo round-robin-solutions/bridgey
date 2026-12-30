@@ -1081,6 +1081,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         },
     };
 
+    internal void RetryTransfer(ActivityItem row)
+    {
+        if (row.FolderUpload is { } id)
+        {
+            if (_folderSends.TryGetValue(id, out var send))
+                Try(() => _client.Phone(PhoneArea.PhoneFiles, send.DeviceId, new JsonObject { ["op"] = "retry_upload", ["uploadId"] = id }.ToJsonString()));
+            return;
+        }
+        Try(() => _client.RetryTransfer(row.Request));
+    }
+
     internal void CancelTransfer(ActivityItem row)
     {
         if (row.FolderUpload is { } id)
