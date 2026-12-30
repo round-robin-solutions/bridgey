@@ -25,6 +25,8 @@ protocol AccountHost: AnyObject {
     func accountPath(_ id: String) -> AccountTailscale.Path?
     func accountName(_ id: String) -> String
     func accountSend(_ message: AccountMessage)
+    /// The last word for this device is on its way: the connection closes behind it, and nothing more is read.
+    func accountPart(_ id: String)
     /// Paired devices that may be offered the list, connected or not.
     func accountPaired() -> [AccountPaired]
     func accountTrustRecords() -> [MacTrustedDevice]
@@ -48,8 +50,10 @@ protocol AccountHost: AnyObject {
     func accountHoldPairing(_ on: Bool)
     /// Not mine: forgotten, when it was paired only just now. A device paired before that stays as it was.
     func accountForget(_ id: String)
-    /// A device of the same person on Tailscale that may be waiting to join.
-    func accountLook(host: String, name: String)
+    /// The person picked a device on Tailscale: pairs with it as any other.
+    func accountPair(host: String, name: String)
+    /// Settings > Devices > Account.
+    func accountShowList()
     /// A device on the list, or waiting, at an address it may have.
     func accountDial(_ id: String, host: String)
     /// A waiting device that is connected on the local network: a second, short connection to a Tailscale address, which only
@@ -72,12 +76,17 @@ final class AccountController: ObservableObject {
     @Published private(set) var signInConfig = AccountSignInConfig()
     /// Listed with another key than the one confirmed here.
     @Published private(set) var differs: [AccountMember] = []
-    /// The service has no box where there was one, or takes none from this Mac.
+    /// The service has no box where there was one, takes none from this Mac, or wants the person to sign in again first.
     @Published private(set) var boxGone = false
     @Published private(set) var boxRefused = false
+    @Published private(set) var boxWaits = false
+    /// A box somebody deleted, until the person has said whether to put it back.
+    @Published private(set) var deleted: AccountDeletedBox?
+    /// A device of this list started another one and asks. It waits in Settings until the person opens it.
+    @Published private(set) var invitation: AccountAsk?
+    /// The person's own devices on Tailscale that run Bridgey and are not paired.
+    @Published private(set) var near: [AccountNear] = []
     @Published private var invitedHere: Set<String> = []
-    /// The notice about a replaced recovery key was closed; it is back the next time Bridgey starts, until the old key ends.
-    @Published var keyNoticeClosed = false
 
     let store: AccountStore
     let core: AccountCore
@@ -119,14 +128,20 @@ final class AccountController: ObservableObject {
     private var syncNotBefore = Date.distantPast
     private var ticker: Timer?
     private var lastLook = Date.distantPast
-    private var openedAt = Date.distantPast
-    private var looks: [String: (tries: Int, next: Date)] = [:]
+    private var owners: [String: (mine: Bool, at: Date)] = [:]
+    private var looking = false
     private var vouching: Set<String> = []
+    /// What goes on once the person has signed in again, or has saved the recovery key.
+    private var afterSignIn: (@MainActor () async throws -> Void)?
+    private var afterKey: (@MainActor () -> Void)?
+    /// Deletes the box of the list this Mac left, signed while it was still on it. In memory only.
+    private var deletion: AccountCall?
+    private var toldDeleted: String?
 
-    init(store: AccountStore = AccountStore(), services: AccountServices? = AccountServices.shared) {
+    init(store: AccountStore = AccountStore(), services: AccountServices? = AccountServices.shared, http: AccountHTTP = AccountHTTP()) {
         self.store = store
         core = AccountCore(store: store)
-        session = services.map { AccountSession(services: $0, store: store) }
+        session = services.map { AccountSession(services: $0, store: store, http: http) }
         record = store.record
         signedIn = session?.signedIn == true
         session?.onSignedOut = { [weak self] in self?.signedIn = false }
@@ -145,10 +160,7 @@ final class AccountController: ObservableObject {
     var ownsPairing: Bool { approving || joining }
     private var joining: Bool {
         guard status.state == .joining, approver == nil else { return false }
-        switch step {
-        case .waiting, .code, .finishing: return true
-        default: return false
-        }
+        return ownWait
     }
 
     func attach(_ host: AccountHost) {
@@ -164,16 +176,26 @@ final class AccountController: ObservableObject {
 
     // MARK: Answers
 
-    /// Puts an answer to work: trust first (removals before anything), then what to send, then what to show. Its state is on
-    /// disk already.
+    /// Puts an answer to work: trust first (removals before anything), then what to send, then what to show. Only the last word
+    /// for a device whose connection this ends goes out before that. The state is on disk already.
     @discardableResult
     private func take(_ answer: AccountAnswer) -> AccountAnswer {
         guard answer.ok else { return answer }
         let wasShown = shown
         if let next = answer.status { status = next }
-        if let next = answer.trust { apply(next) }
-        for message in answer.send { host?.accountSend(message) }
+        var send = answer.send
+        if let next = answer.trust {
+            let records = host?.accountTrustRecords() ?? []
+            let plan = AccountTrustPlan.make(next, records: records, done: Set(store.record.removals))
+            let last = send.filter { plan.ends($0.to, next, records: records) }
+            last.forEach { host?.accountSend($0) }
+            Set(last.map(\.to)).forEach { host?.accountPart($0) }
+            send.removeAll { last.contains($0) }
+            apply(next, plan)
+        }
+        send.forEach { host?.accountSend($0) }
         record = store.record
+        if !listed, invitation != nil { invitation = nil }
         if shown != wasShown { host?.accountShownChanged() }
         for item in answer.news { hear(item) }
         if status.state != .off { startTicking() }
@@ -196,11 +218,10 @@ final class AccountController: ObservableObject {
         return now != toldList
     }
 
-    private func apply(_ next: AccountTrust) {
+    private func apply(_ next: AccountTrust, _ plan: AccountTrustPlan) {
         trust = next
         guard let host else { return }
-        let plan = AccountTrustPlan.make(next, records: host.accountTrustRecords(), done: Set(store.record.removals))
-        if host.accountApply(plan, waiting: next.waiting), Set(store.record.removals) != plan.removals {
+        if host.accountApply(plan, waiting: next.waiting.map(\.peer)), Set(store.record.removals) != plan.removals {
             store.update { $0.removals = plan.removals.sorted() }
         }
         if differs != plan.differs { differs = plan.differs }
@@ -229,26 +250,62 @@ final class AccountController: ObservableObject {
         case "join_request": joinRequest(id, platform: item["platform"] as? String ?? "", via: AccountVia(rawValue: item["via"] as? String ?? "") ?? .account)
         case "invited":
             guard let peer = host?.accountPeer(id), let via = (item["via"] as? String).flatMap(AccountVia.init(rawValue:)) else { return }
-            show(.invited(peer, name: host?.accountName(id) ?? "", via: via))
-        case "joined": joined(onlyOne: item["scope"] as? String == "device", unchecked: jsonBool(item["waiting"]) == true)
+            let name = host?.accountName(id) ?? ""
+            guard jsonBool(item["again"]) == true else { return show(.invited(peer, name: name, via: via)) }
+            let question = AccountAsk.again(peer, name: name, via: via)
+            guard invitation != question else { return }
+            invitation = question
+            post("bridgey.account.again", AccountText.again(name), AccountText.onlyYou)
+        case "joined": joined(onlyOne: item["scope"] as? String == "device", unchecked: jsonBool(item["waiting"]) == true, back: jsonBool(item["again"]) == true)
+        case "declined":
+            invitedHere.remove(id)
+            if approver == id { gaveUp(.declined) }
+        case "expired": gaveUp(.expired)
         case "added" where elsewhere:
             let name = sanitizedPeerName(item["name"] as? String, fallback: "Bridgey device")
             let by = (item["by"] as? String).map { host?.accountName($0.lowercased()) ?? "" }
             notice(AccountNotice(id: item["entry"] as? String ?? UUID().uuidString, kind: .added, deviceID: id, name: name, by: by))
-        case "recovery_changed":
-            keyNoticeClosed = false
-            guard let notice = status.notice else { return }
-            BridgeyNotice.post(id: "bridgey.account.key", kind: BridgeyNotice.account, title: AccountText.keyReplaced(notice.name),
-                               body: AccountText.keyEnds(notice.endsAt))
+        case "same_id":
+            post("bridgey.account.same.\(item["entry"] as? String ?? id)", AccountText.double(sanitizedPeerName(item["name"] as? String, fallback: "Bridgey device"), by: item["byName"] as? String), "")
+        case "removed" where jsonBool(item["left"]) == true:
+            // What it had added stays, because the first phone usually added everything. The person says whether that is right.
+            let name = sanitizedPeerName(item["name"] as? String, fallback: "Bridgey device")
+            for other in (item["brought"] as? [Any] ?? []).compactMap({ AccountNamed($0) }) {
+                notice(AccountNotice(id: "left.\(item["entry"] as? String ?? id).\(other.deviceID)", kind: .left, deviceID: other.deviceID, name: other.name, by: name))
+            }
+        case "restarted":
+            let by = (item["by"] as? String).map { host?.accountName($0.lowercased()) ?? "" }
+            notice(AccountNotice(id: "restarted.\(UUID().uuidString)", kind: .restarted, by: by))
         default: break
         }
+    }
+
+    /// The other side said no, or ten minutes went by.
+    private func gaveUp(_ problem: AccountProblem) {
+        if ownWait { return stopJoining(problem) }
+        guard approver != nil else { return }
+        (approver, joinSent) = (nil, false)
+        ask = .failed(problem)
+    }
+
+    /// This Mac's own window waits for another device.
+    private var ownWait: Bool {
+        switch step {
+        case .waiting, .code, .finishing: true
+        default: false
+        }
+    }
+
+    /// What a device is called here, also one that is off the list and still paired.
+    func name(of id: String) -> String? {
+        trust.members.first { $0.id == id }?.name ?? host?.accountTrustRecords().first { $0.id.lowercased() == id }?.name
     }
 
     private func notice(_ notice: AccountNotice) {
         guard !store.record.notices.contains(where: { $0.id == notice.id }) else { return }
         store.update { $0.notices = Array(($0.notices + [notice]).suffix(20)) }
         record = store.record
-        BridgeyNotice.post(id: "bridgey.account.\(notice.id.prefix(16))", kind: BridgeyNotice.account, title: AccountText.notice(notice), body: "")
+        post("bridgey.account.\(notice.id)", AccountText.notice(notice), "")
     }
 
     func dismissNotice(_ id: String) {
@@ -261,6 +318,14 @@ final class AccountController: ObservableObject {
     /// Right before each thing that changes who is trusted. False when the person said no.
     private func unlock(_ reason: String) async throws -> Bool {
         guard host?.accountControlled != true else { throw AccountProblem.controlled }
+        return try await askLock(reason)
+    }
+
+    /// A notification that opens Settings > Devices > Account.
+    var post: (_ id: String, _ title: String, _ body: String) -> Void = { BridgeyNotice.post(id: $0, kind: BridgeyNotice.account, title: $1, body: $2) }
+
+    /// Tests answer for the person.
+    var askLock: @MainActor (String) async throws -> Bool = { reason in
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { throw AccountProblem.noLock }
@@ -289,6 +354,35 @@ final class AccountController: ObservableObject {
     }
 
     private func fail(_ problem: AccountProblem) { step = .failed(problem) }
+
+    // MARK: Signing in again
+
+    /// Runs `body`, after the password or Google once more where the service wants that. `within`: known to be needed then, so
+    /// it is asked before anything is changed.
+    private func confirmed(within seconds: TimeInterval? = nil, _ body: @escaping @MainActor () async throws -> Void) async throws {
+        do {
+            if let seconds, session?.signedIn(within: seconds) != true { throw AccountFault.signInAgain }
+            try await body()
+        } catch AccountFault.signInAgain {
+            guard signedIn else { throw AccountFault.signedOut }
+            afterSignIn = body
+            step = .signInAgain
+        }
+    }
+
+    /// A little under what the service allows, so that the call still arrives in time.
+    private static let tenMinutes: TimeInterval = 480, hour: TimeInterval = 3_300
+
+    /// Without a password: with Google, in the browser.
+    func signInAgain(password: String?) {
+        guard let session else { return }
+        start { [self] in
+            try await session.signInAgain(password: password)
+            try await afterSignIn?()
+            afterSignIn = nil
+            if step == .signInAgain { step = nil }
+        }
+    }
 
     // MARK: Signing in
 
@@ -360,26 +454,34 @@ final class AccountController: ObservableObject {
         signedIn = true
         record = store.record
         startTicking()
+        (boxGone, boxRefused, boxWaits) = (false, false, false)
         let box: AccountBox?
         do { box = try await session.box() } catch AccountFault.noBox { box = nil }
-        if listed {
+        if listed, store.record.replacesBox || box == nil && status.recovery != "none" {
+            // The box of the list before is still there, or the first one was never made, or somebody deleted it.
+            step = nil
+            await sync()
+        } else if listed {
             if let box {
-                let answer = take(core.run("box.read", ["box": box.box, "revision": box.revision]))
+                let answer = take(core.run("box.read", box.fields))
+                if Self.lost(answer), try await lookForDeleted() {
+                    step = nil
+                    return
+                }
                 guard answer.ok else { return fail(AccountProblem(core: answer.error)) }
                 keepRevision(box.revision)
                 step = nil
-            } else if status.recovery == "none" {
-                // A list made with Tailscale gets an account: the same list, and a recovery key for it.
-                guard try await unlock(AccountText.reasonKey) else { return }
-                step = try perform("recovery.new", ["unlocked": true]).recoveryKey.map(AccountStep.key)
+            } else if trust.others.isEmpty, !trust.waiting.contains(where: { $0.why == .check }) {
+                try await newList()
             } else {
-                boxGone = true
-                step = nil
+                // A list made with Tailscale gets an account, and with it a recovery key: every other device is asked.
+                step = .newList(first: true)
             }
         } else if box == nil {
             // Setup restores, and never makes an account or a list for anyone.
             guard onRestored == nil else { return fail(.noBox) }
-            step = try perform("start", ["via": "account"]).recoveryKey.map(AccountStep.key)
+            store.update { $0.revision = nil }
+            show(key: try perform("start", ["via": "account"]).recoveryKey)
         } else {
             await joinAccount()
         }
@@ -419,14 +521,60 @@ final class AccountController: ObservableObject {
 
     // MARK: The recovery key
 
+    private func show(key: String?) {
+        guard let key else { return }
+        // It is on screen now. The reminder starts a day later, if nobody saved it.
+        store.update { $0.remindedAt = Self.now }
+        step = .key(key)
+    }
+
+    private static var now: Int64 { Int64(Date().timeIntervalSince1970 * 1_000) }
+
+    /// The key again, until it was saved: the shared code keeps it for that long.
+    func showKey() { showKey(then: nil) }
+
+    private func showKey(then next: (@MainActor () -> Void)?) {
+        start { [self] in
+            guard try await unlock(AccountText.reasonShowKey) else { return }
+            show(key: try perform("recovery.show", ["unlocked": true]).recoveryKey)
+            afterKey = next
+        }
+    }
+
+    /// No other device comes before the recovery key is saved. True: the key is shown first, and `next` goes on after it.
+    private func keyFirst(_ next: @escaping @MainActor () -> Void) -> Bool {
+        guard status.recovery == "unsaved" else { return false }
+        showKey(then: next)
+        return true
+    }
+
+    /// Once a day while the key has not been saved.
+    private func remind() {
+        guard status.recovery == "unsaved" else { return }
+        if case .key = step { return }
+        guard Self.now - (store.record.remindedAt ?? 0) >= 86_400_000 else { return }
+        store.update { $0.remindedAt = Self.now }
+        post("bridgey.account.key", AccountText.saveKey, "")
+    }
+
     /// The last four characters show that it was written down.
     func keySaved(lastFour: String) -> Bool {
         guard case let .key(key) = step else { return false }
         let typed = lastFour.filter { !$0.isWhitespace && $0 != "-" }.uppercased()
         guard typed.count == 4, key.filter({ $0 != "-" }).uppercased().hasSuffix(typed) else { return false }
-        take(core.run("recovery.saved"))
-        syncSoon()
-        offerPaired()
+        let answer = take(core.run("recovery.saved"))
+        guard answer.ok else {
+            problem = AccountProblem(core: answer.error)
+            return true
+        }
+        Task { await syncNow() }
+        if let next = afterKey {
+            afterKey = nil
+            step = nil
+            next()
+        } else {
+            offerPaired()
+        }
         return true
     }
 
@@ -435,15 +583,51 @@ final class AccountController: ObservableObject {
         step = .replaceKey
     }
 
-    /// With the old key typed in, the old one stops at once; without it, in seven days.
+    /// With the present key nobody is asked anything.
     func newKey(old: String) {
         let old = old.trimmingCharacters(in: .whitespacesAndNewlines)
         start { [self] in
-            if !old.isEmpty { _ = try perform("recovery.check", ["recoveryKey": old]) }
+            _ = try perform("recovery.check", ["recoveryKey": old])
             guard try await unlock(AccountText.reasonKey) else { return }
-            var fields: [String: Any] = ["unlocked": true]
-            if !old.isEmpty { fields["oldKey"] = old }
-            step = try perform("recovery.new", fields).recoveryKey.map(AccountStep.key)
+            show(key: try perform("recovery.new", ["unlocked": true, "oldKey": old]).recoveryKey)
+        }
+    }
+
+    /// Without the present key, or without one so far, the list starts again.
+    func askNewList() {
+        problem = nil
+        step = .newList(first: false)
+    }
+
+    func startNewList() { start { [self] in try await newList() } }
+
+    /// Nobody can tell this Mac from a stolen one without the key, so it starts a list of its own and the other devices ask
+    /// their person. The box is the old list's: its deletion is signed while this Mac is still on that one, and sent once the
+    /// new key is saved. Until then nothing is lost.
+    private func newList() async throws {
+        let account = status.via.contains("account")
+        guard signedIn, let session else { throw AccountProblem.signInFirst }
+        // The new list's first box needs it, so it is asked before anything changes.
+        try await confirmed(within: Self.hour) { [self] in
+            var box: AccountBox?
+            if account { do { box = try await session.box() } catch AccountFault.noBox {} }
+            let call = box.flatMap { signedCall("DELETE", "/v1/account", body: "{\"revision\":\"\($0.revision)\"}") }
+            guard try await unlock(AccountText.reasonKey) else { return }
+            let before = store.record
+            store.update {
+                $0.replacesBox = box != nil
+                $0.revision = nil
+            }
+            deletion = call
+            do { show(key: try perform("recovery.new", ["unlocked": true]).recoveryKey) } catch {
+                store.update {
+                    $0.replacesBox = before.replacesBox
+                    $0.revision = before.revision
+                }
+                deletion = nil
+                throw error
+            }
+            (boxGone, boxRefused, boxWaits, deleted) = (false, false, false, nil)
         }
     }
 
@@ -476,6 +660,7 @@ final class AccountController: ObservableObject {
 
     /// Each one asks its own person before anything is signed.
     func addPaired(_ ids: [String]) {
+        if !ids.isEmpty, keyFirst({ [weak self] in self?.addPaired(ids) }) { return }
         start { [self] in
             guard !ids.isEmpty else { return finish() }
             guard try await unlock(AccountText.reasonAdd) else { return }
@@ -485,6 +670,7 @@ final class AccountController: ObservableObject {
     }
 
     func add(_ device: AccountPaired) {
+        if keyFirst({ [weak self] in self?.add(device) }) { return }
         start { [self] in
             guard try await unlock(AccountText.reasonAdd) else { return }
             if device.onlyHere, let peer = host?.accountPeer(device.id) {
@@ -509,6 +695,12 @@ final class AccountController: ObservableObject {
     private func joinAccount() async {
         guard let session, let host else { return }
         guard host.accountConnectReady, let url = ConnectAnywhere.controlURL else { return fail(.needsConnect) }
+        // The service takes a request only from somebody who signed in within the hour.
+        func again() {
+            afterSignIn = { [weak self] in await self?.joinAccount() }
+            step = .signInAgain
+        }
+        guard session.signedIn(within: Self.hour) else { return again() }
         do {
             _ = try perform("join.start", ["via": "account"])
             // Without a name: the service passes the link on, and could read it.
@@ -521,6 +713,9 @@ final class AccountController: ObservableObject {
             waitForAnswer(until: invite.expiresAt)
         } catch AccountFault.noBox {
             fail(.noBox)
+        } catch AccountFault.signInAgain {
+            take(core.run("join.cancel"))
+            again()
         } catch let fault as AccountFault {
             fail(AccountProblem(fault))
         } catch {
@@ -647,12 +842,20 @@ final class AccountController: ObservableObject {
         }
     }
 
-    private func joined(onlyOne: Bool, unchecked: Bool) {
+    /// `back`: it had come off, and a list started again names it.
+    private func joined(onlyOne: Bool, unchecked: Bool, back: Bool = false) {
         waiting?.cancel()
         let first = approver
         let window = step != nil
         (requestID, approver, joinSent) = (nil, nil, false)
         if case .finishing = ask { endAsk() }
+        // Whatever this Mac knew of a box was another list's.
+        store.update {
+            $0.revision = nil
+            $0.replacesBox = false
+        }
+        (deletion, invitation, deleted) = (nil, nil, nil)
+        (boxGone, boxRefused, boxWaits) = (false, false, false)
         // The person compared a code with it, or it was paired before: it is no stranger any more.
         if let first { host?.accountWelcome(first) }
         if unchecked {
@@ -661,7 +864,7 @@ final class AccountController: ObservableObject {
         }
         if window { step = .done(onlyOne: onlyOne) }
         guard !onlyOne else { return }
-        restored = mode == .join || onRestored != nil
+        restored = back || mode == .join || onRestored != nil
         onJoined()
         syncSoon()
     }
@@ -677,10 +880,11 @@ final class AccountController: ObservableObject {
             // Asked once; on a new connection the shared code asks again by itself.
             take(core.run(joinSent ? "connected" : "join.paired", ["device": peer.json]))
             joinSent = true
-        } else if listed, trust.waiting.contains(peer) {
+        } else if listed, trust.waits(peer, .check) {
             vouch(peer)
-        } else if listed, greet || first && invitedHere.contains(peer.id) {
-            // One that was invited shows nothing until its person says yes: the shared code sends the question again.
+        } else if greet || first {
+            // Also for one that shows nothing: it was invited, it came off the list and has to hear that, or it may come back to
+            // one started again. The shared code knows which, and says nothing to any other.
             take(core.run("connected", ["device": peer.json]))
         }
     }
@@ -699,7 +903,7 @@ final class AccountController: ObservableObject {
     /// Whether `account.*` from a held-back device is read at all: only from one this Mac is joining, approving or checking.
     func hears(_ id: String) -> Bool {
         let id = id.lowercased()
-        return approver == id || pending?.id == id || trust.waiting.contains { $0.id == id } || trust.members.contains { $0.id == id }
+        return approver == id || pending?.id == id || trust.knows(id)
             || asks.contains { if case let .join(peer, _, _, _) = $0 { peer.id == id } else { false } }
     }
 
@@ -734,6 +938,7 @@ final class AccountController: ObservableObject {
 
     /// Codes Match in the approval window: the password first, then the code, then the signature.
     func approveCode(_ prompt: PairingPrompt, scope: AccountScope) {
+        if scope == .all, keyFirst({ [weak self] in self?.approveCode(prompt, scope: scope) }) { return }
         start({ [weak self] in self?.ask = .failed($0) }) { [self] in
             guard try await unlock(AccountText.reasonAdd) else { return }
             guard case let .code(shown) = ask, shown.token == prompt.token else { return }
@@ -745,6 +950,7 @@ final class AccountController: ObservableObject {
     /// Add in the window for a device paired a moment ago.
     func approveJoin(scope: AccountScope) {
         guard case let .join(peer, name, platform, via) = ask else { return }
+        if scope == .all, keyFirst({ [weak self] in self?.approveJoin(scope: scope) }) { return }
         start({ [weak self] in self?.ask = .failed($0) }) { [self] in
             guard try await unlock(AccountText.reasonAdd) else { return }
             ask = .finishing(name)
@@ -798,11 +1004,11 @@ final class AccountController: ObservableObject {
     func probed(_ peer: AccountPeer, _ path: AccountTailscale.Path) { vouch(peer, path) { true } }
 
     private func vouch(_ peer: AccountPeer, _ path: AccountTailscale.Path, still: @escaping @MainActor () -> Bool) {
-        guard trust.waiting.contains(peer), TailnetStatus.isTailnet(path.remote), vouching.insert(peer.id).inserted else { return }
+        guard trust.waits(peer, .check), TailnetStatus.isTailnet(path.remote), vouching.insert(peer.id).inserted else { return }
         Task { [self] in
             defer { vouching.remove(peer.id) }
-            let platform = trust.waitingKinds[peer.id] ?? systems[path.remote] ?? ""
-            guard await AccountTailscale.ask(path, platform: platform) == .samePerson, trust.waiting.contains(peer), still() else { return }
+            let platform = trust.waiting.first { $0.peer == peer }?.platform ?? ""
+            guard await AccountTailscale.ask(path, platform: platform) == .samePerson, trust.waits(peer, .check), still() else { return }
             take(core.run("vouched", ["device": peer.json]))
         }
     }
@@ -819,7 +1025,7 @@ final class AccountController: ObservableObject {
         guard let current = ask else { return }
         switch current {
         case let .request(id, _):
-            Task { [session] in try? await session?.decline(id) }
+            if let call = signedCall("POST", "/v1/approvals/\(id)/decline") { Task { [session] in try? await session?.settle(call) } }
             openRequest = nil
         case let .code(prompt):
             approving = false
@@ -830,24 +1036,52 @@ final class AccountController: ObservableObject {
             // It hears the no before its connection closes, or it would go on waiting.
             take(core.run("decline", ["device": peer.json]))
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.host?.accountForget(peer.id) }
-        case let .invited(peer, _, via): take(core.run("invite.answer", ["device": peer.json, "yes": false, "via": via.rawValue]))
-        case .finishing, .failed: break
+        case let .invited(peer, _, _), let .again(peer, _, _):
+            if case .again = current { invitation = nil }
+            take(core.run("invite.answer", ["device": peer.json, "yes": false]))
+            Task { await syncNow() }
+        case .deleted, .finishing, .failed: break
         }
         endAsk()
     }
 
-    /// Add: this Mac joins the list of a device it is paired with.
+    /// The person opens the question of a device that started again.
+    func openInvitation() { if let invitation { show(invitation) } }
+
+    /// Add or Join: this Mac joins the list of a device it is paired with, and leaves the one it is on.
     func acceptInvitation() {
-        guard case let .invited(peer, name, via) = ask else { return }
+        let peer: AccountPeer, name: String, again: Bool
+        switch ask {
+        case let .invited(from, called, _): (peer, name, again) = (from, called, false)
+        case let .again(from, called, _): (peer, name, again) = (from, called, true)
+        default: return
+        }
         (approver, joinSent) = (peer.id, true)
-        let answer = take(core.run("invite.answer", ["device": peer.json, "yes": true, "via": via.rawValue]))
-        ask = answer.ok ? .finishing(name) : .failed(AccountProblem(core: answer.error))
+        if again { invitation = nil }
+        let answer = take(core.run("invite.answer", ["device": peer.json, "yes": true]))
+        guard answer.ok else {
+            (approver, joinSent) = (nil, false)
+            ask = .failed(AccountProblem(core: answer.error))
+            return
+        }
+        ask = .finishing(name)
+        // It has left its list already, so it goes on asking until the shared code gives up after ten minutes.
+        guard !again else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             guard let self, self.approver == peer.id, self.status.state == .joining else { return }
             self.approver = nil
             self.take(self.core.run("join.cancel"))
             self.ask = .failed(.noAnswer)
         }
+    }
+
+    /// The person picked their device on Tailscale: the two pair with a code, and the approval window shows it.
+    func meet(_ device: AccountNear) {
+        guard ask == nil, !busy else { return }
+        if keyFirst({ [weak self] in self?.meet(device) }) { return }
+        approving = true
+        ask = .finishing(device.name)
+        host?.accountPair(host: device.address, name: device.name)
     }
 
     /// Continue on a request that came through the service: meet the device, then compare the codes.
@@ -857,12 +1091,14 @@ final class AccountController: ObservableObject {
             ask = .failed(.needsConnect)
             return
         }
+        if keyFirst({ [weak self] in self?.meetRequest() }) { return }
         start({ [weak self] in
             self?.approving = false
             self?.ask = .failed($0)
         }) { [self] in
             guard case let .success(invite) = MeshInvites.read(open.link, controlURL: url), invite.platform == platform else { throw AccountProblem.expired }
-            try await session.answer(id)
+            guard let call = signedCall("POST", "/v1/approvals/\(id)/answer", body: AccountSession.reply) else { throw AccountProblem.other }
+            try await session.settle(call)
             openRequest = nil
             approving = true
             ask = .finishing(AccountText.kind(platform))
@@ -893,9 +1129,8 @@ final class AccountController: ObservableObject {
     /// The network came back, or (`opened`) the person opened Bridgey here, as a new device asks them to.
     func wake(opened: Bool = false) {
         guard available else { return }
-        if opened { openedAt = Date() }
         guard status.state != .off || signedIn, Date().timeIntervalSince(lastLook) > 15 else { return }
-        if opened { looks = [:] }
+        if opened { owners = [:] }
         tick()
         if opened, status.via.contains("tailscale") { Task { _ = await host?.accountRefreshTailscale() } }
     }
@@ -910,17 +1145,28 @@ final class AccountController: ObservableObject {
 
     private func tick() {
         lastLook = Date()
-        // Also what lets an older recovery key end after its seven days.
+        // Also what ends a join after ten minutes.
         if status.state != .off { take(core.run("status")) }
-        guard signedIn, listed else { return }
+        remind()
+        guard signedIn else { return }
+        if [.removed, .reset].contains(status.state) { Task { await lookForReturn() } }
+        guard listed else { return }
         Task {
             await sync()
             await lookForRequest()
         }
     }
 
+    /// Off the list, but a list started again with the recovery key may name this Mac.
+    private func lookForReturn() async {
+        guard let session, !busy, let box = try? await session.box(unless: store.record.revision), !listed else { return }
+        take(core.run("box.read", box.fields))
+        keepRevision(box.revision)
+    }
+
     private func lookForRequest() async {
-        guard let session, listed, let request = try? await session.waitingRequest(), request.id != seenRequest else { return }
+        guard let session, listed, let call = signedCall("GET", "/v1/approvals"), let request = try? await session.waitingRequest(call),
+              request.id != seenRequest else { return }
         let answer = core.run("request.read", ["offer": request.offer])
         guard answer.ok, let link = answer.json["link"] as? String, let platform = answer.json["platform"] as? String else { return }
         seenRequest = request.id
@@ -928,47 +1174,49 @@ final class AccountController: ObservableObject {
         show(.request(id: request.id, platform: platform))
     }
 
-    /// What kind of device Tailscale says is at an address, from the last look around.
-    private var systems: [String: String] = [:]
-
     /// The devices on Tailscale that answered on Bridgey's port and are not known here, once a minute.
     func tailnetSeen(_ peers: [TailnetPeerInfo]) {
-        guard listed || status.state == .waiting else { return }
-        systems = Dictionary(peers.flatMap { peer in peer.ips.map { ($0, AccountTailscale.platform(peer.os)) } }, uniquingKeysWith: { first, _ in first })
-        guard let host else { return }
+        guard let host, [.on, .waiting, .joining].contains(status.state) else {
+            if !near.isEmpty { near = [] }
+            return
+        }
+        let checks = listed ? trust.waiting.filter { $0.why == .check }.map(\.peer) : []
         // Connected, and still not checked: its Tailscale may only have come up now.
-        if listed { trust.waiting.filter { host.accountPeer($0.id) == $0 }.forEach(vouch) }
-        let absent = (trust.others.map(\.id) + trust.waiting.map(\.id)).filter { host.accountPeer($0) == nil }
+        checks.filter { host.accountPeer($0.id) == $0 }.forEach(vouch)
+        // One that is off the list may come and hear that, and is never called.
+        let absent = (trust.others.map(\.id) + trust.waiting.filter { $0.why != .removed }.map(\.id)).filter { host.accountPeer($0) == nil }
         let addresses = peers.compactMap(\.address)
         for id in absent { addresses.forEach { host.accountDial(id, host: $0) } }
         // The local network says nothing about whose device it is, so one that is connected there is met on Tailscale too.
-        if listed {
-            let local = trust.waiting.filter { peer in
-                host.accountPeer(peer.id) == peer && host.accountPath(peer.id).map { TailnetStatus.isTailnet($0.remote) } != true
-            }
-            for peer in local { addresses.forEach { host.accountProbe(peer.id, host: $0) } }
+        let local = checks.filter { peer in
+            host.accountPeer(peer.id) == peer && host.accountPath(peer.id).map { TailnetStatus.isTailnet($0.remote) } != true
         }
-        // A new device waits to be found, and asks its person to open Bridgey here. One that is not joining would show that
-        // this Mac wants to pair, so nothing is dialled at other times, and one that says no is asked less and less.
-        guard listed, status.via.contains("tailscale"), Date().timeIntervalSince(openedAt) < 600, ask == nil, !busy else { return }
-        for peer in peers {
-            guard let address = peer.address, let local = Self.ownAddress(like: address) else { continue }
-            let last = looks[address]
-            guard Date() >= last?.next ?? .distantPast else { continue }
-            let tries = (last?.tries ?? 0) + 1
-            looks[address] = (tries, Date().addingTimeInterval(min(3_600, 55 * pow(2, Double(tries - 1)))))
-            Task { [self] in
-                let path = AccountTailscale.Path(remote: address, port: Int(BonjourDiscovery.defaultPort), local: local)
-                guard await AccountTailscale.ask(path, platform: AccountTailscale.platform(peer.os)) == .samePerson, ask == nil else { return }
-                host.accountLook(host: address, name: peer.name)
-            }
+        for peer in local { addresses.forEach { host.accountProbe(peer.id, host: $0) } }
+        guard listed, status.via.contains("tailscale") else {
+            if !near.isEmpty { near = [] }
+            return
         }
+        Task { await lookAround(peers) }
     }
 
-    /// The device this Mac looked for shows a code: the approval window has it now.
-    func lookAnswered(_ address: String?) {
-        if let address { looks[address] = nil }
-        approving = true
+    /// Lists the person's own devices for them to pick from. Nothing is dialled: that would put a code on the screen of a device
+    /// nobody is holding.
+    private func lookAround(_ peers: [TailnetPeerInfo]) async {
+        guard !looking else { return }
+        looking = true
+        defer { looking = false }
+        let known = Set(((host?.accountTrustRecords() ?? []).flatMap { [$0.name, host?.accountName($0.id) ?? ""] } + trust.members.map(\.name)).map { $0.lowercased() })
+        var found: [AccountNear] = []
+        for peer in peers where !known.contains(peer.name.lowercased()) {
+            guard let address = peer.address, let local = Self.ownAddress(like: address) else { continue }
+            if owners[address].map({ $0.mine || Date().timeIntervalSince($0.at) < 600 }) != true {
+                let path = AccountTailscale.Path(remote: address, port: Int(BonjourDiscovery.defaultPort), local: local)
+                owners[address] = (await AccountTailscale.ask(path, platform: AccountTailscale.platform(peer.os)) == .samePerson, Date())
+            }
+            if owners[address]?.mine == true { found.append(AccountNear(address: address, name: peer.name)) }
+        }
+        found.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if near != found { near = found }
     }
 
     private static func ownAddress(like address: String) -> String? {
@@ -978,9 +1226,44 @@ final class AccountController: ObservableObject {
     // MARK: Removing and leaving
 
     func remove(_ id: String) {
+        guard let member = trust.members.first(where: { $0.id == id }) else { return }
+        start { [self] in try await remove(AccountNamed(deviceID: id, name: member.name, platform: member.platform), keep: nil) }
+    }
+
+    /// One that claims another device's ID: only its membership tells the two apart.
+    func removeDouble(_ device: AccountNamed) { start { [self] in try await remove(device, keep: nil) } }
+
+    /// The answer to which of the devices it added go too.
+    func remove(_ device: AccountNamed, keep: [String]) { start { [self] in try await remove(device, keep: keep) } }
+
+    private func remove(_ device: AccountNamed, keep: [String]?) async throws {
+        guard try await unlock(AccountText.reasonRemove) else { return }
+        var fields: [String: Any] = ["unlocked": true]
+        if let entry = device.entry { fields["entry"] = entry } else { fields["deviceId"] = device.deviceID }
+        if let keep { fields["keep"] = keep }
+        let answer = take(core.run("remove", fields))
+        if !answer.ok, answer.error == "brought" {
+            // Nothing has happened yet. One that this Mac is on the list through stays in any case.
+            step = .brought(device, answer.devices.filter { !$0.needed })
+            return
+        }
+        guard answer.ok else { throw AccountProblem(core: answer.error) }
+        step = nil
+        guard signedIn, status.via.contains("account") else { return }
+        // Before anything else: until the box says so, the service still takes the removed device's word.
+        await syncNow()
+        step = .signOutOthers
+    }
+
+    /// The removed device is still signed in. Ending the other sign-ins takes nobody off the list.
+    func signOutOthers() {
+        guard let session else { return }
         start { [self] in
-            guard try await unlock(AccountText.reasonRemove) else { return }
-            _ = try perform("remove", ["deviceId": id, "unlocked": true])
+            try await confirmed(within: Self.tenMinutes) { [self] in
+                if status.write { await syncNow() }
+                try await session.signOutOthers()
+                step = nil
+            }
         }
     }
 
@@ -988,27 +1271,29 @@ final class AccountController: ObservableObject {
     func leave() {
         start { [self] in
             if status.state != .off {
-                let answer = core.run("leave")
+                let answer = take(core.run("leave"))
                 guard answer.ok else { throw AccountProblem(core: answer.error) }
-                answer.send.forEach { host?.accountSend($0) }
-                // The goodbye goes out before the connections of devices only the list knew are closed.
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                take(AccountAnswer(json: answer.json.filter { $0.key != "send" }))
             }
             await session?.signOut()
             store.update {
                 $0.onlyHere = []
                 $0.notices = []
             }
-            (boxGone, boxRefused) = (false, false)
+            forgetBox()
+            (invitation, near) = (nil, [])
         }
+    }
+
+    private func forgetBox() {
+        (boxGone, boxRefused, boxWaits) = (false, false, false)
+        (deleted, deletion) = (nil, nil)
     }
 
     /// Ends the sign-in on this Mac. The list and the pairings stay, and changes come from the other devices.
     func signOut() {
         start { [self] in
             await session?.signOut()
-            (boxGone, boxRefused) = (false, false)
+            forgetBox()
             if case .failed = step { step = nil }
         }
     }
@@ -1022,6 +1307,7 @@ final class AccountController: ObservableObject {
         guard let session else { return }
         start { [self] in
             try await session.deleteAccount(password: password)
+            forgetBox()
             step = nil
         }
     }
@@ -1036,70 +1322,95 @@ final class AccountController: ObservableObject {
     }
 
     func submitKey(_ text: String) {
-        guard let session else { return }
         start { [self] in
             _ = try perform("recovery.check", ["recoveryKey": text])
-            typedKey = text
-            found = nil
-            if listed {
-                // The service takes nothing from this Mac any more: a clean list from what it holds itself.
-                let answer = try perform("restore", ["recoveryKey": text, "clean": true])
-                step = .review(AccountReview(devices: answer.devices.map(\.name), lastChange: answer.lastChange, clean: true))
-                return
-            }
-            guard let box = try await session.box() else { throw AccountProblem.other }
-            let answer = core.run("restore", ["recoveryKey": text, "box": box.box, "revision": box.revision])
-            if answer.ok {
-                found = box
-                step = .review(AccountReview(devices: answer.devices.map(\.name), lastChange: answer.lastChange))
-                return
-            }
-            guard ["wrong_key", "cannot_open"].contains(answer.error) else { throw AccountProblem(core: answer.error) }
-            // Somebody may have replaced the box: an older copy that this key opens can still start a clean list.
-            for revision in try await session.versions() where revision != box.revision {
-                guard let old = try await session.version(revision) else { continue }
-                let answer = core.run("restore", ["recoveryKey": text, "box": old.box, "clean": true])
-                guard answer.ok else { continue }
-                found = old
-                step = .review(AccountReview(devices: answer.devices.map(\.name), lastChange: answer.lastChange, clean: true))
-                return
-            }
-            throw AccountProblem.wrongKey
+            guard signedIn else { throw AccountProblem.signInFirst }
+            (typedKey, found) = (text, nil)
+            try await openWithKey()
         }
     }
 
-    func acceptReview(_ review: AccountReview) {
+    /// Finds what the key opens: the list here, the account's box, one that somebody deleted, or an older copy.
+    private func openWithKey() async throws {
+        guard let session else { throw AccountProblem.signInFirst }
+        if listed {
+            // From what this Mac holds itself: the service may take nothing from it any more.
+            return review(try perform("restore", ["recoveryKey": typedKey, "clean": true]), clean: true)
+        }
+        var box: AccountBox?
+        do { box = try await session.box() } catch AccountFault.noBox {}
+        if let box {
+            let answer = core.run("restore", ["recoveryKey": typedKey, "box": box.box, "revision": box.revision])
+            if answer.ok {
+                found = box
+                return review(answer, clean: false)
+            }
+            guard ["wrong_key", "cannot_open"].contains(answer.error) else { throw AccountProblem(core: answer.error) }
+        }
+        // Somebody may have deleted the box and made another. It goes back first, on a yes.
+        let lost = core.run("box.deleted", ["boxes": try await session.deletedBoxes(), "recoveryKey": typedKey])
+        if let deleted = AccountDeletedBox(lost.json["found"]) {
+            step = .deleted(deleted)
+            return
+        }
+        if let box {
+            for revision in try await session.versions() where revision != box.revision {
+                guard let old = try await session.version(revision) else { continue }
+                let answer = core.run("restore", ["recoveryKey": typedKey, "box": old.box, "clean": true])
+                guard answer.ok else { continue }
+                found = old
+                return review(answer, clean: true)
+            }
+        }
+        // This Mac came off the list, and still has it for a while.
+        let own = core.run("restore", ["recoveryKey": typedKey, "clean": true])
+        guard own.ok else { throw box == nil ? AccountProblem.noBox : .wrongKey }
+        review(own, clean: true)
+    }
+
+    private func review(_ answer: AccountAnswer, clean: Bool) {
+        let me = (host?.accountMe?["deviceId"] as? String)?.lowercased()
+        // This Mac is on its own list in any case, so it is no choice.
+        step = .review(AccountReview(devices: answer.devices.filter { !clean || $0.deviceID != me }, removed: answer.removed.filter { $0.deviceID != me },
+                                     lastChange: answer.lastChange, clean: clean))
+    }
+
+    /// A clean list instead of joining the one the key opened.
+    func startCleanInstead(_ review: AccountReview) {
+        let me = (host?.accountMe?["deviceId"] as? String)?.lowercased()
+        var clean = review
+        clean.clean = true
+        clean.devices.removeAll { $0.deviceID == me }
+        problem = nil
+        step = .review(clean)
+    }
+
+    /// `keep`: the memberships that come along to a clean list. They are trusted without another yes, so only those the person ticked.
+    func acceptReview(_ review: AccountReview, keep: [String]) {
         guard let session else { return }
         start { [self] in
-            guard try await unlock(AccountText.reasonRestore) else { return }
-            if review.clean { try await startClean(session) } else { try await restore(review, session) }
-            // Another question about the same key: it is still needed for the answer.
-            if case .review = step { return }
-            typedKey = ""
-            found = nil
+            try await confirmed { [self] in
+                if review.clean { try await startClean(keep, session) } else { try await restore(review, session) }
+                // Another question about the same key: it is still needed for the answer.
+                if case .review = step { return }
+                typedKey = ""
+                found = nil
+            }
         }
     }
 
     private func restore(_ review: AccountReview, _ session: AccountSession) async throws {
         guard let found else { throw AccountProblem.other }
+        guard try await unlock(AccountText.reasonRestore) else { return }
         let answer = core.draft("restore", ["recoveryKey": typedKey, "box": found.box, "revision": found.revision, "accept": true, "unlocked": true])
         if answer.error == "remove_first", !answer.ok {
             // The list has this Mac with the identity it had before, and only a listed device can take that off.
-            var clean = review
-            clean.clean = true
-            step = .review(clean)
-            return
+            return startCleanInstead(review)
         }
         guard answer.ok else { throw AccountProblem(core: answer.error) }
-        do {
-            guard let write = answer.write else { throw AccountFault.other }
-            let revision = try await session.put(write)
-            guard core.finish(answer, keep: true) else { throw AccountProblem.notSaved }
-            take(answer)
-            wrote(revision)
-        } catch {
-            // Everything in the answer goes, its state too. The next try reads the box again.
-            _ = core.finish(answer, keep: false)
+        let revision: String
+        do { revision = try await put(answer, session) } catch {
+            // The next try reads the box again.
             if error as? AccountFault == .changed {
                 self.found = nil
                 step = .enterKey
@@ -1107,30 +1418,66 @@ final class AccountController: ObservableObject {
             throw error
         }
         joined(onlyOne: false, unchecked: false)
+        wrote(revision)
     }
 
-    private func startClean(_ session: AccountSession) async throws {
-        // Closing the window must not stop it half way: once the service has deleted the old box, this Mac holds the list.
+    /// Writes the box of a restore, and only then keeps its state. On anything else the whole answer goes, its state too.
+    private func put(_ answer: AccountAnswer, _ session: AccountSession) async throws -> String {
+        do {
+            guard let write = answer.write else { throw AccountFault.other }
+            let revision = try await session.put(write)
+            guard core.finish(answer, keep: true) else { throw AccountProblem.notSaved }
+            take(answer)
+            return revision
+        } catch {
+            if core.held { _ = core.finish(answer, keep: false) }
+            throw error
+        }
+    }
+
+    private func startClean(_ keep: [String], _ session: AccountSession) async throws {
+        var fields: [String: Any] = ["recoveryKey": typedKey, "keep": keep, "accept": true, "unlocked": true]
+        var box: AccountBox?
+        do { box = try await session.box() } catch AccountFault.noBox {}
+        // The present key may write over a box that names it. Any other box is somebody else's, and has to go first.
+        let writer = core.run("box.call", ["method": "GET", "path": "/v1/box", "recoveryKey": typedKey]).json["writer"] as? String
+        var over = false
+        if let box, let writer, box.recoveryWriter == writer, core.run("restore", ["recoveryKey": typedKey, "box": box.box, "clean": true]).ok {
+            over = true
+            (fields["box"], fields["revision"]) = (box.box, box.revision)
+        } else if let found {
+            fields["box"] = found.box
+        }
+        let away = box != nil && !over
+        if away, !session.signedIn(within: Self.tenMinutes) { throw AccountFault.signInAgain }
+        guard try await unlock(AccountText.reasonRestore) else { return }
+        // Closing the window must not stop it half way.
         work = nil
-        var fields: [String: Any] = ["recoveryKey": typedKey, "clean": true, "accept": true, "unlocked": true]
-        if let found { fields["box"] = found.box }
         let answer = core.draft("restore", fields)
         guard answer.ok, let key = answer.recoveryKey else {
             _ = core.finish(answer, keep: false)
             throw AccountProblem(core: answer.error)
         }
-        // The service lets only the devices of the old list write, so what it has goes first.
-        do { try await session.startFresh() } catch {
-            _ = core.finish(answer, keep: false)
-            throw error
+        var revision: String?
+        if away {
+            do { try await session.startFresh(nil) } catch {
+                _ = core.finish(answer, keep: false)
+                throw error
+            }
+            // From here on this Mac holds the only copy: it is kept, whether or not the write below gets through.
+            guard core.finish(answer, keep: true) else { throw AccountProblem.notSaved }
+            take(answer)
+            if let write = answer.write { revision = try? await session.put(write) }
+        } else {
+            revision = try await put(answer, session)
         }
-        // From here on this Mac holds the only copy: it is kept, whether or not the write below gets through.
-        guard core.finish(answer, keep: true) else { throw AccountProblem.notSaved }
-        store.update { $0.revision = nil }
-        (boxGone, boxRefused) = (false, false)
-        take(answer)
-        step = .key(key)
-        if let write = answer.write, let revision = try? await session.put(write) { wrote(revision) }
+        forgetBox()
+        store.update {
+            $0.revision = nil
+            $0.replacesBox = false
+        }
+        if let revision { wrote(revision) }
+        show(key: key)
         restored = true
         onJoined()
     }
@@ -1147,6 +1494,14 @@ final class AccountController: ObservableObject {
         keepRevision(revision)
     }
 
+    /// Signs a call that only a listed device may make.
+    private func signedCall(_ method: String, _ path: String, body: String? = nil) -> AccountCall? {
+        var fields: [String: Any] = ["method": method, "path": path]
+        if let body { fields["body"] = body }
+        let answer = core.run("box.call", fields)
+        return answer.ok ? AccountCall(answer.json, method: method, path: path, body: body) : nil
+    }
+
     /// Changes close together go out as one write.
     private func syncSoon() {
         guard signedIn, listed else { return }
@@ -1156,37 +1511,153 @@ final class AccountController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: next)
     }
 
-    /// Reads what others wrote, then writes when this Mac has more.
+    /// Now, after what is under way.
+    private func syncNow() async {
+        syncAgain?.cancel()
+        while syncing { try? await Task.sleep(nanoseconds: 100_000_000) }
+        await sync()
+    }
+
+    /// Reads what others wrote, then writes when this Mac has more. It waits while something about the box is the person's to say.
     private func sync() async {
-        guard let session, signedIn, listed, !syncing, !core.held, !boxGone, !boxRefused, Date() >= syncNotBefore else { return }
-        // The first box waits until the recovery key that opens it has been saved.
-        if store.record.revision == nil, status.recovery == "unsaved" { return }
-        syncing = true
-        defer { syncing = false }
-        do {
-            for _ in 0..<4 {
-                do {
-                    if let box = try await session.box(unless: store.record.revision) {
-                        let answer = take(core.run("box.read", ["box": box.box, "revision": box.revision]))
-                        guard answer.ok else { return BridgeyLog.pairing.notice("account box refused error=\(answer.error, privacy: .public)") }
-                        keepRevision(box.revision)
-                        if jsonBool(answer.json["rolledBack"]) == true { wentBack() }
-                    }
-                } catch AccountFault.noBox {
-                    // There was one: somebody deleted it, and only the person says whether to make another.
-                    if store.record.revision != nil {
-                        boxGone = true
-                        return
-                    }
-                }
-                guard status.write, listed, let write = take(core.run("box.write")).write else { return }
-                do { return wrote(try await session.put(write)) } catch AccountFault.changed { continue }
-            }
+        guard signedIn, listed, !syncing, !core.held, !boxGone, !boxRefused, !boxWaits, deleted == nil, Date() >= syncNotBefore else { return }
+        do { try await exchange() } catch AccountFault.signInAgain {
+            boxWaits = true
         } catch AccountFault.notWriter {
             boxRefused = true
         } catch let AccountFault.slowDown(seconds) {
             syncNotBefore = Date().addingTimeInterval(seconds)
         } catch {}
+    }
+
+    private func exchange() async throws {
+        guard let session else { return }
+        syncing = true
+        defer { syncing = false }
+        if store.record.replacesBox {
+            guard status.recovery != "unsaved" else { return }
+            // Bridgey was closed in between and what was signed is gone, or it could not be signed: the person has to sign in again instead.
+            guard let deletion else { throw AccountFault.signInAgain }
+            try await session.startFresh(deletion)
+            replacedBox()
+        }
+        // The first box waits until the recovery key that opens it has been saved.
+        if store.record.revision == nil, status.recovery == "unsaved" { return }
+        for _ in 0..<4 {
+            do {
+                if let box = try await session.box(unless: store.record.revision) {
+                    let answer = take(core.run("box.read", box.fields))
+                    // Not this list's box, or not only: until the person has answered, it is read again each time.
+                    if Self.lost(answer), try await lookForDeleted() { return }
+                    // A device that started again asks this Mac along: that may be why the box is another one. It is answered first.
+                    if Self.lost(answer), invitation != nil { return }
+                    guard answer.ok else { return BridgeyLog.pairing.notice("account box refused error=\(answer.error, privacy: .public)") }
+                    keepRevision(box.revision)
+                    if jsonBool(answer.json["rolledBack"]) == true { wentBack() }
+                }
+            } catch AccountFault.noBox {
+                let none = take(core.run("box.none"))
+                guard none.ok else { return }
+                if jsonBool(none.json["lost"]) == true {
+                    // There was one: only the person says whether it comes back, or another is made.
+                    if try await !lookForDeleted(), invitation == nil { boxGone = true }
+                    return
+                }
+            }
+            guard status.write, listed, let write = take(core.run("box.write")).write else { return }
+            do { return wrote(try await session.put(write)) } catch AccountFault.changed { store.update { $0.revision = nil } }
+        }
+    }
+
+    private func replacedBox() {
+        deletion = nil
+        store.update {
+            $0.replacesBox = false
+            $0.revision = nil
+        }
+        record = store.record
+    }
+
+    /// The list is not in the account until the person has signed in again.
+    func finishBox() {
+        guard let session else { return }
+        start { [self] in
+            try await confirmed(within: Self.tenMinutes) { [self] in
+                if store.record.replacesBox {
+                    try await session.startFresh(deletion)
+                    replacedBox()
+                }
+                boxWaits = false
+                await syncNow()
+            }
+        }
+    }
+
+    // MARK: A deleted box
+
+    /// The box is not this list's: another one, or the same with somebody else to write it.
+    private static func lost(_ answer: AccountAnswer) -> Bool {
+        answer.ok ? answer.news.contains { $0["what"] as? String == "box_lost" } : ["not_listed", "other_list", "cannot_open"].contains(answer.error)
+    }
+
+    /// Asks the service for deleted boxes, and the shared code which was this list's. True when there is one to ask about.
+    private func lookForDeleted() async throws -> Bool {
+        guard let session else { return false }
+        let answer = core.run("box.deleted", ["boxes": try await session.deletedBoxes()])
+        deleted = AccountDeletedBox(answer.json["found"])
+        // Bridgey was closed since the question came. It is shown first, and this under it.
+        if invitation == nil, let asked = answer.json["asked"] as? [String: Any], let id = (asked["deviceId"] as? String)?.lowercased(),
+           let member = trust.members.first(where: { $0.id == id }) {
+            invitation = .again(member.peer, name: member.name, via: .account)
+        }
+        guard let deleted else { return false }
+        // It waits in Settings and never opens by itself.
+        if toldDeleted != deleted.revision {
+            toldDeleted = deleted.revision
+            post("bridgey.account.deleted", AccountText.deleted(deleted), "")
+        }
+        return true
+    }
+
+    func openDeleted() { if let deleted { show(.deleted(deleted)) } }
+
+    /// Put It Back. Afterwards the list shows, so that the person can remove whatever deleted it.
+    func putBack() {
+        guard let session else { return }
+        if case let .deleted(box) = step {
+            // Restoring with the recovery key: it goes on with the box that is back.
+            return start { [self] in
+                try await confirmed { [self] in
+                    try await session.putBack(box.call)
+                    try await openWithKey()
+                }
+            }
+        }
+        guard case let .deleted(box) = ask else { return }
+        endAsk()
+        start({ [weak self] in self?.show(.failed($0)) }) { [self] in
+            try await confirmed { [self] in
+                do { try await session.putBack(box.call) } catch AccountFault.notFound {
+                    // Its seven days are over.
+                    deleted = nil
+                    await syncNow()
+                    throw AccountProblem.expired
+                }
+                forgetBox()
+                store.update { $0.revision = nil }
+                await syncNow()
+                host?.accountShowList()
+            }
+        }
+    }
+
+    /// No: it is not asked about again. Where the account has no box now, making a new one is offered next.
+    func leaveDeleted() {
+        guard case let .deleted(box) = ask else { return finish() }
+        endAsk()
+        guard take(core.run("box.deleted", ["no": box.revision])).ok else { return }
+        deleted = nil
+        Task { await syncNow() }
     }
 
     private func wentBack() {
@@ -1249,7 +1720,10 @@ final class AccountController: ObservableObject {
 
     /// Done, Cancel or the window's close button.
     func finish() {
+        // Nothing leads past the recovery key but its last four characters.
+        if case .key = step { return }
         work?.cancel()
+        (afterSignIn, afterKey) = (nil, nil)
         password = ""
         typedKey = ""
         found = nil

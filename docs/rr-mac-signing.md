@@ -98,12 +98,13 @@ private file like the two above: folder 0700, file 0600, atomic writes, left out
 - **The list and its keys** (`state`, from the shared code) are kept as the identity key is, in the file as they are. The box key in it opens the locked box at
   the account service, and only together with a sign-in.
 - **The sign-in tokens** work from any computer, so they are sealed with a Secure Enclave key, as mailbox passwords are. On another Mac the file says "sign in".
-  The short-lived access token and a recovery key are only ever in memory.
+  The short-lived access token is only ever in memory.
+- **A recovery key** that nobody has saved yet is part of `state`, so that it can be shown again. It is gone from the file once its last four characters are typed.
 - A file this version cannot read is kept as it is. Nothing is written over it, and no new list starts in its place.
 - Devices that only the list vouches for are in `trust-v3.json` under `listed`, apart from `devices`. A build from before accounts skips them, because it could not
   hear that one was removed. A device that waits for a check over Tailscale is never written down.
 
-Touch ID or the login password (`LAPolicy.deviceOwnerAuthentication`) is asked for right before adding, removing, restoring and making a recovery key. It guards the
+Touch ID or the login password (`LAPolicy.deviceOwnerAuthentication`) is asked for right before adding, removing, restoring, and making or showing a recovery key. It guards the
 buttons. It does not encrypt anything, and a program running as this person can read the file, as it can the pairing file.
 
 ## Threat model of the file

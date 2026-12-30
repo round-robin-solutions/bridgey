@@ -61,6 +61,10 @@ enum AccountFault: Error, Equatable {
     /// Somebody else wrote the box meanwhile.
     case changed
     case notWriter
+    /// The person has to give their password or use Google once more. A refresh does not help.
+    case signInAgain
+    /// They signed in again, as somebody else.
+    case otherAccount
     case notFound
     case requestWaiting, requestsBlocked, answered
     case other
@@ -69,7 +73,24 @@ enum AccountFault: Error, Equatable {
 struct AccountBox: Equatable {
     let revision: String
     let box: String
-    let writtenAt: Date?
+    /// The service's word on who may write. The shared code compares it with the list in the box.
+    var writers: [String] = []
+    var recoveryWriter: String?
+    var writtenAt: Int?
+
+    init?(_ json: Any?) {
+        guard let json = json as? [String: Any], let revision = json["revision"] as? String, let box = json["box"] as? String else { return nil }
+        self.revision = revision
+        self.box = box
+        writers = json["writers"] as? [String] ?? []
+        recoveryWriter = json["recoveryWriter"] as? String
+        writtenAt = jsonInteger(json["writtenAt"])
+    }
+
+    /// The whole answer, for `box.read`.
+    var fields: [String: Any] {
+        ["revision": revision, "box": box, "writers": writers, "recoveryWriter": recoveryWriter ?? NSNull(), "writtenAt": writtenAt ?? NSNull()]
+    }
 }
 
 struct AccountRequest: Equatable {
@@ -122,9 +143,11 @@ final class AccountHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
     private var session: URLSession!
 
-    override init() {
+    /// `protocols`: a made-up service, in tests.
+    init(protocols: [AnyClass]? = nil) {
         super.init()
         let config = URLSessionConfiguration.ephemeral
+        if let protocols { config.protocolClasses = protocols }
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCache = nil
@@ -155,16 +178,20 @@ final class AccountHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 final class AccountSession {
     let services: AccountServices
     private let store: AccountStore
-    private let http = AccountHTTP()
+    private let http: AccountHTTP
     private var access: (token: String, until: Date)?
     private var refreshing: Task<String, Error>?
     /// The service ended the sign-in.
     var onSignedOut: () -> Void = {}
 
-    init(services: AccountServices, store: AccountStore) {
+    init(services: AccountServices, store: AccountStore, http: AccountHTTP = AccountHTTP()) {
         self.services = services
+        self.http = http
         self.store = store
     }
+
+    /// The service takes no token from before a deletion, and none made in the same moment. Tests do not wait.
+    nonisolated(unsafe) static var afterDeletion: UInt64 = 6_000_000_000
 
     var signedIn: Bool { store.tokens != nil }
 
@@ -202,8 +229,28 @@ final class AccountSession {
         try await redeem(code, pkce: pkce, redirect: AccountServices.redirect, email: email, google: false)
     }
 
+    /// The person gave their password or used Google here within `seconds`, as far as this Mac knows.
+    func signedIn(within seconds: TimeInterval) -> Bool {
+        guard signedIn, let at = store.record.signedInAt else { return false }
+        let age = Date().timeIntervalSince1970 - TimeInterval(at) / 1000
+        return age >= 0 && age < seconds
+    }
+
+    /// Once more with the password, or with Google without one, as the same person. The sign-in before it is ended, or it would
+    /// stay until it expires.
+    func signInAgain(password: String?) async throws {
+        guard let old = store.tokens else { throw AccountFault.signedOut }
+        if let password {
+            guard let email = store.record.email else { throw AccountFault.signedOut }
+            try await signIn(email: email, password: password)
+        } else {
+            try await signInWithGoogle(as: Self.claim("sub", old.id))
+        }
+        await revoke(old.refresh)
+    }
+
     /// Google in the person's own browser. The answer comes back to this Mac alone, on a port that listens for one request.
-    func signInWithGoogle() async throws {
+    func signInWithGoogle(as person: String? = nil) async throws {
         let pkce = AccountPKCE()
         let listener = AccountLoopback(state: pkce.state, issuer: services.issuer)
         let port = try await listener.start()
@@ -218,17 +265,30 @@ final class AccountSession {
         }
         let code = try await listener.code()
         NSApp.activate(ignoringOtherApps: true)
-        try await redeem(code, pkce: pkce, redirect: redirect, email: nil, google: true)
+        try await redeem(code, pkce: pkce, redirect: redirect, email: nil, google: true, as: person)
     }
 
-    private func redeem(_ code: String, pkce: AccountPKCE, redirect: String, email: String?, google: Bool) async throws {
+    private func redeem(_ code: String, pkce: AccountPKCE, redirect: String, email: String?, google: Bool, as person: String? = nil) async throws {
         let answer = try await token([("grant_type", "authorization_code"), ("code", code), ("code_verifier", pkce.verifier), ("redirect_uri", redirect)])
         guard answer.status == 200 else { throw answer.error == "invalid_grant" ? .other : fault(answer) }
+        let id = answer.json["id_token"] as? String
+        if let person, Self.claim("sub", id) != person {
+            if let refresh = answer.json["refresh_token"] as? String { await revoke(refresh) }
+            throw AccountFault.otherAccount
+        }
+        let email = email ?? Self.claim("email", id)
+        // The same account as before, also after the service ended the sign-in. What is kept about its box is for no other.
+        let same = Self.claim("sub", store.tokens?.id).map { $0 == Self.claim("sub", id) }
+            ?? (email != nil && email?.lowercased() == store.record.email?.lowercased())
         _ = try keep(answer)
         store.update {
-            $0.email = email ?? (answer.json["id_token"] as? String).flatMap(Self.email)
+            if !same {
+                $0.revision = nil
+                $0.replacesBox = false
+            }
+            $0.email = email ?? $0.email
             $0.google = google
-            $0.revision = nil
+            $0.signedInAt = Int64(Date().timeIntervalSince1970 * 1_000)
         }
     }
 
@@ -240,18 +300,19 @@ final class AccountSession {
         return token
     }
 
-    /// The address in the ID token, only to show whose account this is.
-    nonisolated static func email(_ token: String) -> String? {
-        let parts = token.split(separator: ".")
+    /// The address in the ID token, only to show whose account this is, or `sub`, to see that it is still the same one.
+    nonisolated static func claim(_ name: String, _ token: String?) -> String? {
+        let parts = (token ?? "").split(separator: ".")
         guard parts.count == 3 else { return nil }
         var text = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         text += String(repeating: "=", count: (4 - text.count % 4) % 4)
         guard let data = Data(base64Encoded: text), let claims = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        return claims["email"] as? String
+        return claims[name] as? String
     }
 
     // MARK: Tokens
 
+    /// One refresh at a time, whoever asks: a token sent twice looks like a stolen one.
     private func accessToken() async throws -> String {
         if let access, access.until > Date() { return access.token }
         if let refreshing { return try await refreshing.value }
@@ -292,15 +353,23 @@ final class AccountSession {
         access = nil
         store.setTokens(nil)
         forgetSignIn()
-        guard let tokens else { return }
-        var revoke = URLRequest(url: url(services.auth, "api/auth/oauth2/revoke"))
-        revoke.httpMethod = "POST"
-        revoke.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        revoke.httpBody = Data(AccountURL.form([("token", tokens.refresh), ("client_id", AccountServices.client)]).utf8)
-        _ = try? await http.send(revoke)
-        if let id = tokens.id {
-            _ = try? await http.send(URLRequest(url: url(services.auth, "api/auth/oauth2/end-session", [("id_token_hint", id), ("client_id", AccountServices.client)])))
-        }
+        if let tokens { await revoke(tokens.refresh) }
+    }
+
+    /// Ends the one sign-in this token belongs to.
+    private func revoke(_ refresh: String) async {
+        var request = URLRequest(url: url(services.auth, "api/auth/oauth2/revoke"))
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(AccountURL.form([("token", refresh), ("client_id", AccountServices.client)]).utf8)
+        _ = try? await http.send(request)
+    }
+
+    /// Ends every sign-in but this one. Within ten minutes of signing in the service takes it without a password.
+    func signOutOthers() async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["client_id": AccountServices.client, "keep_this": true] as [String: Any])
+        let answer = try await signed(services.auth, "POST", "native/v1/sign-out", body: body)
+        guard answer.status == 200 else { throw fault(answer) }
     }
 
     private func forgetSignIn() {
@@ -308,6 +377,8 @@ final class AccountSession {
             $0.email = nil
             $0.revision = nil
             $0.google = false
+            $0.signedInAt = nil
+            $0.replacesBox = false
         }
     }
 
@@ -337,7 +408,7 @@ final class AccountSession {
     func box(unless revision: String? = nil) async throws -> AccountBox? {
         let answer = try await signed(services.box, "GET", "v1/box", headers: revision.map { ["If-None-Match": "\"\($0)\""] } ?? [:])
         if answer.status == 304 { return nil }
-        guard answer.status == 200, let box = Self.box(answer.json) else { throw fault(answer) }
+        guard answer.status == 200, let box = AccountBox(answer.json) else { throw fault(answer) }
         return box
     }
 
@@ -353,12 +424,26 @@ final class AccountSession {
         let answer = try await signed(services.box, "GET", "v1/box/versions/\(name)")
         if answer.status == 404 { return nil }
         guard answer.status == 200 else { throw fault(answer) }
-        return Self.box(answer.json)
+        return AccountBox(answer.json)
     }
 
-    private static func box(_ json: [String: Any]) -> AccountBox? {
-        guard let revision = json["revision"] as? String, let box = json["box"] as? String else { return nil }
-        return AccountBox(revision: revision, box: box, writtenAt: jsonInteger(json["writtenAt"]).map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) })
+    /// Deleted boxes the service still keeps, for the shared code to look through.
+    func deletedBoxes() async throws -> [[String: Any]] {
+        let answer = try await signed(services.box, "GET", "v1/box/deleted")
+        guard answer.status == 200 else { throw fault(answer) }
+        return answer.json["boxes"] as? [[String: Any]] ?? []
+    }
+
+    /// Sends what the shared code signed, as it is.
+    private func send(_ call: AccountCall) async throws -> AccountHTTP.Answer {
+        try await signed(services.box, call.method, String(call.path.dropFirst()), headers: ["Bridgey-Writer": call.writer, "Bridgey-Signature": call.signature],
+                         body: call.body.isEmpty ? nil : Data(call.body.utf8))
+    }
+
+    /// Puts a deleted box back with its versions and revision.
+    func putBack(_ call: AccountCall) async throws {
+        let answer = try await send(call)
+        guard answer.status == 200 else { throw fault(answer) }
     }
 
     /// The box's new revision.
@@ -369,13 +454,17 @@ final class AccountSession {
         return revision
     }
 
-    /// Deletes the box and its versions; the sign-in stays. The service takes no older token afterwards, so this waits for one.
-    func startFresh() async throws {
-        let answer = try await signed(services.box, "DELETE", "v1/account")
-        guard answer.status == 204 else { throw fault(answer) }
+    /// Deletes the box, which the service keeps for seven days; the sign-in stays. Signed by a device of the old list, or
+    /// without a signature within ten minutes of signing in. The service takes no older token afterwards, so this waits for one.
+    func startFresh(_ call: AccountCall?) async throws {
+        var answer: AccountHTTP.Answer?
+        if let call { answer = try await send(call) }
+        // Signed for an older box than there is now, or by a device that may not write any more.
+        if answer?.status != 204 { answer = try await signed(services.box, "DELETE", "v1/account") }
+        guard let answer, answer.status == 204 else { throw answer.map { fault($0) } ?? .other }
         access = nil
         // It is deleted: nothing from here on may read as a failure.
-        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        try? await Task.sleep(nanoseconds: Self.afterDeletion)
     }
 
     // MARK: Requests
@@ -386,8 +475,9 @@ final class AccountSession {
         return id
     }
 
-    func waitingRequest() async throws -> AccountRequest? {
-        let answer = try await signed(services.box, "GET", "v1/approvals")
+    /// Signed: only a listed device may see, answer or decline a request.
+    func waitingRequest(_ call: AccountCall) async throws -> AccountRequest? {
+        let answer = try await send(call)
         guard answer.status == 200 else { throw fault(answer) }
         return (answer.json["approvals"] as? [Any])?.compactMap { AccountRequest($0) }.first { $0.state == "waiting" }
     }
@@ -398,14 +488,12 @@ final class AccountSession {
         return AccountRequest(answer.json)
     }
 
-    func answer(_ id: String) async throws {
-        let reply = AccountURL.base64(Data(#"{"v":1}"#.utf8))
-        let answer = try await signed(services.box, "POST", "v1/approvals/\(id)/answer", body: try JSONSerialization.data(withJSONObject: ["reply": reply]))
-        guard answer.status == 204 else { throw fault(answer) }
-    }
+    /// Only says yes: it is `{"v":1}`, and the code on both screens does the rest.
+    static let reply = "{\"reply\":\"" + AccountURL.base64(Data("{\"v\":1}".utf8)) + "\"}"
 
-    func decline(_ id: String) async throws {
-        let answer = try await signed(services.box, "POST", "v1/approvals/\(id)/decline")
+    /// `answer` or `decline`.
+    func settle(_ call: AccountCall) async throws {
+        let answer = try await send(call)
         guard answer.status == 204 else { throw fault(answer) }
     }
 
@@ -444,6 +532,7 @@ final class AccountSession {
     /// With the access token; a refused one is replaced once.
     private func signed(_ base: URL, _ method: String, _ path: String, _ query: [(String, String)] = [], headers: [String: String] = [:],
                         body: Data? = nil) async throws -> AccountHTTP.Answer {
+        var used = ""
         func once() async throws -> AccountHTTP.Answer {
             var request = URLRequest(url: url(base, path, query))
             request.httpMethod = method
@@ -452,14 +541,16 @@ final class AccountSession {
                 request.httpBody = body
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
-            request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+            used = try await accessToken()
+            request.setValue("Bearer \(used)", forHTTPHeaderField: "Authorization")
             return try await http.send(request)
         }
         let first = try await once()
         guard first.status == 401 || first.status == 410 else { return first }
         // 410: the token is older than a deletion of this account's data.
-        if first.status == 410 { try await Task.sleep(nanoseconds: 6_000_000_000) }
-        access = nil
+        if first.status == 410 { try await Task.sleep(nanoseconds: Self.afterDeletion) }
+        // Somebody else may have got a new one meanwhile: that one is used, not replaced.
+        if access?.token == used { access = nil }
         let second = try await once()
         guard second.status == 401 else { return second }
         ended()
@@ -468,6 +559,7 @@ final class AccountSession {
 
     private func fault(_ answer: AccountHTTP.Answer, code: Bool = false) -> AccountFault {
         if answer.code == "SIGN_UP_DAILY_LIMIT" { return .emailLimit }
+        if answer.code == "SIGN_IN_AGAIN" || answer.error == "sign_in_again" { return .signInAgain }
         switch answer.status {
         case 429: return .slowDown(answer.retryAfter)
         case 500...: return .unavailable
@@ -478,7 +570,7 @@ final class AccountSession {
         case "invalid_grant": return code ? .wrongCode : .wrongPassword
         case "access_denied", "interaction_required": return .refused
         case "no_box": return .noBox
-        case "not_a_writer": return .notWriter
+        case "not_a_writer", "recovery_key_only": return .notWriter
         case "not_found": return .notFound
         case "approval_waiting": return .requestWaiting
         case "approvals_blocked": return .requestsBlocked

@@ -22,24 +22,33 @@ enum AccountText {
     static var tryAgain: String { L10n.text("account.tryAgain", fallback: "Try Again") }
     static var useKey: String { L10n.text("account.useKey", fallback: "Use My Recovery Key") }
     static var remove: String { L10n.text("action.remove", fallback: "Remove") }
+    static var saveKey: String { L10n.text("account.key.title", fallback: "Save your recovery key") }
+    static var join: String { L10n.text("account.restore.action", fallback: "Join") }
+    static var onlyYou: String { L10n.text("account.again.detail", fallback: "Only say yes if you did this yourself.") }
+    static var startAgain: String { L10n.text("account.clean.action", fallback: "Start Again") }
+    static var notNow: String { L10n.text("account.notNow", fallback: "Not Now") }
+    static var signOutOthers: String { L10n.text("account.signOutOthers", fallback: "Sign Out Other Devices") }
+    static var google: String { L10n.text("account.google", fallback: "Continue with Google") }
+
+    static func again(_ name: String) -> String {
+        String(format: L10n.text("account.again.title", fallback: "%@ started your devices again. Join?"), name)
+    }
+
+    static func deleted(_ box: AccountDeletedBox) -> String {
+        String(format: L10n.text("account.deleted.title", fallback: "Your Bridgey box was deleted on %@. Put it back?"), day(box.deletedAt))
+    }
     static var cancel: String { PairingCopy.cancel }
 
     // What Touch ID and the password prompt say after "Bridgey is trying to".
     static var reasonAdd: String { L10n.text("account.reason.add", fallback: "add a device to your list") }
     static var reasonRemove: String { L10n.text("account.reason.remove", fallback: "remove a device from your list") }
     static var reasonKey: String { L10n.text("account.reason.key", fallback: "make a recovery key") }
+    static var reasonShowKey: String { L10n.text("account.reason.showKey", fallback: "show your recovery key") }
     static var reasonRestore: String { L10n.text("account.reason.restore", fallback: "restore this Mac") }
 
     static func kind(_ platform: String) -> String {
         platform == "ios" ? L10n.text("account.kind.ios", fallback: "an iPhone or iPad") : MeshInvites.kindName(platform)
     }
-
-    static func keyReplaced(_ name: String?) -> String {
-        guard let name else { return L10n.text("account.key.replaced", fallback: "A new recovery key was made") }
-        return String(format: L10n.text("account.key.replacedBy", fallback: "%@ made a new recovery key"), name)
-    }
-
-    static func keyEnds(_ date: Date) -> String { String(format: L10n.text("account.key.ends", fallback: "The old one stops on %@."), day(date)) }
 
     static func notice(_ notice: AccountNotice) -> String {
         switch notice.kind {
@@ -48,8 +57,28 @@ enum AccountText {
             return String(format: L10n.text("account.notice.addedBy", fallback: "%1$@ was added by %2$@"), notice.name, by)
         case .conflict: return L10n.text("account.notice.conflict", fallback: "Another list was started with your recovery key")
         case .newer: return AccountProblem.newer.text
+        case .left: return String(format: L10n.text("account.notice.left", fallback: "%1$@ left your devices. It had added %2$@."), notice.by ?? "", notice.name)
+        case .restarted:
+            guard let by = notice.by, !by.isEmpty else { return L10n.text("account.notice.newKey", fallback: "A new recovery key was made. The old one no longer works.") }
+            return String(format: L10n.text("account.notice.newKeyBy", fallback: "%@ made a new recovery key. The old one no longer works."), by)
         case .wentBack: return L10n.text("account.notice.wentBack", fallback: "The account on our server went back to an older copy")
         }
+    }
+
+    static func double(_ name: String, by: String?) -> String {
+        guard let by, !by.isEmpty else { return String(format: L10n.text("account.double", fallback: "A second %@. Not trusted."), name) }
+        return String(format: L10n.text("account.doubleBy", fallback: "A second %1$@, added by %2$@. Not trusted."), name, by)
+    }
+
+    /// Who added a device, and when, so that one nobody here added is noticed.
+    static func added(_ date: Date?, by: String?, left: Bool = false) -> String? {
+        guard let date else { return nil }
+        if left {
+            guard let by, !by.isEmpty else { return String(format: L10n.text("account.added.left", fallback: "Added %@ by a device that left by itself"), day(date)) }
+            return String(format: L10n.text("account.addedBy.left", fallback: "Added by %1$@, which left by itself, %2$@"), by, day(date))
+        }
+        guard let by, !by.isEmpty else { return String(format: L10n.text("account.added", fallback: "Added %@"), day(date)) }
+        return String(format: L10n.text("account.addedBy", fallback: "Added by %1$@, %2$@"), by, day(date))
     }
 
     static func day(_ date: Date) -> String {
@@ -81,10 +110,17 @@ struct AccountDisplay: Equatable {
     var unchecked = 0
     var unlisted: [AccountPaired] = []
     var differs: [AccountMember] = []
+    /// What the devices that added these are called, by their ID.
+    var adders: [String: String] = [:]
+    var doubles: [AccountNamed] = []
+    var near: [AccountNear] = []
     var notices: [AccountNotice] = []
-    var showsKeyNotice = true
+    /// The device that started again and asks this Mac along.
+    var invitedBy: String?
+    var deleted: AccountDeletedBox?
     var boxGone = false
     var boxRefused = false
+    var boxWaits = false
     var busy = false
     var problem: AccountProblem?
     var config = AccountSignInConfig()
@@ -105,13 +141,18 @@ struct AccountDisplay: Equatable {
         email = account.record.email
         status = account.status
         members = account.trust.members
-        unchecked = account.status.state == .on ? account.trust.waiting.count : 0
+        unchecked = account.status.state == .on ? account.trust.waiting.filter { $0.why == .check }.count : 0
         unlisted = account.unlisted
         differs = account.differs
         notices = account.record.notices
-        showsKeyNotice = !account.keyNoticeClosed
+        for id in Set(members.compactMap(\.addedBy) + account.trust.doubles.compactMap(\.addedBy)) { adders[id] = account.name(of: id) }
+        doubles = account.trust.doubles
+        near = account.near
+        if case let .again(_, name, _) = account.invitation { invitedBy = name }
+        deleted = account.deleted
         boxGone = account.boxGone
         boxRefused = account.boxRefused
+        boxWaits = account.boxWaits
         busy = account.busy
         // A window that is open shows it itself.
         problem = account.step == nil ? account.problem : nil
@@ -133,15 +174,20 @@ struct AccountActions {
     var clearProblem: () -> Void = {}
     var add: (AccountPaired) -> Void = { _ in }
     var remove: (String) -> Void = { _ in }
+    var removeDouble: (AccountNamed) -> Void = { _ in }
     var leave: () -> Void = {}
     var signOut: () -> Void = {}
     var newKey: () -> Void = {}
+    var showKey: () -> Void = {}
+    var meet: (AccountNear) -> Void = { _ in }
+    var openInvitation: () -> Void = {}
+    var openDeleted: () -> Void = {}
+    var finishBox: () -> Void = {}
     var useKey: () -> Void = {}
     var makeNewBox: () -> Void = {}
     var saveCopy: () -> Void = {}
     var delete: () -> Void = {}
     var closeNotice: (String) -> Void = { _ in }
-    var closeKeyNotice: () -> Void = {}
 }
 
 extension AccountController {
@@ -151,11 +197,14 @@ extension AccountController {
                        stopWaiting: { [weak self] in self?.stopWaitingForBrowser() }, open: { [weak self] in self?.open($0) },
                        prepare: { [weak self] in self?.loadConfig() }, resume: { [weak self] in self?.resume() },
                        clearProblem: { [weak self] in self?.problem = nil }, add: { [weak self] in self?.add($0) },
-                       remove: { [weak self] in self?.remove($0) }, leave: { [weak self] in self?.leave() },
+                       remove: { [weak self] in self?.remove($0) }, removeDouble: { [weak self] in self?.removeDouble($0) }, leave: { [weak self] in self?.leave() },
                        signOut: { [weak self] in self?.signOut() }, newKey: { [weak self] in self?.askNewKey() },
+                       showKey: { [weak self] in self?.showKey() }, meet: { [weak self] in self?.meet($0) },
+                       openInvitation: { [weak self] in self?.openInvitation() }, openDeleted: { [weak self] in self?.openDeleted() },
+                       finishBox: { [weak self] in self?.finishBox() },
                        useKey: { [weak self] in self?.useRecoveryKey() }, makeNewBox: { [weak self] in self?.makeNewBox() },
                        saveCopy: { [weak self] in self?.saveCopy() }, delete: { [weak self] in self?.askDeleteAccount() },
-                       closeNotice: { [weak self] in self?.dismissNotice($0) }, closeKeyNotice: { [weak self] in self?.keyNoticeClosed = true })
+                       closeNotice: { [weak self] in self?.dismissNotice($0) })
     }
 }
 
@@ -221,6 +270,7 @@ struct AccountCard: View {
                 alerts
                 who
                 ForEach(display.members) { member in row(member) }
+                ForEach(display.doubles) { device in double(device) }
                 if display.unchecked > 0 {
                     SettingsRow(title: L10n.text("account.unchecked", fallback: "A new device waits for Tailscale")) { EmptyView() }
                 }
@@ -229,10 +279,18 @@ struct AccountCard: View {
                                 subtitleIsWarning: true) { EmptyView() }
                 }
                 ForEach(display.unlisted) { device in row(device) }
+                ForEach(display.near) { device in
+                    SettingsRow(title: device.name, subtitle: "Tailscale") {
+                        Button(AccountText.add) { actions.meet(device) }
+                            .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                            .disabled(display.busy)
+                            .accessibilityLabel(String(format: L10n.text("account.add.label", fallback: "Add %@ to your list"), device.name))
+                    }
+                }
             }
             .settingsSearchSkip()
         } more: {
-            if display.status.recovery != "none" {
+            if display.status.recovery == "set" {
                 SettingsRow(title: AccountText.newKey) { button(L10n.text("account.key.make", fallback: "Make a New Key"), actions.newKey) }
             }
             SettingsRow(title: AccountText.saveCopy) { button(L10n.text("account.copy.save", fallback: "Save\u{2026}"), actions.saveCopy) }
@@ -287,13 +345,23 @@ struct AccountCard: View {
         }
     }
 
-    /// So that a device nobody here added is noticed.
     private func added(_ member: AccountMember) -> String? {
-        guard let date = member.addedAt else { return nil }
-        guard let by = display.members.first(where: { $0.id == member.addedBy })?.name else {
-            return String(format: L10n.text("account.added", fallback: "Added %@"), AccountText.day(date))
+        AccountText.added(member.addedAt, by: member.addedBy.flatMap { display.adders[$0] }, left: member.adderLeft)
+    }
+
+    /// It claims another device's ID. Off with it, and with the one that added it.
+    private func double(_ device: AccountNamed) -> some View {
+        // A device ID where the list has one, or already a name.
+        let adder = display.members.first { $0.id == device.addedBy?.lowercased() } ?? display.members.first { $0.name == device.addedBy }
+        let by = adder?.name ?? device.addedBy.flatMap { display.adders[$0] ?? (UUID(uuidString: $0) == nil ? $0 : nil) }
+        return SettingsRow(title: AccountText.double(device.name, by: by)) {
+            if let adder, !adder.isSelf {
+                Button(String(format: L10n.text("account.remove.label", fallback: "Remove %@"), adder.name)) { removing = adder }
+                    .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
+            }
+            Button(AccountText.remove) { actions.removeDouble(device) }.buttonStyle(PillButtonStyle(kind: .danger, height: 28))
         }
-        return String(format: L10n.text("account.addedBy", fallback: "Added by %1$@, %2$@"), by, AccountText.day(date))
+        .disabled(display.busy)
     }
 
     private func row(_ device: AccountPaired) -> some View {
@@ -307,22 +375,33 @@ struct AccountCard: View {
     }
 
     @ViewBuilder private var alerts: some View {
-        if let notice = display.status.notice, display.showsKeyNotice {
-            alert(AccountText.keyReplaced(notice.name), AccountText.keyEnds(notice.endsAt)) {
-                if let member = display.members.first(where: { $0.id == notice.deviceID && !$0.isSelf }) { removeButton(member) }
-                closeButton(actions.closeKeyNotice)
-            }
+        // Above everything: it is the only way back when a device is stolen.
+        if display.status.recovery == "unsaved" {
+            alert(AccountText.saveKey) { button(L10n.text("account.show", fallback: "Show"), actions.showKey) }
+        }
+        if let name = display.invitedBy {
+            alert(AccountText.again(name)) { button(L10n.text("account.answer", fallback: "Answer"), actions.openInvitation) }
+        }
+        if let box = display.deleted {
+            alert(AccountText.deleted(box)) { button(L10n.text("account.answer", fallback: "Answer"), actions.openDeleted) }
         }
         ForEach(display.notices) { notice in
             alert(AccountText.notice(notice)) {
-                if notice.kind == .added, let member = display.members.first(where: { $0.id == notice.deviceID }) { removeButton(member) }
-                closeButton { actions.closeNotice(notice.id) }
+                if [.added, .left].contains(notice.kind), let member = display.members.first(where: { $0.id == notice.deviceID }) { removeButton(member) }
+                if notice.kind == .left {
+                    Button(L10n.text("account.keep", fallback: "Keep")) { actions.closeNotice(notice.id) }.buttonStyle(PillButtonStyle(kind: .outline, height: 28))
+                } else {
+                    closeButton { actions.closeNotice(notice.id) }
+                }
             }
         }
-        if display.status.recovery == "unsaved" {
-            alert(L10n.text("account.alert.unsaved", fallback: "Your recovery key was not saved")) {
-                button(L10n.text("account.key.make", fallback: "Make a New Key"), actions.newKey)
+        if display.status.full {
+            alert(L10n.text("account.alert.full", fallback: "Your list is full. Remove the device that is filling it, or start again with your recovery key.")) {
+                button(AccountText.useKey, actions.useKey)
             }
+        }
+        if display.boxWaits {
+            alert(L10n.text("account.alert.waits", fallback: "Sign in again to put your list in the account")) { button(AccountText.signIn, actions.finishBox) }
         }
         if display.boxGone {
             alert(L10n.text("account.alert.gone", fallback: "The account has no copy of your list")) {
@@ -351,8 +430,8 @@ struct AccountCard: View {
         Button(title, action: action).buttonStyle(PillButtonStyle(kind: .tonal, height: 28)).disabled(display.busy)
     }
 
-    private func alert<Content: View>(_ text: String, _ detail: String? = nil, @ViewBuilder _ buttons: () -> Content) -> some View {
-        AccountAlertRow(text: text, detail: detail, buttons: buttons())
+    private func alert<Content: View>(_ text: String, @ViewBuilder _ buttons: () -> Content) -> some View {
+        AccountAlertRow(text: text, buttons: buttons())
     }
 }
 
@@ -363,7 +442,6 @@ private struct AccountHairline: View {
 
 private struct AccountAlertRow<Buttons: View>: View {
     let text: String
-    let detail: String?
     let buttons: Buttons
     @Environment(\.brand) private var c
 
@@ -373,7 +451,7 @@ private struct AccountAlertRow<Buttons: View>: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(c.tpi)
                 .accessibilityHidden(true)
-            RowText(title: text, subtitle: detail)
+            RowText(title: text, subtitle: nil)
             buttons
         }
         .padding(.vertical, 8)
@@ -405,7 +483,7 @@ struct AccountSignInForm: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 10)
             if display.hasServices, display.config.google {
-                BrandSignInButton(title: L10n.text("account.google", fallback: "Continue with Google"), mark: GoogleMark()) { actions.google(mode) }
+                BrandSignInButton(title: AccountText.google, mark: GoogleMark()) { actions.google(mode) }
             }
             BrandSignInButton(title: L10n.text("account.tailscale", fallback: "Continue with Tailscale"), mark: TailscaleMark(color: c.on)) { actions.tailscale(mode) }
             if display.hasServices { emailForm.padding(.top, 10) }
@@ -539,7 +617,7 @@ struct AccountField: View {
     }
 }
 
-private struct BrandSignInButton<Mark: View>: View {
+struct BrandSignInButton<Mark: View>: View {
     let title: String
     let mark: Mark
     let action: () -> Void

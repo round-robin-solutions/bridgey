@@ -13,17 +13,18 @@ import Foundation
 /// The sign-in's long-lived tokens. Never logged, never shown.
 struct AccountTokens: Codable, Equatable {
     var refresh: String
-    /// Only for ending the sign-in at the service.
+    /// Says whose sign-in this is, so that signing in again stays with the same account.
     var id: String?
 }
 
 /// Something that happened on the list without this Mac's person doing it here: shown until it is closed.
 struct AccountNotice: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case added, conflict, wentBack, newer }
+    enum Kind: String, Codable { case added, conflict, wentBack, newer, restarted, left }
     var id: String
     var kind: Kind
     var deviceID: String?
     var name = ""
+    /// Who added it. With `left`, that device has taken itself off since, and this one is still listed.
     var by: String?
 }
 
@@ -43,6 +44,12 @@ struct AccountRecord: Codable, Equatable {
     var notices: [AccountNotice] = []
     /// When the box last lacked entries it had before (ms).
     var wentBackAt: Int64?
+    /// When the person last gave their password or used Google here (ms). A refresh never changes it.
+    var signedInAt: Int64?
+    /// This Mac started a list of its own, and the account still has the box of the one before.
+    var replacesBox = false
+    /// When the reminder to save the recovery key was last shown (ms).
+    var remindedAt: Int64?
 
     init() {}
 
@@ -57,6 +64,9 @@ struct AccountRecord: Codable, Equatable {
         // A kind a later version added is dropped on its own, and never costs the state.
         notices = (try? c.decodeIfPresent([AccountNotice].self, forKey: .notices)) ?? []
         wentBackAt = try c.decodeIfPresent(Int64.self, forKey: .wentBackAt)
+        signedInAt = try c.decodeIfPresent(Int64.self, forKey: .signedInAt)
+        replacesBox = try c.decodeIfPresent(Bool.self, forKey: .replacesBox) ?? false
+        remindedAt = try c.decodeIfPresent(Int64.self, forKey: .remindedAt)
     }
 }
 

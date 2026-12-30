@@ -16,21 +16,26 @@ final class AccountTests: XCTestCase {
     private final class Host: AccountHost {
         var log: [String] = []
         var records: [MacTrustedDevice] = []
+        /// Connected, with their keys.
+        var peers: [String: AccountPeer] = [:]
+        var waiting: [AccountPeer] = []
         var accountMe: [String: Any]? { ["deviceId": "me", "key": "", "platform": "macos", "name": "Mac"] }
         var accountControlled = false
         var accountConnectReady = false
         func accountSign(_ data: Data) -> String? { "signed" }
         func accountTurnOnConnect() {}
-        func accountPeer(_ id: String) -> AccountPeer? { nil }
+        func accountPeer(_ id: String) -> AccountPeer? { peers[id] }
         func accountPath(_ id: String) -> AccountTailscale.Path? { nil }
         func accountName(_ id: String) -> String { id }
-        func accountSend(_ message: AccountMessage) { log.append("send") }
+        func accountSend(_ message: AccountMessage) { log.append("send \(message.kind) \(message.to.prefix(1))") }
+        func accountPart(_ id: String) { log.append("part \(id.prefix(1))") }
         func accountPaired() -> [AccountPaired] { [] }
         func accountTrustRecords() -> [MacTrustedDevice] { records }
         func accountNeedsSecret(_ id: String) -> Bool { false }
         func accountSetSecret(_ secret: Data, for id: String) {}
         func accountApply(_ plan: AccountTrustPlan, waiting: [AccountPeer]) -> Bool {
             log.append("forget \(plan.forget.count)")
+            self.waiting = waiting
             records.removeAll { plan.forget.contains($0.id) }
             return true
         }
@@ -44,8 +49,9 @@ final class AccountTests: XCTestCase {
         func accountEndPairing() {}
         func accountHoldPairing(_ on: Bool) {}
         func accountForget(_ id: String) {}
-        func accountLook(host: String, name: String) {}
-        func accountDial(_ id: String, host: String) {}
+        func accountPair(host: String, name: String) { log.append("pair") }
+        func accountShowList() { log.append("list") }
+        func accountDial(_ id: String, host: String) { log.append("dial \(id.prefix(1))") }
         func accountProbe(_ id: String, host: String) {}
     }
 
@@ -69,6 +75,8 @@ final class AccountTests: XCTestCase {
     override func tearDownWithError() throws {
         AccountCore.command = realCommand
         AccountCore.available = realAvailable
+        AccountSession.afterDeletion = 6_000_000_000
+        Service.world = nil
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -241,12 +249,382 @@ final class AccountTests: XCTestCase {
         let store = AccountStore(directory: directory, keys: software)
         store.update { $0.state = "s" }
         let host = Host()
-        host.records = [MacTrustedDevice(id: one, name: "Phone", identityKey: keyA)]
+        host.records = [MacTrustedDevice(id: one, name: "Phone", identityKey: keyA), MacTrustedDevice(id: two, name: "PC", identityKey: keyB)]
         let account = AccountController(store: store, services: nil)
         account.attach(host)
-        XCTAssertEqual(host.log, ["forget 1", "send"])
-        XCTAssertTrue(host.records.isEmpty)
+        XCTAssertEqual(host.log, ["forget 1", "send account.list 2"])
+        XCTAssertEqual(host.records.map(\.id), [two])
         XCTAssertEqual(store.record.removals.count, 1)
+    }
+
+    // MARK: The fourth version's rules
+
+    /// The shared code and the service, made up: what each is asked, in order, and what it answers.
+    private final class World {
+        var log: [String] = []
+        /// The core's answer to an op, without `ok`, `status` and `trust`.
+        var core: [String: [String: Any]] = [:]
+        var asked: [String: [String: Any]] = [:]
+        var status: [String: Any] = ["state": "on", "via": ["account"], "recovery": "set", "write": false]
+        var trust: [String: Any] = ["members": [Any](), "waiting": [Any](), "removed": [Any]()]
+        /// The service's answers by method and path. The last one of several stays.
+        var service: [String: [(Int, [String: Any])]] = [:]
+        var requests: [URLRequest] = []
+
+        func command(_ call: [String: Any]) -> [String: Any] {
+            guard let cmd = call["cmd"] as? [String: Any], let op = cmd["op"] as? String else { return [:] }
+            if !["status", "data"].contains(op) { log.append(op) }
+            asked[op] = cmd
+            return ["ok": true, "state": "s", "status": status, "trust": trust].merging(core[op] ?? [:]) { $1 }
+        }
+
+        func answer(_ request: URLRequest) -> (Int, [String: Any]) {
+            let name = "\(request.httpMethod ?? "") \(request.url?.path ?? "")"
+            log.append(name)
+            requests.append(request)
+            guard var answers = service[name], let next = answers.first else { return (404, ["error": "not_found"]) }
+            if answers.count > 1 {
+                answers.removeFirst()
+                service[name] = answers
+            }
+            return next
+        }
+    }
+
+    private final class Service: URLProtocol {
+        nonisolated(unsafe) static var world: World?
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            let (request, to) = (self.request, self.client)
+            nonisolated(unsafe) let this = self
+            DispatchQueue.main.async {
+                let (status, json) = Self.world?.answer(request) ?? (500, [:])
+                guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil) else { return }
+                to?.urlProtocol(this, didReceive: response, cacheStoragePolicy: .notAllowed)
+                to?.urlProtocol(this, didLoad: (try? JSONSerialization.data(withJSONObject: json)) ?? Data())
+                to?.urlProtocolDidFinishLoading(this)
+            }
+        }
+    }
+
+    private let third = "33333333-3333-4333-8333-333333333333"
+    private var told: [String] = []
+
+    /// A Mac on a list, signed in `minutes` ago.
+    private func listed(_ world: World, _ host: Host, signedIn minutes: Double = 1) throws -> AccountController {
+        AccountCore.available = { true }
+        AccountCore.command = { world.command($0) }
+        AccountSession.afterDeletion = 0
+        Service.world = world
+        let token: (Int, [String: Any]) = (200, ["access_token": "a", "refresh_token": "r2", "expires_in": 300])
+        if world.service["POST /api/auth/oauth2/token"] == nil { world.service["POST /api/auth/oauth2/token"] = [token] }
+        let store = AccountStore(directory: directory, keys: software)
+        store.setTokens(AccountTokens(refresh: "r1", id: nil))
+        store.update {
+            $0.state = "s"
+            $0.email = "sam@example.com"
+            $0.signedInAt = Int64((Date().timeIntervalSince1970 - minutes * 60) * 1_000)
+        }
+        let services = try XCTUnwrap(AccountServices(auth: "https://auth.example.com", box: "https://box.example.com"))
+        let account = AccountController(store: store, services: services, http: AccountHTTP(protocols: [Service.self]))
+        account.askLock = { _ in
+            world.log.append("lock")
+            return true
+        }
+        account.post = { [weak self] id, _, _ in self?.told.append(id) }
+        account.attach(host)
+        world.log = []
+        return account
+    }
+
+    private func until(_ what: String, _ done: () -> Bool) async throws {
+        for _ in 0..<300 where !done() { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(done(), what)
+    }
+
+    private func signature(_ writer: String = "w") -> [String: Any] { ["writer": writer, "signature": "sig"] }
+
+    func testADeviceThatIsOffMayConnectToHearItAndIsNeverCalled() throws {
+        let world = World(), host = Host()
+        world.trust = ["members": [Any](), "removed": [["deviceId": one, "key": keyA, "removal": "r"]],
+                       "waiting": [["deviceId": one, "key": keyA, "why": "removed"], ["deviceId": two, "key": keyB, "why": "again"], ["deviceId": third, "key": keyB, "why": "later"]]]
+        host.records = [MacTrustedDevice(id: one, name: "Phone", identityKey: keyA)]
+        host.peers = [one: AccountPeer(id: one, key: keyA)]
+        let account = try listed(world, host)
+        XCTAssertTrue(host.records.isEmpty, "its pairing goes")
+        XCTAssertEqual(host.waiting.map(\.id), [one, two, third], "and it may still connect, although it is in `removed` too")
+        XCTAssertTrue(account.hears(one))
+        XCTAssertEqual(AccountDisplay(account).unchecked, 0, "shown nowhere")
+
+        host.log = []
+        host.peers = [:]
+        account.tailnetSeen([TailnetPeerInfo(name: "phone", dns: "", ips: ["100.64.0.9"], os: "android", online: true)])
+        XCTAssertEqual(host.log, ["dial 2"], "a reason this version does not know gets the least too")
+
+        // Its first features: it is told, and the connection closes behind that.
+        host.log = []
+        world.trust["waiting"] = [Any]()
+        world.core["connected"] = ["send": [["to": one, "kind": AccountKinds.list, "plaintext": "{}"]]]
+        account.peerReady(AccountPeer(id: one, key: keyA), greet: false, first: true)
+        XCTAssertEqual(host.log, ["send account.list 1", "part 1", "forget 0"])
+        XCTAssertFalse(account.hears(one))
+    }
+
+    func testRemoveAsksAboutWhatTheDeviceAddedThenWritesTheBoxAtOnce() async throws {
+        let world = World(), host = Host()
+        world.trust["members"] = [["deviceId": one, "key": keyA, "name": "Phone", "platform": "android"]]
+        world.core["remove"] = ["ok": false, "error": "brought", "devices": [["deviceId": two, "name": "PC", "platform": "windows"],
+                                                                              ["deviceId": third, "name": "Tablet", "platform": "android", "needed": true]]]
+        let account = try listed(world, host)
+        account.remove(one)
+        try await until("asks") { account.step != nil && !account.busy }
+        guard case let .brought(device, others) = account.step else { return XCTFail("no question") }
+        XCTAssertEqual(others.map(\.deviceID), [two], "one that stays anyway is no choice")
+        XCTAssertEqual(world.log, ["lock", "remove"], "nothing else has happened")
+        XCTAssertNil(world.asked["remove"]?["keep"])
+
+        world.log = []
+        world.core["remove"] = [:]
+        world.status["write"] = true
+        world.core["box.write"] = ["write": ["body": "{}", "writer": "w", "signature": "sig"]]
+        world.service["GET /v1/box"] = [(200, ["revision": "1", "box": "b", "writers": ["w"], "recoveryWriter": "k"])]
+        world.service["PUT /v1/box"] = [(200, ["revision": "2"])]
+        world.service["POST /native/v1/sign-out"] = [(403, ["error": "forbidden", "code": "SIGN_IN_AGAIN"]), (200, ["signed_out": true])]
+        account.remove(device, keep: others.map(\.deviceID))
+        try await until("offers to sign the others out") { account.step == .signOutOthers && !account.busy }
+        XCTAssertEqual(world.asked["remove"]?["keep"] as? [String], [two])
+        XCTAssertEqual(world.log.prefix(2), ["lock", "remove"], "the lock again")
+        let put = try XCTUnwrap(world.log.firstIndex(of: "PUT /v1/box"))
+        XCTAssertFalse(world.log.contains("POST /native/v1/sign-out"), "only on a yes")
+        XCTAssertGreaterThan(put, 1)
+        // The service's whole answer goes to the shared code.
+        XCTAssertEqual(world.asked["box.read"]?["recoveryWriter"] as? String, "k")
+        XCTAssertEqual(world.asked["box.read"]?["writers"] as? [String], ["w"])
+
+        // It wants the password again first.
+        world.status["write"] = false
+        account.signOutOthers()
+        try await until("asks for the password") { account.step == .signInAgain && !account.busy }
+    }
+
+    func testNothingLeadsPastTheRecoveryKey() async throws {
+        let world = World(), host = Host()
+        world.status["recovery"] = "unsaved"
+        world.core["recovery.show"] = ["recoveryKey": "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345"]
+        host.peers = [one: AccountPeer(id: one, key: keyA)]
+        let account = try listed(world, host)
+        account.add(AccountPaired(id: one, name: "Phone", platform: "android", connected: true))
+        try await until("shows the key first") { account.step != nil && !account.busy }
+        XCTAssertEqual(world.log, ["lock", "recovery.show"], "no device before it is saved")
+        account.finish()
+        XCTAssertEqual(account.step, .key("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345"), "closing the window does not close it")
+        XCTAssertFalse(account.keySaved(lastFour: "1111"))
+        XCTAssertFalse(world.log.contains("recovery.saved"))
+        world.status["recovery"] = "set"
+        XCTAssertTrue(account.keySaved(lastFour: "23 45"))
+        try await until("then the device") { world.log.contains("invite.paired") }
+    }
+
+    func testAnUnsavedKeyIsRemindedOfOnceADay() throws {
+        let world = World(), host = Host()
+        world.status["recovery"] = "unsaved"
+        let account = try listed(world, host)
+        account.wake()
+        XCTAssertEqual(told, ["bridgey.account.key"])
+        account.store.update { $0.remindedAt = Int64((Date().timeIntervalSince1970 - 3_600) * 1_000) }
+        let again = AccountController(store: account.store, services: nil)
+        again.post = { [weak self] id, _, _ in self?.told.append(id) }
+        again.attach(host)
+        again.wake()
+        XCTAssertEqual(told.count, 1)
+    }
+
+    /// Without the present key: the deletion is signed on the old list and sent only once the new key is saved.
+    func testANewListKeepsTheOldBoxUntilTheKeyIsSaved() async throws {
+        let world = World(), host = Host()
+        world.service["GET /v1/box"] = [(200, ["revision": "old", "box": "b"]), (404, ["error": "no_box"])]
+        world.service["DELETE /v1/account"] = [(204, [:])]
+        world.service["PUT /v1/box"] = [(200, ["revision": "new"])]
+        world.core["box.call"] = signature()
+        world.core["recovery.new"] = ["recoveryKey": "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345",
+                                      "status": ["state": "on", "via": ["account"], "recovery": "unsaved", "write": true]]
+        let account = try listed(world, host)
+        account.askNewList()
+        account.startNewList()
+        try await until("shows the key") { if case .key = account.step { !account.busy } else { false } }
+        XCTAssertEqual(world.log.suffix(3), ["box.call", "lock", "recovery.new"], "signed before this Mac leaves the old list")
+        XCTAssertEqual(world.asked["box.call"]?["body"] as? String, #"{"revision":"old"}"#)
+        XCTAssertFalse(world.log.contains("DELETE /v1/account"))
+        XCTAssertTrue(account.store.record.replacesBox)
+
+        world.log = []
+        world.status = ["state": "on", "via": ["account"], "recovery": "set", "write": true]
+        world.core["box.write"] = ["write": ["body": "{}", "writer": "w", "signature": "sig"]]
+        XCTAssertTrue(account.keySaved(lastFour: "2345"))
+        try await until("writes the first box") { account.store.record.revision == "new" }
+        XCTAssertEqual(world.log.filter { $0.contains("/v1/") || $0 == "recovery.saved" }, ["recovery.saved", "DELETE /v1/account", "GET /v1/box", "PUT /v1/box"])
+        let delete = try XCTUnwrap(world.requests.first { $0.httpMethod == "DELETE" })
+        XCTAssertEqual(delete.value(forHTTPHeaderField: "Bridgey-Writer"), "w")
+        XCTAssertEqual(delete.value(forHTTPHeaderField: "Bridgey-Signature"), "sig")
+        XCTAssertFalse(account.store.record.replacesBox)
+    }
+
+    /// A thief can send it too, so it waits in Settings and nothing is answered by itself.
+    func testAListStartedAgainIsAnsweredOnlyOnPurpose() throws {
+        let world = World(), host = Host()
+        host.peers = [one: AccountPeer(id: one, key: keyA)]
+        let account = try listed(world, host)
+        world.core["receive"] = ["news": [["what": "invited", "deviceId": one, "via": "account", "again": true]]]
+        account.receive(AccountKinds.invite, Data("{}".utf8), from: AccountPeer(id: one, key: keyA))
+        XCTAssertNil(account.ask)
+        XCTAssertEqual(AccountDisplay(account).invitedBy, one)
+        account.openInvitation()
+        account.closeAsk()
+        XCTAssertFalse(world.log.contains("invite.answer"), "closing the window is no answer")
+        XCTAssertNotNil(account.invitation)
+        account.openInvitation()
+        account.acceptInvitation()
+        XCTAssertEqual(world.asked["invite.answer"]?["yes"] as? Bool, true)
+        XCTAssertNil(account.invitation)
+    }
+
+    func testANewKeyMadeElsewhereShowsUntilItIsClosed() throws {
+        let world = World(), host = Host()
+        let account = try listed(world, host)
+        world.core["receive"] = ["news": [["what": "restarted", "by": one]]]
+        account.receive(AccountKinds.list, Data("{}".utf8), from: AccountPeer(id: one, key: keyA))
+        let notice = try XCTUnwrap(account.record.notices.first)
+        XCTAssertEqual([account.record.notices.count, told.count], [1, 1])
+        XCTAssertEqual(notice.kind, .restarted)
+        account.dismissNotice(notice.id)
+        XCTAssertTrue(account.record.notices.isEmpty)
+    }
+
+    /// Beside a Join question too: neither hides the other.
+    func testADeletedBoxIsAskedAboutAndGoesBackOnlyOnAYes() async throws {
+        let world = World(), host = Host()
+        host.peers = [one: AccountPeer(id: one, key: keyA)]
+        world.service["GET /v1/box"] = [(404, ["error": "no_box"])]
+        world.service["GET /v1/box/deleted"] = [(200, ["boxes": [["revision": "old"]]])]
+        world.core["box.none"] = ["lost": true]
+        let call = signature().merging(["method": "POST", "path": "/v1/box/deleted/old/restore", "body": ""]) { $1 }
+        world.core["box.deleted"] = ["found": ["revision": "old", "deletedAt": 1_767_400_000_000, "devices": ["Phone", "Mac"], "call": call]]
+        let account = try listed(world, host)
+        world.core["receive"] = ["news": [["what": "invited", "deviceId": one, "via": "account", "again": true]]]
+        account.receive(AccountKinds.invite, Data("{}".utf8), from: AccountPeer(id: one, key: keyA))
+        account.wake(opened: true)
+        try await until("finds it") { account.deleted != nil }
+        XCTAssertNil(account.ask, "it waits in Settings")
+        XCTAssertEqual(AccountDisplay(account).deleted?.devices, ["Phone", "Mac"])
+        XCTAssertNotNil(AccountDisplay(account).invitedBy)
+        XCTAssertFalse(account.boxGone, "a new one is not offered instead")
+        XCTAssertFalse(world.log.contains("box.write"))
+        XCTAssertFalse(world.log.contains("POST /v1/box/deleted/old/restore"))
+
+        world.service["POST /v1/box/deleted/old/restore"] = [(200, ["revision": "old"])]
+        world.service["GET /v1/box"] = [(200, ["revision": "old", "box": "b"])]
+        account.openDeleted()
+        account.putBack()
+        try await until("shows the list") { host.log.contains("list") }
+        let sent = try XCTUnwrap(world.requests.first { $0.url?.path == "/v1/box/deleted/old/restore" })
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Bridgey-Signature"), "sig")
+        XCTAssertNil(account.deleted)
+        XCTAssertTrue(world.log.contains("box.read"))
+    }
+
+    func testNoToADeletedBoxIsRemembered() async throws {
+        let world = World(), host = Host()
+        world.service["GET /v1/box"] = [(404, ["error": "no_box"])]
+        world.service["GET /v1/box/deleted"] = [(200, ["boxes": [Any]()])]
+        world.core["box.none"] = ["lost": true]
+        world.core["box.deleted"] = ["found": ["revision": "old", "deletedAt": 1, "devices": ["Phone"],
+                                               "call": signature().merging(["method": "POST", "path": "/v1/x"]) { $1 }] as [String: Any]]
+        let account = try listed(world, host)
+        account.wake(opened: true)
+        try await until("finds it") { account.deleted != nil }
+        world.core["box.deleted"] = ["found": NSNull()]
+        account.openDeleted()
+        account.leaveDeleted()
+        try await until("offers a new one") { account.boxGone }
+        XCTAssertFalse(world.log.contains("box.gone"), "and makes none by itself")
+    }
+
+    /// `sign_in_again`: new tokens first, then the old sign-in ends, then the call goes on.
+    func testSigningInAgainEndsTheOldSignInAndGoesOn() async throws {
+        let world = World(), host = Host()
+        let account = try listed(world, host, signedIn: 90)
+        account.signOutOthers()
+        try await until("asks") { account.step == .signInAgain && !account.busy }
+        XCTAssertFalse(world.log.contains("POST /native/v1/sign-out"), "known to be too old, so it is not even tried")
+
+        world.service["POST /native/v1/authorize"] = [(401, ["error": "invalid_grant"])]
+        account.signInAgain(password: "wrong password")
+        try await until("says so") { account.problem == .wrongPassword && !account.busy }
+        XCTAssertEqual(account.store.tokens?.refresh, "r1", "still signed in as before")
+        XCTAssertEqual(account.step, .signInAgain)
+    }
+
+    func testOneRefreshAtATimeAndARefusedTokenIsReplacedOnce() async throws {
+        let world = World(), host = Host()
+        let account = try listed(world, host)
+        let http = AccountHTTP(protocols: [Service.self])
+        let services = try XCTUnwrap(AccountServices(auth: "https://auth.example.com", box: "https://box.example.com"))
+        let session = AccountSession(services: services, store: account.store, http: http)
+        world.service["GET /v1/box/deleted"] = [(200, ["boxes": [Any]()])]
+        world.log = []
+        async let a = session.deletedBoxes()
+        async let b = session.deletedBoxes()
+        async let c = session.deletedBoxes()
+        _ = try await (a, b, c)
+        XCTAssertEqual(world.log.filter { $0 == "POST /api/auth/oauth2/token" }.count, 1)
+    }
+
+    /// Every row is one membership: a second one with the same device ID is seen as another device.
+    func testACleanStartTicksNothingAndShowsEveryMembership() async throws {
+        let world = World(), host = Host()
+        let devices: [[String: Any]] = [["deviceId": one, "entry": "e1", "name": "Phone", "addedAt": 1_000], ["deviceId": one, "entry": "e2", "name": "Phone", "addedAt": 2_000],
+                                        ["deviceId": "me", "entry": "e0", "name": "Mac"]]
+        world.core["restore"] = ["devices": devices, "removed": [["deviceId": two, "entry": "off", "name": "PC", "platform": "windows"]], "recoveryKey": "NEWK-EY00"]
+        let account = try listed(world, host)
+        account.submitKey("ABCD")
+        try await until("shows them") { account.step != nil && !account.busy }
+        guard case let .review(review) = account.step else { return XCTFail("no review") }
+        XCTAssertTrue(review.clean)
+        XCTAssertEqual(review.devices.map(\.id), ["e1", "e2"], "this Mac is no choice")
+        XCTAssertEqual(review.removed.map(\.deviceID), [two], "a thief may have taken it off")
+
+        world.service["GET /v1/box"] = [(404, ["error": "no_box"])]
+        world.service["PUT /v1/box"] = [(200, ["revision": "n"])]
+        world.core["restore"]?["write"] = ["body": "{}", "writer": "w", "signature": "sig"]
+        account.acceptReview(review, keep: ["e2", "off"])
+        try await until("shows the new key") { if case .key = account.step { !account.busy } else { false } }
+        XCTAssertEqual(world.asked["restore"]?["keep"] as? [String], ["e2", "off"], "memberships, never device IDs")
+        XCTAssertEqual(world.asked["restore"]?["accept"] as? Bool, true)
+        XCTAssertEqual(account.store.record.revision, "n")
+    }
+
+    /// A stolen device can add its own key under another one's ID, and can leave by itself with what it added still there.
+    func testASecondDeviceWithOneIDIsShownAndRemovedByItsMembership() async throws {
+        let world = World(), host = Host()
+        world.trust["members"] = [["deviceId": one, "key": keyA, "name": "Study Mac"], ["deviceId": two, "key": keyB, "name": "Phone"]]
+        world.trust["doubles"] = [["entry": "e9", "deviceId": one, "name": "Study Mac", "platform": "macos", "addedBy": two, "addedAt": 1_000]]
+        host.records = [MacTrustedDevice(id: one, name: "Study Mac", identityKey: keyA, account: true), MacTrustedDevice(id: two, name: "Phone", identityKey: keyB, account: true)]
+        let account = try listed(world, host)
+        XCTAssertEqual(host.records.map(\.identityKey), [keyA, keyB], "nothing changes because of it")
+        let double = try XCTUnwrap(AccountDisplay(account).doubles.first)
+        account.removeDouble(double)
+        try await until("asks the core") { world.asked["remove"] != nil && !account.busy }
+        XCTAssertEqual(world.asked["remove"]?["entry"] as? String, "e9")
+        XCTAssertNil(world.asked["remove"]?["deviceId"], "or the real one would go")
+
+        world.core["receive"] = ["news": [["what": "same_id", "deviceId": one, "name": "Study Mac", "entry": "e9", "by": two, "byName": "Phone"],
+                                          ["what": "removed", "deviceId": two, "name": "Phone", "entry": "e2", "left": true, "brought": [["deviceId": one, "name": "Study Mac"]]]]]
+        account.receive(AccountKinds.list, Data("{}".utf8), from: AccountPeer(id: one, key: keyA))
+        XCTAssertEqual(told, ["bridgey.account.same.e9", "bridgey.account.left.e2.\(one)"])
+        XCTAssertEqual(account.record.notices.map(\.kind), [.left])
+        XCTAssertEqual(account.record.notices.first?.deviceID, one)
     }
 
     // MARK: Signing in
