@@ -282,8 +282,7 @@ Calls work on a Mac and on Windows. The phone places and takes every call, so th
 
   The computer gets names, numbers with their labels, small photos and which contacts are starred, and your last 1,000 calls
   with the number, name, time, length and SIM. It never changes anything on the phone. The copy is deleted when you turn the
-  switch off on either device or forget the phone. **Delete now** deletes it straight away; a new copy is made when the phone
-  next connects, unless you turn the switch off. The Google Play version of Bridgey does not have these switches.
+  switch off on either device or forget the phone. The Google Play version of Bridgey does not have these switches.
 - **Start calls on speaker:** a switch in the phone's **Calls** card, off by default. Phone calls you start from a computer open on
   the phone's loudspeaker, unless a headset is connected. WhatsApp decides its own sound.
 - **Quiet media during calls:** a switch in the phone's **Calls** card. What is playing pauses when a call starts and resumes after

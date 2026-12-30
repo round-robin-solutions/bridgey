@@ -75,7 +75,6 @@ public sealed class CallsViewModelTests
         Assert.False(calls.CanCall);
         Assert.All(calls.Rows, r => Assert.False(r.CanCallNow));
         Assert.Equal("Connect Pixel 9 to call.", calls.AudioText);
-        Assert.True(model.Settings.ContactsKept);
     }
 
     [Fact]

@@ -289,11 +289,7 @@ enum SettingsSearchRegistry {
             row("calls.window.recents", .callsWindow, more: true, section: L10n.text("calls.window.title", fallback: "Calls window"),
                 L10n.text("calls.window.recents", fallback: "Recent calls"), nil, calls + ["history", "recent", "недавние"], revealedBy: byCallsWindow),
             feature(.contactsSync, .calls, .contacts, contacts),
-            row("contacts.delete", .contacts, PhonebookCard.deleteTitle(.contacts), nil, contacts + ["delete", "удалить"],
-                visible: { $0.globalFeatures[.contactsSync] == true && $0.phonebookKept.contains(.contacts) }),
             feature(.callHistorySync, .calls, .callHistory, calls + callHistory),
-            row("callHistory.delete", .callHistory, PhonebookCard.deleteTitle(.history), nil, callHistory + ["delete", "удалить"],
-                visible: { $0.globalFeatures[.callHistorySync] == true && $0.phonebookKept.contains(.history) }),
 
             // Files
             feature(.files, .files, .files, files),

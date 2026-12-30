@@ -111,10 +111,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Settings.PhonebookChanged += () =>
         {
             foreach (var d in Devices) UpdateReadiness(d);
-            ShowKept();
         };
-        Settings.PhonebookDeleteRequested += DeleteKept;
-        ShowKept();
         Settings.KeepConversationsChanged += Messages.Keep;
         if (!Settings.KeepConversations) Messages.Keep(false);
     }
@@ -464,7 +461,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Notifications.Handle(e);
         Messages.Handle(e);
         Calls.Handle(e);
-        if (e.Kind == BridgeyEventKind.Phonebook) ShowKept();
         PhoneFiles.Handle(e);
         Screen.Handle(e);
         switch (e.Kind)
@@ -702,21 +698,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return MessagesViewModel.Bool(state?[key == SettingsViewModel.ContactsKey ? "contacts" : "history"]?["kept"]);
         }
         catch (Exception e) when (e is BridgeyException or JsonException) { return false; }
-    }
-
-    private void ShowKept()
-    {
-        Settings.ContactsKept = Devices.Any(d => Keeps(d.Id, SettingsViewModel.ContactsKey));
-        Settings.CallHistoryKept = Devices.Any(d => Keeps(d.Id, SettingsViewModel.CallHistoryKey));
-    }
-
-    /// <summary>Delete now. A new copy starts when the phone next connects, unless the switch is turned off.</summary>
-    private void DeleteKept(string key)
-    {
-        var command = new JsonObject { ["op"] = "delete", ["what"] = key == SettingsViewModel.ContactsKey ? "contacts" : "history" }.ToJsonString();
-        foreach (var d in Devices.Where(d => Keeps(d.Id, key)).ToList()) Try(() => _client.Phone(PhoneArea.Phonebook, d.Id, command));
-        ShowKept();
-        foreach (var d in Devices) UpdateReadiness(d);
     }
 
     internal void SetDeviceFeature(string deviceId, string key, bool on)
@@ -1002,7 +983,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Calls.Forgotten(device.Id);
         Settings.SetCallsAllowed(device.Id, false);
         foreach (var key in SettingsViewModel.PhonebookKeys) Settings.SetPhonebookAllowed(key, device.Id, false);
-        ShowKept();
         PhoneFiles.Forgotten(device.Id);
     }
 

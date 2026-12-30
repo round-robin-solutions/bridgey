@@ -468,8 +468,6 @@
                                     </DataTemplate>
                                 </ItemsRepeater.ItemTemplate>
                             </ItemsRepeater>
-                            <Button Content="Delete now" Click="{x:Bind Settings.DeleteContacts}" Visibility="{x:Bind Settings.ContactsKept, Mode=OneWay}"
-                                    AutomationProperties.Name="Delete now, Contacts" AutomationProperties.AutomationId="DeleteContacts" />
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Row}">
@@ -500,8 +498,6 @@
                                     </DataTemplate>
                                 </ItemsRepeater.ItemTemplate>
                             </ItemsRepeater>
-                            <Button Content="Delete now" Click="{x:Bind Settings.DeleteCallHistory}" Visibility="{x:Bind Settings.CallHistoryKept, Mode=OneWay}"
-                                    AutomationProperties.Name="Delete now, Call history" AutomationProperties.AutomationId="DeleteCallHistory" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

@@ -103,7 +103,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   change, pages load from the last cursor until there are no more, then photos, eight at a time. At most 10,000 contacts,
   1,000 photos and the newest 1,000 calls per phone are kept in the host's storage under `contacts-<device>`,
   `contact-photos-<device>` and `calllog-<device>`. The host turns each key on per device, never as a default. Ops:
-  `state`, `search`, `recents`, `name`, `photo`, `refresh`, `delete`. Events: `changed`, `photos`. The other areas use it by
+  `state`, `search`, `recents`, `name`, `photo`, `refresh`. Events: `changed`, `photos`. The other areas use it by
   themselves: conversations, recent calls and a notification title that is only a number carry the contact's name, and
   `rows` (area 2) and `contacts` (area 1) answer from the copy, with the phone away too. `kept` in the Calls `state` says
   which copies there are.
@@ -207,7 +207,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   number refused, a call request when only `calls` is on, and an agent that never gets calls.
 - Contacts and call history: every group of `contacts-sync-v1.json` is checked in `src/phonebook/tests.rs`.
   `tests/phonebook.rs` runs a session against a simulated phone: names, calls and search with the phone away, a switch off
-  deleting only its own copy, nothing kept until chosen, and Delete now.
+  deleting only its own copy, and nothing kept until chosen.
 - Phone files: every group of `browse-v1.json` (pages, download answers, thumbnails, previews and ranges read; media
   lists and cancels written), the `browseRef` group of `protocol-v1.json`, and `folders-v1.json` (portable names, paths,
   conflict names, case clashes, the manifest digest, a manifest's pages and the receiver's checks) are checked in

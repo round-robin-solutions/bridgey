@@ -120,7 +120,7 @@ The settings that change the app's behaviour are in Settings:
 - Text messages, off, and Keep conversations on this PC (on);
 - the Calls window, off, the phones it may call through (each off until allowed), Call from (Ask each time), Show
   WhatsApp calls (on) and Recent calls (last 20); Contacts and Call history, each off and each with the phones whose copy
-  this PC keeps (encrypted for the Windows user) and Delete now;
+  this PC keeps (encrypted for the Windows user);
 - Remote control: Show phone screens, off;
 - Links (on) and Open links right away (on), Browser extensions (off: the extension's native messaging host for
   Chrome, Edge, Brave and Firefox, [docs](../docs/browser-extensions.md)), Media controls (off), Battery, Find device

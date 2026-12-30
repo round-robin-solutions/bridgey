@@ -389,14 +389,8 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
     /// <summary>The two copies this PC may keep of a phone, each with its own switch and allowed phones.</summary>
     public static IReadOnlyList<string> PhonebookKeys { get; } = [ContactsKey, CallHistoryKey];
 
-    private bool _contactsKept;
-    private bool _historyKept;
-
     /// <summary>Contacts or Call history, or a phone's allowance for one of them, changed.</summary>
     public event Action? PhonebookChanged;
-
-    /// <summary>Delete now, for the copy with this key.</summary>
-    public event Action<string>? PhonebookDeleteRequested;
 
     public bool ContactsSync
     {
@@ -438,23 +432,6 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         Changed();
         PhonebookChanged?.Invoke();
     }
-
-    /// <summary>This PC has a copy of some phone's contacts: Delete now shows.</summary>
-    public bool ContactsKept
-    {
-        get => _contactsKept;
-        internal set => Set(ref _contactsKept, value);
-    }
-
-    public bool CallHistoryKept
-    {
-        get => _historyKept;
-        internal set => Set(ref _historyKept, value);
-    }
-
-    public void DeleteContacts() => PhonebookDeleteRequested?.Invoke(ContactsKey);
-
-    public void DeleteCallHistory() => PhonebookDeleteRequested?.Invoke(CallHistoryKey);
 
     /// <summary>The SIM to call from: ask, sim1 or sim2.</summary>
     public string CallsSim => settings.CallsSim is "sim1" or "sim2" ? settings.CallsSim : "ask";

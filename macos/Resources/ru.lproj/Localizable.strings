@@ -2207,9 +2207,6 @@
 "cliphistory.settings.clear" = "Очистить…";
 "cliphistory.open" = "Открыть";
 "phonebook.contacts.title" = "Контакты";
-"phonebook.contacts.delete" = "Контакты на этом Mac";
 "phonebook.history.title" = "Журнал звонков";
-"phonebook.history.delete" = "Журнал звонков на этом Mac";
 "phonebook.copy" = "Хранит копию на этом Mac";
-"phonebook.delete" = "Удалить сейчас";
 "calls.away" = "Чтобы позвонить, подключите %@.";

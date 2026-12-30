@@ -145,7 +145,6 @@ final class PhonebookTests: XCTestCase {
             { self.on = [.history]; self.phonebook.policyChanged(self.phone, phoneAllows: nil) },
             { self.phonebook.policyChanged(self.phone) { $0 == .history } },
             { self.receive("contacts.status", ["access": "off"]) },
-            { self.phonebook.deleteNow(self.phone, .contacts) },
         ]
         for (index, way) in ways.enumerated() {
             on = [.contacts, .history]
@@ -163,18 +162,6 @@ final class PhonebookTests: XCTestCase {
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains("contacts") }, [], "way \(index)")
             phonebook.deleteAll()
         }
-    }
-
-    func testDeleteNowWaitsForTheNextConnection() {
-        copyContacts()
-        phonebook.deleteNow(phone, .contacts)
-        let before = sent.count
-        receive("contacts.changed", [:])
-        XCTAssertEqual(sent.count, before)
-        phonebook.disconnected(phone)
-        receive("contacts.status", ["access": "on"])
-        XCTAssertEqual(sent.count, before + 1)
-        XCTAssertNil(sent.last?.payload["since"])
     }
 
     func testCallsDeletedOnThePhoneGoHere() {

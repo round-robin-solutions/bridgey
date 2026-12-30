@@ -8326,12 +8326,6 @@ extension PairingCoordinator {
         phonebook.policyChanged(id) { link.remoteFeatures[$0.feature] == true }
     }
 
-    /// Settings: Delete now, for every phone.
-    func deletePhonebook(_ book: PhonebookBook) {
-        for device in trustedDevices where phonebook.keeps(device.id, book) { phonebook.deleteNow(device.id, book) }
-        objectWillChange.send()
-    }
-
     fileprivate func receivePhonebookMessage(_ message: PairingMessage, in current: Session) {
         guard registry.isActive(current), message.sessionId == current.id,
               let key = current.pairingKey, let id = message.messageId, current.acceptMessageID(id),

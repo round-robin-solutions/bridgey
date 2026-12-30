@@ -42,8 +42,6 @@ final class Phonebook: ObservableObject {
         var again = false
         /// The phone answered reset in this run already.
         var reset = false
-        /// Delete now: nothing is copied again until the phone next connects.
-        var paused = false
     }
 
     private struct PhoneData {
@@ -148,14 +146,6 @@ final class Phonebook: ObservableObject {
         }
     }
 
-    /// Delete now. A new copy starts when the phone next connects, unless the switch is turned off.
-    func deleteNow(_ phoneID: String, _ book: PhonebookBook) {
-        ensureLoaded(phoneID)
-        let connected = isAvailable(phoneID, book)
-        delete(phoneID, book)
-        phones[phoneID]?.runs[book] = Run(paused: connected)
-    }
-
     func forget(_ phoneID: String) {
         for book in PhonebookBook.allCases { delete(phoneID, book) }
         phones.removeValue(forKey: phoneID)
@@ -185,7 +175,7 @@ final class Phonebook: ObservableObject {
     private func delete(_ phoneID: String, _ book: PhonebookBook) {
         let had = cursor(phoneID, book) != nil
         clear(phoneID, book)
-        if let run = phones[phoneID]?.runs[book] { phones[phoneID]?.runs[book] = Run(access: run.access, paused: run.paused) }
+        if let run = phones[phoneID]?.runs[book] { phones[phoneID]?.runs[book] = Run(access: run.access) }
         saves.remove(saveKey(phoneID, book))
         store.delete(phoneID, book)
         guard had else { return }
@@ -287,7 +277,7 @@ final class Phonebook: ObservableObject {
     // MARK: Syncing
 
     private func start(_ phoneID: String, _ book: PhonebookBook) {
-        guard isAvailable(phoneID, book), var run = phones[phoneID]?.runs[book], run.access == .on, !run.paused else { return }
+        guard isAvailable(phoneID, book), var run = phones[phoneID]?.runs[book], run.access == .on else { return }
         if run.syncing {
             run.again = true
             phones[phoneID]?.runs[book] = run
@@ -359,7 +349,7 @@ final class Phonebook: ObservableObject {
     private func pumpPhotos(_ phoneID: String) {
         guard isAvailable(phoneID, .contacts) else { return }
         let order = ordered(phoneID)
-        guard let phone = phones[phoneID], phone.photoRequest == nil, phone.runs[.contacts]?.paused != true else { return }
+        guard let phone = phones[phoneID], phone.photoRequest == nil else { return }
         let full = phone.photos.count >= PhonebookLimits.photos
         let wanted = order.lazy.filter { contact in
             guard let value = contact.photo, !phone.noPhoto.contains(contact.id) else { return false }

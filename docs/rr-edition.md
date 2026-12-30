@@ -437,7 +437,7 @@ with the phone away (`rust/client` has the desktop side for Linux too). Wire for
   Call history, then each phone. Windows: Settings > Calls. Never offered to servers, agent devices or other phones.
 - **One way.** A computer never edits the phone's contacts or history. Calling still needs the phone.
 - **Privacy.** The copy is protected as each app protects its text message cache, and deleted when either switch goes off, the
-  permission goes, the phone is forgotten, or with Delete now. Names and numbers are never logged.
+  permission goes or the phone is forgotten. Names and numbers are never logged.
 - **Play build.** Not there. Settings sync does not carry the switches.
 
 ### Settings search

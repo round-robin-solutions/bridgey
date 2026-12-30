@@ -3097,8 +3097,9 @@ does not have, one request at a time, starred contacts first.
 **What a computer keeps.** Per phone, at most 10,000 contacts, 1,000 photos and the newest 1,000 calls, protected as that app
 protects its text message cache: files with permissions 0600 on the Mac and Linux, DPAPI on Windows. A copy is deleted at
 once when its switch or that phone's permission goes off on the computer, when the phone's map stops showing the key, when
-`access` is not `on`, when the phone is forgotten, and from Reset. **Delete now** deletes it too; nothing is copied again
-until the phone next connects. Names that contacts lend to text conversations are not written with those conversations.
+`access` is not `on`, when the phone is forgotten, and from Reset.
+The switch is the only delete control. Names that contacts lend to text conversations are not written with those
+conversations.
 
 **Limits.** At most 60 `contacts.*` requests and 60 `calllog.sync` requests in 10 seconds per computer; more are answered
 with `rate_limited`, and the computer waits 10 seconds.

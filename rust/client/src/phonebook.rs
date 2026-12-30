@@ -25,8 +25,6 @@
 //!   name {address}             -> name, or null
 //!   photo {id}                 -> data (base64 JPEG), or null
 //!   refresh                    asks the phone for changes now
-//!   delete {what?}             Delete now: contacts, history, or both without `what`. A new copy starts when the phone next
-//!                              connects, unless the switch is turned off
 //! `on` is this device's switch for the phone, `available` that both ends have it on and the phone is connected, `kept`
 //! that there is a copy here. `access` is the phone's permission: on, off, unavailable, or null before it says.
 //! Events (`BRIDGEY_EVENT_KIND_PHONEBOOK`): `changed` {contacts, history} (which one: ask again), `photos` {ids} (those
@@ -468,8 +466,6 @@ struct Run {
     again: bool,
     /// The phone answered reset in this run already.
     reset: bool,
-    /// Delete now: nothing is copied again until the phone next connects.
-    paused: bool,
     problem: Option<String>,
     save_scheduled: bool,
 }
@@ -640,8 +636,7 @@ fn forget(inner: &Inner, device_id: &str, book: Book) {
         st.phones.get_mut(device_id).is_some_and(|p| {
             let had = p.cursor(book).is_some();
             p.clear(book);
-            let paused = p.run(book).paused;
-            *p.run(book) = Run { paused, ..Default::default() };
+            *p.run(book) = Run::default();
             had
         })
     };
@@ -701,7 +696,7 @@ fn start(inner: &Inner, device_id: &str, book: Book) {
     }
     let go = with(inner, device_id, |p| {
         let run = p.run(book);
-        if run.paused || run.access.as_deref() != Some("on") {
+        if run.access.as_deref() != Some("on") {
             return false;
         }
         if run.syncing {
@@ -827,7 +822,7 @@ fn pump_photos(inner: &Inner, device_id: &str) {
     }
     let id = crate::crypto::uuid4();
     let ids = with(inner, device_id, |p| {
-        if p.photo_request.is_some() || p.contacts_run.paused {
+        if p.photo_request.is_some() {
             return None;
         }
         let ids = p.wanted_photos();
@@ -1059,20 +1054,6 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
             Book::ALL.into_iter().for_each(|b| start(inner, device_id, b));
             phone::ok(json!({}))
         }
-        Some("delete") => {
-            let books: &[Book] = match command.get("what").and_then(Value::as_str) {
-                None => &Book::ALL,
-                Some("contacts") => &[Book::Contacts],
-                Some("history") => &[Book::History],
-                Some(_) => return phone::error("invalid"),
-            };
-            let connected = inner.remote_features(device_id).is_some();
-            for book in books {
-                with(inner, device_id, |p| p.run(*book).paused = connected);
-                forget(inner, device_id, *book);
-            }
-            phone::ok(json!({}))
-        }
         _ => phone::error("invalid"),
     }
 }
@@ -1088,11 +1069,8 @@ pub(crate) fn features_changed(inner: &Inner, device_id: &str) {
     for book in Book::ALL {
         let off_there = remote.as_ref().is_some_and(|r| !r.get(book.feature()) || r.get("agent_draft1"));
         if !on_here(inner, device_id, book) {
-            // Off here: also what an earlier run stored. On again is a new choice, so Delete now no longer holds it back.
+            // Off here: also what an earlier run stored.
             forget(inner, device_id, book);
-            if let Some(p) = inner.phone.phonebook.lock().unwrap().phones.get_mut(device_id) {
-                p.run(book).paused = false;
-            }
         } else if off_there {
             forget(inner, device_id, book);
         }

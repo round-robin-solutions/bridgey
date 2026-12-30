@@ -100,14 +100,3 @@ fn off_until_chosen_here() {
     assert_eq!((&s["contacts"]["kept"], &s["history"]["kept"]), (&json!(false), &json!(false)));
     assert_eq!((&s["contacts"]["access"], &s["history"]["access"]), (&Value::Null, &Value::Null));
 }
-
-/// Delete now: gone, and not copied again while the phone stays connected.
-#[test]
-fn delete_now_stays_empty_until_the_next_connection() {
-    let (pc, phone, _) = setup(&[CONTACTS]);
-    wait_for("contacts", || state(&pc, &phone)["contacts"]["count"] == json!(2));
-    ask(&pc, &phone, Area::Phonebook, json!({"op": "delete", "what": "contacts"}));
-    ask(&pc, &phone, Area::Phonebook, json!({"op": "refresh"}));
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(state(&pc, &phone)["contacts"]["count"], json!(0));
-}
