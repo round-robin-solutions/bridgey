@@ -67,7 +67,10 @@ let package = storeEdition ? Package(
         ),
         .executableTarget(
             name: "BridgeyMac",
-            dependencies: [.product(name: "Sparkle", package: "Sparkle"), "CBlake3", "CWebP", "CCallMediaTap", "llama"]
+            dependencies: [.product(name: "Sparkle", package: "Sparkle"), "CBlake3", "CWebP", "CCallMediaTap", "llama"],
+            // The values of the App Intents, from which build-app.sh makes the metadata Shortcuts reads.
+            swiftSettings: [.unsafeFlags(["-emit-const-values", "-Xfrontend", "-const-gather-protocols-file",
+                                          "-Xfrontend", packageRoot.appendingPathComponent("app-intents-protocols.json").path])]
         ),
         .testTarget(name: "BridgeyMacTests", dependencies: ["BridgeyMac", "CallMediaTapProbe"]),
     ],
