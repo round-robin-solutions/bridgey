@@ -784,6 +784,8 @@ asks whether to use the other's settings or keep its own.
 - **Keep a setting on one device.** Choose **Only on this phone** (or Mac, PC, computer) behind the mark. To get there before anything
   differs, press and hold the setting on the phone, or right-click it on a computer.
 - **A device that was off** takes the newer value when it is back. If you changed the same setting on both, the later change wins.
+- **With an [account or Continue with Tailscale](#account)** a change reaches every device on your list, also two that were never paired. A
+  device you just set up takes your settings without asking.
 - **You choose these on each device:** remote control, Mac actions and screen sharing. Permissions, pairing and folders stay on each device too.
 - Two computers that are not paired with each other still follow each other through a phone or Mac paired with both. A guest, a server or a
   device paired by an invite takes no part in that.
