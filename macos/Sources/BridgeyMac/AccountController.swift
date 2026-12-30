@@ -80,6 +80,8 @@ final class AccountController: ObservableObject {
     @Published private(set) var boxGone = false
     @Published private(set) var boxRefused = false
     @Published private(set) var boxWaits = false
+    /// The account still has the box of the list this Mac left by starting again: the call that deletes it, on a yes.
+    @Published private(set) var earlier: AccountCall?
     /// A box somebody deleted, until the person has said whether to put it back.
     @Published private(set) var deleted: AccountDeletedBox?
     /// A device of this list started another one and asks. It waits in Settings until the person opens it.
@@ -134,8 +136,8 @@ final class AccountController: ObservableObject {
     /// What goes on once the person has signed in again, or has saved the recovery key.
     private var afterSignIn: (@MainActor () async throws -> Void)?
     private var afterKey: (@MainActor () -> Void)?
-    /// Deletes the box of the list this Mac left, signed while it was still on it. In memory only.
-    private var deletion: AccountCall?
+    /// The person started the list again since Bridgey opened, so the earlier list's box goes without another question.
+    private var startedHere = false
     private var toldDeleted: String?
 
     init(store: AccountStore = AccountStore(), services: AccountServices? = AccountServices.shared, http: AccountHTTP = AccountHTTP()) {
@@ -454,16 +456,20 @@ final class AccountController: ObservableObject {
         signedIn = true
         record = store.record
         startTicking()
-        (boxGone, boxRefused, boxWaits) = (false, false, false)
+        (boxGone, boxRefused, boxWaits, earlier) = (false, false, false, nil)
         let box: AccountBox?
         do { box = try await session.box() } catch AccountFault.noBox { box = nil }
-        if listed, store.record.replacesBox || box == nil && status.recovery != "none" {
-            // The box of the list before is still there, or the first one was never made, or somebody deleted it.
+        if listed, status.startedAgain && status.recovery == "unsaved" || box == nil && status.recovery != "none" {
+            // The new key comes first, or the first box was never made, or somebody deleted it.
             step = nil
             await sync()
         } else if listed {
             if let box {
                 let answer = take(core.run("box.read", box.fields))
+                if answer.ok, jsonBool(answer.json["earlier"]) == true {
+                    step = nil
+                    return await syncNow()
+                }
                 if Self.lost(answer), try await lookForDeleted() {
                     step = nil
                     return
@@ -602,32 +608,21 @@ final class AccountController: ObservableObject {
     func startNewList() { start { [self] in try await newList() } }
 
     /// Nobody can tell this Mac from a stolen one without the key, so it starts a list of its own and the other devices ask
-    /// their person. The box is the old list's: its deletion is signed while this Mac is still on that one, and sent once the
-    /// new key is saved. Until then nothing is lost.
+    /// their person. The box in the account stays until the new key is saved: until then nothing is lost.
     private func newList() async throws {
-        let account = status.via.contains("account")
-        guard signedIn, let session else { throw AccountProblem.signInFirst }
+        guard signedIn else { throw AccountProblem.signInFirst }
         // The new list's first box needs it, so it is asked before anything changes.
         try await confirmed(within: Self.hour) { [self] in
-            var box: AccountBox?
-            if account { do { box = try await session.box() } catch AccountFault.noBox {} }
-            let call = box.flatMap { signedCall("DELETE", "/v1/account", body: "{\"revision\":\"\($0.revision)\"}") }
             guard try await unlock(AccountText.reasonKey) else { return }
-            let before = store.record
-            store.update {
-                $0.replacesBox = box != nil
-                $0.revision = nil
-            }
-            deletion = call
+            // Without it nothing goes to the account before the key is saved.
+            let before = store.record.revision
+            store.update { $0.revision = nil }
             do { show(key: try perform("recovery.new", ["unlocked": true]).recoveryKey) } catch {
-                store.update {
-                    $0.replacesBox = before.replacesBox
-                    $0.revision = before.revision
-                }
-                deletion = nil
+                store.update { $0.revision = before }
                 throw error
             }
-            (boxGone, boxRefused, boxWaits, deleted) = (false, false, false, nil)
+            forgetBox()
+            startedHere = true
         }
     }
 
@@ -852,10 +847,9 @@ final class AccountController: ObservableObject {
         // Whatever this Mac knew of a box was another list's.
         store.update {
             $0.revision = nil
-            $0.replacesBox = false
         }
-        (deletion, invitation, deleted) = (nil, nil, nil)
-        (boxGone, boxRefused, boxWaits) = (false, false, false)
+        forgetBox()
+        invitation = nil
         // The person compared a code with it, or it was paired before: it is no stranger any more.
         if let first { host?.accountWelcome(first) }
         if unchecked {
@@ -1294,7 +1288,7 @@ final class AccountController: ObservableObject {
 
     private func forgetBox() {
         (boxGone, boxRefused, boxWaits) = (false, false, false)
-        (deleted, deletion) = (nil, nil)
+        (deleted, earlier, startedHere) = (nil, nil, false)
     }
 
     /// Ends the sign-in on this Mac. The list and the pairings stay, and changes come from the other devices.
@@ -1482,7 +1476,6 @@ final class AccountController: ObservableObject {
         forgetBox()
         store.update {
             $0.revision = nil
-            $0.replacesBox = false
         }
         if let revision { wrote(revision) }
         show(key: key)
@@ -1528,7 +1521,7 @@ final class AccountController: ObservableObject {
 
     /// Reads what others wrote, then writes when this Mac has more. It waits while something about the box is the person's to say.
     private func sync() async {
-        guard signedIn, listed, !syncing, !core.held, !boxGone, !boxRefused, !boxWaits, deleted == nil, Date() >= syncNotBefore else { return }
+        guard signedIn, listed, !syncing, !core.held, !boxGone, !boxRefused, !boxWaits, earlier == nil, deleted == nil, Date() >= syncNotBefore else { return }
         do { try await exchange() } catch AccountFault.signInAgain {
             boxWaits = true
         } catch AccountFault.notWriter {
@@ -1542,19 +1535,22 @@ final class AccountController: ObservableObject {
         guard let session else { return }
         syncing = true
         defer { syncing = false }
-        if store.record.replacesBox {
-            guard status.recovery != "unsaved" else { return }
-            // Bridgey was closed in between and what was signed is gone, or it could not be signed: the person has to sign in again instead.
-            guard let deletion else { throw AccountFault.signInAgain }
-            try await session.startFresh(deletion)
-            replacedBox()
-        }
         // The first box waits until the recovery key that opens it has been saved.
         if store.record.revision == nil, status.recovery == "unsaved" { return }
         for _ in 0..<4 {
             do {
                 if let box = try await session.box(unless: store.record.revision) {
                     let answer = take(core.run("box.read", box.fields))
+                    if answer.ok, jsonBool(answer.json["earlier"]) == true {
+                        guard let call = AccountCall(answer.json["call"]) else { return }
+                        // Bridgey was closed since the list was started again: the person says whether the earlier one goes.
+                        guard startedHere else {
+                            earlier = call
+                            return
+                        }
+                        do { try await session.startFresh(call) } catch AccountFault.changed {}
+                        continue
+                    }
                     // Not this list's box, or not only: until the person has answered, it is read again each time.
                     if Self.lost(answer), try await lookForDeleted() { return }
                     // A device that started again asks this Mac along: that may be why the box is another one. It is answered first.
@@ -1577,28 +1573,27 @@ final class AccountController: ObservableObject {
         }
     }
 
-    private func replacedBox() {
-        deletion = nil
-        store.update {
-            $0.replacesBox = false
-            $0.revision = nil
-        }
-        record = store.record
+    /// Replace It: the earlier list's box goes, and this list's takes its place.
+    func replaceEarlier() {
+        start { [self] in try await confirmed { [self] in try await putList() } }
     }
 
     /// The list is not in the account until the person has signed in again.
     func finishBox() {
+        start { [self] in try await confirmed(within: Self.tenMinutes) { [self] in try await putList() } }
+    }
+
+    private func putList() async throws {
         guard let session else { return }
-        start { [self] in
-            try await confirmed(within: Self.tenMinutes) { [self] in
-                if store.record.replacesBox {
-                    try await session.startFresh(deletion)
-                    replacedBox()
-                }
-                boxWaits = false
-                await syncNow()
-            }
+        if let earlier {
+            // Changed since it was read: it is read again below, and asked about again.
+            do { try await session.startFresh(earlier) } catch AccountFault.changed {}
+            self.earlier = nil
         }
+        boxWaits = false
+        await syncNow()
+        // A first box needs a sign-in from within the hour.
+        if boxWaits { throw AccountFault.signInAgain }
     }
 
     // MARK: A deleted box

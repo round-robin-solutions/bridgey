@@ -282,10 +282,7 @@ final class AccountSession {
             ?? (email != nil && email?.lowercased() == store.record.email?.lowercased())
         _ = try keep(answer)
         store.update {
-            if !same {
-                $0.revision = nil
-                $0.replacesBox = false
-            }
+            if !same { $0.revision = nil }
             $0.email = email ?? $0.email
             $0.google = google
             $0.signedInAt = Int64(Date().timeIntervalSince1970 * 1_000)
@@ -378,7 +375,6 @@ final class AccountSession {
             $0.revision = nil
             $0.google = false
             $0.signedInAt = nil
-            $0.replacesBox = false
         }
     }
 
@@ -459,8 +455,8 @@ final class AccountSession {
     func startFresh(_ call: AccountCall?) async throws {
         var answer: AccountHTTP.Answer?
         if let call { answer = try await send(call) }
-        // Signed for an older box than there is now, or by a device that may not write any more.
-        if answer?.status != 204 { answer = try await signed(services.box, "DELETE", "v1/account") }
+        // By a device that may not write any more, a fresh sign-in does the same. A box that has changed since is read again first.
+        if answer.map({ [.notWriter, .signInAgain].contains(fault($0)) }) != false { answer = try await signed(services.box, "DELETE", "v1/account") }
         guard let answer, answer.status == 204 else { throw answer.map { fault($0) } ?? .other }
         access = nil
         // It is deleted: nothing from here on may read as a failure.

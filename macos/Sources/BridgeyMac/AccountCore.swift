@@ -147,6 +147,8 @@ struct AccountStatus: Equatable {
     var write = false
     /// The list is too large for the box, which only a listed device doing harm brings about.
     var full = false
+    /// This Mac started its list again without the recovery key, and the new one is not in the account yet.
+    var startedAgain = false
 
     init(state: State = .off, via: Set<String> = [], recovery: String = "none", write: Bool = false, full: Bool = false) {
         self.state = state
@@ -159,6 +161,7 @@ struct AccountStatus: Equatable {
     init?(_ json: Any?) {
         guard let json = json as? [String: Any], let state = (json["state"] as? String).flatMap(State.init(rawValue:)) else { return nil }
         self.init(state: state, via: Set(json["via"] as? [String] ?? []), recovery: json["recovery"] as? String ?? "none", write: jsonBool(json["write"]) == true, full: jsonBool(json["full"]) == true)
+        startedAgain = jsonBool(json["startedAgain"]) == true
     }
 }
 
