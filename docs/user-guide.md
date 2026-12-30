@@ -2,13 +2,14 @@
 
 Bridgey by Round Robin connects your Android phone, Macs, Windows PCs, Linux computers and servers. They talk over your
 own Wi-Fi, and away from home through Round Robin's connect service, which is on by default
-([how it works](#connect-away-from-home)). There is no account, and no iPhone or iPad app yet.
+([how it works](#connect-away-from-home)). It works without an account; [one is optional](#account). There is no iPhone or iPad
+app yet.
 
 Contents: [what works where](#what-works-where), [install](#install), [pair](#pair-two-devices),
 [clipboard and files](#send-the-clipboard-and-files), [browser](#send-from-your-browser), [notifications](#notifications),
 [calls](#calls), [codes from messages](#codes-from-messages), [text messages](#text-messages),
 [remote control and screens](#remote-control), [media](#media-on-all-your-devices),
-[connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates), [permissions](#permissions),
+[connect away from home](#connect-away-from-home), [account](#account), [updates](#update-channels-and-updates), [permissions](#permissions),
 [reset](#reset-local-data), [uninstall](#uninstall), [troubleshooting](#troubleshooting).
 
 ## What works where
@@ -544,6 +545,70 @@ can try to pair, and the code is how you tell.
 Everything is off for a device paired this way. Choose **Turn on the usual features** to treat it like your other devices, or
 turn on what you want one by one. Its page always says **Paired by link**.
 
+## Account
+
+Optional. Bridgey does everything without one, and setup never asks for it. With one, a new or reset phone gets your devices, your
+settings and your notification app choices back after one yes, and you can remove a lost device from all the others at once.
+
+On the phone it is **Settings > Devices > Account**. There are two ways, and you can use both:
+
+- **Continue with Tailscale**, if you use [Tailscale](https://tailscale.com) already. Nothing about you reaches a Round Robin server.
+- **An account** with Google, or with an email address and a password. This also works away from Tailscale, and has a recovery key.
+  A build without account servers shows only Tailscale.
+
+**What we store.** For an account: your email, sign-in times and IP addresses, and one locked copy of your list of devices, your
+settings and each device's own switches. The key to the copy is only on your devices and in your recovery key, so we cannot open it. It never
+holds messages, files, the clipboard, codes or passwords. With Tailscale alone we store nothing: your devices pass the list on to each other.
+
+### Turn it on
+
+1. Choose Google, Tailscale, or an email address and password. A new address gets a six-digit code to type in.
+2. With an account, Bridgey shows your **recovery key** once. Copy it or save it as a PDF, then type its last four characters. We cannot
+   recover it for you. While the key shows, Android blocks screenshots and screen sharing, and Bridgey does not send the copied key to your
+   other devices.
+3. Devices you had already paired are listed under **Paired with this phone only**. Tap **Add** next to one, then say yes on it. It needs no
+   code. Servers and guests cannot be added.
+
+With Tailscale, Bridgey asks whether you set this up on another device. If you did, choose **Yes** so that this phone joins it.
+
+### Get your devices back on a new phone
+
+1. On the welcome screen tap **Get your devices back**, or later open **Settings > Devices > Account**. Sign in, or continue with Tailscale.
+2. Open Bridgey on a device you have. It asks **Add a phone to your devices?** Bridgey looks for this when it opens, when it is back on a
+   network and every five minutes while it runs. A device on the same network can also be asked from the new phone, with **Ask**.
+3. Check that both screens show the same six digits, then confirm on both. The device you have asks for its screen lock.
+
+With no device left, tap **Use my recovery key**. Bridgey shows the devices it found before it changes anything. **Remove every other device**
+starts the list again with this phone alone, for when a stolen device may have changed it. You then get a new recovery key.
+
+With Tailscale, one of your computers also checks with its own Tailscale that the new phone is yours. If you said yes on a phone, the new one waits
+until a computer has done that. Android's own permissions always need a tap again.
+
+### Say yes to a new device
+
+Compare the code, then choose:
+
+- **All my devices:** every device on your list trusts it.
+- **Only this phone:** nobody else hears of it, and it does not get your settings.
+
+**Not me** refuses it, and with an account nobody can ask again for a day. A device added this way starts with the usual features. Seeing this phone's
+screen, controlling it, remote control, Mac actions and Mac screens stay off for it until you turn them on here.
+
+### Lost or stolen device
+
+Tap **Remove** next to it and confirm with your screen lock. Every other device forgets it when it next connects; one that is off trusts it until
+then. What the device already has stays on it. Removing **this phone** takes it off the list; devices you paired with a code on it stay paired.
+
+If somebody makes a **new recovery key**, every device says which one made it and when the old key stops, seven days later. If it was not you,
+tap **Remove** on that notice.
+
+### Sign out, save a copy or delete
+
+- **Save a copy** writes a readable file with your devices, your settings and what our servers hold. It has no keys in it.
+- **Sign out** keeps this phone on the list and its devices paired. It gets changes from your other devices.
+- **Delete account** removes the account and its copy at once, and from our backups within 14 days. Devices stay paired. If you signed in with Google,
+  it opens the browser to confirm.
+
 ## Update channels and updates
 
 Bridgey updates itself. Open **Settings > App > Updates** on the phone, the Mac or Linux, or **Settings > Updates** on Windows.
@@ -638,7 +703,8 @@ link a phone for codes.
 On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are two choices, and each lists what it will delete before you confirm:
 
 - **Reset settings:** your preferences, back to defaults. The notification history is deleted. Pairings and activity stay.
-- **Erase everything:** settings, activity, histories, logs, caches, the code model and paired devices. You must pair again.
+- **Erase everything:** settings, activity, histories, logs, caches, the code model, paired devices and this phone's account keys. You must pair again, or get your devices back with your
+  [account](#account).
 
 On the Mac, **Settings > Privacy > Reset Bridgey on this Mac** has smaller choices too, such as only activity and logs, or only downloaded models and
 caches.

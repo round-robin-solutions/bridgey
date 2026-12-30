@@ -146,7 +146,7 @@ fun CodeTestScreen(
 }
 
 @Composable
-private fun SecureWindow() {
+internal fun SecureWindow() {
     val view = LocalView.current
     DisposableEffect(view) {
         val window = (view.context as? Activity)?.window

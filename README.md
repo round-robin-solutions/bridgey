@@ -2,7 +2,7 @@
 
 Bridgey connects your Android phone, Macs, Windows PCs, Linux computers and servers. Copy on one and paste on another,
 answer the phone's notifications, calls and texts from your computer, and move files between them. It is free, open
-source and needs no account.
+source and needs no account. An [optional one](docs/user-guide.md#account) gets your devices back on a new phone.
 
 <table>
 <tr>
@@ -88,7 +88,9 @@ The apps update themselves. Changes are in the [changelog](CHANGELOG.md).
 
 ## Privacy
 
-- There is no account, no advertising and no analytics. What you send is encrypted between your devices.
+- You need no account, and there is no advertising and no analytics. What you send is encrypted between your devices.
+- With the optional account we hold your email, sign-in times and IP addresses, and a locked copy of your device list and settings that we
+  cannot open. [Continue with Tailscale](docs/user-guide.md#account) instead stores nothing with us.
 - Away from home, Bridgey uses Round Robin's connect service and, when your devices cannot reach each other directly, a
   relay run by Cloudflare or Round Robin. They see public IP addresses, timing and size, never your content. This is on
   by default: turn it off in **Settings > Devices > Connect away from home** (**Settings > Away from home** on Windows).

@@ -373,6 +373,15 @@ class BridgeySettings(context: Context, defaultDeviceName: String, private val d
         mutableState.value = mutableState.value.copy(disabledNotificationPackages = disabled)
     }
 
+    /** Apps whose notifications the person's other phone kept to itself; also ones that have not posted here yet. */
+    @Synchronized
+    fun keepNotificationsHere(packages: Set<String>) {
+        val disabled = mutableState.value.disabledNotificationPackages + packages
+        if (disabled == mutableState.value.disabledNotificationPackages) return
+        preferences.edit().putStringSet(KEY_DISABLED_NOTIFICATION_PACKAGES, disabled).apply()
+        mutableState.value = mutableState.value.copy(disabledNotificationPackages = disabled)
+    }
+
     @Synchronized
     fun isNotificationApplicationEnabled(packageName: String): Boolean =
         packageName !in mutableState.value.disabledNotificationPackages

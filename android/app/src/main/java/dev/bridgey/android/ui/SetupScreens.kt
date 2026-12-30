@@ -120,6 +120,8 @@ class SetupActions(
     /** Allow all: the runtime permissions in one dialog, then each special access screen in order. */
     val allowAll: () -> Unit = {},
     val openSettings: () -> Unit = {},
+    /** Welcome: get this phone back from the person's other devices. Null in a build without accounts. */
+    val restore: (() -> Unit)? = null,
     val start: () -> Unit = {},
     /** Back on Welcome: leave setup (it is offered again next launch until it is finished). */
     val exit: () -> Unit = {},
@@ -205,6 +207,12 @@ private fun WelcomePage(state: SetupUiState, actions: SetupActions) {
                     onClick = { actions.event(SetupEvent.ChooseAdvanced) },
                     modifier = Modifier.padding(top = 12.dp),
                 )
+            }
+            // Never a step of setup: only for somebody who has devices already.
+            actions.restore?.takeUnless { state.rerun }?.let { restore ->
+                item(key = "restore") {
+                    Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) { LinkButton(stringResource(R.string.account_restore_title), restore) }
+                }
             }
             if (state.rerun) {
                 item(key = "note") { Note(stringResource(R.string.setup_run_again_detail), Modifier.padding(start = 32.dp, end = 32.dp, top = 16.dp)) }

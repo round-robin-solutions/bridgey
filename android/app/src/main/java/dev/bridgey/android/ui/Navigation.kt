@@ -109,6 +109,11 @@ sealed interface Route {
         override val key = "permissions"
     }
 
+    /** Settings > Devices > Account; also Restore on setup's welcome screen. */
+    data object Account : Route {
+        override val key = "account"
+    }
+
     /** Settings > Privacy > Reset Bridgey on this device. */
     data object Reset : Route {
         override val key = "reset"
@@ -120,6 +125,7 @@ sealed interface Route {
             key == Setup.key -> Setup
             key == Permissions.key -> Permissions
             key == Reset.key -> Reset
+            key == Account.key -> Account
             key == Settings.key -> Settings
             // Saved before the six groups (26 Nov 2026): the Devices page, and each old section's page.
             key == "devices" -> SettingsGroupPage(SettingsGroup.DEVICES)
@@ -157,6 +163,9 @@ object SettingsDeepLink {
 
     /** Settings sync's notification: the Permissions page. */
     const val PERMISSIONS = "PERMISSIONS"
+
+    /** The account's notifications: the Account page. */
+    const val ACCOUNT = "ACCOUNT"
 
     /** Lost access to a folder: Settings > Files > Places. */
     const val PLACES = "PLACES"

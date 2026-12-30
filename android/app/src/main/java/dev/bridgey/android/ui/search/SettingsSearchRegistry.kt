@@ -142,6 +142,10 @@ object SettingsSearchRegistry {
         "hotspot", "relay", "tailscale", "tailnet", "vpn", "internet", "mobile data", "cellular", "4g", "5g", "away", "outside",
         "точка доступа", "ретранслятор", "удалённо", "мобильный интернет", "sign in", "login", "войти", "private network", "частная сеть",
     )
+    private val ACCOUNT_WORDS = listOf(
+        "google", "email", "password", "sign up", "sign out", "recovery key", "restore", "new phone", "lost phone", "stolen", "remove device", "my devices", "tailscale",
+        "пароль", "почта", "выйти", "ключ восстановления", "восстановить", "новый телефон", "потерян", "украден", "мои устройства",
+    )
     private val UPDATE_WORDS = listOf("update", "upgrade", "version", "beta", "channel", "release", "обновление", "версия", "бета")
     private val CLIPBOARD_WORDS = listOf("copy", "paste", "universal clipboard", "копировать", "вставить", "буфер обмена")
     private val NOTIFICATION_WORDS = listOf("alerts", "mirror", "уведомления", "оповещения")
@@ -198,6 +202,7 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("away.status", SettingsCard.AWAY.place, null, R.string.connect_status, null, listOf("online", "relay", "в сети"), revealedBy = R.string.settings_connect_away),
         // Was the Devices page's row to Connect away from home: now the same card, so one result with the switch's words.
         SettingsSearchEntry("devices.away", SettingsCard.AWAY.place, null, R.string.settings_connect_away, R.string.connect_away_detail),
+        SettingsSearchEntry("devices.account", SettingsCard.ACCOUNT.place, null, R.string.account_title, null, ACCOUNT_WORDS),
 
         // Clipboard
         feature("clipboard.switch", SettingsCard.CLIPBOARD.place, R.string.feature_clipboard, R.string.feature_clipboard_detail, BridgeyFeature.CLIPBOARD, CLIPBOARD_WORDS + listOf("images", "photos", "картинки")),

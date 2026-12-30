@@ -152,6 +152,9 @@ data class SettingsState(
     val rediscovering: Boolean = false,
     /** Paired devices (not agents) for the cards' Devices chips. */
     val devices: List<SettingsDevice> = emptyList(),
+    /** Devices > Account: this build has accounts, and how many devices are on this phone's list (0: none). */
+    val accountBuilt: Boolean = true,
+    val accountDevices: Int = 0,
 ) {
     fun featureOn(feature: BridgeyFeature): Boolean =
         if (feature.needsDeviceGrant) globalFeatures[feature] == true else globalFeatures[feature] != false
@@ -171,6 +174,8 @@ class SettingsActions(
     /** Devices > Paired devices. */
     val openDevice: (DeviceRing) -> Unit = {},
     val addDevice: () -> Unit = {},
+    /** Devices > Account. */
+    val openAccount: () -> Unit = {},
     val lookForDevices: () -> Unit = {},
     /** A Devices chip: the feature (or Find and ping together) on or off for one device, as the device page's switch did. */
     val setDeviceFeature: (String, List<BridgeyFeature>, Boolean) -> Unit = { _, _, _ -> },

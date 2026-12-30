@@ -241,7 +241,7 @@ class PairingCoordinator(
     localDeviceName: String,
     private val port: Int = 42_458,
     private val settings: BridgeySettings,
-) {
+) : dev.bridgey.android.account.AccountHost {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val quickActions = QuickActions(
@@ -573,7 +573,7 @@ class PairingCoordinator(
 
     /** The pairing in progress only: Connecting, WaitingForAllow, Verification, Paired or Failed, else Idle. */
     private val mutablePairingFlow = MutableStateFlow<PairingState>(PairingState.Idle)
-    val pairingFlow: StateFlow<PairingState> = mutablePairingFlow.asStateFlow()
+    override val pairingFlow: StateFlow<PairingState> = mutablePairingFlow.asStateFlow()
 
     /** The pairing that owns the prompt; claimed, checked and published in one step (see [PairingSlot]). */
     private val pairingSlot = PairingSlot<Session>()
@@ -1215,7 +1215,7 @@ class PairingCoordinator(
     }
 
     /** A pairing screen is on show ([held] true) or went away: it keeps this phone accepting pairings meanwhile. */
-    fun holdPairingArmed(held: Boolean) {
+    override fun holdPairingArmed(held: Boolean) {
         arming.hold(held)
         refreshArming()
     }
@@ -1573,7 +1573,7 @@ class PairingCoordinator(
     }
 
     /** Don't match on the prompt shown with [token]: tell the other end (`mismatch`) and show MISMATCH_LOCAL. */
-    fun reject(token: String) {
+    override fun reject(token: String) {
         val current = pairingSlot.takeWithToken(token) { it.token } ?: return
         current.failure = PairingFailure.MISMATCH_LOCAL
         current.dropReason = "mismatch_local"
@@ -1641,7 +1641,12 @@ class PairingCoordinator(
         deviceDisconnected(deviceId, "user_disconnect", current.agentSessionToken)
     }
 
-    fun forget(deviceId: String) = if (trust.guest(deviceId) != null) endGuest(deviceId) else forgetNow(deviceId)
+    fun forget(deviceId: String) {
+        if (trust.guest(deviceId) != null) return endGuest(deviceId)
+        forgetNow(deviceId)
+        // On this phone only: without this the list would bring it back.
+        account?.forgotten(deviceId)
+    }
 
     private fun forgetNow(deviceId: String) {
         // An agent's grants, questions, requests and activity go with it.
@@ -1683,7 +1688,12 @@ class PairingCoordinator(
 
     /** The session outgoing actions use: [deviceId] when given (null if it is not connected), else the selected device. */
     private fun sessionFor(deviceId: String?): Session? =
-        if (deviceId != null) registry.session(deviceId) else registry.target(selectedDeviceId)?.let(registry::session)
+        if (deviceId != null) registry.session(deviceId) else targetId()?.let(registry::session)
+
+    /** The selected device, else one that is connected. Never a computer that is here only to check this phone. */
+    private fun targetId(): String? = registry.target(selectedDeviceId)?.let { id ->
+        if (registry.session(id)?.accountOnly != true) id else registry.connectedIds().lastOrNull { registry.session(it)?.accountOnly != true }
+    }
 
     /**
      * This phone allows [feature] with [current]'s device. For an agent device the grants decide (Set your clipboard,
@@ -1704,7 +1714,8 @@ class PairingCoordinator(
     }
 
     /** An agent device (paired by invite, platform `cli`). */
-    fun isAgent(deviceId: String): Boolean = trust.platform(deviceId) == dev.bridgey.android.agents.AGENT_PLATFORM || trust.restrictedInvite(deviceId)
+    fun isAgent(deviceId: String): Boolean = trust.platform(deviceId) == dev.bridgey.android.agents.AGENT_PLATFORM || trust.restrictedInvite(deviceId) ||
+        trust.accountPin(deviceId) != null
 
     /**
      * Local setting and the device's own setting both allow [feature]; [deviceId] null means the selected device.
@@ -4067,9 +4078,9 @@ class PairingCoordinator(
     /** Recomputes the per-device list and the aggregate flows (selected device, any ringing). */
     private fun publish() {
         synchronized(publishLock) {
-            val list = registry.connections()
+            val list = registry.connections().filter { registry.session(it.deviceId)?.accountOnly != true }
             mutableConnections.value = list
-            val targetId = registry.target(selectedDeviceId)
+            val targetId = targetId()
             val target = list.firstOrNull { it.deviceId == targetId }
             mutableState.value = target?.let { PairingState.Connected(it.deviceId, it.peerName) } ?: mutablePairingFlow.value
             mutableRemoteFeatures.value = target?.state?.remoteFeatures ?: defaultFeatureState()
@@ -4149,6 +4160,7 @@ class PairingCoordinator(
         }
         current.mayLeave = { kind -> guestMaySend(current, kind) }
         current.initiatedLocally = initiatedLocally
+        current.accountPair = invite != null && inviteRun?.let { it.account && it.invite === invite } == true
         current.dialDeviceId = dialDeviceId
         current.lanUpgrade = upgradeDial
         current.tunnel = tunnel
@@ -4490,7 +4502,10 @@ class PairingCoordinator(
                 return
             }
         }
+        // A computer that is here only to check this phone (account/AccountProtocol.kt) is not paired.
+        if (current.accountOnly && message.kind !in dev.bridgey.android.account.ACCOUNT_ONLY_KINDS) return
         when (message.kind) {
+            in dev.bridgey.android.account.ACCOUNT_KINDS -> receiveAccountMessage(current, message)
             GuestKinds.STATE -> receiveGuestState(current, message)
             GuestKinds.TEXT -> receiveGuestText(current, message)
             GuestKinds.WAIT -> message.transferId?.let { id ->
@@ -6065,6 +6080,13 @@ class PairingCoordinator(
 
     @Synchronized private fun completeIfConfirmed(current: Session) {
         if (!current.localConfirmed || !current.remoteConfirmed || current.authenticated) return
+        // Trusted when it confirmed by itself, and taken off since (a removal on the list, a Forget): it does not come back.
+        if (!current.prompted && trust.identityKey(current.remoteDeviceId) != current.remoteIdentityKey) {
+            current.dropReason = "not_trusted"
+            dialFinished(current)
+            current.close()
+            return
+        }
         val deliberate = current.prompted || current.target != null
         if (deliberate) held.release(current.remoteDeviceId)
         if (PairingRules.heldBlocksCompletion(held.isHeld(current.remoteDeviceId), deliberate)) {
@@ -6085,17 +6107,28 @@ class PairingCoordinator(
         if ((ends != null || known != null) &&
             (current.tunnel != null || current.invite != null || !GuestRules.sameNetwork(current.remoteAddress, current.localAddress))
         ) return failHandshake(current, PairingFailure.GUEST_NETWORK, "Guest on another network")
-        val viaTailnet = current.tunnel == null && current.invite == null && trust.identityKey(current.remoteDeviceId) != current.remoteIdentityKey &&
+        // A device joining one's own list, or let onto it (account/AccountController.kt), is one's own once the codes match:
+        // it is not restricted as other devices paired by a link or over the tailnet are.
+        val accountPair = current.prompted && current.accountPair
+        val accountOnly = !current.prompted && trust.accountPin(current.remoteDeviceId) != null
+        val newHere = trust.recordKey(current.remoteDeviceId) != current.remoteIdentityKey
+        val viaTailnet = !accountPair && current.tunnel == null && current.invite == null && trust.identityKey(current.remoteDeviceId) != current.remoteIdentityKey &&
             current.remoteHost?.let { dev.bridgey.android.agents.isTailnetAddress(it) } == true
         // Restricted before it is trusted, so there is no moment, and no crash, that leaves it with the usual features.
-        if (current.invite?.second != null) trust.markInvited(current.remoteDeviceId)
-        trust.save(current.remoteDeviceId, current.peerName, current.remoteIdentityKey!!,
+        if (current.invite?.second != null && !accountPair) trust.markInvited(current.remoteDeviceId)
+        if (accountPair) {
+            if (newHere) holdBack(current.remoteDeviceId)
+            trust.ownDevice(current.remoteDeviceId)
+        }
+        if (!accountOnly) trust.save(current.remoteDeviceId, current.peerName, current.remoteIdentityKey!!,
             // An invite `v: 2` stores the kind the device signed, and starts restricted all the same ([markInvited]).
             platform = current.remotePlatform.takeIf { current.invite?.second != null }
                 ?: if (current.invite != null || viaTailnet) dev.bridgey.android.agents.AGENT_PLATFORM else null,
             guest = ends?.let { GuestRecord(it, ownEndsAt = it, peerEndsAt = null, seenAt = trust.guestClock.now()) } ?: known)
         current.guest = ends != null || known != null
+        current.accountOnly = accountOnly
         if (current.prompted) {
+            trust.codeCompared(current.remoteDeviceId)
             // A pairing with a code starts over: nothing a guest had, or had before it became one, carries on.
             guestUsage.remove(current.remoteDeviceId)
             guestsEnding.remove(current.remoteDeviceId)
@@ -6109,13 +6142,13 @@ class PairingCoordinator(
             agents.paired(current.remoteDeviceId)
         }
         // From here on only answers and agent messages go to an agent on this session.
-        current.agent = isAgent(current.remoteDeviceId)
+        current.agent = !accountOnly && isAgent(current.remoteDeviceId)
         // The core resets its back-off for this peer only once a session on the tunnel authenticated.
         current.tunnel?.let { tunnel ->
             dev.bridgey.android.connect.ConnectTiming.mark("app.authenticated", current.remoteDeviceId, tunnel.route.route)
             connect?.tunnelAuthenticated(tunnel.tunnelId)
         }
-        if (current.envelopeKey != null) trust.pinProtocol(current.remoteDeviceId, SessionSecurity.PROTOCOL_VERSION)
+        if (current.envelopeKey != null && !accountOnly) trust.pinProtocol(current.remoteDeviceId, SessionSecurity.PROTOCOL_VERSION)
         // Fast transfers only on protocol 2: binary frames are bound to the sender's ID like envelope tags. Allowed
         // before the session becomes active, so the reader is ready before anything can tell the peer about them.
         val sessionKey = current.pairingKey
@@ -6193,6 +6226,7 @@ class PairingCoordinator(
         }
         // A finished pairing closes Allow pairing's window: the next one needs a new tap.
         if (prompted) {
+            if (!current.guest && !current.agent) account?.codeCompared(accountPeer(current))
             arming.disarm()
             refreshArming()
         }
@@ -6221,6 +6255,13 @@ class PairingCoordinator(
             // An agent's map lists what Rahul granted it; agent.grants follows with the windows.
             val payload = JSONObject().put("version", 1).put("features", agentFeatureValues(current)).toString().toByteArray()
             if (sendEncrypted(current, "features.update", payload)) agents.sendGrants(current.remoteDeviceId)
+            return
+        }
+        if (current.accountOnly) {
+            val values = JSONObject()
+            BridgeyFeature.entries.forEach { values.put(it.key, false) }
+            values.put(dev.bridgey.android.account.ACCOUNT_FEATURE_KEY, true)
+            sendEncrypted(current, "features.update", JSONObject().put("version", 1).put("features", values).toString().toByteArray())
             return
         }
         guestPhase(current)?.let { phase ->
@@ -6293,6 +6334,8 @@ class PairingCoordinator(
         featureValues.put(FILES_PARALLEL_FEATURE_KEY, true)
         // Draft, edition only: this phone understands guest.* messages (guest/Guests.kt). A capability, on protocol 2 only.
         featureValues.put(GUEST_FEATURE_KEY, current.envelopeKey != null)
+        // Draft, edition only: accounts, while this phone is on a list, joining or waiting (account/AccountController.kt).
+        featureValues.put(dev.bridgey.android.account.ACCOUNT_FEATURE_KEY, current.envelopeKey != null && account?.shows == true)
         // Draft, edition only: the agents mirror (agents.state, agents.grant_set, codes.found, codes.read). A capability.
         featureValues.put(dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY, true)
         // Draft, edition only: LAN first (LanFirst.kt). Capabilities, so always on: the duplicate rule both ends run
@@ -6323,6 +6366,7 @@ class PairingCoordinator(
             message.nonce ?: return,
             message.ciphertext ?: return,
         ) ?: return fail(current, "Invalid encrypted feature state")
+        if (current.accountOnly) return accountReady(current, shows = true)
         current.peerGuest = decodeFeatureFlag(received, GUEST_FEATURE_KEY)
         // On a guest link everything outside the guest list reads off, so nothing below starts for it.
         val plaintext = if (current.guest) GuestRules.maskFeatures(received) else received
@@ -6345,6 +6389,11 @@ class PairingCoordinator(
             current.agent = true
             agents.paired(deviceId)
             scope.launch { sendFeatureState(current) }
+        }
+        // Two listed devices compare their lists before anything else starts between them.
+        if (!current.agent && !current.guest && current.envelopeKey != null) {
+            accountReady(current, decodeFeatureFlag(plaintext, dev.bridgey.android.account.ACCOUNT_FEATURE_KEY))
+            if (current.closed) return
         }
         current.peerFast = drafts[FILES_FAST_FEATURE_KEY] == true
         current.peerResume = drafts[FILES_RESUME_FEATURE_KEY] == true
@@ -7049,6 +7098,118 @@ class PairingCoordinator(
         publish()
     }
 
+    // MARK: Accounts (docs/protocol.md "Accounts", account/AccountController.kt)
+
+    /** Set by the application once. */
+    @Volatile internal var account: dev.bridgey.android.account.AccountLink? = null
+
+    override fun self() = dev.bridgey.android.account.AccountSelf(localDeviceId.lowercase(), identity.publicKey(), localDeviceName)
+
+    override fun sign(data: ByteArray): ByteArray = Base64.decode(identity.sign(data), Base64.NO_WRAP)
+
+    private fun accountPeer(current: Session) =
+        dev.bridgey.android.account.AccountPeer(current.remoteDeviceId, current.remoteIdentityKey.orEmpty(), current.peerName, trust.platform(current.remoteDeviceId))
+
+    /** Once per session, as soon as the other device's first map says what it is. */
+    private fun accountReady(current: Session, shows: Boolean) {
+        registry.update(current.remoteDeviceId) { it.copy(remoteAccount = shows) }
+        if (current.accountGreeted) return
+        current.accountGreeted = true
+        account?.peerReady(accountPeer(current), shows)
+    }
+
+    /** account.*: from one's own permanent devices on protocol 2, or a computer that may check this phone. */
+    private fun receiveAccountMessage(current: Session, message: Message) {
+        if (!registry.isActive(current) || message.sessionId != current.id || current.agent || current.guest || current.envelopeKey == null) return
+        val key = current.pairingKey ?: return
+        if (!current.acceptMessageId(message.messageId ?: return)) return
+        val data = Crypto.decrypt(key, message.nonce ?: return, message.ciphertext ?: return) ?: return
+        if (data.size <= dev.bridgey.android.account.ACCOUNT_MAX_MESSAGE_BYTES) account?.received(accountPeer(current), message.kind, data.toString(Charsets.UTF_8))
+    }
+
+    override fun sendAccount(message: dev.bridgey.android.account.AccountSend): Boolean {
+        val current = registry.session(message.to) ?: return false
+        if (current.agent || current.guest || current.envelopeKey == null) return false
+        val data = message.plaintext.toByteArray(Charsets.UTF_8)
+        return data.size <= dev.bridgey.android.account.ACCOUNT_MAX_MESSAGE_BYTES && sendEncrypted(current, message.kind, data)
+    }
+
+    override fun advertiseAccount() = refreshFeatureStateForAll()
+
+    override fun confirmForAccount(token: String) {
+        scope.launch {
+            val current = pairingSlot.withToken(token) { it.token } ?: return@launch
+            if (current.code == null || current.pairingKey == null || current.localConfirmed) return@launch
+            current.accountPair = true
+            confirm(current)
+            refreshVerification(current)
+        }
+    }
+
+    override fun cancelPairing() = cancel()
+
+    override fun needsPairSecret(deviceId: String): Boolean = deviceId in trust.trustedDeviceIds.value && !isAgent(deviceId) && connectStore.pairSecret(deviceId) == null
+
+    override fun setPairSecret(deviceId: String, secret: ByteArray) {
+        if (secret.size != 32 || !needsPairSecret(deviceId)) return
+        connectStore.setPairSecret(deviceId, secret)
+        syncConnectPeers()
+    }
+
+    override fun accountPaired(): List<dev.bridgey.android.account.AccountPaired> = trust.trustedDevices.value.filterNot { it.isGuest }.map { device ->
+        val hint = lastPeers.firstOrNull { it.deviceIdHint == device.id }?.platformHint
+        val platform = dev.bridgey.android.ui.devicePlatform(device.platform, hint, device.name)
+        dev.bridgey.android.account.AccountPaired(
+            dev.bridgey.android.account.AccountPeer(device.id, trust.recordKey(device.id).orEmpty(), device.name, if (platform == "ipados") "ios" else platform),
+            connected = registry.session(device.id) != null,
+            shows = registry.state(device.id)?.remoteAccount == true,
+            restricted = isAgent(device.id),
+        )
+    }
+
+    /**
+     * What a new device of one's own starts without, before it is trusted: seeing this phone or being seen, control either
+     * way, and Mac actions. The person turns them on here.
+     */
+    private fun holdBack(deviceId: String) {
+        dev.bridgey.android.account.ACCOUNT_HELD_FEATURES.forEach { settings.setForDevice(deviceId, it, false) }
+        phoneControlForget(deviceId)
+    }
+
+    /**
+     * The pairing records follow the list. Removals first, and in one step with [completeIfConfirmed], so a handshake that
+     * is under way cannot bring a removed device back.
+     */
+    @Synchronized override fun applyAccountTrust(trust: dev.bridgey.android.account.AccountTrust): List<dev.bridgey.android.account.AccountMember> {
+        val records = this.trust
+        val plan = dev.bridgey.android.account.trustPlan(records.accountRecords(), trust)
+        plan.remove.forEach { gone ->
+            registry.pendingSessions().filter { it.remoteDeviceId == gone.deviceId && !it.prompted }.forEach { it.dropReason = "not_trusted"; it.close() }
+            forgetNow(gone.deviceId)
+            guestUsage.remove(gone.deviceId)
+            diagnostics.record("pairing", "account_removed", device = gone.deviceId)
+        }
+        records.setAccountPins(plan.pins)
+        plan.mark.forEach { records.markAccount(it, on = true) }
+        plan.unmark.forEach { records.markAccount(it, on = false) }
+        plan.add.forEach { member ->
+            holdBack(member.deviceId)
+            records.saveFromList(member)
+            diagnostics.record("pairing", "account_added", device = member.deviceId)
+            val check = registry.session(member.deviceId)?.takeIf { it.accountOnly }
+            if (check != null) {
+                // It came to check this phone. It is one's own now, and comes back as that once it has said everything.
+                scope.launch { delay(ACCOUNT_SETTLE_MILLIS); check.dropReason = "account_joined"; check.close() }
+            } else {
+                reconnect.disconnected(member.deviceId, seenNow = false)
+            }
+        }
+        // Discovery may show the new ones already.
+        if (plan.add.isNotEmpty()) discoveryChanged(lastPeers)
+        if (plan.remove.isNotEmpty()) publishGuests()
+        return plan.clashes
+    }
+
     // MARK: Guests (docs/protocol.md "Guests", guest/Guests.kt)
 
     /**
@@ -7063,13 +7224,15 @@ class PairingCoordinator(
 
     /** Only the listed kinds leave on a guest link; after its end only the word that it ended. */
     private fun guestMaySend(current: Session, kind: String): Boolean {
+        if (current.accountOnly) return kind in dev.bridgey.android.account.ACCOUNT_ONLY_KINDS
         if (!current.guest && !current.authenticated) return true
         val phase = guestPhase(current) ?: return true
         return if (phase == GuestPhase.OVER) kind == GuestKinds.STATE || kind == "pairing.cancel" else GuestRules.allowed(kind, phase)
     }
 
-    /** A tunnel is for permanent devices: guests work on the same network only. */
-    private fun tunnelTrusted(deviceId: String): Boolean = trust.identityKey(deviceId) != null && trust.guest(deviceId) == null
+    /** A tunnel is for permanent devices: guests work on the same network only, and a check needs Tailscale itself. */
+    private fun tunnelTrusted(deviceId: String): Boolean =
+        trust.identityKey(deviceId) != null && trust.guest(deviceId) == null && trust.accountPin(deviceId) == null
 
     private fun guestUsage(deviceId: String): GuestUsage = guestUsage.getOrPut(deviceId) { GuestUsage() }
 
@@ -7322,6 +7485,8 @@ class PairingCoordinator(
         val generation: Int,
         /** Set for an invite made here, which waits for the other device. */
         val made: dev.bridgey.android.agents.MadeInvite? = null,
+        /** It introduces a device to the person's own list; the account pages show it. */
+        val account: Boolean = false,
     ) {
         val tunnelTaken = AtomicBoolean(false)
     }
@@ -7346,7 +7511,9 @@ class PairingCoordinator(
      * minutes, then a protocol 2 first pairing runs as the initiator over that one tunnel. False when Connect
      * anywhere is not running.
      */
-    fun startInvitePairing(invite: dev.bridgey.android.agents.AgentInvite): Boolean {
+    fun startInvitePairing(invite: dev.bridgey.android.agents.AgentInvite): Boolean = startInvite(invite, account = false)
+
+    private fun startInvite(invite: dev.bridgey.android.agents.AgentInvite, account: Boolean): Boolean {
         if (!inviteReady()) return false
         val (previous, generation) = pairingSlot.locked {
             val old = pairingSession
@@ -7360,9 +7527,9 @@ class PairingCoordinator(
             old to ++pairingGeneration
         }
         previous?.let { sendCancel(it, PairingCancelReason.CANCELLED) }
-        val run = InviteRun(invite, generation)
+        val run = InviteRun(invite, generation, account = account)
         inviteRun = run
-        lastInvite = invite
+        lastInvite = invite.takeUnless { account }
         diagnostics.record("pairing", "invite_started")
         BridgeyLogging.i(LogCategory.CONNECTION, "PAIRING invite started")
         inviteTimeout?.cancel()
@@ -7397,18 +7564,23 @@ class PairingCoordinator(
      * Make an invite for one of the person's own devices: a link and a QR code for 10 minutes, used up by the first
      * device that answers it. A new one replaces it. False when Connect anywhere is not running.
      */
-    fun makeInvite(controlUrl: String): Boolean {
-        if (!inviteReady()) return false
-        val made = dev.bridgey.android.agents.MeshInvites.make(controlUrl, localDeviceName) ?: return false
+    fun makeInvite(controlUrl: String): Boolean = makeInvite(controlUrl, localDeviceName, account = false) != null
+
+    /** For the account pages, which show no link: it names nobody, because the service passes it on. */
+    override fun makeAccountInvite(controlUrl: String) = makeInvite(controlUrl, "", account = true)
+
+    private fun makeInvite(controlUrl: String, name: String, account: Boolean): dev.bridgey.android.agents.MadeInvite? {
+        if (!inviteReady()) return null
+        val made = dev.bridgey.android.agents.MeshInvites.make(controlUrl, name) ?: return null
         cancel()
         val generation = pairingSlot.locked {
             lastTarget = null
             ++pairingGeneration
         }
-        val run = InviteRun(made.invite, generation, made)
+        val run = InviteRun(made.invite, generation, made, account)
         inviteRun = run
         lastInvite = null
-        mutableMadeInvite.value = made
+        if (!account) mutableMadeInvite.value = made
         diagnostics.record("pairing", "invite_made")
         inviteTimeout?.cancel()
         inviteTimeout = scope.launch {
@@ -7416,7 +7588,14 @@ class PairingCoordinator(
             if (inviteRun === run && !run.tunnelTaken.get()) endInvite(run)
         }
         syncConnectPeers()
-        return true
+        return made
+    }
+
+    /** Takes the invite of a device that asks to join, once the person said that it is theirs. */
+    override fun startAccountInvite(link: String, controlUrl: String): Boolean {
+        val read = dev.bridgey.android.agents.MeshInvites.read(link, controlUrl, System.currentTimeMillis()) as? dev.bridgey.android.agents.InviteParse.Ok
+        // Only a link of the newer kind, which names what the device is. A server's own invite never comes this way.
+        return read?.invite?.takeIf { it.second != null && it.platform != dev.bridgey.android.agents.AGENT_PLATFORM }?.let { startInvite(it, account = true) } == true
     }
 
     /** Cancel on the invite's screen: the link stops working at once. */
@@ -7814,6 +7993,9 @@ class PairingCoordinator(
         const val LOW_PRIORITY_CHUNK_GAP_MILLIS = 2L
         const val MAX_DROPPED_FRAMES = 16
 
+        /** Between a computer's yes and its session starting again as a paired device's: the key and settings come first. */
+        const val ACCOUNT_SETTLE_MILLIS = 3_000L
+
         /** Codes in the encrypted detail of files.cancel on a guest link. */
         const val GUEST_DECLINED = "declined"
         const val GUEST_LIMIT = "guest_limit"
@@ -7849,6 +8031,15 @@ class PairingCoordinator(
 
         /** This session is, or has been, a guest link (guest/Guests.kt). */
         @Volatile var guest = false
+
+        /** Paired through the account pages: one's own device, once the codes match (account/AccountController.kt). */
+        @Volatile var accountPair = false
+
+        /** Not paired: a computer that may check this phone, and send it the list. Only account.* passes. */
+        @Volatile var accountOnly = false
+
+        /** The lists were compared on this session. */
+        @Volatile var accountGreeted = false
 
         /** Codes match was tapped as a guest, for this long. */
         @Volatile var guestMillis: Long? = null
@@ -8058,7 +8249,7 @@ class PairingCoordinator(
          */
         fun sendFast(kind: Int, id: String, sequence: Long, plaintext: ByteArray, length: Int = plaintext.size): Boolean {
             // Binary frames carry this phone's files and speed tests: to an agent only a file the person sent it.
-            if (agent && (kind != FastFrame.CHUNK_KIND || id !in personsFiles)) return false
+            if (accountOnly || agent && (kind != FastFrame.CHUNK_KIND || id !in personsFiles)) return false
             if (guest && (kind != FastFrame.CHUNK_KIND || mayLeave?.invoke("files.chunk") == false)) return false
             val context = binaryContext ?: return false
             // One frame buffer per sending thread, reused for every chunk (no 256 KiB garbage per chunk).
@@ -8624,6 +8815,54 @@ private class AndroidTrustRegistry(context: Context) {
         mutableDevices.value = loadDevices()
     }
 
+    // Accounts (account/AccountTrustPlan.kt). `account`: on the list. `fromList`: the list made the record.
+
+    @Volatile private var accountPins: Map<String, String> = emptyMap()
+
+    /** Devices to take account.* from and nothing else. In memory: the core names them again at every start. */
+    fun setAccountPins(pins: List<dev.bridgey.android.account.AccountPin>) {
+        accountPins = pins.associate { it.deviceId to it.key }
+    }
+
+    /** The key of a device that is not paired here and may only check this phone. */
+    fun accountPin(deviceId: String): String? = accountPins[deviceId]?.takeIf { preferences.getString("peer.$deviceId.identityKey", null) == null }
+
+    /** The key in the pairing record itself, whatever became of it. */
+    fun recordKey(deviceId: String): String? = preferences.getString("peer.$deviceId.identityKey", null)
+
+    fun accountRecords(): List<dev.bridgey.android.account.AccountRecord> = loadIds().map { id ->
+        dev.bridgey.android.account.AccountRecord(
+            id, recordKey(id).orEmpty(), guest = preferences.getBoolean("peer.$id.guest", false),
+            marked = preferences.getBoolean("peer.$id.account", false), fromList = preferences.getBoolean("peer.$id.fromList", false),
+        )
+    }
+
+    fun saveFromList(member: dev.bridgey.android.account.AccountMember) {
+        preferences.edit().putBoolean("peer.${member.deviceId}.account", true).putBoolean("peer.${member.deviceId}.fromList", true)
+            .putString("peer.${member.deviceId}.name", member.name)
+            .putString("peer.${member.deviceId}.platform", member.platform)
+            .putString("peer.${member.deviceId}.identityKey", member.key)
+            .apply()
+        mutableIds.value = loadIds()
+        mutableDevices.value = loadDevices()
+    }
+
+    fun markAccount(deviceId: String, on: Boolean) {
+        preferences.edit().apply { if (on) putBoolean("peer.$deviceId.account", true) else remove("peer.$deviceId.account") }.apply()
+    }
+
+    /** People compared a code for it here, so it stays paired when it leaves the list. */
+    fun codeCompared(deviceId: String) {
+        if (preferences.contains("peer.$deviceId.fromList")) preferences.edit().remove("peer.$deviceId.fromList").apply()
+    }
+
+    /** One's own device, whatever way it was first paired: nothing of an earlier restriction is left. */
+    fun ownDevice(deviceId: String) {
+        val restricted = pairedOverTailnet(deviceId)
+        preferences.edit().remove("peer.$deviceId.tailnet").remove("peer.$deviceId.inviteRestricted")
+            .apply { if (restricted) putString("peer.$deviceId.platform", "device") }.apply()
+    }
+
     /** Paired over the tailnet: restricted (an agent, every grant off) until the person trusts it as their device. */
     fun markTailnet(deviceId: String) {
         preferences.edit().putBoolean("peer.$deviceId.tailnet", true).apply()
@@ -8667,15 +8906,20 @@ private class AndroidTrustRegistry(context: Context) {
             .remove("peer.$deviceId.protocol")
             .remove("peer.$deviceId.platform")
             .remove("peer.$deviceId.lanFirst")
+            .remove("peer.$deviceId.account")
+            .remove("peer.$deviceId.fromList")
             .putGuest(deviceId, null)
             .apply()
         mutableIds.value = loadIds()
         mutableDevices.value = loadDevices()
     }
 
-    /** The pinned key. A guest past its end time is a stranger, also before the ticker deletes it. */
-    fun identityKey(deviceId: String): String? =
-        preferences.getString("peer.$deviceId.identityKey", null).takeIf { guestPhase(deviceId).let { it == null || it == GuestPhase.OPEN } }
+    /**
+     * The pinned key. A guest past its end time is a stranger, also before the ticker deletes it. A computer that may check
+     * this phone is pinned too, and its session carries account.* only.
+     */
+    fun identityKey(deviceId: String): String? = accountPin(deviceId)
+        ?: preferences.getString("peer.$deviceId.identityKey", null).takeIf { guestPhase(deviceId).let { it == null || it == GuestPhase.OPEN } }
 
     /** The guest record of [deviceId], or null for a permanent device (a record without `guest`). */
     fun guest(deviceId: String): GuestRecord? {

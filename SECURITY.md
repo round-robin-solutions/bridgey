@@ -75,9 +75,26 @@ Forgetting a device deletes its key and permissions and closes the connection. I
 it on both devices, since each one keeps its own record. Until you do, a compromised device can use everything you
 allowed it.
 
+With an [account](docs/user-guide.md#account), or Continue with Tailscale, **Remove** takes a device off your signed list. Every
+device checks the signature itself, deletes its record of the removed one and closes the connection, also when they had been paired
+with a code. One that is off does so when it next connects to another of your devices.
+
+## The optional account
+
+- **Your devices decide, not our server.** Every change to the list is signed by a device on it or by the recovery key. Our server, Tailscale or
+  somebody with your password cannot add a device. A new one needs a yes, the six digits on both screens and the screen lock of a
+  device you have.
+- **A listed device gets the usual features only.** Screens, remote control, Mac actions and unattended access start off for it on each device.
+  A list never replaces a key that a person confirmed with a code. Servers and guests are never on it.
+- **The recovery key outranks every device.** Whoever has it can start the list again. A phone never sends it anywhere or keeps it.
+- **Our server could** hide a recent change or delete the copy. A device keeps what it knows and never takes an older list over a newer one.
+- **A thief with an unlocked phone** needs its screen lock to add or remove a device or to make a new recovery key. The old key works
+  for seven more days, and every device shows who made the new one.
+
 ## Where keys are kept
 
-Android keeps the identity key in Android Keystore. Windows encrypts it for your user account. Linux and the `bridgey`
+Android keeps the identity key in Android Keystore. The account's list, its box key and the sign-in token are files encrypted with another
+Keystore key, left out of every backup. The password is not kept. Windows encrypts it for your user account. Linux and the `bridgey`
 command keep it in files that only your user can read.
 
 The Mac app keeps its key and its list of trusted devices in
@@ -102,7 +119,7 @@ A Mac can watch a mailbox for one-time codes. It is off until you add an account
 
 ## What leaves your devices
 
-There is no account, telemetry, advertising identifier or analytics.
+There is no telemetry, advertising identifier or analytics, and no account unless you make one.
 
 - **Connect away from home** is on by default. It keeps a connection to `connect.roundrobin.in` and uses a relay, run by
   Cloudflare or Round Robin, only when your devices cannot reach each other directly. The service sees a random key and
@@ -118,6 +135,9 @@ There is no account, telemetry, advertising identifier or analytics.
   - **On the Mac** it is off unless you choose it. It gets the sender and at most 600 characters of the message.
   - The relay keeps no logs and stores nothing. Email previews never go there: they go to your own paired devices, inside the
     encrypted session. The phone's optional code model is one download from GitHub and sends nothing.
+- **The optional account** keeps your email, sign-in times, IP addresses and one locked copy of your device list, settings and
+  switches with Round Robin. Your devices hold its key. We see its size and when it changes, never what is in it. A new device's
+  request carries a one-time link and names nobody. Continue with Tailscale sends us nothing.
 - **Email accounts**, if you add any on a Mac, connect straight to your email provider.
 - **Update checks and downloads** go to GitHub, which sees your address.
 

@@ -59,6 +59,9 @@ android {
         buildConfigField("boolean", "CODE_TEST_AVAILABLE", (!isStableBuild).toString())
         // Connect anywhere: the control service. Empty means routes over learned addresses only.
         buildConfigField("String", "CONNECT_CONTROL_URL", "\"${edition.getProperty("CONNECT_CONTROL_URL").orEmpty()}\"")
+        // Optional accounts: the sign-in and box services. Empty: Google and email are hidden, Tailscale still works.
+        buildConfigField("String", "ACCOUNTS_SIGN_IN_URL", "\"${edition.getProperty("ACCOUNTS_SIGN_IN_URL").orEmpty()}\"")
+        buildConfigField("String", "ACCOUNTS_BOX_URL", "\"${edition.getProperty("ACCOUNTS_BOX_URL").orEmpty()}\"")
         // Text messages (READ_SMS/SEND_SMS). Off only in the Play build.
         buildConfigField("boolean", "SMS_AVAILABLE", "true")
         // Calls window: contact search (READ_CONTACTS) and recent calls (READ_CALL_LOG). Off only in the Play build.
@@ -124,6 +127,8 @@ android {
             buildConfigField("String", "UPDATE_ASSET_URL_PREFIX", "\"\"")
             buildConfigField("String", "OTP_PROXY_URL", "\"\"")
             buildConfigField("String", "CONNECT_CONTROL_URL", "\"\"")
+            buildConfigField("String", "ACCOUNTS_SIGN_IN_URL", "\"\"")
+            buildConfigField("String", "ACCOUNTS_BOX_URL", "\"\"")
         }
     }
 
