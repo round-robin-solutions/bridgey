@@ -1037,7 +1037,7 @@ private fun BridgeyApp(
     }
 
     // A device wants to join, or offers its list: the question comes before anything else.
-    val accountAsks = accountState.approval != null || accountState.invitation?.again == false
+    val accountAsks = accountState.approval != null || accountState.invitation != null
     LaunchedEffect(accountAsks) { if (accountAsks && Route.Setup !in stack.entries && Route.Account !in stack.entries) stack.push(Route.Account) }
     val accountOpen = Route.Account in stack.entries
     var accountWasOpen by remember { mutableStateOf(false) }

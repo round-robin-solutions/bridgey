@@ -164,7 +164,7 @@ class AccountControllerTest {
 
     @Test fun theRecoveryKeyComesBeforeEverythingElse() {
         heard(on("unsaved", write = true).put("news", news("invited")))
-        eventually { accounts.state.value.invitation != null }
+        eventually { accounts.state.value.again.isNotEmpty() }
         assertEquals(AccountPage.SaveKey, page())
         heard(on("unsaved").put("recoveryKey", "AAAA-BBBB"))
         assertTrue(page() is AccountPage.NewKey)
@@ -177,15 +177,21 @@ class AccountControllerTest {
     @Test fun aListStartedAgainIsFollowedOnlyOnPurpose() {
         heard(on().put("news", news("invited")))
         eventually { "notice startedAgain" in log }
-        assertTrue(accounts.state.value.invitation!!.again)
-        // Closing the page is no answer, and the question stays.
-        assertFalse(accounts.back())
+        // It waits on a card, and nothing opened by itself.
+        assertEquals(AccountPage.Manage, page())
+        assertEquals(listOf(mac), accounts.state.value.again)
+        accounts.openAgain(mac)
+        // Closing the question is no answer, and its card stays.
+        assertTrue(accounts.back())
+        accounts.openAgain(mac)
         accounts.left()
-        assertTrue(accounts.state.value.invitation != null)
+        assertEquals(listOf(mac), accounts.state.value.again)
         assertFalse("invite.answer" in log)
-        accounts.answerInvitation(false)
+        accounts.openAgain(mac)
+        accounts.answerAgain(false)
         eventually { "invite.answer" in log }
         assertFalse(commands.last { it.getString("op") == "invite.answer" }.getBoolean("yes"))
+        eventually { accounts.state.value.again.isEmpty() }
     }
 
     @Test fun aDeletedCopyIsAskedAboutAndNothingTakesItsPlace() {
@@ -193,11 +199,14 @@ class AccountControllerTest {
             .put("call", JSONObject().put("method", "POST").put("path", "/v1/box/deleted/9/restore").put("body", "").put("writer", "phone").put("signature", "s"))
         core = { cmd -> if (cmd.getString("op") == "box.deleted" && !cmd.has("no")) ok().put("found", found) else ok() }
         service = { HttpReply(200, """{"boxes":[]}""") }
-        heard(on().put("news", JSONArray(listOf(JSONObject().put("what", "box_lost").put("why", "not_listed")))))
-        eventually { accounts.state.value.deleted != null }
+        // Somebody who deletes the copy can ask to be followed at the same time: neither question hides the other.
+        heard(on().put("news", JSONArray(listOf(news("invited").getJSONObject(0), JSONObject().put("what", "box_lost").put("why", "not_listed")))))
+        eventually { accounts.state.value.deleted != null && accounts.state.value.again.isNotEmpty() }
+        assertEquals(AccountPage.Manage, page())
         assertTrue("notice copyDeleted" in log)
         assertFalse(log.any { it.startsWith("PUT") || it.startsWith("POST") })
         core = { ok() }
+        accounts.openDeleted()
         accounts.leaveDeleted()
         eventually { commands.any { it.optString("no") == "9" } }
         assertNull(accounts.state.value.deleted)
@@ -233,6 +242,24 @@ class AccountControllerTest {
         val order = listOf("recovery.saved", "DELETE /v1/account", "box.gone", "PUT /v1/box").map(log::indexOf)
         assertEquals(order.sorted(), order)
         assertTrue(order.first() >= 0)
+    }
+
+    @Test fun startingCleanTicksNobodyAndTakesMembershipsNotDevices() {
+        fun entry(id: String, entry: String, at: Long) = member(id, "Tablet").put("entry", entry).put("addedAt", at)
+        // The same device ID twice: the second one was signed by somebody else.
+        val list = JSONArray(listOf(member("phone", "Phone").put("entry", "e0"), entry("tab", "e1", 1), entry("tab", "e2", 9)))
+        core = { cmd -> if (cmd.getString("op") == "restore") ok().put("devices", list).put("removed", JSONArray(listOf(entry("pc", "e3", 2)))) else ok() }
+        service = { HttpReply(200, """{"box":"b","revision":"4"}""") }
+        accounts.enterKey("AAAA")
+        eventually { page() is AccountPage.Restore }
+        accounts.openStartClean()
+        val clean = page() as AccountPage.StartClean
+        assertEquals(listOf("e1", "e2", "e3"), (clean.devices + clean.removed).map { it.entry })
+        assertTrue(clean.keep.isEmpty())
+        accounts.keepEntry("e1", true)
+        assertEquals(setOf("e1"), (page() as AccountPage.StartClean).keep)
+        accounts.keepEntry("", true)
+        assertEquals(setOf("e1"), (page() as AccountPage.StartClean).keep)
     }
 
     @Test fun signingOutOthersAsksForTheSignInWhenTheServiceDoes() {

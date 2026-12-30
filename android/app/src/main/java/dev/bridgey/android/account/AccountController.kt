@@ -259,7 +259,9 @@ class AccountController(
             "join_request" -> id?.let { asksToJoin(it, news.text("platform")) }
             "invited" -> ui.value.paired.firstOrNull { it.peer.deviceId == id && !it.restricted }?.let { from ->
                 val again = news.optBoolean("again")
-                ui.update { it.copy(invitation = Invitation(from.peer, again)) }
+                ui.update { old ->
+                    if (again) old.copy(again = old.again.filterNot { it.deviceId == from.peer.deviceId } + from.peer) else old.copy(invitation = Invitation(from.peer))
+                }
                 if (again) notices.startedAgain(from.peer.name) else notices.invited(from.peer.name)
             }
             // It had come off, and the recovery key brought it back by itself: nothing to decide here.
@@ -339,6 +341,10 @@ class AccountController(
     /** From the account page of a list that has no account yet. */
     fun openMakeAccount() = open(AccountPage.Start)
     fun openNewKey() = open(AccountPage.PresentKey)
+    fun openAgain(peer: AccountPeer) = open(AccountPage.StartedAgain(peer))
+    fun openDeleted() {
+        ui.value.deleted?.let { open(AccountPage.Deleted(it)) }
+    }
     fun openStartsAgain() = open(AccountPage.StartsAgain)
     fun closeRestarted() = ui.update { it.copy(restartedBy = null) }
 
@@ -367,13 +373,12 @@ class AccountController(
             closeApproval()
             return true
         }
-        // Closing is no answer: a list started again is followed, or not, only by one of its two buttons.
-        if (now.invitation?.again == true || now.deleted != null) return false
         if (now.invitation != null) return true.also { ui.update { it.copy(invitation = null) } }
         if (now.pages.isEmpty()) return false
         cancelWork()
         if (now.page is AccountPage.Join) stopJoining()
         if (now.page is AccountPage.EnterKey) recoveryKey = null
+        // Closing a question that came from a card is no answer: the card stays.
         ui.update { it.copy(pages = it.pages.dropLast(1), problem = null) }
         return true
     }
@@ -667,7 +672,7 @@ class AccountController(
         if (now is AccountReply.Ok) return open(if (listed) startClean(now.json, CopyFrom.NOW) else restorePage(now.json))
         // Not the copy there. What this phone holds or held, a deleted copy, then an older one.
         (preview(null) as? AccountReply.Ok)?.let { return open(startClean(it.json, CopyFrom.HERE)) }
-        findDeleted(typed)?.let { found -> return ui.update { it.copy(deleted = found) } }
+        findDeleted(typed)?.let { found -> return open(AccountPage.Deleted(found)) }
         olderCopy(typed)?.let { return open(startClean(it, CopyFrom.OLDER)) }
         recoveryKey = null
         now?.orFail()
@@ -678,7 +683,12 @@ class AccountController(
         box.version(revision)?.let { (core.preview(restore(typed, it) { put("clean", true) }) as? AccountReply.Ok)?.json }
     }
 
-    private fun devices(json: JSONObject, name: String) = json.optJSONArray(name).objects().mapNotNull(AccountMember::read).filter { it.deviceId != host.self().deviceId }
+    /** All but this phone. Something else with this phone's ID is shown like any other. */
+    private fun devices(json: JSONObject, name: String): List<AccountMember> {
+        val self = host.self()
+        return json.optJSONArray(name).objects().mapNotNull(AccountMember::read)
+            .filterNot { it.self || it.deviceId == self.deviceId && (it.key.isEmpty() || it.key == self.key) }
+    }
 
     private fun restorePage(json: JSONObject) = AccountPage.Restore(devices(json, "devices"), devices(json, "removed"), json.optLong("lastChange"))
 
@@ -693,9 +703,10 @@ class AccountController(
         open(AccountPage.StartClean(page.devices, page.removed, CopyFrom.NOW))
     }
 
-    fun keepDevice(deviceId: String, on: Boolean) = ui.update { old ->
-        val page = old.page as? AccountPage.StartClean ?: return@update old
-        old.copy(pages = old.pages.dropLast(1) + page.copy(keep = if (on) page.keep + deviceId else page.keep - deviceId))
+    fun keepEntry(entry: String, on: Boolean) = ui.update { old ->
+        // Without its membership named there is nothing to send, so it cannot come along.
+        val page = (old.page as? AccountPage.StartClean)?.takeIf { entry.isNotEmpty() } ?: return@update old
+        old.copy(pages = old.pages.dropLast(1) + page.copy(keep = if (on) page.keep + entry else page.keep - entry))
     }
 
     fun acceptRestore() {
@@ -936,7 +947,7 @@ class AccountController(
         hold(false)
         takesOver = !deviceOnly && !waiting && ui.value.restoring
         val done = if (waiting) JoinStep.Check else JoinStep.Done(joinedThrough?.name.orEmpty(), deviceOnly)
-        ui.update { it.copy(pages = listOf(AccountPage.Join(done)), problem = null, invitation = null) }
+        ui.update { it.copy(pages = listOf(AccountPage.Join(done)), problem = null, invitation = null, again = emptyList()) }
         takeOver()
     }
 
@@ -947,23 +958,36 @@ class AccountController(
 
     fun answerInvitation(yes: Boolean) {
         val invitation = ui.value.invitation ?: return
-        ui.update { it.copy(invitation = null) }
         task {
-            if (yes) {
-                joinedThrough = invitation.peer
-                ui.update { it.copy(pages = listOf(AccountPage.Join(JoinStep.Answer(invitation.peer.name)))) }
-                awaitAnswer(invitation.peer.name)
-            }
-            try {
-                op("invite.answer") { put("device", device(invitation.peer)).put("yes", yes) }.orFail()
-            } catch (error: AccountException) {
-                // Not answered: it is asked again.
-                answerTimer?.cancel()
-                ui.update { it.copy(invitation = invitation, pages = emptyList()) }
-                throw error
-            }
-            // The question about the copy waited for this one.
+            ui.update { it.copy(invitation = null) }
+            answer(invitation.peer, yes) { it.copy(invitation = invitation) }
+        }
+    }
+
+    /** The list was started again on another device, and this phone follows it, or does not. */
+    fun answerAgain(yes: Boolean) {
+        val peer = (ui.value.page as? AccountPage.StartedAgain)?.from ?: return
+        task {
+            ui.update { it.copy(pages = emptyList()) }
+            answer(peer, yes) { it }
+            ui.update { old -> old.copy(again = old.again.filterNot { it.deviceId == peer.deviceId }) }
             if (yes) lost = null else if (lost != null) lookForDeleted()
+        }
+    }
+
+    /** Not answered when it fails: [asked] brings the question back. */
+    private fun answer(peer: AccountPeer, yes: Boolean, asked: (AccountUiState) -> AccountUiState) {
+        if (yes) {
+            joinedThrough = peer
+            ui.update { it.copy(pages = listOf(AccountPage.Join(JoinStep.Answer(peer.name)))) }
+            awaitAnswer(peer.name)
+        }
+        try {
+            op("invite.answer") { put("device", device(peer)).put("yes", yes) }.orFail()
+        } catch (error: AccountException) {
+            answerTimer?.cancel()
+            ui.update { asked(it).copy(pages = emptyList()) }
+            throw error
         }
     }
 
@@ -1295,8 +1319,8 @@ class AccountController(
             if (ui.value.deleted?.revision != found.revision) notices.copyDeleted()
             return ui.update { it.copy(deleted = found, boxProblem = null) }
         }
-        // The list was started again on another device: that is why it went, and that question comes first.
-        if (ui.value.invitation?.again == true) return
+        // The list was started again on another device: that may be why it went, and that question is still open.
+        if (ui.value.again.isNotEmpty()) return
         lost = null
         if (why == "no_box") boxGone()
     }
@@ -1309,11 +1333,11 @@ class AccountController(
     }
 
     fun putBack() {
-        val copy = ui.value.deleted ?: return
+        val copy = (ui.value.page as? AccountPage.Deleted)?.copy ?: return
         task {
             sure { box!!.putBack(copy.call) }
             lost = null
-            ui.update { it.copy(deleted = null) }
+            ui.update { old -> old.copy(deleted = null, pages = old.pages.filterNot { it is AccountPage.Deleted }) }
             // Found with a typed key: now that key opens it.
             recoveryKey?.let { return@task tryKey(it) }
             box!!.read()?.let(::pull)
@@ -1323,9 +1347,9 @@ class AccountController(
     }
 
     fun leaveDeleted() {
-        val copy = ui.value.deleted ?: return
+        val copy = (ui.value.page as? AccountPage.Deleted)?.copy ?: return
         recoveryKey = null
-        ui.update { it.copy(deleted = null) }
+        ui.update { old -> old.copy(deleted = null, pages = old.pages.filterNot { it is AccountPage.Deleted }) }
         scope.launch(Dispatchers.IO) {
             if (op("box.deleted") { put("no", copy.revision) } is AccountReply.Ok) lookForDeleted()
         }

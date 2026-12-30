@@ -121,6 +121,8 @@ data class AccountMember(
     val self: Boolean = false,
     /** Only in the answer to `remove`: this phone itself stands on it, so it stays. */
     val needed: Boolean = false,
+    /** This membership. A device that was taken off and added once more has another one. */
+    val entry: String = "",
 ) {
     val pin: AccountPin get() = AccountPin(deviceId, key)
 
@@ -130,7 +132,7 @@ data class AccountMember(
                 // Only the list itself names keys; a question about devices does not.
                 json.text("deviceId") ?: return null, json.optString("key"),
                 dev.bridgey.android.sanitizedPeerName(json.optString("name"), "Bridgey device"), json.optString("platform"),
-                json.optLong("addedAt"), json.text("addedBy"), json.optBoolean("self"), json.optBoolean("needed"),
+                json.optLong("addedAt"), json.text("addedBy"), json.optBoolean("self"), json.optBoolean("needed"), json.optString("entry"),
             )
         }
     }

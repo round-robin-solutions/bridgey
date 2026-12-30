@@ -62,12 +62,17 @@ sealed interface AccountPage {
 
     /**
      * The list starts again with this phone and the devices the person names ([keep]). Nobody is ticked beforehand: one of
-     * them is why this is needed. [replace]: the copy on the account belongs to another key, and goes.
+     * them is why this is needed, and a ticked one is trusted without another yes. A row is one membership ([AccountMember.entry]),
+     * not a device ID: two with the same ID are two rows. [replace]: the copy on the account belongs to another key, and goes.
      */
     data class StartClean(
         val devices: List<AccountMember>, val removed: List<AccountMember>, val from: CopyFrom, val keep: Set<String> = emptySet(), val replace: Boolean = false,
     ) : AccountPage
     data class Join(val step: JoinStep) : AccountPage
+
+    /** The question itself, opened from its card. It holds what it asks about, so nothing newer can take its place under a finger. */
+    data class StartedAgain(val from: AccountPeer) : AccountPage
+    class Deleted(val copy: DeletedCopy) : AccountPage
 
     /** Signed in, and the account holds no devices yet. */
     data object Empty : AccountPage
@@ -99,8 +104,8 @@ class Approval(
     ) = Approval(step, requestId, link, platform, name, code, token, peer, problem, pairing)
 }
 
-/** A paired device offers its list to this phone. [again]: it started the person's list again, and asks whether this phone follows. */
-data class Invitation(val peer: AccountPeer, val again: Boolean = false)
+/** A paired device offers its list to this phone. */
+data class Invitation(val peer: AccountPeer)
 
 /** A deleted copy that was this list's, and the call that puts it back. */
 class DeletedCopy(val revision: String, val deletedAt: Long, val devices: List<String>, val call: SignedCall)
@@ -136,11 +141,16 @@ data class AccountUiState(
     val pages: List<AccountPage> = emptyList(),
     val approval: Approval? = null,
     val invitation: Invitation? = null,
+
+    /** Devices that started the person's list again, and ask whether this phone follows. Each waits on a card, also while others do. */
+    val again: List<AccountPeer> = emptyList(),
     /** Asked to follow this phone to the list it started again, by device ID with their names. */
     val following: Map<String, String> = emptyMap(),
 
     /** Who made a new recovery key, until the person has read it. Empty: nobody knows. */
     val restartedBy: String? = null,
+
+    /** Waits on a card until it is answered. */
     val deleted: DeletedCopy? = null,
     val boxProblem: BoxProblem? = null,
     val conflict: Boolean = false,

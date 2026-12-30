@@ -175,4 +175,5 @@
     <string name="account_full_key">Начать заново</string>
     <string name="account_copy_sign_in">Войдите снова, чтобы сохранить копию в аккаунте.</string>
     <string name="account_problem_other_account">Это другой аккаунт. Войдите в тот, что уже используется на телефоне.</string>
+    <string name="account_added_on">Добавлено %1$s</string>
 </resources>

@@ -75,4 +75,7 @@ internal fun requestTitle(platform: String?): Int = when (platform) {
 internal fun restartedTitle(context: Context, by: String): String =
     if (by.isEmpty()) context.getString(R.string.account_restarted) else context.getString(R.string.account_restarted_by, by)
 
+/** With the time, which tells a device added twice from itself. */
+internal fun accountTime(context: Context, at: Long): String = DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
+
 internal fun accountDay(context: Context, at: Long): String = DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE)

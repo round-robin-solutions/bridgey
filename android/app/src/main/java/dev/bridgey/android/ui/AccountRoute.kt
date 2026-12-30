@@ -54,7 +54,7 @@ internal fun AccountRoute(controller: AccountController, nearby: List<AccountNea
     fun back() {
         if (!controller.back()) onClose()
     }
-    PageBackHandler(enabled = state.pages.isNotEmpty() || state.approval != null || state.invitation != null || state.deleted != null || state.keyFirst, onBack = ::back)
+    PageBackHandler(enabled = state.pages.isNotEmpty() || state.approval != null || state.invitation != null || state.keyFirst, onBack = ::back)
     LaunchedEffect(controller) { controller.loadOffer() }
     LifecycleResumeEffect(controller) {
         controller.resumed()
@@ -94,7 +94,7 @@ internal fun AccountRoute(controller: AccountController, nearby: List<AccountNea
             openStartsAgain = controller::openStartsAgain,
             startAgain = controller::startListAgain,
             openStartClean = controller::openStartClean,
-            keepDevice = controller::keepDevice,
+            keepEntry = controller::keepEntry,
             restore = controller::acceptRestore,
             askPaired = controller::askPaired,
             askNearby = onAskNearby,
@@ -113,6 +113,9 @@ internal fun AccountRoute(controller: AccountController, nearby: List<AccountNea
             approveQuestion = controller::answerQuestion,
             closeApproval = controller::closeApproval,
             answerInvitation = controller::answerInvitation,
+            openAgain = controller::openAgain,
+            answerAgain = controller::answerAgain,
+            openDeleted = controller::openDeleted,
             add = controller::addPaired,
             remove = controller::remove,
             stayBrought = controller::stayBrought,

@@ -36,6 +36,7 @@ import dev.bridgey.android.R
 import dev.bridgey.android.account.AccountMember
 import dev.bridgey.android.account.AccountPage
 import dev.bridgey.android.account.AccountPaired
+import dev.bridgey.android.account.AccountPeer
 import dev.bridgey.android.account.AccountPhase
 import dev.bridgey.android.account.AccountProblem
 import dev.bridgey.android.account.AccountScope
@@ -48,6 +49,7 @@ import dev.bridgey.android.account.Invitation
 import dev.bridgey.android.account.JoinStep
 import dev.bridgey.android.account.RecoveryState
 import dev.bridgey.android.account.accountDay
+import dev.bridgey.android.account.accountTime
 import dev.bridgey.android.account.requestTitle
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.tabContentTransform
@@ -85,7 +87,7 @@ class AccountActions(
     val openStartsAgain: () -> Unit = {},
     val startAgain: () -> Unit = {},
     val openStartClean: () -> Unit = {},
-    val keepDevice: (String, Boolean) -> Unit = { _, _ -> },
+    val keepEntry: (String, Boolean) -> Unit = { _, _ -> },
     val restore: () -> Unit = {},
     val askPaired: (String) -> Unit = {},
     val askNearby: (String) -> Unit = {},
@@ -99,6 +101,9 @@ class AccountActions(
     val approveQuestion: (AccountScope) -> Unit = {},
     val closeApproval: () -> Unit = {},
     val answerInvitation: (Boolean) -> Unit = {},
+    val openAgain: (AccountPeer) -> Unit = {},
+    val answerAgain: (Boolean) -> Unit = {},
+    val openDeleted: () -> Unit = {},
     val add: (String) -> Unit = {},
     val remove: (String) -> Unit = {},
     val stayBrought: (String, Boolean) -> Unit = { _, _ -> },
@@ -131,7 +136,6 @@ private fun shown(state: AccountUiState): Shown {
         state.keyFirst || page is AccountPage.SignInAgain -> Shown(page, page::class.simpleName.orEmpty(), 100)
         approval != null -> Shown(approval, "approval:${approval.step}", 100)
         invitation != null -> Shown(invitation, "invitation", 100)
-        state.deleted != null -> Shown(state.deleted, "deleted", 100)
         page is AccountPage.Join -> Shown(page, "join:${page.step::class.simpleName}", state.pages.size)
         else -> Shown(page, page::class.simpleName.orEmpty(), state.pages.size)
     }
@@ -146,8 +150,7 @@ fun AccountScreen(state: AccountUiState, actions: AccountActions, nearby: List<A
     ) { now ->
         when (val what = now.what) {
             is Approval -> ApprovalPage(what, state, actions)
-            is DeletedCopy -> DeletedPage(what, state, actions)
-            is Invitation -> if (what.again) StartedAgainPage(what, state, actions) else AccountFrame(
+            is Invitation -> AccountFrame(
                 stringResource(R.string.account_invited_title, what.peer.name), deviceIcon(what.peer.platform), Tint.BLUE, actions.back, busy = state.busy,
                 footer = {
                     TwoAnswers(stringResource(R.string.account_not_me), { actions.answerInvitation(false) }, stringResource(R.string.account_add), { actions.answerInvitation(true) }, warning = true)
@@ -186,6 +189,8 @@ private fun Page(page: AccountPage, state: AccountUiState, actions: AccountActio
         )
         is AccountPage.NewKey -> KeyPage(page.key, state, actions)
         AccountPage.PresentKey -> PresentKeyPage(state, actions)
+        is AccountPage.StartedAgain -> StartedAgainPage(page.from, state, actions)
+        is AccountPage.Deleted -> DeletedPage(page.copy, state, actions)
         AccountPage.StartsAgain -> AccountFrame(
             stringResource(R.string.account_starts_title), BridgeyIcons.Devices, Tint.BLUE, actions.back, detail = stringResource(R.string.account_starts_detail), busy = state.busy,
             footer = {
@@ -239,6 +244,7 @@ private fun StartPage(state: AccountUiState, actions: AccountActions) {
         stringResource(if (listed) R.string.account_make else if (state.restoring) R.string.account_restore_title else R.string.account_start_title),
         BridgeyIcons.Devices, Tint.BLUE, actions.back, detail = reason?.let { stringResource(it) }, busy = state.busy,
     ) {
+        QuestionCards(state, actions)
         if (state.service && state.offer.google) ProviderButton(R.string.account_google, R.drawable.ic_google, tinted = false, enabled = !state.busy, onClick = actions.google)
         if (!listed) ProviderButton(R.string.account_tailscale, R.drawable.ic_tailscale, tinted = true, enabled = !state.busy, onClick = actions.tailscale)
         if (state.service) {
@@ -424,7 +430,15 @@ private fun StartCleanPage(page: AccountPage.StartClean, state: AccountUiState, 
             TwoAnswers(stringResource(R.string.action_cancel), actions.back, stringResource(R.string.account_starts_yes), actions.restore, enabled = !state.busy)
         },
     ) {
-        TickRows(page.devices + page.removed, { it.deviceId in page.keep }, enabled = !state.busy, removed = page.removed.mapTo(HashSet()) { it.deviceId }, actions.keepDevice)
+        val context = LocalContext.current
+        TickRows(
+            page.devices + page.removed, { it.entry in page.keep }, enabled = !state.busy,
+            detail = { device ->
+                val added = if (device.addedAt > 0) stringResource(R.string.account_added_on, accountTime(context, device.addedAt)) else null
+                val off = if (device in page.removed) stringResource(R.string.account_was_removed) else null
+                listOfNotNull(added, off).joinToString(". ").ifEmpty { null }
+            },
+        ) { device, on -> actions.keepEntry(device.entry, on) }
     }
 }
 
@@ -438,20 +452,44 @@ private fun BroughtPage(page: AccountPage.Brought, state: AccountUiState, action
             Problem(state, actions)
             TwoAnswers(stringResource(R.string.action_cancel), actions.back, stringResource(R.string.account_remove), actions.removeBrought, enabled = !state.busy)
         },
-    ) { TickRows(page.devices, { it.deviceId !in page.stay }, enabled = !state.busy) { id, on -> actions.stayBrought(id, !on) } }
+    ) { TickRows(page.devices, { it.deviceId !in page.stay }, enabled = !state.busy) { device, on -> actions.stayBrought(device.deviceId, !on) } }
+}
+
+/** Questions that wait for the person, each on its own: one never hides another, and none opens by itself. */
+@Composable
+private fun QuestionCards(state: AccountUiState, actions: AccountActions, modifier: Modifier = Modifier) {
+    val count = state.again.size + if (state.deleted != null) 1 else 0
+    if (count == 0) return
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        state.deleted?.let { copy ->
+            ListRow(
+                groupShape(0, count), stringResource(R.string.account_deleted_title, accountDay(LocalContext.current, copy.deletedAt)), null, BridgeyIcons.Cloud, Tint.NEUTRAL,
+                onClick = actions.openDeleted, searchable = false,
+            ) { Chevron() }
+        }
+        state.again.forEachIndexed { index, peer ->
+            ListRow(
+                groupShape(count - state.again.size + index, count), stringResource(R.string.account_again_title, peer.name), null, deviceIcon(peer.platform), Tint.NEUTRAL,
+                onClick = { actions.openAgain(peer) }, searchable = false,
+            ) { Chevron() }
+        }
+    }
 }
 
 /** Devices with a tick each. */
 @Composable
-private fun TickRows(devices: List<AccountMember>, ticked: (AccountMember) -> Boolean, enabled: Boolean, removed: Set<String> = emptySet(), onTick: (String, Boolean) -> Unit) {
+private fun TickRows(
+    devices: List<AccountMember>, ticked: (AccountMember) -> Boolean, enabled: Boolean, detail: @Composable (AccountMember) -> String? = { null },
+    onTick: (AccountMember, Boolean) -> Unit,
+) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         devices.forEachIndexed { index, device ->
             val on = ticked(device)
             ListRow(
-                groupShape(index, devices.size), device.name, if (device.deviceId in removed) stringResource(R.string.account_was_removed) else null,
+                groupShape(index, devices.size), device.name, detail(device),
                 deviceIcon(device.platform), Tint.NEUTRAL, searchable = false, role = Role.Checkbox,
                 modifier = Modifier.semantics(mergeDescendants = true) { toggleableState = ToggleableState(on) },
-                onClick = if (enabled) ({ onTick(device.deviceId, !on) }) else null,
+                onClick = if (enabled) ({ onTick(device, !on) }) else null,
             ) { Checkbox(checked = on, onCheckedChange = null, enabled = enabled) }
         }
     }
@@ -492,19 +530,19 @@ private fun SignInAgainPage(page: AccountPage.SignInAgain, state: AccountUiState
 
 /** Somebody with a stolen device can send this too, so Join asks once more, and only the two buttons answer. */
 @Composable
-private fun StartedAgainPage(invitation: Invitation, state: AccountUiState, actions: AccountActions) {
-    var sure by remember(invitation) { mutableStateOf(false) }
-    val title = stringResource(R.string.account_again_title, invitation.peer.name)
+private fun StartedAgainPage(from: AccountPeer, state: AccountUiState, actions: AccountActions) {
+    var sure by remember(from) { mutableStateOf(false) }
+    val title = stringResource(R.string.account_again_title, from.name)
     AccountFrame(
-        title, deviceIcon(invitation.peer.platform), Tint.NEUTRAL, actions.back, detail = stringResource(R.string.account_again_detail), busy = state.busy,
+        title, deviceIcon(from.platform), Tint.NEUTRAL, actions.back, detail = stringResource(R.string.account_again_detail), busy = state.busy,
         footer = {
             Problem(state, actions)
-            TwoAnswers(stringResource(R.string.account_not_me), { actions.answerInvitation(false) }, stringResource(R.string.account_again_join), { sure = true }, enabled = !state.busy, warning = true)
+            TwoAnswers(stringResource(R.string.account_not_me), { actions.answerAgain(false) }, stringResource(R.string.account_again_join), { sure = true }, enabled = !state.busy, warning = true)
         },
     )
     if (sure) AlertDialog(
-        onDismissRequest = { sure = false }, title = { Text(stringResource(R.string.account_again_sure, invitation.peer.name)) },
-        confirmButton = { TextButton(onClick = { sure = false; actions.answerInvitation(true) }) { Text(stringResource(R.string.account_again_join), color = BridgeyTheme.colors.warn) } },
+        onDismissRequest = { sure = false }, title = { Text(stringResource(R.string.account_again_sure, from.name)) },
+        confirmButton = { TextButton(onClick = { sure = false; actions.answerAgain(true) }) { Text(stringResource(R.string.account_again_join), color = BridgeyTheme.colors.warn) } },
         dismissButton = { TextButton(onClick = { sure = false }) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
@@ -570,7 +608,7 @@ private fun JoinPage(step: JoinStep, state: AccountUiState, actions: AccountActi
         JoinStep.Check -> AccountFrame(
             stringResource(R.string.account_check_title), BridgeyIcons.VpnLock, Tint.BLUE, actions.back, detail = stringResource(R.string.account_check_detail),
             footer = { MainButton(stringResource(R.string.pairing_done), actions.close) },
-        )
+        ) { QuestionCards(state, actions) }
         is JoinStep.Done -> AccountFrame(
             if (step.deviceOnly) stringResource(R.string.account_done_one, step.name) else stringResource(R.string.account_done_title),
             BridgeyIcons.CheckCircle, Tint.GREEN, actions.back,
@@ -642,6 +680,7 @@ private fun ManagePage(state: AccountUiState, actions: AccountActions) {
         if (state.problem != null) item(key = "problem") {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Problem(state, actions) }
         }
+        if (state.deleted != null || state.again.isNotEmpty()) item(key = "questions") { QuestionCards(state, actions, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) }
         if (state.status.full) item(key = "full") {
             RowGroup(Modifier.padding(top = 16.dp)) {
                 row { shape ->
