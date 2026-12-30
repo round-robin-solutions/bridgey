@@ -6438,7 +6438,8 @@ final class PairingCoordinator: ObservableObject {
         // Never a guest or a restricted device; and one paired by link takes no part in relays.
         settingsSync.connectedPhones = { [weak self] in
             guard let self else { return [] }
-            return self.registry.connectedIDs.filter(self.meshPeers.syncs)
+            let mesh = self.meshPeers
+            return self.registry.connectedIDs.filter { mesh.syncs($0) }
         }
         settingsSync.relaysWith = { [weak self] id in self?.meshPeers.relays(id) ?? false }
         settingsSync.peerName = { [weak self] id in self?.settingsSyncPeerName(id) ?? "" }
