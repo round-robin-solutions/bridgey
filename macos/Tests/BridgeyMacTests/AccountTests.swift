@@ -441,34 +441,70 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(told.count, 1)
     }
 
-    /// Without the present key: the deletion is signed on the old list and sent only once the new key is saved.
-    func testANewListKeepsTheOldBoxUntilTheKeyIsSaved() async throws {
-        let world = World(), host = Host()
+    private func startAgain(_ world: World) {
+        let call = signature("old").merging(["method": "DELETE", "path": "/v1/account", "body": #"{"revision":"old"}"#]) { $1 }
         world.service["GET /v1/box"] = [(200, ["revision": "old", "box": "b"]), (404, ["error": "no_box"])]
         world.service["DELETE /v1/account"] = [(204, [:])]
         world.service["PUT /v1/box"] = [(200, ["revision": "new"])]
-        world.core["box.call"] = signature()
+        world.core["box.read"] = ["earlier": true, "call": call]
+        world.core["box.write"] = ["write": ["body": "{}", "writer": "w", "signature": "sig"]]
+        world.status = ["state": "on", "via": ["account"], "recovery": "set", "write": true, "startedAgain": true]
+    }
+
+    private func toService(_ world: World) -> [String] { world.log.filter { $0.contains("/v1/") } }
+
+    /// Without the present key: the earlier list's box goes only once the new key is saved, and then without another question.
+    func testANewListKeepsTheOldBoxUntilTheKeyIsSaved() async throws {
+        let world = World(), host = Host()
         world.core["recovery.new"] = ["recoveryKey": "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345",
-                                      "status": ["state": "on", "via": ["account"], "recovery": "unsaved", "write": true]]
+                                      "status": ["state": "on", "via": ["account"], "recovery": "unsaved", "write": true, "startedAgain": true]]
         let account = try listed(world, host)
         account.askNewList()
         account.startNewList()
         try await until("shows the key") { if case .key = account.step { !account.busy } else { false } }
-        XCTAssertEqual(world.log.suffix(3), ["box.call", "lock", "recovery.new"], "signed before this Mac leaves the old list")
-        XCTAssertEqual(world.asked["box.call"]?["body"] as? String, #"{"revision":"old"}"#)
-        XCTAssertFalse(world.log.contains("DELETE /v1/account"))
-        XCTAssertTrue(account.store.record.replacesBox)
+        XCTAssertEqual(toService(world), [], "stopping here loses nothing")
 
-        world.log = []
-        world.status = ["state": "on", "via": ["account"], "recovery": "set", "write": true]
-        world.core["box.write"] = ["write": ["body": "{}", "writer": "w", "signature": "sig"]]
+        startAgain(world)
         XCTAssertTrue(account.keySaved(lastFour: "2345"))
         try await until("writes the first box") { account.store.record.revision == "new" }
-        XCTAssertEqual(world.log.filter { $0.contains("/v1/") || $0 == "recovery.saved" }, ["recovery.saved", "DELETE /v1/account", "GET /v1/box", "PUT /v1/box"])
+        XCTAssertEqual(toService(world), ["GET /v1/box", "DELETE /v1/account", "GET /v1/box", "PUT /v1/box"])
         let delete = try XCTUnwrap(world.requests.first { $0.httpMethod == "DELETE" })
-        XCTAssertEqual(delete.value(forHTTPHeaderField: "Bridgey-Writer"), "w")
-        XCTAssertEqual(delete.value(forHTTPHeaderField: "Bridgey-Signature"), "sig")
-        XCTAssertFalse(account.store.record.replacesBox)
+        XCTAssertEqual(delete.value(forHTTPHeaderField: "Bridgey-Writer"), "old")
+        XCTAssertNil(account.earlier)
+    }
+
+    /// Closed in between: the core still knows whose box it is, so the person is asked, and nothing goes by itself.
+    func testAfterARestartTheEarlierListIsReplacedOnlyOnAYes() async throws {
+        let world = World(), host = Host()
+        startAgain(world)
+        let account = try listed(world, host)
+        account.wake(opened: true)
+        try await until("offers it") { AccountDisplay(account).earlier }
+        XCTAssertEqual(toService(world).filter { !$0.contains("approvals") }, ["GET /v1/box"])
+        XCTAssertNil(account.store.record.revision, "it is not this list's")
+        XCTAssertNil(account.step)
+
+        account.replaceEarlier()
+        try await until("writes the first box") { account.store.record.revision == "new" && !account.busy }
+        XCTAssertEqual(world.requests.filter { $0.httpMethod == "DELETE" }.map { $0.value(forHTTPHeaderField: "Bridgey-Writer") }, ["old"])
+        XCTAssertFalse(AccountDisplay(account).earlier)
+        XCTAssertNil(account.step, "no fresh sign-in")
+    }
+
+    /// Somebody wrote it meanwhile: nothing unseen is deleted, and it is asked about again.
+    func testAnEarlierListThatChangedIsAskedAboutAgain() async throws {
+        let world = World(), host = Host()
+        startAgain(world)
+        world.service["GET /v1/box"] = [(200, ["revision": "old", "box": "b"])]
+        world.service["DELETE /v1/account"] = [(412, ["error": "changed"])]
+        let account = try listed(world, host)
+        account.wake(opened: true)
+        try await until("offers it") { account.earlier != nil }
+        account.replaceEarlier()
+        try await until("reads it again") { !account.busy }
+        XCTAssertNotNil(account.earlier)
+        XCTAssertEqual(world.log.filter { $0 == "DELETE /v1/account" }.count, 1, "never without its signature")
+        XCTAssertFalse(world.log.contains("PUT /v1/box"))
     }
 
     /// A thief can send it too, so it waits in Settings and nothing is answered by itself.

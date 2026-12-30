@@ -116,6 +116,7 @@ struct AccountDisplay: Equatable {
     var notices: [AccountNotice] = []
     /// The device that started again and asks this Mac along.
     var invitedBy: String?
+    var earlier = false
     var deleted: AccountDeletedBox?
     var boxGone = false
     var boxRefused = false
@@ -147,6 +148,7 @@ struct AccountDisplay: Equatable {
         doubles = account.trust.doubles
         near = account.near
         if case let .again(_, name, _) = account.invitation { invitedBy = name }
+        earlier = account.earlier != nil
         deleted = account.deleted
         boxGone = account.boxGone
         boxRefused = account.boxRefused
@@ -180,6 +182,7 @@ struct AccountActions {
     var meet: (AccountNear) -> Void = { _ in }
     var openInvitation: () -> Void = {}
     var openDeleted: () -> Void = {}
+    var replaceEarlier: () -> Void = {}
     var finishBox: () -> Void = {}
     var useKey: () -> Void = {}
     var makeNewBox: () -> Void = {}
@@ -199,7 +202,7 @@ extension AccountController {
                        signOut: { [weak self] in self?.signOut() }, newKey: { [weak self] in self?.askNewKey() },
                        showKey: { [weak self] in self?.showKey() }, meet: { [weak self] in self?.meet($0) },
                        openInvitation: { [weak self] in self?.openInvitation() }, openDeleted: { [weak self] in self?.openDeleted() },
-                       finishBox: { [weak self] in self?.finishBox() },
+                       replaceEarlier: { [weak self] in self?.replaceEarlier() }, finishBox: { [weak self] in self?.finishBox() },
                        useKey: { [weak self] in self?.useRecoveryKey() }, makeNewBox: { [weak self] in self?.makeNewBox() },
                        saveCopy: { [weak self] in self?.saveCopy() }, delete: { [weak self] in self?.askDeleteAccount() },
                        closeNotice: { [weak self] in self?.dismissNotice($0) })
@@ -394,6 +397,11 @@ struct AccountCard: View {
         if display.status.full {
             alert(L10n.text("account.alert.full", fallback: "Your list is full. Remove the device that is filling it, or start again with your recovery key.")) {
                 button(AccountText.useKey, actions.useKey)
+            }
+        }
+        if display.earlier {
+            alert(L10n.text("account.alert.earlier", fallback: "This account still has your earlier list. Replace it?")) {
+                button(L10n.text("account.alert.earlier.fix", fallback: "Replace It"), actions.replaceEarlier)
             }
         }
         if display.boxWaits {

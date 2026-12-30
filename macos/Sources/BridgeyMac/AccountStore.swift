@@ -46,8 +46,6 @@ struct AccountRecord: Codable, Equatable {
     var wentBackAt: Int64?
     /// When the person last gave their password or used Google here (ms). A refresh never changes it.
     var signedInAt: Int64?
-    /// This Mac started a list of its own, and the account still has the box of the one before.
-    var replacesBox = false
     /// When the reminder to save the recovery key was last shown (ms).
     var remindedAt: Int64?
 
@@ -65,7 +63,6 @@ struct AccountRecord: Codable, Equatable {
         notices = (try? c.decodeIfPresent([AccountNotice].self, forKey: .notices)) ?? []
         wentBackAt = try c.decodeIfPresent(Int64.self, forKey: .wentBackAt)
         signedInAt = try c.decodeIfPresent(Int64.self, forKey: .signedInAt)
-        replacesBox = try c.decodeIfPresent(Bool.self, forKey: .replacesBox) ?? false
         remindedAt = try c.decodeIfPresent(Int64.self, forKey: .remindedAt)
     }
 }

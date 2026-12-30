@@ -2324,6 +2324,8 @@
 "account.again.detail" = "Only say yes if you did this yourself.";
 "account.again.signIn" = "Sign in again";
 "account.again.title" = "%@ started your devices again. Join?";
+"account.alert.earlier" = "This account still has your earlier list. Replace it?";
+"account.alert.earlier.fix" = "Replace It";
 "account.alert.full" = "Your list is full. Remove the device that is filling it, or start again with your recovery key.";
 "account.alert.gone" = "The account has no copy of your list";
 "account.alert.gone.fix" = "Make a New Copy";
