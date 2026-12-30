@@ -27,7 +27,7 @@ pub const STORAGE_KEY: &str = "send-resume";
 /// writing the list.
 pub const CONFIRMING_KEY: &str = "send-confirming";
 /// More than this many files are sent as before, but only the first of them outlive a restart.
-pub const MAX_ITEMS: usize = 1_000;
+pub(crate) const MAX_ITEMS: usize = 1_000;
 const MAX_CANCELS: usize = 200;
 /// The list is written this long after a change, so queueing a thousand files writes it a few times.
 const SAVE_DELAY: Duration = Duration::from_millis(250);

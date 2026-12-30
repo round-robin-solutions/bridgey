@@ -16,26 +16,26 @@ pub const TEXT: &str = "guest.text";
 pub const TEXT_ACK: &str = "guest.text.ack";
 pub const WAIT: &str = "guest.wait";
 
-pub const HOUR_MS: u64 = 3_600_000;
+pub(crate) const HOUR_MS: u64 = 3_600_000;
 /// The longest a guest link lasts from now, also after Extend.
-pub const MAX_MS: u64 = 24 * HOUR_MS;
+pub(crate) const MAX_MS: u64 = 24 * HOUR_MS;
 /// A file already moving at the end time may finish within this. Nothing new starts, and it is never extended.
-pub const GRACE_MS: u64 = 120_000;
+pub(crate) const GRACE_MS: u64 = 120_000;
 /// How far a clock may be behind the last time this device saw before a restart counts as "the clock moved back".
-pub const CLOCK_SLACK_MS: u64 = 120_000;
+pub(crate) const CLOCK_SLACK_MS: u64 = 120_000;
 /// The largest file, the most files and the most bytes a guest may send during one guest link.
-pub const MAX_FILE: u64 = 2 << 30;
-pub const MAX_FILES: u32 = 200;
-pub const MAX_BYTES: u64 = 10 << 30;
+pub(crate) const MAX_FILE: u64 = 2 << 30;
+pub(crate) const MAX_FILES: u32 = 200;
+pub(crate) const MAX_BYTES: u64 = 10 << 30;
 /// Files waiting for the person's answer at once.
-pub const MAX_ASKS: usize = 4;
+pub(crate) const MAX_ASKS: usize = 4;
 /// How long the person has to answer; the sender waits a little longer (`guest.wait`).
-pub const ASK_WINDOW: Duration = Duration::from_secs(120);
-pub const ASK_WAIT: Duration = Duration::from_secs(130);
+pub(crate) const ASK_WINDOW: Duration = Duration::from_secs(120);
+pub(crate) const ASK_WAIT: Duration = Duration::from_secs(130);
 /// Links and texts together, in a minute.
-pub const MAX_NOTES_PER_MINUTE: usize = 20;
+pub(crate) const MAX_NOTES_PER_MINUTE: usize = 20;
 /// The text one `guest.text` carries, before encryption.
-pub const MAX_TEXT: usize = 32_768;
+pub(crate) const MAX_TEXT: usize = 32_768;
 
 /// Every kind a guest link carries, in either direction. Anything else is dropped where it arrives and never sent.
 const OPEN: [&str; 19] = [
