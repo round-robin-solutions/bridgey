@@ -152,13 +152,14 @@ public sealed class AccountService
     }
 
     /// <summary>Keeps the new refresh token before anything uses the access token that came with it.</summary>
-    private string Take(JsonNode? answer, JsonObject record)
+    /// <param name="of">The sign-in it renews, which has to be the one still there.</param>
+    private string Take(JsonNode? answer, JsonObject record, JsonObject? of = null)
     {
         if (Text(answer?["access_token"]) is not { } access) throw new AccountException("unavailable");
         if (Text(answer?["refresh_token"]) is { } refresh) record["refresh"] = refresh;
         if (Text(answer?["id_token"]) is { } id) record["id"] = id;
         if (record["refresh"] is null) throw new AccountException("unavailable");
-        Keep(record);
+        Keep(record, of);
         var seconds = answer?["expires_in"] is JsonValue v && v.TryGetValue<int>(out var s) ? s : 60;
         lock (_gate)
         {
@@ -191,13 +192,16 @@ public sealed class AccountService
                 if (_access is { } access && access != refused && DateTime.UtcNow < _accessUntil) return access;
             }
             var reply = await SendAsync(Form("/oauth2/token", ("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", Client), ("resource", _box)), cancel).ConfigureAwait(false);
+            // Signed out meanwhile, or signed in anew: this answer belongs to a sign-in that is over, and saving it would look
+            // like a stolen token to the service.
+            if (!ReferenceEquals(Kept, kept)) throw new AccountException("signed_out");
             if (Text(reply.Body?["error"]) == "invalid_grant")
             {
                 Forget();
                 Ended?.Invoke();
                 throw new AccountException("signed_out");
             }
-            return Take(Expect(reply), (JsonObject)kept.DeepClone());
+            return Take(Expect(reply), (JsonObject)kept.DeepClone(), kept);
         }
         finally { _refreshing.Release(); }
     }
@@ -407,12 +411,13 @@ public sealed class AccountService
         }
     }
 
-    private void Keep(JsonObject record)
+    private void Keep(JsonObject record, JsonObject? of)
     {
-        try { _store.Store(StoreKey, Encoding.UTF8.GetBytes(record.ToJsonString())); }
-        catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException) { throw new AccountException("storage"); }
         lock (_gate)
         {
+            if (of is not null && !ReferenceEquals(_kept, of)) throw new AccountException("signed_out");
+            try { _store.Store(StoreKey, Encoding.UTF8.GetBytes(record.ToJsonString())); }
+            catch (Exception e) when (e is CryptographicException or IOException or UnauthorizedAccessException) { throw new AccountException("storage"); }
             _kept = record;
             _loaded = true;
         }
@@ -425,8 +430,8 @@ public sealed class AccountService
             _kept = null;
             _loaded = true;
             _access = null;
+            try { _store.Remove(StoreKey); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
-        try { _store.Remove(StoreKey); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

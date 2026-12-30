@@ -56,6 +56,24 @@ public sealed class AccountServiceTests
 
     private static string Tokens(string access, string refresh) => $$"""{"access_token":"{{access}}","refresh_token":"{{refresh}}","expires_in":300}""";
 
+    /// <summary>Signed out while a refresh was on its way: its answer is dropped, not saved.</summary>
+    [Fact]
+    public async Task TheAnswerToARefreshIsDroppedOnceSignedOut()
+    {
+        _store.Store("signin", Encoding.UTF8.GetBytes("""{"refresh":"refresh-0","email":"a@example.test"}"""));
+        var service = Service();
+        _services.Answer = (call, _) =>
+        {
+            if (!call.EndsWith("/oauth2/token", StringComparison.Ordinal)) return (200, "{}");
+            service.SignOutAsync().GetAwaiter().GetResult();
+            return (200, Tokens("access-1", "refresh-1"));
+        };
+        var refused = await Assert.ThrowsAsync<AccountException>(() => service.BoxAsync(null));
+        Assert.Equal("signed_out", refused.Code);
+        Assert.False(service.SignedIn);
+        Assert.Null(_store.Load("signin"));
+    }
+
     [Fact]
     public async Task APasswordSignInBindsTheCodeToThisAppAndKeepsOnlyTheRefreshToken()
     {

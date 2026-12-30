@@ -270,6 +270,9 @@ final class AccountSession {
         // The same request again within 30 seconds gets the same answer, so one lost on the way costs nothing.
         let answer: AccountHTTP.Answer
         do { answer = try await token(form) } catch AccountFault.offline { answer = try await token(form) }
+        // Signed out meanwhile, or signed in anew: this answer belongs to a sign-in that is over, and saving it would look like
+        // a stolen token to the service.
+        guard store.tokens?.refresh == refresh else { throw AccountFault.signedOut }
         if answer.status == 200 { return try keep(answer) }
         guard answer.error == "invalid_grant" else { throw fault(answer) }
         ended()

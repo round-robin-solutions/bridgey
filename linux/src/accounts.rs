@@ -346,16 +346,22 @@ impl Service {
         }
         let refresh = text(&kept, "refresh").ok_or("signed_out")?;
         let reply = self.send(self.form("/oauth2/token", &[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", CLIENT), ("resource", &self.boxes)]))?;
+        // Signed out meanwhile, or signed in anew: this answer belongs to a sign-in that is over, and saving it would look like
+        // a stolen token to the service.
+        if self.kept.lock().unwrap().as_ref() != Some(&kept) {
+            return Err("signed_out".into());
+        }
         if reply.body["error"] == "invalid_grant" {
             self.forget();
             self.ended.store(true, Ordering::Relaxed);
             return Err("signed_out".into());
         }
-        self.take(&expect(reply)?, kept)
+        self.take(&expect(reply)?, kept.clone(), Some(&kept))
     }
 
-    /// Keeps the new refresh token before anything uses the access token that came with it.
-    fn take(&self, answer: &Value, mut record: Value) -> Result<String, String> {
+    /// Keeps the new refresh token before anything uses the access token that came with it. `of`: the sign-in it renews, which
+    /// has to be the one still there.
+    fn take(&self, answer: &Value, mut record: Value, of: Option<&Value>) -> Result<String, String> {
         let access = text(answer, "access_token").ok_or("unavailable")?;
         for (from, to) in [("refresh_token", "refresh"), ("id_token", "id")] {
             if let Some(v) = text(answer, from) {
@@ -365,15 +371,22 @@ impl Service {
         if !record["refresh"].is_string() {
             return Err("unavailable".into());
         }
-        self.store.store(STORE_KEY, record.to_string().as_bytes()).map_err(|_| "storage")?;
-        *self.kept.lock().unwrap() = Some(record);
+        {
+            let mut kept = self.kept.lock().unwrap();
+            if of.is_some() && kept.as_ref() != of {
+                return Err("signed_out".into());
+            }
+            self.store.store(STORE_KEY, record.to_string().as_bytes()).map_err(|_| "storage")?;
+            *kept = Some(record);
+        }
         let seconds = answer["expires_in"].as_u64().unwrap_or(60).saturating_sub(30);
         *self.access.lock().unwrap() = Some((access.clone(), Instant::now() + Duration::from_secs(seconds)));
         Ok(access)
     }
 
     fn forget(&self) {
-        *self.kept.lock().unwrap() = None;
+        let mut kept = self.kept.lock().unwrap();
+        *kept = None;
         *self.access.lock().unwrap() = None;
         let _ = self.store.remove(STORE_KEY);
     }
@@ -467,7 +480,7 @@ impl Service {
         ))?)?;
         let email = text(&answer, "id_token").map(|t| email_in(&t)).unwrap_or_default();
         *self.revision.lock().unwrap() = None;
-        self.take(&answer, json!({"email": email, "browser": browser})).map(|_| ())
+        self.take(&answer, json!({"email": email, "browser": browser}), None).map(|_| ())
     }
 
     /// Ends this sign-in here in any case, and at the service when it can be reached.
@@ -743,6 +756,24 @@ mod tests {
         assert!(s.signed_in());
         assert_eq!(s.read_box(None), Err("signed_out".into()));
         assert!(!s.signed_in() && s.take_ended() && !s.take_ended());
+        assert_eq!(s.store.load(STORE_KEY).unwrap(), None);
+    }
+
+    /// Signed out while a refresh was on its way: its answer is dropped, not saved.
+    #[test]
+    fn the_answer_to_a_refresh_is_dropped_once_signed_out() {
+        let there: Arc<std::sync::OnceLock<std::sync::Weak<Service>>> = Arc::default();
+        let inside = there.clone();
+        let (s, _) = service(true, move |call, _| {
+            if call.ends_with("token") {
+                inside.get().and_then(std::sync::Weak::upgrade).unwrap().forget();
+            }
+            (200, tokens())
+        });
+        let s = Arc::new(s);
+        there.set(Arc::downgrade(&s)).unwrap();
+        assert_eq!(s.read_box(None), Err("signed_out".into()));
+        assert!(!s.signed_in() && !s.take_ended());
         assert_eq!(s.store.load(STORE_KEY).unwrap(), None);
     }
 
