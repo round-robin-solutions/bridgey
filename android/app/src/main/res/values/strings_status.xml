@@ -43,7 +43,9 @@
     <string name="file_status_cancelled">Transfer cancelled</string>
     <string name="file_status_cancelled_by">%1$s cancelled the transfer</string>
     <string name="file_status_interrupted">File transfer interrupted</string>
-    <string name="file_status_interrupted_retry">Transfer interrupted. Reconnect to retry.</string>
+    <string name="file_status_interrupted_retry">Interrupted</string>
+    <string name="file_status_waiting_to_continue">Waiting to continue</string>
+    <string name="file_status_continuing">Continuing from %1$s</string>
     <string name="file_status_write_failed">Could not write the file</string>
     <string name="file_status_verify_failed">File verification failed</string>
     <string name="file_notification_cancel">Cancel this file</string>

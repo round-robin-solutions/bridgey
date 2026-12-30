@@ -62,6 +62,7 @@ class LocalDataResetTest {
         ResetRoot.NO_BACKUP to "folder-sends/def.plan",
         // Files waiting for a computer, and copies the share sheet kept for them.
         ResetRoot.NO_BACKUP to "waiting-files.json",
+        ResetRoot.NO_BACKUP to "late-cancels.json",
         ResetRoot.FILES to "shared-files/6f0c/photo.jpg",
         ResetRoot.NO_BACKUP to "document-index.json",
         ResetRoot.NO_BACKUP to "connect-core-state.json",

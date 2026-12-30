@@ -46,7 +46,10 @@ pub enum Event {
     /// Saved at `path` (incoming), or saved by the other device (outgoing). `name` is the name it was saved under.
     FileDone { transfer: u64, device_id: String, incoming: bool, name: String, path: Option<String>, size: u64 },
     /// `reason`: rejected (Files is off there), cancelled, cancelled_remote, not_accepted, not_confirmed, stalled,
-    /// verification_failed, unreadable, changed, storage, invalid, not_connected, interrupted, stopped.
+    /// verification_failed, unreadable, changed, storage, invalid, not_connected, interrupted, stopped, expired (it waited
+    /// 24 hours to go on) or waiting. `waiting` is not the end: the connection dropped or the app restarted, and the same
+    /// transfer goes on by itself when the device is back. `FileProgress` follows then, starting at the bytes that were
+    /// already there; `retry_file` tries now and `cancel_file` gives it up on both devices.
     FileFailed { transfer: u64, device_id: String, incoming: bool, name: String, reason: String },
     /// A link from a device, for the person to open or dismiss; never opened by the library. `open`: the device asked
     /// for it to open at once, this device's Open links right away is on, and it is not too soon after the last one,

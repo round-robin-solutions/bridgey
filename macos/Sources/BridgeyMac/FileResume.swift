@@ -234,6 +234,8 @@ struct ResumeRecord: Codable, Equatable {
     var name: String
     /// When it last grew or was kept (Unix ms).
     var updated: Int64
+    /// The transfer that wrote it last, so a files.cancel that comes later finds it.
+    var transfer: String? = nil
 
     var directoryURL: URL { URL(fileURLWithPath: dir, isDirectory: true) }
     var partURL: URL { directoryURL.appendingPathComponent(part) }
@@ -370,6 +372,13 @@ struct ResumeStore {
         return records.count != before
     }
 
+    /// The device that sent it cancelled it after the connection dropped: the partial goes. Returns the part files to delete.
+    mutating func drop(peer: String, transfer: String) -> [URL] {
+        let peer = peer.lowercased()
+        let inUse = claimed
+        return take { inUse.contains($0.key) || $0.peer != peer || $0.transfer != transfer }
+    }
+
     /// The device was forgotten: its partials go. Returns the part files to delete.
     mutating func forget(peer: String) -> [URL] {
         let peer = peer.lowercased()
@@ -420,6 +429,11 @@ final class ResumePartials {
     /// Never deletes the part file itself: the transfer does when it lets the partial go.
     func release(_ part: URL, keep: Bool) {
         if store.release(part, keep: keep) { changed([]) }
+    }
+
+    func drop(peer: String, transfer: String) {
+        let gone = store.drop(peer: peer, transfer: transfer)
+        if !gone.isEmpty { changed(gone) }
     }
 
     func forget(peer: String) {

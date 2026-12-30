@@ -116,6 +116,13 @@ class MediaStoreTreeStore(private val resolver: ContentResolver) : TreeStore {
     override fun openOutput(fileId: String): OutputStream =
         resolver.openOutputStream(Uri.parse(fileId), "w") ?: throw IOException("open failed")
 
+    override fun openPart(fileId: String): OutputStream =
+        resolver.openFileDescriptor(Uri.parse(fileId), "rw")?.let(::DescriptorOutput) ?: throw IOException("open failed")
+
+    // Never "w", which may empty the file.
+    override fun openAgain(fileId: String, length: Long): OutputStream? =
+        resolver.openFileDescriptor(Uri.parse(fileId), "rw")?.let { DescriptorOutput.again(it, length) }
+
     override fun rename(id: String, name: String): String {
         val values = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name) }
         if (resolver.update(Uri.parse(id), values, null, null) < 1) throw IOException("rename failed")

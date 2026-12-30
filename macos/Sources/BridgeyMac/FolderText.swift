@@ -43,6 +43,8 @@ enum FolderText {
         String(format: L10n.text(key, fallback: fallback), arguments: values)
     }
 
+    static var waiting: String { L10n.text("transfers.waiting", fallback: "Waiting to continue") }
+
     static func bytes(_ value: Int64) -> String { ByteCountFormatter.string(fromByteCount: max(0, value), countStyle: .file) }
 
     static func number(_ value: Int) -> String {
@@ -127,6 +129,10 @@ enum FolderText {
                 }
                 return format("folders.status.asking", "The folder already exists on %1$@. Answer on this Mac (%2$@)", phone, countdown(until: deadline, now: now))
             case .sending:
+                // Until the first speed: how much was there already.
+                if summary.progress.alreadyThere > 0, summary.progress.bytesPerSecond < 1 {
+                    return format("transfers.continuing", "Continuing from %@", bytes(summary.progress.alreadyThere))
+                }
                 return progressLine(summary.progress)
             case .completing:
                 return format("folders.status.completing", "Finishing on %@\u{2026}", phone)
@@ -136,8 +142,7 @@ enum FolderText {
                 return summary.endText ?? progressLine(summary.progress)
             }
         case .interrupted:
-            if summary.incoming { return summary.endText ?? format("folders.status.interruptedIncoming", "Interrupted, resumes when %@ sends it again", phone) }
-            return summary.endText ?? format("folders.status.interrupted", "Interrupted, resumes when %@ reconnects", phone)
+            return summary.endText ?? waiting
         case .done, .incomplete:
             return summary.endText ?? progressLine(summary.progress)
         }
@@ -172,7 +177,7 @@ enum FolderText {
         case .questionTimedOut:
             return L10n.text("folders.end.questionTimeout", fallback: "Cancelled: nobody answered on this Mac")
         case .interrupted:
-            return format("folders.status.interrupted", "Interrupted, resumes when %@ reconnects", phone)
+            return waiting
         }
     }
 

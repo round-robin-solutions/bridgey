@@ -156,7 +156,8 @@ struct LocalDataLocations {
         case .codeModel: [support.appendingPathComponent("Models", isDirectory: true)]
         case .clipboardCache: [support.appendingPathComponent("ClipboardCache", isDirectory: true)]
         // Folders this Mac sends (FolderTransfers) and receives from phones (FolderReceives, Files 2.0).
-        case .folderJournals: [support.appendingPathComponent("FolderTransfers", isDirectory: true),
+        case .folderJournals: [support.appendingPathComponent(LateCancels.fileName),
+                               support.appendingPathComponent("FolderTransfers", isDirectory: true),
                                support.appendingPathComponent("FolderReceives", isDirectory: true)]
         case .otherCaches: [caches]
         case .settings: []

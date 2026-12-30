@@ -20,10 +20,17 @@ pub enum Codes {
 }
 
 impl Peer {
+    /// Interrupted sends end here as `interrupted`, so a test decides itself what goes again and when.
     pub fn start(name: &str, storage: Arc<dyn Storage>, port: u16, codes: Codes) -> Peer {
+        Peer::start_with(name, storage, port, codes, false)
+    }
+
+    /// `auto_resume` as the apps have it: interrupted sends go on by themselves.
+    pub fn start_with(name: &str, storage: Arc<dyn Storage>, port: u16, codes: Codes, auto_resume: bool) -> Peer {
         let mut config = Config::new(name, "linux");
         config.port = port;
         config.discovery = false;
+        config.auto_resume = auto_resume;
         let client = Arc::new(Client::start(config, storage).expect("client starts"));
         let log: Arc<(Mutex<Vec<Event>>, Condvar)> = Arc::default();
         let pump = {

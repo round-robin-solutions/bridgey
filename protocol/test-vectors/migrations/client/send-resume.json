@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "files": [
+  {"id": "0b1e2d3c-4f5a-4687-9a1b-2c3d4e5f6a01", "peer": "7e57d00d-0000-4000-8000-0000000000aa", "path": "/home/sample/film.mov", "name": "film.mov", "mime": "video/quicktime", "size": 6303801, "updated": 1798600000000, "wire": "6d1f2c3b-4a59-4687-9a1b-2c3d4e5f6a7b"},
+  {"id": "0b1e2d3c-4f5a-4687-9a1b-2c3d4e5f6a02", "peer": "7e57d00d-0000-4000-8000-0000000000aa", "path": "/home/sample/list.txt", "name": "../../etc/passwd", "mime": "text/plain", "size": 12, "updated": 1798600000000, "wire": ""},
+  {"id": "0b1e2d3c-4f5a-4687-9a1b-2c3d4e5f6a03", "peer": "7e57d00d-0000-4000-8000-0000000000aa", "path": "relative/file.txt", "name": "file.txt", "mime": "text/plain", "size": 12, "updated": 1798600000000, "wire": ""},
+  {"id": "not an id", "peer": "7e57d00d-0000-4000-8000-0000000000aa", "path": "/home/sample/a", "name": "a", "mime": "text/plain", "size": 1, "updated": 1798600000000, "wire": ""},
+  {"id": "0b1e2d3c-4f5a-4687-9a1b-2c3d4e5f6a04", "peer": "7e57d00d-0000-4000-8000-0000000000aa", "path": "/home/sample/b", "name": "b", "mime": "text/plain", "size": -1, "updated": 1798600000000, "wire": ""}
+ ],
+ "cancels": [
+  {"peer": "7e57d00d-0000-4000-8000-0000000000bb", "folder": true, "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f", "at": 1798600000000},
+  {"peer": "7e57d00d-0000-4000-8000-0000000000bb", "folder": "yes", "id": "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e60", "at": 1798600000000}
+ ]
+}

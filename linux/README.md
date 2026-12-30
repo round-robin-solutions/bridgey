@@ -8,7 +8,7 @@ away from home. It keeps running in the background, with an icon in the tray whe
 Files go from a device card's **Send files**, by dragging them onto the window or a card, from the tray menu, or from
 the file manager: **Send to Bridgey** in Files (Nautilus) and Nemo (right-click, **Scripts**) and in Dolphin. Received
 files go to Downloads/Bridgey (Settings > Sharing > Files changes it) and are never overwritten. A file that breaks off
-continues from where it stopped the next time it is sent. Folders can't be sent yet.
+goes on from where it stopped when the device is back within 24 hours, also after a restart. Folders can't be sent yet.
 
 Messages, the Calls window, Phone files and the phone's screen are not here yet. rust/client already has the desktop
 side of each (`sms.rs`, `calls.rs`, `phone_files.rs`, `screen.rs`), so what is missing is their pages.

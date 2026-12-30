@@ -303,6 +303,27 @@ enum FolderScanner {
 enum FolderHasher {
     static let readSize = 1024 * 1024
 
+    /// A folder that goes on: every file but the `done` ones as it is now. One whose size or change time moved is read again,
+    /// one that cannot be read keeps its entry and fails when its turn comes. Nil when cancelled.
+    static func lookAgain(_ scan: FolderScan, done: Set<Int>, isCancelled: () -> Bool = { false }) -> FolderScan? {
+        var result = scan
+        for (index, entry) in scan.entries.enumerated() where !entry.isDirectory && !done.contains(index) {
+            guard !isCancelled() else { return nil }
+            let item = DiskFolderListing.item(scan.sources[index])
+            guard item.isRegularFile, item.readable, !item.notDownloaded, item.size <= FolderLimits.maxFileSize else { continue }
+            let modified = item.modified.map { Int64(($0.timeIntervalSince1970 * 1_000).rounded()) }
+            if item.size == entry.size, modified == entry.modified { continue }
+            var one = FolderScan(root: scan.root, displayName: scan.displayName, rootName: scan.rootName, options: scan.options)
+            one.entries = [ManifestEntry(type: .file, path: entry.path, size: item.size, sha256: nil, modified: modified)]
+            one.sources = [scan.sources[index]]
+            one.totalSize = item.size
+            guard let hashed = hash(one, isCancelled: isCancelled) else { return nil }
+            if let fresh = hashed.entries.first { result.entries[index] = fresh }
+        }
+        result.totalSize = result.entries.reduce(Int64(0)) { $0 + ($1.size ?? 0) }
+        return result
+    }
+
     static func hash(_ scan: FolderScan, progress: (Int64, Int64) -> Void = { _, _ in }, isCancelled: () -> Bool = { false }) -> FolderScan? {
         var result = scan
         var entries: [ManifestEntry] = []

@@ -10,12 +10,15 @@ import java.net.URLEncoder
  * `noBackupFilesDir/folder-transfers/<folderTransferId>.journal`, owner-only. Lines:
  *
  * ```
- * v1 <peerDeviceId> <manifestSha256> <createdAtMs> <placeId> <choice> <rootName> <rootDocumentUri> <destinationLabel> <oneOffTree>
+ * v1 <peerDeviceId> <manifestSha256> <createdAtMs> <placeId> <choice> <rootName> <rootDocumentUri> <destinationLabel> <oneOffTree> <layoutSha256> <files> <bytes>
  * d <entry> <documentUri>                         folder created (or reused by Merge)
  * p <entry> <uri>                                 file being written (a part file, or a small file under its final name)
  * r <entry> <oldUri> <partUri> <finalName>        replace: verified, old file being deleted, part not yet renamed
+ * k <entry> <uri> <size> <sha256> <length> <prefixSha256>   the part file's first bytes are on stable storage
  * f <entry>                                       file verified and final
  * ```
+ *
+ * The header's last three fields and `k` lines are from 1.2; an older build ignores them and deletes the part file.
  *
  * Free text (names, labels, URIs) is URL-encoded so a line always splits on spaces. Edition detail beyond 6.6:
  * the header carries the destination label and a one-off tree ("-" when none), and `r` lines carry the part
@@ -34,7 +37,14 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
         val rootUri: String,
         val destinationLabel: String,
         val oneOffTree: String?,
+        /** [FolderLayout] of the manifest, so a folder goes on when files changed at the source. Empty before 1.2. */
+        val layoutSha256: String = "",
+        val files: Int = 0,
+        val bytes: Long = 0,
     )
+
+    /** What a part file holds for sure, and which content it belongs to. */
+    data class Kept(val uri: String, val size: Long, val sha256: String, val length: Long, val prefixSha256: String)
 
     data class Replace(val oldUri: String, val partUri: String, val finalName: String)
 
@@ -48,6 +58,8 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
         val openParts: Map<Int, String>,
         /** `r` lines without a later `f`: renames to finish. */
         val openReplaces: Map<Int, Replace>,
+        /** Those of [openParts] that can go on where they stopped. */
+        val kept: Map<Int, Kept> = emptyMap(),
     )
 
     private fun file(id: String): File = File(directory, "$id.journal")
@@ -61,6 +73,7 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
             listOf(
                 "v1", enc(header.peerId), enc(header.manifestSha256), header.createdAtMillis.toString(), enc(header.placeId),
                 header.choice.wire, enc(header.rootName), enc(header.rootUri), enc(header.destinationLabel), header.oneOffTree?.let(::enc) ?: "-",
+                enc(header.layoutSha256), header.files.toString(), header.bytes.toString(),
             ).joinToString(" "),
         )
         writer.sync()
@@ -83,8 +96,25 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
         file(folderTransferId).delete()
     }
 
+    /**
+     * The folder will not go on (cancelled, too old, or its device forgotten): the journal goes, and so does its cut-off
+     * file. What arrived stays.
+     */
+    fun discard(record: Record, storeFor: (Record) -> TreeStore?) {
+        if (record.openParts.isNotEmpty() || record.openReplaces.isNotEmpty()) {
+            runCatching { storeFor(record) }.getOrNull()?.let { repair(record, it, keepParts = false) }
+        }
+        delete(record.folderTransferId)
+    }
+
     /** Forget device: its journals go at once. Returns the removed records (their one-off grants can be released). */
-    fun deleteForPeer(peerId: String): List<Record> = all().filter { it.header.peerId == peerId }.onEach { delete(it.folderTransferId) }
+    fun deleteForPeer(peerId: String, storeFor: (Record) -> TreeStore? = { null }): List<Record> =
+        all().filter { it.header.peerId == peerId }.onEach { discard(it, storeFor) }
+
+    /** Journals past the resume window, less the folders [running] now. Returns the records that were dropped. */
+    fun expire(running: (String) -> Boolean, storeFor: (Record) -> TreeStore?): List<Record> = all()
+        .filter { !running(it.folderTransferId) && !FolderTimeouts.canResume(it.lastProgressMillis, clock()) }
+        .onEach { discard(it, storeFor) }
 
     /**
      * On start (and before a resume): drops journals older than the resume window, deletes unfinished files,
@@ -95,7 +125,7 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
         val dropped = ArrayList<Record>()
         all().forEach { record ->
             if (!FolderTimeouts.canResume(record.lastProgressMillis, clock())) {
-                delete(record.folderTransferId)
+                discard(record, storeFor)
                 dropped += record
                 return@forEach
             }
@@ -105,8 +135,11 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
         return dropped
     }
 
-    /** Deletes the record's unfinished files and finishes its interrupted replaces; the journal says so. */
-    fun repair(record: Record, store: TreeStore) {
+    /**
+     * Deletes the record's unfinished files and finishes its interrupted replaces; the journal says so. A part file that can
+     * go on stays with [keepParts].
+     */
+    fun repair(record: Record, store: TreeStore, keepParts: Boolean = true) {
         if (record.openParts.isEmpty() && record.openReplaces.isEmpty()) return
         val writer = reopen(record.folderTransferId) ?: return
         record.openReplaces.forEach { (entry, replace) ->
@@ -115,7 +148,7 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
             if (part != null && runCatching { store.publish(store.rename(part, replace.finalName)) }.isSuccess) writer.done(entry)
         }
         record.openParts.forEach { (entry, uri) ->
-            if (entry in record.openReplaces) return@forEach
+            if (entry in record.openReplaces || (keepParts && entry in record.kept)) return@forEach
             store.idOf(uri)?.let { id -> runCatching { store.delete(id) } }
             writer.abandoned(entry)
         }
@@ -135,27 +168,52 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
             rootUri = dec(head[7]),
             destinationLabel = dec(head[8]),
             oneOffTree = head[9].takeIf { it != "-" }?.let(::dec),
+            layoutSha256 = head.getOrNull(10)?.let(::dec).orEmpty(),
+            files = head.getOrNull(11)?.toIntOrNull()?.takeIf { it in 0..FolderLimits.MAX_FILES } ?: 0,
+            bytes = head.getOrNull(12)?.toLongOrNull()?.takeIf { it in 0..FolderLimits.MAX_TOTAL_SIZE } ?: 0,
         )
+        // Checked like the names of a new folder: one component, never a path.
+        if (header.rootName.isNotEmpty() && !isPlainName(header.rootName)) return null
         val dirs = LinkedHashMap<Int, String>()
         val done = LinkedHashSet<Int>()
         val parts = LinkedHashMap<Int, String>()
         val replaces = LinkedHashMap<Int, Replace>()
+        val kept = LinkedHashMap<Int, Kept>()
         lines.drop(1).forEach { line ->
             val parts0 = line.split(' ')
             val entry = parts0.getOrNull(1)?.toIntOrNull() ?: return@forEach
             when (parts0[0]) {
                 "d" -> parts0.getOrNull(2)?.let { dirs[entry] = dec(it) }
-                "p" -> parts0.getOrNull(2)?.let { parts[entry] = dec(it) }
-                "r" -> if (parts0.size >= 5) replaces[entry] = Replace(dec(parts0[2]), dec(parts0[3]), dec(parts0[4]))
+                "p" -> parts0.getOrNull(2)?.let {
+                    parts[entry] = dec(it)
+                    kept.remove(entry)
+                }
+                "k" -> keptLine(parts0)?.takeIf { it.uri == parts[entry] }?.let { kept[entry] = it }
+                "r" -> if (parts0.size >= 5 && isPlainName(dec(parts0[4]))) replaces[entry] = Replace(dec(parts0[2]), dec(parts0[3]), dec(parts0[4]))
                 "f" -> {
                     done += entry
                     parts.remove(entry)
                     replaces.remove(entry)
+                    kept.remove(entry)
                 }
-                "x" -> parts.remove(entry)
+                "x" -> {
+                    parts.remove(entry)
+                    kept.remove(entry)
+                }
             }
         }
-        return Record(id, header, modified, dirs, done, parts, replaces)
+        return Record(id, header, modified, dirs, done, parts, replaces, kept)
+    }
+
+    private fun isPlainName(name: String): Boolean = FolderPaths.components(name).size == 1 && FolderPaths.isValidExistingPath(name)
+
+    private fun keptLine(fields: List<String>): Kept? {
+        if (fields.size < 7) return null
+        val size = fields[3].toLongOrNull()?.takeIf { it in 0..FolderLimits.MAX_FILE_SIZE } ?: return null
+        val length = fields[5].toLongOrNull()?.takeIf { it in 1..size } ?: return null
+        val (sha, prefix) = dec(fields[4]) to dec(fields[6])
+        if (dev.bridgey.android.FileResume.hash32(sha) == null || dev.bridgey.android.FileResume.hash32(prefix) == null) return null
+        return Kept(dec(fields[2]), size, sha, length, prefix)
     }
 
     /** Appends to one journal. Not thread safe: the folder session's storage thread owns it. */
@@ -169,6 +227,11 @@ class FolderJournals(private val directory: File, private val clock: () -> Long 
 
         fun dir(entry: Int, uri: String) = line("d $entry ${enc(uri)}")
         fun part(entry: Int, uri: String) = line("p $entry ${enc(uri)}")
+
+        /** Write it only once the bytes it names are on stable storage. */
+        fun kept(entry: Int, kept: Kept) =
+            line("k $entry ${enc(kept.uri)} ${kept.size} ${enc(kept.sha256)} ${kept.length} ${enc(kept.prefixSha256)}")
+
         fun replace(entry: Int, oldUri: String, partUri: String, finalName: String) =
             line("r $entry ${enc(oldUri)} ${enc(partUri)} ${enc(finalName)}")
 

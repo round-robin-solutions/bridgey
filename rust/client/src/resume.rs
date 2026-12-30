@@ -48,6 +48,10 @@ pub struct Record {
     pub name: String,
     /// When it last grew or was kept (Unix ms).
     pub updated: u64,
+    /// The folder transfer it is a file of (folders_draft1), or None for a single file. Neither ever resumes the other.
+    pub folder: Option<String>,
+    /// The `transferId` of the attempt that wrote it last, so a `files.cancel` that comes later finds it.
+    pub transfer: String,
 }
 
 impl Record {
@@ -61,10 +65,18 @@ impl Record {
     }
 
     fn to_json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "peer": self.peer, "size": self.size, "sha256": self.sha256, "length": self.length, "prefix": self.prefix,
             "dir": self.dir.to_string_lossy(), "part": self.part, "name": self.name, "updated": self.updated,
-        })
+        });
+        // Left out when there is nothing to say, as older builds write it.
+        if let Some(folder) = &self.folder {
+            v["folder"] = json!(folder);
+        }
+        if !self.transfer.is_empty() {
+            v["transfer"] = json!(self.transfer);
+        }
+        v
     }
 
     fn from_json(v: &Value) -> Option<Record> {
@@ -80,9 +92,11 @@ impl Record {
             part: s("part")?,
             name: s("name").unwrap_or_default(),
             updated: n("updated")?,
+            folder: s("folder"),
+            transfer: s("transfer").unwrap_or_default(),
         };
         let hash = |h: &str| unb64(h).is_some_and(|b| b.len() == 32);
-        (crypto::is_uuid(&r.peer) && hash(&r.sha256) && hash(&r.prefix) && r.length <= r.size && valid_part(&r.part)).then_some(r)
+        (crypto::is_uuid(&r.peer) && hash(&r.sha256) && hash(&r.prefix) && r.length <= r.size && valid_part(&r.part) && r.folder.as_deref().is_none_or(crypto::is_uuid)).then_some(r)
     }
 }
 
@@ -151,12 +165,12 @@ impl Store {
         let peer = peer.to_ascii_lowercase();
         let mut gone = self.expire(now);
         let claimed = std::mem::take(&mut self.claimed);
-        let same = |r: &Record| r.peer == peer && r.size == size && r.sha256 == sha256;
+        let same = |r: &Record| r.folder.is_none() && r.peer == peer && r.size == size && r.sha256 == sha256;
         let found = self.records.iter().find(|r| !claimed.contains(&r.part_path()) && same(r) && r.length > 0 && r.dir == dir).cloned();
         let keep_part = found.as_ref().map(Record::part_path);
         gone.extend(self.take(|r| {
             let free = !claimed.contains(&r.part_path()) && keep_part.as_ref() != Some(&r.part_path());
-            let stale = r.peer == peer && (same(r) || (!name.is_empty() && r.name == name));
+            let stale = r.folder.is_none() && r.peer == peer && (same(r) || (!name.is_empty() && r.name == name));
             !(free && stale)
         }));
         self.claimed = claimed;
@@ -164,6 +178,36 @@ impl Store {
             self.claimed.insert(p);
         }
         (found, gone)
+    }
+
+    /// A folder transfer from `peer` goes on: the partial of its interrupted file, claimed until released, when `wanted`
+    /// says the manifest still has it. Every other free partial of that folder goes. Returns the part files to delete.
+    pub fn claim_folder(&mut self, peer: &str, folder: &str, now: u64, wanted: impl Fn(&Record) -> bool) -> (Option<Record>, Vec<PathBuf>) {
+        let peer = peer.to_ascii_lowercase();
+        let mut gone = self.expire(now);
+        let claimed = std::mem::take(&mut self.claimed);
+        let own = |r: &Record| r.peer == peer && r.folder.as_deref() == Some(folder) && !claimed.contains(&r.part_path());
+        let found = self.records.iter().find(|r| own(r) && r.length > 0 && wanted(r)).cloned();
+        let keep_part = found.as_ref().map(Record::part_path);
+        gone.extend(self.take(|r| !own(r) || keep_part.as_ref() == Some(&r.part_path())));
+        self.claimed = claimed;
+        if let Some(p) = keep_part {
+            self.claimed.insert(p);
+        }
+        (found, gone)
+    }
+
+    /// Folder transfers that ended for good, or that no journal knows any more: their free partials go.
+    pub fn drop_folders(&mut self, gone: impl Fn(&str, &str) -> bool) -> Vec<PathBuf> {
+        let claimed = self.claimed.clone();
+        self.take(|r| claimed.contains(&r.part_path()) || !r.folder.as_deref().is_some_and(|f| gone(&r.peer, f)))
+    }
+
+    /// The device that sent a single file cancelled it after the connection dropped: the partial goes.
+    pub fn drop_transfer(&mut self, peer: &str, transfer: &str) -> Vec<PathBuf> {
+        let peer = peer.to_ascii_lowercase();
+        let claimed = self.claimed.clone();
+        self.take(|r| claimed.contains(&r.part_path()) || transfer.is_empty() || r.peer != peer || r.transfer != transfer || r.folder.is_some())
     }
 
     /// Saves a record, new or updated (matched by its part file), stamped `now` and claimed. Over the limits the oldest
@@ -393,6 +437,18 @@ pub fn parse_resume(plain: &[u8], transfer_id: &str, size: u64) -> Option<(u64, 
     Some((offset, prefix))
 }
 
+/// `folders.accept`'s `partial` against the manifest: the interrupted entry, the bytes the receiver holds of it and their
+/// SHA-256. `entry_size` gives a file entry's size (None for a folder, or an index the manifest does not have). None for
+/// null and for anything that breaks a rule: the entry then comes from byte zero.
+pub fn parse_partial(v: Option<&Value>, entry_size: impl Fn(usize) -> Option<u64>) -> Option<(usize, u64, [u8; 32])> {
+    let o = v?.as_object()?;
+    let entry = usize::try_from(integer(o.get("entry"))?).ok()?;
+    let size = entry_size(entry)?;
+    let offset = integer(o.get("offset")).filter(|n| (1..=size).contains(n) && (n.is_multiple_of(BLOCK) || *n == size))?;
+    let prefix: [u8; 32] = o.get("prefixSha256").and_then(Value::as_str).and_then(unb64)?.try_into().ok()?;
+    Some((entry, offset, prefix))
+}
+
 /// `files.resume.ack`: the sender continues from `offset` (the receiver's) or from byte zero, saying why.
 pub fn ack_payload(transfer_id: &str, offset: u64, reason: Option<&str>) -> Vec<u8> {
     let mut v = json!({"version": 1, "transferId": transfer_id, "offset": offset});
@@ -445,6 +501,8 @@ mod tests {
             part: format!(".bridgey-{}.part", crypto::uuid4()),
             name: format!("file{n}.bin"),
             updated,
+            folder: None,
+            transfer: String::new(),
         }
     }
 
@@ -452,6 +510,41 @@ mod tests {
     fn source(v: &Value) -> Vec<u8> {
         assert_eq!(v["source"]["pattern"], "byte i is (i * 31) mod 251");
         pattern(v["source"]["size"].as_u64().unwrap() as usize)
+    }
+
+    /// `folderAccept`: what a sender reads from `partial`, hostile values included.
+    #[test]
+    fn a_partial_is_read_as_the_vectors_say() {
+        for c in vectors()["folderAccept"].as_array().unwrap() {
+            let sizes = &c["entrySizes"];
+            let got = parse_partial(c.get("partial"), |i| sizes[i.to_string()].as_u64());
+            let want = c["expect"].as_object().map(|e| (e["entry"].as_u64().unwrap() as usize, e["offset"].as_u64().unwrap(), e["prefixSha256"].as_str().unwrap().to_string()));
+            assert_eq!(got.map(|(i, o, p)| (i, o, b64(&p))), want, "{}", c["name"]);
+        }
+    }
+
+    /// A folder's partial and a single file's never serve each other, and a late cancel finds only its own.
+    #[test]
+    fn folder_partials_are_apart() {
+        let dir = temp("folder");
+        let folder = "4b0c9d5e-1b2c-4d5e-8f90-0a1b2c3d4e5f";
+        let mut store = Store::default();
+        let single = Record { transfer: "t1".into(), ..record(PEER, 1, 0, &dir) };
+        let inside = Record { folder: Some(folder.into()), ..record(PEER, 2, 0, &dir) };
+        for r in [&single, &inside] {
+            store.save(r.clone(), 10);
+            store.release(&r.part_path(), true);
+        }
+        let mut store = Store::decode(&store.encode());
+        assert_eq!(store.records()[1].folder.as_deref(), Some(folder));
+        assert_eq!(store.claim(PEER, inside.size, &inside.sha256, &inside.name, &dir, 20), (None, vec![]), "a single file of that content starts anew");
+        assert!(store.claim_folder(OTHER, folder, 20, |_| true).0.is_none(), "another device never gets it");
+        assert!(store.drop_transfer(OTHER, "t1").is_empty());
+        assert_eq!(store.drop_transfer(PEER, "t1"), vec![single.part_path()]);
+        // Its content is no longer in the manifest: the partial goes, and nothing is resumed.
+        assert_eq!(store.claim_folder(PEER, folder, 20, |_| false), (None, vec![inside.part_path()]));
+        assert!(store.records().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -572,6 +665,8 @@ mod tests {
                 part: part.clone(),
                 name: r["name"].as_str().unwrap().into(),
                 updated: 0,
+                folder: None,
+                transfer: String::new(),
             };
             let mut store = Store::default();
             store.save(rec.clone(), r["updatedMs"].as_u64().unwrap());

@@ -23,10 +23,16 @@ protocol FolderSenderHost: AnyObject {
     func recordFolderActivity(_ kind: ActivityKind, phoneID: String, name: String, fileCount: Int, bytes: Int64, destination: String?, detail: FolderActivityDetail)
     /// Files 2.0: the History window's record of a finished send.
     func recordHistory(_ entry: TransferHistoryEntry)
+    /// A folder that waited to go on was cancelled here: its device drops what it kept, now or when it is back.
+    func folderCancelledWaiting(_ id: String, phoneID: String)
     /// Files 2.0 quick win: free bytes the phone reported (places.listed, folders.accept).
     func phoneReportedFreeSpace(_ phoneID: String, bytes: Int64)
     var folderReduceMotion: Bool { get }
     var folderScanDefaults: FolderScanOptions { get }
+}
+
+extension FolderSenderHost {
+    func folderCancelledWaiting(_ id: String, phoneID: String) {}
 }
 
 final class FolderCancelToken: @unchecked Sendable {
@@ -70,6 +76,8 @@ final class FolderSender {
         var journalDirty = false
         /// The hashed scan of the last attempt: a resume reuses its hashes when nothing changed on disk.
         var previous: FolderScan?
+        /// The manifest before changed files got their new hash, for a phone that only takes the first one.
+        var original: FolderScan?
         /// Automatic resumes in a row without a finished file; stops a loop with a stuck phone.
         var autoResumes = 0
         /// Files 2.0 browse: an upload into a folder of a place (`into`, several top-level items).
@@ -455,7 +463,7 @@ final class FolderSender {
             sheet?.controller.model.state.hashing = nil
             updateSheetSummary(item)
         }
-        if item.resuming, let journal = item.journal, scan.manifestDigest != journal.manifestSha256 {
+        if item.resuming, item.original == nil, let journal = item.journal, scan.manifestDigest != journal.manifestSha256 {
             // The folder changed since: the phone's journal cannot match. Offer Send again.
             journals.delete(journal.folderTransferId)
             item.journal = nil
@@ -473,7 +481,7 @@ final class FolderSender {
     }
 
     private func beginSession(_ item: Item) {
-        guard let host, let hashed = item.hashed else { return }
+        guard let host, item.hashed != nil else { return }
         guard let wire = host.folderTransport(for: item.phoneID) else {
             item.state = item.journal != nil ? .interrupted : .incomplete
             item.endText = item.journal == nil ? L10n.text("folders.end.lost", fallback: "Connection lost") : nil
@@ -484,8 +492,16 @@ final class FolderSender {
             host.folderEnded(item.id)
             return
         }
-        let plan = FolderSendPlan(folderTransferID: item.id, scan: hashed, destination: item.resuming ? item.journal?.destination : item.destination,
+        // A phone without files_resume_draft1 only takes the manifest it knows.
+        let marks = item.resuming && wire.transport.resumesInsideFiles
+        if !marks, let original = item.original {
+            item.hashed = original
+            item.original = nil
+        }
+        guard let hashed = item.hashed else { return }
+        var plan = FolderSendPlan(folderTransferID: item.id, scan: hashed, destination: item.resuming ? item.journal?.destination : item.destination,
                                   resume: item.resuming, into: item.into)
+        plan.resumable = marks
         let queue = DispatchQueue(label: "in.roundrobin.bridgey.folder-send", qos: .userInitiated)
         let relay = FolderSessionRelay(owner: self, id: item.id)
         let session = FolderSendSession(
@@ -539,10 +555,32 @@ final class FolderSender {
         item.endText = nil
         item.hashed = nil
         item.scan = nil
-        startScan(item, reuse: reuse)
+        item.original = nil
+        if let accepted = journals.loadEntries(journal, root: item.root) {
+            lookAgain(item, accepted: accepted, done: Set(journal.completed))
+        } else {
+            startScan(item, reuse: reuse)
+        }
         publish(item)
         host?.enqueueFolder(item.id, phoneID: item.phoneID)
         BridgeyLog.plugin.notice("folder resume queued transfer=\(String(item.id.prefix(8)), privacy: .public)")
+    }
+
+    /// The folder goes on with the manifest the phone accepted: only files that changed since are read again.
+    private func lookAgain(_ item: Item, accepted: FolderScan, done: Set<Int>) {
+        item.scanToken.cancel()
+        let token = FolderCancelToken()
+        item.scanToken = token
+        item.scan = accepted
+        let id = item.id
+        scanQueue.async { [weak self] in
+            guard let now = FolderHasher.lookAgain(accepted, done: done, isCancelled: { token.isCancelled }), !token.isCancelled else { return }
+            DispatchQueue.main.async {
+                guard let self, let item = self.items[id], item.scanToken === token else { return }
+                if now.entries != accepted.entries { item.original = accepted }
+                self.hashed(id, now, token: token)
+            }
+        }
     }
 
     private func expire(_ item: Item) {
@@ -581,11 +619,13 @@ final class FolderSender {
             pendingSheets.removeAll { $0.id == id }
             item.scanToken.cancel()
             let wasStarted = item.startWhenReady
+            if item.journal != nil { host?.folderCancelledWaiting(id, phoneID: item.phoneID) }
             if let journal = item.journal { journals.delete(journal.folderTransferId) }
             item.journal = nil
             end(item, state: .incomplete, text: L10n.text("folders.end.cancelled", fallback: "Cancelled"), sendAgain: true)
             if wasStarted { host?.folderEnded(id) }
         case .interrupted:
+            if item.journal != nil { host?.folderCancelledWaiting(id, phoneID: item.phoneID) }
             if let journal = item.journal { journals.delete(journal.folderTransferId) }
             item.journal = nil
             end(item, state: .incomplete, text: L10n.text("folders.end.cancelled", fallback: "Cancelled"), sendAgain: true)
@@ -673,6 +713,13 @@ final class FolderSender {
     }
 
     // MARK: Messages from the phone
+
+    /// files.resume.wait for a folder sent from here: the phone reads its cut-off file again. False when it is not one.
+    func checkingPartial(_ id: String, from phoneID: String) -> Bool {
+        guard let item = items[id], item.phoneID == phoneID else { return false }
+        onSession(item) { $0.receivedCheckingPartial() }
+        return true
+    }
 
     /// A decrypted folders.* or places.* payload, or an outer-only message (`payload` nil).
     func receive(kind: String, payload: Data?, outerTransferID: String?, from phoneID: String) {
@@ -798,6 +845,14 @@ final class FolderSender {
             journal.destinationLabel = accept.destinationLabel
             journal.lastProgressAt = Date()
             journal.deviceName = host.phoneName(item.phoneID)
+            if item.original != nil {
+                // The phone took the folder with its changed files: from here this is the manifest it knows.
+                item.original = nil
+                journal.manifestSha256 = hashed.manifestDigest
+                journal.fileCount = hashed.fileCount
+                journal.totalSize = hashed.totalSize
+                journals.saveEntries(id, scan: hashed, root: item.into ? nil : item.root)
+            }
             item.journal = journal
             journals.save(journal)
         } else {
@@ -810,6 +865,7 @@ final class FolderSender {
                 roots: item.into ? item.roots.map(\.path) : nil, into: item.into ? true : nil
             )
             item.journal = journal
+            journals.saveEntries(id, scan: hashed, root: item.into ? nil : item.root)
             journals.save(journal)
         }
         BridgeyLog.plugin.notice("folder accepted transfer=\(String(id.prefix(8)), privacy: .public) choice=\(accept.choice.rawValue, privacy: .public)")
@@ -838,7 +894,30 @@ final class FolderSender {
         item.sessionQueue = nil
         item.sessionToken = nil
         item.progress = progress
+        let resumed = item.resuming
         item.resuming = false
+        if resumed, case let .rejected(code, _, _) = outcome {
+            if code == FolderCode.resumeUnavailable, let original = item.original {
+                // It only takes the manifest it knows: files that changed fail there one by one.
+                item.hashed = original
+                item.original = nil
+                item.resuming = true
+                beginSession(item)
+                return
+            }
+            if code == FolderCode.busy {
+                // It still holds the connection that broke, or takes another folder: this one keeps its place.
+                item.inQueue = false
+                item.previous = item.hashed
+                item.state = .interrupted
+                item.endText = nil
+                item.canResume = true
+                item.canSendAgain = true
+                publish(item)
+                host.folderEnded(id)
+                return
+            }
+        }
         item.inQueue = false
         if question?.id == id { sessionQuestionClosed(id) }
         let phone = host.phoneName(item.phoneID)

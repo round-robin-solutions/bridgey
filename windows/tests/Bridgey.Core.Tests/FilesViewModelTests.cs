@@ -101,6 +101,8 @@ public sealed class FilesViewModelTests
     [InlineData("rejected", null, "Files is off on Pixel 9")]
     [InlineData("cancelled", "cancelled_remote", "Cancelled on Pixel 9")]
     [InlineData("interrupted", "disconnected", "The connection dropped")]
+    [InlineData("waiting", "waiting", "Waiting to continue")]
+    [InlineData("failed", "expired", "Waited 24 hours")]
     [InlineData("failed", "hash_mismatch", "The file didn't arrive intact")]
     [InlineData("failed", "no_space", "Not enough free space")]
     [InlineData("failed", "stalled", "No answer from Pixel 9")]

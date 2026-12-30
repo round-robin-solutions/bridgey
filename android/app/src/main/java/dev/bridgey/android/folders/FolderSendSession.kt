@@ -20,6 +20,9 @@ interface FolderSendLink {
     /** The device advertised files_fast_draft1 (read once, when a folder starts). */
     val fastTransfers: Boolean get() = false
 
+    /** files_resume_draft1 at both ends: a folder goes on inside its cut-off file, and past files that changed. */
+    val resumesInsideFiles: Boolean get() = false
+
     /** One chunk as a binary frame (draft files_fast_draft1): the first [length] bytes of [bytes]. */
     fun sendFastChunk(transferId: String, sequence: Long, bytes: ByteArray, length: Int): Boolean = false
 }
@@ -35,6 +38,8 @@ class FolderSendPlan(
     val into: Boolean,
     val downloadRequestId: String?,
     val resume: Boolean,
+    /** Marks the resumed offer (files_resume_draft1): the answer may name a partial. */
+    val resumable: Boolean = false,
 ) {
     val fileCount: Int = entries.count { !it.isDirectory }
     val folderCount: Int = entries.count { it.isDirectory }
@@ -43,10 +48,15 @@ class FolderSendPlan(
     val pages: List<ManifestPagePayload> = ManifestPager.pages(folderTransferId, entries).orEmpty()
 
     fun offer(): FolderOfferPayload = FolderOfferPayload(
-        folderTransferId, rootName, fileCount, folderCount, totalSize, pages.size, manifestSha256, null, resume, skipped, into, downloadRequestId,
+        folderTransferId, rootName, fileCount, folderCount, totalSize, pages.size, manifestSha256, null, resume, skipped, into, downloadRequestId, resumable,
     )
 
-    fun resumed(): FolderSendPlan = FolderSendPlan(folderTransferId, rootName, entries, open, skipped, into, downloadRequestId, true)
+    fun resumed(resumable: Boolean = false): FolderSendPlan =
+        FolderSendPlan(folderTransferId, rootName, entries, open, skipped, into, downloadRequestId, true, resumable)
+
+    /** The same folder with some files' new size and hash; types, paths and their order stay. */
+    fun with(changed: List<ManifestEntry>): FolderSendPlan =
+        FolderSendPlan(folderTransferId, rootName, changed, open, skipped, into, downloadRequestId, resume, resumable)
 }
 
 /** How a folder sent from this phone ended. */
@@ -116,6 +126,12 @@ class FolderSendSession(
     private val completed = HashSet(alreadyCompleted)
     private val pending = ArrayDeque<Int>()
     private var current: CurrentFile? = null
+    private var checking: Checking? = null
+    private var partial: FolderPartial? = null
+
+    /** Bytes the receiver had when the folder went on. */
+    var alreadyThere = 0L
+        private set
     private val flights = LinkedHashMap<String, Flight>()
     private val senderFailures = ArrayList<FailedEntry>()
     private var senderFailureCount = 0
@@ -142,18 +158,27 @@ class FolderSendSession(
     val currentFileSize: Long get() = current?.size ?: 0
     val accepted: Boolean get() = acceptedRootName != null
 
-    private class CurrentFile(val entry: Int, val transferId: String, val size: Long, val input: InputStream) {
-        val digest: MessageDigest = MessageDigest.getInstance("SHA-256")
-        var sent = 0L
+    private class CurrentFile(val entry: Int, val transferId: String, val size: Long, val input: InputStream, from: Long, val digest: MessageDigest) {
+        var sent = from
         var sequence = 0L
     }
 
-    private class Flight(val entry: Int, val size: Long, val chunkSize: Long) {
+    /**
+     * The cut-off file before it is offered again: the bytes the receiver says it holds are read here too, a few MiB at a
+     * time so acknowledgements and a cancel keep their turn. When they match, the file goes on behind them.
+     */
+    private class Checking(val entry: Int, val input: InputStream, val partial: FolderPartial) {
+        val digest: MessageDigest = MessageDigest.getInstance("SHA-256")
+        var read = 0L
+        var scheduled = false
+    }
+
+    private class Flight(val entry: Int, val size: Long, val chunkSize: Long, val from: Long) {
         var chunksSent = 0L
         var acked = -1L
         var completeSent = false
         val unacked: Long get() = (chunksSent - (acked + 1)).coerceAtLeast(0)
-        val ackedBytes: Long get() = minOf(size, (acked + 1) * chunkSize)
+        val ackedBytes: Long get() = minOf(size, from + (acked + 1) * chunkSize)
     }
 
     /**
@@ -192,6 +217,11 @@ class FolderSendSession(
         events.progress(this)
     }
 
+    /** files.resume.wait: the receiver reads its cut-off file again before it answers. */
+    fun receivedCheckingPartial() {
+        if (plan.resumable && beforeAccept) armWait(dev.bridgey.android.FileResume.ANSWER_WINDOW_MILLIS)
+    }
+
     /** The phone never picks a destination on a Mac, so it is never asked; it answers with the safe choice. */
     fun receivedConflict(json: JSONObject) {
         if (!beforeAccept) return
@@ -215,7 +245,9 @@ class FolderSendSession(
         phase = Phase.SENDING
         pending.clear()
         plan.entries.indices.filterTo(pending) { !plan.entries[it].isDirectory && it !in completed }
+        partial = payload.partial?.takeIf { plan.resumable && it.entry in pending && it.fits(plan.entries[it.entry].size) }
         refreshCompletedCounts()
+        alreadyThere = completedBytes
         lastAckProgress = clock()
         armWatchdog()
         log("accepted resumeSkips=${completed.size}")
@@ -364,6 +396,7 @@ class FolderSendSession(
 
     private fun pump() {
         if (phase != Phase.SENDING) return
+        checking?.let { return checkMore(it) }
         var budget = CHUNK_WINDOW * 2
         while (phase == Phase.SENDING && budget > 0) {
             budget--
@@ -373,6 +406,7 @@ class FolderSendSession(
                 if (flights.size >= FILES_AWAITING_COMPLETION) break
                 pending.removeFirst()
                 startFile(next)
+                if (checking != null) return
                 continue
             }
             if (file.sent < file.size) {
@@ -395,8 +429,7 @@ class FolderSendSession(
     }
 
     private fun startFile(index: Int) {
-        val entry = plan.entries[index]
-        val sha = entry.sha256 ?: return
+        plan.entries[index].sha256 ?: return
         val input = try {
             plan.open(index)
         } catch (_: IOException) {
@@ -404,14 +437,66 @@ class FolderSendSession(
         } catch (_: SecurityException) {
             return recordFailure(index, FolderCodes.UNREADABLE, senderSide = true)
         }
+        val held = partial?.takeIf { it.entry == index } ?: return offerFile(index, input, 0L, MessageDigest.getInstance("SHA-256"))
+        partial = null
+        val check = Checking(index, input, held)
+        checking = check
+        checkMore(check)
+    }
+
+    private fun checkMore(check: Checking) {
+        if (check.scheduled) return
+        val scratch = ByteArray(CHECK_BUFFER)
+        var budget = CHECK_BYTES
+        try {
+            while (check.read < check.partial.offset && budget > 0) {
+                val count = check.input.read(scratch, 0, minOf(scratch.size.toLong(), check.partial.offset - check.read).toInt())
+                if (count < 0) break
+                check.digest.update(scratch, 0, count)
+                check.read += count
+                budget -= count
+            }
+        } catch (_: IOException) {
+            return startOver(check)
+        }
+        if (check.read < check.partial.offset) {
+            if (budget > 0) return startOver(check) // Shorter than what the receiver holds.
+            check.scheduled = true
+            post {
+                check.scheduled = false
+                if (checking === check) pump()
+            }
+            return
+        }
+        if (!MessageDigest.isEqual((check.digest.clone() as MessageDigest).digest(), check.partial.prefix)) return startOver(check)
+        checking = null
+        alreadyThere += check.partial.offset
+        lastAckProgress = clock()
+        offerFile(check.entry, check.input, check.partial.offset, check.digest)
+        events.progress(this)
+        post { pump() }
+    }
+
+    /** The receiver's bytes are not this file's: it goes from byte zero, and the receiver drops them. */
+    private fun startOver(check: Checking) {
+        runCatching { check.input.close() }
+        checking = null
+        lastAckProgress = clock()
+        startFile(check.entry)
+        post { pump() }
+    }
+
+    private fun offerFile(index: Int, input: InputStream, from: Long, digest: MessageDigest) {
+        val entry = plan.entries[index]
         val transferId = makeId()
         ownedIds += transferId
         val name = FolderPaths.leaf(entry.path)
         val offer = JSONObject().put("transferId", transferId).put("name", name).put("mimeType", mimeType(name)).put("size", entry.size)
-            .put("sha256", sha).put("folderTransferId", id).put("entry", index).put("path", entry.path)
+            .put("sha256", entry.sha256).put("folderTransferId", id).put("entry", index).put("path", entry.path)
+        if (from > 0) offer.put("offset", from)
         link.send("files.offer", offer, outerTransferId = transferId)
-        current = CurrentFile(index, transferId, entry.size, input)
-        flights[transferId] = Flight(index, entry.size, pacer.chunkSize.toLong())
+        current = CurrentFile(index, transferId, entry.size, input, from, digest)
+        flights[transferId] = Flight(index, entry.size, pacer.chunkSize.toLong(), from)
     }
 
     private val buffer = ByteArray(pacer.chunkSize)
@@ -473,6 +558,8 @@ class FolderSendSession(
     }
 
     private fun stopCurrentFile(sendCancel: Boolean) {
+        checking?.let { runCatching { it.input.close() } }
+        checking = null
         val file = current ?: return
         runCatching { file.input.close() }
         current = null
@@ -537,6 +624,10 @@ class FolderSendSession(
         const val WATCHDOG_MILLIS = 1_000L
         const val CANCEL_RETRY_MILLIS = 5_000L
         const val CANCEL_ATTEMPTS = 3
+
+        /** How much of the cut-off file is read before the worker does something else. */
+        private const val CHECK_BYTES = 4L * 1024 * 1024
+        private const val CHECK_BUFFER = 256 * 1024
 
         fun mimeType(name: String): String {
             val extension = name.substringAfterLast('.', "").lowercase()

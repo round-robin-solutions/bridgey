@@ -422,9 +422,10 @@ Explicit Android share only. Requires Clipboard grants at both ends. Copies with
 - `path`: edition extension: manifest path
 - `cameraRequestId`: edition extension (camera_draft1): string, UUID of the Mac's open camera.request that this photo answers; older Macs ignore it and simply receive a file
 - `resumable`: edition extension (files_resume_draft1): boolean, true only to a peer that shows the key, on a single file of more than 1 MiB without purpose; the receiver may answer files.resume instead of files.accept
+- `offset`: edition extension (files_resume_draft1): integer, only for the folder entry the receiver named as partial in folders.accept, and exactly its offset: chunks start there. Without it the entry comes from byte zero
 - `machine`: edition extension (machine_files_draft1): object {batch (UUID), i (integer)}, only for a file of a batch the receiver planned (machine.request). The receiver places it by the batch and refuses an unknown one with files.cancel and an encrypted code
 
-Outside the frozen v1 shape (gated by a draft key): `resumable`, `machine`.
+Outside the frozen v1 shape (gated by a draft key): `resumable`, `machine`, `offset`.
 
 Answered by `files.accept`, `files.rejected`, `files.resume`.
 
@@ -1945,6 +1946,9 @@ Browse lane. The phone then sends folders.offer with into: true and downloadRequ
 - `skipped`: optional object of counters
 - `into`: boolean, optional, default false (files_browse_draft1): entries land directly in the destination, top-level clashes saved as copies, nothing merged, replaced or asked
 - `downloadRequestId`: string, UUID, optional (files_browse_draft1): the offer answers that places.download of the receiver
+- `resumable`: edition extension (files_resume_draft1): boolean, true only with resume true and to a peer that shows the key; the receiver may name a partial in folders.accept, and the manifest may give files that had not arrived another size and sha256 (same types and paths, in the same order)
+
+Outside the frozen v1 shape (gated by a draft key): `resumable`.
 
 The Mac checks folders_draft1 before sending to a phone, the phone folders_receive_draft1 before sending to a Mac (no destination: a Mac serves no places). Uploads are into with destination; a phone rejects them read_only while it does not allow changes, policy while browsing is off.
 
@@ -1990,6 +1994,9 @@ Answered by `folders.resolve`.
 - `choice`: none | merge | replace | new_folder
 - `completedBitmap`: string, base64, bit i set when entry i is done
 - `freeBytes`: integer or null, free bytes at the chosen destination (files_browse_draft1)
+- `partial`: edition extension (files_resume_draft1): object {entry, offset, prefixSha256} or null, only in the answer to an offer with resume and resumable true: the interrupted entry, its verified bytes (a positive multiple of 1,048,576 not above the entry's size, or the size itself) and their base64 SHA-256
+
+Outside the frozen v1 shape (gated by a draft key): `partial`.
 
 `folders.rejected`
 

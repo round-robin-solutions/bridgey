@@ -101,6 +101,8 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-transfers"), ResetTarget.Path(ResetRoot.NO_BACKUP, "folder-sends"),
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME),
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME + ".tmp"),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.LateCancels.FILE_NAME),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.LateCancels.FILE_NAME + ".tmp"),
             ResetTarget.Path(ResetRoot.FILES, dev.bridgey.android.sharing.SharedSources.DIRECTORY),
         ),
     ),

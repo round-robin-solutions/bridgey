@@ -13,7 +13,13 @@ interface FolderSenderListener {
 
     /** A one-off "Browse…" tree grant is no longer needed. */
     fun releaseTree(treeUri: String) = Unit
+
+    /** A folder that waited to go on was cancelled here: its device drops what it kept, now or when it is back. */
+    fun cancelledWaiting(deviceId: String, folderTransferId: String) = Unit
 }
+
+/** A source as it is now; [modifiedMillis] null when its provider does not say. */
+class SourceState(val size: Long, val modifiedMillis: Long?)
 
 /** places.download_started: what the phone is about to send. */
 class DownloadTicket(val folderTransferId: String, val rootName: String, val fileCount: Int, val folderCount: Int, val totalSize: Long)
@@ -43,8 +49,11 @@ class FolderSender(
     private val makeId: () -> String = { UUID.randomUUID().toString() },
     /** Settings > Files > Include hidden files and Include system files, read when a folder or download is scanned. */
     private val scanOptions: () -> FolderScanOptions = { FolderScanOptions() },
+    /** A journaled content URI as it is now, or null when it cannot be read any more. */
+    private val stateOf: (String) -> SourceState? = { SourceState(-1, null) },
 ) {
-    private enum class State { PREPARING, QUEUED, ACTIVE, INTERRUPTED, DONE }
+    /** CHECKING: about to go on; its files are looked at again first. */
+    private enum class State { PREPARING, QUEUED, CHECKING, ACTIVE, INTERRUPTED, DONE }
 
     private inner class Item(
         val id: String,
@@ -74,6 +83,9 @@ class FolderSender(
         var bytesPerSecond = 0L
         var cancelled = false
         var interruptedAt = 0L
+
+        /** The manifest before changed files got their new hash, for a receiver that only takes the first one. */
+        var original: FolderSendPlan? = null
     }
 
     private val items = LinkedHashMap<String, Item>()
@@ -150,6 +162,8 @@ class FolderSender(
             item.skipped = plan.skipped
             if (item.state == State.PREPARING) item.state = State.QUEUED
         }
+        // Before it is offered, so a restart in the next moment does not lose it.
+        journal(item, plan)
         log("FOLDER ${item.id.take(8)} prepared files=${plan.fileCount} folders=${plan.folderCount}")
         emit(item, force = true)
         startNext(item.deviceId)
@@ -163,13 +177,87 @@ class FolderSender(
 
     private fun startNext(deviceId: String) {
         val item = synchronized(this) {
-            if (items.values.any { it.deviceId == deviceId && it.state == State.ACTIVE }) return
+            if (items.values.any { it.deviceId == deviceId && (it.state == State.ACTIVE || it.state == State.CHECKING) }) return
             // Interrupted folders first (they resume), then the queue in order.
             items.values.filter { it.deviceId == deviceId && (it.state == State.INTERRUPTED || it.state == State.QUEUED) && it.plan != null }
                 .minWithOrNull(compareBy<Item>({ if (it.state == State.INTERRUPTED) 0 else 1 }, { it.queuedAt })) ?: return
         }
         val link = linkFor(deviceId) ?: return
+        if (item.state != State.INTERRUPTED || !item.everAccepted) return startSession(item, link)
+        synchronized(this) {
+            if (item.state != State.INTERRUPTED) return
+            item.state = State.CHECKING
+        }
+        emit(item, force = true)
+        prepare { goOn(item) }
+    }
+
+    /**
+     * A folder that was cut off goes on: files that changed since get their new size and hash (docs/protocol.md "Resuming
+     * inside folders"), and one whose access is gone ends here instead of failing file by file.
+     */
+    private fun goOn(item: Item) {
+        val plan = item.plan ?: return
+        val pending = plan.entries.indices.filter { !plan.entries[it].isDirectory && it !in item.completed }
+        var readable = pending.isEmpty()
+        val changed = ArrayList(plan.entries)
+        for (index in pending) {
+            if (item.cancelled) return endWaiting(item, FolderCodes.CANCELLED, here = true)
+            val source = item.sources.getOrNull(index)
+            val state = source?.let { runCatching { stateOf(it) }.getOrNull() } ?: continue
+            readable = true
+            val entry = plan.entries[index]
+            val same = state.size < 0 || (state.size == entry.size && (state.modifiedMillis == null || entry.modified == null || state.modifiedMillis == entry.modified))
+            if (same || state.size > FolderLimits.MAX_FILE_SIZE) continue
+            runCatching { openUri(source).use { dev.bridgey.android.RunningHash.of(it) { if (item.cancelled) throw IOException("cancelled") } } }.getOrNull()
+                ?.let { (sha, size, _) -> changed[index] = entry.copy(size = size, sha256 = java.util.Base64.getEncoder().encodeToString(sha), modified = state.modifiedMillis) }
+        }
+        if (!readable && item.sources.any { it != null }) return endWaiting(item, FolderCodes.PLACE_UNAVAILABLE, here = false)
+        if (changed != plan.entries) {
+            val next = plan.with(changed)
+            if (next.pages.isNotEmpty()) {
+                item.original = plan
+                item.plan = next
+                item.filesTotal = next.fileCount
+                item.bytesTotal = next.totalSize
+                journal(item, next)
+            }
+        }
+        val link = linkFor(item.deviceId)
+        if (link == null || item.cancelled) {
+            synchronized(this) { if (item.state == State.CHECKING) item.state = State.INTERRUPTED }
+            // It left again meanwhile: the folder waits on, or was cancelled.
+            return if (item.cancelled) endWaiting(item, FolderCodes.CANCELLED, here = true)
+            else emit(item, force = true, end = FolderEnd.INTERRUPTED, resumable = true)
+        }
+        // A device without files_resume_draft1 only takes the manifest it knows.
+        if (!link.resumesInsideFiles) useOriginal(item)
         startSession(item, link)
+    }
+
+    /** Ended before it went on, so the next folder has its turn. */
+    private fun endWaiting(item: Item, code: String, here: Boolean) {
+        end(item, FolderEnd.INCOMPLETE, code, here)
+        startNext(item.deviceId)
+    }
+
+    private fun useOriginal(item: Item): Boolean {
+        val original = item.original ?: return false
+        item.original = null
+        item.plan = original
+        return true
+    }
+
+    private fun journal(item: Item, plan: FolderSendPlan) {
+        val journals = journals ?: return
+        runCatching {
+            journals.create(
+                FolderSendJournals.Header(item.id, item.deviceId, item.deviceName, plan.rootName, plan.into, plan.downloadRequestId, plan.skipped,
+                    clock(), item.releaseTree),
+                plan.entries, item.sources,
+            )
+            item.journaled = true
+        }
     }
 
     private fun startSession(item: Item, link: FolderSendLink) {
@@ -177,8 +265,9 @@ class FolderSender(
         val session: FolderSendSession
         synchronized(this) {
             val base = item.plan ?: return
-            val resume = item.state == State.INTERRUPTED && item.journaled
-            val plan = if (resume) base.resumed() else base
+            // Once accepted it is resumed; until then it is offered as new, as often as it takes.
+            val resume = item.everAccepted && item.journaled
+            val plan = if (resume) base.resumed(resumable = link.resumesInsideFiles) else base
             session = FolderSendSession(
                 plan = plan,
                 alreadyCompleted = if (resume) item.completed else emptySet(),
@@ -205,17 +294,9 @@ class FolderSender(
 
         override fun accepted(session: FolderSendSession, accept: FolderAcceptPayload) {
             item.everAccepted = true
-            val journals = journals ?: return
-            if (item.journaled) return
-            val plan = item.plan ?: return
-            runCatching {
-                journals.create(
-                    FolderSendJournals.Header(item.id, item.deviceId, item.deviceName, plan.rootName, plan.into, plan.downloadRequestId, plan.skipped,
-                        clock(), item.releaseTree),
-                    plan.entries, item.sources,
-                )
-                item.journaled = true
-            }
+            item.original = null
+            if (!item.journaled) item.plan?.let { journal(item, it) }
+            if (item.journaled) runCatching { journals?.markAccepted(item.id) }
         }
 
         override fun entriesCompleted(session: FolderSendSession, completed: Set<Int>) {
@@ -227,13 +308,15 @@ class FolderSender(
         override fun finished(session: FolderSendSession, outcome: FolderSendOutcome) {
             item.worker?.shutdown()
             val accepted = session.accepted || item.everAccepted
+            if (outcome is FolderSendOutcome.Rejected && session.plan.resume) {
+                // It only takes the manifest it knows: files that changed fail there one by one, as before.
+                val link = if (outcome.code == FolderCodes.RESUME_UNAVAILABLE && useOriginal(item)) linkFor(item.deviceId) else null
+                if (link != null) return startSession(item, link)
+                // It still holds the connection that broke, or takes another folder: this one keeps its place.
+                if (outcome.code == FolderCodes.BUSY) return waitAgain(item, session)
+            }
             when (outcome) {
-                FolderSendOutcome.Interrupted -> synchronized(this@FolderSender) {
-                    item.state = State.INTERRUPTED
-                    item.interruptedAt = clock()
-                    item.session = session
-                    emit(item, force = true, end = FolderEnd.INTERRUPTED, resumable = true)
-                }
+                FolderSendOutcome.Interrupted -> waitAgain(item, session)
                 is FolderSendOutcome.Done -> end(item, if (outcome.result.complete) FolderEnd.COMPLETE else FolderEnd.INCOMPLETE, null, here = false)
                 FolderSendOutcome.Unconfirmed -> end(item, FolderEnd.INCOMPLETE, FolderCodes.TIMEOUT, here = false)
                 is FolderSendOutcome.Rejected -> end(item, FolderEnd.CANCELLED, outcome.code, here = false)
@@ -244,6 +327,13 @@ class FolderSender(
                 FolderSendOutcome.NoAnswer -> end(item, FolderEnd.TIMED_OUT, FolderCodes.TIMEOUT, here = false)
             }
             if (outcome != FolderSendOutcome.Interrupted) startNext(item.deviceId)
+        }
+
+        private fun waitAgain(item: Item, session: FolderSendSession) = synchronized(this@FolderSender) {
+            item.state = State.INTERRUPTED
+            item.interruptedAt = clock()
+            item.session = session
+            emit(item, force = true, end = FolderEnd.INTERRUPTED, resumable = true)
         }
     }
 
@@ -260,7 +350,6 @@ class FolderSender(
             FolderKinds.CONFLICT -> worker.postControl { session.receivedConflict(json) }
             FolderKinds.ACCEPT -> parseFolderAccept(json)?.let { worker.postControl { session.receivedAccept(it) } }
             FolderKinds.REJECTED -> FolderRejectedPayload.parse(json)?.let { payload ->
-                if (payload.code == FolderCodes.RESUME_UNAVAILABLE) dropJournal(item)
                 worker.postControl { session.receivedRejected(payload) }
             }
             FolderKinds.ENTRY_FAILED -> FolderEntryFailedPayload.parse(json)?.let { worker.postControl { session.receivedEntryFailed(it) } }
@@ -280,6 +369,7 @@ class FolderSender(
             val session = item.session ?: return true
             val worker = item.worker ?: return true
             when (kind) {
+                "files.resume.wait" -> worker.postControl { session.receivedCheckingPartial() }
                 FolderKinds.REJECTED -> worker.postControl { session.receivedPolicyRejection() }
                 FolderKinds.CANCEL_ACK -> worker.postControl { session.receivedCancelAck() }
                 else -> return false
@@ -323,9 +413,12 @@ class FolderSender(
                 val worker = item.worker
                 if (session != null && worker != null) worker.postControl { session.cancel() } else end(item, FolderEnd.CANCELLED, FolderCodes.CANCELLED, here = true)
             }
-            State.PREPARING -> Unit
+            State.PREPARING, State.CHECKING -> if (item.everAccepted) listener.cancelledWaiting(item.deviceId, item.id)
             State.QUEUED -> end(item, FolderEnd.CANCELLED, FolderCodes.CANCELLED, here = true)
-            State.INTERRUPTED -> end(item, if (item.everAccepted) FolderEnd.INCOMPLETE else FolderEnd.CANCELLED, FolderCodes.CANCELLED, here = true)
+            State.INTERRUPTED -> {
+                if (item.everAccepted) listener.cancelledWaiting(item.deviceId, item.id)
+                end(item, if (item.everAccepted) FolderEnd.INCOMPLETE else FolderEnd.CANCELLED, FolderCodes.CANCELLED, here = true)
+            }
             State.DONE -> Unit
         }
         return true
@@ -360,9 +453,10 @@ class FolderSender(
                 item.sources = sources
                 item.completed = record.done
                 item.journaled = true
-                item.everAccepted = true
+                item.everAccepted = record.accepted
                 item.state = State.INTERRUPTED
                 item.interruptedAt = record.lastProgressMillis
+                item.lastProgressAt = record.lastProgressMillis
                 item.filesTotal = item.plan!!.fileCount
                 item.bytesTotal = item.plan!!.totalSize
                 item.skipped = header.skipped
@@ -372,8 +466,8 @@ class FolderSender(
         synchronized(this) { items.values.filter { it.state == State.INTERRUPTED }.toList() }.forEach { emit(it, force = true, end = FolderEnd.INTERRUPTED, resumable = true) }
     }
 
-    /** Interrupted folders whose 24 hours ran out stay incomplete; their journals go. */
-    private fun expire() {
+    /** Interrupted folders whose 24 hours ran out stay incomplete; their journals go. Call now and then. */
+    fun expire() {
         val stale = synchronized(this) {
             items.values.filter { it.state == State.INTERRUPTED && !FolderTimeouts.canResume(maxOf(it.interruptedAt, it.lastProgressAt), clock()) }.toList()
         }
@@ -421,7 +515,7 @@ class FolderSender(
         }
         val waiting = when {
             end != null -> null
-            item.state == State.PREPARING || item.state == State.QUEUED -> FolderWaiting.MANIFEST
+            item.state == State.PREPARING || item.state == State.QUEUED || item.state == State.CHECKING -> FolderWaiting.MANIFEST
             session?.phase == FolderSendSession.Phase.WAITING -> if (session.waitingReason == WaitingReasons.CONFLICT) FolderWaiting.CONFLICT_ON_SENDER else FolderWaiting.DESTINATION
             else -> null
         }
@@ -445,6 +539,7 @@ class FolderSender(
             recent = session?.recent?.toList().orEmpty(),
             skipped = item.skipped,
             bytesPerSecond = if (end == null) item.bytesPerSecond else 0,
+            alreadyThere = session?.alreadyThere ?: 0,
             end = end,
             endCode = code,
             endedHere = here,

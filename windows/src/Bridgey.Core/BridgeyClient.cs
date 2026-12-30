@@ -91,6 +91,8 @@ public enum TransferState
     Cancelled = 6,
     Failed = 7,
     Interrupted = 8,
+    /// <summary>The connection dropped or Bridgey restarted; it goes on by itself when the device is back.</summary>
+    Waiting = 9,
 }
 
 /// <summary>BridgeySendStatus: the result of a clipboard send or a ping.</summary>
@@ -559,6 +561,7 @@ public sealed class TransferTracker
                         "cancelled" or "cancelled_remote" => "cancelled",
                         "rejected" => "rejected",
                         "interrupted" or "stopped" or "not_connected" => "interrupted",
+                        "waiting" => "waiting",
                         _ => "failed",
                     };
                     break;
@@ -626,6 +629,7 @@ public sealed class TransferInfo
         "rejected" => TransferState.Rejected,
         "cancelled" => TransferState.Cancelled,
         "interrupted" => TransferState.Interrupted,
+        "waiting" => TransferState.Waiting,
         _ => TransferState.Failed,
     };
 

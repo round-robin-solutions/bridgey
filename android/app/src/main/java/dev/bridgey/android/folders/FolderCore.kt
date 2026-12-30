@@ -296,6 +296,19 @@ object ManifestDigest {
     }
 }
 
+/**
+ * What stays the same about a folder when files in it change (files_resume_draft1, docs/protocol.md "Resuming inside
+ * folders"): the root name and the types and paths in order, never sizes or hashes.
+ */
+object FolderLayout {
+    fun compute(rootName: String, entries: List<ManifestEntry>): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        digest.update("folder-layout-v1\n$rootName\n".toByteArray(Charsets.UTF_8))
+        entries.forEach { digest.update("${it.type.wire}\u0000${it.path}\n".toByteArray(Charsets.UTF_8)) }
+        return java.util.Base64.getEncoder().encodeToString(digest.digest())
+    }
+}
+
 /** folders.accept completedBitmap: bit i (least significant bit first) set when entry i is done. */
 object CompletedBitmap {
     fun encode(size: Int, done: (Int) -> Boolean): String {

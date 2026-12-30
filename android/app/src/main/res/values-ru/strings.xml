@@ -553,7 +553,6 @@
     <string name="live_folder_waiting_destination">Выберите, куда сохранить (%1$s)</string>
     <string name="live_folder_waiting_conflict">Ждём вашего ответа (%1$s)</string>
     <string name="live_folder_waiting_sender">Ждём ответа на %1$s (%2$s)</string>
-    <string name="live_folder_interrupted">Прервано, продолжится, когда %1$s снова подключится</string>
     <string name="live_folder_now">Сейчас: %1$s</string>
     <string name="live_folder_failed_heading">Не удалось</string>
     <string name="live_folder_saved_heading">Сохранено</string>

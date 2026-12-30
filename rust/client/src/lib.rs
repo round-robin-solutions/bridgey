@@ -24,6 +24,7 @@ pub mod phone_files;
 pub mod quick;
 pub mod resume;
 pub mod screen;
+pub(crate) mod sends;
 pub mod session;
 mod sim;
 pub mod sms;

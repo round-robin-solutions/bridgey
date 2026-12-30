@@ -421,7 +421,7 @@ struct TransferLive: Identifiable, Equatable {
             id: item.id, name: item.name, kind: TransferKind.of(name: item.name, isFolder: item.kind == .folder), incoming: false,
             deviceID: item.deviceID, deviceName: deviceName, localURL: item.path.map { URL(fileURLWithPath: $0, isDirectory: item.kind == .folder) },
             bytesDone: nil, bytesTotal: nil, fileProgress: nil,
-            status: WaitingText.line(deviceName, reason, texts: item.kind == .text),
+            status: WaitingText.line(deviceName, reason, texts: item.kind == .text, stopped: item.stoppedID != nil),
             queued: true, away: true
         )
     }

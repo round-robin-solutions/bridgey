@@ -2,12 +2,9 @@ package dev.bridgey.android.folders
 
 import android.content.ContentResolver
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import java.io.BufferedOutputStream
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -105,8 +102,12 @@ class SafTreeStore(private val resolver: ContentResolver, val treeUri: Uri) : Tr
     }
 
     override fun openOutput(fileId: String): OutputStream = guarded {
-        val descriptor = resolver.openFileDescriptor(documentUri(fileId), "w") ?: throw IOException("open failed")
-        BufferedOutputStream(SyncingOutputStream(descriptor), 256 * 1024)
+        DescriptorOutput(resolver.openFileDescriptor(documentUri(fileId), "w") ?: throw IOException("open failed"))
+    }
+
+    // Never "w": some providers empty the file for it.
+    override fun openAgain(fileId: String, length: Long): OutputStream? = guarded {
+        resolver.openFileDescriptor(documentUri(fileId), "rw")?.let { DescriptorOutput.again(it, length) }
     }
 
     override fun rename(id: String, name: String): String = guarded {
@@ -165,22 +166,4 @@ class SafTreeStore(private val resolver: ContentResolver, val treeUri: Uri) : Tr
             cursor.moveToFirst() && (cursor.getInt(0) and Document.FLAG_DIR_SUPPORTS_CREATE) != 0
         } == true
     }.getOrDefault(false)
-
-    /** Writes through the descriptor and syncs it on close, so a verified file is on disk before the ack. */
-    private class SyncingOutputStream(private val descriptor: ParcelFileDescriptor) : OutputStream() {
-        private val output = FileOutputStream(descriptor.fileDescriptor)
-
-        override fun write(b: Int) = output.write(b)
-        override fun write(b: ByteArray, off: Int, len: Int) = output.write(b, off, len)
-
-        override fun close() {
-            try {
-                output.flush()
-                runCatching { output.fd.sync() }
-                output.close()
-            } finally {
-                descriptor.close()
-            }
-        }
-    }
 }

@@ -383,6 +383,14 @@ final class AppModel: ObservableObject {
                 transfers[i].bytes = e.bytes
                 transfers[i].total = e.total
             }
+            // One that waited goes on.
+            if let i = activity.firstIndex(where: { $0.request == e.id && $0.detail != nil }) { activity[i].detail = nil }
+        case .fileFailed where e.status != 1 && e.text == "waiting":
+            // Not the end: it goes on by itself, so its row and the copy it is sent from stay.
+            if !transfers.contains(where: { $0.id == e.id }) {
+                transfers.append(TransferItem(id: e.id, deviceID: e.deviceID ?? "", deviceName: name(of: e.deviceID), name: e.name ?? "", incoming: false))
+            }
+            if let i = activity.firstIndex(where: { $0.request == e.id }) { activity[i].detail = String(localized: "Waiting to continue") }
         case .fileDone:
             let transfer = transfers.first { $0.id == e.id }
             transfers.removeAll { $0.id == e.id }
@@ -446,6 +454,7 @@ final class AppModel: ObservableObject {
         case "changed": String(localized: "The file changed while Bridgey was reading it. Try again when it has finished.")
         case "too_large": tooLarge(limitGB)
         case "interrupted", "not_connected", "stopped": String(localized: "The connection ended first.")
+        case "expired": String(localized: "Waited 24 hours")
         default: String(localized: "It didn’t finish.")
         }
     }

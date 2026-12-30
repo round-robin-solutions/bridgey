@@ -1901,7 +1901,7 @@ reconnect the sender resends the offer with the same `folderTransferId`,
 bit first), else `folders.rejected` `resume_unavailable`. Finished files are not
 sent again; an interrupted file restarts from byte 0 under a new transfer ID
 (with `files_resume_draft1` at both ends it continues after its verified bytes
-instead: designed, see [Resuming files](#resuming-inside-folders-designed-not-built)).
+instead: see [Resuming files](#resuming-inside-folders)).
 
 **Names and limits.** Every new name (root, path components, created folders) is
 a portable name: NFC; U+0000 to U+001F, U+007F and `" * / : < > ? \ |` replaced
@@ -2753,24 +2753,47 @@ check, a chunk that breaks the rules, a storage error, or when its person forget
   Support; the final name is chosen when the file is saved, never overwriting.
 - **Retrying on reconnect (apps).** Android and the Mac send interrupted single files again by themselves when the
   device reconnects within the 24 hours, as folders resume (Settings > Files, "Resume interrupted files
-  automatically", on by default). The session client leaves that to its host.
+  automatically", on by default). So does the session client (`auto_resume`, on by default). The list of what waits is
+  on the sender's disk, so this also works after it restarted.
 
-### Resuming inside folders (designed, not built)
+### Resuming inside folders
 
-Inside a folder transfer the existing resume (journal, `completedBitmap`) skips finished files. With the key at both
-ends the interrupted file continues too:
+A folder transfer resumes from its journal and `completedBitmap` ([Folder transfer](#folder-transfer)): finished files are
+not sent again. With this key at both ends, on a protocol 2 session, it also goes on inside the file that was cut off, and
+a file that changed at its source meanwhile no longer stops the folder.
 
-- The receiver keeps the interrupted entry's partial, its verified length and prefix SHA-256 in its folder journal,
-  under the rules above and within the journal's 24 hours.
-- `folders.accept` for a resumed offer gains `partial` `{entry, offset, prefixSha256}` or null: `entry` is a manifest
-  index and `offset` follows the rules of `files.resume` against that entry's `size`.
-- The sender checks the prefix against its own file (reading it again: a folder sender keeps no block hashes). When it
-  reaches that entry, its `files.offer` carries `offset` with the agreed value and chunks start there. Without
-  `offset` the entry comes from byte zero and the receiver deletes the partial. An `offset` that is not the
-  receiver's for that entry fails the entry (`folders.entry_failed`, `invalid_message`).
+1. A sender that resumes a folder marks `folders.offer` with `resumable: true` next to `resume: true`. Without the mark the
+   receiver answers as it always did (it deletes the interrupted file and asks for the manifest it knows), so a peer from
+   before this never meets anything new.
+2. **Changed files.** The sender looks at every file that has not arrived yet. One whose size or change time moved is
+   hashed again, and the manifest gives its new `size` and `sha256`. Types, paths and their order stay as they were, so
+   every index keeps its meaning. A receiver takes a marked offer when its journal has that folder from that device and the
+   manifest is the one it knows, or has the same layout: SHA-256 over `"folder-layout-v1\n" + rootName + "\n"` followed,
+   per entry, by `type \0 path \n`. Anything else is `resume_unavailable`. The sender may then offer the manifest it first
+   sent, once: files that changed fail as `source_changed`, as before.
+   Files the journal says are done stay done, whatever the new manifest says of them. A file never replaces one that
+   arrived earlier in the same transfer.
+3. **The interrupted file.** The receiver keeps its partial under the rules of [Keeping a partial](#keeping-a-partial),
+   with its entry, size, SHA-256, verified length and prefix SHA-256 in the folder's journal. For a marked offer it reads
+   those bytes again. When they match, and the manifest still gives that entry the same size and SHA-256, `folders.accept`
+   carries `partial` `{entry, offset, prefixSha256}`: `entry` is a manifest index and `offset` follows the rules of
+   `files.resume` against that entry's `size`. Otherwise the partial is deleted and `partial` is null or missing.
+4. While it reads, the receiver sends `files.resume.wait` with the folder's transfer ID outside, at once and then every 30
+   seconds. Each one gives the sender's wait for the first answer 120 seconds from then, instead of 15.
+5. The sender checks the prefix against its own file. When it matches, that entry's `files.offer` carries `offset` with
+   the agreed value, and chunks start there with `sequence` 0. Without `offset` the entry comes from byte zero and the
+   receiver deletes the partial. An `offset` that is not the receiver's for that entry fails the entry
+   (`folders.entry_failed`, `invalid_message`). The whole file's SHA-256 is checked before it is saved, as always.
+   A `partial` that breaks the rules is read as null.
 
-This adds no round trip: the folder's accept is one already. The vectors `folderAccept` and `entryOffer` pin these
-rules for when the apps build them.
+A folder that stalls while the session stays up is interrupted the same way, without `files.cancel`.
+
+**Cancelling something that waits.** `folders.cancel` for a folder that is interrupted, from the device that sent it, deletes
+the journal and the partial; `files.cancel` with the `transferId` of a single file the receiver kept a partial of deletes
+that partial. A sender cancelled while the other device is away sends it once when that device is back, within the 24 hours.
+A receiver that does not know the ID acknowledges it, as it always did.
+
+The vectors `folderAccept`, `entryOffer`, `folderLayout` and `folderResume` pin these rules.
 
 ### Security
 

@@ -796,20 +796,23 @@ private struct FolderLiveCard: View {
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                // No room for a third beside Send Again and Resume.
-                if transfer.active || !folder.canSendAgain || !folder.canResume {
+                // One that waits to go on: Cancel gives it up on both devices, Resume tries now.
+                let waits = folder.state == .interrupted
+                // No room for a third beside those two.
+                if !waits {
                     Button(L10n.text("panel.transfer.details", fallback: "Details"), action: actions.showTransfers)
                         .buttonStyle(PillButtonStyle(kind: .neutral, height: 28))
                 }
-                if transfer.active {
+                if transfer.active || waits {
                     Button(L10n.text("action.cancel", fallback: "Cancel")) { actions.cancelTransfer(transfer.id) }
-                        .buttonStyle(PillButtonStyle(kind: .danger, height: 28))
-                } else {
+                        .buttonStyle(PillButtonStyle(kind: waits ? .neutral : .danger, height: 28))
+                }
+                if !transfer.active {
                     if let url = transfer.localURL, !folder.canSendAgain, !folder.canResume {
                         Button(L10n.text("phonefiles.showInFinder", fallback: "Show in Finder")) { actions.showInFinder(url) }
                             .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
                     }
-                    if folder.canSendAgain {
+                    if folder.canSendAgain, !waits {
                         Button(L10n.text("folders.action.sendAgain", fallback: "Send Again")) { actions.retryTransfer(transfer.id) }
                             .buttonStyle(PillButtonStyle(kind: folder.canResume ? .neutral : .tonal, height: 28))
                     }

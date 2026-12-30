@@ -32,6 +32,10 @@ import kotlin.math.roundToInt
 /** At most this many files show when a batch's card is open; the rest is "and N more". */
 private const val SHOWN_FILES = 12
 
+/** Cancel for what waits to go on, which gives it up on both devices; Dismiss for what is over. */
+private fun endLabel(rows: List<FileTransferState>): Int =
+    if (rows.any { it.outcome == dev.bridgey.android.TransferEnd.INTERRUPTED }) R.string.action_cancel else R.string.action_dismiss
+
 /** One file: its name, where it goes or comes from with how far it is, and Cancel, or Dismiss and Retry. */
 @Composable
 internal fun TransferCardContent(transfer: FileTransferState, cancelAll: Boolean, actions: LiveActions) {
@@ -51,7 +55,7 @@ internal fun TransferCardContent(transfer: FileTransferState, cancelAll: Boolean
             if (cancelAll) TonalPillButton(stringResource(R.string.transfers_cancel_all), actions.cancelAllTransfers, tint = Tint.NEUTRAL)
             TonalPillButton(stringResource(R.string.action_cancel), { actions.cancelTransfer(transfer.id) }, tint = Tint.NEUTRAL)
         } else {
-            TonalPillButton(stringResource(R.string.action_dismiss), { actions.dismissTransfer(transfer.id) }, tint = Tint.NEUTRAL)
+            TonalPillButton(stringResource(endLabel(listOf(transfer))), { actions.dismissTransfer(transfer.id) }, tint = Tint.NEUTRAL)
             TonalPillButton(stringResource(R.string.action_retry), { actions.retryTransfer(transfer.id) })
         }
     }
@@ -84,7 +88,7 @@ internal fun BatchCardContent(card: LiveCard.Batch, actions: LiveActions) {
             if (card.cancelAll) TonalPillButton(stringResource(R.string.transfers_cancel_all), actions.cancelAllTransfers, tint = Tint.NEUTRAL)
             TonalPillButton(stringResource(R.string.action_cancel), { actions.cancelTransfers(card.rows.filter { it.active }.map { it.id }) }, tint = Tint.NEUTRAL)
         } else {
-            TonalPillButton(stringResource(R.string.action_dismiss), { card.rows.forEach { actions.dismissTransfer(it.id) } }, tint = Tint.NEUTRAL)
+            TonalPillButton(stringResource(endLabel(card.rows)), { card.rows.forEach { actions.dismissTransfer(it.id) } }, tint = Tint.NEUTRAL)
             // In the order they were picked.
             TonalPillButton(stringResource(R.string.action_retry), { card.rows.sortedBy { it.startedAtMillis }.forEach { actions.retryTransfer(it.id) } })
         }

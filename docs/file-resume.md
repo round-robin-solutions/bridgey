@@ -4,7 +4,8 @@ Status: draft, November 2026 (roadmap v0.8). The wire rules are in
 [protocol.md](protocol.md#draft-resuming-files-files_resume_draft1); the shared vectors are
 `protocol/test-vectors/files-resume-v1.json` (written by `protocol/tools/resume_vectors.py`). Built in the session
 client (`rust/client`, the engine Windows and iOS use), the Android app, the Mac app and the `bridgey` agent CLI
-(on the session client's code), which all check the same vectors. Folders are designed, not built.
+(on the session client's code), which all check the same vectors. Since 1.2 folders go on inside their cut-off file too, and what was being sent outlives a
+restart of the sending app ([Folders](#folders), [After a restart](#after-a-restart)).
 
 ## What it does
 
@@ -31,7 +32,7 @@ file is saved, as for any file.
 | 24 hours, 4 per device, 16 and 20 GiB in all | The folders journal's window. Bounded disk even with a misbehaving paired device. | A partial older than a day starts again from zero. The older engine proposal's seven days was not adopted. |
 | Record every 64 MiB and on every clean end, only synced bytes | A crash loses at most 64 MiB; the sync cost is spread out. A record written as a resumable file starts lets the next start sweep partials a crash left behind. Acknowledgements stay flow control: acknowledging is not syncing. | A sync every 64 MiB on the receiver. |
 | Cancel and forget delete; interruptions keep | A cancel is the person saying they do not want the file. | None. |
-| No automatic retry in the session client | The host decides when to send again (`FileFailed` with `interrupted`), as today. | Apps that want automatic resume on reconnect add it (recommended below). |
+| Automatic retry in the session client too (1.2) | Every host needs the same rules and the same list on disk. `FileFailed` with `waiting` is not an end; the same transfer goes on. `auto_resume` off gives the host `interrupted`, as before. | A list and a journal in the host's storage. |
 | The Android and Mac apps retry interrupted single files on reconnect, on by default | Folders already resume by themselves, and a file that resumes from its offset costs little to retry. Settings > Files, "Resume interrupted files automatically", turns it off. | An interrupted file the person no longer wants comes back on reconnect unless they cancel it or turn the setting off. |
 
 ## Security in one paragraph
@@ -94,22 +95,73 @@ Both apps run the same rules as the session client, identical on the wire; the r
   27 December 2026, except where it was turned off before, until Files is turned on again. Android `files.auto_resume`, Mac
   `settings.files.autoResume`, on that device only, not synced). Single files a disconnect interrupted to a device that
   showed the key (the one in flight and the queued ones) go again, in their order, through the same path as Retry
-  when that device reconnects with Files on within 24 hours. Off, they wait for Retry as before. The list lives in
-  memory: a sender that restarts forgets it (the receiver's partial still resumes when the file is sent again).
+  when that device reconnects with Files on within 24 hours. Off, they wait for Retry as before. The list is on disk
+  since 1.2 ([After a restart](#after-a-restart)).
 - **Tests.** Android: `FileResumeVectorTest` (every vector), `SessionClientResumeVectorTest` (the recorded resume,
   frame by frame) and `FileResumeSessionTest` (the real coordinator against a fake Mac over loopback and a fake
   MediaStore: both directions, drop and restart on either side, a whole file kept, mismatch and invalid answers,
   tampered, expired and orphaned partials, a changed source, a peer without the key, cancels, forgetting, the waits
   and automatic retry on and off). Mac: `FileResumeVectorTests`, `SessionClientResumeVectorTests` and
   `FileResumeMatrixTests` (the same matrix through the app's transfer classes, connected in process).
-- **Folders** (later): replace "delete the in-progress file" in the interruption paths and journal recovery with a
-  kept line carrying entry, part, length and prefix SHA-256; add `partial` to `folders.accept` and `offset` to the
-  entry's offer.
+
+## Folders
+
+The wire rules are in [protocol.md](protocol.md#resuming-inside-folders). There is no new feature key: a resumed offer
+carries `resumable`, which a 1.1 sender never sets and a 1.1 receiver ignores.
+
+| Choice | Why | Cost |
+| --- | --- | --- |
+| The manifest keeps its types, paths and order; only sizes and hashes of files that had not arrived may change | Indexes keep their meaning, so `completedBitmap`, `partial` and the journals need no translation. | Files added to the folder after it was sent are not part of it; removed ones fail as `unreadable`. |
+| The receiver stores a digest of the layout, not the manifest | A few bytes instead of up to 4 MiB, and enough to refuse a folder that is not this one. | None: the sender sends the manifest again anyway. |
+| The sender looks at every file that has not arrived before it offers again | A changed file goes whole under its new hash. Without this the folder ended as "changed" on the Mac, and lost that file on Android. | One size and time lookup per file; only changed files are read. |
+| A finished file is finished | What arrived stays where it is, whatever happened to its source since. | The receiver may hold the older version. |
+| `files.resume.wait` with the folder's ID | Reading a cut-off file again can take longer than the 15 seconds a folder's first answer has. | One outer message at once and every 30 seconds. |
+| A manifest a receiver refuses is followed once by the first one | A 1.1 receiver only takes the manifest it knows; the rest of the folder still arrives. | Files that changed fail there, as before. |
+
+- **Receiver.** A cut-off file over 1 MiB stays as its part file. The journal names what of it is on stable storage, every
+  64 MiB and when the folder is interrupted. Before the answer its bytes are read again, through the same open file that is
+  written to afterwards (Mac, session client), in the folder the manifest puts it in.
+- **Sender.** It reads the same bytes of its own file before it offers the entry. A few MiB at a time on Android and the Mac,
+  so a cancel is not held up. The running hash goes on from there, so the whole file is still checked at the end.
+- **What a journal may name.** A path or name read from a journal passes the rules of a new one, every folder on the way
+  must be a folder and not a link, and only part files are ever deleted.
+
+## After a restart
+
+What was being sent is on the sender's disk from the start, so a crash loses nothing either. Owner-only, never in a backup,
+gone when the transfer ends, and after 24 hours at the latest. Paths or content URIs, names, sizes, change times, hashes
+and progress; never contents.
+
+| | Single files | Folders |
+| --- | --- | --- |
+| Android | `waiting-files.json` (also files for a computer that was away) | `folder-sends/<id>.plan` and `.done`, from before the first offer |
+| Mac | `waiting-sends.json` (also sends to a device that was away), and folders until they are accepted | `FolderTransfers/<id>.json` and `<id>.entries` |
+| Session client | `send-resume`, and `send-confirming` for the few files whose last byte has gone | `folder-sends`, `folder-send-<id>` |
+
+The receiving side: `folder-transfers/<id>.journal` (Android), `FolderReceives/<id>.journal` (Mac), `folder-receives` and
+`folder-receive-<id>` (session client).
+
+- A file is hashed again before it goes on, so one that changed meanwhile goes whole.
+- A file whose every byte had gone when the app stopped may have arrived. It is reported and not sent again.
+- **Android read access.** Bridgey takes Android's lasting grant for a file where the other app offers one, and gives it
+  back when the file is done. A file it can no longer read is not sent; a notification says so and asks to share it again.
+  A folder whose access is gone ends as "Bridgey lost access to the folder" instead of failing file by file.
+- **Mac.** The app is not sandboxed, so there is no security-scoped access to renew. Bookmarks find a file that moved.
+- **Cancel** removes the entry here and the partial there. When the other device is away it hears once it is back
+  (`late-cancels.json`; in the session client the list in `send-resume`).
+- **The session client** ends an interrupted file with `FileFailed` and the reason `waiting`, and a folder with the state
+  `paused`. The same transfer goes on by itself. `Client::retry_file` (`bridgey_retry_file`) and `retry_upload` try now;
+  `Client::set_auto_resume` (`bridgey_set_auto_resume`) turns it off. A client with `manual_connect` (a share extension)
+  keeps no list.
+- **The `bridgey` command** does not use this: between machines a batch resumes on its own
+  ([cli-machines.md](cli-machines.md)), and `bridgey send` continues when it is run again.
 
 ## Not covered
 
 - Resuming into another receive folder: the partial stays put and expires.
-- Clipboard files and Phone files downloads (folders) until the folder design is built.
+- Clipboard files.
+- Previews fetched from Phone files: they start again.
+- The `bridgey` command keeps a partial for its 24 hours even when the sender cancelled it while away.
 - Measured gains on real Wi-Fi and phones. The stress harness ([testing-stress.md](testing-stress.md)) checks resume
   live against the Mac app and the Android app (cuts, stalls and restarts of either side), over loopback and an
   emulator.

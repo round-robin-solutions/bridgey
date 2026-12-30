@@ -259,7 +259,6 @@
 "folders.status.completing" = "Завершение на %@…";
 "folders.status.fixed" = "В очереди, сохранится в %1$@ на %2$@";
 "folders.status.hashing" = "Подготовка: чтение файлов (%@%%)";
-"folders.status.interrupted" = "Прервано, продолжится, когда %@ снова подключится";
 "folders.status.offered" = "Ожидание %@…";
 "folders.status.savingTo" = "Сохраняется в %1$@ на %2$@";
 "folders.status.scanning" = "Подготовка: подсчет файлов…";
@@ -954,7 +953,6 @@
 "folders.row.titleFromNoPlace" = "%1$@ ← %2$@";
 "folders.status.answerHere" = "Ответьте на этом Mac (%@)";
 "folders.status.incoming" = "Получение с %@…";
-"folders.status.interruptedIncoming" = "Прервано, продолжится, когда %@ отправит снова";
 "folders.receive.saveHere" = "Сохранить здесь";
 "folders.receive.choose" = "Выберите, куда сохранить «%1$@» с %2$@";
 "folders.receive.thisMac" = "этом Mac";
@@ -1001,7 +999,10 @@
 "transfers.window.waiting.shown" = "Показано";
 "transfers.window.waiting.hidden" = "Скрыто";
 "transfers.window.cancel.item" = "Отменить: %@";
-"transfers.window.resumes" = "Продолжится, когда устройство вернётся";
+"transfers.window.resumes" = "Ждёт продолжения";
+"transfers.waiting" = "Ждёт продолжения";
+"transfers.continuing" = "Продолжение с %@";
+"transfers.waitedDay" = "Прошло 24 часа";
 "transfers.window.resumes.held" = "Продолжится после подключения";
 "transfers.window.today" = "Сегодня передано %@";
 "transfers.window.todayFastest" = "Сегодня передано %1$@, максимум %2$@";
@@ -2101,7 +2102,7 @@
 "status.transferCancelled" = "Передача отменена";
 "status.filesOffSomewhere" = "«Файлы» выключены на одном из ваших устройств";
 "status.fileFailed" = "Не удалось передать файл";
-"status.transferInterrupted" = "Передача прервана. Подключитесь снова, чтобы повторить";
+"status.transferInterrupted" = "Прервано";
 "status.fileNotConnected" = "Нет подключения, файл не отправлен";
 "status.foldersNotYet" = "Папки пока не отправляются";
 "status.waitingAndroid" = "Ждём %@…";

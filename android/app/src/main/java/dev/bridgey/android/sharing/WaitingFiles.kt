@@ -159,6 +159,23 @@ internal class WaitingFiles(
         scope.launch { settle() }
     }
 
+    /**
+     * Files on their way to a connected computer. They stay on the list until they end, so a killed process sends the rest
+     * once both are back. Android's lasting read grant is taken where the other app offers one.
+     */
+    fun tracked(files: List<Pair<FileTransferState, Uri>>) {
+        if (files.isEmpty()) return
+        open()
+        val now = clock()
+        val added = files.map { (row, uri) ->
+            WaitingFile(row.id, row.deviceId.orEmpty(), row.deviceName, uri.toString(), row.name, now, WaitingFile.Stage.SENDING, ownsRead = sources.keepReading(uri))
+        }
+        synchronized(lock) { ledger = ledger.interrupted(added) }
+        save()
+        // One may have arrived or been cancelled just now.
+        settle()
+    }
+
     /** Every byte of [id] went; the computer is about to be asked to save it. */
     fun confirming(id: String) {
         synchronized(lock) {

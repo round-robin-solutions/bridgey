@@ -549,6 +549,8 @@ struct PeerConfig {
 
 fn start_peer(cfg: &PeerConfig, sh: &Arc<Shared>) -> Result<Arc<Client>, String> {
     let mut config = Config::new(&cfg.name, &cfg.platform);
+    // The harness sends interrupted files again itself, as the apps do.
+    config.auto_resume = false;
     config.listen = false;
     config.discovery = false;
     config.receive_dir = Some(cfg.received.clone());
@@ -1806,6 +1808,7 @@ struct Standin {
 impl Standin {
     fn start_client(self: &Arc<Self>) -> Arc<Client> {
         let mut config = Config::new("Stress stand-in", "macos");
+        config.auto_resume = false;
         config.port = self.port;
         config.discovery = false;
         config.receive_dir = Some(self.dir.join("received"));

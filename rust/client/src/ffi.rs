@@ -855,6 +855,28 @@ pub extern "C" fn bridgey_set_fast_transfers(handle: u64, on: u8) -> i32 {
     })
 }
 
+/// Whether interrupted files and folders go on by themselves when their device is back, also after a restart: on by
+/// default. A file that waits ends its run with BRIDGEY_EVENT_KIND_FILE_FAILED and the reason `waiting`; the same transfer
+/// goes on later. 0 ends an interrupted file with `interrupted`, for the host to send again.
+#[no_mangle]
+pub extern "C" fn bridgey_set_auto_resume(handle: u64, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.set_auto_resume(on != 0);
+        BRIDGEY_OK
+    })
+}
+
+/// Retry for a file that waits (the reason `waiting`): it goes now, when its device is connected. bridgey_cancel_file gives
+/// it up, on both devices.
+#[no_mangle]
+pub extern "C" fn bridgey_retry_file(handle: u64, transfer: u64) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.retry_file(transfer).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
 /// Dismisses a phone notification on the phone.
 ///
 /// # Safety
