@@ -73,6 +73,35 @@ enum AnnexB {
     }
 }
 
+/// The pictures an encoder session still has, at most `limit`. A session that is let go may drop its pictures without
+/// a word, so they are counted per session and a new one starts from none.
+struct PicturesInFlight {
+    let limit: Int
+    private(set) var count = 0
+    private var session = 0
+
+    init(limit: Int) { self.limit = limit }
+
+    /// The session a picture goes to, or nil while that one has enough.
+    mutating func add() -> Int? {
+        guard count < limit else { return nil }
+        count += 1
+        return session
+    }
+
+    /// False for a picture of a session that is gone.
+    mutating func done(_ session: Int) -> Bool {
+        guard session == self.session else { return false }
+        count -= 1
+        return true
+    }
+
+    mutating func startOver() {
+        session += 1
+        count = 0
+    }
+}
+
 /// This device's screen as H.264: scaled down, turned upright and encoded, all in hardware through VideoToolbox.
 ///
 /// Memory is what limits a broadcast extension (iOS ends it at about 50 MB), so nothing queues here. A full-size picture
@@ -92,7 +121,6 @@ final class ScreenEncoder: @unchecked Sendable {
     }
 
     static let framesPerSecond = 30
-    private static let maxPending = 2
     /// Encoder errors in a row before the share gives up.
     private static let maxFailures = 10
 
@@ -119,7 +147,7 @@ final class ScreenEncoder: @unchecked Sendable {
     private var lastEncoded = CMTime.invalid
 
     private let lock = NSLock()
-    private var pending = 0
+    private var pending = PicturesInFlight(limit: 2)
     private var failures = 0
 
     init(longSide: Int) {
@@ -129,8 +157,7 @@ final class ScreenEncoder: @unchecked Sendable {
     deinit { invalidate() }
 
     func invalidate() {
-        if let session { VTCompressionSessionInvalidate(session) }
-        session = nil
+        endSession()
         if let scaler { VTPixelTransferSessionInvalidate(scaler) }
         scaler = nil
         if let rotator { VTPixelRotationSessionInvalidate(rotator) }
@@ -139,6 +166,12 @@ final class ScreenEncoder: @unchecked Sendable {
         latest = nil
         scaledPool = nil
         turnedPool = nil
+    }
+
+    private func endSession() {
+        if let session { VTCompressionSessionInvalidate(session) }
+        session = nil
+        lock.withLock { pending.startOver() }
     }
 
     // MARK: Pictures
@@ -181,8 +214,7 @@ final class ScreenEncoder: @unchecked Sendable {
         fresh = true
         guard upright != size else { return false }
         size = upright
-        if let session { VTCompressionSessionInvalidate(session) }
-        session = nil
+        endSession()
         needsKey = true
         return true
     }
@@ -230,21 +262,18 @@ final class ScreenEncoder: @unchecked Sendable {
     }
 
     private func encode(at time: CMTime) {
-        guard let picture = latest, lock.withLock({ pending < Self.maxPending }), let session = session ?? makeSession() else { return }
+        guard let picture = latest, let session = session ?? makeSession(), let ticket = lock.withLock({ pending.add() }) else { return }
         // Times only go up, also when a still picture is encoded again.
         let stamp = lastEncoded.isValid && time <= lastEncoded ? lastEncoded + CMTime(value: 1, timescale: 1_000) : time
         let key = needsKey
         let properties = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue] as CFDictionary : nil
-        lock.withLock { pending += 1 }
         let status = VTCompressionSessionEncodeFrame(session, imageBuffer: picture, presentationTimeStamp: stamp, duration: .invalid,
                                                      frameProperties: properties, infoFlagsOut: nil) { [weak self] status, _, sample in
-            self?.encoded(status, sample, time)
+            self?.encoded(status, sample, time, ticket)
         }
         guard status == noErr else {
-            lock.withLock { pending -= 1 }
             // The hardware encoder went away (another app took it, or iOS reset it): a new one starts with a key frame.
-            VTCompressionSessionInvalidate(session)
-            self.session = nil
+            endSession()
             needsKey = true
             failed()
             return
@@ -254,8 +283,9 @@ final class ScreenEncoder: @unchecked Sendable {
         lastEncoded = stamp
     }
 
-    private func encoded(_ status: OSStatus, _ sample: CMSampleBuffer?, _ time: CMTime) {
-        lock.withLock { pending -= 1 }
+    private func encoded(_ status: OSStatus, _ sample: CMSampleBuffer?, _ time: CMTime, _ ticket: Int) {
+        // One from before the screen turned has the old size, and says nothing about the encoder used now.
+        guard lock.withLock({ pending.done(ticket) }) else { return }
         guard status == noErr else { return failed() }
         // Without a sample the encoder left the picture out by itself.
         guard let sample, let frame = autoreleasepool(invoking: { AnnexB.frame(from: sample) }) else { return }
