@@ -1527,6 +1527,7 @@ impl Inner {
 
     /// The list took a device off (account.rs): the same as forgetting it, less telling the list.
     pub(crate) fn drop_device(&self, device_id: &str) {
+        self.account_ending(device_id);
         if let Err(ClientError::Storage(e)) = self.remove_device(device_id, "forgotten") {
             self.emit(Event::Error { text: format!("could not save trusted devices: {e}") });
         }
