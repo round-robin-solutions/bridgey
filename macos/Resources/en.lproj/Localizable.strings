@@ -822,6 +822,7 @@
 "codes.model.failed" = "Download stopped";
 "codes.model.ready" = "Code model ready";
 "codes.model.title" = "Code model";
+"codes.model.needsMacOS" = "Needs macOS 13.3 or later";
 "codes.model.unavailable" = "Not available in this build or on this version of macOS";
 "codes.model.paused.detail" = "Stopped at %@. Resume carries on from there.";
 "codes.model.verifying.detail" = "Making sure the file arrived complete and unchanged";

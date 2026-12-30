@@ -1811,6 +1811,7 @@ struct LiveSettingsView: View {
     private var codeModelDisplay: CodeModelDisplay {
         var display = CodeModelDisplay()
         display.available = codeModel.isAvailable
+        display.needsNewerMacOS = !localCodeModelSupported()
         display.manifest = codeModel.manifest
         display.installed = codeModel.installed
         display.download = codeModel.download

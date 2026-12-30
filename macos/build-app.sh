@@ -88,6 +88,11 @@ ditto "$SPARKLE_FRAMEWORK" "$APP_PATH/Contents/Frameworks/Sparkle.framework"
 if ! otool -l "$APP_PATH/Contents/MacOS/BridgeyMac" | grep -q "@executable_path/../Frameworks"; then
   install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_PATH/Contents/MacOS/BridgeyMac"
 fi
+# The app must not need llama to start: the framework is for macOS 13.3, the app for 13.0 (LlamaLibrary.swift).
+if otool -L "$APP_PATH/Contents/MacOS/BridgeyMac" | grep -q "llama.framework"; then
+  echo "error: BridgeyMac links llama.framework, so it would not start before macOS 13.3" >&2
+  exit 1
+fi
 # llama.cpp (MIT) for the on-device code model, also a SwiftPM binary framework. The release
 # framework is universal; keep only the architectures the app itself was built for.
 LLAMA_FRAMEWORK=".build/$CONFIGURATION/llama.framework"

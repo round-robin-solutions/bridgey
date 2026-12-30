@@ -10,6 +10,8 @@ import SwiftUI
 struct CodeModelDisplay: Equatable {
     /// This build has a manifest and this macOS can run llama.cpp.
     var available = true
+    /// It is this macOS that cannot.
+    var needsNewerMacOS = false
     var manifest: CodeModelManifest?
     var installed: InstalledCodeModel?
     var download: CodeModelDownload?
@@ -88,6 +90,7 @@ enum CodeModelText {
 
     /// The line under the title.
     static func detail(_ model: CodeModelDisplay) -> String {
+        if model.needsNewerMacOS { return L10n.text("codes.model.needsMacOS", fallback: "Needs macOS 13.3 or later") }
         if !model.available { return L10n.text("codes.model.unavailable", fallback: "Not available in this build or on this version of macOS") }
         if let download = model.download {
             switch download.state {
@@ -195,7 +198,7 @@ struct CodesCard: View {
 
     var body: some View {
         FeatureCard(card: .codes,
-                    detail: toggleAvailable ? nil : L10n.text("codes.toggle.unavailable", fallback: "Not available in this build"),
+                    detail: toggleAvailable || (local && display.needsNewerMacOS) ? nil : L10n.text("codes.toggle.unavailable", fallback: "Not available in this build"),
                     toggle: CardToggle(title: L10n.text("codes.toggle", fallback: "Show codes from text messages"),
                                        isOn: model.codesEnabled || model.codesPendingSync, synced: model.syncs(.codesEnabled),
                                        enabled: toggleAvailable || model.codesEnabled, set: setEnabled),
