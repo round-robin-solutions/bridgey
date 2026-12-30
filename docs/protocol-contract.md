@@ -2581,11 +2581,11 @@ Only on a guest link, for a files.offer: the receiver is asking its person, who 
 
 | Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `account.invite` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
-| `account.join` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
-| `account.joined` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
-| `account.list` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
-| `account.key` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
+| `account.invite` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `account.join` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `account.joined` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `account.list` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `account.key` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
 
 `account.invite`
 
@@ -2626,6 +2626,7 @@ Read only from the device the receiver joins through, or one it named as a helpe
 - `answer`: optional boolean: do not answer with entries again
 - `settings`: optional object, setting key to signed record
 - `own`: optional object, device target to that device's signed data
+- `all`: optional boolean: with settings and own, the last message that brings all of them. A device that has just joined shares no settings of its own before it
 
 Answered by `account.list`, `account.key`.
 
