@@ -2429,7 +2429,8 @@ accept them. The links are made and read by one implementation, `rust/proto/src/
 6. **After pairing.** Each end stores the kind the other signed and, apart from it, that it was paired by an invite
    (`pairedBy`). Everything is off for it: on the phone and the Mac it is treated as a server with nothing granted, on Windows and
    Linux every switch for it reads off. The person turns on the usual features or chooses them one by one. A `cli` device
-   stays a server, with what a server can get on that device today.
+   stays a server, with what a server can get on that device today. The fact stays until the device is forgotten, also when
+   it pairs again on the local network; on Windows and Linux it then starts with everything off again.
 
 Builds before this refuse the link, since they check `v == 1`.
 

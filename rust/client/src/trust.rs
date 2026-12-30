@@ -311,12 +311,20 @@ impl TrustStore {
         &self.devices
     }
 
-    /// Adds or replaces (a new pairing with a code replaces the pin and keeps the device's switches).
+    /// Adds or replaces (a new pairing with a code replaces the pin and keeps the device's switches). A device paired by an
+    /// invite, now or before, keeps that label and the kind it signed, however it pairs again, and starts with everything
+    /// off: also under a new key, since the device ID is its own choice.
     pub fn put(&mut self, mut device: TrustedDevice) {
         // A guest starts with nothing, and what a guest had never carries over to a permanent device.
         if let Some(old) = self.get(&device.device_id).filter(|old| !old.guest && !device.guest) {
-            for (k, v) in &old.features {
-                device.features.entry(k.clone()).or_insert(*v);
+            if old.by_invite() && !device.by_invite() {
+                device.paired_by = old.paired_by.clone();
+                device.platform = old.platform.clone();
+            }
+            if !device.by_invite() {
+                for (k, v) in &old.features {
+                    device.features.entry(k.clone()).or_insert(*v);
+                }
             }
             for a in old.addresses.clone().into_iter().rev() {
                 if !device.addresses.iter().any(|x| x.host == a.host && x.port == a.port) {
@@ -382,6 +390,35 @@ mod tests {
         server.features.insert("files".into(), true);
         assert!(!server.policy(&defaults).get("clipboard") && !server.policy(&defaults).get("files"));
         assert!(serde_json::to_string(&pc).unwrap().contains("\"pairedBy\":\"invite\""));
+    }
+
+    /// Security review 1.2, G3: pairing it again on the local network dropped the label and turned everything usual on.
+    #[test]
+    fn a_device_paired_by_an_invite_keeps_its_label_when_it_pairs_again() {
+        let mut defaults = FeatureMap::all_off();
+        defaults.set("clipboard", true);
+        let id = crypto::uuid4();
+        let record = |platform: &str, key: &str, by: Option<&str>| -> TrustedDevice {
+            serde_json::from_value(serde_json::json!({"deviceId": id, "name": "x", "platform": platform, "identityKey": key, "protocol": 2, "pairedAtMs": 1, "pairedBy": by})).unwrap()
+        };
+        for key in ["same key", "new key"] {
+            let mut store = TrustStore { devices: vec![] };
+            store.put(record("windows", "same key", Some("invite")));
+            let first = store.get_mut(&id).unwrap();
+            first.usual_features = true;
+            first.features.insert("files".into(), true);
+            // The local network's own hint says another kind.
+            store.put(record("macos", key, None));
+            let again = store.get(&id).unwrap();
+            assert_eq!((again.paired_by.as_deref(), again.platform.as_deref(), again.identity_key.as_str()), (Some("invite"), Some("windows"), key));
+            assert!(!again.policy(&defaults).get("clipboard") && !again.policy(&defaults).get("files"), "{key}");
+        }
+        // The other way round: a device of the local network paired again by an invite starts with everything off too.
+        let mut store = TrustStore { devices: vec![] };
+        store.put(record("windows", "k", None));
+        store.get_mut(&id).unwrap().features.insert("files".into(), true);
+        store.put(record("windows", "k", Some("invite")));
+        assert!(!store.get(&id).unwrap().policy(&defaults).get("files"));
     }
 
     #[test]
