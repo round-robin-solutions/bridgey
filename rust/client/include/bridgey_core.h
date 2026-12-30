@@ -620,6 +620,17 @@ char *bridgey_phone(uint64_t handle,
                     const char *device_id,
                     const char *command);
 
+// Invites that pair two devices in different places (docs/session-client.md "Invites"). `command` is JSON:
+// `{"op":"make"}` answers `{"ok":true,"id","link","qr":["0110..."],"expiresAt"}`; `{"op":"accept","link":"..."}` answers
+// `{"ok":true,"id","name","platform"}`; `{"op":"cancel","id":N}`; `{"op":"usual","deviceId":"..."}` turns on the usual
+// features for a computer or phone paired by an invite. `id` is the pairing the pairing events carry. A refusal is
+// `{"ok":false,"error":"connect_off|invalid|version_1|expired|other_service|own|unknown|server"}`. Free the answer with
+// bridgey_string_free. NULL for a stopped handle.
+//
+// # Safety
+// `command` is a NUL-terminated string valid for the call.
+char *bridgey_invite(uint64_t handle, const char *command);
+
 // Takes the next whole frame of a phone's or a Mac's screen (the id of a BRIDGEY_EVENT_KIND_SCREEN or
 // BRIDGEY_EVENT_KIND_DISPLAY `started` event): one H.264 access unit in Annex B, copied into `buffer`. Frames never go
 // through bridgey_next_event. Waits up to `timeout_ms`.

@@ -58,6 +58,11 @@ struct BridgeyApp: App {
         appDelegate.configure { [weak pairing] number in pairing?.sendCallWhenConnected(number, source: .link) }
         // The Share extension's hand-off: what it put on the private pasteboard goes to the chooser.
         appDelegate.configure(onShare: { QuickSendController.shared.present(ShareHandoff.take()) })
+        // A bridgey://pair link: Settings > Devices asks before anything connects.
+        InviteLinkInbox.shared.onLink = { [weak pairing] link in
+            pairing?.openSettingsPane?(.devices)
+            pairing?.openInvite(link)
+        }
         MenuBarHost.start(discovery: discovery, pairing: pairing, settings: settings, updater: updater, openSettings: settingsWindow.show)
         SetupCenter.shared.configure(discovery: discovery, pairing: pairing, settings: settings, updater: updater,
                                      openSettings: settingsWindow.show)

@@ -230,6 +230,12 @@ fun settingsPayload(records: Map<SyncKey, SyncRecord>, waiting: Collection<SyncK
 
 fun settingsPayload(out: SyncOutgoing, snapshot: Boolean): JSONObject = settingsPayload(out.records, out.waiting, snapshot, out)
 
+/** The only settings a change passes on through a device it was not made on (docs/mesh-and-codes.md 4.4). */
+val RelayedSyncKeys = setOf(SyncKey.ACTIVITY_PREVIEWS, SyncKey.REDUCE_MOTION, SyncKey.FOLDER_INCLUDE_HIDDEN, SyncKey.FOLDER_INCLUDE_SYSTEM)
+
+/** A record stamped further ahead of this device's clock than this is broken or hostile: not stored, not passed on. */
+const val SETTINGS_FUTURE_LIMIT_MILLIS = 365L * 24 * 60 * 60 * 1000
+
 /** Who asks "Use the same settings as <device>?" on a first connect, seen from this device (vectors settingsAsker). */
 enum class SyncAsker { LOCAL, REMOTE, NONE }
 
@@ -372,7 +378,24 @@ class SettingsSyncEngine(
     },
     /** When both devices are new, the phone asks (8.4). */
     private val isPhone: Boolean = true,
+    /**
+     * A device of one's own in full, which may take part in relays: not one paired by link, not a server, not a guest.
+     * Those hear only what changed here, and what they send is never passed on.
+     */
+    private val relaysWith: (String) -> Boolean = { true },
 ) {
+    /** Which device each record arrived from; none for one made here. */
+    private val origins = HashMap<SyncKey, String>()
+
+    /**
+     * Whether [key]'s record may go to [peerId]: anything made here, or back to where it came from. A record from another
+     * device crosses this one only when it is one of the four preferences in [RelayedSyncKeys].
+     */
+    private fun mayGo(key: SyncKey, record: SyncRecord, peerId: String): Boolean {
+        val origin = origins[key] ?: record.changedBy.takeIf { it.isNotEmpty() && it != localDeviceId } ?: return true
+        return origin == peerId || (key in RelayedSyncKeys && relaysWith(peerId) && relaysWith(origin))
+    }
+
     private class Peer {
         var ready = false
         /** First connect: this device asks its person (true), or waits for the other device's answer (false). */
@@ -444,6 +467,7 @@ class SettingsSyncEngine(
                 null -> if (setting.matches(current.value)) return@forEach
             }
             records[key] = stampLocal(current, setting.read(), clock(), localDeviceId)
+            origins.remove(key)
             changed = true
         }
         if (changed) store.save(records)
@@ -460,6 +484,7 @@ class SettingsSyncEngine(
         val setting = settings[key]
         val value = setting?.read() ?: current.value
         records[key] = stampLocal(newest, value, clock(), localDeviceId)
+        origins.remove(key)
         store.save(records)
         // Apply to all is a choice: a setting that followed its default here keeps this value from now on.
         if (setting?.followsDefault() == true) setting.write(value)
@@ -538,7 +563,7 @@ class SettingsSyncEngine(
             val local = records.getValue(key)
             when (snapshotOutcome(local, remote) { a, b -> sameHere(key, a, b) }) {
                 SnapshotOutcome.ADOPT -> {
-                    take(key, remote, changes)
+                    take(key, remote, changes, peerId)
                     applied += key
                 }
                 SnapshotOutcome.DIFFERENT -> {
@@ -564,7 +589,7 @@ class SettingsSyncEngine(
         val applied = ArrayList<SyncKey>()
         differing(peer).forEach { key ->
             if (use) {
-                take(key, peer.known.getValue(key), changes)
+                take(key, peer.known.getValue(key), changes, peerId)
                 applied += key
                 // Sent back once in the answered update, so the other device knows this side now holds it.
                 peer.received.remove(key)
@@ -585,7 +610,10 @@ class SettingsSyncEngine(
      * not quietly take the other device's value; it is not sent, so neither side pushes over the other.
      */
     private fun pinKept(peer: Peer, key: SyncKey) {
-        if (!records.getValue(key).chosen) records[key] = SyncRecord(localValue(key), 1, 1, localDeviceId)
+        if (!records.getValue(key).chosen) {
+            records[key] = SyncRecord(localValue(key), 1, 1, localDeviceId)
+            origins.remove(key)
+        }
         // Keep mine on a setting that follows its default: what it does here becomes its choice.
         settings[key]?.takeIf { it.followsDefault() == true }?.write(records.getValue(key).value)
         peer.sent[key] = records.getValue(key).stamp
@@ -647,7 +675,7 @@ class SettingsSyncEngine(
             val order = compareRecords(remote, records.getValue(key))
             when {
                 order > 0 -> {
-                    take(key, remote, changes)
+                    take(key, remote, changes, peerId)
                     applied += key
                 }
                 order < 0 -> kept += key
@@ -676,7 +704,7 @@ class SettingsSyncEngine(
             if (!peer.ready) return@forEach
             val pending = SyncKey.entries.filter { it !in hidden }.mapNotNull { key ->
                 val record = records.getValue(key)
-                key.takeIf { record.stamp != peer.sent[key] && record.stamp != peer.received[key] }?.let { it to record }
+                key.takeIf { record.stamp != peer.sent[key] && record.stamp != peer.received[key] && mayGo(key, record, id) }?.let { it to record }
             }.toMap()
             if (pending.isEmpty() && waiting == peer.waitingSent && !peer.sendAnswered) return@forEach
             val messageIdForPeer = messageId()
@@ -708,7 +736,8 @@ class SettingsSyncEngine(
         }.toMap()
     }
 
-    private fun take(key: SyncKey, remote: SyncRecord, changes: MutableList<SyncChange>) {
+    private fun take(key: SyncKey, remote: SyncRecord, changes: MutableList<SyncChange>, from: String) {
+        origins[key] = from
         val setting = settings[key]
         val before = setting?.read()
         // The record first, so the setting's observer sees a match and never stamps it again.

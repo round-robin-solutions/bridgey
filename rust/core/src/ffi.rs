@@ -65,8 +65,12 @@ fn handle(id: u64) -> Option<Arc<Handle>> {
 
 pub fn command(id: u64, json_text: &str) -> String {
     guarded(|| {
-        let Some(h) = handle(id) else { return error("no such node") };
         let Ok(cmd) = serde_json::from_str::<Value>(json_text) else { return error("not JSON") };
+        // Invites need no running node, so any handle (0) does.
+        if let Some(reply) = crate::invite::command(&cmd) {
+            return reply.to_string();
+        }
+        let Some(h) = handle(id) else { return error("no such node") };
         let node = h.node.clone();
         let _guard = runtime().enter();
         match cmd.get("c").and_then(Value::as_str).unwrap_or_default() {

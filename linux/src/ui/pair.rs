@@ -9,7 +9,7 @@ use adw::prelude::*;
 use super::widgets::{clear, label, text_button};
 use crate::app::App;
 use crate::i18n::{t, tf};
-use crate::state::Pairing;
+use crate::state::{MadeInvite, Pairing};
 
 thread_local! {
     static OPEN: RefCell<Option<(adw::Dialog, gtk::Box, RefCell<String>)>> = const { RefCell::new(None) };
@@ -80,6 +80,7 @@ pub fn open(app: &Rc<App>) {
         let waiting = match me.state.borrow().pairing {
             Some(Pairing::Waiting { pairing, .. }) => Some(pairing),
             Some(Pairing::Code { pairing, .. }) => Some(pairing),
+            Some(Pairing::Invite { pairing, .. }) => Some(pairing),
             _ => None,
         };
         if let Some(id) = waiting {
@@ -142,6 +143,89 @@ fn choose(app: &Rc<App>, content: &gtk::Box) {
     });
     manual.add(&entry);
     content.append(&manual);
+
+    let invites = adw::PreferencesGroup::new();
+    let link = adw::EntryRow::builder().title(t("invite.link")).show_apply_button(true).build();
+    let me = app.clone();
+    link.connect_apply(move |e| invite(&me, serde_json::json!({"op": "accept", "link": e.text().trim()})));
+    invites.add(&link);
+    content.append(&invites);
+    let make = text_button(t("invite.make"));
+    make.set_halign(gtk::Align::Start);
+    let me = app.clone();
+    make.connect_clicked(move |_| invite(&me, serde_json::json!({"op": "make"})));
+    content.append(&make);
+}
+
+/// Makes an invite, or joins the one in a link (docs/session-client.md "Invites").
+fn invite(app: &Rc<App>, command: serde_json::Value) {
+    let answer = app.core.client.invite(&command);
+    if answer["ok"] != true {
+        app.toast(t(match answer["error"].as_str().unwrap_or_default() {
+            "connect_off" => "invite.connect_off",
+            "expired" => "invite.expired",
+            "other_service" => "invite.other_service",
+            "version_1" => "invite.server",
+            _ => "invite.invalid",
+        }));
+        return;
+    }
+    let made = answer["link"].as_str().map(|link| MadeInvite {
+        link: link.to_string(),
+        qr: answer["qr"].as_array().into_iter().flatten().filter_map(|r| r.as_str().map(str::to_string)).collect(),
+        ends_at_ms: answer["expiresAt"].as_i64().unwrap_or(0),
+    });
+    let name = answer["name"].as_str().unwrap_or_default().to_string();
+    app.state.borrow_mut().pairing = Some(Pairing::Invite { pairing: answer["id"].as_u64().unwrap_or(0), name, made });
+    app.queue_render();
+}
+
+/// Everything is off for a device paired by an invite until this, or its own switches.
+pub fn usual_button(app: &Rc<App>, id: &str) -> gtk::Button {
+    let button = text_button(t("invite.usual"));
+    button.set_halign(gtk::Align::Start);
+    let (me, id) = (app.clone(), id.to_string());
+    button.connect_clicked(move |_| {
+        me.core.client.invite(&serde_json::json!({"op": "usual", "deviceId": id}));
+        me.refresh();
+    });
+    button
+}
+
+/// Dark on white in every theme, with the four quiet modules a scanner needs.
+fn qr_code(rows: Vec<String>) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::builder().content_width(240).content_height(240).halign(gtk::Align::Center).build();
+    area.set_accessible_role(gtk::AccessibleRole::Img);
+    area.update_property(&[gtk::accessible::Property::Label(t("invite.qr"))]);
+    area.set_draw_func(move |_, cr, width, _| {
+        cr.set_source_rgb(1.0, 1.0, 1.0);
+        let _ = cr.paint();
+        cr.set_source_rgb(0.0, 0.0, 0.0);
+        cr.set_antialias(gtk::cairo::Antialias::None);
+        let module = f64::from(width) / (rows.len() + 8) as f64;
+        for (y, row) in rows.iter().enumerate() {
+            for (x, _) in row.bytes().enumerate().filter(|(_, bit)| *bit == b'1') {
+                cr.rectangle((x + 4) as f64 * module, (y + 4) as f64 * module, module, module);
+            }
+        }
+        let _ = cr.fill();
+    });
+    area
+}
+
+/// "Pair only if <name>, <kind>, shows this code": with an invite the other device also says what it is.
+fn compare_text(app: &Rc<App>, pairing: u64, name: &str) -> String {
+    let snapshot = app.core.client.snapshot();
+    let invite = &snapshot["invite"];
+    let kind = match invite["platform"].as_str().filter(|_| invite["id"] == pairing) {
+        Some("macos") => "invite.kind.macos",
+        Some("windows") => "invite.kind.windows",
+        Some("linux") => "invite.kind.linux",
+        Some("cli") => "invite.kind.cli",
+        Some(_) => "invite.kind.android",
+        None => return tf("pair.compare", &[name]),
+    };
+    tf("invite.check", &[name, t(kind)])
 }
 
 fn glib_escape(s: &str) -> String {
@@ -197,8 +281,42 @@ pub fn render(app: &Rc<App>) {
             });
             content.append(&cancel);
         }
+        Some(Pairing::Invite { pairing, name, made }) => {
+            let title = if made.is_some() { t("invite.made").to_string() } else { tf("invite.joining", &[&name]) };
+            let heading = label(&title, &["brand-heading"]);
+            heading.set_xalign(0.5);
+            content.append(&heading);
+            let buttons = gtk::Box::builder().spacing(12).halign(gtk::Align::Center).build();
+            let cancel = text_button(t("common.cancel"));
+            let me = app.clone();
+            cancel.connect_clicked(move |_| {
+                let _ = me.core.client.cancel_pairing(pairing);
+                me.state.borrow_mut().pairing = None;
+                me.queue_render();
+            });
+            buttons.append(&cancel);
+            match made {
+                Some(made) => {
+                    content.append(&qr_code(made.qr));
+                    let ends = gtk::glib::DateTime::from_unix_local(made.ends_at_ms / 1000).and_then(|d| d.format("%H:%M")).map(|s| s.to_string()).unwrap_or_default();
+                    let until = label(&tf("invite.ends", &[&ends]), &["brand-dim"]);
+                    until.set_xalign(0.5);
+                    content.append(&until);
+                    let copy = text_button(t("invite.copy"));
+                    copy.add_css_class("suggested-action");
+                    copy.connect_clicked(move |b| b.clipboard().set_text(&made.link));
+                    buttons.append(&copy);
+                }
+                None => {
+                    let spinner = gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).build();
+                    spinner.update_property(&[gtk::accessible::Property::Label(t("pair.waiting_label"))]);
+                    content.append(&spinner);
+                }
+            }
+            content.append(&buttons);
+        }
         Some(Pairing::Code { pairing, name, code, .. }) => {
-            let heading = label(&tf("pair.compare", &[&name]), &["brand-heading"]);
+            let heading = label(&compare_text(app, pairing, &name), &["brand-heading"]);
             heading.set_xalign(0.5);
             heading.set_justify(gtk::Justification::Center);
             content.append(&heading);

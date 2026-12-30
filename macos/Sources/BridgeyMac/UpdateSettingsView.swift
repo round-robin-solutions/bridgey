@@ -50,6 +50,17 @@ struct UpdatesPane: View {
                 set: actions.setRemoteStartUpdates
             )
             .disabled(!model.updatesAvailable)
+            Group {
+                ForEach(model.trustedDevices.filter { model.mayForwardUpdates.contains($0.id) }) { device in
+                    SettingsToggle(
+                        title: String(format: L10n.text("updates.forward", fallback: "%@ can also update my other devices"), device.name),
+                        isOn: model.updateForwarders.contains(device.id),
+                        set: { actions.setForwardsUpdates(device.id, $0) }
+                    )
+                    .disabled(!model.updatesAvailable || !model.remoteStartUpdates)
+                }
+            }
+            .settingsSearchSkip()
         }
     }
 }

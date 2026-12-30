@@ -16,14 +16,10 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -40,9 +36,7 @@ import dev.bridgey.android.setup.PermissionAsk
 import dev.bridgey.android.setup.openAppInfo
 import dev.bridgey.android.ui.BarIconButton
 import dev.bridgey.android.ui.BridgeyIcons
-import dev.bridgey.android.ui.motion.springIn
 import dev.bridgey.android.ui.theme.BridgeyTheme
-import dev.bridgey.android.ui.theme.BridgeyType
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -70,13 +64,6 @@ class InviteScanActivity : ComponentActivity() {
                     BarIconButton(
                         BridgeyIcons.Close, stringResource(R.string.action_close), { finish() },
                         modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(4.dp),
-                    )
-                    Text(
-                        stringResource(R.string.agent_invite_scan_hint),
-                        style = BridgeyType.bodyText,
-                        color = Color.White,
-                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp).springIn()
-                            .clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
             }

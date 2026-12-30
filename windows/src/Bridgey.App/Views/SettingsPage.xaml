@@ -85,6 +85,7 @@
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind Name, Mode=OneWay}" Style="{StaticResource BrandBody}" />
                                                 <TextBlock Text="{x:Bind Status, Mode=OneWay}" Style="{StaticResource BrandSecondary}" />
+                                                <TextBlock Text="Paired by link" Style="{StaticResource BrandSecondary}" Visibility="{x:Bind ByLink, Mode=OneWay}" />
                                             </StackPanel>
                                         </Grid>
                                     </Expander.Header>
@@ -104,6 +105,8 @@
                                                 </DataTemplate>
                                             </ItemsRepeater.ItemTemplate>
                                         </ItemsRepeater>
+                                        <Button Content="Turn on the usual features" Click="{x:Bind TurnOnUsualFeatures}" Margin="0,8,0,0"
+                                                Visibility="{x:Bind UsualOff, Mode=OneWay}" AutomationProperties.AutomationId="UsualFeatures" />
                                         <Button Content="Forget this device" Click="{x:Bind Forget}" Margin="0,8,0,0" />
                                     </StackPanel>
                                 </Expander>

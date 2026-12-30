@@ -192,6 +192,33 @@ final class BridgeySettings: ObservableObject {
     private(set) var agentDevices: Set<String>
     nonisolated static let agentDevicesKey = "agents.directDevices"
 
+    /// Devices paired by an invite `v: 2`, with the kind each one signed: a fact of its own, kept until the device is
+    /// forgotten, whatever was turned on since. They start in `agentDevices`, with everything off.
+    @Published private(set) var invitedDevices: [String: String] = [:]
+    nonisolated static let invitedDevicesKey = "agents.invitedDevices"
+
+    func markInvited(_ deviceID: String, platform: String) {
+        invitedDevices[deviceID] = platform
+        defaults.set(invitedDevices, forKey: Self.invitedDevicesKey)
+    }
+
+    /// May start updates for this Mac's other devices: off until turned on, per device.
+    @Published private(set) var updateForwarders: Set<String> = []
+    nonisolated static let updateForwardersKey = "updates.mayForward"
+
+    /// Never a server, a restricted device or one paired by link.
+    func canForwardUpdates(_ deviceID: String) -> Bool { !isAgent(deviceID) && invitedDevices[deviceID] == nil }
+
+    func setForwardsUpdates(_ deviceID: String, _ on: Bool) {
+        if on {
+            guard canForwardUpdates(deviceID) else { return }
+            updateForwarders.insert(deviceID)
+        } else {
+            updateForwarders.remove(deviceID)
+        }
+        defaults.set(updateForwarders.sorted(), forKey: Self.updateForwardersKey)
+    }
+
     func isAgent(_ deviceID: String?) -> Bool { deviceID.map(agentDevices.contains) ?? false }
 
     /// A device became restricted or stopped being restricted: whatever depends on it re-checks at once (a stream of
@@ -214,6 +241,8 @@ final class BridgeySettings: ObservableObject {
     init(defaults storedDefaults: UserDefaults = .standard) {
         defaults = storedDefaults
         agentDevices = Set(storedDefaults.stringArray(forKey: Self.agentDevicesKey) ?? [])
+        invitedDevices = storedDefaults.dictionary(forKey: Self.invitedDevicesKey) as? [String: String] ?? [:]
+        updateForwarders = Set(storedDefaults.stringArray(forKey: Self.updateForwardersKey) ?? [])
         let systemName = Host.current().localizedName ?? "Mac"
         deviceName = storedDefaults.string(forKey: "settings.deviceName") ?? systemName
         hasCompletedOnboarding = storedDefaults.bool(forKey: "settings.onboarding.completed")
@@ -586,6 +615,8 @@ final class BridgeySettings: ObservableObject {
         }
         deviceFeatures.removeValue(forKey: deviceID)
         if localDeviceNames[deviceID] != nil { setLocalDeviceName("", for: deviceID) }
+        if invitedDevices.removeValue(forKey: deviceID) != nil { defaults.set(invitedDevices, forKey: Self.invitedDevicesKey) }
+        if updateForwarders.contains(deviceID) { setForwardsUpdates(deviceID, false) }
         if agentDevices.remove(deviceID) != nil { defaults.set(Array(agentDevices).sorted(), forKey: Self.agentDevicesKey) }
         defaults.removeObject(forKey: Self.autoClipboardDevicePrefix + deviceID)
         autoClipboardDevices.removeValue(forKey: deviceID)

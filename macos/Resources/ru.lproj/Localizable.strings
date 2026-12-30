@@ -2250,3 +2250,36 @@
 "phonebook.history.title" = "Журнал звонков";
 "phonebook.copy" = "Хранит копию на этом Mac";
 "calls.away" = "Чтобы позвонить, подключите %@.";
+
+/* Invites between one's own devices, and Update all passed on (docs/mesh-and-codes.md). */
+"invite.title" = "Подключить по приглашению";
+"invite.link" = "Ссылка";
+"invite.make" = "Создать приглашение";
+"invite.made.title" = "Пригласить устройство";
+"invite.endsIn" = "Осталось %@";
+"invite.copy" = "Скопировать ссылку";
+"invite.copied" = "Скопировано";
+"invite.qr" = "QR-код приглашения";
+"invite.confirm.title" = "Подключить %@?";
+"invite.confirm.body" = "Только если вы сами создали это приглашение.";
+"invite.check" = "Подтверждайте, только если на %1$@ (%2$@) тот же код.";
+"invite.kind.android" = "телефон или планшет";
+"invite.kind.macos" = "Mac";
+"invite.kind.windows" = "ПК с Windows";
+"invite.kind.linux" = "компьютер с Linux";
+"invite.kind.cli" = "сервер";
+"invite.invalid" = "Это не приглашение Bridgey.";
+"invite.expired" = "Приглашение больше не действует. Создайте новое.";
+"invite.needsConnect" = "Сначала включите связь вне дома.";
+"invite.server" = "Откройте эту ссылку на телефоне.";
+"invite.otherService" = "Это приглашение для другого сервиса связи.";
+"invite.unreached" = "Не удалось связаться с %@. Создайте там новое приглашение.";
+"invite.alreadyPaired" = "%@ уже сопряжено.";
+"invite.pairedByLink" = "Сопряжено по ссылке";
+"invite.usual" = "Включить обычные функции";
+"invite.choose" = "Выбрать функции";
+"updateAll.failure.timedOut" = "это заняло слишком много времени";
+"updateAll.failure.notConfirmed" = "на нём никто не подтвердил";
+"updateAll.via" = "другое устройство, через %@";
+"updateAll.fromVia" = "%1$@, через %2$@";
+"updates.forward" = "%@ может обновлять и другие мои устройства";

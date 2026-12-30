@@ -1,0 +1,133 @@
+{
+  "description": "Update all passed on once and settings that cross a hop (mesh_draft1; docs/protocol.md). Written by protocol/tools/invite_vectors.py. start: updates.start plaintexts and what is read from runId and forward; a bad value never drops the message. steps: starts that reach one device in order; mayForward is its own switch for the sender.",
+  "start": [
+    {
+      "name": "the first hop",
+      "plaintext": {
+        "version": 1,
+        "requestId": "7e57d00d-0000-4000-8000-0000000000a1",
+        "runId": "7e57d00d-0000-4000-8000-0000000000b1",
+        "forward": true
+      },
+      "expect": {
+        "runId": "7e57d00d-0000-4000-8000-0000000000b1",
+        "forward": true
+      }
+    },
+    {
+      "name": "a copy passed on",
+      "plaintext": {
+        "version": 1,
+        "requestId": "7e57d00d-0000-4000-8000-0000000000a1",
+        "runId": "7e57d00d-0000-4000-8000-0000000000b1"
+      },
+      "expect": {
+        "runId": "7e57d00d-0000-4000-8000-0000000000b1",
+        "forward": false
+      }
+    },
+    {
+      "name": "an older device",
+      "plaintext": {
+        "version": 1,
+        "requestId": "7e57d00d-0000-4000-8000-0000000000a1"
+      },
+      "expect": {
+        "runId": null,
+        "forward": false
+      }
+    },
+    {
+      "name": "forward without a run",
+      "plaintext": {
+        "version": 1,
+        "requestId": "7e57d00d-0000-4000-8000-0000000000a1",
+        "forward": true
+      },
+      "expect": {
+        "runId": null,
+        "forward": false
+      }
+    },
+    {
+      "name": "a run that is not a UUID",
+      "plaintext": {
+        "version": 1,
+        "requestId": "7e57d00d-0000-4000-8000-0000000000a1",
+        "runId": "abc",
+        "forward": true
+      },
+      "expect": {
+        "runId": null,
+        "forward": false
+      }
+    },
+    {
+      "name": "forward that is not a boolean",
+      "plaintext": {
+        "version": 1,
+        "requestId": "7e57d00d-0000-4000-8000-0000000000a1",
+        "runId": "7e57d00d-0000-4000-8000-0000000000b1",
+        "forward": 1
+      },
+      "expect": {
+        "runId": "7e57d00d-0000-4000-8000-0000000000b1",
+        "forward": false
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "a trusted sender's run is passed on once, whichever way it comes back",
+      "steps": [
+        {
+          "from": "a",
+          "forward": true,
+          "mayForward": true,
+          "expect": "update_and_forward"
+        },
+        {
+          "from": "b",
+          "forward": false,
+          "mayForward": true,
+          "expect": "seen"
+        },
+        {
+          "from": "a",
+          "forward": true,
+          "mayForward": true,
+          "expect": "seen"
+        }
+      ]
+    },
+    {
+      "name": "a copy passed on goes no further",
+      "steps": [
+        {
+          "from": "a",
+          "forward": false,
+          "mayForward": true,
+          "expect": "update_only"
+        }
+      ]
+    },
+    {
+      "name": "off by default",
+      "steps": [
+        {
+          "from": "a",
+          "forward": true,
+          "mayForward": false,
+          "expect": "update_only"
+        }
+      ]
+    }
+  ],
+  "relayedSettings": [
+    "activity.previews",
+    "display.reduce_motion",
+    "files.folder_include_hidden",
+    "files.folder_include_system"
+  ],
+  "settingsFutureLimitMs": 31536000000
+}

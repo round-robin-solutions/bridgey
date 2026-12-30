@@ -112,6 +112,8 @@ JSON and the advice for agents, is [cli-machines.md](cli-machines.md).
 - An error of these commands can have `next`, a line that says what to do. For `partial` and `exists` the error also
   holds the whole result, with `failed` as the list of files that did not go.
 - `bridgey pair --join LINK` pairs with the machine that shows the link. The code is compared at both terminals.
+- `bridgey pair --any` makes an invite that a phone or a computer with Bridgey 1.2 or later can join too. `--join` takes either
+  kind of link. A device paired this way gives a server only what a server gets today.
 - `bridgey doctor` also checks the port, the allowed folders, Tailscale and the way to each machine. Before
   `bridgey setup` it says only that machines are not set up.
 
@@ -183,7 +185,7 @@ there is only one paired phone, that one is the default. Durations look like `30
 | `bridgey send PATH... MACHINE:FOLDER` | Send files and folders to a machine | `--to`, `--if-exists`, `--exclude`, `--silent` |
 | `bridgey get MACHINE:PATH... FOLDER` | Fetch files and folders from a machine | `--if-exists`, `--exclude`, `--silent` |
 | `bridgey ls MACHINE:[PATH]` | List a folder on a machine | `--silent` |
-| `bridgey pair` | Remote pairing by QR code or link | `--name`, `--link-only`, `--join LINK` |
+| `bridgey pair` | Remote pairing by QR code or link | `--name`, `--link-only`, `--any`, `--join LINK` |
 | `bridgey devices` | Paired devices, online state, route, granted features | |
 | `bridgey status [DEVICE]` | Route in use, round trip, relay, battery if granted | |
 | `bridgey grants [DEVICE]` | What the phone has granted this device, with expiries (read-only) | |

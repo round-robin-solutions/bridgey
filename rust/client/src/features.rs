@@ -11,7 +11,7 @@ pub const REQUIRED: [&str; 5] = ["clipboard", "files", "notifications", "battery
 pub const OPTIONAL: [&str; 4] = ["ping", "links", "media", "calls"];
 /// Every other key in protocol/messages.json. Each is read from any map, whatever else it holds, as Android and the
 /// Mac read the keys they know (docs/protocol.md "Session negotiation"); a test keeps the list complete.
-pub const EDITION: [&str; 45] = [
+pub const EDITION: [&str; 46] = [
     "clipboard_files_draft1", "remote_input_draft1", "sms_codes_draft1", "email_codes_draft1", "folders_draft1",
     "places_draft1", "files_browse_draft1", "folders_receive_draft1", "mac_actions_draft1", "links_open_draft1",
     "focus_sync_draft1", "camera_draft1", "updates_draft1", "screen_draft1", "screen_control_draft1",
@@ -22,6 +22,7 @@ pub const EDITION: [&str; 45] = [
     "share_receive_draft1", "notification_routing_draft1", "handoff_takeover_draft1", "notification_app_off_draft1",
     "remote_edit_draft1", "machine_files_draft1", "media_peers_draft1",
     "contacts_sync_draft1", "call_history_sync_draft1",
+    "mesh_draft1",
 ];
 /// The longest key a map may carry; longer unknown keys are ignored.
 const MAX_KEY: usize = 64;

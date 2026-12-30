@@ -274,11 +274,16 @@ impl Daemon {
             return self.op_pair_direct(args, reader, out).await;
         }
         let join = match arg_str(args, "join") {
-            Some(link) => Some(self.check_join(crate::invite::Invite::parse(link, now_ms()).map_err(|e| CliError::new("usage", format!("that invite cannot be used: {e}")))?)?),
+            Some(link) => Some(self.check_join(crate::invite::Invite::read(link, &self.config.control_url(), now_ms()).map_err(|e| CliError::new("usage", format!("that invite cannot be used: {e}")))?)?),
             None => None,
         };
         let joining = join.is_some();
-        let (invite, mut rx) = self.start_invite(join);
+        let (invite, mut rx) = if args["any"] == true {
+            let made = crate::invite::Invite::for_any(&self.config.control_url(), &self.local.name(), now_ms()).ok_or_else(|| CliError::new("failed", "this install's name or control URL is too long for an invite"))?;
+            self.begin_invite(made, false)
+        } else {
+            self.start_invite(join)
+        };
         let label = invite.label();
         // An invite ends when it says so, at the end that made it and at the end that joins it.
         let left = invite.expires_s.saturating_mul(1000).saturating_sub(now_ms()).min(crate::invite::LIFETIME_S * 1000);

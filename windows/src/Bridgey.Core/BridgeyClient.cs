@@ -187,6 +187,8 @@ public interface IBridgeyClient : IDisposable
     ulong Pair(string? deviceId, string? host, ushort port);
     void ConfirmPairing(ulong pairing, bool accept);
     void CancelPairing(ulong pairing);
+    /// <summary>Invites (bridgey_invite): JSON with an "op" of make, accept, cancel or usual, answered at once.</summary>
+    string Invite(string command);
     void Forget(string deviceId);
     ulong SendClipboard(string deviceId, string text);
     ulong Ping(string deviceId);
@@ -390,6 +392,9 @@ public sealed unsafe class BridgeyClient : IBridgeyClient
 
     public void CancelPairing(ulong pairing) => Check(NativeMethods.bridgey_pair_cancel(_handle, pairing));
 
+    public string Invite(string command) =>
+        TakeString(NativeMethods.bridgey_invite(_handle, command)) ?? throw new BridgeyException(BridgeyException.Stopped);
+
     public void Forget(string deviceId) => Check(NativeMethods.bridgey_forget(_handle, deviceId));
 
     public ulong SendClipboard(string deviceId, string text)
@@ -586,6 +591,7 @@ public sealed class Snapshot
     public string? ReceiveDir { get; set; }
     public List<TransferInfo> Transfers { get; set; } = new();
     public SnapshotConnect? Connect { get; set; }
+    public SnapshotInvite? Invite { get; set; }
 }
 
 public sealed class SnapshotConnect
@@ -654,6 +660,18 @@ public sealed class SnapshotDevice
     public bool Ringing { get; set; }
     /// <summary>Connect away from home is set up with this device.</summary>
     public bool Away { get; set; }
+    /// <summary>"invite" for a device paired by an invite.</summary>
+    public string? PairedBy { get; set; }
+    /// <summary>False while everything is off for a device paired by an invite.</summary>
+    public bool UsualFeatures { get; set; } = true;
+}
+
+/// <summary>The invite made or being joined on this PC: never its link.</summary>
+public sealed class SnapshotInvite
+{
+    public ulong Id { get; set; }
+    public string? Name { get; set; }
+    public string? Platform { get; set; }
 }
 
 public sealed class SnapshotNearby

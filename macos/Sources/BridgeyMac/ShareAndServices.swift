@@ -44,7 +44,8 @@ final class BridgeyAppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         let shares = urls.filter(ShareHandoff.isHandoff)
-        let others = urls.filter { !ShareHandoff.isHandoff($0) }
+        urls.filter(InviteLinkInbox.isInvite).forEach(InviteLinkInbox.shared.receive)
+        let others = urls.filter { !ShareHandoff.isHandoff($0) && !InviteLinkInbox.isInvite($0) }
         if !others.isEmpty { phone.application(application, open: others) }
         guard !shares.isEmpty else { return }
         if let onShare { onShare() } else { pendingShares += 1 }

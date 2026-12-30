@@ -24,6 +24,12 @@ internal sealed class FakeClient : IBridgeyClient
     }
     public void ConfirmPairing(ulong pairing, bool accept) => Calls.Add($"confirm {pairing} {accept}");
     public void CancelPairing(ulong pairing) => Calls.Add($"cancel {pairing}");
+    public string InviteAnswer = """{"ok":true,"id":9}""";
+    public string Invite(string command)
+    {
+        Calls.Add($"invite {command}");
+        return InviteAnswer;
+    }
     public void Forget(string deviceId) => Calls.Add($"forget {deviceId}");
     public ulong SendClipboard(string deviceId, string text)
     {

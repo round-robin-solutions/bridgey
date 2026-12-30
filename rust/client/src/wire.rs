@@ -32,6 +32,9 @@ pub struct Message {
     pub protocol_version: Option<i64>,
     pub tag: Option<String>,
     pub reason: Option<String>,
+    /// Only in the pairing frames of an invite `v: 2` (mesh_draft1): the kind of device the sender is. It is not part of
+    /// the envelope tag, since pairing frames carry none: `pairing.confirm` signs it.
+    pub platform: Option<String>,
 }
 
 const MAX_SAFE: i64 = 9_007_199_254_740_991;
@@ -115,6 +118,8 @@ impl Message {
             protocol_version: integer("protocolVersion")?,
             tag: string("tag")?,
             reason,
+            // A wrong type only matters to an invite pairing, which refuses a frame without a kind.
+            platform: o.get("platform").and_then(Value::as_str).filter(|p| !p.is_empty() && p.len() <= 16).map(str::to_string),
         })
     }
 
@@ -141,6 +146,7 @@ impl Message {
         put("commitment", &self.commitment);
         put("tag", &self.tag);
         put("reason", &self.reason);
+        put("platform", &self.platform);
         if let Some(s) = self.sequence {
             o.insert("sequence".into(), Value::from(s));
         }

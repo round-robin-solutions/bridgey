@@ -624,9 +624,9 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(phoneAuto.choice, true)
     }
 
-    /// A Mac with no setting for Update all devices automatically (tests, older builds) stores and relays it,
-    /// with no activity entry of its own.
-    func testStoreOnlyKeyIsRelayedByAMacHub() {
+    /// A Mac with no setting for Update all devices automatically (tests, older builds) stores it, with no activity entry
+    /// of its own, and does not pass it on: only four preferences cross a device they were not made on.
+    func testAFeatureSwitchIsKeptButNotPassedOn() {
         let net = Net(self)
         let phoneB = "7e57d00d-0000-4000-8000-00000000000e"
         net.add(phone, isPhone: true); net.add(phoneB, isPhone: true)
@@ -637,12 +637,30 @@ final class SettingsSyncTests: XCTestCase {
         net.edit(phone, .updatesAutoAll, .bool(true))
         net.controllers[phone]!.flush()
         net.deliverAll()
-        XCTAssertEqual(net.values[phoneB]![.updatesAutoAll], .bool(true))
+        XCTAssertEqual(net.values[phoneB]![.updatesAutoAll], .bool(false))
         XCTAssertEqual(net.values[macA]![.updatesAutoAll], .bool(false), "the Mac has no such setting")
         XCTAssertEqual(net.controllers[macA]!.engine.record(.updatesAutoAll).value, .bool(true))
-        XCTAssertEqual(net.activity, ["\(phoneB)<-\(macA): auto_update_all=1"])
-        XCTAssertEqual(net.log.count, 4)
-        XCTAssertEqual(net.controllers[macA]!.status(.updatesAutoAll).differentOn, [])
+        XCTAssertEqual(net.activity, [])
+        XCTAssertEqual(net.log.count, 2)
+    }
+
+    /// Two Macs new to settings sync, with no phone: exactly one asks, and its answer starts the sync. Both used to wait.
+    func testTwoNewMacsSyncWithoutAPhone() {
+        let net = Net(self)
+        net.macs = [macA, macB]
+        net.add(macA, fresh: true); net.add(macB, fresh: true)
+        net.edit(macB, .featureMedia, .bool(true))
+        net.connect(macA, macB)
+        net.deliverAll()
+        XCTAssertEqual(net.controllers[macA]!.questions, [macB], "the lower device ID asks")
+        XCTAssertEqual(net.controllers[macB]!.questions, [])
+        net.controllers[macA]!.answer(macB, use: true)
+        net.deliverAll()
+        XCTAssertEqual(net.values[macA]![.featureMedia], .bool(true))
+        net.edit(macB, .reduceMotion, .bool(true))
+        net.controllers[macB]!.flush()
+        net.deliverAll()
+        XCTAssertEqual(net.values[macA]![.reduceMotion], .bool(true))
     }
 
     /// A phone with two Macs carries one Mac's change to the other; nothing loops.

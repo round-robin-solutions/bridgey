@@ -1,0 +1,167 @@
+{
+  "description": "Invites v: 2 (docs/protocol.md, Invites for every device). Written by protocol/tools/invite_vectors.py. links are read at nowMs by a device that uses controlUrl. platforms are the kinds a signed pairing.confirm may name.",
+  "controlUrl": "wss://connect.example/v1/ws",
+  "nowMs": 1800000000000,
+  "platforms": [
+    "android",
+    "macos",
+    "windows",
+    "linux",
+    "cli"
+  ],
+  "invite": {
+    "secret": "UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A=",
+    "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+    "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+    "label": "invite2:jhPRJyRtcDv6IMJRAVRSPQ",
+    "rdv": "jhPRJyRtcDv6IMJRAVRSPQ",
+    "sigKey": "WzvjY0G6QAq2/AktKj4pFxcKTFgj6fJb/Sk25hJAQrI=",
+    "hash": "BtZP5D2wDLN4OJYjEnY7Z7YWBWngBvDozuwvMdbWNDc="
+  },
+  "transcript": {
+    "tunnel": "YnJpZGdleS1hdXRoLXYyADRmMWMyYTllLTZiM2QtNGM4ZS05YTFmLTJkM2U0ZjVhNmI3YwAxYTJiM2M0ZC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEAOWY4ZTdkNmMtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAyAEJBQUIAQkFBQwBRVUpEUkVWR1IwaEpTa3RNVFU1UFVGRlNVMVJWVmxkWVdWcGJYRjFlWDJBPQ==",
+    "initiatorPlatform": "android",
+    "responderPlatform": "macos",
+    "expected": "YnJpZGdleS1hdXRoLXYyADRmMWMyYTllLTZiM2QtNGM4ZS05YTFmLTJkM2U0ZjVhNmI3YwAxYTJiM2M0ZC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEAOWY4ZTdkNmMtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAyAEJBQUIAQkFBQwBRVUpEUkVWR1IwaEpTa3RNVFU1UFVGRlNVMVJWVmxkWVdWcGJYRjFlWDJBPQBCdFpQNUQyd0RMTjRPSllqRW5ZN1o3WVdCV25nQnZEb3p1d3ZNZGJXTkRjPQBhbmRyb2lkAG1hY29z"
+  },
+  "links": [
+    {
+      "name": "from macos",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "ok"
+    },
+    {
+      "name": "from android",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"android\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJhbmRyb2lkIiwieCI6MTgwMDAwMDYwMH0",
+      "expect": "ok"
+    },
+    {
+      "name": "from windows",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"windows\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJ3aW5kb3dzIiwieCI6MTgwMDAwMDYwMH0",
+      "expect": "ok"
+    },
+    {
+      "name": "from linux",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"linux\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJsaW51eCIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "ok"
+    },
+    {
+      "name": "from cli",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"cli\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJjbGkiLCJ4IjoxODAwMDAwNjAwfQ",
+      "expect": "ok"
+    },
+    {
+      "name": "the scheme in capitals",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "BRIDGEY://PAIR#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "ok"
+    },
+    {
+      "name": "the bare fragment",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "ok"
+    },
+    {
+      "name": "padded base64",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9=",
+      "expect": "invalid"
+    },
+    {
+      "name": "a platform not on the list",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"ios\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJpb3MiLCJ4IjoxODAwMDAwNjAwfQ",
+      "expect": "invalid"
+    },
+    {
+      "name": "a platform in capitals",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macOS\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNPUyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "invalid"
+    },
+    {
+      "name": "a key twice",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"cli\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJjbGkiLCJwIjoibWFjb3MiLCJ4IjoxODAwMDAwNjAwfQ",
+      "expect": "invalid"
+    },
+    {
+      "name": "a key twice, one escaped",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"cli\",\"\\u0070\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJjbGkiLCJcdTAwNzAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "invalid"
+    },
+    {
+      "name": "the version twice",
+      "json": "{\"v\":1,\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoxLCJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "invalid"
+    },
+    {
+      "name": "an unknown key",
+      "json": "{\"v\":2,\"t\":1,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJ0IjoxLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "invalid"
+    },
+    {
+      "name": "no platform",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "invalid"
+    },
+    {
+      "name": "an array",
+      "json": "[2, \"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\", \"wss://connect.example/v1/ws\", \"x\", \"macos\", 1800000600]",
+      "link": "bridgey://pair#WzIsICJVVkpUVkZWV1YxaFpXbHRjWFY1ZllHRmlZMlJsWm1kb2FXcHJiRzF1YjNBIiwgIndzczovL2Nvbm5lY3QuZXhhbXBsZS92MS93cyIsICJ4IiwgIm1hY29zIiwgMTgwMDAwMDYwMF0",
+      "expect": "invalid"
+    },
+    {
+      "name": "a short secret",
+      "json": "{\"v\":2,\"s\":\"AAAA\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiQUFBQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "invalid"
+    },
+    {
+      "name": "a name of 65 characters",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJwIjoibWFjb3MiLCJ4IjoxODAwMDAwNjAwfQ",
+      "expect": "invalid"
+    },
+    {
+      "name": "version 3",
+      "json": "{\"v\":3,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjozLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2MDB9",
+      "expect": "invalid"
+    },
+    {
+      "name": "a server's v: 1 invite",
+      "json": "{\"v\":1,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"cli\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoxLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJjbGkiLCJ4IjoxODAwMDAwNjAwfQ",
+      "expect": "version_1"
+    },
+    {
+      "name": "another control service",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://other.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000600}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9vdGhlci5leGFtcGxlL3YxL3dzIiwibiI6Ik9mZmljZSBNYWMiLCJwIjoibWFjb3MiLCJ4IjoxODAwMDAwNjAwfQ",
+      "expect": "other_service"
+    },
+    {
+      "name": "ended now",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000000}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDAwMDB9",
+      "expect": "expired"
+    },
+    {
+      "name": "too far ahead",
+      "json": "{\"v\":2,\"s\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"c\":\"wss://connect.example/v1/ws\",\"n\":\"Office Mac\",\"p\":\"macos\",\"x\":1800000661}",
+      "link": "bridgey://pair#eyJ2IjoyLCJzIjoiVVZKVFZGVldWMWhaV2x0Y1hWNWZZR0ZpWTJSbFptZG9hV3ByYkcxdWIzQSIsImMiOiJ3c3M6Ly9jb25uZWN0LmV4YW1wbGUvdjEvd3MiLCJuIjoiT2ZmaWNlIE1hYyIsInAiOiJtYWNvcyIsIngiOjE4MDAwMDA2NjF9",
+      "expect": "expired"
+    }
+  ]
+}

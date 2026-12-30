@@ -186,6 +186,8 @@ internal fun failureText(failure: RunFailure?): String = stringResource(
         RunFailure.NO_ANSWER -> R.string.update_all_failure_no_answer
         RunFailure.LOST_CONNECTION -> R.string.update_all_failure_lost_connection
         RunFailure.NO_RETURN -> R.string.update_all_failure_no_return
+        RunFailure.TIMED_OUT -> R.string.mesh_update_timed_out
+        RunFailure.NOT_CONFIRMED -> R.string.mesh_update_not_confirmed
         RunFailure.INTERRUPTED -> R.string.update_all_failure_interrupted
         RunFailure.OTHER, null -> R.string.update_all_failure_other
     },

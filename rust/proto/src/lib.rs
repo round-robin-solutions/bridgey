@@ -4,6 +4,7 @@
 
 pub mod b64;
 pub mod derive;
+pub mod invite;
 pub mod rdv;
 pub mod seal;
 pub mod screen_control;

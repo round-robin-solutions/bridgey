@@ -2,10 +2,10 @@
 
 Design record. Phases 1 and 2 are released (app 0.10 Beta 22 and CLI 0.2.0, 4 November 2026).
 This includes server code detection, the phone's opt-in SMS cloud fallback and
-pairing over the tailnet ([Phase 2](#phase-2-2026-11-04)). Full mesh invites (`v: 2`),
-one-hop Update all and email for servers remain deferred. The design and baseline below
-also describe future work. The phone reads codes itself since 1.2
-([The phone as a reader](#the-phone-as-a-reader-12)). See [phase 1 as built](#as-built-phase-1-2026-11-04).
+pairing over the tailnet ([Phase 2](#phase-2-2026-11-04)). Invites `v: 2`, one-hop Update all
+and settings sync without a phone are built ([Phase 3](#as-built-phase-3)); email for servers
+is not. The phone reads codes itself since 1.2 ([The phone as a reader](#the-phone-as-a-reader-12)). The design and
+baseline below also describe future work. See [phase 1 as built](#as-built-phase-1-2026-11-04).
 
 The problem: with every Mac asleep or away, nothing found codes and some devices could not pair. The aim is that any
 device can pair with any other and none is central. Two changes:
@@ -183,7 +183,7 @@ must never decide how far a device is trusted. Invites for other kinds are a new
    put in its own link, the joiner the text after `#` exactly as received, before any parsing, decoding or
    re-encoding. Both append `base64(SHA-256(fragment))` to the signed transcript, so a link edited in transit (another
    `p`, `n`, `c` or `x`) cannot complete. The JSON is refused if a key appears twice, if a key is unknown, or if `p`
-   is not on the fixed list `android`, `macos`, `cli`. Refusing duplicate keys needs our own strict parser on each
+   is not on the fixed list `android`, `macos`, `windows`, `linux`, `cli`. Refusing duplicate keys needs our own strict parser on each
    platform: `org.json`, `serde_json` and `JSONSerialization` all keep one of the values silently.
 3. **The kind comes from the signed confirm.** `pairing.confirm` gains `platform`, inside the signed transcript
    (`... \0 initiatorPlatform \0 responderPlatform`), from the same fixed list. Each end stores the kind the other
@@ -295,9 +295,11 @@ Phase 1 (built; contract tables and vectors updated):
 | Audit action `codes.detect` | Phone: "Read a code message", detail the app's name. Server: outcome and app |
 | `codes.result` `readers` | Now counts agents that can detect, as well as Macs |
 
-Phase 2 and 3 (designed, not built): `mesh_draft1`; invites `v: 2` (section 4.1: own derivation labels, the
+Phase 3 (built, see [below](#as-built-phase-3)): `mesh_draft1`; invites `v: 2` (section 4.1: own derivation labels, the
 fragment hash and the signed `platform` in the transcript, `pairedBy`); `updates.start` `runId` and `forward`
-(section 4.5, no `origin`); the one-year stamp ceiling (section 4.4, no new message); `codes.found` from the phone to Macs under
+(section 4.5, no `origin`); the one-year stamp ceiling (section 4.4, no new message).
+
+Designed, not built: `codes.found` from the phone to Macs under
 `codes_cards_draft1`; `agent.*` served by a Mac; `codes.candidate` with `source: email` behind its own switch.
 
 ## 6. Migration
@@ -318,7 +320,7 @@ fragment hash and the signed `platform` in the transcript, `pairedBy`); `updates
 | Replay | | | `messageId` in the replay window; `candidateId` single use; 30 second expiry |
 | Flooding | | | 60 candidates an hour per server, 20 waiting; the server reads at most 4 at once and answers `busy` beyond |
 | Relays in the mesh (settings, Update all) | Phone relays settings | Every device relays | Settings: an allowlist of four preferences crosses a hop, everything else per edge; one stamp per record, set only where the change was made, relays never re-stamp, a one-year ceiling; no relays to or from link-paired devices or agents; bounded memory; only winners relayed; `changedBy` never shown. Update all: forwarding only from peers with the per-edge grant, one hop, per-peer rate limits, seen runs bounded, the authenticated sender shown; a start names nothing to install and cannot downgrade |
-| A link decides trust (remote pairing for new kinds) | Server and phone only | Any pair | Today: only `p: cli` invites, stored as `cli`. `v: 2`: own derivation labels and no fallback, the received fragment hashed into the transcript, duplicate and unknown keys refused, the kind from the signed `pairing.confirm` (fixed list), `pairedBy: invite` kept apart and gating defaults and handlers, everything off, a permanent label; older builds refuse `v: 2` |
+| A link decides trust (remote pairing for new kinds) | Server and phone only | Any pair | `v: 1`: only `p: cli`, stored as `cli`. `v: 2`: own derivation labels and no fallback, the received fragment hashed into the transcript, duplicate and unknown keys refused, the kind from the signed `pairing.confirm` (fixed list), `pairedBy: invite` kept apart and gating defaults and handlers, everything off, a permanent label; older builds refuse `v: 2` |
 | A peer of a server claims to be a phone | | Another device sends `codes.candidate` | A release `bridgey` cannot join invites (debug builds only), so every peer of a release server is the device that joined its invite and passed the code check, which only the phone app does. A custom client that joins the invite is accepted as a phone; residual risk accepted until `v: 2` signs the kind |
 | Device IDs gamed for priority | | A server picks a low ID to be asked first | Detectors are ordered by when they were granted, not by ID |
 | A Mac switches Detect codes on | | | Refused on the phone; read-only on the Mac |
@@ -333,7 +335,34 @@ fragment hash and the signed `platform` in the transcript, `pairedBy`); `updates
 | --- | --- |
 | **1 (released)** | `rust/codes` as the single source of truth, its vectors, the accuracy guard; the server detects codes (`codes.candidate`, `codes.detected`, Detect codes, model download, audit); the phone forwards text messages to one server when no Mac reads; Android and Mac checked against the Rust vectors; phone feasibility measured |
 | 2 (as first planned; [what shipped](#phase-2-2026-11-04)) | The phone reads codes itself (JNI to the crate, model download on Wi-Fi, a setting); the Mac calls the crate through `bridgey_codes_call` and drops its Swift copies; invites on every device (Mac shows and joins invites; `mesh_draft1`); a Mac grants servers |
-| 3 | Mac and Mac features in full (settings flood, Update all `runId`, code cards across devices); Devices and permissions in three groups; Windows and Linux apps on the same core |
+| 3 ([what is built](#as-built-phase-3)) | Mac and Mac features in full (settings flood, Update all `runId`, code cards across devices); Devices and permissions in three groups; Windows and Linux apps on the same core |
+
+## As built (phase 3)
+
+Sections 4.1, 4.4 and 4.5 are built. The wire is in [protocol.md](protocol.md#invites-for-every-device).
+
+| Part | Where |
+| --- | --- |
+| Links, keys, the signed transcript | `rust/proto/src/invite.rs`, for all five kinds of device; vectors `invite-v2.json` |
+| The apps' way in | `invite.make` and `invite.read`, two commands of the core library that need no running node (`rust/core/src/invite.rs`) |
+| Phone | `agents/MeshInvite.kt`, `PairingCoordinator.kt`, `ui/MeshInviteUi.kt` |
+| Mac | `MeshInvites.swift`, `MeshInviteViews.swift`, `Pairing.swift` |
+| Windows and Linux | `rust/client/src/invite.rs`, `bridgey_invite` in the C ABI, the pair page of each app |
+| `bridgey` | `bridgey pair --any` makes one, `bridgey pair --join LINK` joins either version |
+| Update all, one step further | `updates/MeshUpdates.kt`, `MeshUpdates.swift`; vectors `mesh-updates-v1.json` |
+| Settings sync | The relay rule in both engines; two Macs new to sync now agree which one asks |
+
+Choices the design left open:
+
+- **The kind is announced before it is signed.** Both ends sign both kinds, so each has to know the other's first.
+  `platform` is therefore in the offer and the answer too, and the confirm must repeat it. Rule 5's words need it as well.
+- **One strict reader.** The Rust code reads every link, so the apps have no parser of their own to keep in step.
+- **Snapshots are as before.** The allowlist holds for changes. A snapshot still says what its sender uses, and fills only a
+  setting the receiver never chose, or what its person takes with Use these.
+- **Paired by link stays out of relays for good**, also after its features are turned on: it hears and sends changes
+  directly, and updates directly, but nothing passes through it.
+- **Windows and Linux** have no Update all or settings sync yet, so they only take part in invites.
+- The control service is unchanged: an invite is one more rendezvous ID.
 
 ## Phase 2 (2026-11-04)
 

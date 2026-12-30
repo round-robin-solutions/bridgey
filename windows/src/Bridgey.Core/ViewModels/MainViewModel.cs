@@ -379,6 +379,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             item.Charging = d.Battery?.Charging ?? false;
             item.IsRinging = d.Ringing;
             item.Away = d.Away;
+            item.ByLink = d.PairedBy == "invite";
+            item.UsualOff = !d.UsualFeatures && d.Platform != "cli";
             if (d.Remote is not null) _remote[d.DeviceId] = d.Remote;
             UpdateReadiness(item, d.Local);
         }
@@ -973,6 +975,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     internal void ShowFileInFolder(ActivityItem row)
     {
         if (row.Path is { } path) _files.ShowInFolder(path);
+    }
+
+    /// <summary>Everything is off for a device paired by an invite until this, or its own switches.</summary>
+    internal void UsualFeatures(DeviceItem device)
+    {
+        Try(() => _client.Invite(new System.Text.Json.Nodes.JsonObject { ["op"] = "usual", ["deviceId"] = device.Id }.ToJsonString()));
+        Refresh();
     }
 
     internal void Forget(DeviceItem device)

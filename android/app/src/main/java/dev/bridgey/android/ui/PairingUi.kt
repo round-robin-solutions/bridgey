@@ -126,7 +126,8 @@ fun PairingSheet(state: PairingState, actions: PairingSheetActions, stillProgres
             else -> PairingSheetContent(
                 icon = BridgeyIcons.Shield, tint = Tint.BLUE,
                 title = stringResource(R.string.pairing_check_title),
-                body = stringResource(R.string.pairing_check_body, state.peerName),
+                body = state.invitedPlatform?.let { stringResource(R.string.mesh_check_body, state.peerName, invitedKindText(it)) }
+                    ?: stringResource(R.string.pairing_check_body, state.peerName),
                 code = state.code,
                 primary = stringResource(R.string.pairing_codes_match) to { actions.confirm(state.token) },
                 secondary = stringResource(R.string.pairing_codes_differ) to { actions.reject(state.token) },
@@ -236,6 +237,7 @@ fun pairingFailureText(reason: PairingFailure, peerName: String): String = when 
     PairingFailure.RATE_LIMITED -> stringResource(R.string.pairing_failed_rate_limited, peerName)
     PairingFailure.CONNECTION_LOST -> stringResource(R.string.pairing_failed_connection_lost, peerName)
     PairingFailure.COULD_NOT_CONNECT -> stringResource(R.string.pairing_failed_could_not_connect, peerName)
+    PairingFailure.ALREADY_PAIRED -> stringResource(R.string.mesh_already_paired, peerName)
     PairingFailure.INVITE_UNREACHED -> stringResource(R.string.pairing_failed_invite_unreached, peerName)
     PairingFailure.TIMEOUT -> stringResource(R.string.pairing_failed_timeout, peerName)
     PairingFailure.CODE_REJECTED -> stringResource(R.string.pairing_failed_code_rejected)

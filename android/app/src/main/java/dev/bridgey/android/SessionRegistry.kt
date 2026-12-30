@@ -26,6 +26,8 @@ data class DeviceLinkState(
     val remoteNotificationRouting: Boolean = false,
     /** The device advertised updates_draft1: it sends updates.status and understands updates.start. */
     val remoteUpdates: Boolean = false,
+    /** The device showed mesh_draft1: it reads runId and forward in updates.start. */
+    val remoteMesh: Boolean = false,
     /** The device advertised files_fast_draft1: binary chunk frames and the byte window (FastTransfer.kt). */
     val remoteFastTransfers: Boolean = false,
     /** Its latest updates.status (version, channel, where its update stands), or null before the first. */
@@ -75,6 +77,9 @@ enum class PairingFailure {
 
     /** An invite pairing: the inviter's tunnel did not come within two minutes. */
     INVITE_UNREACHED,
+
+    /** An invite answered by a device that is paired already: nothing to do. */
+    ALREADY_PAIRED,
 
     /** The handshake (before the code) took longer than 20 s. */
     TIMEOUT,

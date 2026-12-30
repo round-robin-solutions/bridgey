@@ -212,6 +212,12 @@ fn device_card(app: &Rc<App>, d: &Device) -> gtk::Box {
         top.append(&chip);
     }
 
+    if d.by_link {
+        let chip = gtk::Label::builder().label(t("invite.by_link")).valign(gtk::Align::Center).build();
+        chip.add_css_class("chip");
+        top.append(&chip);
+    }
+
     // More: Ping, this device's settings, Forget.
     let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(t("device.more")).valign(gtk::Align::Center).build();
     more.update_property(&[gtk::accessible::Property::Label(&tf("device.more_for", &[&d.name]))]);
@@ -250,6 +256,9 @@ fn device_card(app: &Rc<App>, d: &Device) -> gtk::Box {
     item(t("device.forget"), Box::new(move || forget(&me, &id, &name)));
     top.append(&more);
     card.append(&top);
+    if d.usual_off {
+        card.append(&super::pair::usual_button(app, &d.id));
+    }
 
     if d.connected {
         let actions = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).column_spacing(6).row_spacing(6).max_children_per_line(4).homogeneous(false).build();

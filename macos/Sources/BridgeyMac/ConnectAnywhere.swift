@@ -26,8 +26,19 @@ struct ConnectPeer: Equatable {
     let pairSecret: Data
     let addresses: [LearnedAddress]
     let connected: Bool
+    /// An invite `v: 2`: `id` is its label and `pairSecret` its secret.
+    var invite = false
 
     var command: [String: Any] {
+        var command = pairCommand
+        if invite {
+            command["invite"] = true
+            command["inviteVersion"] = 2
+        }
+        return command
+    }
+
+    private var pairCommand: [String: Any] {
         ["id": id, "side": side, "pairSecret": pairSecret.base64EncodedString(), "connected": connected,
          "addresses": addresses.map { address -> [String: Any] in
              var entry: [String: Any] = ["a": address.a, "p": address.p, "kind": address.kind]

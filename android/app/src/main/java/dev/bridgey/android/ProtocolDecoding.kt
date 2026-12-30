@@ -249,6 +249,8 @@ internal fun decodeProtocolMessage(line: String): Message {
         protocolVersion = protocolVersion,
         tag = optional("tag"),
         reason = reason,
+        // Read by an invite `v: 2` only, which refuses a frame without a known kind.
+        platform = (json.opt("platform") as? String)?.takeIf { it.isNotEmpty() && it.length <= 16 },
     )
 }
 

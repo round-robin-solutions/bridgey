@@ -28,6 +28,14 @@ const val UPDATE_LOST_AFTER_MILLIS = 3L * 60 * 1000
 /** Restarting this long without coming back: it did not return. */
 const val UPDATE_RETURN_TIMEOUT_MILLIS = 15L * 60 * 1000
 
+/**
+ * A device that stays connected but does not get on with its step (docs/protocol.md "Update all"). Without these a run
+ * never ended, and every later one was answered "blocked".
+ */
+const val UPDATE_CHECK_LIMIT_MILLIS = 3L * 60 * 1000
+const val UPDATE_STALL_LIMIT_MILLIS = 10L * 60 * 1000
+const val UPDATE_DEVICE_LIMIT_MILLIS = 30L * 60 * 1000
+
 /** This phone's own restart waits this long, with Later. */
 const val UPDATE_COUNTDOWN_MILLIS = 10_000L
 
@@ -185,6 +193,10 @@ enum class RunFailure(val wire: String) {
     NO_ANSWER("no_answer"),
     LOST_CONNECTION("lost_connection"),
     NO_RETURN("no_return"),
+    /** Connected, but its update stopped getting anywhere. */
+    TIMED_OUT("timed_out"),
+    /** Nobody confirmed the update on it. */
+    NOT_CONFIRMED("not_confirmed"),
     INTERRUPTED("interrupted"),
     OTHER("other"),
     ;
@@ -231,6 +243,8 @@ data class RunItem(
     val startedAt: Long = 0,
     val stepSince: Long = 0,
     val disconnectedAt: Long? = null,
+    /** The last time it got further: a new step, or more of the download. */
+    val movedAt: Long = 0,
 ) {
     val isLocal: Boolean get() = deviceId == LOCAL_DEVICE_ID
     val retryable: Boolean get() = !isLocal && (step == RunStep.FAILED || step == RunStep.NOT_APPLIED)
@@ -250,6 +264,8 @@ data class UpdateRun(
     val hold: UpdateBusy? = null,
     /** While held: the next look (every few minutes in an automatic run, at once otherwise). */
     val holdCheckAt: Long? = null,
+    /** Another device's run, passed on once by this one: its starts are never passed on again. */
+    val relayed: Boolean = false,
 ) {
     /** How long this device's restart counts down: 60 seconds in an automatic run, 10 otherwise. */
     val countdownMillis: Long get() = if (auto) AUTO_COUNTDOWN_MILLIS else UPDATE_COUNTDOWN_MILLIS
@@ -292,7 +308,7 @@ class UpdateRunMachine(private val clock: () -> Long, private val effects: Updat
         private set
 
     /** [auto]: nobody tapped Update all (Update all devices automatically started it). */
-    @Synchronized fun start(plan: UpdatePlan, runId: String, auto: Boolean = false): UpdateRun {
+    @Synchronized fun start(plan: UpdatePlan, runId: String, auto: Boolean = false, relayed: Boolean = false): UpdateRun {
         val now = clock()
         val items = plan.targets.map { target ->
             RunItem(
@@ -300,7 +316,7 @@ class UpdateRunMachine(private val clock: () -> Long, private val effects: Updat
                 startedAt = now, stepSince = now,
             )
         }
-        run = UpdateRun(runId, now, items, auto = auto)
+        run = UpdateRun(runId, now, items, auto = auto, relayed = relayed)
         items.filterNot { it.isLocal }.forEach { sendStart(it.deviceId, retry = false) }
         if (items.any { it.isLocal }) {
             update(LOCAL_DEVICE_ID) { it.copy(step = RunStep.DOWNLOADING, stepSince = now) }
@@ -326,6 +342,11 @@ class UpdateRunMachine(private val clock: () -> Long, private val effects: Updat
 
     /** A peer's updates.status. */
     @Synchronized fun onStatus(deviceId: String, status: UpdateStatus) {
+        // A device given up on still counts once it runs the newer build.
+        item(deviceId)?.takeIf { !it.isLocal && it.step == RunStep.FAILED && status.build > it.fromBuild }?.let {
+            step(deviceId, RunStep.DONE) { item -> item.copy(newApp = status.app, failure = null) }
+            return
+        }
         val item = item(deviceId)?.takeIf { !it.isLocal && !it.step.terminal && it.step != RunStep.WAITING } ?: return
         update(deviceId) { it.copy(disconnectedAt = null) }
         if (status.build > item.fromBuild) {
@@ -405,7 +426,12 @@ class UpdateRunMachine(private val clock: () -> Long, private val effects: Updat
                 !item.step.terminal && item.step != RunStep.RESTARTING && item.disconnectedAt != null &&
                     now - item.disconnectedAt >= UPDATE_LOST_AFTER_MILLIS ->
                     step(item.deviceId, RunStep.FAILED) { it.copy(failure = RunFailure.LOST_CONNECTION) }
+                else -> stalled(item, now)?.let { why -> step(item.deviceId, RunStep.FAILED) { it.copy(failure = why) } }
             }
+        }
+        // This device's own update has the same limits, except while it waits for the others or for Later.
+        current.local?.takeIf { it.step != RunStep.READY }?.let { mine ->
+            stalled(mine, now)?.let { why -> step(LOCAL_DEVICE_ID, RunStep.FAILED) { it.copy(failure = why) } }
         }
         advance()
     }
@@ -446,10 +472,27 @@ class UpdateRunMachine(private val clock: () -> Long, private val effects: Updat
         run = null
     }
 
+    /** Why a device is given up on now, or null while it still gets on. */
+    private fun stalled(item: RunItem, now: Long): RunFailure? {
+        // Disconnected has its own limit.
+        if (item.disconnectedAt != null) return null
+        val limit = when (item.step) {
+            RunStep.CHECKING -> UPDATE_CHECK_LIMIT_MILLIS
+            RunStep.DOWNLOADING, RunStep.INSTALLING, RunStep.NEEDS_USER -> UPDATE_STALL_LIMIT_MILLIS
+            else -> return null
+        }
+        val still = now - maxOf(item.movedAt, item.stepSince) >= limit
+        return when {
+            item.step == RunStep.NEEDS_USER -> RunFailure.NOT_CONFIRMED.takeIf { still }
+            still || now - item.startedAt >= UPDATE_DEVICE_LIMIT_MILLIS -> RunFailure.TIMED_OUT
+            else -> null
+        }
+    }
+
     private fun sendStart(deviceId: String, retry: Boolean) {
         val requestId = effects.newRequestId()
         step(deviceId, RunStep.STARTING) { it.copy(requestId = requestId) }
-        if (!effects.sendStart(deviceId, UpdateStart(requestId, retry, auto = run?.auto == true && !retry))) {
+        if (!effects.sendStart(deviceId, UpdateStart(requestId, retry, auto = run?.auto == true && !retry, runId = run?.id?.takeIf { !retry }, forward = !retry && run?.relayed == false))) {
             step(deviceId, RunStep.FAILED) { it.copy(failure = RunFailure.LOST_CONNECTION) }
         }
     }
@@ -480,7 +523,10 @@ class UpdateRunMachine(private val clock: () -> Long, private val effects: Updat
 
     private fun step(deviceId: String, step: RunStep, change: (RunItem) -> RunItem = { it }) {
         val now = clock()
-        update(deviceId) { item -> change(if (item.step == step) item else item.copy(step = step, stepSince = now)) }
+        update(deviceId) { item ->
+            val next = change(if (item.step == step) item else item.copy(step = step, stepSince = now))
+            if (next.step != item.step || next.progress != item.progress) next.copy(movedAt = now) else next
+        }
     }
 }
 
@@ -533,6 +579,7 @@ fun UpdateRun.toJson(): JSONObject = JSONObject().apply {
     restartAt?.let { put("restartAt", it) }
     put("later", later)
     if (auto) put("auto", true)
+    if (relayed) put("relayed", true)
     put("items", JSONArray().apply {
         items.forEach { item ->
             put(JSONObject().apply {

@@ -103,6 +103,8 @@ pub struct Authenticated {
     pub identity_key: String,
     /// A first pairing (with a code), not a reconnect.
     pub paired: bool,
+    /// Paired by an invite `v: 2`: the kind of device the other end signed.
+    pub invited: Option<String>,
     /// This end dialled.
     pub dialled: bool,
     pub peer: SocketAddr,
@@ -112,7 +114,8 @@ pub struct Authenticated {
 #[derive(Debug)]
 pub enum Event {
     /// Compare this code; answer with `Handle::confirm`.
-    Code { session: u64, device_id: String, name: String, code: String },
+    /// `platform` with an invite only: the kind the other end says it is, which its confirm must sign.
+    Code { session: u64, device_id: String, name: String, code: String, platform: Option<String> },
     Features { session: u64, device_id: String, features: FeatureMap },
     Clipboard { session: u64, device_id: String, text: String, html: Option<String> },
     /// `clipboard.ack` (delivered) or `clipboard.rejected` for a message this end sent.
@@ -363,6 +366,8 @@ struct State {
     id: String,
     eph: Ephemeral,
     remote_eph: String,
+    /// With an invite: the kind of device the other end says it is.
+    remote_platform: Option<String>,
     remote_id: String,
     remote_name: String,
     remote_commitment: Option<String>,
@@ -485,6 +490,20 @@ pub struct Tunnel {
     pub id: String,
     /// Base64 TLS exporter, signed into the `bridgey-auth-v2` transcript.
     pub exporter: String,
+    /// Set on the one tunnel of an invite `v: 2` (mesh_draft1): it carries exactly one committed first pairing with a
+    /// device this end does not trust yet, and nothing else.
+    pub invite: Option<InviteTunnel>,
+}
+
+/// What an invite pairing binds (docs/protocol.md "Invites for every device").
+#[derive(Clone, Debug)]
+pub struct InviteTunnel {
+    /// base64(SHA-256(fragment)), of the link exactly as made or received.
+    pub hash: String,
+    /// The kind of device this one is, as it signs it.
+    pub platform: String,
+    /// The joiner: the kind the link named. The inviter has none to hold the joiner to.
+    pub expected: Option<String>,
 }
 
 /// Starts a session on a connected socket. Returns its handle at once; events go to the host.
@@ -590,6 +609,7 @@ impl Session {
                 id: if dials { crypto::uuid4() } else { String::new() },
                 eph: Ephemeral::generate(),
                 remote_eph: String::new(),
+                remote_platform: None,
                 remote_id: String::new(),
                 remote_name: String::new(),
                 remote_commitment: None,
@@ -630,6 +650,7 @@ impl Session {
                 offer.device_name = Some(local.name());
                 offer.commitment = Some(crypto::commitment(&self.st.id, &self.st.eph.public));
                 offer.protocol_version = Some(crypto::PROTOCOL_VERSION);
+                offer.platform = self.invite().map(|i| i.platform.clone());
                 self.st.paired = true;
                 if self.send(offer).await.is_err() {
                     return "send_failed".into();
@@ -931,6 +952,21 @@ impl Session {
         let _ = self.send(cancel).await;
     }
 
+    fn invite(&self) -> Option<&InviteTunnel> {
+        self.tunnel.as_ref().and_then(|t| t.invite.as_ref())
+    }
+
+    /// The kind the other end of an invite says it is: on the fixed list, and the one the link named when this end
+    /// joined. `Err` ends the pairing.
+    fn invited_platform(&self, m: &Message) -> Result<Option<String>, ()> {
+        let Some(invite) = self.invite() else { return Ok(None) };
+        let platform = m.platform.clone().filter(|p| bridgey_connect_proto::invite::known_platform(p)).ok_or(())?;
+        match &invite.expected {
+            Some(expected) if *expected != platform => Err(()),
+            _ => Ok(Some(platform)),
+        }
+    }
+
     fn transcript(&self) -> Vec<u8> {
         let local = self.host.local();
         let (init_id, resp_id, init_eph, resp_eph) = if self.initiated() {
@@ -941,7 +977,13 @@ impl Session {
         match &self.tunnel {
             // On a tunnel the exporter binds the signatures to this TLS session: a relay or a man in the middle that
             // ends QUIC on both sides sees two different exporters.
-            Some(t) => transcript_v2(&self.st.id, init_id, resp_id, init_eph, resp_eph, &t.exporter),
+            Some(t) => {
+                let tunnel = transcript_v2(&self.st.id, init_id, resp_id, init_eph, resp_eph, &t.exporter);
+                let Some(invite) = &t.invite else { return tunnel };
+                let theirs = self.st.remote_platform.as_deref().unwrap_or("");
+                let (initiator, responder) = if self.initiated() { (invite.platform.as_str(), theirs) } else { (theirs, invite.platform.as_str()) };
+                bridgey_connect_proto::invite::transcript(&tunnel, &invite.hash, initiator, responder)
+            }
             None => transcript_v1(&self.st.id, init_id, resp_id, init_eph, resp_eph),
         }
     }
@@ -959,6 +1001,7 @@ impl Session {
         m.identity_key = Some(local.identity_public.clone());
         m.proof = Some(crypto::confirmation_proof(&key, &self.st.id, &local.device_id, &local.identity_public));
         m.signature = Some(crypto::b64(&local.identity.sign(&self.transcript())));
+        m.platform = self.invite().map(|i| i.platform.clone());
         self.send(m).await.map_err(|_| "send_failed".to_string())
     }
 
@@ -974,6 +1017,7 @@ impl Session {
             name: self.st.remote_name.clone(),
             identity_key: self.st.remote_identity.clone().unwrap_or_default(),
             paired: self.st.paired,
+            invited: self.st.remote_platform.clone().filter(|_| self.invite().is_some()),
             dialled: self.initiated(),
             peer: self.peer,
             handle: self.handle.clone(),
@@ -1007,7 +1051,7 @@ impl Session {
     }
 
     fn code_event(&self, code: String) {
-        self.host.event(Event::Code { session: self.session, device_id: self.st.remote_id.clone(), name: self.st.remote_name.clone(), code });
+        self.host.event(Event::Code { session: self.session, device_id: self.st.remote_id.clone(), name: self.st.remote_name.clone(), code, platform: self.st.remote_platform.clone() });
     }
 
     async fn receive(&mut self, m: Message) -> Step {
@@ -1073,6 +1117,24 @@ impl Session {
             return Step::Close("needs_protocol_2".into());
         }
         let trusted = self.host.pin(&remote_id).is_some();
+        if self.invite().is_some() {
+            // An invite's tunnel: one committed first pairing from a device not trusted yet. Never a reconnect.
+            let (None, Some(commitment), false) = (&m.public_key, m.commitment.clone(), trusted) else {
+                self.cancel(if trusted { "already_paired" } else { "not_trusted" }).await;
+                return Step::Close(if trusted { "already_paired" } else { "invite_untrusted_offer" }.into());
+            };
+            let Ok(platform) = self.invited_platform(&m) else {
+                self.cancel("not_trusted").await;
+                return Step::Close("invite_platform".into());
+            };
+            self.st.remote_platform = platform;
+            self.st.paired = true;
+            self.st.remote_commitment = Some(commitment);
+            return match self.answer_offer().await {
+                Ok(()) => Step::Continue,
+                Err(()) => Step::Close("send_failed".into()),
+            };
+        }
         match (m.public_key.clone(), m.commitment.clone()) {
             // Tunnels carry trusted devices only: a first pairing stays on the local network, where the code is compared.
             (None, Some(_)) if self.tunnel.is_some() => {
@@ -1124,6 +1186,7 @@ impl Session {
         answer.device_name = Some(local.name());
         answer.public_key = Some(self.st.eph.public.clone());
         answer.protocol_version = Some(crypto::PROTOCOL_VERSION);
+        answer.platform = self.invite().map(|i| i.platform.clone());
         self.st.answered = true;
         self.send(answer).await
     }
@@ -1148,6 +1211,15 @@ impl Session {
             self.cancel("needs_protocol_2").await;
             return Step::Close("needs_protocol_2".into());
         }
+        if self.invite().is_some() && self.host.pin(&remote_id).is_some() {
+            self.cancel("already_paired").await;
+            return Step::Close("already_paired".into());
+        }
+        let Ok(platform) = self.invited_platform(&m) else {
+            self.cancel("not_trusted").await;
+            return Step::Close("invite_platform".into());
+        };
+        self.st.remote_platform = platform;
         self.st.remote_id = remote_id;
         self.st.remote_name = sanitized_name(m.device_name.as_deref());
         self.st.remote_eph = remote_eph;
@@ -1205,6 +1277,10 @@ impl Session {
                 Some(_) => return Step::Close("identity_changed".into()),
                 None => return Step::Close("not_trusted".into()),
             }
+        }
+        // The kind it signs is the kind it showed before the code; the signature below covers both.
+        if self.invite().is_some() && (m.platform.is_none() || m.platform != self.st.remote_platform) {
+            return Step::Close("invite_platform".into());
         }
         let key = self.st.key.unwrap();
         if !crypto::proof_matches(&key, &self.st.id, &remote_id, &identity_key, &proof) || !crypto::verify_signature(&identity_key, &self.transcript(), &signature) {

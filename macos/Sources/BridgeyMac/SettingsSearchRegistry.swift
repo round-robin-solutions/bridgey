@@ -188,6 +188,7 @@ enum SettingsSearchRegistry {
             row("devices.pair", .pair, pairCard, L10n.text("devices.pair.detail", fallback: "Open Bridgey on both devices, on the same Wi-Fi or Tailscale network. Confirm only if the codes match."), pair),
             row("devices.pairAddress", .pair, section: pairCard, L10n.text("devices.pair.address", fallback: "Pair by tailnet name or address"),
                 L10n.text("devices.pair.address.detail", fallback: "For a device on your tailnet. Tap Allow pairing there first."), pair + ["tailnet", "ip address"]),
+            row("devices.pairInvite", .pair, section: pairCard, L10n.text("invite.title", fallback: "Pair by invite"), nil, pair + ["invite", "link", "qr code"]),
             row("devices.tailscaleSetup", .tailscale, L10n.text("tailscale.status.notInstalled", fallback: "Set up Tailscale"),
                 nil, tailscaleSetup, anchor: "Tailscale"),
 

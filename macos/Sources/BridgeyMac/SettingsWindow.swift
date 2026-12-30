@@ -62,6 +62,12 @@ struct SettingsModel {
     var trustedDevices: [TrustedDeviceInfo] = []
     /// Devices that get nothing here (a server, or paired over the tailnet and not trusted yet).
     var restrictedDevices: Set<String> = []
+    /// Devices paired by an invite, with the kind each signed.
+    var invitedDevices: [String: String] = [:]
+    var invite = MeshInviteDisplay()
+    /// Devices that may start updates for this Mac's other devices, and those the choice is offered for.
+    var updateForwarders: Set<String> = []
+    var mayForwardUpdates: Set<String> = []
     var rings: [DeviceRing] = []
     /// Connected phones that can run the speed test (they advertise files_fast_draft1).
     var speedPhones: [SpeedPhone] = []
@@ -279,6 +285,13 @@ struct SettingsActions {
     /// Pair by a tailnet name or address typed in Pair a new device.
     var pairAddress: (String) -> Void = { _ in }
     var trustAsMyDevice: (String) -> Void = { _ in }
+    /// Paired by an invite: every switch for it starts off, instead of the usual features.
+    var chooseFeatures: (String) -> Void = { _ in }
+    var setForwardsUpdates: (String, Bool) -> Void = { _, _ in }
+    var makeInvite: () -> Void = {}
+    var openInvite: (String) -> Void = { _ in }
+    var answerInvite: (Bool) -> Void = { _ in }
+    var cancelInvite: () -> Void = {}
     var retryDevice: (String) -> Void = { _ in }
     var lookForDevices: () -> Void = {}
     var openTailscaleSetup: () -> Void = {}
@@ -1159,7 +1172,15 @@ struct DeviceCard: View {
         }
         // Phone files window (Files 2.0): PhoneFilesDeviceEntry.swift.
         PhoneFilesDeviceEntry(deviceID: device.id, model: model, actions: actions)
-        if model.restrictedDevices.contains(device.id) {
+        if let kind = model.invitedDevices[device.id] {
+            RouteChip(text: L10n.text("invite.pairedByLink", fallback: "Paired by link"))
+            if model.restrictedDevices.contains(device.id), kind != "cli" {
+                Button(L10n.text("invite.choose", fallback: "Choose features")) { actions.chooseFeatures(device.id) }
+                    .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
+                Button(L10n.text("invite.usual", fallback: "Turn on the usual features")) { actions.trustAsMyDevice(device.id) }
+                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+            }
+        } else if model.restrictedDevices.contains(device.id) {
             Button(L10n.text("devices.trustAsMine", fallback: "Trust as my device")) { actions.trustAsMyDevice(device.id) }
                 .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
                 .help(L10n.text("devices.restricted.detail", fallback: "Paired over your tailnet or a server: nothing is shared with it until you trust it."))
@@ -1224,6 +1245,7 @@ struct PairNewCard: View {
             }
             .settingsSearchSkip()
             PairAddressRow(actions: actions)
+            InviteRow(model: model, actions: actions)
         }
     }
 }
@@ -1807,6 +1829,10 @@ struct LiveSettingsView: View {
         model.connectedCount = pairing.connectedPhones.count
         model.trustedDevices = pairing.trustedDevices
         model.restrictedDevices = settings.agentDevices
+        model.invitedDevices = settings.invitedDevices
+        model.invite = pairing.inviteDisplay
+        model.updateForwarders = settings.updateForwarders
+        model.mayForwardUpdates = Set(pairing.trustedDevices.map(\.id).filter { settings.canForwardUpdates($0) && !pairing.isGuest($0) })
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,
                                   pairing: pairing.pairingFlow, reconnecting: pairing.reconnectStates, held: pairing.disconnectHold,
                                   known: devicePlatforms(pairing))
@@ -2056,6 +2082,12 @@ struct LiveSettingsView: View {
         }
         actions.pairAddress = { pairing.pairTailnet($0) }
         actions.trustAsMyDevice = { pairing.trustAsMyDevice($0) }
+        actions.chooseFeatures = { pairing.trustAsMyDevice($0, chooseEach: true) }
+        actions.setForwardsUpdates = { settings.setForwardsUpdates($0, $1) }
+        actions.makeInvite = { pairing.makeInvite() }
+        actions.openInvite = { pairing.openInvite($0) }
+        actions.answerInvite = { pairing.answerInvite($0) }
+        actions.cancelInvite = { pairing.cancelInvite() }
         actions.retryDevice = { pairing.retryNow(deviceID: $0) }
         actions.lookForDevices = { pairing.lookForDevices() }
         actions.openTailscaleSetup = { pairing.openTailscaleSetup() }

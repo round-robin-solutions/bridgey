@@ -116,6 +116,24 @@ pub struct PeerConfig {
     /// registers the invite's one rendezvous ID and seals with the invite key. `id` is a label such as `invite:<rdv>`.
     #[serde(default)]
     pub invite: bool,
+    /// 2 for an invite of the second version, with its own derivation labels (proto `invite`). Anything else is the
+    /// first, a server's invite. There is no fallback from one to the other.
+    #[serde(default)]
+    pub invite_version: u8,
+}
+
+impl PeerConfig {
+    fn invite_rdv(&self, secret: &[u8]) -> String {
+        if self.invite_version == 2 { bridgey_connect_proto::invite::rdv_id(secret) } else { derive::invite_rdv_id(secret) }
+    }
+
+    fn signal_key(&self, secret: &[u8]) -> [u8; 32] {
+        match (self.invite, self.invite_version) {
+            (true, 2) => bridgey_connect_proto::invite::sig_key(secret),
+            (true, _) => derive::invite_sig_key(secret),
+            (false, _) => derive::sig_key(secret),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -434,7 +452,7 @@ impl Node {
             let mut map = HashMap::new();
             for peer in peers.values() {
                 if peer.cfg.invite {
-                    map.insert(derive::invite_rdv_id(&peer.secret), peer.cfg.id.clone());
+                    map.insert(peer.cfg.invite_rdv(&peer.secret), peer.cfg.id.clone());
                     continue;
                 }
                 for date in derive::rdv_dates(now_ms()) {
@@ -609,7 +627,7 @@ impl Node {
                 if cfg.connected && !previous.as_ref().is_some_and(|p| p.cfg.connected) {
                     now_connected.push(cfg.id.clone());
                 }
-                let sig_key = if cfg.invite { derive::invite_sig_key(&secret) } else { derive::sig_key(&secret) };
+                let sig_key = cfg.signal_key(&secret);
                 next.insert(cfg.id.clone(), Peer { sig_key, secret, cfg, next_attempt, failures });
             }
             *peers = next;
@@ -831,7 +849,7 @@ impl Node {
         let peers = self.peers.lock().unwrap();
         let p = peers.get(peer)?;
         if p.cfg.invite {
-            return Some(derive::invite_rdv_id(&p.secret));
+            return Some(p.cfg.invite_rdv(&p.secret));
         }
         Some(derive::rdv_id(&p.secret, &derive::utc_date(now_ms())))
     }
