@@ -150,7 +150,9 @@ enum BrandFont {
     static func font(_ name: String, size: CGFloat) -> Font? {
         guard let graphicsFont = graphicsFonts[name] else { return nil }
         let cascade = CTFontDescriptorCreateWithNameAndSize("HelveticaNeue" as CFString, size)
-        let system = NSFont.systemFont(ofSize: size).fontDescriptor as CTFontDescriptor
+        // Space Grotesk has no Cyrillic: Russian headings are as heavy as the Latin words in them.
+        let weight: NSFont.Weight = name.hasSuffix("semibold") ? .semibold : name.hasSuffix("medium") ? .medium : .regular
+        let system = NSFont.systemFont(ofSize: size, weight: weight).fontDescriptor as CTFontDescriptor
         let attributes = [kCTFontCascadeListAttribute: [system, cascade]] as CFDictionary
         let descriptor = CTFontDescriptorCreateWithAttributes(attributes)
         return Font(CTFontCreateWithGraphicsFont(graphicsFont, size, nil, descriptor))

@@ -80,32 +80,34 @@ final class GuestTests: XCTestCase {
             .write(to: directory.appendingPathComponent(MacPairingStore.fileName))
         let trust = MacTrustRegistry(store: MacPairingStore(directory: directory), migrating: [])
         let phone = try XCTUnwrap(trust.devices.first)
-        XCTAssertTrue(trust.remember(deviceID: "guest", name: "Guest", identityKey: phone.identityKey, guestUntil: trust.guestClock.now() + GuestRules.hour))
+        // A device's ID: anything else is never saved.
+        let guest = "44444444-4444-4444-4444-444444444444"
+        XCTAssertTrue(trust.remember(deviceID: guest, name: "Guest", identityKey: phone.identityKey, guestUntil: trust.guestClock.now() + GuestRules.hour))
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-mesh-tests"))
         defaults.removePersistentDomain(forName: "guest-mesh-tests")
         let settings = BridgeySettings(defaults: defaults)
         settings.guestOpen = { id in trust.guestPhase(id).map { $0 == .open } }
         let mesh = MeshPeers(trust: trust, settings: settings)
-        XCTAssertEqual([mesh.isGuest("guest"), mesh.syncs("guest"), mesh.relays("guest")], [true, false, false])
+        XCTAssertEqual([mesh.isGuest(guest), mesh.syncs(guest), mesh.relays(guest)], [true, false, false])
         XCTAssertEqual([mesh.isGuest(phone.id), mesh.syncs(phone.id), mesh.relays(phone.id)], [false, true, true])
         // Update all: may never pass a run on, and no kind of it, of settings sync or of the newer features passes the link.
-        settings.setForwardsUpdates("guest", true)
+        settings.setForwardsUpdates(guest, true)
         XCTAssertTrue(settings.updateForwarders.isEmpty)
         for kind in ["updates.start", "updates.status", "settings.snapshot", "settings.update", "contacts.page", "calllog.page", "codes.found",
                      "screen.request", "display.request", "folders.offer", "media.state", "sms.threads"] + AccountKinds.all.sorted() {
             XCTAssertFalse(GuestRules.allowed(kind, .open), kind)
         }
         // A list that names it leaves the guest a guest.
-        let named = AccountTrust(members: [AccountMember(peer: AccountPeer(id: "guest", key: phone.identityKey))])
+        let named = AccountTrust(members: [AccountMember(peer: AccountPeer(id: guest, key: phone.identityKey))])
         let plan = AccountTrustPlan.make(named, records: trust.devices.filter(\.isGuest), done: [])
         XCTAssertTrue(plan.mark.isEmpty && plan.add.isEmpty && plan.forget.isEmpty)
         // An invite's tunnel refuses a device this Mac trusts already, and a guest is one while its link is open.
-        XCTAssertNotNil(trust.identityKey(for: "guest"))
+        XCTAssertNotNil(trust.identityKey(for: guest))
         XCTAssertFalse(TunnelRules.inviteAllowed(trusted: true, committed: true, protocolVersion: 2))
         for feature in BridgeyFeature.allCases {
             settings.setGlobal(feature, enabled: true)
-            settings.setForDevice("guest", feature: feature, enabled: true)
-            XCTAssertEqual(settings.isEnabled(feature, for: "guest"), feature == .files || feature == .links, feature.rawValue)
+            settings.setForDevice(guest, feature: feature, enabled: true)
+            XCTAssertEqual(settings.isEnabled(feature, for: guest), feature == .files || feature == .links, feature.rawValue)
         }
     }
 

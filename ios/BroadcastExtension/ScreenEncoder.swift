@@ -139,6 +139,8 @@ final class ScreenEncoder: @unchecked Sendable {
     private var scaledPool: Pool?
     private var turnedPool: Pool?
     private var session: VTCompressionSession?
+    /// The encoder gives each picture out before it takes the next. One that cannot promise that is waited for.
+    private var givesAtOnce = false
 
     private var latest: CVPixelBuffer?
     private var latestTime = CMTime.invalid
@@ -169,9 +171,10 @@ final class ScreenEncoder: @unchecked Sendable {
     }
 
     private func endSession() {
+        // First, because closing the encoder brings out what it still holds, in the old size.
+        lock.withLock { pending.startOver() }
         if let session { VTCompressionSessionInvalidate(session) }
         session = nil
-        lock.withLock { pending.startOver() }
     }
 
     // MARK: Pictures
@@ -281,6 +284,7 @@ final class ScreenEncoder: @unchecked Sendable {
         fresh = false
         needsKey = false
         lastEncoded = stamp
+        if !givesAtOnce { VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: stamp) }
     }
 
     private func encoded(_ status: OSStatus, _ sample: CMSampleBuffer?, _ time: CMTime, _ ticket: Int) {
@@ -313,6 +317,8 @@ final class ScreenEncoder: @unchecked Sendable {
         VTSessionSetProperty(made, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(made, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Main_AutoLevel)
         VTSessionSetProperty(made, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
+        // Otherwise it may hold a few pictures back, and with no more than two of them out it would never get the next.
+        givesAtOnce = VTSessionSetProperty(made, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: 0 as CFNumber) == noErr
         VTSessionSetProperty(made, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: Self.framesPerSecond as CFNumber)
         // Key frames when the viewer needs one, not by the clock.
         VTSessionSetProperty(made, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 3_600 as CFNumber)

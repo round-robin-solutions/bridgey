@@ -266,8 +266,8 @@ struct GuestChoice: View {
                     .foregroundStyle(c.on)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            // Drawn here: the system's switch is grey while Bridgey is not the active app, so on looked like off.
+            .toggleStyle(BrandSwitchStyle(scale: 0.6))
             if let time {
                 Picker(L10n.text("guest.pairAs", fallback: "Pair as a guest"), selection: Binding(get: { time }, set: { set($0) })) {
                     ForEach(GuestTime.allCases, id: \.self) { Text($0.title).tag($0) }

@@ -98,10 +98,12 @@ final class AccountModelTests: XCTestCase {
         return m
     }
 
-    private func begin(_ status: [String: Any], enabled: Bool = true) {
+    /// `signedIn`: from the start, with a box in the account.
+    private func begin(_ status: [String: Any], enabled: Bool = true, signedIn: Bool = false) {
         client = FakeClient(devices: [.init(deviceId: Self.mac, name: "MacBook Pro", platform: "macos", connected: true, pairedAtMs: nil, lastConnectedMs: nil, local: [:], remote: [:])])
         client.phoneAnswers["status"] = status
         service = FakeAccountService()
+        if signedIn { self.signedIn() }
         lock = FakeLock()
         vault = MemorySecretStore()
         reminder = FakeReminder()
@@ -121,6 +123,9 @@ final class AccountModelTests: XCTestCase {
         service.session = AccountSession(refreshToken: "r", idToken: nil, email: "me@example.com", method: .password)
         service.stored = AccountBox(revision: "1", box: "B", writers: ["w"], recoveryWriter: "k")
     }
+
+    /// What was done with the account, in order, without what it was only asked in the background.
+    private var changes: [String] { service.calls.filter { !$0.hasPrefix("GET ") } }
 
     private func ops() -> [String] { client.phoneCommands.filter { $0.area == .account }.compactMap { $0.command["op"] as? String } }
 
@@ -197,6 +202,7 @@ final class AccountModelTests: XCTestCase {
         XCTAssertTrue(service.writes.isEmpty)
         await account.saved(lastFour: "0000")
         XCTAssertNotNil(account.recoveryKey, "a wrong answer keeps the key on the screen")
+        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "a", me: true)], write: true)
         await account.saved(lastFour: "6zoa")
         XCTAssertNil(account.recoveryKey)
         XCTAssertEqual(commands("recovery.saved").count, 1)
@@ -347,7 +353,7 @@ final class AccountModelTests: XCTestCase {
         XCTAssertEqual(account.sheet, .signInAgain)
         XCTAssertFalse(service.calls.contains("others"))
         await account.signInAgain(password: "secret")
-        XCTAssertEqual(service.calls.suffix(2), ["again", "others"])
+        XCTAssertEqual(changes.suffix(2), ["again", "others"])
         XCTAssertNil(account.sheet)
     }
 
@@ -388,19 +394,18 @@ final class AccountModelTests: XCTestCase {
 
     /// Without it: the old list signs its box away first, and that is sent only once the new key is saved.
     func testALostKeyStartsTheListAgainInTheRightOrder() async {
-        begin(answer("on", members: both))
-        signedIn()
+        begin(answer("on", members: both), signedIn: true)
         client.phoneAnswers["recovery.new"] = ["ok": true, "recoveryKey": "7K2M-Q9XR-4TBV-H3WN-8PDC-J5FY-6Z0A", "asked": [Self.phone]]
         client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "z", me: true)], write: true, recovery: "unsaved", again: true)
         await account.newRecoveryKey(oldKey: nil)
-        XCTAssertLessThan(ops().firstIndex(of: "box.call")!, ops().firstIndex(of: "recovery.new")!)
+        XCTAssertEqual(ops().filter { ["box.call", "recovery.new"].contains($0) }, ["box.call", "recovery.new"])
         XCTAssertEqual(commands("box.call").first?["body"] as? String, #"{"revision":"1"}"#)
         await account.sync()
         XCTAssertFalse(service.calls.contains("signed delete"), "nothing is lost by stopping here")
         XCTAssertTrue(service.writes.isEmpty)
         client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "z", me: true)], write: true, again: true)
         await account.saved(lastFour: "6Z0A")
-        XCTAssertEqual(Array(service.calls.prefix(2)), ["signed delete", "write"])
+        XCTAssertEqual(changes.prefix(2), ["signed delete", "write"])
     }
 
     /// Left before the new copy was written: the library knows the one of the list before, and it goes only on a yes.

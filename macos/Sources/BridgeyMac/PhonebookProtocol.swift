@@ -135,9 +135,8 @@ struct PhonebookPhotosResult: Equatable {
 // MARK: - Decoding (phone to Mac)
 
 private func versioned(_ data: Data, limit: Int) -> [String: Any]? {
-    guard data.count <= limit, isStrictJSONObject(data),
-          let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-          jsonInteger(object["version"]) == 1 else { return nil }
+    // Refuses a key that comes twice, as the other apps do: which of the two counts would differ between them.
+    guard data.count <= limit, let object = presenceJSONObject(data), jsonInteger(object["version"]) == 1 else { return nil }
     return object
 }
 

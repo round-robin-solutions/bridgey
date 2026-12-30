@@ -127,8 +127,7 @@ struct PanelModel {
     var transferCards: [PanelTransferCard] { panelTransferCards(transfers, history: recentTransfers) }
 
     var hasLiveCards: Bool {
-        call != nil || !codes.isEmpty || codeModel != nil || ringing != nil || receivedLink != nil || updateAll.showsPanelCard || showsUpdateCard
-            || !transfers.isEmpty || !waiting.isEmpty
+        call != nil || !codes.isEmpty || codeModel != nil || ringing != nil || !guestAsks.isEmpty || guestText != nil || receivedLink != nil || updateAll.showsPanelCard || showsUpdateCard || !transfers.isEmpty || !waiting.isEmpty
     }
 
     var hasNotices: Bool {
