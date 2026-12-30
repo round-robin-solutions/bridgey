@@ -301,6 +301,10 @@ pub(crate) struct Inner {
     send_limit: AtomicU64,
     /// Tests only: the files_resume_draft1 answer window, wait interval and held-back re-read (None: the protocol's).
     resume_timing: Mutex<Option<(Duration, Duration, Duration)>>,
+    /// Tests only: when a folder is offered again to a busy device (the first wait, the longest).
+    busy_retry: Mutex<Option<(Duration, Duration)>>,
+    /// Tests only: every folder offered here is refused as `busy`, as an Android phone or a Mac may do.
+    pub(crate) folders_busy: AtomicBool,
     /// This device's battery, sent to devices that show Battery.
     battery: Mutex<Option<(u8, bool)>>,
     pub(crate) trust: Mutex<TrustStore>,
@@ -378,6 +382,8 @@ impl Client {
             chunk_size: AtomicUsize::new(0),
             send_limit: AtomicU64::new(0),
             resume_timing: Mutex::new(None),
+            busy_retry: Mutex::new(None),
+            folders_busy: AtomicBool::new(false),
             battery: Mutex::new(None),
             trust: Mutex::new(trust),
             guests: Mutex::new(HashMap::new()),
@@ -1257,6 +1263,18 @@ impl Client {
     #[doc(hidden)]
     pub fn set_resume_timing_for_tests(&self, answer: Duration, held: Duration) {
         *self.inner.resume_timing.lock().unwrap() = Some((answer, answer / 4, held));
+    }
+
+    /// Tests only: a folder that a busy device refused is offered again after `first`, then less often, at most every `most`.
+    #[doc(hidden)]
+    pub fn set_busy_retry_for_tests(&self, first: Duration, most: Duration) {
+        *self.inner.busy_retry.lock().unwrap() = Some((first, most));
+    }
+
+    /// Tests only: refuses every folder as `busy`.
+    #[doc(hidden)]
+    pub fn set_folders_busy_for_tests(&self, on: bool) {
+        self.inner.folders_busy.store(on, Ordering::Relaxed);
     }
 
     /// The network changed: try every trusted device that is not connected again, from the fast delays.
@@ -2581,6 +2599,11 @@ impl Inner {
     /// A guest without an end time (a damaged record) is over.
     fn guest_phase(&self, d: &TrustedDevice) -> guest::Phase {
         d.expires_at.map_or(guest::Phase::Over, |end| guest::phase(self.guest_now(), end))
+    }
+
+    /// When a folder is offered again to a device that answered `busy`: the first wait, and the longest.
+    pub(crate) fn busy_retry(&self) -> (Duration, Duration) {
+        self.busy_retry.lock().unwrap().unwrap_or((Duration::from_secs(5), Duration::from_secs(60)))
     }
 
     /// The iOS app has no guest screens yet, so it does not ask for texts it would acknowledge and never show. `guest.state`

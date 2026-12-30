@@ -18,6 +18,10 @@ final class PhoneSim: PhoneFilesHost, FolderReceiverHost, FolderSenderHost {
     var policy: MacFolderConflictPolicy = .ask
     var tag = false
     nonisolated(unsafe) var allowUploads = true
+    /// The phone answers every folder with `busy`: it still holds the connection that broke, or takes another folder.
+    nonisolated(unsafe) var busy = false
+    /// Folders offered to the phone (phoneQueue only).
+    nonisolated(unsafe) var offers = 0
     var overrideTransport: FolderTransport?
     private(set) var rows: [String: FileTransferRow] = [:]
     let history = TransferHistoryStore(fileURL: nil)
@@ -143,8 +147,9 @@ final class PhoneSim: PhoneFilesHost, FolderReceiverHost, FolderSenderHost {
             // Uploads from the Mac's sender.
             case FolderKind.offer:
                 guard let offer = try? decoder.decode(FolderOfferPayload.self, from: payload) else { return }
-                if offer.isInto, !sim.allowUploads {
-                    let rejected = FolderRejectedPayload(folderTransferId: offer.folderTransferId, code: FolderCode.readOnly, entry: nil, neededBytes: nil, freeBytes: nil)
+                sim.offers += 1
+                if sim.busy || (offer.isInto && !sim.allowUploads) {
+                    let rejected = FolderRejectedPayload(folderTransferId: offer.folderTransferId, code: sim.busy ? FolderCode.busy : FolderCode.readOnly, entry: nil, neededBytes: nil, freeBytes: nil)
                     let back = PhoneReceiverToMac(sim: sim)
                     _ = back.send(kind: FolderKind.rejected, payload: try! FolderJSON.encoder.encode(rejected), transferID: offer.folderTransferId, sequence: nil)
                     return
@@ -358,6 +363,40 @@ final class PhoneTransferRoundTripTests: XCTestCase {
         waitUntil { result != nil }
         guard case .failure(.code(FolderCode.readOnly))? = result else { return XCTFail("\(String(describing: result))") }
         XCTAssertTrue(sim.rows.values.first?.status.contains("doesn\u{2019}t allow changes") == true)
+    }
+
+    /// The bug: a folder that met a busy phone waited with nothing to try it again.
+    func testABusyPhoneIsAskedAgainLessOftenEachTime() throws {
+        let trip = try makeTree("Trip", files: ["note.txt": Data("a".utf8)], in: base)
+        let scan = hashedScan(trip)
+        let id = UUID().uuidString.lowercased()
+        let journals = FolderJournalStore(directory: base.appendingPathComponent("busy-journals"))
+        let interrupted = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 3_600).rounded())
+        journals.save(FolderJournal(
+            folderTransferId: id, deviceID: sim.phoneID, deviceName: "OnePlus 11", rootPath: trip.path, bookmark: nil, displayName: "Trip",
+            rootName: scan.rootName, options: FolderScanOptions(), destination: nil, destinationLabel: nil, manifestSha256: scan.manifestDigest,
+            fileCount: scan.fileCount, totalSize: scan.totalSize, createdAt: interrupted, lastProgressAt: interrupted, completed: []))
+        let clock = ManualFolderClock()
+        sim.sender = FolderSender(host: sim, journals: journals, clock: clock)
+        sim.busy = true
+        sim.sender.loadJournals()
+        func offers() -> Int { sim.phoneQueue.sync { sim.offers } }
+        /// The phone had `count` offers and answered the last one.
+        func refused(_ count: Int) { waitUntil { offers() == count && self.sim.sender.canResume(id) } }
+
+        sim.sender.phoneReady(sim.phoneID)
+        refused(1)
+        for (count, wait) in [(2, 5.0), (3, 10), (4, 20), (5, 40), (6, 60), (7, 60)] {
+            clock.advance(wait - 1)
+            XCTAssertTrue(sim.sender.canResume(id), "not before \(wait) seconds")
+            clock.advance(1)
+            refused(count)
+        }
+        XCTAssertEqual(journals.load(now: Date()).first?.lastProgressAt, interrupted, "busy does not start the 24 hours again")
+
+        sim.sender.cancel(id)
+        clock.advance(60)
+        XCTAssertEqual(offers(), 7, "nothing more is offered")
     }
 
     /// Captures what the receiver sends back for the unasked-offer test.

@@ -80,6 +80,10 @@ final class FolderSender {
         var original: FolderScan?
         /// Automatic resumes in a row without a finished file; stops a loop with a stuck phone.
         var autoResumes = 0
+        /// Times in a row its phone answered `busy`: each makes the next wait longer.
+        var busyAnswers = 0
+        /// The next try after `busy`.
+        var busyRetry: FolderTimer?
         /// Files 2.0 browse: an upload into a folder of a place (`into`, several top-level items).
         var into = false
         var roots: [URL] = []
@@ -541,8 +545,29 @@ final class FolderSender {
         onSession(item) { $0.interrupt() }
     }
 
+    /// The phone took nothing because it was busy. It never says when it is free again, so this Mac asks by itself: after 5
+    /// seconds, then less often, at most once a minute. The 24 hours a folder may wait go on meanwhile.
+    private func tryAgainLater(_ item: Item) {
+        let wait = min(5 * Double(1 << min(item.busyAnswers, 10)), 60)
+        item.busyAnswers += 1
+        item.busyRetry?.cancel()
+        let id = item.id
+        item.busyRetry = clock.schedule(after: wait) { [weak self] in
+            MainActor.assumeIsolated { self?.goOnAfterBusy(id) }
+        }
+    }
+
+    private func goOnAfterBusy(_ id: String) {
+        // Away, or Files off there: `phoneReady` comes when it can go on.
+        guard let item = items[id], item.state == .interrupted, !item.inQueue, let journal = item.journal,
+              host?.folderSupport(for: item.phoneID)?.folders == true else { return }
+        if journal.canResume(now: Date()) { queueResume(item) } else { expire(item) }
+    }
+
     private func queueResume(_ item: Item) {
         guard let journal = item.journal else { return }
+        item.busyRetry?.cancel()
+        item.busyRetry = nil
         let reuse = item.hashed ?? item.previous
         item.resuming = true
         item.root = journal.resolveRoot()
@@ -840,6 +865,7 @@ final class FolderSender {
     fileprivate func sessionAccepted(_ id: String, _ accept: FolderAcceptPayload, session: FolderSendSession) {
         guard let item = items[id], item.session === session, let hashed = item.hashed, let host else { return }
         if let free = FreeSpaceReading.bytes(from: accept) { host.phoneReportedFreeSpace(item.phoneID, bytes: free) }
+        item.busyAnswers = 0
         item.destinationLabel = accept.destinationLabel
         if var journal = item.journal {
             journal.destinationLabel = accept.destinationLabel
@@ -915,6 +941,7 @@ final class FolderSender {
                 item.canSendAgain = true
                 publish(item)
                 host.folderEnded(id)
+                tryAgainLater(item)
                 return
             }
         }

@@ -568,6 +568,8 @@ transfer:
 - The sender skips entries set in the bitmap and continues with new per-file transfer IDs.
 - Since 1.2 a resumed offer may be marked `resumable`: the folder then goes on inside its cut-off file, and
   a file that changed at its source goes whole ([protocol.md](protocol.md#resuming-inside-folders)).
+- A resumed offer refused as `busy` keeps its place: the sender offers it again after 5 seconds, then less often, at most
+  once a minute. `busy` does not start the 24 hours again.
 - Automatic for 24 hours; then the journals and the cut-off file are deleted and the folder stays
   incomplete. **Cancel** and **Forget device** delete them at once.
 
