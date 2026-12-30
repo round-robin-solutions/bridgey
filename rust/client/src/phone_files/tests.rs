@@ -93,3 +93,9 @@ fn refs_and_places() {
         assert_eq!(valid_ref(r), accepted, "{}", v["name"]);
     }
 }
+
+#[test]
+fn a_busy_device_is_asked_less_often_each_time() {
+    let waits: Vec<u64> = [0, 1, 2, 3, 4, 5, 40].iter().map(|n| busy_wait(*n, (Duration::from_secs(5), Duration::from_secs(60))).as_secs()).collect();
+    assert_eq!(waits, [5, 10, 20, 40, 60, 60, 60]);
+}
