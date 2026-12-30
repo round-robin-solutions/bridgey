@@ -1070,6 +1070,8 @@ fn flush(inner: &Inner, device_id: &str) {
         if !std::mem::take(&mut p.save_scheduled) {
             return;
         }
+        // Only version 1 is read back (`with`), and a phone seen for the first time starts from the default, 0.
+        p.cache.version = 1;
         serde_json::to_vec(&p.cache).ok()
     };
     if let Some(bytes) = data.filter(|_| !inner.phone.sms.lock().unwrap().no_keep) {
@@ -1518,7 +1520,9 @@ pub(crate) fn command(inner: &Inner, device_id: &str, command: &Value) -> Value 
         Some("image") => {
             let Some(part) = command.get("partId").and_then(Value::as_str).filter(|p| is_part_id(p)) else { return phone::error("invalid") };
             let queued = with(inner, device_id, |p| {
-                if p.failed_images.contains(part) || p.images.iter().any(|x| x == part) || p.pending.values().any(|e| *e == Pending::Attachment { part: part.to_string() }) {
+                // The person (or the page) asks again: a picture that failed before gets another try.
+                p.failed_images.remove(part);
+                if p.images.iter().any(|x| x == part) || p.pending.values().any(|e| *e == Pending::Attachment { part: part.to_string() }) {
                     return false;
                 }
                 p.images.push_back(part.to_string());

@@ -64,7 +64,8 @@ pub struct AppSettings {
     pub media: bool,
     /// Text messages from the phone (`sms_draft1`). Off until chosen, as on Windows.
     pub text_messages: bool,
-    /// Keep the phone's conversations on this computer between runs. Off deletes what is stored.
+    /// Keep the phone's conversations on this computer between runs. Off deletes what is stored. Off until chosen: the
+    /// files are not encrypted here, unlike on Windows.
     pub keep_conversations: bool,
     /// The Calls window (`dialer_draft1`, `calls`). Off until chosen.
     pub calls_window: bool,
@@ -116,7 +117,7 @@ impl Default for AppSettings {
             open_links_right_away: true,
             media: false,
             text_messages: false,
-            keep_conversations: true,
+            keep_conversations: false,
             calls_window: false,
             calls_show_whatsapp: true,
             calls_sim: "ask".into(),

@@ -342,8 +342,8 @@ On Linux:
   draft until Bridgey quits.
 - Right-click a conversation or a message, or press Shift+F10 on it, to mark it read or unread, copy, open a link, or save a
   picture. Click a picture to see it in full.
-- **Forget messages** in **Settings > Phone** deletes the conversations kept on the computer. Turn off **Keep conversations on this
-  computer** to hold them only while Bridgey runs.
+- **Forget messages** in **Settings > Phone** deletes the conversations kept on the computer. On Linux nothing is kept after
+  you quit unless you turn on **Keep conversations on this computer**. The files there are not encrypted.
 
 On a Mac you can also:
 

@@ -18,7 +18,7 @@ downloads it only once that app asks for it. Thumbnails are asked for only for w
 
 **Messages** shows an Android phone's texts once Settings > Phone > Text messages is on here and on the phone: read,
 reply, start a new one with the phone's contacts, choose the SIM, see and save pictures. rust/client keeps up to 200
-conversations in owner-only files under the data folder (Keep conversations on this computer turns that off), pictures
+conversations in owner-only files under the data folder (only with Keep conversations on this computer on), pictures
 stay in memory, and drafts last until Bridgey quits. A text's desktop notification can be answered even when its
 messaging app offers no Reply, and clicking it opens the conversation.
 
