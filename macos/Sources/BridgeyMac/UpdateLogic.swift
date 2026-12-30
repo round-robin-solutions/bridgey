@@ -18,14 +18,6 @@ enum UpdateChannel: String, CaseIterable, Identifiable {
         }
     }
 
-    var detail: String {
-        switch self {
-        case .stable: L10n.text("channel.stable.detail", fallback: "Tested releases. Best for most people.")
-        case .beta: L10n.text("channel.beta.detail", fallback: "New features before they reach Stable.")
-        case .nightly: L10n.text("channel.nightly.detail", fallback: "Built from every change. Expect rough edges.")
-        }
-    }
-
     /// Sparkle channels allowed in addition to the default (Stable) channel.
     var sparkleChannels: Set<String> {
         switch self {

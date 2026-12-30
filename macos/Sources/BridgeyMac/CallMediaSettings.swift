@@ -29,23 +29,33 @@ struct CallMediaSettingsCard: View {
     @Environment(\.brand) private var c
 
     private var enabled: Bool { model.globalFeatures[.callQuiet] == true }
-    private var devices: [TrustedDeviceInfo] { model.trustedDevices.filter { !model.restrictedDevices.contains($0.id) } }
+    /// The chosen devices with something to say.
+    private var statuses: [(device: TrustedDeviceInfo, text: String)] {
+        model.trustedDevices.compactMap { device in
+            guard enabled, !model.restrictedDevices.contains(device.id), model.deviceFeatures[device.id]?[.callQuiet] == true,
+                  let text = model.callMediaStatuses[device.id] else { return nil }
+            return (device, text)
+        }
+    }
+
+    /// Muting needs macOS 14.2: said only on a Mac that cannot do what the choice offers.
+    private var modeNote: String? {
+        if #available(macOS 14.2, *) { return nil }
+        return model.callMediaMode == .pauseOnly ? nil : L10n.text("callMedia.mode.needsMacOS", fallback: "Muting needs macOS 14.2 or later")
+    }
 
     var body: some View {
-        FeatureCard(card: .callQuiet, detail: BridgeyFeature.callQuiet.subtitle, toggle: featureToggle(.callQuiet, model, actions),
-                    footnote: L10n.text("callMedia.limits", fallback: "Allow each device in Devices. Music and Spotify have independent controls; other apps may be limited. Call audio is protected. Mac calls without an integration use the manual mark below.")) {
-            SettingsRow(title: L10n.text("callMedia.mode", fallback: "During a call")) {
+        FeatureCard(card: .callQuiet, toggle: featureToggle(.callQuiet, model, actions)) {
+            SettingsRow(title: L10n.text("callMedia.mode", fallback: "During a call"), subtitle: modeNote, subtitleIsWarning: true) {
                 ChoiceButton(value: model.callMediaMode.title) {
                     CallMediaMode.allCases.map { mode in
                         PopUpMenuItem(title: mode.title, checked: mode == model.callMediaMode) { actions.setCallMediaMode(mode) }
                     }
                 }
             }.disabled(!enabled)
-            Text(L10n.text("callMedia.audioAccess", fallback: "Mac muting needs macOS 14.2 or later and System Audio Recording access. Audio stays in memory and is discarded; nothing is recorded or sent."))
-                .font(BrandFont.body(12)).foregroundStyle(c.on2).fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 8)
-            SettingsRow(title: L10n.text("callMedia.restore", fallback: "After the last call"),
-                        subtitle: L10n.text("callMedia.ownership", fallback: "Only changes made by Bridgey are restored. Later playback, volume and output choices stay yours.")) {
+            DeviceChoicesRow(feature: SettingsCardID.callQuiet.title, chips: DeviceChoices.callQuiet(model, actions))
+        } more: {
+            SettingsRow(title: L10n.text("callMedia.restore", fallback: "After the last call")) {
                 let chosen: CallMediaRestoration = model.callMediaRestoration == .leaveAsIs ? .restoreSound : model.callMediaRestoration
                 ChoiceButton(value: chosen.title) {
                     CallMediaRestoration.macChoices.map { choice in
@@ -53,18 +63,10 @@ struct CallMediaSettingsCard: View {
                     }
                 }
             }.disabled(!enabled)
-            DeviceChoicesRow(feature: SettingsCardID.callQuiet.title, chips: DeviceChoices.callQuiet(model, actions))
-        } more: {
-            SettingsRow(title: L10n.text("callMedia.manual", fallback: "This Mac's call status"),
-                        subtitle: L10n.text("callMedia.manual.detail", fallback: "A manual mark for FaceTime, Zoom or browser calls. It never answers or ends an actual call.")) {
-                Button(model.callMediaManual ? L10n.text("callMedia.offCall", fallback: "I'm off the call") : L10n.text("callMedia.onCall", fallback: "I'm on a call")) {
-                    actions.setManualCall(!model.callMediaManual)
-                }.buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-            }.disabled(!enabled)
-            if !devices.isEmpty {
+            if !statuses.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(devices) { device in
-                        Text(device.name + ": " + (model.callMediaStatuses[device.id] ?? L10n.text("callMedia.waiting", fallback: "Waiting for its playback result")))
+                    ForEach(statuses, id: \.device.id) { status in
+                        Text(status.device.name + ": " + status.text)
                             .font(BrandFont.body(12))
                             .foregroundStyle(c.on2)
                     }
@@ -84,8 +86,7 @@ struct CallMediaSettingsCard: View {
                 }.padding(.vertical, 6).settingsSearchSkip()
             }
             if model.callMediaCanRestoreSound {
-                SettingsRow(title: L10n.text("callMedia.restore.backup", fallback: "Restore sound"),
-                    subtitle: L10n.text("callMedia.restore.backup.detail", fallback: "Remove Bridgey's temporary mute without starting playback. This also works during a call.")) {
+                SettingsRow(title: L10n.text("callMedia.restore.backup", fallback: "Restore sound")) {
                     Button(L10n.text("callMedia.restore.backup", fallback: "Restore sound"), action: actions.restoreCallMediaSound)
                         .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
                 }
@@ -118,6 +119,5 @@ struct CallMarkPanelRow: View {
                 .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
         }
         .frame(minHeight: 38)
-        .help(L10n.text("callMedia.manual.detail", fallback: "A manual mark for FaceTime, Zoom or browser calls. It never answers or ends an actual call."))
     }
 }

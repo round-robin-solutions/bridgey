@@ -100,8 +100,7 @@ struct PermissionsPane: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        FeatureCard(card: .permissions, headerAnchor: SettingsCardID.permissions.title,
-                    footnote: L10n.setup("permissions.note", fallback: "Bridgey asks for each permission only when a feature needs it. Manage opens the exact page in System Settings.")) {
+        FeatureCard(card: .permissions, headerAnchor: SettingsCardID.permissions.title) {
             ForEach(model.setup.permissions, id: \.id) { status in
                 PermissionRow(status: status, divider: true,
                               manage: { actions.setup.managePermission(status.permission) },
@@ -125,16 +124,11 @@ struct PermissionRow: View {
     var body: some View {
         HStack(spacing: 12) {
             IconTile(symbol: status.permission.symbol, tint: status.permission.tint, size: 30, corner: 9)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(status.permission.name)
-                    .font(BrandFont.body(13, .medium))
-                    .foregroundStyle(c.on)
-                Text(status.permission.why)
-                    .font(BrandFont.body(12))
-                    .foregroundStyle(c.on2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Why Bridgey asks is behind the row's info button.
+            Text(status.permission.name)
+                .font(BrandFont.body(13, .medium))
+                .foregroundStyle(c.on)
+                .frame(maxWidth: .infinity, alignment: .leading)
             PermissionChipView(chip: status.chip)
             Button(action: explain) {
                 Image(systemName: "info.circle")
@@ -179,8 +173,7 @@ struct RunSetupAgainCard: View {
     var body: some View {
         if !setupMode {
             SettingsCard {
-                SettingsRow(title: L10n.setup("setup.again", fallback: "Run setup again"),
-                            subtitle: L10n.setup("setup.again.detail", fallback: "Go through setup from the start. Pairings and settings are kept."), divider: false) {
+                SettingsRow(title: L10n.setup("setup.again", fallback: "Run setup again"), divider: false) {
                     Button(L10n.setup("setup.again.action", fallback: "Run setup"), action: actions.setup.runSetupAgain)
                         .buttonStyle(PillButtonStyle(kind: .outline, height: 28))
                 }

@@ -23,10 +23,10 @@ enum ResetChoice: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .activity: L10n.setup("reset.activity.summary", fallback: "Activity, notification history, text messages kept here, diagnostics and the remote control and Mac actions logs. Keeps settings and pairings.")
-        case .caches: L10n.setup("reset.caches.summary", fallback: "The code model, clipboard cache and folder transfer journals. Keeps settings, pairings and history.")
-        case .settings: L10n.setup("reset.settings.summary", fallback: "Every setting back to its default; setup runs again. Keeps pairings, history and caches.")
-        case .everything: L10n.setup("reset.everything.summary", fallback: "All of the above, plus trusted devices and this Mac\u{2019}s identity. Your devices need pairing again.")
+        case .activity: L10n.setup("reset.activity.summary", fallback: "Also deletes the text messages kept on this Mac")
+        case .caches: L10n.setup("reset.caches.summary", fallback: "The code model needs downloading again")
+        case .settings: L10n.setup("reset.settings.summary", fallback: "Setup runs again")
+        case .everything: L10n.setup("reset.everything.summary", fallback: "Your devices need pairing again")
         }
     }
 

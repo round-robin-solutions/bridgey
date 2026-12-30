@@ -14,7 +14,6 @@ struct SettingsSyncCard: View {
 
     var body: some View {
         FeatureCard(card: .sync,
-                    detail: L10n.text("settings.sync.detail", fallback: "Keeps settings and features the same on your devices. Permissions, pairing and folders stay on each device."),
                     toggle: CardToggle(title: L10n.text("settings.sync", fallback: "Sync settings with paired devices"),
                                        isOn: model.settingsSyncEnabled, set: actions.setSettingsSync)) {
             DeviceChoicesRow(feature: SettingsCardID.sync.title, chips: DeviceChoices.settingsSync(model, actions))

@@ -13,8 +13,7 @@ struct RemoteControlCard: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        FeatureCard(card: .remoteControl, toggle: featureToggle(.remoteInput, model, actions),
-                    footnote: L10n.text("remote.footnote", fallback: "Each device needs its own permission, in Devices. A phone also needs Remote control turned on in Bridgey there. Typing, keys and slides use a short list of keys; shortcuts such as Quit or Lock are never sent.")) {
+        FeatureCard(card: .remoteControl, toggle: featureToggle(.remoteInput, model, actions)) {
             SyncStatusLine(key: .featureRemoteInput, model: model, actions: actions)
             if let session = model.remoteSession {
                 SettingsRow(title: String(format: L10n.text("remote.pill.title", fallback: "%@ is controlling this Mac"), session.deviceName),
@@ -25,9 +24,8 @@ struct RemoteControlCard: View {
                 }
                 .settingsSearchSkip()
             }
-            AccessibilityRow(trusted: model.accessibilityTrusted, open: actions.openAccessibilitySettings)
-            SettingsRow(title: L10n.text("remote.stop.title", fallback: "Stop at any time"),
-                        subtitle: L10n.text("remote.stop.detail", fallback: "Press Control-Option-Escape, or Stop in the pill at the top of the screen. The pill shows for the whole session.")) {
+            if !model.accessibilityTrusted { AccessibilityRow(open: actions.openAccessibilitySettings) }
+            SettingsRow(title: L10n.text("remote.stop.title", fallback: "Stop at any time")) {
                 KeyCap(text: "\u{2303}\u{2325}\u{238B}")
             }
             DeviceChoicesRow(feature: SettingsCardID.remoteControl.title, chips: DeviceChoices.remoteControl(model, actions),
@@ -35,8 +33,7 @@ struct RemoteControlCard: View {
                            subtitle: model.globalFeatures[.remoteInput] != true && model.trustedDevices.contains(where: { model.remoteGrant(for: $0.id) })
                                ? L10n.text("remote.grant.globalOffShort", fallback: "Remote control is off on this Mac") : nil)
         } more: {
-            SettingsCard(title: L10n.text("remote.log", fallback: "Session log"),
-                         footnote: L10n.text("remote.log.detail", fallback: "Kept only on this Mac, for 30 days. It records which device controlled this Mac, when, for how long and how many moves, clicks and keys, never what was typed.")) {
+            SettingsCard(title: L10n.text("remote.log", fallback: "Session log")) {
                 if model.remoteAudit.isEmpty {
                     SettingsRow(title: L10n.text("remote.log.empty", fallback: "No remote control yet"), divider: false) { EmptyView() }
                 } else {
@@ -62,31 +59,16 @@ struct RemoteControlCard: View {
     }
 }
 
+/// Only while macOS has not allowed it.
 private struct AccessibilityRow: View {
-    let trusted: Bool
     let open: () -> Void
-    @Environment(\.brand) private var c
 
     var body: some View {
         SettingsRow(title: L10n.text("remote.accessibility", fallback: "Accessibility access"),
-                    subtitle: trusted
-                        ? L10n.text("remote.accessibility.on", fallback: "macOS requires it for any app that moves the pointer or types; Bridgey uses it only during a session you can see.")
-                        : L10n.text("remote.accessibility.off", fallback: "Needed to move the pointer and type. macOS asks when you first allow a device. If you said no, turn on Bridgey in Privacy & Security > Accessibility."),
-                    subtitleIsWarning: !trusted) {
-            if trusted {
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
-                    Text(L10n.text("remote.accessibility.allowed", fallback: "Allowed"))
-                }
-                .font(BrandFont.body(12, .semibold))
-                .foregroundStyle(c.tgi)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(Capsule().fill(c.tg))
-            } else {
-                Button(L10n.text("remote.accessibility.open", fallback: "Open System Settings"), action: open)
-                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-            }
+                    subtitle: L10n.text("remote.accessibility.off", fallback: "Needed to move the pointer and type"),
+                    subtitleIsWarning: true) {
+            Button(L10n.text("remote.accessibility.open", fallback: "Open System Settings"), action: open)
+                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
         }
     }
 }
@@ -208,9 +190,6 @@ enum PhoneScreenSettings {
     static var switchDetail: String {
         L10n.text("screen.settings.switch.detail", fallback: "See your phone\u{2019}s screen in a window on this Mac.")
     }
-    static var footnote: String {
-        L10n.text("screen.settings.note", fallback: "In the menu bar panel, click your phone and choose Show Screen, or start sharing on the phone. If the phone allows this Mac, Control in the window taps, scrolls and types on it. The phone shows a notification with Stop while it shares; nothing is recorded, and this Mac keeps only the screenshots you save.")
-    }
 }
 
 /// Settings > Remote control > This Mac's screen (screen_control_draft1): Unattended access (on by default), each
@@ -220,15 +199,12 @@ enum MacScreenSettings {
     /// Search scope of the card, so its phone rows are told apart from the remote control ones.
     static let scope = "display-share"
     static var cardTitle: String { L10n.text("display.settings.card", fallback: "This Mac\u{2019}s screen") }
-    static var footnote: String {
-        L10n.text("display.settings.note", fallback: "Seeing and controlling are separate: a device controls this screen only if it may also use Remote control. While a device watches, the pill at the top of the screen names it, with Stop.")
-    }
     static var displayTitle: String { L10n.text("display.settings.display", fallback: "Screen to share") }
     static var recordingTitle: String { L10n.text("display.settings.recording", fallback: "Screen Recording access") }
     static var grantTitle: String { L10n.text("display.grant.title", fallback: "See this Mac\u{2019}s screen") }
     static var unattendedTitle: String { L10n.text("display.unattended.title", fallback: "Unattended access") }
     static var unattendedDetail: String {
-        L10n.text("display.unattended.detail", fallback: "Paired devices set to Default can see this Mac without asking. Servers never can.")
+        L10n.text("display.unattended.detail", fallback: "Paired devices can see this screen without asking")
     }
     static var defaultTitle: String { L10n.text("display.grant.default", fallback: "Default") }
 
@@ -278,7 +254,7 @@ struct MacScreenSettingsCard: View {
     var body: some View {
         let devices = MacScreenSettings.devices(model)
         // No header switch: Unattended access is not an off switch for the screen, so it stays a row of its own.
-        FeatureCard(card: .macScreen, footnote: MacScreenSettings.footnote) {
+        FeatureCard(card: .macScreen) {
             if let session = model.screenSession {
                 SettingsRow(title: session.controlling
                                 ? String(format: L10n.text("display.pill.controlling", fallback: "%@ is viewing and controlling this screen"), session.deviceName)
@@ -300,7 +276,7 @@ struct MacScreenSettingsCard: View {
                     }
                 }
             }
-            ScreenRecordingRow(allowed: model.screenRecordingAllowed, open: actions.openScreenRecordingSettings)
+            if !model.screenRecordingAllowed { ScreenRecordingRow(open: actions.openScreenRecordingSettings) }
             if devices.isEmpty {
                 SettingsRow(title: L10n.text("devices.none", fallback: "No paired devices yet")) { EmptyView() }
                     .settingsSearchSkip()
@@ -337,31 +313,16 @@ struct MacScreenGrantRow: View {
     }
 }
 
+/// Only while macOS has not allowed it.
 private struct ScreenRecordingRow: View {
-    let allowed: Bool
     let open: () -> Void
-    @Environment(\.brand) private var c
 
     var body: some View {
         SettingsRow(title: MacScreenSettings.recordingTitle,
-                    subtitle: allowed
-                        ? L10n.text("display.settings.recording.on", fallback: "Bridgey captures the screen only while a device you allow is watching.")
-                        : L10n.text("display.settings.recording.off", fallback: "Needed to share this screen. Turn on Bridgey in Privacy & Security > Screen & System Audio Recording."),
-                    subtitleIsWarning: !allowed) {
-            if allowed {
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
-                    Text(L10n.text("remote.accessibility.allowed", fallback: "Allowed"))
-                }
-                .font(BrandFont.body(12, .semibold))
-                .foregroundStyle(c.tgi)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(Capsule().fill(c.tg))
-            } else {
-                Button(L10n.text("remote.accessibility.open", fallback: "Open System Settings"), action: open)
-                    .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-            }
+                    subtitle: L10n.text("display.settings.recording.off", fallback: "Needed to share this screen"),
+                    subtitleIsWarning: true) {
+            Button(L10n.text("remote.accessibility.open", fallback: "Open System Settings"), action: open)
+                .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
         }
     }
 }

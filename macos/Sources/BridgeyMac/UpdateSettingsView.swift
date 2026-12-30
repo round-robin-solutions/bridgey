@@ -20,15 +20,13 @@ struct UpdatesPane: View {
                     ChannelPicker(selected: model.channel, onSelect: actions.setChannel)
                         .frame(width: 282)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.channel.detail)
-                        .font(BrandFont.body(12))
-                        .foregroundStyle(c.on)
-                    Text(L10n.text("updates.channel.note", fallback: "Switching to a steadier channel waits for its next release; nothing is downgraded."))
+                // The one thing about a channel that cannot be undone at once.
+                if model.channel != .stable {
+                    Text(L10n.text("updates.channel.note", fallback: "Going back to Stable waits for its next release"))
                         .font(BrandFont.body(12))
                         .foregroundStyle(c.on2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.vertical, 12)
             .overlay(alignment: .top) { Rectangle().fill(c.olv).frame(height: 1) }
@@ -45,7 +43,6 @@ struct UpdatesPane: View {
                 .settingsSearchAnchor(L10n.text("updateAll.devices", fallback: "Your devices"))
             SettingsToggle(
                 title: L10n.text("updates.remoteStart", fallback: "Let paired devices start updates on this Mac"),
-                subtitle: L10n.text("updates.remoteStart.detail", fallback: "Only starts Bridgey\u{2019}s own signed update from this Mac\u{2019}s channel."),
                 isOn: model.remoteStartUpdates && model.updatesAvailable,
                 set: actions.setRemoteStartUpdates
             )

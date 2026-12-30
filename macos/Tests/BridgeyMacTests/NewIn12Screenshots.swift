@@ -134,7 +134,7 @@ final class NewIn12Screenshots: XCTestCase {
 
     func testSettings() throws {
         try each { tag in
-            for group in [SettingsGroup.devices, .phone, .app] {
+            for group in SettingsGroup.allCases {
                 try write(VStack(alignment: .leading, spacing: 16) { SettingsGroupView(group: group, model: settings, actions: SettingsActions()) }
                     .padding(.horizontal, 40).padding(.vertical, 24)
                     .environment(\.settingsExpandAll, true), width: SettingsWindowView.size.width - 220, name: "settings-\(group.rawValue)-\(tag)")

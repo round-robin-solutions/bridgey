@@ -88,7 +88,7 @@ enum CodeModelText {
         return L10n.text("codes.model.title", fallback: "Code model")
     }
 
-    /// The line under the title.
+    /// The line under the title; empty when the title says it all.
     static func detail(_ model: CodeModelDisplay) -> String {
         if model.needsNewerMacOS { return L10n.text("codes.model.needsMacOS", fallback: "Needs macOS 13.3 or later") }
         if !model.available { return L10n.text("codes.model.unavailable", fallback: "Not available in this build or on this version of macOS") }
@@ -100,23 +100,23 @@ enum CodeModelText {
                 parts.append(timeLeft(download.secondsLeft))
                 return parts.joined(separator: " \u{00B7} ")
             case .paused:
-                return String(format: L10n.text("codes.model.paused.detail", fallback: "Stopped at %@. Resume carries on from there."),
+                return String(format: L10n.text("codes.model.paused.detail", fallback: "Stopped at %@"),
                               amount(download.received, of: download.manifest.size))
             case .verifying:
-                return L10n.text("codes.model.verifying.detail", fallback: "Making sure the file arrived complete and unchanged")
+                return ""
             case let .failed(error):
                 return failure(error)
             }
         }
         if let installed = model.installed {
-            var line = String(format: L10n.text("codes.model.ready.detail", fallback: "Version %1$d \u{00B7} %2$@ \u{00B7} runs on this Mac"),
+            var line = String(format: L10n.text("codes.model.ready.detail", fallback: "Version %1$d \u{00B7} %2$@"),
                               installed.version, megabytes(installed.size))
             if let update = model.update {
                 line += "\n" + String(format: L10n.text("codes.model.update", fallback: "Version %1$d is available (%2$@)"), update.version, megabytes(update.size))
             }
             return line
         }
-        return String(format: L10n.text("codes.model.notDownloaded", fallback: "%@, one time. Not downloaded yet."), megabytes(model.size))
+        return megabytes(model.size)
     }
 
     static func failure(_ error: CodeModelDownloadError) -> String {
@@ -201,12 +201,11 @@ struct CodesCard: View {
                     detail: toggleAvailable || (local && display.needsNewerMacOS) ? nil : L10n.text("codes.toggle.unavailable", fallback: "Not available in this build"),
                     toggle: CardToggle(title: L10n.text("codes.toggle", fallback: "Show codes from text messages"),
                                        isOn: model.codesEnabled || model.codesPendingSync, sync: model.sync(.codesEnabled, actions),
-                                       enabled: toggleAvailable || model.codesEnabled, set: setEnabled),
-                    footnote: footnote) {
+                                       enabled: toggleAvailable || model.codesEnabled, set: setEnabled)) {
             // Turned on from another device: Allow runs this card's own consent step (cloud question or model download).
             SyncStatusLine(key: .codesEnabled, model: model, actions: actions, allow: { setEnabled(true) })
             CodeEngineChoice(selected: model.codesEngine, cloudAvailable: model.codesAvailable, localAvailable: display.available,
-                             size: display.size, select: selectEngine)
+                             select: selectEngine)
                 .settingsSearchAnchor(L10n.text("codes.engine", fallback: "Read codes"))
             // Email codes need the model on this Mac even when Cloud reads text messages.
             if local || (model.codesEnabled && model.codesEmail) {
@@ -214,31 +213,31 @@ struct CodesCard: View {
                              download: { showsDownload = true }, update: update, remove: { confirmRemove = true })
             }
             SettingsToggle(title: L10n.text("codes.autoCopy", fallback: "Copy automatically"),
-                           subtitle: L10n.text("codes.autoCopy.detail", fallback: "Only while you are using this Mac. Any app can read the clipboard, so this is off by default."),
+                           subtitle: L10n.text("codes.autoCopy.detail", fallback: "Any app can read a copied code"),
                            isOn: model.codesAutoCopy, set: actions.setCodesAutoCopy)
                 .disabled(!model.codesEnabled)
         } more: {
             // Mail previews are always read by the model here, whichever engine reads text messages.
             SettingsToggle(title: L10n.text("codes.email", fallback: "Also read codes in email"),
-                           subtitle: L10n.text("codes.email.detail", fallback: "Gmail, Outlook, Proton Mail and Spark on your phone. Read on this Mac only, even when Cloud reads texts."),
                            sync: model.sync(.codesEmail, actions), isOn: model.codesEmail, set: actions.setCodesEmail)
                 .disabled(!model.codesEnabled)
             SyncStatusLine(key: .codesEmail, model: model, actions: actions)
             MailAccountsCard(display: model.mailAccounts, enabled: model.codesEnabled && model.codesEmail, actions: actions.mailAccounts, openURL: actions.openURL)
-            SettingsRow(title: L10n.text("codes.float.title", fallback: "Keep the copy button on screen for"),
-                        subtitle: L10n.text("codes.float.detail", fallback: "A small card at the top right with the code and a Copy button.")) {
+            SettingsRow(title: L10n.text("codes.float.title", fallback: "Keep the copy button on screen for")) {
                 ChoiceButton(value: model.codesFloat.title) {
                     CodeFloatSetting.allCases.map { option in
                         PopUpMenuItem(title: option.title, checked: option == model.codesFloat) { actions.setCodesFloat(option) }
                     }
                 }
             }
-            SettingsRow(title: L10n.text("codes.access", fallback: "Code access"),
-                        subtitle: model.codeLinkStatus ?? model.codeAccess.text,
-                        subtitleIsWarning: model.codeLinkStatus == nil && model.codeAccess.isWarning) {
-                if model.codeAccess.offersLink {
-                    Button(L10n.text("codes.link", fallback: "Link your phone to this Mac"), action: actions.linkPhone)
-                        .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+            if model.codeLinkStatus != nil || model.codeAccess.needsAttention {
+                SettingsRow(title: L10n.text("codes.access", fallback: "Code access"),
+                            subtitle: model.codeLinkStatus ?? model.codeAccess.text,
+                            subtitleIsWarning: model.codeLinkStatus == nil && model.codeAccess.isWarning) {
+                    if model.codeAccess.offersLink {
+                        Button(L10n.text("codes.link", fallback: "Link your phone to this Mac"), action: actions.linkPhone)
+                            .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
+                    }
                 }
             }
             LocalAgentCodesCard(options: model.localAgentCodeOptions, unavailable: model.localAgentCodesUnavailable, set: actions.setLocalAgentCodes)
@@ -278,12 +277,6 @@ struct CodesCard: View {
 
     private var toggleAvailable: Bool { local ? display.available : model.codesAvailable }
 
-    private var footnote: String {
-        local
-            ? L10n.text("codes.privacy.local", fallback: "On this Mac, a small model finds the code here, so message text and codes never leave this Mac. Bridgey never saves or logs codes, and clears a copied code from the clipboard after 60 seconds. The model is Gemma 3 270M by Google, fine-tuned by Round Robin, under the Gemma Terms of Use (About > Licences).")
-            : L10n.text("codes.privacy", fallback: "When on, a text message that looks like it has a code goes from this Mac, through Round Robin\u{2019}s relay, to Cloudflare Workers AI, which finds the code. So that message text, code included, leaves your devices. Cloudflare does not use it to train models, and the relay keeps no copy and logs nothing. Bridgey never saves or logs codes, and clears a copied code from the clipboard after 60 seconds. Email previews are always read on this Mac.")
-    }
-
     private func setEnabled(_ on: Bool) {
         if !on {
             actions.setCodesEnabled(false)
@@ -313,12 +306,11 @@ struct CodesCard: View {
     }
 }
 
-/// Read codes: On this Mac (private) or Cloud (Cloudflare), as two radio rows with a line each.
+/// Read codes: On this Mac (private) or Cloud (Cloudflare), as two radio rows; Cloud says what leaves this Mac.
 struct CodeEngineChoice: View {
     let selected: CodeEngine
     let cloudAvailable: Bool
     let localAvailable: Bool
-    let size: Int64
     let select: (CodeEngine) -> Void
     @Environment(\.brand) private var c
 
@@ -328,11 +320,10 @@ struct CodeEngineChoice: View {
                 .font(BrandFont.body(13, .medium))
                 .foregroundStyle(c.on)
             HStack(spacing: 8) {
-                option(.local, title: CodeModelText.localTitle,
-                       detail: String(format: L10n.text("codes.engine.local.detail", fallback: "Runs here; message text never leaves this Mac. One download of %@."), CodeModelText.megabytes(size)),
+                option(.local, title: CodeModelText.localTitle, detail: nil,
                        symbol: "lock.laptopcomputer", enabled: localAvailable)
                 option(.cloud, title: CodeModelText.cloudTitle,
-                       detail: L10n.text("codes.engine.cloud.detail", fallback: "Sends message text to Cloudflare Workers AI through Round Robin\u{2019}s relay. No download. Email previews are always read on this Mac."),
+                       detail: L10n.text("codes.engine.cloud.detail", fallback: "Sends the message text to Cloudflare"),
                        symbol: "cloud", enabled: cloudAvailable)
             }
             // Both cards as tall as the taller one.
@@ -342,7 +333,7 @@ struct CodeEngineChoice: View {
         .overlay(alignment: .top) { Rectangle().fill(c.olv).frame(height: 1) }
     }
 
-    private func option(_ engine: CodeEngine, title: String, detail: String, symbol: String, enabled: Bool) -> some View {
+    private func option(_ engine: CodeEngine, title: String, detail: String?, symbol: String, enabled: Bool) -> some View {
         let on = selected == engine
         return Button { select(engine) } label: {
             HStack(alignment: .top, spacing: 10) {
@@ -357,11 +348,13 @@ struct CodeEngineChoice: View {
                         Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(on ? c.tbi : c.on2)
                         Text(title).font(BrandFont.body(13, .semibold)).foregroundStyle(c.on)
                     }
-                    Text(detail)
-                        .font(BrandFont.body(12))
-                        .foregroundStyle(c.on2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
+                    if let detail {
+                        Text(detail)
+                            .font(BrandFont.body(12))
+                            .foregroundStyle(c.on2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -693,20 +686,20 @@ struct LicencesCard: View {
 
     var body: some View {
         SettingsCard(title: L10n.text("licences.title", fallback: "Licences"),
-                     footnote: L10n.text("licences.footnote", fallback: "Bridgey\u{2019}s code is MIT. The optional code model is a separate download under the Gemma Terms of Use, whose use restrictions Bridgey\u{2019}s model terms pass on.")) {
-            row(.bridgey, L10n.text("licences.bridgey.detail", fallback: "The app, by Semyon Mikhailov and Round Robin"), divider: false)
-            row(.llamaCpp, L10n.text("licences.llama.detail", fallback: "Runs the code model on this Mac"))
+                     footnote: L10n.text("licences.footnote", fallback: "The code model is Gemma 3 270M by Google, fine-tuned by Round Robin, under the Gemma Terms of Use.")) {
+            row(.bridgey, divider: false)
+            row(.llamaCpp)
             row(.notice, L10n.text("licences.notice.detail", fallback: "Gemma is provided under and subject to the Gemma Terms of Use"))
-            row(.gemmaTerms, L10n.text("licences.gemmaTerms.detail", fallback: "Google\u{2019}s terms for Gemma and models made from it"))
-            row(.gemmaProhibitedUse, L10n.text("licences.prohibited.detail", fallback: "What Gemma models must not be used for"))
-            row(.bridgeyModelTerms, L10n.text("licences.modelTerms.detail", fallback: "How these terms apply to Bridgey\u{2019}s code model"))
+            row(.gemmaTerms)
+            row(.gemmaProhibitedUse)
+            row(.bridgeyModelTerms)
         }
         .sheet(item: $document) { document in
             LicenceSheet(document: document) { self.document = nil }
         }
     }
 
-    private func row(_ item: LicenceDocument, _ detail: String, divider: Bool = true) -> some View {
+    private func row(_ item: LicenceDocument, _ detail: String? = nil, divider: Bool = true) -> some View {
         SettingsRow(title: item.title, subtitle: detail, divider: divider) {
             Button(L10n.text("licences.view", fallback: "View")) { document = item }
                 .buttonStyle(PillButtonStyle(kind: .outline, height: 28))

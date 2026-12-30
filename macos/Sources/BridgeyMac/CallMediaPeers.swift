@@ -172,12 +172,11 @@ final class CallMediaPeers {
         }
     }
 
-    func resultSummary(_ id: String) -> String {
-        guard enabled() else { return L10n.text("callMedia.off", fallback: "Quiet media during calls is off") }
-        guard allowed(id) else { return L10n.text("callMedia.notAllowed", fallback: "Not enabled on both devices or not allowed here") }
-        guard let result = remoteResults[id] else {
-            return L10n.text("callMedia.waiting", fallback: "Waiting for its playback result")
-        }
+    /// What a device did for the last call, or why it does nothing; nil when there is nothing to say yet.
+    func resultSummary(_ id: String) -> String? {
+        guard enabled() else { return nil }
+        guard allowed(id) else { return L10n.text("callMedia.notAllowed", fallback: "Not on for both devices") }
+        guard let result = remoteResults[id], result.paused + result.muted + result.limited > 0 else { return nil }
         let counts = String(format: L10n.text("callMedia.counts", fallback: "%d paused, %d muted"), result.paused, result.muted)
         return result.limited > 0 ? counts + " · " + L10n.text("callMedia.limited", fallback: "Some apps cannot be controlled") : counts
     }

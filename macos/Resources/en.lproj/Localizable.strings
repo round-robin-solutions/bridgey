@@ -4,9 +4,6 @@
 "about.credit.short" = "Built on Bridgey by Semyon Mikhailov (MIT)";
 "about.fonts" = "Fonts";
 "about.fonts.detail" = "Space Grotesk and Inter, under the SIL Open Font License 1.1.";
-"about.license" = "Open source under the MIT License.";
-"about.network" = "Your data";
-"about.network.detail" = "On the same network your devices talk directly. Away from home they may use a relay that sees only encrypted data.";
 "about.original" = "Original project";
 "action.on" = "On";
 "action.off" = "Off";
@@ -84,36 +81,25 @@
 "calls.whatsApp.voice" = "WhatsApp call (Option-Return)";
 "calls.window" = "Calls";
 "calls.window.detail" = "A keypad, your phone’s contacts and recent calls. Calls go through the phone.";
-"calls.window.footnote" = "Your phone places each call, so call audio stays on the phone or its earbuds. Android doesn’t let apps send it to a Mac. Each phone also needs this Mac allowed in Bridgey there.";
 "calls.window.open" = "Open the Calls window";
-"calls.window.open.detail" = "Also in the menu bar panel";
 "calls.window.openButton" = "Open";
 "calls.window.phone.off" = "Allow this Mac in Bridgey on %@: Settings > Notifications and calls";
 "calls.window.recents" = "Recent calls";
 "calls.window.recents.count" = "Last %d";
 "calls.window.sim" = "Call from";
 "calls.window.sim.ask" = "Ask each time";
-"calls.window.sim.detail" = "On a phone with two SIMs";
 "calls.window.title" = "Calls window";
 "calls.window.whatsapp" = "Show WhatsApp calls";
-"calls.window.whatsapp.detail" = "Voice and video through the phone’s WhatsApp";
-"calls.window.whatsapp.mac" = "Voice and video through the phone’s WhatsApp, or open a chat in WhatsApp on this Mac";
-"channel.beta.detail" = "New features before they reach Stable.";
-"channel.nightly.detail" = "Built from every change. Expect rough edges.";
-"channel.stable.detail" = "Tested releases. Best for most people.";
 "connect.debug" = "Testing";
 "connect.debug.relayOnly" = "Relay only";
-"connect.debug.relayOnly.detail" = "Blocks every other route, to test the relay";
 "connect.debug.url" = "Service address";
-"connect.detail" = "Reach your paired devices from any network. They connect directly when they can, or through a Round Robin relay that only sees encrypted data. No account needed.";
-"connect.privacy" = "Relays and the Round Robin service never see names, files or messages. Turning this off stops Bridgey’s internet connection service. Same Wi-Fi and independently connected Tailscale devices can still connect.";
+"connect.detail" = "Encrypted data may pass through a Round Robin relay";
 "connect.relay.bom" = "Mumbai";
 "connect.relay.cf" = "Cloudflare";
 "connect.relay.sin" = "Singapore";
 "connect.relay.sxb" = "France";
 "connect.reset" = "Reset away-from-home identity";
 "connect.reset.action" = "Reset";
-"connect.reset.detail" = "A new key for the Round Robin service, and new secrets with your devices. Pairings stay.";
 "connect.route.accessibility" = "Connected through %@";
 "connect.route.direct" = "Direct";
 "connect.route.lan" = "Same Wi-Fi";
@@ -121,8 +107,8 @@
 "connect.route.relayAt" = "Relay (%@)";
 "connect.route.vpn" = "Private network";
 "connect.status" = "Status";
-"connect.status.connecting" = "On. Reaching the Round Robin service…";
-"connect.status.noService" = "On, for the same Wi-Fi and private networks only. This build has no Round Robin service.";
+"connect.status.connecting" = "Connecting…";
+"connect.status.noService" = "This build has no Round Robin service";
 "connect.status.off" = "Off";
 "connect.status.online" = "On. Your devices can reach this Mac from other networks.";
 "connect.status.starting" = "Starting…";
@@ -131,11 +117,8 @@
 "devices.forget.title" = "Forget %@?";
 "devices.rename.help" = "Rename on this Mac only";
 "devices.none" = "No paired devices yet";
-"devices.none.detail" = "Pair a device below. Both screens show a code; confirm it only if they match.";
 "devices.pair" = "Pair a new device";
-"devices.pair.detail" = "Open Bridgey on both devices, on the same Wi-Fi or Tailscale network. Confirm only if the codes match.";
 "devices.pair.address" = "Pair by tailnet name or address";
-"devices.pair.address.detail" = "For a device on your tailnet. Tap Allow pairing there first.";
 "devices.pair.address.placeholder" = "work or 100.64.0.10";
 "devices.trustAsMine" = "Trust as my device";
 "devices.restricted.detail" = "Paired over your tailnet or a server: nothing is shared with it until you trust it.";
@@ -322,9 +305,7 @@
 "quick.find" = "Find";
 "quick.ping" = "Ping";
 "remote.accessibility" = "Accessibility access";
-"remote.accessibility.allowed" = "Allowed";
-"remote.accessibility.off" = "Needed to move the pointer and type. macOS asks when you first allow a device. If you said no, turn on Bridgey in Privacy & Security > Accessibility.";
-"remote.accessibility.on" = "macOS requires it for any app that moves the pointer or types; Bridgey uses it only during a session you can see.";
+"remote.accessibility.off" = "Needed to move the pointer and type";
 "remote.accessibility.open" = "Open System Settings";
 "remote.active.detail" = "%@, since %@";
 "remote.count.button" = "Clicks: %d";
@@ -335,14 +316,12 @@
 "remote.count.scroll" = "Scrolls: %d";
 "remote.count.text" = "Texts: %d";
 "remote.devices" = "Devices allowed to control this Mac";
-"remote.footnote" = "Each device needs its own permission, in Devices. A phone also needs Remote control turned on in Bridgey there. Typing, keys and slides use a short list of keys; shortcuts such as Quit or Lock are never sent.";
 "remote.grant" = "Allow remote control";
 "remote.grant.phoneOff" = "Turn on Remote control in Bridgey on %@";
 "remote.log" = "Session log";
 "remote.log.clear" = "Clear log";
 "remote.log.clear.body" = "This removes the record of past remote control sessions from this Mac.";
 "remote.log.clear.title" = "Clear the session log?";
-"remote.log.detail" = "Kept only on this Mac, for 30 days. It records which device controlled this Mac, when, for how long and how many moves, clicks and keys, never what was typed.";
 "remote.log.empty" = "No remote control yet";
 "remote.log.more" = "%d more in the last 30 days";
 "remote.mode.presentation" = "Presentation";
@@ -362,7 +341,6 @@
 "remote.reason.timeout" = "Ended after 6 seconds without input";
 "remote.reason.unsupported" = "Refused: not supported";
 "remote.reason.user" = "Stopped on the other device";
-"remote.stop.detail" = "Press Control-Option-Escape, or Stop in the pill at the top of the screen. The pill shows for the whole session.";
 "remote.stop.shortcut" = "Control-Option-Escape";
 "remote.stop.title" = "Stop at any time";
 "ring.connected" = "Connected";
@@ -395,11 +373,8 @@
 "settings.activity.clear" = "Clear activity";
 "settings.activity.clear.body" = "This removes the stream from this Mac. Your other devices keep their own history.";
 "settings.activity.clear.title" = "Clear activity?";
-"settings.activity.detail" = "Kept only on this Mac, for 7 days. Never in diagnostics.";
 "settings.autoClipboard" = "Automatic clipboard";
-"settings.autoClipboard.detail" = "Copy on one device, paste on the other.";
-"settings.autoClipboard.note" = "Works while both devices are connected and Clipboard is on for both. Passwords and other concealed clips are never sent. With an older Bridgey on the other device, or with Copy images and files off, only text up to 32 KiB moves.";
-"settings.autoClipboard.offEverywhere" = "Off for every device, in Clipboard";
+"settings.autoClipboard.detail" = "What you copy goes to your other devices";
 "settings.away" = "Connect away from home";
 "settings.calls" = "Calls";
 "settings.clipboard" = "Clipboard";
@@ -408,44 +383,30 @@
 "settings.clipboardEager.25" = "25 MB";
 "settings.clipboardEager.5" = "5 MB";
 "settings.clipboardEager.ask" = "Always ask when pasting";
-"settings.clipboardEager.detail" = "Smaller copies move as soon as you copy, so pasting is instant.";
 "settings.clipboardFiles" = "Copy images and files";
-"settings.clipboardFiles.detail" = "Images, videos, files and long text. Big items move when you paste.";
 "settings.deviceName" = "Device name";
 "settings.devicesPermissions" = "Devices and permissions";
-"settings.diagnostics.detail" = "A bounded event log without clipboard text, notification content, file names, addresses or device identifiers.";
 "settings.diagnostics.export" = "Export diagnostics";
 "settings.files" = "Files";
 "settings.folders.hidden" = "Include hidden files when sending folders";
-"settings.folders.hidden.detail" = "Files and folders whose names start with a dot, such as .gitignore or .config.";
-"settings.folders.note" = "These are the defaults; the send sheet can change them for one folder. Links and Finder aliases are never sent.";
 "settings.folders.system" = "Include system files when sending folders";
-"settings.folders.system.detail" = "Clutter the system makes, such as .DS_Store, ._ files and Thumbs.db.";
 "settings.general" = "General";
 "settings.history" = "Notification history";
-"settings.history.detail" = "Off by default. Keeps at most 200 alerts, with their text, on this Mac. Turning it off deletes them.";
+"settings.history.detail" = "Turning this off deletes them";
 "settings.history.toggle" = "Keep alerts for 7 days";
 "settings.mutedApps" = "Muted apps";
-"settings.mutedApps.detail" = "Their alerts don’t show on this Mac. Your other devices still get them.";
-"settings.mutedApps.empty" = "None. Mute an app from an alert in the menu bar.";
+"settings.mutedApps.none" = "None";
 "settings.mutedApps.unmute" = "Unmute";
 "settings.launchAtLogin" = "Launch at login";
 "settings.macNotifications" = "Mac notifications";
 "settings.macNotifications.off" = "Not allowed yet; your phone’s alerts can’t appear";
-"settings.macNotifications.on" = "Allowed, so your phone’s alerts appear here";
-"settings.media.detail" = "Music and Spotify: macOS asks once to let Bridgey control them. Other apps work while they show in Now Playing on this Mac.";
-"settings.media.panel" = "Adds a player to the menu bar panel, and lets your devices control what plays on this Mac";
 "settings.calls.ring" = "Ring for incoming calls";
-"settings.calls.ring.detail" = "A soft ring repeats until you answer, decline or hide the call.";
 "settings.calls.otherApps" = "When another app asks to call";
-"settings.calls.otherApps.detail" = "Covers tel: links and the Call with Bridgey RR item in the Services menu. Calls you start in Bridgey go through without asking.";
 "settings.calls.otherApps.ask" = "Ask every time";
 "settings.calls.otherApps.callNow" = "Call right away";
 "settings.calls.otherApps.refuse" = "Don’t allow";
 "settings.media.pauseForCalls" = "Pause media during phone calls";
-"settings.media.pauseForCalls.detail" = "Playback stays paused after the call; resume it when ready.";
 "settings.media.player" = "Player";
-"settings.media.player.detail" = "Automatic follows whatever is playing on this Mac. Or pick one app.";
 "media.card.failed" = "%@ did not do that";
 "media.card.next" = "Next track";
 "media.card.pause" = "Pause";
@@ -462,13 +423,11 @@
 "settings.mediaActions" = "Media and quick actions";
 "settings.notifications" = "Notifications";
 "settings.phoneLinks" = "Phone links";
-"settings.phoneLinks.detail" = "Open tel: links from browsers and other apps with Bridgey, to call from the phone. The browser still asks first.";
 "settings.phoneLinks.done" = "Bridgey now opens phone links.";
 "settings.phoneLinks.failed" = "Could not register Bridgey: %@";
 "settings.phoneLinks.notBundle" = "Could not register: run the installed Bridgey app.";
 "settings.phoneLinks.use" = "Use Bridgey";
 "settings.previews" = "Show previews in activity";
-"settings.previews.detail" = "Clipboard text, app names and callers. Off keeps only what happened.";
 "settings.privacy" = "Privacy";
 "settings.quickActions" = "Quick actions";
 "settings.receivedFiles" = "Received files";
@@ -477,7 +436,6 @@
 "panel.layout" = "Panel layout";
 "panel.layout.standard" = "Standard";
 "panel.layout.wide" = "Wide";
-"settings.reduceMotion.detail" = "Fade between screens; nothing moves or bounces";
 "settings.remoteControl" = "Remote control";
 "settings.shortcut" = "Keyboard shortcut";
 "settings.thisMac" = "This Mac";
@@ -609,7 +567,7 @@
 "transfers.cancelAll" = "Cancel All";
 "updates.automatic" = "Check automatically";
 "updates.channel" = "Release channel";
-"updates.channel.note" = "Switching to a steadier channel waits for its next release; nothing is downgraded.";
+"updates.channel.note" = "Going back to Stable waits for its next release";
 "updates.checkNow" = "Check now";
 "updates.notChecked" = "Not checked yet";
 "updates.releaseNotes" = "Release notes";
@@ -696,7 +654,6 @@
 "ring.namesake.help" = "A new device named %@ is nearby. If this device was reset, pair the new one and remove this one.";
 "panel.retryNow" = "Retry now";
 "panel.lookAgain" = "Look for devices again";
-"devices.lookAgain.detail" = "Announces this Mac again and retries every paired device now";
 "devices.lookAgain.action" = "Look again";
 "rediscover.looking" = "Looking for devices…";
 "rediscover.found" = "Found %@";
@@ -745,27 +702,16 @@
 "pairingStore.keychain" = "Bridgey needs Keychain access one last time to move your pairing keys into a private file. After that, updates never ask. Your devices stay disconnected until then.";
 
 "settings.logging" = "Logging";
-"settings.logging.note" = "Logs stay on this Mac; you choose what goes into exported diagnostics. Names and text only reach the local log.";
 "settings.logging.connection" = "Connection events";
-"settings.logging.connection.detail" = "Discovery, pairing, connects and reconnects";
 "settings.logging.calls" = "Call events";
-"settings.logging.calls.detail" = "Call states and the caller’s name, so call problems can be traced";
 "settings.logging.callNumbers" = "Include phone numbers";
-"settings.logging.callNumbers.detail" = "Off masks numbers in call events";
 "settings.logging.notifications" = "Notification events";
-"settings.logging.notifications.detail" = "Which app posted and what happened to it";
 "settings.logging.notificationContent" = "Notification titles and text";
-"settings.logging.notificationContent.detail" = "Adds what the notification says";
 "settings.logging.clipboard" = "Clipboard events";
-"settings.logging.clipboard.detail" = "Sends and receipts, without the content";
 "settings.logging.clipboardPreviews" = "Clipboard previews";
-"settings.logging.clipboardPreviews.detail" = "Adds the first 40 characters";
 "settings.logging.fileNames" = "File names";
-"settings.logging.fileNames.detail" = "Adds file and folder names to transfer events";
 "settings.logging.remote" = "Remote control sessions";
-"settings.logging.remote.detail" = "When a session ends and why; the remote control audit keeps its own record";
 "settings.logging.clear" = "Clear logs";
-"settings.logging.clear.detail" = "Deletes the diagnostics log on this Mac";
 "settings.logging.clear.title" = "Clear logs?";
 "settings.logging.clear.body" = "This deletes the diagnostics log on this Mac. Your other devices keep their own.";
 
@@ -778,7 +724,7 @@
 "codes.access.tooOld" = "Update Bridgey on the phone to use codes";
 "codes.access.waiting" = "Waiting for the phone";
 "codes.autoCopy" = "Copy automatically";
-"codes.autoCopy.detail" = "Only while you are using this Mac. Any app can read the clipboard, so this is off by default.";
+"codes.autoCopy.detail" = "Any app can read a copied code";
 "codes.card.detail" = "From %1$@ on %2$@";
 "codes.card.title" = "Code %@";
 "codes.confirm.body" = "To find the code, Bridgey sends the text of each message that looks like it has one, code included, to Cloudflare Workers AI through Round Robin’s relay. Nothing is stored there. You can turn this off at any time. Email previews are always read on this Mac.";
@@ -791,7 +737,6 @@
 "codes.float.60" = "60 seconds";
 "codes.float.close" = "Close";
 "codes.float.copied" = "Copied";
-"codes.float.detail" = "A small card at the top right with the code and a Copy button.";
 "codes.float.from" = "Code from %@";
 "codes.float.off" = "Only the notification";
 "codes.float.title" = "Keep the copy button on screen for";
@@ -805,10 +750,8 @@
 "codes.link.unsupported" = "Update Bridgey on the phone to link it.";
 "codes.link.unsupported.mac" = "This Mac cannot advertise over Bluetooth. Use the ADB command instead.";
 "codes.notification.title" = "Code %1$@ from %2$@";
-"codes.privacy" = "When on, a text message that looks like it has a code goes from this Mac, through Round Robin’s relay, to Cloudflare Workers AI, which finds the code. So that message text, code included, leaves your devices. Cloudflare does not use it to train models, and the relay keeps no copy and logs nothing. Bridgey never saves or logs codes, and clears a copied code from the clipboard after 60 seconds. Email previews are always read on this Mac.";
 "codes.title" = "Codes from messages";
 "codes.toggle" = "Show codes from text messages";
-"codes.toggle.detail" = "“Code 482913 from HDFC Bank” with a Copy button. Off by default.";
 "codes.toggle.unavailable" = "Not available in this build";
 "codes.model.mb" = "%@ MB";
 "codes.model.speed" = "%@ MB/s";
@@ -824,11 +767,10 @@
 "codes.model.title" = "Code model";
 "codes.model.needsMacOS" = "Needs macOS 13.3 or later";
 "codes.model.unavailable" = "Not available in this build or on this version of macOS";
-"codes.model.paused.detail" = "Stopped at %@. Resume carries on from there.";
+"codes.model.paused.detail" = "Stopped at %@";
 "codes.model.verifying.detail" = "Making sure the file arrived complete and unchanged";
-"codes.model.ready.detail" = "Version %1$d · %2$@ · runs on this Mac";
+"codes.model.ready.detail" = "Version %1$d · %2$@";
 "codes.model.update" = "Version %1$d is available (%2$@)";
-"codes.model.notDownloaded" = "%@, one time. Not downloaded yet.";
 "codes.model.error.space" = "Not enough space: it needs %1$@ and %2$@ is free. Free up some space, then try again.";
 "codes.model.error.offline" = "No internet connection. The download carries on by itself when you are back online.";
 "codes.model.error.checksum" = "The file arrived damaged twice, so Bridgey deleted it. Try again later.";
@@ -847,10 +789,8 @@
 "codes.model.remove.title" = "Remove the code model?";
 "codes.model.remove" = "Remove";
 "codes.model.remove.body" = "This frees %@. Codes from messages turns off until you download the model again.";
-"codes.privacy.local" = "On this Mac, a small model finds the code here, so message text and codes never leave this Mac. Bridgey never saves or logs codes, and clears a copied code from the clipboard after 60 seconds. The model is Gemma 3 270M by Google, fine-tuned by Round Robin, under the Gemma Terms of Use (About > Licences).";
 "codes.engine" = "Read codes";
-"codes.engine.local.detail" = "Runs here; message text never leaves this Mac. One download of %@.";
-"codes.engine.cloud.detail" = "Sends message text to Cloudflare Workers AI through Round Robin’s relay. No download. Email previews are always read on this Mac.";
+"codes.engine.cloud.detail" = "Sends the message text to Cloudflare";
 "codes.model.pause" = "Pause";
 "codes.model.resume" = "Resume";
 "codes.model.updateAction" = "Update";
@@ -860,7 +800,6 @@
 "codes.sheet.title" = "Read codes on this Mac";
 "codes.sheet.subtitle" = "A small AI model finds the one-time code in each text message from your phone and shows it with a Copy button.";
 "codes.email" = "Also read codes in email";
-"codes.email.detail" = "Gmail, Outlook, Proton Mail and Spark on your phone. Read on this Mac only, even when Cloud reads texts.";
 "codes.email.modelPrompt.title" = "Download the code model to read codes from email";
 "codes.email.modelPrompt.body" = "Email codes are read only on this Mac. Download it once in Settings.";
 "codes.mail.title" = "Email accounts";
@@ -921,10 +860,7 @@
 "sync.name.codesEmail" = "Codes from email";
 "sync.name.handoffTakeover" = "Let Bridgey handle copy and paste";
 "settings.handoff.title" = "Let Bridgey handle copy and paste";
-"settings.handoff.detail" = "Turns off Apple Handoff on this Mac, so it does not clash with Bridgey when you copy. AirDrop keeps working. Turn this off to put Handoff back the way it was.";
-"settings.handoff.stateOff" = "Apple Handoff: off";
-"settings.handoff.stateOn" = "Apple Handoff: on";
-"settings.handoff.statePartly" = "Apple Handoff: partly on";
+"settings.handoff.detail" = "Turns off Apple Handoff on this Mac";
 "settings.handoff.overridden" = "Handoff was turned back on in System Settings.";
 "settings.handoff.reapply" = "Turn off again";
 "settings.handoff.failed" = "Could not change Handoff. Try again, or change it in System Settings > General > AirDrop & Handoff.";
@@ -955,13 +891,8 @@
 "licences.missing" = "This copy of Bridgey does not include the text. It is in the licences folder of %@.";
 "action.done" = "Done";
 "licences.title" = "Licences";
-"licences.footnote" = "Bridgey’s code is MIT. The optional code model is a separate download under the Gemma Terms of Use, whose use restrictions Bridgey’s model terms pass on.";
-"licences.bridgey.detail" = "The app, by Semyon Mikhailov and Round Robin";
-"licences.llama.detail" = "Runs the code model on this Mac";
+"licences.footnote" = "The code model is Gemma 3 270M by Google, fine-tuned by Round Robin, under the Gemma Terms of Use.";
 "licences.notice.detail" = "Gemma is provided under and subject to the Gemma Terms of Use";
-"licences.gemmaTerms.detail" = "Google’s terms for Gemma and models made from it";
-"licences.prohibited.detail" = "What Gemma models must not be used for";
-"licences.modelTerms.detail" = "How these terms apply to Bridgey’s code model";
 "licences.view" = "View";
 "codes.panel.ready" = "Codes are now read on this Mac";
 "codes.panel.paused" = "Code model download paused";
@@ -970,7 +901,6 @@
 "codes.panel.ready.detail" = "The model is ready. Message text stays on this Mac.";
 
 /* Files 2.0, second slice: receive settings (contract) */
-"settings.folders.receive.note" = "Folders from other devices keep their structure. Received files get a Where from line in Finder.";
 "settings.folders.receive" = "Folders sent to this Mac";
 "settings.folders.receive.fixed" = "Always save to Received files";
 "settings.folders.receive.ask" = "Ask on this Mac each time";
@@ -982,9 +912,7 @@
 "settings.files.tag" = "Tag received files in Finder";
 "settings.files.autoResume" = "Resume interrupted files automatically";
 "files.resume.checking" = "Checking the part of %@ already received…";
-"settings.files.tag.detail" = "Adds the Bridgey tag, so Finder can list everything received from other devices.";
 "settings.phoneFiles.quality" = "Copy and download from the phone";
-"settings.phoneFiles.quality.note" = "Optimised uses the Before sending sizes. If those are set to original size, photos go to 2048 px and videos to 1080p. Files that would not get smaller stay as they are.";
 "settings.phoneFiles.quality.optimized" = "Optimised";
 "settings.phoneFiles.quality.original" = "Original";
 
@@ -1226,7 +1154,6 @@
 "tray.title" = "Tray";
 "drop.tiles.collect" = "Collect, send later";
 "drop.tiles.trayCount" = "%d waiting";
-"settings.drop.note" = "Hover over the icon while dragging to choose a device. A quick drop uses the last connected device you sent to, then the selected device, then the first connected device. Drop on a named tile to change the last-used destination, or choose Always collect in the Tray to decide later.";
 "settings.drop" = "When I drop on the menu-bar icon";
 "settings.drop.spring" = "Show devices and Tray";
 "settings.drop.tray" = "Always collect in the Tray";
@@ -1255,7 +1182,6 @@
 "optimize.quality" = "Quality";
 "optimize.quality.value" = "quality %d";
 "optimize.videos" = "Videos";
-"optimize.videos.detail" = "HEVC with this Mac's hardware encoder";
 "optimize.folders" = "Folders";
 "optimize.folders.asIs" = "As they are";
 "optimize.folders.zip" = "As a zip file";
@@ -1266,16 +1192,11 @@
 "optimize.video.720" = "720p, balanced";
 "optimize.video.720small" = "720p, small";
 "optimize.strip.location" = "Remove location";
-"optimize.strip.location.detail" = "Where a photo was taken. On by default.";
 "optimize.strip.camera" = "Remove camera details";
-"optimize.strip.camera.detail" = "Make, model, lens and serial numbers.";
 "optimize.strip.dates" = "Remove dates";
-"optimize.strip.dates.detail" = "When it was taken. Photo galleries sort by this.";
 "optimize.title" = "Before sending";
-"optimize.note" = "Copies are made on this Mac before sending; originals never change. The chip in the send sheet and the Tray changes this for one send.";
 "optimize.preview.original" = "Original";
 "optimize.preview.sent" = "Sent";
-"optimize.preview.detail" = "Sample photo, %@ sent as %@ (%d ms on this Mac)";
 "optimize.row.items" = "%d items";
 "optimize.row.progress" = "Optimising %d of %d";
 "drop.tiles.chip" = "Sent as: %@";
@@ -1310,19 +1231,15 @@
 "actions.apps.add" = "Add app…";
 "actions.apps.choose" = "Choose apps a phone can open";
 "actions.apps.choose.prompt" = "Allow";
-"actions.apps.detail" = "Up to %d apps. The phone sees their names; it can only open them.";
 "actions.apps.empty" = "No apps yet";
 "actions.devices" = "Phones allowed to use Mac actions";
-"actions.footnote" = "A phone can only pick from this list, and only if you allow that phone in Devices. It never sends commands, and Bridgey never runs anything else.";
 "actions.grant" = "Allow Mac actions";
 "actions.grant.phoneOff" = "Turn on Mac actions in Bridgey on %@";
 "actions.lock" = "Lock screen";
-"actions.lock.accessibility" = "Lock screen presses the macOS Lock Screen shortcut, which needs Accessibility. Turn on Bridgey in Privacy & Security > Accessibility.";
-"actions.lock.detail" = "Locks this Mac like Control-Command-Q";
+"actions.lock.accessibility" = "Needed to lock the screen";
 "actions.log" = "Action log";
 "actions.log.clear.body" = "This removes the record of past Mac actions from this Mac.";
 "actions.log.clear.title" = "Clear the action log?";
-"actions.log.detail" = "Kept only on this Mac, for 30 days: which phone asked for what, when, and whether it ran.";
 "actions.log.empty" = "No actions yet";
 "actions.outcome.busy" = "Refused: a Shortcut was still running";
 "actions.outcome.done" = "Done";
@@ -1337,15 +1254,12 @@
 "actions.shortcuts" = "Shortcuts a phone can run";
 "actions.shortcuts.add" = "Add Shortcut";
 "actions.shortcuts.allAdded" = "No other Shortcuts";
-"actions.shortcuts.detail" = "From the Shortcuts app on this Mac. They run with no input from the phone, one at a time, for up to a minute.";
 "actions.shortcuts.empty" = "No Shortcuts yet";
 "actions.shortcuts.loading" = "Loading Shortcuts…";
 "actions.shortcuts.none" = "No Shortcuts found on this Mac";
 "actions.sleep" = "Sleep";
-"actions.sleep.detail" = "Puts this Mac to sleep; the phone reconnects when it wakes";
 "actions.unknown" = "Unknown action";
 "actions.volume" = "Volume";
-"actions.volume.detail" = "Up, down, mute and a level, for the current output";
 "actions.volumeDown" = "Volume down";
 "actions.volumeMute" = "Mute";
 "actions.volumeSet" = "Set volume";
@@ -1360,7 +1274,6 @@
 "health.discovery.denied" = "Discovery is not working: check Local Network access";
 "health.discovery.notVisible" = "Not seen on this network now";
 "health.discovery.stopped" = "Discovery is stopped";
-"health.discovery.visible" = "Seen on this network now";
 "health.drop.heartbeat" = "Stopped answering";
 "health.drop.localNetwork" = "Local Network access is off";
 "health.drop.network" = "Network changed or unreachable";
@@ -1371,7 +1284,6 @@
 "health.drop.user" = "Disconnected here";
 "health.lastDrop" = "Last disconnect: %@";
 "health.ms" = "%d ms";
-"health.none" = "Nothing measured yet";
 "health.offline" = "Not connected";
 "health.reconnects" = "Reconnects today: %d";
 "health.route.other" = "Another network";
@@ -1388,7 +1300,6 @@
 "quick.link.tab" = "Send the Current %@ Tab";
 "quick.link.tab.none" = "Send the Current Browser Tab";
 "settings.links.openRightAway" = "Open links from other devices right away";
-"settings.links.openRightAway.detail" = "Links shared from other devices open in the browser. Turn this off to keep them in Bridgey's menu bar.";
 "settings.macActions" = "Mac actions";
 
 /* Shortcuts and Siri (App Intents) */
@@ -1431,20 +1342,17 @@
 "battery.alert.low" = "%@ at %d%%";
 "battery.alert.low.body" = "Its battery is low.";
 "battery.alerts" = "Battery alerts";
-"battery.alerts.detail" = "A notification when a device runs low, and when it has charged. Once per charge.";
 "battery.alerts.full" = "Charged";
 "battery.alerts.low" = "Low";
 "battery.alerts.off" = "Off";
 
 /* Focus and Do Not Disturb sync */
 "focus.follow" = "Follow another device’s Do Not Disturb";
-"focus.follow.detail" = "Runs your Shortcut when Do Not Disturb turns on or off on a device that shares it";
 "focus.follow.none" = "Choose a Shortcut";
 "focus.follow.off" = "When it turns off, run";
 "focus.follow.on" = "When it turns on, run";
-"focus.footnote" = "To share, add Bridgey to a Focus in System Settings > Focus > Focus filters, or use the Share Focus with Devices action in a Shortcuts automation. To follow, pick Shortcuts that use the Set Focus action. macOS does not let apps read or change a Focus directly.";
 "focus.share" = "Share Focus with your devices";
-"focus.share.detail" = "Devices that follow this Mac turn on Do Not Disturb with your Focus";
+"focus.share.detail" = "Also add Bridgey to a Focus in System Settings";
 "focus.title" = "Focus";
 
 /* Focus filter and Shortcuts action */
@@ -1460,8 +1368,6 @@
 /* Phone camera to Mac */
 "camera.feature" = "Take photos for another device";
 "camera.settings.clipboard" = "Copy photos from the phone camera to the clipboard";
-"camera.settings.clipboard.detail" = "Ready to paste as soon as the photo arrives";
-"camera.settings.note" = "In the menu bar panel, click your phone and choose Take a Photo. The phone opens its camera once it is unlocked; the photo lands in Received files.";
 "camera.status.asked" = "Take the photo on %@";
 "camera.status.busy" = "%@ is already taking a photo";
 "camera.status.cancelled" = "Photo cancelled";
@@ -1543,7 +1449,6 @@
 "updateAll.allUpdated" = "All updated";
 "updateAll.progress" = "%1$d of %2$d updated";
 "updateAll.devices" = "Your devices";
-"updateAll.devices.detail" = "This Mac and the devices connected to it";
 "updateAll.available" = "%@ available";
 "updateAll.upToDate" = "Up to date";
 "updateAll.skipped" = "Skipped";
@@ -1553,12 +1458,10 @@
 "updateAll.restartNow" = "Restart now";
 "updateAll.retryAll" = "Retry all";
 "updates.remoteStart" = "Let paired devices start updates on this Mac";
-"updates.remoteStart.detail" = "Only starts Bridgey’s own signed update from this Mac’s channel.";
 /* Phone screen to Mac */
 "screen.settings.card" = "Phone screen";
 "screen.settings.switch" = "Show phone screens";
 "screen.settings.switch.detail" = "See your phone’s screen in a window on this Mac.";
-"screen.settings.note" = "In the menu bar panel, click your phone and choose Show Screen, or start sharing on the phone. If the phone allows this Mac, Control in the window taps, scrolls and types on it. The phone shows a notification with Stop while it shares; nothing is recorded, and this Mac keeps only the screenshots you save.";
 "screen.status.notConnected" = "%@ is not connected";
 "screen.status.asked" = "Asking %@ to share its screen";
 "screen.status.expired" = "No answer from %@";
@@ -1641,8 +1544,6 @@
 "sms.filter.unread" = "Unread";
 "sms.forward.title" = "Forward message";
 "sms.group" = "Group conversations are read only on this Mac. Reply from your phone.";
-"sms.limits" = "Group conversations and pictures";
-"sms.limits.detail" = "You can read them here. Reply to groups and send pictures from your phone.";
 "sms.link.copy" = "Copy Link";
 "sms.link.open" = "Open Link";
 "sms.message.copy" = "Copy text";
@@ -1676,7 +1577,6 @@
 "sms.image.help" = "Click to open, or drag it out";
 "sms.image.save" = "Save Picture…";
 "sms.keep" = "Keep conversations on this Mac";
-"sms.keep.detail" = "Up to 200 conversations, readable only by your account, so they open instantly. Off: they load from the phone each time. Images are never kept.";
 "sms.loading" = "Loading…";
 "sms.loadingFrom" = "Loading conversations from %@…";
 "sms.new" = "New message";
@@ -1738,12 +1638,9 @@
 "sms.snippet.image" = "Image";
 "sms.state.noContacts" = "Names hidden until Contacts is allowed on the phone";
 "sms.state.noPhone" = "No phone connected";
-"sms.state.noPhone.detail" = "New messages arrive when your phone connects.";
 "sms.state.permission" = "SMS is not allowed on the phone yet. Allow it on Bridgey’s Permissions page there.";
 "sms.state.phoneOff" = "Off on the phone. Turn on Text messages in Bridgey there.";
 "sms.state.readOnly" = "Reading allowed; sending is not allowed on the phone";
-"sms.state.ready" = "Reading and sending allowed";
-"sms.state.sims" = "SIMs: %@";
 "sms.state.waiting" = "Waiting for the phone…";
 "sms.status.delivered" = "Delivered";
 "sms.status.failed" = "Not sent";
@@ -1758,14 +1655,12 @@
 "sms.to.placeholder" = "Name or number";
 "sms.today" = "Today";
 "sms.toggle" = "Your phone’s texts on this Mac";
-"sms.toggle.detail" = "Read and answer conversations in the Messages window, and reply from text notifications. Off by default. Messages travel only between your phone and this Mac, encrypted; Bridgey never becomes the phone’s default SMS app.";
 "sms.unread.divider" = "Unread";
 "sms.unread.empty" = "No unread conversations.";
 "sms.unreadCount" = "%d unread";
 "sms.window" = "Messages";
 "sms.yesterday" = "Yesterday";
 "autoUpdate.title" = "Update all devices automatically";
-"autoUpdate.subtitle" = "New versions install on your connected devices first, then on this Mac. Waits while you’re on a call or sending files.";
 "autoUpdate.busy.call" = "call in progress";
 "autoUpdate.busy.screen" = "screen sharing";
 "autoUpdate.busy.remote" = "remote control in use";
@@ -1791,13 +1686,7 @@
 "autoUpdate.yield" = "%@ starts these updates";
 "autoUpdate.running" = "Updating now";
 "autoUpdate.notApplied" = "The last update didn’t apply here, so it isn’t tried again on its own.";
-"autoUpdate.checks.stable" = "Checks every 6 hours";
-"autoUpdate.checks.fast" = "Checks every 30 minutes";
-"autoUpdate.last.running" = "in progress";
-"autoUpdate.last.later" = "this Mac put off with Later";
 "autoUpdate.last.failed" = "%1$d of %2$d updated, %3$d didn’t finish";
-"autoUpdate.last.done" = "%1$d of %2$d updated to %3$@";
-"autoUpdate.last.count" = "%1$d of %2$d updated";
 "autoUpdate.last" = "Last automatic update: %1$@, %2$@";
 "autoUpdate.notice.title" = "Updating your devices";
 "autoUpdate.notice.titleTo" = "Updating your devices to %@";
@@ -1810,7 +1699,6 @@
 "autoUpdate.activity.notApplied" = "Automatic update didn’t apply on %@";
 "autoUpdate.retry" = "Tries again at %@";
 "settings.sync" = "Sync settings with paired devices";
-"settings.sync.detail" = "Keeps settings and features the same on your devices. Permissions, pairing and folders stay on each device.";
 "settings.sync.device" = "Sync settings with this device";
 "sync.mark" = "On your devices";
 "sync.onlyHere" = "Only on this Mac";
@@ -1864,7 +1752,7 @@
 "sync.name.sms" = "Text messages";
 "sync.name.autoUpdateAll" = "Update all devices automatically";
 "connect.route.tailscale" = "Tailscale";
-"connect.status.unreachable" = "On, but the Round Robin service can't be reached. Same Wi-Fi and private networks still work; Bridgey keeps trying.";
+"connect.status.unreachable" = "The Round Robin service can’t be reached";
 "sync.name.folderHidden" = "Hidden files in folders";
 "sync.name.folderSystem" = "System files in folders";
 
@@ -1972,15 +1860,6 @@
 "tailscale.status.starting" = "Tailscale is connecting…";
 "tailscale.status.running" = "Tailscale is connected";
 "tailscale.status.unavailable" = "Couldn’t check Tailscale";
-"tailscale.detail.checking" = "Checking the official Tailscale app on this Mac.";
-"tailscale.detail.notInstalled" = "Optional: install the official Tailscale app on both devices and sign in to the same Tailscale network. Bridgey also works over Wi-Fi and Connect away from home.";
-"tailscale.detail.needsLogin" = "Open Tailscale and sign in. Use the same Tailscale network on your other device, then return here.";
-"tailscale.detail.stopped" = "Open Tailscale and connect. Keep it connected on both devices, then return here.";
-"tailscale.detail.needsApproval" = "Your Tailscale administrator needs to approve this Mac before it can connect.";
-"tailscale.detail.starting" = "Tailscale is starting. Check again in a moment; Wi-Fi connections keep working.";
-"tailscale.detail.running" = "Bridgey looks for devices on this Tailscale network automatically. Open Bridgey on the other device and allow pairing, then compare the codes.";
-"tailscale.detail.unavailable" = "Open Tailscale to check its connection, then try again. Bridgey has not changed your Tailscale settings.";
-"tailscale.detail.cli" = "A command-line installation is detected. Connect it to your Tailscale network, then check again. Bridgey does not change its settings.";
 "tailscale.action.open" = "Open Tailscale";
 "tailscale.action.install" = "Get Tailscale";
 "tailscale.action.check" = "Check again";
@@ -1989,26 +1868,19 @@
 "callMedia.detail" = "Quiet supported media on allowed devices when a call starts. Later manual playback stays allowed.";
 "callMedia.grant" = "Allow call status and media quieting";
 "callMedia.limited" = "Some apps cannot be controlled";
-"callMedia.limits" = "Allow each device in Devices. Music and Spotify have independent controls; other apps may be limited. Call audio is protected. Mac calls without an integration use the manual mark below.";
-"callMedia.manual" = "This Mac's call status";
-"callMedia.manual.detail" = "A manual mark for FaceTime, Zoom or browser calls. It never answers or ends an actual call.";
 "callMedia.marked" = "On a call";
 "callMedia.marked.end" = "End";
 "callMedia.menu" = "I'm on a Call";
 "callMedia.mode" = "During a call";
 "callMedia.mode.mute" = "Mute only";
+"callMedia.mode.needsMacOS" = "Muting needs macOS 14.2 or later";
 "callMedia.mode.pause" = "Pause only";
 "callMedia.mode.pauseMute" = "Pause, then mute what cannot pause";
-"callMedia.notAllowed" = "Not enabled on both devices or not allowed here";
-"callMedia.off" = "Quiet media during calls is off";
-"callMedia.offCall" = "I'm off the call";
-"callMedia.onCall" = "I'm on a call";
-"callMedia.ownership" = "Only changes made by Bridgey are restored. Later playback, volume and output choices stay yours.";
+"callMedia.notAllowed" = "Not on for both devices";
 "callMedia.restore" = "After the last call";
 "callMedia.restore.resume" = "Restore sound and resume playback";
 "callMedia.restore.sound" = "Restore sound, leave playback paused";
 "callMedia.title" = "Quiet media during calls";
-"callMedia.waiting" = "Waiting for its playback result";
 
 "callMedia.recovery" = "Open %@, restore its volume (previously %d%%), then check sound recovery or retry Reset Everything.";
 "callMedia.recovery.check" = "Check sound recovery";
@@ -2022,31 +1894,24 @@
 "callMedia.restore.macManual" = "Restore sound, resume playback manually";
 "callMedia.recovery.temporary" = "Bridgey could not finish sound recovery for %@. Try Restore sound.";
 "callMedia.restore.backup" = "Restore sound";
-"callMedia.restore.backup.detail" = "Remove Bridgey's temporary mute without starting playback. This also works during a call.";
-"callMedia.audioAccess" = "Mac muting needs macOS 14.2 or later and System Audio Recording access. Audio stays in memory and is discarded; nothing is recorded or sent.";
 
 /* Local-only agent code access */
 "localCodes.title" = "Local agent codes";
-"localCodes.footnote" = "Uses Codes from messages. Codes stay in memory on this Mac and clear when switched off.";
 "localCodes.toggle" = "Let local agents read codes";
-"localCodes.detail" = "Off by default. Any process running as you can read them.";
+"localCodes.detail" = "Any app you run can read them";
 "localCodes.lifetime" = "Keep codes for";
-"localCodes.lifetimeDetail" = "1 to 30 minutes. Default: 10.";
 "localCodes.minutes" = "Minutes";
 "localCodes.minutesLabel" = "Code lifetime in minutes";
 "localCodes.unit" = "min";
 "localCodes.blocked" = "Blocked senders";
-"localCodes.blockedDetail" = "One name or app per line. Matches part of the name, ignoring punctuation and case.";
 "localCodes.blockedLabel" = "Blocked senders, one per line";
 "localCodes.defaults" = "Use defaults";
 "localCodes.defaultsHelp" = "Banks and payment apps";
 "localCodes.save" = "Save";
 "localCodes.invalid" = "Enter a whole number from 1 to 30.";
 "localCodes.unavailable" = "Local access couldn't start. Switch off, then on to retry.";
-"localCodes.clear" = "Changes clear saved codes.";
 
 "settings.presence.share" = "Share when I'm using this Mac";
-"settings.presence.detail" = "Helps other devices send here. Only activity status and time since input are shared.";
 "share.text.copied" = "Text copied";
 "share.text.from" = "From %@";
 
@@ -2062,11 +1927,9 @@
 "display.name.fallback" = "Display";
 "display.name.test" = "Test pattern";
 "display.settings.card" = "This Mac’s screen";
-"display.settings.note" = "Seeing and controlling are separate: a device controls this screen only if it may also use Remote control. While a device watches, the pill at the top of the screen names it, with Stop.";
 "display.settings.display" = "Screen to share";
 "display.settings.recording" = "Screen Recording access";
-"display.settings.recording.on" = "Bridgey captures the screen only while a device you allow is watching.";
-"display.settings.recording.off" = "Needed to share this screen. Turn on Bridgey in Privacy & Security > Screen & System Audio Recording.";
+"display.settings.recording.off" = "Needed to share this screen";
 "display.grant.title" = "See this Mac’s screen";
 "display.grant.off" = "Off";
 "display.grant.ask" = "Ask each time";
@@ -2074,7 +1937,7 @@
 "display.grant.default" = "Default";
 "display.grant.defaultValue" = "Default (%@)";
 "display.unattended.title" = "Unattended access";
-"display.unattended.detail" = "Paired devices set to Default can see this Mac without asking. Servers never can.";
+"display.unattended.detail" = "Paired devices can see this screen without asking";
 "display.grant.phoneOff" = "Turn on See Mac screens in Bridgey on %@";
 "display.grant.recordingOff" = "Needs Screen Recording access";
 "display.log.phone" = "Stopped on the other device";
@@ -2104,12 +1967,10 @@
 
 /* Media and actions > Browser extensions (BrowserSupport.swift) */
 "browser.support" = "Browser extensions";
-"browser.support.detail" = "Send pages and links to your devices from Chrome, Edge, Firefox, Brave and Arc";
 "browser.support.unavailable" = "Not available in this build";
 "browser.support.translocated" = "Move Bridgey to Applications, open it again, then install";
 "browser.support.noBrowser" = "No supported browser found. Install one, then choose Install again.";
 "browser.support.notListening" = "Could not start. Quit and reopen Bridgey.";
-"browser.support.installed" = "Installed for %@. Add the extension in each browser.";
 "browser.support.guide" = "Get the extension";
 "browser.support.remove" = "Remove";
 "browser.support.install" = "Install";
@@ -2245,7 +2106,6 @@
 "cliphistory.clear.title" = "Clear clipboard history?";
 "cliphistory.clear.pinned" = "Also remove pinned items";
 "cliphistory.settings" = "Keep clipboard history";
-"cliphistory.settings.detail" = "Text and images sent or received, for 7 days. Passwords, codes and files are never kept.";
 "cliphistory.settings.clear" = "Clear…";
 "cliphistory.open" = "Open";
 "phonebook.contacts.title" = "Contacts";

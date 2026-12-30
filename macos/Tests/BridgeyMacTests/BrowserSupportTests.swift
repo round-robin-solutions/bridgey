@@ -178,7 +178,7 @@ final class BrowserSupportTests: XCTestCase {
         let host = FakeHost()
         support.host = host
         XCTAssertEqual(support.display, BrowserSupportDisplay(enabled: false, browsers: [], problem: nil))
-        XCTAssertEqual(BrowserSupportText.subtitle(support.display), BrowserSupportText.detail)
+        XCTAssertNil(BrowserSupportText.subtitle(support.display), "the row says something only when something is wrong")
 
         support.install()
         XCTAssertEqual(support.display, BrowserSupportDisplay(enabled: true, browsers: ["Google Chrome"], problem: nil))

@@ -18,7 +18,6 @@ phone", never "this phone".
 | agent.badge | Server | Сервер |
 | agent.subtitle | bridgey command on %1$s | Команда bridgey на %1$s |
 | mac.section | Servers paired with %1$s | Серверы, связанные с %1$s |
-| mac.note | Permissions live on the phone. Changes here apply there. | Разрешения хранятся на телефоне. Изменения здесь применяются там. |
 | export | Export activity | Экспортировать действия |
 | clear | Clear activity | Очистить действия |
 | empty | Nothing yet | Пока ничего |
@@ -68,7 +67,6 @@ Action titles and outcomes in the Activity tab (phone and Mac), and the Mac's ex
 | mac.lastKnown | %1$s is not connected. This is the last state it sent. | %1$s не подключён. Это последнее состояние, которое он прислал. |
 | mac.waiting.one | %1$s is waiting for you | %1$s ждёт вашего ответа |
 | mac.waiting | %1$d servers are waiting for you | Ваш ответ нужен серверам: %1$d |
-| mac.forget | To forget a server, open it in Bridgey on %1$s and choose Forget in its menu. | Чтобы забыть сервер, откройте его в Bridgey на %1$s и выберите «Забыть» в меню. |
 | mac.pending | Changing on %1$s | Меняем на %1$s |
 | mac.show | Show permissions and activity | Показать разрешения и действия |
 | mac.hide | Hide permissions and activity | Скрыть разрешения и действия |

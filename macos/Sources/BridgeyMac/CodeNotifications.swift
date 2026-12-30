@@ -93,6 +93,14 @@ enum CodeAccessDisplay: Equatable {
         }
     }
 
+    /// Settings shows the row only while the person can do something about it.
+    var needsAttention: Bool {
+        switch self {
+        case .noPhone, .status(.allowed): false
+        default: true
+        }
+    }
+
     var isWarning: Bool {
         switch self {
         case .status(.hidden), .status(.notLinked): true

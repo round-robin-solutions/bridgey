@@ -518,20 +518,14 @@ final class BrowserSupport: ObservableObject {
 
 enum BrowserSupportText {
     static var title: String { L10n.text("browser.support", fallback: "Browser extensions") }
-    static var detail: String {
-        L10n.text("browser.support.detail", fallback: "Send pages and links to your devices from Chrome, Edge, Firefox, Brave and Arc")
-    }
-
-    static func subtitle(_ display: BrowserSupportDisplay) -> String {
+    /// Only what is wrong; nothing when all is well.
+    static func subtitle(_ display: BrowserSupportDisplay) -> String? {
         switch display.problem {
         case .unavailable: return L10n.text("browser.support.unavailable", fallback: "Not available in this build")
         case .translocated: return L10n.text("browser.support.translocated", fallback: "Move Bridgey to Applications, open it again, then install")
         case .noBrowser: return L10n.text("browser.support.noBrowser", fallback: "No supported browser found. Install one, then choose Install again.")
         case .notListening: return L10n.text("browser.support.notListening", fallback: "Could not start. Quit and reopen Bridgey.")
-        case nil:
-            guard display.enabled, !display.browsers.isEmpty else { return detail }
-            return String(format: L10n.text("browser.support.installed", fallback: "Installed for %@. Add the extension in each browser."),
-                          ListFormatter.localizedString(byJoining: display.browsers))
+        case nil: return nil
         }
     }
 }

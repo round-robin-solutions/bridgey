@@ -223,7 +223,7 @@ struct PhoneFilesQualitySettingsCard: View {
 
     var body: some View {
         let current = PhoneFetchQuality(rawValue: stored) ?? .optimized
-        SettingsCard(footnote: L10n.text("settings.phoneFiles.quality.note", fallback: "Optimised uses the Before sending sizes. If those are set to original size, photos go to 2048 px and videos to 1080p. Files that would not get smaller stay as they are.")) {
+        SettingsCard {
             SettingsRow(title: L10n.text("settings.phoneFiles.quality", fallback: "Copy and download from the phone"), subtitle: nil, divider: false) {
                 ChoiceButton(value: current.settingTitle) {
                     PhoneFetchQuality.allCases.map { quality in
