@@ -145,7 +145,8 @@ final class BroadcastSession: @unchecked Sendable {
     }
 
     private func browse(as deviceID: String) {
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             let discovery = BonjourDiscovery(ownDeviceID: deviceID)
             discovery.onFound = { [weak self] d in
                 self?.queue.async { try? self?.client?.addDiscovered(deviceID: d.deviceID, name: d.name, platform: d.platform, host: d.host, port: d.port) }
