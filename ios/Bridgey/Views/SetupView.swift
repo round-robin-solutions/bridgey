@@ -57,12 +57,14 @@ struct SetupView: View {
             }
             .buttonStyle(PillButtonStyle(kind: .gradient, fill: true))
             .accessibilityIdentifier("setup.continue")
-            Button("Restore my devices") {
-                restoring = true
-                leaveWelcome()
+            if account.enabled {
+                Button("Restore my devices") {
+                    restoring = true
+                    leaveWelcome()
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("setup.restore")
             }
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("setup.restore")
         }
     }
 

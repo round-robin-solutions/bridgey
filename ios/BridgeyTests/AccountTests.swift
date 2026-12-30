@@ -66,13 +66,13 @@ final class AccountModelTests: XCTestCase {
         return m
     }
 
-    private func begin(_ status: [String: Any]) {
+    private func begin(_ status: [String: Any], enabled: Bool = true) {
         client = FakeClient(devices: [.init(deviceId: Self.mac, name: "MacBook Pro", platform: "macos", connected: true, pairedAtMs: nil, lastConnectedMs: nil, local: [:], remote: [:])])
         client.phoneAnswers["status"] = status
         service = FakeAccountService()
         lock = FakeLock()
         vault = MemorySecretStore()
-        account = AccountModel(service: service, vault: vault, lock: lock, tailscale: { true })
+        account = AccountModel(enabled: enabled, service: service, vault: vault, lock: lock, tailscale: { true })
         var options = LaunchOptions()
         options.discovery = false
         options.ephemeral = true
@@ -87,6 +87,21 @@ final class AccountModelTests: XCTestCase {
 
     private func event(_ name: String, _ json: String = "{}", device: String? = nil) {
         model.handle(CoreEvent(kind: .account, deviceID: device, name: name, text: json))
+    }
+
+    /// `ACCOUNTS_ENABLED=0`: the library is not asked and nothing shows, whatever it would answer.
+    func testWithoutTheSwitchNothingShowsOrRuns() async {
+        begin(answer("on", members: [member("a", "a", me: true)], write: true), enabled: false)
+        event("invited", device: Self.mac)
+        event("write")
+        await account.sync()
+        await account.start(.tailscale)
+        XCTAssertTrue(client.phoneCommands.allSatisfy { $0.area != .account })
+        XCTAssertFalse(account.available)
+        XCTAssertNil(account.service)
+        XCTAssertNil(account.shown)
+        XCTAssertTrue(service.writes.isEmpty && service.calls.isEmpty)
+        XCTAssertEqual(account.status.state, .off)
     }
 
     /// Only one's own permanent devices are offered the list.
@@ -209,7 +224,7 @@ final class AccountModelTests: XCTestCase {
         event("added", #"{"entry":"c","here":false}"#, device: Self.phone)
         XCTAssertEqual(account.memory.added.map(\.entry), ["c"])
         XCTAssertEqual(account.memory.added.first?.by, "Device b")
-        let again = AccountModel(service: nil, vault: vault, lock: lock)
+        let again = AccountModel(enabled: true, service: nil, vault: vault, lock: lock)
         XCTAssertEqual(again.memory.added.map(\.entry), ["c"])
         account.closeAdded(account.memory.added[0])
         event("status")

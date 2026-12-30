@@ -31,6 +31,8 @@ final class AccountModel: ObservableObject, SessionFeature {
     /// A yes from the screen lock counts this long, while the other device answers.
     static let unlockLasts: TimeInterval = 120
 
+    /// This build has accounts. Without them the library is not asked, nothing is kept and nothing shows.
+    let enabled: Bool
     let service: AccountServing?
     private let vault: SecretStore
     private let lock: DeviceLock
@@ -82,7 +84,10 @@ final class AccountModel: ObservableObject, SessionFeature {
     private var pushSoon: Task<Void, Never>?
     private var addingTimeout: Task<Void, Never>?
 
-    init(service: AccountServing?, vault: SecretStore, lock: DeviceLock = SystemDeviceLock(), tailscale: @escaping () -> Bool = TailscaleLink.connected) {
+    init(enabled: Bool = Edition.accountsEnabled, service: AccountServing?, vault: SecretStore, lock: DeviceLock = SystemDeviceLock(),
+         tailscale: @escaping () -> Bool = TailscaleLink.connected) {
+        self.enabled = enabled
+        let service = enabled ? service : nil
         self.service = service
         self.vault = vault
         self.lock = lock
@@ -121,6 +126,7 @@ final class AccountModel: ObservableObject, SessionFeature {
     }
 
     func handle(_ e: CoreEvent) {
+        guard enabled else { return }
         switch e.kind {
         case .account: accountEvent(e)
         case .pairingCode:
@@ -176,7 +182,7 @@ final class AccountModel: ObservableObject, SessionFeature {
     // MARK: The library
 
     private func command(_ op: String, _ fields: [String: Any] = [:]) -> [String: Any] {
-        guard let client else { return ["ok": false, "error": "stopped"] }
+        guard enabled, let client else { return ["ok": false, "error": "stopped"] }
         return client.phone(.account, deviceID: "", command: fields.merging(["op": op]) { $1 })
     }
 
@@ -194,7 +200,7 @@ final class AccountModel: ObservableObject, SessionFeature {
 
     /// Reads the list again. The library also uses this moment for what is due by the clock, so it runs whenever Bridgey opens.
     func refresh() {
-        guard client != nil else { return }
+        guard enabled, client != nil else { return }
         let answer = command("status")
         guard answer["ok"] as? Bool == true else {
             let code = answer["error"] as? String ?? ""
