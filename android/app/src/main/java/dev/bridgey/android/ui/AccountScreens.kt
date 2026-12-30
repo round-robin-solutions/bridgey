@@ -412,7 +412,7 @@ private fun RestorePage(page: AccountPage.Restore, state: AccountUiState, action
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             page.devices.forEachIndexed { index, device ->
-                ListRow(groupShape(index, page.devices.size), device.name, null, deviceIcon(device.platform), Tint.NEUTRAL, searchable = false)
+                ListRow(groupShape(index, page.devices.size), device.name, addedLine(device), deviceIcon(device.platform), Tint.NEUTRAL, searchable = false)
             }
         }
         LinkButton(stringResource(R.string.account_clean_link), actions.openStartClean)
@@ -430,15 +430,22 @@ private fun StartCleanPage(page: AccountPage.StartClean, state: AccountUiState, 
             TwoAnswers(stringResource(R.string.action_cancel), actions.back, stringResource(R.string.account_starts_yes), actions.restore, enabled = !state.busy)
         },
     ) {
-        val context = LocalContext.current
         TickRows(
             page.devices + page.removed, { it.entry in page.keep }, enabled = !state.busy,
             detail = { device ->
-                val added = if (device.addedAt > 0) stringResource(R.string.account_added_on, accountTime(context, device.addedAt)) else null
-                val off = if (device in page.removed) stringResource(R.string.account_was_removed) else null
-                listOfNotNull(added, off).joinToString(". ").ifEmpty { null }
+                listOfNotNull(
+                    addedLine(device), if (device in page.removed) stringResource(R.string.account_was_removed) else null,
+                    if (device.same) stringResource(R.string.account_same) else null,
+                ).joinToString(". ").ifEmpty { null }
             },
         ) { device, on -> actions.keepEntry(device.entry, on) }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            page.doubles.forEachIndexed { index, device ->
+                ListRow(
+                    groupShape(index, page.doubles.size), stringResource(R.string.account_double, device.name), addedLine(device), deviceIcon(device.platform), Tint.NEUTRAL, searchable = false,
+                )
+            }
+        }
     }
 }
 
@@ -453,6 +460,14 @@ private fun BroughtPage(page: AccountPage.Brought, state: AccountUiState, action
             TwoAnswers(stringResource(R.string.action_cancel), actions.back, stringResource(R.string.account_remove), actions.removeBrought, enabled = !state.busy)
         },
     ) { TickRows(page.devices, { it.deviceId !in page.stay }, enabled = !state.busy) { device, on -> actions.stayBrought(device.deviceId, !on) } }
+}
+
+/** "Added by Phone, 3 January, 14:05": what tells two devices of one name apart. */
+@Composable
+private fun addedLine(device: AccountMember): String? {
+    if (device.addedAt <= 0) return device.addedByName?.let { stringResource(R.string.account_added_by, it) }
+    val at = accountTime(LocalContext.current, device.addedAt)
+    return device.addedByName?.let { stringResource(R.string.account_added_by_on, it, at) } ?: stringResource(R.string.account_added_on, at)
 }
 
 /** Questions that wait for the person, each on its own: one never hides another, and none opens by itself. */

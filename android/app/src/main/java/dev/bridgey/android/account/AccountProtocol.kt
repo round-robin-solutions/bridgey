@@ -123,6 +123,9 @@ data class AccountMember(
     val needed: Boolean = false,
     /** This membership. A device that was taken off and added once more has another one. */
     val entry: String = "",
+    /** Only in the answer to `restore`: who added it, and whether another row claims the same device ID. */
+    val addedByName: String? = null,
+    val same: Boolean = false,
 ) {
     val pin: AccountPin get() = AccountPin(deviceId, key)
 
@@ -133,6 +136,7 @@ data class AccountMember(
                 json.text("deviceId") ?: return null, json.optString("key"),
                 dev.bridgey.android.sanitizedPeerName(json.optString("name"), "Bridgey device"), json.optString("platform"),
                 json.optLong("addedAt"), json.text("addedBy"), json.optBoolean("self"), json.optBoolean("needed"), json.optString("entry"),
+                json.text("addedByName")?.let { dev.bridgey.android.sanitizedPeerName(it, "Bridgey device") }, json.optBoolean("same"),
             )
         }
     }

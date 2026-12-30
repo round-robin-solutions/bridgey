@@ -58,15 +58,17 @@ sealed interface AccountPage {
     data class SignInAgain(val google: Boolean) : AccountPage
 
     /** What a recovery key opened, before anything changes. */
-    data class Restore(val devices: List<AccountMember>, val removed: List<AccountMember>, val lastChange: Long) : AccountPage
+    data class Restore(val devices: List<AccountMember>, val removed: List<AccountMember>, val lastChange: Long, val doubles: List<AccountMember> = emptyList()) : AccountPage
 
     /**
      * The list starts again with this phone and the devices the person names ([keep]). Nobody is ticked beforehand: one of
      * them is why this is needed, and a ticked one is trusted without another yes. A row is one membership ([AccountMember.entry]),
-     * not a device ID: two with the same ID are two rows. [replace]: the copy on the account belongs to another key, and goes.
+     * not a device ID: two with the same ID are two rows, and only one of them can be ticked. [doubles] claim the ID of a device
+     * this phone knows with another key, and never come along. [replace]: the copy on the account belongs to another key, and goes.
      */
     data class StartClean(
         val devices: List<AccountMember>, val removed: List<AccountMember>, val from: CopyFrom, val keep: Set<String> = emptySet(), val replace: Boolean = false,
+        val doubles: List<AccountMember> = emptyList(),
     ) : AccountPage
     data class Join(val step: JoinStep) : AccountPage
 

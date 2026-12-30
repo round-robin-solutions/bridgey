@@ -80,7 +80,7 @@ class AccountControllerTest {
         val sync = SettingsSyncController(
             context.getSharedPreferences("sync", Context.MODE_PRIVATE), context.getSharedPreferences("answers", Context.MODE_PRIVATE), "phone", scope,
         )
-        sync.attach(settings)
+        sync.attach(emptyMap())
         store.files[KeystoreAccountStore.SESSION] = """{"refresh":"r","sub":"asha","google":false}"""
         val http = AccountHttp { method, url, _, _ ->
             if (url.endsWith("/oauth2/token")) HttpReply(200, """{"access_token":"a","refresh_token":"r","expires_in":300}""")
@@ -257,9 +257,15 @@ class AccountControllerTest {
         assertEquals(listOf("e1", "e2", "e3"), (clean.devices + clean.removed).map { it.entry })
         assertTrue(clean.keep.isEmpty())
         accounts.keepEntry("e1", true)
-        assertEquals(setOf("e1"), (page() as AccountPage.StartClean).keep)
+        accounts.keepEntry("e3", true)
+        // Only one of two that claim the same device can come along, and what is not a row never does.
+        accounts.keepEntry("e2", true)
         accounts.keepEntry("", true)
-        assertEquals(setOf("e1"), (page() as AccountPage.StartClean).keep)
+        assertEquals(setOf("e2", "e3"), (page() as AccountPage.StartClean).keep)
+        accounts.acceptRestore()
+        unlock()
+        eventually { commands.any { it.optBoolean("accept") } }
+        assertEquals(setOf("e2", "e3"), commands.last { it.optBoolean("accept") }.getJSONArray("keep").let { keep -> List(keep.length(), keep::getString).toSet() })
     }
 
     @Test fun signingOutOthersAsksForTheSignInWhenTheServiceDoes() {

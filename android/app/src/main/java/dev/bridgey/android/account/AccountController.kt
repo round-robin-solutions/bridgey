@@ -687,12 +687,12 @@ class AccountController(
     private fun devices(json: JSONObject, name: String): List<AccountMember> {
         val self = host.self()
         return json.optJSONArray(name).objects().mapNotNull(AccountMember::read)
-            .filterNot { it.self || it.deviceId == self.deviceId && (it.key.isEmpty() || it.key == self.key) }
+            .filterNot { it.self || it.pin == AccountPin(self.deviceId, self.key) }
     }
 
-    private fun restorePage(json: JSONObject) = AccountPage.Restore(devices(json, "devices"), devices(json, "removed"), json.optLong("lastChange"))
+    private fun restorePage(json: JSONObject) = AccountPage.Restore(devices(json, "devices"), devices(json, "removed"), json.optLong("lastChange"), devices(json, "doubles"))
 
-    private fun startClean(json: JSONObject, from: CopyFrom) = AccountPage.StartClean(devices(json, "devices"), devices(json, "removed"), from)
+    private fun startClean(json: JSONObject, from: CopyFrom) = AccountPage.StartClean(devices(json, "devices"), devices(json, "removed"), from, doubles = devices(json, "doubles"))
 
     private fun restore(typed: String, stored: StoredBox?, more: JSONObject.() -> Unit = {}): JSONObject =
         JSONObject().put("op", "restore").put("recoveryKey", typed).apply { stored?.into(this) }.apply(more)
@@ -700,13 +700,17 @@ class AccountController(
     /** Something was stolen: the list starts again with the devices the person still has. */
     fun openStartClean() {
         val page = ui.value.page as? AccountPage.Restore ?: return
-        open(AccountPage.StartClean(page.devices, page.removed, CopyFrom.NOW))
+        open(AccountPage.StartClean(page.devices, page.removed, CopyFrom.NOW, doubles = page.doubles))
     }
 
     fun keepEntry(entry: String, on: Boolean) = ui.update { old ->
         // Without its membership named there is nothing to send, so it cannot come along.
         val page = (old.page as? AccountPage.StartClean)?.takeIf { entry.isNotEmpty() } ?: return@update old
-        old.copy(pages = old.pages.dropLast(1) + page.copy(keep = if (on) page.keep + entry else page.keep - entry))
+        val rows = page.devices + page.removed
+        val id = rows.firstOrNull { it.entry == entry }?.deviceId ?: return@update old
+        // One device has one key for good, so of two that claim an ID only one can come along.
+        val others = rows.filter { it.deviceId == id }.mapTo(HashSet()) { it.entry }
+        old.copy(pages = old.pages.dropLast(1) + page.copy(keep = if (on) page.keep - others + entry else page.keep - entry))
     }
 
     fun acceptRestore() {
@@ -751,7 +755,7 @@ class AccountController(
                 val page = ui.value.page
                 return when (page) {
                     is AccountPage.StartClean -> replace(page.copy(replace = true))
-                    is AccountPage.Restore -> replace(AccountPage.StartClean(page.devices, page.removed, from, replace = true))
+                    is AccountPage.Restore -> replace(AccountPage.StartClean(page.devices, page.removed, from, replace = true, doubles = page.doubles))
                     else -> Unit
                 }
             }

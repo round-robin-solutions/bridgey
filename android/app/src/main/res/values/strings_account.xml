@@ -173,4 +173,7 @@
     <string name="account_copy_sign_in">Sign in again to save a copy on your account.</string>
     <string name="account_problem_other_account">That is another account. Use the one this phone is signed in to.</string>
     <string name="account_added_on">Added %1$s</string>
+    <string name="account_added_by_on">Added by %1$s, %2$s</string>
+    <string name="account_same">Two devices claim to be this one. Tick only the one you know.</string>
+    <string name="account_double">A second %1$s. Not trusted.</string>
 </resources>
