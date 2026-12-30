@@ -17,7 +17,7 @@
 
 use serde_json::{json, Value};
 
-/// The event kind each area's events use (BridgeyEventKind 32 to 39 and 45 in the C ABI).
+/// The event kind each area's events use (BridgeyEventKind 32 to 39 and 45 and 55 in the C ABI).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Area {
     Sms,
@@ -34,6 +34,8 @@ pub enum Area {
     Media,
     /// Settings that stay the same on a person's devices (settings_sync.rs). About no one device: the device ID is empty.
     Settings,
+    /// The person's own list of devices (`account_draft1`, account.rs). Its commands are about no one device.
+    Account,
 }
 
 impl Area {
@@ -49,6 +51,7 @@ impl Area {
             Area::Share => 38,
             Area::Media => 39,
             Area::Settings => 45,
+            Area::Account => 55,
         }
     }
 }
@@ -81,7 +84,7 @@ pub struct State {
 
 /// The area kind a session passes on, if any.
 pub fn incoming(kind: &str) -> Option<Incoming> {
-    crate::sms::incoming(kind).or_else(|| crate::calls::incoming(kind)).or_else(|| crate::phone_files::incoming(kind)).or_else(|| crate::screen::incoming(kind)).or_else(|| crate::display::incoming(kind)).or_else(|| crate::phonebook::incoming(kind)).or_else(|| crate::share::incoming(kind)).or_else(|| crate::media::incoming(kind)).or_else(|| crate::settings_sync::incoming(kind))
+    crate::sms::incoming(kind).or_else(|| crate::calls::incoming(kind)).or_else(|| crate::phone_files::incoming(kind)).or_else(|| crate::screen::incoming(kind)).or_else(|| crate::display::incoming(kind)).or_else(|| crate::phonebook::incoming(kind)).or_else(|| crate::share::incoming(kind)).or_else(|| crate::media::incoming(kind)).or_else(|| crate::settings_sync::incoming(kind)).or_else(|| crate::account::incoming(kind))
 }
 
 /// A message of an area from a phone, opened by the session (the area's feature is on here).
@@ -96,6 +99,7 @@ pub(crate) fn receive(inner: &crate::client::Inner, area: Area, device_id: &str,
         Area::Share => crate::share::receive(inner, device_id, kind, plain),
         Area::Media => crate::media::receive(inner, device_id, kind, plain),
         Area::Settings => crate::settings_sync::receive(inner, device_id, kind, plain),
+        Area::Account => crate::account::receive(inner, device_id, kind, plain),
     }
 }
 
@@ -111,6 +115,7 @@ pub(crate) fn command(inner: &crate::client::Inner, area: Area, device_id: &str,
         Area::Share => crate::share::command(inner, device_id, command),
         Area::Media => crate::media::command(inner, device_id, command),
         Area::Settings => crate::settings_sync::command(inner, command),
+        Area::Account => crate::account::command(inner, command),
     }
 }
 

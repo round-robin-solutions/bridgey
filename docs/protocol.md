@@ -3149,6 +3149,278 @@ kept (Resuming files). After a `cancel`, or when a machine is forgotten, partial
 A sender that compares very large files sends an empty `same` every minute, because a receiver ends a batch after an hour
 without a request.
 
+## Draft: Accounts and Continue with Tailscale (`account_draft1`)
+
+Status: **Draft, edition only.** Off until the person turns on an account or Continue with Tailscale. One implementation,
+`rust/proto/src/account/`, called by every platform; vectors in `protocol/test-vectors/account-v1.json`, written by
+`protocol/tools/account_vectors.py`, which shares no code with it.
+
+A person's own devices keep a signed list of each other. The devices decide who is on it: every change is signed by a device
+on the list or by the recovery key, and every device checks every signature. An account carries the list between devices in a
+locked box on a server that cannot open it. Continue with Tailscale uses no server: the list goes from device to device, and a
+computer asks its own Tailscale whether a new device belongs to the same person. In both, a person compares the six digits.
+
+`features.update` gains `account_draft1`, set only while the device is on a list, joining, waiting for a check or trusted by
+one device, and never to a server or a guest.
+
+### Words
+
+- **Device**: an identity made at first run: device ID and P-256 identity key, as pinned at pairing.
+- **List**: a set of signed entries. **Listed**: on the list by the rules in [Who is listed](#who-is-listed). **Entry ID**: 32 bytes, SHA-256.
+- **Scope**: `all` (All my devices, the default) or `device` (Only this device).
+- **Box**: the list, settings and per-device data, locked with the **box key** of the current **epoch**.
+
+### Entries
+
+Big-endian integers. No optional or trailing bytes: a reader refuses anything that is not exactly this.
+
+```
+entry   = u16 length || body || u16 length || signature
+signed  = "bridgey-account-entry-v1" 0x00 || body
+id      = SHA-256(signed)                         (the signature is not part of the ID)
+body    = 0x01 || type u8 || signer || at u64 (Unix ms) || n u8 || n * id (ascending, no repeats, at most 16) || fields
+signer  = 0x00                                    a start entry: the device in its own fields
+        | 0x01 || id of the entry that put the signer on the list (start, add or reset)
+        | 0x02 || id of the entry that set the recovery key (recovery or reset)
+device  = device ID (16 bytes) || identity key (65, uncompressed P-256) || seal key (32, X25519) || write key (32, Ed25519)
+          || platform u8 || u8 length || name (UTF-8, 1 to 64 bytes)
+platform: 1 android, 2 ios, 3 macos, 4 windows, 5 linux. There is no number for a server or the bridgey command.
+newkey  = epoch u32 || SHA-256("bridgey-account-key-id-v1" 0x00 || box key)
+recovery= sign key (32, Ed25519) || seal key (32, X25519) || write key (32, Ed25519)
+target  = SHA-256("bridgey-account-device-v1" 0x00 || device ID || identity key)
+```
+
+| Type | Number | Signer | Fields |
+| --- | --- | --- | --- |
+| `start` | 1 | itself | device, 16 random bytes, newkey (epoch 1). No earlier entries. Its ID names the list |
+| `add` | 2 | device, recovery | device, `via` u8: 1 account, 2 tailscale, 3 recovery (3 exactly when the recovery key signs) |
+| `remove` | 3 | device | target, newkey, or 36 zero bytes when a device removes itself |
+| `check` | 4 | device, a computer | target |
+| `recovery` | 5 | device, recovery | recovery |
+| `reset` | 6 | recovery | device, 16 random bytes, newkey, recovery |
+| `key` | 7 | device | newkey |
+| `settle` | 8 | device | ID of a `recovery` entry (32) |
+
+- `n * id` are the newest entries the signer had (its **heads**). Everything they lead back to is what it had **seen**.
+- Devices sign with the identity key: ECDSA P-256 with SHA-256, DER, as in `pairing.confirm`. The recovery key signs with Ed25519.
+- `at` is only shown. No rule reads it, so a wrong clock changes nothing.
+- Limits: 32,768 bytes of entries, 20 listed devices. From 28,672 bytes the core refuses to sign an `add` (`full`): start a
+  clean list with the recovery key.
+- An entry with a version or type this build does not know refuses the whole list with `newer`. It is never skipped.
+
+### Who is listed
+
+Merging is the union of the entries that pass these checks. Order of arrival never matters, except for two clean lists (rule 7).
+
+1. **Complete.** Every entry it names is present. (A `reset` may name entries that are gone.)
+2. **Signed** by the key of the entry it names as signer.
+3. **Allowed.** The signer was listed in what the entry had seen. This is worked out once, from the entry's own past, so nothing
+   that arrives later can make a bad entry good.
+4. **A removal always counts** and names a device (ID and key). It takes that device off unless the entry adding it had seen
+   the removal. So a removal beats an add it did not know about, whoever signed that add, and adding a removed device again
+   works only on a device that knows of the removal.
+5. **It cancels what the removed device did** that the remover had not seen: its adds, checks, keys and recovery keys, and
+   whatever rests on those. Its own removals still count, with one exception: they do not touch an entry whose signer already knew that this
+   device was removed. So a stolen device can take others off once, never again after they are added back.
+6. **`via: tailscale` needs a `check`** if the list the approver had seen contained a computer other than the new device. Until then the
+   device is **waiting**: not listed, and it can sign nothing.
+7. **`reset` starts a clean list** with one device. Only entries that had seen it count, it needs the recovery key in force, and it sets a new one. Every other device is off the
+   list and has to join again (see [Flows](#flows-message-by-message)). A second reset that has not seen the first is refused and reported as `conflict`.
+8. **Two listed entries for one device ID with different keys** list neither until one is removed.
+   Two for the same device count once: the entry that had seen the other, else the one with the lower ID.
+9. **Recovery keys in force.** The first one on a list is in force at once. One made later by a device is **new**: it works, and the older one keeps working beside it, until a `settle`.
+   A listed device other than its maker signs the `settle`, by itself, once it has shown the notice for 7 days by its own clock. Then the older key is dead. Removing the maker first ends the new key instead.
+   A replacement signed by the old key itself (`recovery.new` with `oldKey`) ends the old one at once: for a paper copy someone else has seen.
+10. **A dead recovery key** signs nothing, and an entry it signed that the settling device had not seen is void, so it cannot backdate one. The box is no longer locked to it.
+    With one device on the list nothing settles: both keys work until a second device has been there for 7 days.
+
+    Why: a thief with an unlocked phone and its PIN can make a new recovery key, but cannot end the owner's with it. The owner types the old key on another device, or removes the phone on one.
+    If the box is gone or no longer opens with the owner's key, the way back is an older version from the service (`restore` with `clean`), then the service's "start fresh" and `box.gone`.
+11. **Box key in force:** of the counted entries with a newkey, the highest epoch, then the lowest key ID. An epoch is exactly one more than the highest the signer had seen.
+    If any removal was not seen by the entry that made it, a listed device signs a `key` entry before the next box write.
+
+Rule 11's last line is why `key` exists: after two removals at once, each side's new key is still known to the device the other side removed.
+
+### Comparing two lists, and going back
+
+Two lists are the same exactly when their heads are the same. `relation` in answers is what the other copy was:
+
+| `relation` | Means | The core |
+| --- | --- | --- |
+| `same` | Same entries | nothing |
+| `ahead` | It has more | takes them |
+| `behind` | It has less | keeps ours, `write: true` for a box |
+| `both` | Each has something | merges, `write: true` |
+
+- Nothing is ever dropped because another copy lacks it. An old box replayed by a server therefore changes nothing on a device that has state.
+- `rolledBack: true`: the box lacks entries that an earlier box from this server had. Write ours back. Show nothing the first time; if it happens again within a day
+  say that the account on the server went back.
+- A different first entry is `other_list`: refused. Never replace a list with it.
+- A device restored with the recovery key alone has nothing to compare with. It shows the devices and `lastChange` first, and stays `unconfirmed` until it
+  has compared with a listed device.
+
+### Box and keys
+
+```
+box      = header || nonce (12) || AES-256-GCM(k, nonce, plaintext, aad = header)
+header   = "BRGB" || 0x01 || epoch u32 || key ID (32) || n u8 || n * wrap
+wrap     = tag (8) || enc (32) || sealed (48)
+k        = HKDF-SHA256(box key, salt "", info "bridgey-account-box-v1", 32)
+tag      = SHA-256("bridgey-account-wrap-v1" 0x00 || seal key || key ID)[0..8]
+enc, sealed = HPKE (RFC 9180) base mode, X25519 / HKDF-SHA256 / AES-256-GCM, info = "bridgey-account-wrap-v1" 0x00 || epoch || key ID, aad "", box key
+plaintext= sections: tag u8 || u32 length || bytes.  1 list ID (32) and entries, 2 settings (JSON), 3 own (JSON), 0 zeros up to a multiple of 4,096
+```
+
+- One wrap for each listed device and each recovery key in force. A waiting or `device` device has none.
+- At most 65,536 bytes. If it does not fit, `own` data is left out, oldest first. Entries and settings always fit.
+- The reader takes the box only if the list inside is valid, belongs to its own list, and names this key ID as the key in force. A box locked with any other key is refused, whoever wrapped it.
+- An unknown section is kept and written back.
+
+Each device makes 32 random bytes, its **seed**, when it starts or joins. Seal key: HPKE DeriveKeyPair of `HKDF(seed, salt "bridgey-account-device-v1", info "seal", 32)`.
+Write key: Ed25519 from the seed `HKDF(..., info "write", 32)`. Neither is the identity key, so the service never sees that one.
+
+**Settings**: a JSON object, key to signed record. The same in the box and in `account.list`.
+
+```
+{"files.folder_conflict": {"v":1, "value":"merge", "changedAt":1800000000000, "version":3, "by":"<entry ID>", "sig":"<signature>"}}
+
+signed = "bridgey-account-setting-v1" 0x00 || list ID (32) || by (32) || changedAt u64 || version u64
+         || u8 length || key || value: 0x00 false, 0x01 true, 0x02 || u8 length || text
+```
+
+- `by` is the entry that put the changing device on the list, `sig` its identity key over `signed` (as for an entry, base64url). About 230 bytes a record.
+- **Rule: a record counts only while the entry in `by` lists a device.** An entry that was taken off never lists anyone again, and adding the device back makes a new entry. So a signer that is listed now
+  was listed when it signed, and nothing depends on a time the signer wrote.
+- **So a removed device's settings all stop counting, also the honest ones from before**, because nobody can tell those from ones it backdates. What must survive is signed again: the device that signs a `remove` signs again,
+  with the same value and `changedAt` and `version` one higher, each record of the removed device that it holds. For a device that left by itself, the one that signs the next `key` does it. After a clean list, the device that started it does it for all.
+  Nobody else signs another device's value again: a device that had not heard of the removal could otherwise pass on a value made by the thief.
+- Until the new signatures arrive, a device keeps the value it has. A record that stops counting never changes a setting by itself; only a record that counts does.
+- What this loses: a change the removed device made that the remover never received. The setting goes back to the last value the remover had.
+- Winner between two that count: later `changedAt`, then higher `version`, then the larger `by`. More than a year ahead of this clock is dropped.
+- Known keys take only their own values. An unknown key is kept and passed on if it is 1 to 64 of `a-z 0-9 . _` and its value is a boolean or 1 to 64 of `a-z 0-9 _` starting with a letter. At most 64 records.
+- A `v` this build does not know: the record is kept and passed on, not applied, and never wins here.
+
+**Own**: per device, at most 4,096 bytes, signed by that device over
+`"bridgey-account-own-v1" 0x00 || target || changedAt u64 || JSON`. Only these fields:
+
+```
+{"name": "...", "switches": {"<device ID>": {"<feature key>": true}}, "apps": {"<package name>": false}, "keeps": {"<setting key>": "merge"}}
+```
+
+`keeps` holds only the settings this device keeps different from the shared value, checked like a setting's value. Receivers show it and never apply it.
+
+### Recovery key
+
+- 16 random bytes, then 12 bits of check: 140 bits as 28 characters of Crockford base32, shown as seven groups of four: `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`.
+- Check: the first 12 bits of `SHA-256("bridgey-recovery-check-v1" 0x00 || the 16 bytes)`.
+- Reading: any case; spaces and hyphens ignored; `O` is 0, `I` and `L` are 1; `U` is refused. Errors: `length`, `characters`, `check`.
+- `HKDF-SHA256(16 bytes, salt "bridgey-recovery-v1", info "sign" | "seal" | "write", 32)`: Ed25519 seed, HPKE DeriveKeyPair input, Ed25519 seed (the service's recovery writer).
+- No slow hash: 128 random bits cannot be guessed, unlike a password.
+- The core returns it once, as `recoveryKey`. The app keeps it in memory for that screen, checks the last four itself, then sends `recovery.saved`.
+
+### Flows, message by message
+
+All `account.*` messages are encrypted session messages behind `account_draft1`, at most 45,056 bytes of JSON, `version: 1`, base64url without padding. A device shows the key only
+while it is on a list, joining or waiting, and never to a server or guest.
+
+| Kind | From, to | Plaintext |
+| --- | --- | --- |
+| `account.invite` | a listed device to one already paired | `{version, via}` |
+| `account.join` | the device that wants to join | `{version, via, platform, seal, write}` |
+| `account.joined` | the approver to it | `{version, scope: "all", "device" or "none", waiting?, helpers?: [{deviceId, key}]}` |
+| `account.list` | listed devices, both ways | `{version, list, heads, key, data, entries?, answer?, settings?, own?}`. `entries` starts with the list ID; `key` is the key ID it holds or null; `data` a digest of settings and own |
+| `account.key` | a listed device to another | `{version, epoch, key}` |
+
+**First device.** `start` with `via`. With an account: show `recoveryKey`, `recovery.saved`, then `box.write` and the service's `PUT` with `previous: null`.
+
+**A new device N and a listed device L.**
+
+1. N: `join.start`. Then the two pair as today, on the same network, over Tailscale, or by an invite `v: 2` when an account introduces them: N makes an invite with an
+   **empty name**, `request.make`, and `POST /v1/approvals`. (An invite cannot name an iPhone yet, so an iPhone joins on the same network or over Tailscale.)
+   - **Nothing is pushed.** N's screen asks the person to open Bridgey on a device they have, and polls its request every 3 seconds.
+   - L looks for a request (`GET /v1/approvals`) when Bridgey opens, when it reconnects to the network, and every 5 minutes while it runs. The library says when with the event `look`; Android and the Mac time it themselves.
+     Then `request.read`, and the approve screen before anything else. Yes there takes the invite and answers the service with `reply` `{"v":1}` (base64url); Not me declines.
+   - The invite lasts 10 minutes, less than the service's 15 minutes. At its `expiresAt` N deletes the request and shows "expired" with one button to ask again.
+   - On the Tailscale way the service plays no part. While it is on such a list, a computer looks every minute for the person's own devices that run Bridgey and are not paired, and shows what it finds.
+     The person picks one: nothing is dialled by itself.
+2. Six digits on both screens, yes on both.
+3. N: `join.paired` with L's ID and key. The answer has `account.join` to send. From now on N listens to L only.
+4. L: `receive`. `news` has `join_request`. L's person chooses the scope with the code; after the screen lock: `approve`.
+5. **All my devices:** L signs the `add` (a computer on the Tailscale way signs the `check` too, when its own Tailscale named N on this connection). `send` has `account.list`, `account.key` and
+   `account.joined` for N, and `account.list` for others.
+   **Only this device:** nothing is signed. `send` has `account.joined` with `scope: "device"`.
+6. N: `receive` each. It takes the list only from L, and only if both L and N are on it. `news` has `joined`.
+7. With an account, L writes the box. Its `writers` come from the list, so N may write from then on.
+
+**Waiting for a check.** `account.joined` has `waiting: true` and `helpers`, the computers that can check. N gets no list, no key and no names. Each computer looks for N on its own Tailscale every minute and
+connects, or N does. The session is only for `account.*`: everything else is off. The computer asks its Tailscale who is there, sends `vouched`, and hands over list, key and `account.joined`.
+
+**Joined over the local network, still waiting.** That network says nothing about whose device it is. While a device waits, each listed computer asks its
+Tailscale every minute for the person's own devices that are on, opens a short separate connection to each as a reconnect to the waiting device, and closes it once the key
+is proved and Tailscale has answered. Afterwards the new device sends `account.join` again when the two next connect, and is handed the list.
+
+Nothing announces that a device is joining. A computer lists the person's own unpaired devices by their Tailscale names, and the person picks one.
+
+**A device already paired.** `account.invite` is the one message sent to, and taken by, a device that does not show `account_draft1`: older versions ignore it. The app offers each one when a list starts. L: `invite.paired`, sends `account.invite`. D shows the question, Not me and Add. Add: `invite.answer`, sends `account.join`. L signs the `add` without a second yes, since its
+person chose D and compared a code before. Nothing is signed before D's yes. On the Tailscale way rule 6 applies.
+
+**Not me.** L sends `account.joined` with `scope: "none"` and N stops joining. A paired device that says no to an invitation sends the same to L, which does not ask again.
+N gives up by itself 10 minutes after it began.
+
+**Trust on all my devices.** `approve` again with `scope: "all"` for a `device` record. N has to be connected. No new code.
+
+**Every connection between listed devices.** Each sends `connected` for the other: `account.list` with heads only. Different heads: each sends its entries. A device without the key in force is sent `account.key`.
+Then settings and own data. Do this before other features start on that connection.
+
+**Remove.** `remove` signs it with a new box key. `trust.removed` names the device: forget it and close its connection. Send the list to connected devices and write the box. A recovery key it made that is
+still new ends with it.
+
+**A new recovery key was made elsewhere.** `news` has `recovery_changed` with `by` and `endsAt`, and `status.recoveryNotice` stays until then. Every device shows it: who made it, and that the old key stops on that day. The one action besides closing it is
+Remove for that device. The app calls `status` at least once a day, which is when the core settles it.
+
+**Restore with the recovery key.** `GET /v1/box`, then `restore` without `accept`: show `devices` and `lastChange`. After a yes, `restore` with `accept: true` and `PUT` the `write` in the answer. On any failure throw the answer away, state included, and start with a
+new `GET`. `clean: true` starts a clean list with this device alone.
+
+**After a clean list**, every other device goes to `reset`: it drops the records the old list made, keeps the ones a code made, and joins again like a new device. So someone holding a stolen recovery key can cut devices
+off with it, but a clean list never makes a device trust a new one.
+
+**Leave.** `leave` signs a removal of this device when it can, then forgets the list and box key. Direct pairings stay.
+
+### What a device does with the list
+
+1. For each device that was taken off: forget the pairing with that ID **and key**, whatever made it, and close the connection. Once: a
+   person may pair it again for this device alone, and that pairing stays until something new takes the device off.
+2. For each listed device it does not know: a pairing pinned to the listed key, with the ordinary defaults, but `screen_draft1`,
+   `screen_control_draft1`, `phone_control_draft1`, `remote_input_draft1`, `mac_actions_draft1` and unattended access off for it until the
+   person turns them on here.
+3. A device it is paired with already keeps its switches. If its pinned key is another one, nothing changes: a list never replaces a
+   key a person confirmed.
+4. A pairing the list made goes when the device is no longer listed. One a code made stays, unless rule 1 names it.
+
+### Who is there, over Tailscale
+
+`rust/proto/src/tailnet.rs`, shared with the `bridgey` command. A listed computer asks its own Tailscale `status` and `whois` about
+the address of a live connection whose other end has just proved the waiting device's key. It signs a `check` only when all of this holds: the
+connection runs between two Tailscale addresses, the near one its own; the answer is about the far one; neither is shared or
+tagged; both belong to the same user; and the system is the one the device says it is. No answer, a late one or an odd one refuses.
+
+### Finding each other for the first time
+
+Two listed devices that never met have no pair secret from `connect.setup`. They use
+`HKDF-SHA256(X25519(own seal key, the other's seal key), salt "bridgey-account-pair-v1", info idLow 0x00 idHigh, 32)`. Neither the server nor
+another listed device can work it out. It only finds the other device and seals the signalling: the session still checks both identity keys.
+
+### Why these choices
+
+| Choice | Reason |
+| --- | --- |
+| ECDSA P-256 for entries, by the identity key | It is the key a person confirmed with the code, and Android Keystore and the other stores already hold it |
+| Ed25519 for the recovery key and the writers | Its key pair comes from 32 derived bytes, and ring, which checks updates with it, takes them |
+| HPKE (RFC 9180) for wrapping the box key, from the `hpke` crate | A device that was away and a key on paper have to open a new box key without being there. ring has no Diffie-Hellman with a stored key; a standard with test vectors beats putting one together |
+| AES-256-GCM and HKDF-SHA256 for the box | As for sessions and sealed signalling. The key ID in the authenticated header ties the box to one key |
+| Fixed binary entries | One way to write each entry, so an ID is the same everywhere and nothing depends on a JSON writer |
+| No slow hash for the recovery key | 128 random bits. A slow hash helps passwords, and no password opens anything here |
+
 ## Compatibility
 
 Adding optional fields or message types is backward compatible. Changing field

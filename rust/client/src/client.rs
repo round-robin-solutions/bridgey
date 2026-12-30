@@ -174,6 +174,8 @@ struct Live {
     /// The person confirmed the code as a guest link, for this many seconds.
     guest: Option<u64>,
     watch: Option<mpsc::UnboundedSender<Outcome>>,
+    /// The other end's address and this one's, once authenticated.
+    addresses: Option<(SocketAddr, Option<SocketAddr>)>,
 }
 
 #[derive(Debug)]
@@ -303,6 +305,8 @@ pub(crate) struct Inner {
     guests: Mutex<HashMap<String, guest::Usage>>,
     guest_clock: Mutex<guest::Clock>,
     state: Mutex<State>,
+    /// The person's own list of devices (account.rs).
+    pub(crate) account: crate::account::State,
     events: EventQueue,
     ids: AtomicU64,
     pub(crate) stopped: AtomicBool,
@@ -376,6 +380,7 @@ impl Client {
             guests: Mutex::new(HashMap::new()),
             guest_clock: Mutex::new(guest::Clock::new(now_ms(), guest::counter_ms(), seen)),
             state: Mutex::new(State::default()),
+            account: Default::default(),
             events: EventQueue::new(config.event_capacity),
             ids: AtomicU64::new(1),
             stopped: AtomicBool::new(false),
@@ -414,6 +419,7 @@ impl Client {
         inner.load_partials();
         inner.sends_load();
         crate::phone_files::load(&inner);
+        inner.account_start();
         let trusted: Vec<String> = inner.trust.lock().unwrap().all().iter().map(|d| d.device_id.clone()).collect();
         for id in trusted {
             inner.ensure_loop(&id);
@@ -703,7 +709,13 @@ impl Client {
         if self.inner.trust.lock().unwrap().get(device_id).is_some_and(|d| d.guest) {
             return self.inner.remove_guest(&device_id.to_ascii_lowercase(), false);
         }
-        self.inner.remove_device(device_id, "forgotten").map(|_| ())
+        let listed = self.inner.trust.lock().unwrap().get(device_id).is_some_and(|d| d.account.is_some());
+        self.inner.remove_device(device_id, "forgotten")?;
+        if listed {
+            // On this device alone: the list would bring it back otherwise.
+            self.inner.account_run(&json!({"op": "forget", "deviceId": device_id}));
+        }
+        Ok(())
     }
 
     /// Sends text to a connected device's clipboard. The result arrives as `ClipboardSent` with the request ID.
@@ -1246,6 +1258,7 @@ impl Client {
 
     /// The network changed: try every trusted device that is not connected again, from the fast delays.
     pub fn network_changed(&self) {
+        self.inner.account_ask_host_to_look();
         let node = self.inner.connect.lock().unwrap().node.clone();
         if let Some(node) = node {
             let _guard = self.inner.rt.enter();
@@ -1267,6 +1280,9 @@ impl Client {
     pub fn phone(&self, area: crate::phone::Area, device_id: &str, command: &Value) -> Value {
         if self.inner.check().is_err() {
             return crate::phone::error("stopped");
+        }
+        if area == crate::phone::Area::Account {
+            return crate::account::command(&self.inner, command);
         }
         let id = device_id.to_ascii_lowercase();
         // Settings are about every device at once.
@@ -1441,7 +1457,8 @@ impl Inner {
 
     pub(crate) fn policy_for(&self, device_id: &str) -> FeatureMap {
         let defaults = self.defaults.read().unwrap().clone();
-        let mut policy = match self.trust.lock().unwrap().get(device_id) {
+        let device = self.trust.lock().unwrap().get(device_id).cloned();
+        let mut policy = match &device {
             Some(d) if d.guest => {
                 // The guest list, whole: none of the capabilities below are added to it. In the grace period nothing
                 // new starts, so files and links read off.
@@ -1460,6 +1477,12 @@ impl Inner {
             Some(d) => d.policy(&defaults),
             None => defaults,
         };
+        // The person's own list: only while this device has something to do with one, and only to their own devices.
+        let account = self.account_shows() && device.as_ref().is_some_and(|d| self.account_eligible(d));
+        policy.set(bridgey_connect_proto::account::FEATURE, account);
+        if device.is_some_and(|d| d.waiting()) {
+            return policy;
+        }
         // A capability: this device understands guest.* messages.
         policy.set(guest::FEATURE, self.shows_guests());
         // A capability, not a setting: this client reads binary frames whenever it supports them.
@@ -1479,6 +1502,46 @@ impl Inner {
             policy.limit(only);
         }
         policy
+    }
+
+    /// The list took a device off (account.rs): the same as forgetting it, less telling the list.
+    pub(crate) fn drop_device(&self, device_id: &str) {
+        if let Err(ClientError::Storage(e)) = self.remove_device(device_id, "forgotten") {
+            self.emit(Event::Error { text: format!("could not save trusted devices: {e}") });
+        }
+        self.sync_peers();
+    }
+
+    /// The two ends of a device's session: its address, and this device's on that connection.
+    pub(crate) fn session_addresses(&self, device_id: &str) -> Option<(SocketAddr, Option<SocketAddr>)> {
+        let st = self.state.lock().unwrap();
+        st.sessions.get(st.connected.get(device_id)?)?.addresses
+    }
+
+    pub(crate) fn waiting_devices(&self) -> Vec<String> {
+        self.trust.lock().unwrap().all().iter().filter(|d| d.waiting()).map(|d| d.device_id.clone()).collect()
+    }
+
+    /// Whether a paired device has been seen at this address.
+    pub(crate) fn knows_address(&self, ip: IpAddr) -> bool {
+        let text = host_text(ip);
+        self.trust.lock().unwrap().all().iter().any(|d| !d.waiting() && (d.addresses.iter().any(|a| a.host == text) || d.learned.iter().any(|a| a.a == text)))
+    }
+
+    /// A session that only finds out who is at an address (account.rs). The device's own session is left alone.
+    pub(crate) fn run_probe(&self, session: u64, stream: TcpStream, device_id: &str) {
+        let handle = session::spawn(session, stream, Role::Reconnect { device_id: device_id.into() }, self.arc());
+        self.register(session, handle, true, None, None, None);
+    }
+
+    /// Places where a device might be, for its reconnect loop. Its key decides whether it is.
+    pub(crate) fn try_addresses(&self, device_id: &str, addrs: &[SocketAddr]) {
+        if addrs.is_empty() {
+            return;
+        }
+        let found = Discovered { device_id: Some(device_id.into()), name: String::new(), platform: None, addrs: addrs.to_vec() };
+        self.state.lock().unwrap().discovered.insert(format!("tailnet:{device_id}"), found);
+        self.ensure_loop(device_id);
     }
 
     /// The session of a connected device, whatever its switches.
@@ -1509,7 +1572,7 @@ impl Inner {
         Ok((handle, id))
     }
 
-    fn send_policy(&self, device_id: &str) {
+    pub(crate) fn send_policy(&self, device_id: &str) {
         let (handle, remote) = {
             let st = self.state.lock().unwrap();
             let Some(s) = st.connected.get(device_id) else { return };
@@ -1544,7 +1607,7 @@ impl Inner {
     }
 
     fn register(&self, session: u64, handle: Handle, dialled: bool, attempt: Option<u64>, device_id: Option<String>, watch: Option<mpsc::UnboundedSender<Outcome>>) {
-        let live = Live { handle, device_id, dialled, authenticated: false, code_shown: false, replaced: false, attempt, guest: None, watch };
+        let live = Live { handle, device_id, dialled, authenticated: false, code_shown: false, replaced: false, attempt, guest: None, watch, addresses: None };
         self.state.lock().unwrap().sessions.insert(session, live);
     }
 
@@ -1726,7 +1789,7 @@ impl Inner {
         }
     }
 
-    fn ensure_loop(&self, device_id: &str) {
+    pub(crate) fn ensure_loop(&self, device_id: &str) {
         let mut st = self.state.lock().unwrap();
         // A share extension keeps only the devices it was asked for connected.
         if (self.manual && !st.wanted.contains(device_id)) || st.held.contains(device_id) {
@@ -1874,6 +1937,7 @@ impl Inner {
         let devices: Vec<Value> = trust
             .all()
             .iter()
+            .filter(|d| !d.waiting())
             .map(|d| {
                 json!({
                     "deviceId": d.device_id,
@@ -1887,6 +1951,8 @@ impl Inner {
                     "battery": st.battery.get(&d.device_id).map(|(level, charging)| json!({"level": level, "charging": charging})),
                     "away": d.pair_secret.is_some(),
                     "pairedBy": d.paired_by,
+                    "account": d.account_scope() == Some("all"),
+                    "accountScope": d.account_scope(),
                     "usualFeatures": !d.by_invite() || d.usual_features,
                     "guest": self.guest_json(d),
                     "ringing": st.ringing.contains(&d.device_id),
@@ -1917,6 +1983,7 @@ impl Inner {
             "port": self.port(),
             "allowPairingSeconds": armed,
             "invite": st.invite.as_ref().map(crate::invite::Pending::to_json),
+            "account": self.account_snapshot(),
             "defaults": defaults.to_json(),
             "devices": devices,
             "nearby": nearby,
@@ -2120,10 +2187,13 @@ impl session::Host for Inner {
 
     fn authenticated(&self, auth: Authenticated) -> bool {
         let device = auth.device_id.clone();
+        if self.account_probed(auth.session, &device, auth.peer, auth.local) {
+            return false;
+        }
         let chosen = if auth.paired { self.state.lock().unwrap().sessions.get(&auth.session).and_then(|l| l.guest) } else { None };
         let is_guest = chosen.is_some() || (!auth.paired && self.trust.lock().unwrap().get(&device).is_some_and(|d| d.guest));
         let tunnelled = self.connect.lock().unwrap().tunnels.contains_key(&auth.session);
-        if is_guest && (tunnelled || !guest::same_network(auth.peer.ip(), auth.local)) {
+        if is_guest && (tunnelled || !guest::same_network(auth.peer.ip(), auth.local.map(|a| a.ip()))) {
             if auth.paired {
                 let attempt = {
                     let mut st = self.state.lock().unwrap();
@@ -2173,6 +2243,7 @@ impl session::Host for Inner {
             let (attempt, watch) = match live {
                 Some(l) => {
                     l.authenticated = true;
+                    l.addresses = Some((auth.peer, auth.local));
                     l.device_id = Some(device.clone());
                     (l.attempt, l.watch.clone())
                 }
@@ -2186,6 +2257,9 @@ impl session::Host for Inner {
             }
             (attempt, watch)
         };
+        if auth.paired {
+            self.account_paired(&device, &auth.identity_key);
+        }
         let host = host_text(auth.peer.ip());
         let port = if auth.dialled { auth.peer.port() } else { self.listening_port_of(&device, auth.peer.ip()) };
         let address = KnownAddress { host, port, source: if auth.dialled { "outbound" } else { "inbound" }.into(), last_seen_ms: now_ms() };
@@ -2202,6 +2276,7 @@ impl session::Host for Inner {
                     platform: auth.invited.clone().or_else(|| self.platform_hint(&device)),
                     paired_by: auth.invited.as_ref().map(|_| "invite".to_string()),
                     usual_features: false,
+                    account: None,
                     identity_key: auth.identity_key.clone(),
                     protocol: 2,
                     paired_at_ms: now_ms(),
@@ -2241,11 +2316,14 @@ impl session::Host for Inner {
             let seconds = end.saturating_sub(self.guest_now()).div_ceil(1_000).clamp(1, guest::MAX_MS / 1_000);
             auth.handle.send_encrypted(guest::STATE, guest::state_payload(seconds).into_bytes(), crate::crypto::uuid4());
         }
+        let waiting = self.trust.lock().unwrap().get(&device).is_some_and(TrustedDevice::waiting);
         if auth.paired {
             self.emit(Event::TrustChanged { device_id: device.clone(), name: auth.name.clone(), trusted: true });
             self.emit(Event::PairingFinished { pairing: attempt.unwrap_or(auth.session), device_id: Some(device.clone()), name: Some(auth.name.clone()), ok: true, reason: "paired".into() });
         }
-        self.emit(Event::Connected { device_id: device.clone(), name: auth.name });
+        if !waiting {
+            self.emit(Event::Connected { device_id: device.clone(), name: auth.name });
+        }
         let tunnel = self.connect.lock().unwrap().tunnels.get(&auth.session).cloned();
         let node = self.connect.lock().unwrap().node.clone();
         if let (Some(tunnel), Some(node)) = (tunnel, node.as_ref()) {
@@ -2322,6 +2400,9 @@ impl session::Host for Inner {
                     self.send_addresses(&device_id);
                 }
                 self.phone_features_changed(&device_id);
+                // Before other features find their feet: a list that says a device is gone counts from here on.
+                self.account_ready(&device_id);
+                self.account_check_waiting();
                 self.sends_ready(&device_id);
             }
             session::Event::Battery { device_id, level, charging } => {
@@ -2474,7 +2555,7 @@ impl Inner {
         }
         if let Some(id) = disconnected {
             crate::phone::disconnected(self, &id);
-            if !live.replaced {
+            if !live.replaced && !self.waiting_devices().contains(&id) {
                 self.emit(Event::Disconnected { device_id: id.clone(), reason });
             }
             if let Some(n) = loop_notify {
@@ -2627,12 +2708,12 @@ impl Inner {
 
     /// Deletes a device's pin, switches, addresses and partial files, and closes its sessions. Returns its name.
     fn remove_device(&self, device_id: &str, why: &'static str) -> Result<String, ClientError> {
-        let (removed, name, saved) = {
+        let (removed, name, saved, waiting) = {
             let mut trust = self.trust.lock().unwrap();
-            let name = trust.get(device_id).map(|d| d.name.clone()).unwrap_or_default();
+            let (name, waiting) = trust.get(device_id).map(|d| (d.name.clone(), d.waiting())).unwrap_or_default();
             let removed = trust.remove(device_id);
             let saved = if removed { trust.save(self.storage.as_ref()) } else { Ok(()) };
-            (removed, name, saved)
+            (removed, name, saved, waiting)
         };
         if !removed {
             return Err(ClientError::UnknownDevice);
@@ -2657,7 +2738,10 @@ impl Inner {
         }
         crate::phone::forgotten(self, &id);
         self.sends_forget(&id);
-        self.emit(Event::TrustChanged { device_id: id, name: name.clone(), trusted: false });
+        // The host never saw a device that waited for a check.
+        if !waiting {
+            self.emit(Event::TrustChanged { device_id: id, name: name.clone(), trusted: false });
+        }
         // It is untrusted in memory and its sessions are closed whatever the disk did; the caller still hears about it.
         saved.map_err(ClientError::Storage)?;
         Ok(name)

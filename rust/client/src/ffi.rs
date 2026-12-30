@@ -157,6 +157,9 @@ pub enum BridgeyEventKind {
     GuestEnded = 44,
     /// Settings that stay the same on a person's devices (BRIDGEY_PHONE_AREA_SETTINGS), as Sms; device_id is empty.
     Settings = 45,
+    /// The person's own list of devices (BRIDGEY_PHONE_AREA_ACCOUNT). name = what changed, text = JSON detail, device_id
+    /// when it is about one device. docs/session-client.md "Accounts" lists them. 56 to 59 are kept for it.
+    Account = 55,
 }
 
 /// Which of the phone's own features a `bridgey_phone` command is for.
@@ -182,6 +185,8 @@ pub enum BridgeyPhoneArea {
     Media = 8,
     /// Settings that stay the same on a person's devices (`settings_sync_draft1`). About all devices: device_id is empty.
     Settings = 9,
+    /// The person's own list of devices (`account_draft1`): pass an empty device ID.
+    Account = 10,
 }
 
 /// Bytes owned by the library: UTF-8, NUL-terminated for convenience, `len` without the NUL. `ptr` is NULL when
@@ -423,6 +428,7 @@ fn to_c(event: Event) -> BridgeyEvent {
                 crate::phone::Area::Share => K::Share,
                 crate::phone::Area::Media => K::Media,
                 crate::phone::Area::Settings => K::Settings,
+                crate::phone::Area::Account => K::Account,
             };
             (kind, 0, id, Some(device_id), Some(what), Some(json), None)
         }
@@ -1189,6 +1195,7 @@ pub unsafe extern "C" fn bridgey_phone(handle: u64, area: u32, device_id: *const
             7 => crate::phone::Area::Share,
             8 => crate::phone::Area::Media,
             9 => crate::phone::Area::Settings,
+            10 => crate::phone::Area::Account,
             _ => return give(crate::phone::error("invalid").to_string()),
         };
         let (Ok(Some(id)), Ok(Some(command))) = (arg(device_id), arg(command)) else { return give(crate::phone::error("invalid").to_string()) };

@@ -206,6 +206,9 @@ enum BridgeyEventKind
   BRIDGEY_EVENT_KIND_GUEST_ENDED = 44,
   // Settings that stay the same on a person's devices (BRIDGEY_PHONE_AREA_SETTINGS), as Sms; device_id is empty.
   BRIDGEY_EVENT_KIND_SETTINGS = 45,
+  // The person's own list of devices (BRIDGEY_PHONE_AREA_ACCOUNT). name = what changed, text = JSON detail, device_id
+  // when it is about one device. docs/session-client.md "Accounts" lists them. 56 to 59 are kept for it.
+  BRIDGEY_EVENT_KIND_ACCOUNT = 55,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -262,6 +265,8 @@ enum BridgeyPhoneArea
   BRIDGEY_PHONE_AREA_MEDIA = 8,
   // Settings that stay the same on a person's devices (`settings_sync_draft1`). About all devices: device_id is empty.
   BRIDGEY_PHONE_AREA_SETTINGS = 9,
+  // The person's own list of devices (`account_draft1`): pass an empty device ID.
+  BRIDGEY_PHONE_AREA_ACCOUNT = 10,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L

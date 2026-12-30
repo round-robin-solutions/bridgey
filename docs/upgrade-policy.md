@@ -65,6 +65,7 @@ build, pair again.
 | Clipboard history (phone) | Every item still in date, and every pinned item | 7 days, 500 items, 200 MB; pinned items stay |
 | Email accounts watched for codes (Mac) | Every account and its password | 10 accounts; on another Mac the passwords have to be typed again |
 | On-device code model, its paused download and the terms acceptance (Mac) | Always | None |
+| The person's own list of devices, its box key and shared settings (accounts, Continue with Tailscale) | Always. A version this build cannot read is kept and nothing starts again in its place | None |
 
 Not covered: the diagnostics logs (`diagnostics.json` on both, a bounded ring that may be reset),
 the update download cache, and Sparkle's own state. Connection health, the Mac's battery alert memory
@@ -272,3 +273,10 @@ The Linux app (from M1) writes these; it has no released build yet, so there is 
 | Interrupted transfers (rust/client, so Windows and iOS too, in their own storage) | keys `send-resume`, `send-confirming`, `folder-sends`, `folder-send-<id>`, `folder-receives`, `folder-receive-<id>`; `file-resume` records add `folder?` and `transfer?` | JSON: paths, names, sizes, change times, hashes and progress, never contents; 24 hours; a value this build cannot read is dropped | 1.2 | `migrations/client/send-resume.json`, `folder-journals.json` |
 | Settings | `~/.local/share/in.roundrobin.bridgey/settings.json` (0600) | camelCase JSON, one key per setting; a missing key reads as its default, a key of the wrong type falls back to its default on its own, unknown keys are ignored | Linux M1 | `settings.m1.json` (`linux/src/settings.rs`) |
 | Notification history (optional, off) | `notification-history.json` beside it (0600) | an array of notifications without codes or icons; 7 days, 200 items; a bad entry is dropped on its own | Linux M1 | (`linux/src/history.rs` tests) |
+
+### Accounts and Continue with Tailscale (every platform)
+
+| Store | Where | Shape | Introduced | Fixture |
+| --- | --- | --- | --- | --- |
+| Account state (v1) | The session client's storage, `account`, beside `identity` (Windows, Linux, iPhone). The Mac and Android keep the same text where they keep the identity key's data | JSON text from `rust/proto/src/account/engine.rs`: `version` 1, the signed list as it travels, box keys, this device's seed, settings and own data. A missing field has its default, an unknown one is ignored | 1.2 | `protocol/test-vectors/migrations/client/account.v1.json`, read by `migration_state_v1_is_read_whole` in `rust/proto/src/account/tests.rs` |
+| Trusted device, `account` | A field of each record in `trust` | `list` or `code`; absent for a device that is on no list. A device waiting for a check is never written: an older build would read it as trusted | 1.2 | `rust/client/src/trust.rs` tests |

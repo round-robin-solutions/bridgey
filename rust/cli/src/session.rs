@@ -576,13 +576,7 @@ fn complete(st: &mut State, spec: &Spec, events: &mpsc::UnboundedSender<Event>, 
     None
 }
 
-/// Control, format (bidi, zero-width, tags), separator and private-use characters cannot be shown safely.
-pub fn invisible(c: char) -> bool {
-    c.is_control()
-        || matches!(c,
-            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E000}'..='\u{F8FF}' | '\u{E0000}'..='\u{E007F}' | '\u{F0000}'..='\u{10FFFF}')
-}
+pub use bridgey_connect_proto::text::invisible;
 
 /// Text from a peer, safe for a terminal or a log line.
 pub fn printable(text: &str, max: usize) -> String {

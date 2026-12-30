@@ -934,16 +934,19 @@ fn tell(inner: &Inner, from: &str, changes: Changes) {
     phone::emit(inner, Area::Settings, "", "changed", 0, json!({}));
 }
 
-/// Hands this device's signed changes to the account core. The core and its `settings.put` and `own.put` come with rr/accounts:
-/// connect them here and call `list_changed` on its `settings`, `own`, `added`, `removed` and `status`. Until then no device is
-/// on a list, and there is never any work.
+/// Hands this device's changes to the list, which signs them and sends them on (account.rs). The list then answers with
+/// `list_changed`, where they are no longer new, so this comes to an end.
 fn give_to_list(inner: &Inner) {
     let work = with(inner, |e, _| e.list_work());
-    debug_assert!(work == ListWork::default(), "the account core is not connected yet");
+    if !work.put.is_empty() {
+        inner.account_change(work.put);
+    }
+    if let Some(keep) = work.keep {
+        inner.account_keeps(keep);
+    }
 }
 
 /// From the account core: what `data` says now, or None when this device is on no list.
-#[allow(dead_code)]
 pub(crate) fn list_changed(inner: &Inner, list: Option<ListData>) {
     let (changes, asking) = with(inner, |e, _| (e.list_changed(list, now_ms()), e.list_asking));
     if asking {

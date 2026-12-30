@@ -66,8 +66,9 @@ fn handle(id: u64) -> Option<Arc<Handle>> {
 pub fn command(id: u64, json_text: &str) -> String {
     guarded(|| {
         let Ok(cmd) = serde_json::from_str::<Value>(json_text) else { return error("not JSON") };
-        // Invites need no running node, so any handle (0) does.
-        if let Some(reply) = crate::invite::command(&cmd) {
+        // Invites, accounts and the Tailscale check need no running node, so any handle (0) does.
+        let reply = crate::invite::command(&cmd).or_else(|| bridgey_connect_proto::account::call::command(&cmd)).or_else(|| bridgey_connect_proto::tailnet::command(&cmd));
+        if let Some(reply) = reply {
             return reply.to_string();
         }
         let Some(h) = handle(id) else { return error("no such node") };

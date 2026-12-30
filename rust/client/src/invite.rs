@@ -54,7 +54,8 @@ impl Client {
     pub fn invite(&self, command: &Value) -> Value {
         let text = |key: &str| command[key].as_str().unwrap_or_default();
         let result = match command["op"].as_str().unwrap_or_default() {
-            "make" => self.make_invite(),
+            // An empty `name` leaves this device's out: a link the box service passes on says nothing about it.
+            "make" => self.make_invite(command["name"].as_str()),
             "accept" => self.accept_invite(text("link")),
             "cancel" => match command["id"].as_u64().is_some_and(|id| self.inner().end_invite(id, "cancelled")) {
                 true => Ok(json!({"ok": true})),
@@ -66,12 +67,12 @@ impl Client {
         result.unwrap_or_else(|e| json!({"ok": false, "error": e}))
     }
 
-    /// A new invite for one of the person's own devices. It replaces an earlier one, which stops working.
-    pub fn make_invite(&self) -> Result<Value, &'static str> {
+    /// A new invite for one of the person's own devices, with `name` in the link or else this device's. It replaces an earlier one, which stops working.
+    pub fn make_invite(&self, name: Option<&str>) -> Result<Value, &'static str> {
         let inner = self.inner();
         let url = inner.invite_service()?;
         let secret = bridgey_connect::invite::new_secret().ok_or("invalid")?;
-        let invite = Invite::new(secret, &url, &inner.device_name(), inner.platform(), now_ms()).ok_or("invalid")?;
+        let invite = Invite::new(secret, &url, &name.map(str::to_string).unwrap_or_else(|| inner.device_name()), inner.platform(), now_ms()).ok_or("invalid")?;
         let link = invite.link();
         let expires_at = invite.expires_s.saturating_mul(1000);
         let id = inner.begin_invite(invite, false);

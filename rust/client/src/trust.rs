@@ -175,6 +175,11 @@ pub struct TrustedDevice {
     /// The person chose Turn on the usual features for a device paired by an invite: it follows the defaults from then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub usual_features: bool,
+    /// On the person's own list (account.rs): `list` when the list brought it here, `code` when it was paired here before.
+    /// `device`: on no list, trusted through an account by this device alone (Only this device).
+    /// `waiting`: not on it, here only for `account.*` until a computer has checked it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// Paired for a while only (guest.rs). A record without the field is a permanent device.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub guest: bool,
@@ -224,6 +229,19 @@ impl TrustedDevice {
         self.paired_by.as_deref() == Some("invite")
     }
 
+    /// How far the person's yes went, for the snapshot: `all`, `device`, or nothing for an ordinary pairing.
+    pub fn account_scope(&self) -> Option<&'static str> {
+        match self.account.as_deref()? {
+            "list" | "code" => Some("all"),
+            "device" => Some("device"),
+            _ => None,
+        }
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.account.as_deref() == Some("waiting")
+    }
+
     /// The local policy for this device: defaults overlaid with its own switches. A guest gets the guest list only,
     /// whatever either says. A device paired by an invite has no defaults until the person turns on the usual features, and
     /// a server paired by one gets nothing at all.
@@ -235,7 +253,7 @@ impl TrustedDevice {
             }
             return map;
         }
-        if self.by_invite() && self.platform.as_deref() == Some("cli") {
+        if self.waiting() || self.by_invite() && self.platform.as_deref() == Some("cli") {
             return FeatureMap::all_off();
         }
         let mut map = if self.by_invite() && !self.usual_features { FeatureMap::all_off() } else { defaults.clone() };
@@ -294,7 +312,8 @@ impl TrustStore {
     }
 
     pub fn save(&self, storage: &dyn Storage) -> Result<(), String> {
-        let (guests, devices) = self.devices.iter().cloned().partition(|d| d.guest);
+        // A device that waits for a check is not trusted, and an older build would read it as if it were.
+        let (guests, devices) = self.devices.iter().filter(|d| !d.waiting()).cloned().partition(|d| d.guest);
         let record = TrustRecord { version: 1, devices, guests };
         storage.store("trust", &serde_json::to_vec(&record).unwrap())
     }
@@ -333,6 +352,9 @@ impl TrustStore {
             }
             device.addresses.truncate(ADDRESSES_PER_DEVICE);
             // A pairing again with the same identity keeps Connect away from home; a new identity sets it up again.
+            if old.identity_key == device.identity_key && device.account.is_none() {
+                device.account = old.account.clone().filter(|a| a != "waiting");
+            }
             if old.identity_key == device.identity_key && device.pair_secret.is_none() {
                 device.pair_secret = old.pair_secret.clone();
                 device.learned_port = old.learned_port;
@@ -441,6 +463,7 @@ mod tests {
             learned: vec![],
             paired_by: None,
             usual_features: false,
+            account: None,
             guest: false,
             expires_at: None,
             own_ends_at: None,
@@ -487,6 +510,26 @@ mod tests {
         assert_eq!(later.all().len(), 1, "the permanent device stays");
     }
 
+    /// Records from before accounts have no `account`, and one that waits for a check is never written down.
+    #[test]
+    fn a_record_without_an_account_loads_and_a_waiting_one_is_not_kept() {
+        let storage = MemoryStorage::default();
+        let (old, waiting) = (crypto::uuid4(), crypto::uuid4());
+        let record = |id: &str| serde_json::json!({"deviceId": id, "name": "x", "identityKey": "k", "protocol": 2, "pairedAtMs": 1});
+        storage.store("trust", serde_json::json!({"version": 1, "devices": [record(&old)]}).to_string().as_bytes()).unwrap();
+        let mut store = TrustStore::load(&storage, 0).unwrap();
+        assert_eq!(store.get(&old).unwrap().account, None);
+        let mut d: TrustedDevice = serde_json::from_value(record(&waiting)).unwrap();
+        d.account = Some("waiting".into());
+        let mut on = FeatureMap::all_off();
+        on.set("clipboard", true);
+        assert!(!d.policy(&on).get("clipboard"), "nothing until it is checked");
+        store.put(d);
+        store.save(&storage).unwrap();
+        let again = TrustStore::load(&storage, 0).unwrap();
+        assert!(again.get(&old).is_some() && again.get(&waiting).is_none());
+    }
+
     #[test]
     fn addresses_are_most_recent_first_and_bounded() {
         let mut d = TrustedDevice {
@@ -504,6 +547,7 @@ mod tests {
             learned: vec![],
             paired_by: None,
             usual_features: false,
+            account: None,
             guest: false,
             expires_at: None,
             own_ends_at: None,
