@@ -274,8 +274,8 @@ without banners** on Linux.
 
 On a Mac, click an alert to read it in full in the Alerts window. That window keeps nothing by default; **Keep alerts for 7
 days** in **Settings > Phone > Notifications** turns it on. Windows and Linux have the same switch, also off by
-default. A computer keeps the last 200 alerts at most and never a code, and turning the switch off deletes them. Windows encrypts them; Linux
-does not. A reply that could not be sent from a Mac comes back as a notification with its text and **Copy**.
+default. A computer keeps the last 200 alerts at most, and turning the switch off deletes them. Windows and Linux never keep a
+code. Windows encrypts the alerts; Linux does not. A reply that could not be sent from a Mac comes back as a notification with its text and **Copy**.
 
 ### Focus and Do Not Disturb with a Mac
 

@@ -235,10 +235,10 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Keep notification history" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Turning this off deletes it" Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="Keep alerts for 7 days" Style="{StaticResource BrandBody}" />
+                                <TextBlock Text="Turning this off deletes them" Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.NotificationHistory, Mode=TwoWay}" AutomationProperties.Name="Keep notification history" AutomationProperties.AutomationId="NotificationHistory" />
+                            <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.NotificationHistory, Mode=TwoWay}" AutomationProperties.Name="Keep alerts for 7 days" AutomationProperties.AutomationId="NotificationHistory" />
                         </Grid>
                     </Border>
                     <Border Style="{StaticResource Row}">

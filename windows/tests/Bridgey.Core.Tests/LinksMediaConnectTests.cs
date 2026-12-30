@@ -118,10 +118,10 @@ public sealed class LinksMediaConnectTests
         var model = Connected();
         Assert.Contains($"connect True {Edition.ConnectControlUrl}", _client.Calls);
         _client.Emit(new BridgeyEvent(BridgeyEventKind.ConnectState, 0, 0, null, null, "unreachable", "[]"));
-        Assert.Equal("Round Robin's service can't be reached. Your local and private networks still work.", model.ConnectStatus);
+        Assert.Equal("The Round Robin service can't be reached", model.ConnectStatus);
         model.Settings.ConnectAway = false;
         Assert.Contains("connect False " + Edition.ConnectControlUrl, _client.Calls);
         _client.Emit(new BridgeyEvent(BridgeyEventKind.ConnectState, 0, 0, null, null, "off", "[]"));
-        Assert.StartsWith("Off.", model.ConnectStatus);
+        Assert.Equal("Off", model.ConnectStatus);
     }
 }

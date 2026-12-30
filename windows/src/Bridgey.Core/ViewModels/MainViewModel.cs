@@ -171,12 +171,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>What Settings > Away from home says about the connection.</summary>
     public string ConnectStatus => _connectState switch
     {
-        "online" => "Online. Your devices can reach this PC from any network.",
-        "connecting" => "Connecting to Round Robin's service…",
-        "unreachable" => "Round Robin's service can't be reached. Your local and private networks still work.",
-        "disabled" => "Devices on your private networks can reach this PC.",
-        "unavailable" => "Not available on this PC right now.",
-        _ => "Off. Devices connect only on the same network.",
+        "online" => "On. Your devices can reach this PC from other networks.",
+        "connecting" => "Connecting…",
+        "unreachable" => "The Round Robin service can't be reached",
+        "disabled" => "On for your private networks only",
+        "unavailable" => "Not available on this PC right now",
+        _ => "Off",
     };
 
     /// <summary>A link from a device, waiting for Open or Dismiss.</summary>
