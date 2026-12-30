@@ -481,22 +481,33 @@ public sealed partial class PhoneFilesViewModel : ObservableObject
 
     // MARK: Downloads and uploads
 
+    /// <summary>How many items one download may name (docs/protocol.md, Phone files); a larger selection goes in parts.</summary>
+    private const int MaxDownload = 100;
+
     /// <summary>Downloads the chosen items (files and folders) into <paramref name="folder"/>, or the receive folder.</summary>
     public void Download(IReadOnlyList<PhoneFileItem> items, string? folder = null)
     {
+        foreach (var part in items.Where(i => i.Ref is not null).Chunk(MaxDownload))
+        {
+            if (!DownloadPart(part, folder)) return;
+        }
+    }
+
+    private bool DownloadPart(PhoneFileItem[] items, string? folder)
+    {
         var refs = new JsonArray();
-        foreach (var item in items.Where(i => i.Ref is not null).Take(100)) refs.Add(item.Ref!.DeepClone());
-        if (refs.Count == 0) return;
+        foreach (var item in items) refs.Add(item.Ref!.DeepClone());
         var command = new JsonObject { ["op"] = "download", ["items"] = refs };
         if (folder is not null) command["folder"] = folder;
         var answer = Command(command);
         if (!Bool(answer?["ok"]) || Str(answer?["requestId"]) is not { } id)
         {
             Notice = Str(answer?["error"]) == "not_connected" ? $"{_nameOf(_phone ?? "")} isn't connected." : "That can't be downloaded.";
-            return;
+            return false;
         }
-        var title = items.Count == 1 ? items[0].Name : $"{items.Count} items";
+        var title = items.Length == 1 ? items[0].Name : $"{items.Length} items";
         Activities.Insert(0, new FileActivity(this, id, true, _phone!) { Title = title, Text = $"Preparing on {PhoneName}" });
+        return true;
     }
 
     /// <summary>Adds files from this PC to the folder being browsed.</summary>
