@@ -28,6 +28,9 @@ public sealed partial class SettingsPage : UserControl
         };
     }
 
+    /// <summary>The key of the section on screen.</summary>
+    public string? Current => (SectionList.SelectedItem as SettingsSection)?.Key;
+
     /// <summary>Opens one section (used by the notification area menu and tests).</summary>
     public void Show(string key)
     {
@@ -48,7 +51,7 @@ public sealed partial class SettingsPage : UserControl
     }
 
     private IEnumerable<FrameworkElement> SectionPanels() =>
-        new FrameworkElement[] { ThisPc, DevicesSection, AwaySection, ClipboardSection, NotificationsSection, CallsSection, MessagesSection, FilesSection, MediaSection, RemoteSection, PrivacySection, UpdatesSection, GeneralSection, AboutSection };
+        new FrameworkElement[] { ThisPc, DevicesSection, AccountSection, AwaySection, ClipboardSection, NotificationsSection, CallsSection, MessagesSection, FilesSection, MediaSection, RemoteSection, PrivacySection, UpdatesSection, GeneralSection, AboutSection };
 
     private async void OnCheckUpdates(object sender, RoutedEventArgs e) => await Updates.CheckAsync();
 

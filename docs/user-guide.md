@@ -2,13 +2,13 @@
 
 Bridgey by Round Robin connects your Android phone, Macs, Windows PCs, Linux computers and servers. They talk over your
 own Wi-Fi, and away from home through Round Robin's connect service, which is on by default
-([how it works](#connect-away-from-home)). There is no account, and no iPhone or iPad app yet.
+([how it works](#connect-away-from-home)). It needs no account, and there is no iPhone or iPad app yet.
 
 Contents: [what works where](#what-works-where), [install](#install), [pair](#pair-two-devices),
 [clipboard and files](#send-the-clipboard-and-files), [browser](#send-from-your-browser), [notifications](#notifications),
 [calls](#calls), [codes from messages](#codes-from-messages), [text messages](#text-messages),
 [remote control and screens](#remote-control), [media](#media-on-all-your-devices),
-[connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates), [permissions](#permissions),
+[connect away from home](#connect-away-from-home), [your devices on one list](#your-devices-on-one-list), [updates](#update-channels-and-updates), [permissions](#permissions),
 [reset](#reset-local-data), [uninstall](#uninstall), [troubleshooting](#troubleshooting).
 
 ## What works where
@@ -38,6 +38,7 @@ This is what each computer can do with your phone in version 1.2.
 | Clipboard history | Yes | No | No |
 | [Update all](#update-all) | Yes | No | No |
 | [Pair by invite](#pair-a-device-that-is-somewhere-else) | Yes | Yes | Yes |
+| [Your devices on one list](#your-devices-on-one-list) | Yes | Yes | Yes |
 
 The phone has its own clipboard history and notification history. Which phones and computers Bridgey has been tried on is in
 [compatibility](compatibility.md).
@@ -543,6 +544,52 @@ can try to pair, and the code is how you tell.
 
 Everything is off for a device paired this way. Choose **Turn on the usual features** to treat it like your other devices, or
 turn on what you want one by one. Its page always says **Paired by link**.
+
+## Your devices on one list
+
+Optional. With your devices on one list, a new phone or a computer you set up again needs one yes on a device you have, and a lost
+one is removed once, for all of them. Pairing works as before without it. There are two ways, and you can use both:
+
+- **Tailscale.** Your devices keep the list themselves, and nothing reaches us. If every device is gone, so is the list.
+- **An account**, with Google or an email address and password. We also keep one locked copy that we cannot open. Your recovery key opens it
+  when every device is gone. It shows only in versions that name our account service.
+
+Open **Settings > Account** on Windows, or **Settings > Devices > Account or Tailscale** on Linux.
+
+**The first device.** Choose Google, Tailscale, or an email address and password. With an account Bridgey shows your recovery key once: copy it or
+save it as a PDF, then type its last four characters. Bridgey then offers the devices this computer is paired with. Each one asks there first.
+
+**A new device, or one you set up again.** Choose **Restore this PC** (Windows) or **Restore this computer** (Linux) on the first screen, or the
+same way in Settings.
+
+1. Open Bridgey on a device that is on the list. It looks for a request when it opens, when it reconnects and every five minutes. On the same
+   network, or with Tailscale, you can also choose the device from the list on the new one. A computer on the list shows a phone that uses the
+   same Tailscale account under **Settings > Account**: choose **Add** there.
+2. Check that both screens show the same six digits.
+3. On the device you have, choose **All my devices**, or **Only this PC** (**Only this computer** on Linux) to trust it there alone. Then enter your
+   PIN or password. **Trust on all my devices** is there later without a new code.
+
+No device to hand? With an account, choose **Use my recovery key**. It shows the devices before it changes anything.
+
+A new device starts with the usual features. Seeing and controlling screens stays off until you turn it on for that device. After a yes on a phone,
+the Tailscale way needs a computer on the list to see the new device too, when there is one.
+
+**On the list:**
+
+- **Remove** takes a device off for all your devices. One that is offline trusts it until it next connects. **Forget** is for this computer only.
+- **New recovery key** makes another. Type the old one to end it at once; without it, the old key works for 7 more days. Every device then says
+  who made the new key and when the old one stops, so you can remove a device that should not have done it.
+- **Save a copy** writes a readable file with the list, your settings and what we hold about you. It has no keys.
+- **What we store** says it in a few lines.
+- **Sign out** ends the sign-in on this computer, which stays on the list. **Leave** takes this computer off it.
+- **Delete account** removes the account and the locked copy. Your devices stay paired.
+
+Windows asks for your PIN, face, fingerprint or password before the list changes, and Linux for your password. A Windows user without either has to
+set one up first. On Linux this needs polkit and Bridgey from its package.
+
+**Tailscale** must be installed and connected, with the same account on both devices. Shared devices, servers with tags and other people on a work
+network are refused. On Windows, Tailscale has to run for the Windows user who uses Bridgey. On Linux, Bridgey shows the command when Tailscale is
+stopped or signed out.
 
 ## Update channels and updates
 

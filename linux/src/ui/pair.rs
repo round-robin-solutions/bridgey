@@ -173,6 +173,7 @@ fn invite(app: &Rc<App>, command: serde_json::Value) {
         app.toast(t(match answer["error"].as_str().unwrap_or_default() {
             "connect_off" => "invite.connect_off",
             "expired" => "invite.expired",
+            "own" => "invite.own",
             "other_service" => "invite.other_service",
             "version_1" => "invite.server",
             _ => "invite.invalid",

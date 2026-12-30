@@ -28,6 +28,16 @@ pub fn device_name(settings: &AppSettings) -> String {
         .unwrap_or_else(|| "Linux".into())
 }
 
+/// Where pairing data is kept, in files only this user can read. The account's sign-in goes beside it.
+pub fn storage() -> Box<dyn bridgey_core::Storage> {
+    let dir = paths::private_dir(&paths::data_dir().join("core")).map_err(|e| e.to_string());
+    match dir.and_then(FileStorage::new) {
+        Ok(files) => Box::new(files),
+        // The client has started from this folder, so this does not happen; a sign-in would then last until Bridgey quits.
+        Err(_) => Box::new(bridgey_core::MemoryStorage::default()),
+    }
+}
+
 impl Core {
     pub fn start(settings: &AppSettings) -> Result<Core, String> {
         let dir = paths::private_dir(&paths::data_dir().join("core")).map_err(|e| e.to_string())?;

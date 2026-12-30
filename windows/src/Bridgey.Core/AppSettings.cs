@@ -101,6 +101,14 @@ public sealed class AppSettings
     /// <summary>Binary frames with devices that have them. Off only for a test (settings.json).</summary>
     public bool FastTransfers { get; set; } = true;
     public bool SetupDone { get; set; }
+    /// <summary>Devices approved with Only this PC (device IDs): the Account page offers Trust on all my devices.</summary>
+    public List<string> AccountOnlyHere { get; set; } = new();
+    /// <summary>The replaced recovery key notice the person closed, by the time its old key stops (Unix ms).</summary>
+    public long AccountKeyNoticeSeen { get; set; }
+    /// <summary>The service ended this PC's sign-in, not the person: the Account page offers to sign in again.</summary>
+    public bool AccountSignInEnded { get; set; }
+    /// <summary>When the account's box last lacked something it had before.</summary>
+    public DateTimeOffset? AccountWentBackAt { get; set; }
 }
 
 /// <summary>Reads and writes settings.json atomically. A missing or unreadable file gives the defaults.</summary>

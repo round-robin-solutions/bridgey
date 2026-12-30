@@ -89,6 +89,14 @@ pub struct AppSettings {
     pub last_update_check: u64,
     pub fast_transfers: bool,
     pub setup_done: bool,
+    /// Devices approved with Only this computer (device IDs): the Account page offers Trust on all my devices.
+    pub account_only_here: Vec<String>,
+    /// The replaced recovery key notice the person closed, by the time its old key stops (Unix ms).
+    pub account_key_notice_seen: i64,
+    /// The service ended this computer's sign-in, not the person: the Account page offers to sign in again.
+    pub account_sign_in_ended: bool,
+    /// When the account's box last lacked something it had before (Unix ms).
+    pub account_went_back_at: u64,
 }
 
 impl Default for AppSettings {
@@ -138,6 +146,10 @@ impl Default for AppSettings {
             last_update_check: 0,
             fast_transfers: true,
             setup_done: false,
+            account_only_here: Vec::new(),
+            account_key_notice_seen: 0,
+            account_sign_in_ended: false,
+            account_went_back_at: 0,
         }
     }
 }

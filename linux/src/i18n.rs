@@ -2,6 +2,7 @@
 //! BRIDGEY_LANG. Strings live in one table, so the AppImage needs no gettext catalogue; terms follow the Mac's
 //! Russian strings (macos/Resources/ru.lproj).
 
+mod account;
 mod calls;
 mod messages;
 mod phone_files;
@@ -65,7 +66,7 @@ pub fn tf(key: &str, args: &[&str]) -> String {
 
 /// Every table: the app's own and one per phone feature (src/i18n/).
 fn strings() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
-    [STRINGS, messages::STRINGS, calls::STRINGS, phone_files::STRINGS, phone_screen::STRINGS].into_iter().flatten()
+    [STRINGS, account::STRINGS, messages::STRINGS, calls::STRINGS, phone_files::STRINGS, phone_screen::STRINGS].into_iter().flatten()
 }
 
 /// (key, English, Russian).
@@ -174,6 +175,7 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("invite.made", "Invite a device", "Пригласить устройство"),
     ("invite.make", "Make an invite", "Создать приглашение"),
     ("invite.other_service", "This invite is for another connection service.", "Это приглашение для другого сервиса связи."),
+    ("invite.own", "This invite was made on this computer. Open it on your other device.", "Это приглашение создано на этом компьютере. Откройте его на другом устройстве."),
     ("invite.qr", "QR code of the invite", "QR-код приглашения"),
     ("invite.server", "Open this link on your phone.", "Откройте эту ссылку на телефоне."),
     ("invite.unreached", "Bridgey couldn't reach that device. Make a new invite there.", "Не удалось связаться с устройством. Создайте там новое приглашение."),

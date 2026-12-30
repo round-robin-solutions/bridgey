@@ -3,6 +3,7 @@
     x:Class="Bridgey.Views.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:Bridgey.Views"
     xmlns:vm="using:Bridgey.ViewModels">
 
     <UserControl.Resources>
@@ -130,6 +131,9 @@
                         </ItemsRepeater.ItemTemplate>
                     </ItemsRepeater>
                 </StackPanel>
+
+                <!-- Account -->
+                <views:AccountView x:Name="AccountSection" Tag="account" />
 
                 <!-- Away from home -->
                 <StackPanel x:Name="AwaySection" Spacing="8" Tag="away">

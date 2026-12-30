@@ -326,7 +326,7 @@ public sealed class ViewModelTests
         Assert.Contains("feature  clipboard False", _client.Calls);
         settings.ThemeIndex = 2;
         Assert.Equal(AppTheme.Dark, saved.Theme);
-        Assert.Equal(14, SettingsViewModel.Sections.Count);
+        Assert.Equal(15, SettingsViewModel.Sections.Count);
         Assert.Equal("About", SettingsViewModel.Sections[^1].Title);
         model.Dispose();
     }

@@ -49,7 +49,16 @@ pub fn build(app: &Rc<App>) -> Home {
     pair.add_css_class("pill");
     pair.set_halign(gtk::Align::Center);
     pair.set_action_name(Some("app.pair"));
-    let empty = adw::StatusPage::builder().icon_name(crate::edition::APP_ID).title(t("home.empty.title")).description(t("home.empty.body")).child(&pair).build();
+    // Someone who used Bridgey before: straight to joining their devices. Nobody is asked to make an account.
+    let restore = text_button(t("account.restore_this"));
+    restore.add_css_class("flat");
+    restore.set_halign(gtk::Align::Center);
+    let me = app.clone();
+    restore.connect_clicked(move |_| crate::account::restore(&me));
+    let start = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
+    start.append(&pair);
+    start.append(&restore);
+    let empty = adw::StatusPage::builder().icon_name(crate::edition::APP_ID).title(t("home.empty.title")).description(t("home.empty.body")).child(&start).build();
     empty.add_css_class("compact");
 
     // The send box: text goes as clipboard text, a web link can go as a link.
@@ -514,6 +523,13 @@ pub fn render(app: &Rc<App>) {
         let size = gtk::glib::format_size(ask.size);
         let text = tf("guest.ask", &[&st.name_of(&ask.device_id), &ask.name, &size]);
         h.banners.append(&banner(&text, false, vec![answer(t("guest.decline"), false, false), answer(t("guest.accept_all"), true, true), accept]));
+    }
+    let account = app.account.borrow().home(&app.settings.borrow());
+    if let Some(text) = account {
+        let open = text_button(t("account.open"));
+        let me = app.clone();
+        open.connect_clicked(move |_| super::prefs::open_account(&me));
+        h.banners.append(&banner(&text, false, vec![open]));
     }
     if let Some((id, said)) = &st.guest_text {
         let copy = text_button(t("guest.copy"));

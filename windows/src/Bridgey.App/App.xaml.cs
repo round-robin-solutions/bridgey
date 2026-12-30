@@ -60,6 +60,7 @@ public partial class App : Application, ITrayHost
         var queue = _queue = DispatcherQueue.GetForCurrentThread();
         _notifications.Start();
         _notifications.Invoked += (arguments, input) => queue.TryEnqueue(() => NotificationAction(arguments, input));
+        var store = new ProtectedStore(Paths.DataFolder);
         IBridgeyClient client;
         try
         {
@@ -69,7 +70,7 @@ public partial class App : Application, ITrayHost
                 DeviceName = settingsModel.DeviceName,
                 Port = port,
                 Discovery = Environment.GetEnvironmentVariable("BRIDGEY_DISCOVERY") != "0",
-            }, new ProtectedStore(Paths.DataFolder));
+            }, store);
         }
         catch (Exception e) when (e is BridgeyException or DllNotFoundException or InvalidOperationException)
         {
@@ -79,7 +80,8 @@ public partial class App : Application, ITrayHost
             return;
         }
         Model = new MainViewModel(client, settingsModel, new UiDispatcher(queue), _clipboard, new Alerts(_notifications, () => Model.Settings.Values), new ExplorerFiles(),
-            new PhoneNotifier(_notifications), new ProtectedHistory(Paths.DataFolder), new CompanionAdvertiser(), new BrowserLinks(), new SystemMedia());
+            new PhoneNotifier(_notifications), new ProtectedHistory(Paths.DataFolder), new CompanionAdvertiser(), new BrowserLinks(), new SystemMedia(),
+            AccountServiceFor(store), new AccountWindowsHost(() => _window, _notifications));
         if (client is BridgeyClient native && !settings.FastTransfers) native.SetFastTransfers(false);
         Model.FilesRequested += device => _ = PickAndSend(device);
         Model.FolderRequested += device => _ = PickFolderAndSend(device);
@@ -134,12 +136,18 @@ public partial class App : Application, ITrayHost
         _tray.SetTooltip(Model.StatusText);
         _pairingTimer = queue.CreateTimer();
         _pairingTimer.Interval = TimeSpan.FromMinutes(1);
-        _pairingTimer.Tick += (_, _) => Model.Pairing.KeepAllowing();
+        _pairingTimer.Tick += (_, _) =>
+        {
+            Model.Pairing.KeepAllowing();
+            Model.Account.Tick();
+        };
         _pairingTimer.Start();
         _activityTimer = queue.CreateTimer();
         _activityTimer.Interval = TimeSpan.FromSeconds(2);
         _activityTimer.Tick += (_, _) => Model.ReportActivity(ActivityWatch.IdleSeconds(), ActivityWatch.Locked);
         _activityTimer.Start();
+
+        Model.Account.Start();
 
         var send = SendCommand.Paths(commandLine.Skip(1));
         if ((!commandLine.Contains("--background") && send is null) || !settings.SetupDone) _window.ShowAnimated();
@@ -165,6 +173,13 @@ public partial class App : Application, ITrayHost
             arch,
             ulong.TryParse(Env("BRIDGEY_UPDATE_CURRENT_BUILD", ""), out var test) ? test : build,
             Edition.AppId);
+    }
+
+    /// <summary>The account services the edition names (none for now: Google and email are hidden). A separate profile may name others.</summary>
+    private static Accounts.AccountService AccountServiceFor(ISecretStore store)
+    {
+        string Env(string name, string fallback) => Paths.IsSeparateProfile && Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : fallback;
+        return new Accounts.AccountService(Env("BRIDGEY_ACCOUNTS_SIGN_IN_URL", Edition.AccountsSignInUrl), Env("BRIDGEY_ACCOUNTS_BOX_URL", Edition.AccountsBoxUrl), store);
     }
 
     /// <summary>Files from Explorer's Send to. Just after start no device is connected yet: wait up to 20 s for one.</summary>
@@ -245,6 +260,12 @@ public partial class App : Application, ITrayHost
                 break;
             case "openConversation" when device is not null && arguments.TryGetValue("thread", out var thread) && long.TryParse(thread, out var threadId):
                 _window?.OpenConversation(device, threadId);
+                break;
+            case "account":
+                _window?.OpenSettings("account");
+                break;
+            case "accountYes" or "accountNo" when id is not null:
+                Model.Account.AnswerFromNotice(id, action == "accountYes");
                 break;
             case "openNotifications":
                 _window?.ShowAnimated();

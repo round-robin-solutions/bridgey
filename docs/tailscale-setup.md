@@ -45,6 +45,9 @@ the device, choose **Trust as my device** in its Bridgey settings, then choose
 what to share. In the Bridgey apps a Tailscale sign-in never bypasses the code
 comparison or per-device permissions. Servers retain their separate grant controls.
 
+**Continue with Tailscale** in Settings > Account goes a step further: your own devices share one signed list, so a new one needs a
+single yes. It still compares the code. See [your devices on one list](user-guide.md#your-devices-on-one-list).
+
 The `bridgey` command has one exception, which is off until you turn it on. With
 `bridgey setup --trust-tailscale yes`, Macs and Linux machines of the same Tailscale
 account can ask each other to be trusted for files without a code. Nothing happens

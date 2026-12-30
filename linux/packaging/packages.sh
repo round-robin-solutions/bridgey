@@ -8,7 +8,8 @@
 # 1.1.0-nightly.20261116); the packages carry it with a tilde (1.1.0~beta.2), which both formats sort before 1.1.0.
 #
 # Files: /usr/bin/bridgey-linux, /usr/share/bridgey (fonts, icons, licence, package-format: how the self-updater knows
-# which package to fetch), the desktop entry, the AppStream metadata and the icon. Build on the oldest system the
+# which package to fetch), the desktop entry, the AppStream metadata, the polkit action the Account page asks the
+# person's password with, and the icon. Build on the oldest system the
 # packages support (linux/build/Dockerfile, Ubuntu 24.04): the binary needs glibc 2.39, GTK 4.14 and libadwaita 1.5.
 set -eu
 
@@ -34,7 +35,7 @@ stage() {
   root=$1
   format=$2
   mkdir -p "$root/usr/bin" "$root/usr/share/bridgey" "$root/usr/share/applications" "$root/usr/share/metainfo" \
-    "$root/usr/share/icons/hicolor/scalable/apps" "$root/usr/share/doc/$NAME"
+    "$root/usr/share/icons/hicolor/scalable/apps" "$root/usr/share/polkit-1/actions" "$root/usr/share/doc/$NAME"
   install -m 755 "$BIN" "$root/usr/bin/bridgey-linux"
   strip --strip-unneeded "$root/usr/bin/bridgey-linux" 2>/dev/null || true
   cp -r "$ROOT/linux/data/icons" "$ROOT/linux/data/fonts" "$root/usr/share/bridgey/"
@@ -51,6 +52,7 @@ stage() {
   printf '%s\n' "$format" > "$root/usr/share/bridgey/package-format"
   cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$root/usr/share/doc/$NAME/"
   cp "$ROOT/linux/data/in.roundrobin.bridgey.metainfo.xml" "$root/usr/share/metainfo/"
+  cp "$ROOT/linux/data/in.roundrobin.bridgey.policy" "$root/usr/share/polkit-1/actions/"
   cp "$ROOT/linux/data/icons/hicolor/scalable/apps/in.roundrobin.bridgey.svg" "$root/usr/share/icons/hicolor/scalable/apps/"
   cat > "$root/usr/share/applications/in.roundrobin.bridgey.desktop" <<'EOF'
 [Desktop Entry]
@@ -81,7 +83,7 @@ Architecture: $DEB_ARCH
 Maintainer: Round Robin <info@roundrobin.in>
 Installed-Size: $(du -sk "$DEB/usr" | cut -f1)
 Depends: libc6 (>= 2.39), libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.5), libgstreamer1.0-0 (>= 1.20), libgstreamer-plugins-base1.0-0 (>= 1.20)
-Recommends: wl-clipboard, xclip, gstreamer1.0-plugins-base, gstreamer1.0-plugins-bad, gstreamer1.0-libav
+Recommends: polkitd | policykit-1, wl-clipboard, xclip, gstreamer1.0-plugins-base, gstreamer1.0-plugins-bad, gstreamer1.0-libav
 Section: net
 Priority: optional
 Homepage: https://github.com/round-robin-solutions/bridgey
@@ -102,7 +104,7 @@ Release: 1
 Summary: $SUMMARY
 License: MIT
 URL: https://github.com/round-robin-solutions/bridgey
-Recommends: wl-clipboard, xclip
+Recommends: polkit, wl-clipboard, xclip
 Recommends: gstreamer1-plugins-base, gstreamer1-plugins-bad-free, gstreamer1-plugin-openh264, openh264
 %global __os_install_post %{nil}
 %global _build_id_links none
@@ -119,6 +121,7 @@ cp -a $RPM/root/. %{buildroot}/
 /usr/share/bridgey
 /usr/share/applications/in.roundrobin.bridgey.desktop
 /usr/share/metainfo/in.roundrobin.bridgey.metainfo.xml
+/usr/share/polkit-1/actions/in.roundrobin.bridgey.policy
 /usr/share/icons/hicolor/scalable/apps/in.roundrobin.bridgey.svg
 %doc /usr/share/doc/$NAME
 EOF

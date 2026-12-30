@@ -202,6 +202,10 @@ async fn run(app: &Rc<App>, line: &str) -> Value {
             }
             ok
         }
+        "account" => {
+            ui::prefs::open_account(app);
+            ok
+        }
         "page" => {
             ui::window::show_page(app, &arg);
             ok

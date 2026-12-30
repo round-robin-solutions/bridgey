@@ -37,6 +37,15 @@ the default; a link opens Calls with the number filled in and never dials by its
 under Settings > Phone for a phone, rust/client keeps that copy in owner-only files, and Calls and new messages use it while
 the phone is away.
 
+**Account or Tailscale** (Settings > Devices) puts the person's own devices on one signed list: adding a device with the six
+digits and All my devices or Only this computer, restoring this computer, the recovery key, Remove and Save a copy.
+rust/client holds the list and makes and checks every signature. `src/account.rs` has the flows, `src/model/account.rs` what
+the page shows, and `src/accounts.rs` the two services: sign-in and the locked box. The sign-in is kept in
+`core/signin.json` in the data folder, for the owner only, like the pairing data. Before the list changes, polkit asks for the
+person's own password (`data/in.roundrobin.bridgey.policy`, installed by the packages), so a source build or a desktop without a
+polkit agent can show the list but not change it. While `ACCOUNTS_SIGN_IN_URL` and `ACCOUNTS_BOX_URL` in
+`rr-edition.properties` are empty, Google and email are hidden and Tailscale works.
+
 ## What each desktop allows
 
 | | GNOME on Wayland | KDE Plasma on Wayland | Sway, Hyprland, COSMIC, niri, labwc | Any desktop on X11 |
@@ -137,7 +146,8 @@ of opening them. `BRIDGEY_RECEIVE_DIR` moves the default receive folder. `BRIDGE
 off the background clipboard routes. `BRIDGEY_UPDATE_FEED_BASE`, `BRIDGEY_UPDATE_TRUSTED_PREFIX`,
 `BRIDGEY_UPDATE_PUBLIC_KEY` and `BRIDGEY_UPDATE_CURRENT_BUILD` point a separate profile's updater at a test feed, and
 `BRIDGEY_PACKAGE_FORMAT` (deb, rpm) and `BRIDGEY_UPDATE_INSTALLER` (called with the package in place of pkexec) stand
-in for an installed package (a normal install ignores them all). `BRIDGEY_TEST_CONTROL=<socket>` (a separate profile only) opens the control socket the
+in for an installed package. `BRIDGEY_ACCOUNTS_SIGN_IN_URL` and `BRIDGEY_ACCOUNTS_BOX_URL` name test services for accounts,
+over https (a normal install ignores them all). `BRIDGEY_TEST_CONTROL=<socket>` (a separate profile only) opens the control socket the
 smoke test drives.
 
 ## Not yet

@@ -12,7 +12,9 @@ pub mod media;
 pub mod notify;
 pub mod presence;
 pub mod sound;
+pub mod tailscale;
 pub mod tray;
+pub mod unlock;
 pub mod video;
 pub mod x11clip;
 
@@ -50,6 +52,8 @@ pub enum UiMsg {
     OpenPath { path: String, folder: bool },
     /// Copy on a clipboard banner (GNOME on Wayland, where Bridgey cannot set the clipboard from the background).
     ApplyClipboard { token: Option<String> },
+    /// Continue (true) or Not me on a banner about a device that wants to be added, or the banner itself (None).
+    Account { request: String, yes: Option<bool>, token: Option<String> },
     ClipboardChanged(clipboard::Clip),
     MediaState(Option<String>),
     MediaDone { device_id: String, request_id: String, ok: bool },

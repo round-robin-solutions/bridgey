@@ -76,6 +76,9 @@ pub struct App {
     /// Files from Send to Bridgey waiting for a device to connect (just after start).
     pending_send: RefCell<Vec<PathBuf>>,
     pub pairing_open: Cell<bool>,
+    /// The person's own devices on one signed list, and the services behind an account.
+    pub account: RefCell<crate::model::account::Account>,
+    pub accounts: Arc<crate::accounts::Service>,
     /// A notification's Reply that waits for the person in Bridgey.
     pub reply_to: RefCell<Option<(NoticeKey, usize)>>,
 }
@@ -88,6 +91,7 @@ fn now_secs() -> u64 {
 
 impl App {
     pub fn new(gtk: &adw::Application, core: Core, store: SettingsStore, settings: AppSettings, tx: UiTx) -> AppRc {
+        let accounts = Arc::new(crate::accounts::Service::new(crate::core::storage()));
         Rc::new(App {
             gtk: gtk.clone(),
             core,
@@ -117,6 +121,8 @@ impl App {
             presence_on: Arc::default(),
             pending_send: RefCell::new(Vec::new()),
             pairing_open: Cell::new(false),
+            account: RefCell::default(),
+            accounts,
             reply_to: RefCell::new(None),
         })
     }
@@ -165,6 +171,7 @@ impl App {
                 me.on_msg(m);
             }
         });
+        crate::account::start(self);
         crate::control::start(self);
         if self.settings.borrow().auto_update_check && update::due(self.settings.borrow().last_update_check, now_secs()) {
             self.check_updates(false);
@@ -695,19 +702,38 @@ impl App {
     /// A forgotten device leaves no allowance behind for a pairing later.
     pub fn forget(self: &Rc<Self>, id: &str) {
         let _ = self.core.client.forget(id);
-        let known = self.settings.borrow().phonebook().iter().any(|(_, _, allowed)| allowed.iter().any(|a| a == id));
+        self.clear_allowances(id);
+    }
+
+    fn clear_allowances(self: &Rc<Self>, id: &str) {
+        let known = {
+            let s = self.settings.borrow();
+            s.phonebook().iter().any(|(_, _, allowed)| allowed.iter().any(|a| a == id)) || s.account_only_here.iter().any(|a| a == id)
+        };
         if known {
             self.update_settings(|s| {
                 s.contacts_sync_allowed.retain(|a| a != id);
                 s.call_history_sync_allowed.retain(|a| a != id);
+                s.account_only_here.retain(|a| a != id);
             });
         }
+    }
+
+    /// A device left the person's list: the session client has forgotten it, and what it was allowed here goes too, so a
+    /// device added again starts like a new one.
+    pub fn device_removed(self: &Rc<Self>, id: &str) {
+        self.clear_allowances(id);
+        self.refresh();
     }
 
     pub fn on_event(self: &Rc<Self>, e: Event) {
         if let Event::Phone { area, device_id, what, id, json } = &e {
             self.on_phone(*area, device_id, what, *id, json);
             self.queue_render();
+            return;
+        }
+        // A device joining the person's list shows its code on the Account page, not in the pairing dialog.
+        if crate::account::on_pairing(self, &e) {
             return;
         }
         let connected = matches!(e, Event::Connected { .. } | Event::Features { .. });
@@ -835,6 +861,7 @@ impl App {
                     }
                 });
             }
+            UiMsg::Account { request, yes, token } => crate::account::from_notice(self, &request, yes, token.as_deref()),
             UiMsg::ClipboardChanged(clip) => self.clip_changed(clip),
             UiMsg::MediaState(state) => {
                 if self.settings.borrow().media {
