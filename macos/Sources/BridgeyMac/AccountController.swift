@@ -1232,7 +1232,7 @@ final class AccountController: ObservableObject {
     // MARK: Settings and own data (AccountSettings.swift)
 
     /// Just joined, and the others' settings are still on their way.
-    var pending: Bool { jsonBool(listData?["pending"]) == true }
+    var settingsPending: Bool { jsonBool(listData?["pending"]) == true }
 
     /// What the device kept for itself, as the list has it.
     func own(_ id: String) -> [String: Any]? { (listData?["own"] as? [String: Any])?[id] as? [String: Any] }

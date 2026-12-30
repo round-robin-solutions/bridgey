@@ -56,7 +56,7 @@ final class AccountSettings {
             on: { account.listed }, others: { account.trust.others.map(\.id) },
             name: { id in account.trust.members.first { $0.id == id }?.name },
             // Until the others' settings have come, an empty list would look as if nobody had chosen any.
-            data: { account.pending ? nil : account.listData },
+            data: { account.settingsPending ? nil : account.listData },
             put: { account.put(settings: $0) },
             keep: { [weak self] in
                 self?.keeps = $0
@@ -104,7 +104,7 @@ final class AccountSettings {
     /// This Mac's own choices from before come back, where none has been made since. Under a new identity it is a new device on
     /// the list, so a Mac that was set up again takes those of the person's newest other Mac.
     private func takeOwn() {
-        guard takesOwn, account.listed, !account.pending else { return }
+        guard takesOwn, account.listed, !account.settingsPending else { return }
         takesOwn = false
         let macs = account.trust.others.filter { $0.platform == "macos" }.sorted { ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast) }
         guard let own = me.flatMap({ account.own($0) }) ?? (account.restored ? macs.lazy.compactMap { self.account.own($0.id) }.first : nil) else { return }

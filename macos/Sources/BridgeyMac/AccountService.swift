@@ -509,7 +509,7 @@ final class AccountLoopback: @unchecked Sendable {
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: parameters)
         return try await withCheckedThrowingContinuation { continuation in
-            queue.async {
+            queue.async { [self] in
                 self.listener = listener
                 self.ready = continuation
                 listener.stateUpdateHandler = { [weak self] state in
