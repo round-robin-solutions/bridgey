@@ -56,6 +56,7 @@ internal fun cardsOn(group: SettingsGroup, state: SettingsState): List<SettingsC
         SettingsCard.CODES -> state.featureOn(BridgeyFeature.NOTIFICATIONS)
         SettingsCard.MESSAGES -> BuildGates.sms
         SettingsCard.UPDATES -> BuildGates.selfUpdate
+        SettingsCard.ACCOUNT -> state.accountBuilt
         SettingsCard.DEVELOPER -> state.developerMenu
         else -> true
     }
@@ -94,6 +95,7 @@ private fun CardContent(card: SettingsCard, state: SettingsState, actions: Setti
     when (card) {
         SettingsCard.THIS_PHONE -> ThisPhone(state, actions)
         SettingsCard.PAIRED -> PairedCard(state, actions)
+        SettingsCard.ACCOUNT -> AccountCard(state, actions)
         SettingsCard.AWAY -> AwayCard(state, actions)
         SettingsCard.FIND_PING -> ChoiceCard(card, BridgeyFeature.FIND_DEVICE, R.string.feature_find_ping, state, actions)
         SettingsCard.BATTERY -> ChoiceCard(card, BridgeyFeature.BATTERY, R.string.feature_battery, state, actions, detail = false)
@@ -252,6 +254,23 @@ private fun PairedCard(state: SettingsState, actions: SettingsActions) {
                 stringResource(if (paired.isEmpty()) R.string.devices_none else R.string.devices_per_device_note),
                 Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp),
             )
+        },
+    )
+}
+
+/** The way to the Account page. */
+@Composable
+private fun AccountCard(state: SettingsState, actions: SettingsActions) {
+    FeatureCard(
+        SettingsCard.ACCOUNT, null, CardGap,
+        rows = {
+            row { shape ->
+                ListRow(
+                    shape, stringResource(R.string.account_title),
+                    state.accountDevices.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.account_summary_devices, it, it) },
+                    BridgeyIcons.Key, Tint.PURPLE, onClick = actions.openAccount,
+                ) { Chevron() }
+            }
         },
     )
 }

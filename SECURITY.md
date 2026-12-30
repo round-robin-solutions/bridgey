@@ -85,7 +85,9 @@ other, so a yes on one adds a device for all and removing it once removes it eve
 - **Adding needs a person.** You compare six digits on both screens and unlock the device you approve on. **Only this device** keeps the new one off the list.
 - **With Tailscale** a computer also asks its own Tailscale whether the new device is yours. Shared and tagged machines
   are refused. Being on your tailnet is never enough.
-- **A device added through the list** cannot see or control a screen, or run Mac actions, until you turn that on at each computer.
+- **A device added through the list** cannot see or control a screen, or run Mac actions, until you turn that on at each device. The list
+  never replaces a key that you confirmed with a code. Servers, guests and agents are never on it.
+- **The recovery key** can start the list again without any of your devices. The app shows it once, never sends it anywhere and does not keep it.
 - **Our server can** hide a recent change, show an old box or delete it. Devices never go back to an older list, compare lists when they
   connect, and keep working without the box.
 - **A removed device** gets no new box key. What it signed that the remover had not seen stops counting, whatever date it claims. It cannot be
@@ -106,6 +108,9 @@ What can still go wrong:
 
 Android keeps the identity key in Android Keystore. Windows encrypts it for your user account. Linux and the `bridgey`
 command keep it in files that only your user can read.
+
+With an account or Continue with Tailscale, the list, its box key and the sign-in are kept the same way on each device. On Android they are files
+encrypted with a key in the Keystore, left out of every backup. Your password is never kept.
 
 The Mac app keeps its key and its list of trusted devices in
 `~/Library/Application Support/in.roundrobin.bridgey/trust-v3.json`. Only your user can read the file, and Time Machine
@@ -140,7 +145,8 @@ There is no telemetry, advertising identifier or analytics. You never need an ac
   [what each party sees](docs/connect-anywhere.md#54-what-each-party-sees).
 - **An account**, only if you make one. Our server keeps your email address, sign-in records and one locked box of at most 64 KB. It
   sees when you sign in and from which address, how many devices you have, and the box's size and when it changes. It cannot see
-  device names, settings, keys or anything you send. More under [Your own devices](#your-own-devices).
+  device names, settings, keys or anything you send. A new device's request carries a one-time link and names nobody. More under
+  [Your own devices](#your-own-devices).
 - **Continue with Tailscale** sends us nothing.
 - **Cloud reading of codes** sends text messages through Round Robin's relay to Cloudflare Workers AI to find the code. Finding
   codes is off until you turn it on.

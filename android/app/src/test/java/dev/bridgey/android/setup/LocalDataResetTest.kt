@@ -76,6 +76,9 @@ class LocalDataResetTest {
         // Phone control grants: only Everything (with the pairings) clears them.
         ResetRoot.NO_BACKUP to "phone-control-grants.json",
         ResetRoot.NO_BACKUP to "agents/asks.json",
+        // Account: the list and box key, and the sign-in.
+        ResetRoot.NO_BACKUP to "account/state",
+        ResetRoot.NO_BACKUP to "account/session",
         ResetRoot.CACHE to "diagnostics/Bridgey-Diagnostics.json",
         ResetRoot.CACHE to "updates/bridgey-610.apk",
         ResetRoot.CACHE to "perf-test/bench.bin",
@@ -93,6 +96,7 @@ class LocalDataResetTest {
         aliases += KeystoreHistoryKeys.ALIAS
         aliases += LocalDataReset.CONNECT_WRAP_ALIAS
         aliases += LocalDataReset.CONNECT_NODE_ALIAS
+        aliases += LocalDataReset.ACCOUNT_WRAP_ALIAS
         aliases += "someone.else"
     }
 

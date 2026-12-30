@@ -92,6 +92,7 @@ object BridgeyIcons {
      * Controls, the widget and the tile.
      */
     val Lock: ImageVector by lazy { icon24("lock", MacActionPaths.LOCK) }
+    val Key: ImageVector by lazy { icon24("key", MacActionPaths.KEY) }
     val Bedtime: ImageVector by lazy { icon24("bedtime", MacActionPaths.SLEEP) }
     val Screensaver: ImageVector by lazy { icon24("screensaver", MacActionPaths.SCREENSAVER) }
     val VolumeDown: ImageVector by lazy { icon24("volume_down", MacActionPaths.VOLUME_DOWN) }
@@ -156,6 +157,7 @@ object BridgeyIcons {
 /** Material Icons (Apache 2.0) paths on the 24 unit grid; mirrored in res/drawable/ic_action_*.xml. */
 object MacActionPaths {
     const val LOCK = "M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1s3.1,1.39 3.1,3.1v2z"
+    const val KEY = "M12.65,10C11.83,7.67 9.61,6 7,6c-3.31,0 -6,2.69 -6,6s2.69,6 6,6c2.61,0 4.83,-1.67 5.65,-4H17v4h4v-4h2v-4H12.65zM7,14c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2z"
     const val SLEEP = "M12,3c-4.97,0 -9,4.03 -9,9s4.03,9 9,9 9,-4.03 9,-9c0,-0.46 -0.04,-0.92 -0.1,-1.36 -0.98,1.37 -2.58,2.26 -4.4,2.26 -2.98,0 -5.4,-2.42 -5.4,-5.4 0,-1.81 0.89,-3.42 2.26,-4.4C12.92,3.04 12.46,3 12,3z"
     const val SCREENSAVER = "M21,2H3C1.9,2 1,2.9 1,4v12c0,1.1 0.9,2 2,2h7v2H8v2h8v-2h-2v-2h7c1.1,0 2,-0.9 2,-2V4C23,2.9 22.1,2 21,2zM21,16H3V4h18V16z"
     const val VOLUME_UP = "M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z"

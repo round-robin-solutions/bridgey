@@ -83,6 +83,8 @@ enum class SettingsGroup(@StringRes val titleRes: Int, val icon: () -> ImageVect
 enum class SettingsCard(val group: SettingsGroup) {
     THIS_PHONE(SettingsGroup.DEVICES),
     PAIRED(SettingsGroup.DEVICES),
+    /** Optional: get one's devices back on a new phone (ui/AccountScreens.kt). */
+    ACCOUNT(SettingsGroup.DEVICES),
     AWAY(SettingsGroup.DEVICES),
     FIND_PING(SettingsGroup.DEVICES),
     BATTERY(SettingsGroup.DEVICES),
@@ -123,6 +125,7 @@ val SettingsCard.titleRes: Int?
     get() = when (this) {
         SettingsCard.THIS_PHONE -> R.string.settings_this_phone
         SettingsCard.PAIRED -> R.string.devices_paired
+        SettingsCard.ACCOUNT -> R.string.account_title
         SettingsCard.AWAY -> R.string.settings_connect_away
         SettingsCard.FIND_PING -> R.string.feature_find_ping
         SettingsCard.BATTERY -> R.string.feature_battery
