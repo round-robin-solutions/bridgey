@@ -2256,7 +2256,7 @@
 /* Invites between one's own devices, and Update all passed on (docs/mesh-and-codes.md). */
 "invite.title" = "Подключить по приглашению";
 "invite.link" = "Ссылка";
-"invite.make" = "Создать приглашение";
+"invite.make" = "Создать";
 "invite.made.title" = "Пригласить устройство";
 "invite.endsIn" = "Осталось %@";
 "invite.copy" = "Скопировать ссылку";
