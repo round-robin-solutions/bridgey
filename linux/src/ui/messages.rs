@@ -195,6 +195,8 @@ pub fn build(app: &Rc<App>) -> Messages {
     let status_button = text_button("");
     status_button.add_css_class("suggested-action");
     status_button.add_css_class("pill");
+    // It has no words, and no use, until the page knows what is missing.
+    status_button.set_visible(false);
     status_button.set_halign(gtk::Align::Center);
     let status = adw::StatusPage::builder().icon_name("mail-unread-symbolic").child(&status_button).build();
     let waiting = label("", &["brand-dim"]);

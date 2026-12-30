@@ -158,6 +158,8 @@ pub fn build(app: &Rc<App>) -> Calls {
     let status_button = gtk::Button::builder().halign(gtk::Align::Center).build();
     status_button.add_css_class("suggested-action");
     status_button.add_css_class("pill");
+    // It has no words, and no use, until the page knows what is missing.
+    status_button.set_visible(false);
     let status = adw::StatusPage::builder().icon_name("call-start-symbolic").child(&status_button).vexpand(true).build();
     status.add_css_class("compact");
 
