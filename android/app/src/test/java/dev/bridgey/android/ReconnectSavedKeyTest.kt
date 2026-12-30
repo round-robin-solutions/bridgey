@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import dev.bridgey.android.account.AccountPin
 import dev.bridgey.android.account.AccountTrust
+import dev.bridgey.android.account.AccountWaiting
+import dev.bridgey.android.account.WaitingWhy
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -338,7 +340,7 @@ class ReconnectSavedKeyTest {
             val phone = pairedPhone()
             val mac = Reconnect(phone)
             trust.edit().clear().commit()
-            phone.pairing.applyAccountTrust(AccountTrust(waiting = listOf(AccountPin(macId, Crypto.encodePublicKey(savedIdentity)))))
+            phone.pairing.applyAccountTrust(AccountTrust(waiting = listOf(AccountWaiting(AccountPin(macId, Crypto.encodePublicKey(savedIdentity)), WaitingWhy.HELPER))))
             mac.confirm(identity)
             val features = generateSequence { mac.read() }.firstOrNull { it.getString("kind") == "features.update" }
             assertEquals("goes on only with the key the list names", identity === savedIdentity, features != null)

@@ -899,7 +899,7 @@ class PairingCoordinator(
             reconnect.forget(id)
             health.forget(id)
         }
-        reconnect.isTrusted = { reconnecting && it in trust.trustedDeviceIds.value && !held.isHeld(it) }
+        reconnect.isTrusted = { reconnecting && it in trust.dialled() && !held.isHeld(it) }
         reconnect.isConnected = { registry.session(it) != null }
         reconnect.networks = { localNetworks() }
         reconnect.dial = ::dialTrusted
@@ -1069,7 +1069,7 @@ class PairingCoordinator(
                 parkedPairing = null
                 // Crossed pairing only ever applies to a committed pairing (a first pairing, or one with a code
                 // again), never to the user's reconnect to a trusted device.
-                val committed = target.forceCommit || target.deviceId?.let { trust.identityKey(it) == null } == true
+                val committed = target.forceCommit || target.deviceId?.let { trust.savedKey(it) == null } == true
                 crossedTarget = target.deviceId?.takeIf { committed }?.let { CrossedPairingTarget(it, listOf(host) + target.addresses) }
                 mutablePairingFlow.value = PairingState.Connecting(target.peerName)
             }
@@ -1284,7 +1284,7 @@ class PairingCoordinator(
     /** Every trusted device that is not connected is tried straight away at its last known addresses. */
     private fun startReconnecting() {
         reconnecting = true
-        reconnect.addressBook.retain(trust.trustedDeviceIds.value)
+        reconnect.addressBook.retain(trust.dialled())
         val ids = disconnectedTrustedIds()
         ids.forEach { reconnect.disconnected(it, seenNow = false) }
         reconnect.resetAll(ids)
@@ -1297,7 +1297,7 @@ class PairingCoordinator(
     }
 
     private fun disconnectedTrustedIds(): List<String> =
-        trust.trustedDeviceIds.value.filter { registry.session(it) == null }.sorted()
+        trust.dialled().filter { registry.session(it) == null }.sorted()
 
     /** Disconnected trusted devices that are not away: the ones periodic discovery restarts are for. */
     private fun recentlyDroppedTrustedIds(): List<String> = disconnectedTrustedIds().filterNot(reconnect::isAway)
@@ -1698,7 +1698,8 @@ class PairingCoordinator(
         account?.forgotten(deviceId)
     }
 
-    private fun forgetNow(deviceId: String, codesToo: Boolean = true) {
+    /** [routesToo] false: it is off the list, and still the one device to reach about it (WaitingWhy.AGAIN). */
+    private fun forgetNow(deviceId: String, codesToo: Boolean = true, routesToo: Boolean = true) {
         // An agent's grants, questions, requests and activity go with it.
         if (isAgent(deviceId)) agents.forget(deviceId)
         dropResumable(deviceId)
@@ -1706,8 +1707,10 @@ class PairingCoordinator(
         mutableFileTransfers.update { transfers -> transfers.filterValues { it.kind != TransferKind.FOLDER || it.active || it.deviceId != deviceId } }
         trust.remove(deviceId)
         closeWaiting(deviceId, codesToo)
-        connectStore.forget(deviceId)
-        reconnect.forget(deviceId)
+        if (routesToo) {
+            connectStore.forget(deviceId)
+            reconnect.forget(deviceId)
+        }
         settings.removeDevice(deviceId)
         macActions.forget(deviceId)
         health.forget(deviceId)
@@ -4234,7 +4237,7 @@ class PairingCoordinator(
         diagnostics.record("transport", "disconnected", reason, device = deviceId, detail = PowerFacts.summary(appContext))
         BridgeyLogging.i(LogCategory.CONNECTION, "TRANSPORT disconnected peerId=${deviceId.take(8)} reason=$reason")
         publish()
-        if (!reconnecting || deviceId !in trust.trustedDeviceIds.value) return
+        if (!reconnecting || deviceId !in trust.dialled()) return
         reconnect.disconnected(deviceId)
         synchronized(discoveryLock) { discoveryWindowStart = SystemClock.elapsedRealtime() }
         armDiscoveryRestart()
@@ -4316,7 +4319,8 @@ class PairingCoordinator(
             current.localEphemeralKey = Crypto.encodePublicKey(current.keyPair!!)
             current.id = UUID.randomUUID().toString()
             // A user's reconnect to a trusted device checks that the answer comes from that device.
-            val reconnectTo = target?.deviceId?.takeIf { !target.forceCommit && trust.identityKey(it) != null }
+            // Paired, that is: a device that may only say something about the list is paired with a code like any other.
+            val reconnectTo = target?.deviceId?.takeIf { !target.forceCommit && trust.savedKey(it) != null }
             // A tunnel's dial is a background reconnect to the paired device the core reached. An invite tunnel's
             // label names no device: the pairing over it is a first pairing with whoever holds the invite.
             val tunnelPeer = tunnel?.peer?.takeIf { invite == null }
@@ -4766,7 +4770,7 @@ class PairingCoordinator(
                 if (current.invite?.second != null) {
                     // Another kind of device than the link named, or one this phone already trusts: no code at all.
                     val platform = dev.bridgey.android.agents.acceptedInvitePlatform(message.platform, current.invite?.platform)
-                    if (platform == null || message.deviceId?.let { trust.identityKey(it) } != null) {
+                    if (platform == null || message.deviceId?.let { trust.savedKey(it) } != null) {
                         return failHandshake(current, if (platform == null) PairingFailure.INVALID else PairingFailure.ALREADY_PAIRED, "Invite answer refused")
                     }
                     current.remotePlatform = platform
@@ -6256,7 +6260,7 @@ class PairingCoordinator(
         // it is not restricted as other devices paired by a link or over the tailnet are.
         val accountPair = current.prompted && current.accountPair
         val newHere = trust.recordKey(current.remoteDeviceId) != current.remoteIdentityKey
-        val viaTailnet = !accountPair && current.tunnel == null && current.invite == null && trust.identityKey(current.remoteDeviceId) != current.remoteIdentityKey &&
+        val viaTailnet = !accountPair && current.tunnel == null && current.invite == null && trust.savedKey(current.remoteDeviceId) != current.remoteIdentityKey &&
             current.remoteHost?.let { dev.bridgey.android.agents.isTailnetAddress(it) } == true
         if (accountPair && newHere) holdBack(current.remoteDeviceId)
         val saved = trust.saveIf(current.remoteDeviceId, current.peerName, identityKey,
@@ -7083,7 +7087,7 @@ class PairingCoordinator(
         if (!core.running) return
         val now = System.currentTimeMillis()
         // A device the user disconnected here stays off every route, the relay included, until Connect.
-        val peers = trust.trustedDeviceIds.value.filterNot { held.isHeld(it) || trust.guest(it) != null }.mapNotNull { id ->
+        val peers = trust.dialled().filterNot { held.isHeld(it) || trust.guest(it) != null }.mapNotNull { id ->
             val secret = connectStore.pairSecret(id) ?: return@mapNotNull null
             dev.bridgey.android.connect.ConnectPeer(
                 id = id,
@@ -7340,15 +7344,20 @@ class PairingCoordinator(
      * The pairing records follow the list. Removals first, and in one step with [completeIfConfirmed], so a handshake that
      * is under way cannot bring a removed device back.
      */
-    @Synchronized override fun applyAccountTrust(trust: dev.bridgey.android.account.AccountTrust): List<dev.bridgey.android.account.AccountMember> {
+    @Synchronized override fun applyAccountTrust(trust: dev.bridgey.android.account.AccountTrust): dev.bridgey.android.account.AccountApplied {
         val records = this.trust
         val plan = dev.bridgey.android.account.trustPlan(records.accountRecords(), trust)
+        val again = plan.pins.filter { it.why == dev.bridgey.android.account.WaitingWhy.AGAIN }.mapTo(HashSet()) { it.pin.deviceId }
         plan.remove.forEach { gone ->
-            forgetNow(gone.deviceId, codesToo = false)
+            forgetNow(gone.deviceId, codesToo = false, routesToo = gone.deviceId !in again)
             guestUsage.remove(gone.deviceId)
             diagnostics.record("pairing", "account_removed", device = gone.deviceId)
         }
+        val dialled = records.dialled()
         records.setAccountPins(plan.pins)
+        val added = plan.add.mapTo(HashSet()) { it.deviceId }
+        // Nothing left to say to these: a check that is over, or a removed device that has heard that it is off.
+        val over = registry.connectedIds().filter { id -> registry.session(id)?.accountOnly == true && records.accountPin(id) == null && id !in added }
         plan.mark.forEach { records.markAccount(it, on = true) }
         plan.unmark.forEach { records.markAccount(it, on = false) }
         plan.add.forEach { member ->
@@ -7364,9 +7373,18 @@ class PairingCoordinator(
             }
         }
         // Discovery may show the new ones already.
-        if (plan.add.isNotEmpty()) discoveryChanged(lastPeers)
+        val follow = again - dialled
+        follow.forEach { reconnect.disconnected(it, seenNow = false) }
+        if (plan.add.isNotEmpty() || follow.isNotEmpty()) discoveryChanged(lastPeers)
+        if (dialled != records.dialled()) syncConnectPeers()
         if (plan.remove.isNotEmpty()) publishGuests()
-        return plan.clashes
+        return dev.bridgey.android.account.AccountApplied(plan.clashes, over)
+    }
+
+    override fun closeAccountOnly(deviceIds: Collection<String>) = deviceIds.forEach { id ->
+        val current = registry.session(id)?.takeIf { it.accountOnly && trust.accountPin(id) == null } ?: return@forEach
+        current.dropReason = "account_over"
+        current.close()
     }
 
     // MARK: Guests (docs/protocol.md "Guests", guest/Guests.kt)
@@ -7389,9 +7407,12 @@ class PairingCoordinator(
         return if (phase == GuestPhase.OVER) kind == GuestKinds.STATE || kind == "pairing.cancel" else GuestRules.allowed(kind, phase)
     }
 
-    /** A tunnel is for permanent devices: guests work on the same network only, and a check needs Tailscale itself. */
+    /**
+     * A tunnel is for permanent devices, and for the device this phone is asked to follow to a new list. Guests work on the
+     * same network only, a check needs Tailscale itself, and a removed device is never helped to get here.
+     */
     private fun tunnelTrusted(deviceId: String): Boolean =
-        trust.identityKey(deviceId) != null && trust.guest(deviceId) == null && trust.accountPin(deviceId) == null
+        trust.identityKey(deviceId) != null && trust.guest(deviceId) == null && (trust.accountPin(deviceId) == null || deviceId in trust.dialled())
 
     private fun guestUsage(deviceId: String): GuestUsage = guestUsage.getOrPut(deviceId) { GuestUsage() }
 
@@ -7768,7 +7789,7 @@ class PairingCoordinator(
     private fun answerInviteOffer(current: Session, message: Message) {
         val platform = dev.bridgey.android.agents.acceptedInvitePlatform(message.platform, null)
         val deviceId = message.deviceId?.takeIf { it.isNotEmpty() && !it.equals(localDeviceId, ignoreCase = true) }
-        val trusted = deviceId?.let { trust.identityKey(it) } != null
+        val trusted = deviceId?.let { trust.savedKey(it) } != null
         val ok = platform != null && deviceId != null && PairingRules.acceptsOffer(current.position()) &&
             dev.bridgey.android.connect.TunnelRules.madeInviteOfferAllowed(
                 trusted, committed = message.publicKey == null && message.commitment != null, protocolVersion = message.protocolVersion ?: 1L,
@@ -9015,21 +9036,25 @@ private class AndroidTrustRegistry(context: Context) {
 
     // Accounts (account/AccountTrustPlan.kt). `account`: on the list. `fromList`: the list made the record.
 
-    @Volatile private var accountPins: Map<String, String> = emptyMap()
+    @Volatile private var accountPins: Map<String, dev.bridgey.android.account.AccountWaiting> = emptyMap()
 
     /** Devices to take account.* from and nothing else. In memory: the core names them again at every start. */
-    fun setAccountPins(pins: List<dev.bridgey.android.account.AccountPin>) {
-        synchronized(lock) { accountPins = pins.associate { it.deviceId to it.key } }
+    fun setAccountPins(pins: List<dev.bridgey.android.account.AccountWaiting>) {
+        synchronized(lock) { accountPins = pins.associateBy { it.pin.deviceId } }
     }
 
-    /** The key of a device that is not paired here and may only check this phone. */
-    fun accountPin(deviceId: String): String? = accountPins[deviceId]?.takeIf { recordKey(deviceId) == null }
+    /** The key of a device that is not paired here and may only talk about the list (WaitingWhy). */
+    fun accountPin(deviceId: String): String? = accountPins[deviceId]?.takeIf { recordKey(deviceId) == null }?.pin?.key
+
+    /** What this phone connects to by itself: paired devices, and one it has to reach about a new list. Never a removed one. */
+    fun dialled(): Set<String> = trustedDeviceIds.value +
+        accountPins.values.filter { it.why == dev.bridgey.android.account.WaitingWhy.AGAIN }.map { it.pin.deviceId }.filter { accountPin(it) != null }
 
     /** The key in the pairing record itself, whatever became of it. */
     fun recordKey(deviceId: String): String? = preferences.getString("peer.$deviceId.identityKey", null)
 
     /** The key of a device paired here. A guest past its end time is a stranger, also before the ticker deletes it. */
-    private fun savedKey(deviceId: String): String? =
+    fun savedKey(deviceId: String): String? =
         recordKey(deviceId).takeIf { guestPhase(deviceId).let { it == null || it == GuestPhase.OPEN } }
 
     fun accountRecords(): List<dev.bridgey.android.account.AccountRecord> = loadIds().map { id ->

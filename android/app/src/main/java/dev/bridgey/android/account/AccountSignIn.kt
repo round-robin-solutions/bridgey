@@ -50,6 +50,12 @@ class AccountSignIn(
     fun signIn(email: String, password: String) =
         authorize(JSONObject().put("type", "password").put("email", email).put("password", password), AccountProblem.WRONG_PASSWORD)
 
+    /**
+     * The same person once more, because the service wants to know that it is them now (a refresh does not say that). The
+     * sign-in from before ends.
+     */
+    fun signInAgain(password: String) = signIn(session()?.text("email") ?: throw AccountException(AccountProblem.SIGNED_OUT), password)
+
     /** Finishes a sign-up with the emailed code. */
     fun verify(email: String, code: String, password: String) =
         authorize(JSONObject().put("type", "email_code").put("email", email).put("code", code).put("password", password), AccountProblem.WRONG_CODE)
@@ -117,7 +123,26 @@ class AccountSignIn(
     @Synchronized private fun redeem(code: String, verifier: String, google: Boolean) {
         val reply = token("grant_type" to "authorization_code", "code" to code, "code_verifier" to verifier, "redirect_uri" to ACCOUNT_REDIRECT)
         if (reply.status != 200) throw AccountException(AccountProblem.FAILED)
-        keep(reply.json, JSONObject().put("google", google))
+        val old = session()
+        val person = subject(reply.json)
+        if (old != null && old.text("sub").let { it != null && it != person }) {
+            // Another account, while this one is still signed in here: the new sign-in ends at once.
+            reply.json.text("refresh_token")?.let(::revoke)
+            throw AccountException(AccountProblem.OTHER_ACCOUNT)
+        }
+        // Saved before the old one ends, so there is never a moment without either.
+        keep(reply.json, JSONObject().put("google", google).put("sub", person))
+        old?.text("refresh")?.let(::revoke)
+    }
+
+    private fun claims(json: JSONObject): JSONObject? =
+        json.text("id_token")?.let { runCatching { JSONObject(String(Base64.getUrlDecoder().decode(it.split('.')[1]))) }.getOrNull() }
+
+    private fun subject(json: JSONObject): String? = claims(json)?.text("sub")
+
+    /** Ends one sign-in, and only that one. It is over here whether or not the service hears it. */
+    private fun revoke(refresh: String) {
+        runCatching { http.send("POST", "$issuer/oauth2/revoke", FORM, form("token" to refresh, "client_id" to CLIENT).toByteArray()) }
     }
 
     private fun token(vararg fields: Pair<String, String>): HttpReply = reaching {
@@ -130,11 +155,8 @@ class AccountSignIn(
         val token = json.text("access_token")
         if (refresh == null || token == null) throw AccountException(AccountProblem.FAILED)
         session.put("refresh", refresh)
-        json.text("id_token")?.let { id ->
-            session.put("id", id)
-            // For the account page only: nothing is decided by it.
-            runCatching { JSONObject(String(Base64.getUrlDecoder().decode(id.split('.')[1]))).text("email") }.getOrNull()?.let { session.put("email", it) }
-        }
+        // For the account page only: nothing is decided by it.
+        claims(json)?.text("email")?.let { session.put("email", it) }
         runCatching { store.write(KeystoreAccountStore.SESSION, session.toString()) }.onFailure { throw AccountException(AccountProblem.STATE) }
         access = token
         accessUntil = clock() + (json.optLong("expires_in", 300L) - EARLY_SECONDS) * 1_000
@@ -142,9 +164,13 @@ class AccountSignIn(
 
     private fun session(): JSONObject? = runCatching { store.read(KeystoreAccountStore.SESSION)?.let(::JSONObject) }.getOrNull()
 
-    /** An access token, a new one when the last is over or [fresh] asks for it. */
-    @Synchronized fun accessToken(fresh: Boolean = false): String {
-        access?.takeIf { !fresh && clock() < accessUntil }?.let { return it }
+    /**
+     * An access token: the last one, unless it is over or is the [refused] one. One refresh at a time, whoever asks: the
+     * refresh token works once, and using it twice looks like theft and ends the sign-in. An answer that did not come in time
+     * is dropped with its connection, and the same token is sent again.
+     */
+    @Synchronized fun accessToken(refused: String? = null): String {
+        access?.takeIf { it != refused && clock() < accessUntil }?.let { return it }
         val session = session() ?: throw AccountException(AccountProblem.SIGNED_OUT)
         val reply = token("grant_type" to "refresh_token", "refresh_token" to session.optString("refresh"))
         if (reply.status != 200) {
@@ -158,22 +184,32 @@ class AccountSignIn(
 
     /** [send] with a token: a refused one is replaced once. */
     fun authorised(send: (Map<String, String>) -> HttpReply): HttpReply {
-        val reply = reaching { send(bearer(accessToken())) }
+        val token = accessToken()
+        val reply = reaching { send(bearer(token)) }
         if (reply.status != 401) return reply
-        val again = reaching { send(bearer(accessToken(fresh = true))) }
+        val again = reaching { send(bearer(accessToken(refused = token))) }
         if (again.status == 401) throw AccountException(AccountProblem.SIGNED_OUT)
         return again
+    }
+
+    /** The next call gets a new access token: the last one is older than something the service just did. */
+    @Synchronized fun renew() {
+        access = null
+        accessToken()
+    }
+
+    /** Ends every other sign-in of the account. Those devices sign in again and stay on the list. */
+    fun signOutOthers() {
+        val body = JSONObject().put("client_id", CLIENT).put("keep_this", true).toString().toByteArray()
+        val reply = authorised { headers -> http.send("POST", "$base/native/v1/sign-out", headers + JSON, body) }
+        if (reply.status != 200) throw AccountException(if (reply.json.optString("code") == "SIGN_IN_AGAIN") AccountProblem.SIGN_IN_AGAIN else AccountProblem.FAILED)
     }
 
     /** Ends this phone's sign-in here even when the service cannot be told. */
     @Synchronized fun signOut() {
         val session = session()
         forget()
-        val refresh = session?.text("refresh") ?: return
-        runCatching { http.send("POST", "$issuer/oauth2/revoke", FORM, form("token" to refresh, "token_type_hint" to "refresh_token", "client_id" to CLIENT).toByteArray()) }
-        session.text("id")?.let { id ->
-            runCatching { http.send("GET", "$issuer/oauth2/end-session?" + form("id_token_hint" to id, "client_id" to CLIENT), emptyMap(), null) }
-        }
+        session?.text("refresh")?.let(::revoke)
     }
 
     @Synchronized fun forget() {

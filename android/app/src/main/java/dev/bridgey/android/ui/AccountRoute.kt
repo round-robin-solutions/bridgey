@@ -28,8 +28,7 @@ import dev.bridgey.android.account.AccountWay
 import dev.bridgey.android.account.BoxProblem
 import dev.bridgey.android.account.JoinStep
 import dev.bridgey.android.account.LockAnswer
-import dev.bridgey.android.account.accountDay
-import dev.bridgey.android.account.recoveryTitle
+import dev.bridgey.android.account.restartedTitle
 import dev.bridgey.android.ownCopy
 import dev.bridgey.android.webLinkIntent
 import java.io.IOException
@@ -55,7 +54,7 @@ internal fun AccountRoute(controller: AccountController, nearby: List<AccountNea
     fun back() {
         if (!controller.back()) onClose()
     }
-    PageBackHandler(enabled = state.pages.isNotEmpty() || state.approval != null || state.invitation != null, onBack = ::back)
+    PageBackHandler(enabled = state.pages.isNotEmpty() || state.approval != null || state.invitation != null || state.keyFirst, onBack = ::back)
     LaunchedEffect(controller) { controller.loadOffer() }
     LifecycleResumeEffect(controller) {
         controller.resumed()
@@ -90,7 +89,12 @@ internal fun AccountRoute(controller: AccountController, nearby: List<AccountNea
             keySaved = controller::recoverySaved,
             openEnterKey = controller::openEnterKey,
             enterKey = controller::enterKey,
-            chooseClean = controller::chooseClean,
+            showKey = controller::showKey,
+            replaceKey = controller::replaceKey,
+            openStartsAgain = controller::openStartsAgain,
+            startAgain = controller::startListAgain,
+            openStartClean = controller::openStartClean,
+            keepEntry = controller::keepEntry,
             restore = controller::acceptRestore,
             askPaired = controller::askPaired,
             askNearby = onAskNearby,
@@ -109,10 +113,22 @@ internal fun AccountRoute(controller: AccountController, nearby: List<AccountNea
             approveQuestion = controller::answerQuestion,
             closeApproval = controller::closeApproval,
             answerInvitation = controller::answerInvitation,
+            openAgain = controller::openAgain,
+            answerAgain = controller::answerAgain,
+            openDeleted = controller::openDeleted,
             add = controller::addPaired,
             remove = controller::remove,
+            keepBrought = controller::keepBrought,
+            stayBrought = controller::stayBrought,
+            removeBrought = controller::removeWithBrought,
+            signOutOthers = controller::signOutOthers,
+            skipSignOut = controller::skipSignOut,
+            confirmSignIn = controller::confirmSignIn,
+            confirmGoogle = controller::confirmGoogle,
+            putBack = controller::putBack,
+            leaveDeleted = controller::leaveDeleted,
             leave = controller::leave,
-            newKey = controller::makeRecoveryKey,
+            newKey = controller::openNewKey,
             makeAccount = controller::openMakeAccount,
             saveCopy = { copy.launch("bridgey-account.json") },
             signOut = controller::signOut,
@@ -122,6 +138,7 @@ internal fun AccountRoute(controller: AccountController, nearby: List<AccountNea
                     BoxProblem.GONE -> controller.makeNewCopy()
                     BoxProblem.OTHER_LIST -> controller.signOut()
                     BoxProblem.REPLACE -> controller.replaceCopy()
+                    BoxProblem.SIGN_IN -> controller.signInForCopy()
                     else -> controller.checkCopy()
                 }
             },
@@ -159,16 +176,12 @@ internal fun AccountHostEffects(controller: AccountController) {
             }
         }
     }
-    val notice = state.openNotice
-    when {
-        notice != null -> AlertDialog(
-            onDismissRequest = controller::closeNotice,
-            title = { Text(recoveryTitle(context, notice.name)) },
-            text = { Text(stringResource(R.string.account_recovery_ends, accountDay(context, notice.endsAt))) },
-            confirmButton = { TextButton(onClick = controller::closeNotice) { Text(stringResource(R.string.action_close)) } },
-            dismissButton = notice.deviceId?.takeIf { id -> state.members.any { it.deviceId == id && !it.self } }?.let { id ->
-                { TextButton(onClick = { controller.remove(id) }) { Text(stringResource(R.string.account_remove_named, notice.name), color = dev.bridgey.android.ui.theme.BridgeyTheme.colors.warn) } }
-            },
+    state.restartedBy?.let { by ->
+        AlertDialog(
+            onDismissRequest = controller::closeRestarted,
+            title = { Text(restartedTitle(context, by)) },
+            text = { Text(stringResource(R.string.account_restarted_detail)) },
+            confirmButton = { TextButton(onClick = controller::closeRestarted) { Text(stringResource(R.string.action_close)) } },
         )
     }
 }

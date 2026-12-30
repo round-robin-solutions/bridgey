@@ -40,6 +40,8 @@ class AccountPairingTest {
         pairing = PairingCoordinator(context, UUID.randomUUID().toString(), "Test phone", port = port, settings = settings)
     }
 
+    private fun waiting(id: String, why: WaitingWhy) = AccountWaiting(AccountPin(id, "key-$id"), why)
+
     private fun listed(vararg ids: String) = AccountTrust(members = ids.map { AccountMember(it, "key-$it", "Work Mac", "macos") })
 
     @Test fun aListedDeviceStartsWithoutScreensAndControl() {
@@ -65,8 +67,25 @@ class AccountPairingTest {
         assertTrue(pairing.trustedDevices.value.isEmpty())
     }
 
+    @Test fun aRemovedDeviceMayComeToHearThatItIsOffAndNothingElse() {
+        pairing.applyAccountTrust(listed(mac))
+        pairing.applyAccountTrust(AccountTrust(waiting = listOf(waiting(mac, WaitingWhy.REMOVED)), removed = listOf(AccountPin(mac, "key-$mac"))))
+        assertEquals("key-$mac", pairing.pinnedIdentityKey(mac))
+        assertTrue(pairing.trustedDevices.value.isEmpty() && pairing.accountPaired().isEmpty())
+        assertTrue(pairing.isAgent(mac))
+        pairing.applyAccountTrust(AccountTrust(removed = listOf(AccountPin(mac, "key-$mac"))))
+        assertNull(pairing.pinnedIdentityKey(mac))
+    }
+
+    @Test fun aDeviceAskedToANewListIsNotPairedEither() {
+        pairing.applyAccountTrust(AccountTrust(waiting = listOf(waiting(mac, WaitingWhy.AGAIN))))
+        assertEquals("key-$mac", pairing.pinnedIdentityKey(mac))
+        assertTrue(pairing.trustedDevices.value.isEmpty() && pairing.accountPaired().isEmpty())
+        assertTrue(pairing.isAgent(mac))
+    }
+
     @Test fun aComputerThatMayCheckThisPhoneIsNotPaired() {
-        pairing.applyAccountTrust(AccountTrust(waiting = listOf(AccountPin(helper, "key-$helper"))))
+        pairing.applyAccountTrust(AccountTrust(waiting = listOf(waiting(helper, WaitingWhy.HELPER))))
         // Known well enough to open a session, and for nothing else.
         assertEquals("key-$helper", pairing.pinnedIdentityKey(helper))
         assertTrue(pairing.trustedDevices.value.isEmpty() && pairing.accountPaired().isEmpty())

@@ -1,5 +1,7 @@
 package dev.bridgey.android.account
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,9 +18,12 @@ class AccountTrustPlanTest {
         assertEquals(setOf("code", "list"), plan.remove.map { it.deviceId }.toSet())
     }
 
-    @Test fun aRemovalBeatsAMemberWithTheSameKey() {
-        val plan = trustPlan(emptyList(), AccountTrust(members = listOf(member("a")), waiting = listOf(AccountPin("a", "key-a")), removed = listOf(AccountPin("a", "key-a"))))
-        assertTrue(plan.add.isEmpty() && plan.pins.isEmpty())
+    @Test fun aRemovedDeviceLosesItsPairingAndMayStillHearThatItIsOff() {
+        val pin = AccountPin("a", "key-a")
+        val plan = trustPlan(listOf(record("a")), AccountTrust(waiting = listOf(AccountWaiting(pin, WaitingWhy.REMOVED)), removed = listOf(pin)))
+        assertEquals(listOf(pin), plan.remove)
+        assertEquals(listOf(AccountWaiting(pin, WaitingWhy.REMOVED)), plan.pins)
+        assertTrue(plan.add.isEmpty())
     }
 
     @Test fun aListNeverReplacesAKeyAPersonConfirmed() {
@@ -42,8 +47,20 @@ class AccountTrustPlanTest {
     }
 
     @Test fun aDeviceThatMayOnlyCheckIsNeverAdded() {
-        val plan = trustPlan(listOf(record("paired")), AccountTrust(waiting = listOf(AccountPin("helper", "key-helper"), AccountPin("paired", "key-paired"))))
-        assertEquals(listOf("helper"), plan.pins.map { it.deviceId })
+        val plan = trustPlan(listOf(record("paired")), AccountTrust(waiting = listOf("helper", "paired").map { AccountWaiting(AccountPin(it, "key-$it"), WaitingWhy.HELPER) }))
+        assertEquals(listOf("helper"), plan.pins.map { it.pin.deviceId })
         assertTrue(plan.add.isEmpty())
+    }
+
+    @Test fun aSecondDeviceUnderOneIdChangesNothing() {
+        val trust = AccountTrust(members = listOf(member("mac")), doubles = listOf(member("mac", key = "other"), member("new", key = "other")))
+        assertEquals(trustPlan(listOf(record("mac")), trust.copy(doubles = emptyList())), trustPlan(listOf(record("mac")), trust))
+        assertTrue(trustPlan(listOf(record("mac")), trust).let { it.add.isEmpty() && it.pins.isEmpty() && it.clashes.isEmpty() })
+    }
+
+    @Test fun aReasonThisPhoneDoesNotKnowOpensNothing() {
+        fun waiting(why: String) = JSONObject().put("deviceId", why).put("key", "k").put("why", why)
+        val trust = AccountTrust.read(JSONObject().put("waiting", JSONArray(listOf("helper", "again", "removed", "check", "later").map(::waiting))))
+        assertEquals(listOf(WaitingWhy.HELPER, WaitingWhy.AGAIN, WaitingWhy.REMOVED), trust.waiting.map { it.why })
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -69,7 +70,8 @@ internal fun AccountFrame(
     title: String,
     icon: ImageVector,
     tint: Tint,
-    onBack: () -> Unit,
+    /** Null: the page has only one way on. */
+    onBack: (() -> Unit)?,
     detail: String? = null,
     busy: Boolean = false,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
@@ -86,7 +88,7 @@ internal fun AccountFrame(
                         Modifier.fillMaxWidth().onSizeChanged { headerHeight = with(density) { it.height.toDp() } }.padding(bottom = 28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        PageBar(null, onBack)
+                        if (onBack != null) PageBar(null, onBack) else Box(Modifier.statusBarsPadding().height(56.dp))
                         IconTile(icon, tint, size = 56.dp, corner = 18.dp, iconSize = 30.dp)
                         Text(
                             title, style = BridgeyType.deviceName, color = BridgeyTheme.colors.onSurface, textAlign = TextAlign.Center,
@@ -151,6 +153,8 @@ internal fun problemText(problem: AccountProblem?, name: String = ""): String? =
 private fun problemRes(problem: AccountProblem): Int = when (problem) {
     AccountProblem.OFFLINE -> R.string.account_problem_offline
     AccountProblem.SERVER -> R.string.account_problem_server
+    AccountProblem.SIGN_IN_AGAIN -> R.string.account_problem_signed_out
+    AccountProblem.OTHER_ACCOUNT -> R.string.account_problem_other_account
     AccountProblem.SIGNED_OUT -> R.string.account_problem_signed_out
     AccountProblem.WRONG_PASSWORD -> R.string.account_problem_password
     AccountProblem.WRONG_CODE -> R.string.account_problem_code

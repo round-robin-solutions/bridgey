@@ -55,6 +55,15 @@ class AccountCoreTest {
         assertEquals("restored", store.files[KeystoreAccountStore.STATE])
     }
 
+    @Test fun aRemovalThatHasToBeAskedAboutNamesTheDevices() {
+        val brought = JSONObject().put("deviceId", "b").put("name", "Tablet").put("platform", "android").put("addedAt", 7)
+        val needed = JSONObject().put("deviceId", "n").put("name", "Work Mac").put("platform", "macos").put("addedAt", 6).put("needed", true)
+        answers.add(JSONObject().put("ok", false).put("error", "brought").put("devices", JSONArray(listOf(brought, needed))))
+        val reply = core().run(op("remove")) as AccountReply.Refused
+        assertEquals(AccountCore.BROUGHT, reply.error)
+        assertEquals(listOf("b" to false, "n" to true), reply.devices.map { it.deviceId to it.needed })
+    }
+
     @Test fun aLibraryWithoutAccountsReadsAsUnavailable() {
         answers.add(JSONObject().put("ok", false).put("error", "no such node"))
         assertEquals(AccountReply.Refused(AccountCore.UNAVAILABLE), core().run(op("status")))

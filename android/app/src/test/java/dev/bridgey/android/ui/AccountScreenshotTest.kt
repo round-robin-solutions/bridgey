@@ -25,9 +25,14 @@ import dev.bridgey.android.account.AccountUiState
 import dev.bridgey.android.account.AccountWay
 import dev.bridgey.android.account.Approval
 import dev.bridgey.android.account.ApprovalStep
+import dev.bridgey.android.account.BoxProblem
+import dev.bridgey.android.account.CopyFrom
+import dev.bridgey.android.account.DeletedCopy
+import dev.bridgey.android.account.Departure
 import dev.bridgey.android.account.JoinStep
-import dev.bridgey.android.account.RecoveryNotice
 import dev.bridgey.android.account.RecoveryState
+import dev.bridgey.android.account.RemoveTarget
+import dev.bridgey.android.account.SignedCall
 import dev.bridgey.android.account.SignedIn
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import org.junit.Before
@@ -46,7 +51,10 @@ import org.robolectric.annotation.GraphicsMode
 class AccountScreenshotTest {
     private val at = 1_798_600_000_000L
     private val phone = AccountMember("p", "kp", "Pixel 10", "android", at, self = true)
-    private val mac = AccountMember("m", "km", "Work MacBook", "macos", at, addedBy = "p")
+    private val mac = AccountMember("m", "km", "Work MacBook", "macos", at, addedBy = "p", entry = "e1")
+    private val tablet = AccountMember("t", "kt", "Tablet", "android", at, addedBy = "m")
+    private val macPeer = AccountPeer("m", "km", "Work MacBook", "macos")
+    private val deleted = DeletedCopy("9", at, listOf("Pixel 10", "Work MacBook"), SignedCall("POST", "", "", "", ""))
     private val desk = AccountPaired(AccountPeer("d", "kd", "Desk PC", "windows"), connected = true, shows = false, restricted = false)
     private val on = AccountUiState(
         available = true, service = true, status = AccountStatus(AccountPhase.ON, setOf(AccountWay.ACCOUNT), at, RecoveryState.SET),
@@ -60,14 +68,28 @@ class AccountScreenshotTest {
         "start-tailscale-only" to off.copy(service = false),
         "restore" to off.copy(restoring = true, problem = AccountProblem.WRONG_PASSWORD),
         "key" to off.copy(pages = listOf(AccountPage.NewKey("7K2M-Q9XR-4TBV-H3WN-8PDC-J5FY-6ZGA"))),
-        "key-restore" to off.copy(pages = listOf(AccountPage.Restore(listOf(phone, mac), at, clean = false))),
+        "key-restore" to off.copy(pages = listOf(AccountPage.Restore(listOf(phone, mac), emptyList(), at))),
         "tailscale-missing" to off.copy(pages = listOf(AccountPage.TailscaleMissing)),
         "join-looking" to join(JoinStep.Looking),
         "join-code" to join(JoinStep.Code("Work MacBook", "macos", "482913", "t", confirmed = false)),
         "join-stopped" to join(JoinStep.Stopped(AccountProblem.NO_ANSWER)),
         "approve-code" to on.copy(approval = Approval(ApprovalStep.CODE, "r", platform = "macos", name = "MacBook Air", code = "605271", token = "t")),
         "manage" to on,
-        "manage-notice" to on.copy(status = on.status.copy(notice = RecoveryNotice("m", "Work MacBook", at))),
+        "manage-full" to on.copy(status = on.status.copy(full = true), following = mapOf("t" to "Tablet")),
+        "key-save" to on.copy(status = on.status.copy(recovery = RecoveryState.UNSAVED)),
+        "key-present" to on.copy(pages = listOf(AccountPage.PresentKey)),
+        "starts-again" to on.copy(pages = listOf(AccountPage.StartsAgain)),
+        "start-clean" to off.copy(pages = listOf(AccountPage.StartClean(listOf(mac), listOf(tablet), CopyFrom.NOW, keep = setOf("e1")))),
+        "brought" to on.copy(pages = listOf(AccountPage.Brought(RemoveTarget.Device("m"), "Work MacBook", listOf(tablet), unlockedAt = 0L))),
+        "sign-out-others" to on.copy(pages = listOf(AccountPage.SignOutOthers)),
+        "sign-in-again" to on.copy(pages = listOf(AccountPage.SignInAgain(google = false))),
+        "manage-questions" to on.copy(again = listOf(macPeer), deleted = deleted),
+        "manage-second-device" to on.copy(
+            boxProblem = BoxProblem.REPLACE, departures = listOf(Departure("o", "Old phone", listOf(tablet))),
+            doubles = listOf(mac.copy(key = "other", entry = "e9", addedBy = "m", addedByName = "Work MacBook")),
+        ),
+        "started-again" to on.copy(pages = listOf(AccountPage.StartedAgain(macPeer))),
+        "copy-deleted" to on.copy(pages = listOf(AccountPage.Deleted(deleted))),
     )
 
     @Before
