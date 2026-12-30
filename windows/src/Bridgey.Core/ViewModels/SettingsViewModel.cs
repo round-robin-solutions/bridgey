@@ -305,15 +305,19 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         }
     }
 
-    private string _browserSupportStatus = BrowserSupportOff;
-    public const string BrowserSupportOff = "Send pages and links to your devices from Chrome, Edge, Firefox and Brave.";
+    private string _browserSupportStatus = "";
 
-    /// <summary>The line under Browser extensions: what it does, the browsers it was set up for, or why it can't be.</summary>
+    /// <summary>The line under Browser extensions: what is still to do, or why it can't be set up. Empty while it is off.</summary>
     public string BrowserSupportStatus
     {
         get => _browserSupportStatus;
-        set => Set(ref _browserSupportStatus, value);
+        set
+        {
+            if (Set(ref _browserSupportStatus, value)) Raise(nameof(HasBrowserSupportStatus));
+        }
     }
+
+    public bool HasBrowserSupportStatus => _browserSupportStatus.Length > 0;
 
     public bool SendToMenu
     {

@@ -36,11 +36,11 @@ internal static class BrowserHost
         {
             Stop();
             Unregister();
-            return SettingsViewModel.BrowserSupportOff;
+            return "";
         }
         if (!Register(config)) return "Couldn't set up the browsers. Turn it off and on again.";
         Start(handle, queue);
-        return "Set up for Chrome, Edge, Brave and Firefox. Add the extension in each browser.";
+        return "Add the extension in each browser";
     }
 
     private static bool Register(BrowserHostConfig config)

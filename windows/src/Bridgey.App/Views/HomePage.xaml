@@ -190,7 +190,7 @@
                     <FontIcon Glyph="&#xE772;" FontSize="18" Foreground="{ThemeResource BrandTintPurpleInkBrush}" />
                 </Grid>
                 <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource BrandBody}"
-                           Text="Open Bridgey on another device, then pair it with this PC." />
+                           Text="Open Bridgey on your other device to pair it." />
                 <Button Grid.Column="2" Content="Pair a device" Style="{StaticResource AccentButtonStyle}" Click="OnPair"
                         VerticalAlignment="Center" AutomationProperties.AutomationId="HomePair" />
             </Grid>

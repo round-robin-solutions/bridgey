@@ -34,6 +34,8 @@
             <StackPanel x:Name="SectionPanel" Spacing="8" MaxWidth="680" HorizontalAlignment="Stretch" Padding="0,0,8,0">
                 <TextBlock x:Name="SectionTitle" Style="{StaticResource BrandHeadline}" Margin="0,0,0,12" AutomationProperties.AutomationId="SettingsTitle" />
 
+                <!-- A setting is its name and a control. A line under it only where a person would choose wrongly without it: something
+                     leaves this PC, a copy is kept or deleted, or others can read it. The rest is in the user guide. -->
                 <!-- This PC -->
                 <StackPanel x:Name="ThisPc" Spacing="8" Tag="thisPc">
                     <Border Style="{StaticResource Row}">
@@ -44,7 +46,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Name" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="What your other devices call this PC." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <TextBox x:Name="NameBox" Grid.Column="1" VerticalAlignment="Center" Text="{x:Bind Settings.DeviceName, Mode=OneWay}" LostFocus="OnNameCommitted"
                                      KeyDown="OnNameKeyDown" AutomationProperties.AutomationId="DeviceName" />
@@ -58,7 +59,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Allow pairing" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Lets another device pair with this PC for two minutes." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <Button Grid.Column="1" Content="Allow" Click="OnAllowPairing" />
                         </Grid>
@@ -145,7 +145,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Connect away from home" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Your devices reach this PC on other networks, directly or through Round Robin's relay. Everything stays end-to-end encrypted." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="connect.away" IsOn="{x:Bind Settings.ConnectAway, Mode=TwoWay}" AutomationProperties.Name="Connect away from home" AutomationProperties.AutomationId="ConnectAway" />
                         </Grid>
@@ -164,7 +163,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Clipboard" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Send and receive text with paired devices. Each device can be turned off in Devices." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.clipboard" IsOn="{x:Bind Settings.Clipboard, Mode=TwoWay}" AutomationProperties.Name="Clipboard" AutomationProperties.AutomationId="ClipboardOn" />
                         </Grid>
@@ -177,7 +175,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Automatic clipboard" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Sends what you copy here to connected devices. Text a password manager marks as private is never sent." Style="{StaticResource BrandSecondary}" />
+                                <TextBlock Text="What you copy goes to your other devices" Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="clipboard.automatic" IsOn="{x:Bind Settings.AutomaticClipboard, Mode=TwoWay}" AutomationProperties.Name="Automatic clipboard" AutomationProperties.AutomationId="AutomaticClipboard" />
                         </Grid>
@@ -194,7 +192,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Notifications" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Show your phone's notifications on this PC. Each device can be turned off in Devices." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.notifications" IsOn="{x:Bind Settings.Notifications, Mode=TwoWay}" AutomationProperties.Name="Notifications" AutomationProperties.AutomationId="NotificationsOn" />
                         </Grid>
@@ -207,7 +204,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Show as Windows notifications" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="With the phone's own buttons, a reply box and Dismiss." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.NotificationBanners, Mode=TwoWay}" AutomationProperties.Name="Show as Windows notifications" AutomationProperties.AutomationId="NotificationBanners" />
                         </Grid>
@@ -240,7 +236,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Keep notification history" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="The last 7 days, at most 200, encrypted on this PC. Codes are never kept." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
+                                <TextBlock Text="Turning this off deletes it" Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.NotificationHistory, Mode=TwoWay}" AutomationProperties.Name="Keep notification history" AutomationProperties.AutomationId="NotificationHistory" />
                         </Grid>
@@ -253,7 +249,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Codes from messages" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Shows one-time codes from text messages with Copy code. They're found on this PC and never sent anywhere." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="codes.enabled" IsOn="{x:Bind Settings.CodesFromMessages, Mode=TwoWay}" AutomationProperties.Name="Codes from messages" AutomationProperties.AutomationId="CodesFromMessages" />
                         </Grid>
@@ -266,7 +261,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Also read codes in email" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Gmail, Outlook, Proton Mail and Spark." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="codes.email" IsOn="{x:Bind Settings.CodesFromEmail, Mode=TwoWay}" AutomationProperties.Name="Also read codes in email" AutomationProperties.AutomationId="CodesFromEmail" />
                         </Grid>
@@ -279,6 +273,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Copy codes automatically" Style="{StaticResource BrandBody}" />
+                                <TextBlock Text="Any app can read a copied code" Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.CopyCodes, Mode=TwoWay}" AutomationProperties.Name="Copy codes automatically" AutomationProperties.AutomationId="CopyCodes" />
                         </Grid>
@@ -312,7 +307,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Share when I'm using this PC" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Your phone sends its alerts to the device you're using. Only whether there was recent input is shared." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.ShareActivity, Mode=TwoWay}" AutomationProperties.Name="Share when I'm using this PC" AutomationProperties.AutomationId="ShareActivity" />
                         </Grid>
@@ -329,7 +323,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Files" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Send and receive files with paired devices. Each device can be turned off in Devices." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.files" IsOn="{x:Bind Settings.Files, Mode=TwoWay}" AutomationProperties.Name="Files" AutomationProperties.AutomationId="FilesOn" />
                         </Grid>
@@ -372,7 +365,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Show Bridgey in Send to" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Right-click files in Explorer, then Send to, then Bridgey." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.SendToMenu, Mode=TwoWay}" AutomationProperties.Name="Show Bridgey in Send to" AutomationProperties.AutomationId="SendToMenu" />
                         </Grid>
@@ -390,8 +382,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Calls window" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Call through your phone from this PC. Call audio stays on the phone or its earbuds. Each phone needs this PC allowed in Bridgey there too."
-                                           Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.CallsWindow, Mode=TwoWay}" AutomationProperties.Name="Calls window" AutomationProperties.AutomationId="CallsWindowOn" />
                         </Grid>
@@ -425,7 +415,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Call from" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="On a phone with two SIMs" Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ComboBox Grid.Column="1" SelectedIndex="{x:Bind Settings.CallsSimIndex, Mode=TwoWay}" MinWidth="170" VerticalAlignment="Center"
                                       AutomationProperties.Name="Call from" AutomationProperties.AutomationId="CallsSimSetting">
@@ -443,7 +432,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Show WhatsApp calls" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Voice and video through the phone's WhatsApp" Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.CallsShowWhatsApp, Mode=TwoWay}" AutomationProperties.Name="Show WhatsApp calls" AutomationProperties.AutomationId="CallsWhatsApp" />
                         </Grid>
@@ -535,7 +523,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Text messages" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Read and send your phone's texts on this PC. Turn it on for this PC in Bridgey on the phone too." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.sms" IsOn="{x:Bind Settings.TextMessages, Mode=TwoWay}" AutomationProperties.Name="Text messages" AutomationProperties.AutomationId="TextMessagesOn" />
                         </Grid>
@@ -548,7 +535,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Keep conversations on this PC" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Up to 200 conversations, encrypted for your Windows account. Off keeps them only while Bridgey runs." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.KeepConversations, Mode=TwoWay}" IsEnabled="{x:Bind Settings.TextMessages, Mode=OneWay}"
                                           AutomationProperties.Name="Keep conversations on this PC" AutomationProperties.AutomationId="KeepConversations" />
@@ -565,7 +551,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Links" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Send links to your other devices and open the ones they send." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.links" IsOn="{x:Bind Settings.Links, Mode=TwoWay}" AutomationProperties.Name="Links" AutomationProperties.AutomationId="LinksOn" />
                         </Grid>
@@ -578,7 +563,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Open links right away" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="A link another device sends to open on this PC opens in your browser at once. Otherwise it waits on Home." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.OpenLinksRightAway, Mode=TwoWay}" AutomationProperties.Name="Open links right away" AutomationProperties.AutomationId="OpenLinksRightAway" />
                         </Grid>
@@ -591,7 +575,8 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Browser extensions" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="{x:Bind Settings.BrowserSupportStatus, Mode=OneWay}" Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" AutomationProperties.AutomationId="BrowserSupportStatus" />
+                                <TextBlock Text="{x:Bind Settings.BrowserSupportStatus, Mode=OneWay}" Style="{StaticResource BrandSecondary}" TextWrapping="Wrap"
+                                           Visibility="{x:Bind Settings.HasBrowserSupportStatus, Mode=OneWay}" AutomationProperties.AutomationId="BrowserSupportStatus" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.BrowserSupport, Mode=TwoWay}" AutomationProperties.Name="Browser extensions" AutomationProperties.AutomationId="BrowserSupport" />
                         </Grid>
@@ -604,7 +589,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Media controls" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Your phones and Macs can play, pause, skip and seek what's playing on this PC, and show what it is." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.media" IsOn="{x:Bind Settings.Media, Mode=TwoWay}" AutomationProperties.Name="Media controls" AutomationProperties.AutomationId="MediaOn" />
                         </Grid>
@@ -617,7 +601,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Battery" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Show this PC's battery on your other devices, and theirs here." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.battery" IsOn="{x:Bind Settings.Battery, Mode=TwoWay}" AutomationProperties.Name="Battery" AutomationProperties.AutomationId="BatteryOn" />
                         </Grid>
@@ -630,7 +613,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Find device" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Your other devices can ring this PC until you stop it, and it can ring them." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.find_device" IsOn="{x:Bind Settings.FindDevice, Mode=TwoWay}" AutomationProperties.Name="Find device" AutomationProperties.AutomationId="FindDeviceOn" />
                         </Grid>
@@ -643,7 +625,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Ping" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="One short sound when a paired device pings this PC." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="feature.ping" IsOn="{x:Bind Settings.Ping, Mode=TwoWay}" AutomationProperties.Name="Ping" AutomationProperties.AutomationId="PingOn" />
                         </Grid>
@@ -660,7 +641,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Show phone screens" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="See your phone's screen in a window and control it. Your phone decides whether this PC may: turn on Share screen with other devices there too." Style="{StaticResource BrandSecondary}" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.ShowPhoneScreens, Mode=TwoWay}" AutomationProperties.Name="Show phone screens" AutomationProperties.AutomationId="ShowPhoneScreens" />
                         </Grid>
@@ -677,7 +657,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Show previews in activity" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Activity stays on this PC and is cleared when Bridgey quits." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="activity.previews" IsOn="{x:Bind Settings.ShowPreviews, Mode=TwoWay}" AutomationProperties.Name="Show previews in activity" />
                         </Grid>
@@ -693,11 +672,10 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Channel" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Beta and Nightly get new features first." Style="{StaticResource BrandSecondary}" />
+                                <TextBlock Text="Update channel" Style="{StaticResource BrandBody}" />
                             </StackPanel>
                             <ComboBox Grid.Column="1" SelectedIndex="{x:Bind Updates.ChannelIndex, Mode=TwoWay}" MinWidth="170" VerticalAlignment="Center"
-                                      AutomationProperties.Name="Channel" AutomationProperties.AutomationId="UpdateChannel">
+                                      AutomationProperties.Name="Update channel" AutomationProperties.AutomationId="UpdateChannel">
                                 <ComboBoxItem Content="Stable" />
                                 <ComboBoxItem Content="Beta" />
                                 <ComboBoxItem Content="Nightly" />
@@ -712,7 +690,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Check for updates when Bridgey opens" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="At most every six hours. You choose when to install." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Updates.AutoCheck, Mode=TwoWay}" AutomationProperties.Name="Check for updates when Bridgey opens"
                                           AutomationProperties.AutomationId="AutoUpdateCheck" />
@@ -771,7 +748,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Reduce motion" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Windows' own Animation effects setting always applies." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Tag="display.reduce_motion" IsOn="{x:Bind Settings.ReduceMotion, Mode=TwoWay}" AutomationProperties.Name="Reduce motion" />
                         </Grid>
@@ -806,7 +782,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Keep running in the notification area" Style="{StaticResource BrandBody}" />
-                                <TextBlock Text="Closing the window keeps devices connected. Quit from the Bridgey icon's menu." Style="{StaticResource BrandSecondary}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsOn="{x:Bind Settings.KeepRunningInTray, Mode=TwoWay}" AutomationProperties.Name="Keep running in the notification area" />
                         </Grid>

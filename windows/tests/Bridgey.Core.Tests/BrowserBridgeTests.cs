@@ -168,12 +168,14 @@ public sealed class BrowserBridgeTests
     }
 
     [Fact]
-    public void TheSettingSavesAndSaysWhatItDoes()
+    public void TheSettingSavesAndSaysOnlyWhatIsWrong()
     {
         var saved = 0;
         var settings = new SettingsViewModel(new AppSettings(), _ => saved++, "Test PC");
         Assert.False(settings.BrowserSupport);
-        Assert.Equal(SettingsViewModel.BrowserSupportOff, settings.BrowserSupportStatus);
+        Assert.False(settings.HasBrowserSupportStatus, "nothing to say while it is off");
+        settings.BrowserSupportStatus = "Not available in this build.";
+        Assert.True(settings.HasBrowserSupportStatus);
         bool? changed = null;
         settings.BrowserSupportChanged += on => changed = on;
         settings.BrowserSupport = true;
