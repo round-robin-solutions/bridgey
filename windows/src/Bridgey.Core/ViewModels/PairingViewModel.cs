@@ -103,7 +103,9 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
     /// <summary>Not over an invite: that pairs a permanent device of one's own, and guests need the same network.</summary>
     public bool MayBeGuest => !_byInvite;
 
-    public IReadOnlyList<string> GuestChoices { get; } = ["1 hour", "4 hours", "Until midnight"];
+    /// <summary>A List, as every list the app's XAML shows: under NativeAOT, Windows can't read the type the compiler makes
+    /// for an IReadOnlyList written as [...], and the box would be empty.</summary>
+    public List<string> GuestChoices { get; } = ["1 hour", "4 hours", "Until midnight"];
 
     /// <summary>The place in <see cref="GuestChoices"/>; an hour unless the person picks another.</summary>
     public int GuestChoice
