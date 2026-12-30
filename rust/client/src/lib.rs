@@ -6,6 +6,7 @@
 //! The codec and cryptography are the ones the agent CLI has spoken with both apps since 0.10; the CLI now
 //! uses them from here.
 
+pub mod account;
 pub mod calls;
 pub mod client;
 pub mod codes;
@@ -28,6 +29,8 @@ pub mod screen;
 pub mod session;
 mod sim;
 pub mod sms;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub mod tailscale;
 pub mod transfer;
 pub mod trust;
 pub mod update;

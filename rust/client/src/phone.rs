@@ -15,7 +15,7 @@
 
 use serde_json::{json, Value};
 
-/// The event kind each area's events use (BridgeyEventKind 32 to 36 in the C ABI).
+/// The event kind each area's events use (BridgeyEventKind 32 to 36 and 55 in the C ABI).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Area {
     Sms,
@@ -24,6 +24,8 @@ pub enum Area {
     Screen,
     /// A Mac's screen (`screen_control_draft1`, display.rs).
     Display,
+    /// The person's own list of devices (`account_draft1`, account.rs). Its commands are about no one device.
+    Account,
 }
 
 impl Area {
@@ -35,6 +37,7 @@ impl Area {
             Area::PhoneFiles => 34,
             Area::Screen => 35,
             Area::Display => 36,
+            Area::Account => 55,
         }
     }
 }
@@ -63,7 +66,7 @@ pub struct State {
 
 /// The area kind a session passes on, if any.
 pub fn incoming(kind: &str) -> Option<Incoming> {
-    crate::sms::incoming(kind).or_else(|| crate::calls::incoming(kind)).or_else(|| crate::phone_files::incoming(kind)).or_else(|| crate::screen::incoming(kind)).or_else(|| crate::display::incoming(kind))
+    crate::sms::incoming(kind).or_else(|| crate::calls::incoming(kind)).or_else(|| crate::phone_files::incoming(kind)).or_else(|| crate::screen::incoming(kind)).or_else(|| crate::display::incoming(kind)).or_else(|| crate::account::incoming(kind))
 }
 
 /// A message of an area from a phone, opened by the session (the area's feature is on here).
@@ -74,6 +77,7 @@ pub(crate) fn receive(inner: &crate::client::Inner, area: Area, device_id: &str,
         Area::PhoneFiles => crate::phone_files::receive(inner, device_id, kind, plain),
         Area::Screen => crate::screen::receive(inner, device_id, kind, plain),
         Area::Display => crate::display::receive(inner, device_id, kind, plain),
+        Area::Account => crate::account::receive(inner, device_id, kind, plain),
     }
 }
 
@@ -85,6 +89,7 @@ pub(crate) fn command(inner: &crate::client::Inner, area: Area, device_id: &str,
         Area::PhoneFiles => crate::phone_files::command(inner, device_id, command),
         Area::Screen => crate::screen::command(inner, device_id, command),
         Area::Display => crate::display::command(inner, device_id, command),
+        Area::Account => crate::account::command(inner, command),
     }
 }
 

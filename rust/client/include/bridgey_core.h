@@ -187,6 +187,9 @@ enum BridgeyEventKind
   BRIDGEY_EVENT_KIND_SCREEN = 35,
   // A Mac's screen (BRIDGEY_PHONE_AREA_DISPLAY), as Sms.
   BRIDGEY_EVENT_KIND_DISPLAY = 36,
+  // The person's own list of devices (BRIDGEY_PHONE_AREA_ACCOUNT). name = what changed, text = JSON detail, device_id
+  // when it is about one device. docs/session-client.md "Accounts" lists them. 56 to 59 are kept for it.
+  BRIDGEY_EVENT_KIND_ACCOUNT = 55,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -234,6 +237,8 @@ enum BridgeyPhoneArea
   BRIDGEY_PHONE_AREA_SCREEN = 4,
   // A Mac's screen and control of it (`screen_control_draft1`): this device as the viewer and controller.
   BRIDGEY_PHONE_AREA_DISPLAY = 5,
+  // The person's own list of devices (`account_draft1`): pass an empty device ID.
+  BRIDGEY_PHONE_AREA_ACCOUNT = 10,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L

@@ -7,9 +7,11 @@
 //! The second half answers one question for trust between the person's own machines (docs/cli-machines.md, "Trust"):
 //! is the other end of this connection a machine of the same Tailscale account? [decide] holds every rule.
 
+use bridgey_connect_proto::tailnet::{self as shared, binary, computer, tagged};
+pub use bridgey_connect_proto::tailnet::{is_tailnet, Refusal, TailnetNode};
+use bridgey_connect_proto::text::clean;
 use serde_json::Value;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
 use std::time::Duration;
 
 /// The apps' TCP port, and the one `bridgey pair --allow` listens on.
@@ -24,33 +26,10 @@ pub struct TailnetPeer {
     pub online: bool,
 }
 
-/// Tailscale's address ranges: 100.64.0.0/10 and fd7a:115c:a1e0::/48. A connection from anywhere else is not a
-/// tailnet device (loopback is allowed for tests on one host).
-pub fn is_tailnet(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let o = v4.octets();
-            o[0] == 100 && (o[1] & 0xc0) == 64
-        }
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_tailnet(IpAddr::V4(v4));
-            }
-            let s = v6.segments();
-            s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0
-        }
-    }
-}
-
 /// A source `bridgey pair --allow` takes: a tailnet address, or loopback in debug builds only (tests on one host).
 pub fn accepted_source(ip: IpAddr) -> bool {
     let loopback = ip.is_loopback() || matches!(ip, IpAddr::V6(v6) if v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()));
     is_tailnet(ip) || (cfg!(debug_assertions) && loopback)
-}
-
-/// Text from `tailscale status` (names chosen by other tailnet nodes), without control or escape characters.
-fn clean(text: &str, max: usize) -> String {
-    text.chars().filter(|c| !c.is_control() && !crate::session::invisible(*c)).take(max).collect()
 }
 
 /// This device's own tailnet addresses (`Self.TailscaleIPs`), the only ones `bridgey pair --allow` listens on.
@@ -135,14 +114,6 @@ pub fn status_json() -> Result<Value, String> {
     Ok(json)
 }
 
-/// The places Tailscale installs to come first and a relative PATH entry never counts: its answer decides who is
-/// trusted, so a file called tailscale in some project's folder must not give it.
-fn binary() -> Option<PathBuf> {
-    let candidates = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/bin/tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"];
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    candidates.iter().map(PathBuf::from).chain(std::env::split_paths(&path).filter(|d| d.is_absolute()).map(|d| d.join("tailscale"))).find(|p| p.is_file())
-}
-
 /// This device's tailnet peers, or an error saying why there are none (no Tailscale, not running).
 pub fn status() -> Result<Vec<TailnetPeer>, String> {
     status_json().map(|json| parse_status(&json))
@@ -187,129 +158,23 @@ pub async fn probe(addr: SocketAddr, timeout: Duration) -> bool {
 
 // MARK: - Who is at the other end
 
-/// The app capability a tailnet policy grants to let tagged machines trust each other (docs/cli-machines.md).
-pub const CAPABILITY: &str = "roundrobin.in/cap/bridgey";
-
 /// How long the local Tailscale has to answer. A later answer is never read.
 const LOOKUP: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
-
-/// A tailnet machine that passed [decide]: Tailscale's stable node ID, its MagicDNS name for display only, every address
-/// of its own as the answer gives them, and this machine's own addresses at the time (both for the call back).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TailnetNode {
-    pub id: String,
-    pub name: String,
-    pub addrs: Vec<IpAddr>,
-    pub here: Vec<IpAddr>,
-}
-
-/// The systems the command runs on, as Tailscale writes them. A phone or a TV of the same account is no machine.
-fn computer(os: &str) -> bool {
-    matches!(os, "linux" | "macOS")
-}
-
-/// Why the other end of a connection is not trusted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    NoAnswer,
-    Unreadable,
-    NotRunning,
-    NotTailnet,
-    WrongAddress,
-    ThisMachine,
-    Shared,
-    NotComputer,
-    OtherAccount,
-    TaggedThere,
-    TaggedHere,
-}
-
-impl Refusal {
-    pub fn reason(self) -> &'static str {
-        match self {
-            Refusal::NoAnswer => "Tailscale on this machine did not say who it is",
-            Refusal::Unreadable => "Tailscale's answer about it could not be read",
-            Refusal::NotRunning => "Tailscale is not running or not signed in on this machine",
-            Refusal::NotTailnet => "the connection does not run over Tailscale",
-            Refusal::WrongAddress => "Tailscale's answer is about another address",
-            Refusal::ThisMachine => "it is this machine",
-            Refusal::Shared => "it is shared from another tailnet",
-            Refusal::NotComputer => "Tailscale does not know it as a Mac or a Linux machine",
-            Refusal::OtherAccount => "it is signed in to another Tailscale account",
-            Refusal::TaggedThere => "it is a tagged machine and no rule in the tailnet policy names Bridgey for it. Pair it once with a code",
-            Refusal::TaggedHere => "this machine is tagged and no rule in the tailnet policy names Bridgey for the other one. Pair them once with a code",
-        }
-    }
-}
 
 /// An address on the tailnet; loopback only in this crate's own tests, never in a build anyone runs.
 pub fn machine_address(ip: IpAddr) -> bool {
     is_tailnet(ip) || (cfg!(test) && ip.is_loopback())
 }
 
-/// None when `Tags` is not a list of tags at all, which must not read as "no tags".
-fn tagged(node: &Value) -> Option<bool> {
-    match node.get("Tags") {
-        None | Some(Value::Null) => Some(false),
-        Some(Value::Array(tags)) => Some(!tags.is_empty()),
-        Some(_) => None,
-    }
-}
-
-/// Whether the other end of a connection is one of this person's own machines: the answers to `tailscale whois --json`
-/// about `remote` and to `tailscale status --json` here, and the connection's own two addresses. The names in the
-/// answers never count, and anything missing or odd refuses.
+/// Whether the other end of a connection is one of this person's own machines, by the rules every part of Bridgey shares
+/// (rust/proto/src/tailnet.rs), as this command takes them: a Mac or a Linux machine, tagged ones by the tailnet policy.
 pub fn decide(whois: Option<&Value>, status: Option<&Value>, remote: IpAddr, local: IpAddr) -> Result<TailnetNode, Refusal> {
-    let me = status.filter(|s| s["BackendState"] == "Running").map(|s| &s["Self"]).ok_or(Refusal::NotRunning)?;
-    let my_id = me["ID"].as_str().filter(|i| !i.is_empty()).ok_or(Refusal::NotRunning)?;
-    // Both ends must be tailnet addresses, and the near one must be ours. A 100.64/10 address reached over a carrier's
-    // network instead of Tailscale has another near end.
-    if !machine_address(remote) || !machine_ips(me).contains(&local) {
-        return Err(Refusal::NotTailnet);
-    }
-    let whois = whois.ok_or(Refusal::NoAnswer)?;
-    let node = &whois["Node"];
-    let id = node["StableID"].as_str().filter(|i| !i.is_empty()).ok_or(Refusal::Unreadable)?;
-    let addresses = node["Addresses"].as_array().ok_or(Refusal::Unreadable)?;
-    let whole = |(ip, bits): (&str, &str)| ip.parse::<IpAddr>().ok().filter(|ip| bits == if ip.is_ipv4() { "32" } else { "128" });
-    let addrs: Vec<IpAddr> = addresses.iter().filter_map(|a| whole(a.as_str()?.split_once('/')?)).filter(|ip| machine_address(*ip)).collect();
-    if !addrs.contains(&remote) {
-        return Err(Refusal::WrongAddress);
-    }
-    if id == my_id {
-        return Err(Refusal::ThisMachine);
-    }
-    if node.get("Sharer").is_some_and(|s| !s.is_null()) {
-        return Err(Refusal::Shared);
-    }
-    if !node["Hostinfo"]["OS"].as_str().is_some_and(computer) {
-        return Err(Refusal::NotComputer);
-    }
-    let there = tagged(node).ok_or(Refusal::Unreadable)?;
-    let here = tagged(me).ok_or(Refusal::Unreadable)?;
-    if there || here {
-        // A tagged machine has no account to compare. Only the tailnet policy can speak for it: the capability at the
-        // top of the answer (what the caller may do here), never the node's own CapMap.
-        let granted = whois["CapMap"][CAPABILITY].as_array().is_some_and(|rules| rules.iter().any(|r| r["trust"] == true));
-        if !granted {
-            return Err(if there { Refusal::TaggedThere } else { Refusal::TaggedHere });
-        }
-    } else {
-        let mine = me["UserID"].as_u64().filter(|u| *u > 0).ok_or(Refusal::NotRunning)?;
-        let theirs = node["User"].as_u64().filter(|u| *u > 0).ok_or(Refusal::Unreadable)?;
-        if whois["UserProfile"]["ID"].as_u64() != Some(theirs) {
-            return Err(Refusal::Unreadable);
-        }
-        if mine != theirs {
-            return Err(Refusal::OtherAccount);
-        }
-    }
-    Ok(TailnetNode { id: id.into(), name: clean(node["Name"].as_str().unwrap_or("").trim_end_matches('.'), 253), addrs, here: machine_ips(me) })
+    shared::decide(shared::Rule::Machine, whois, status, remote, local, machine_address)
 }
 
 /// This machine's own tailnet addresses, from the `Self` of a status.
 pub fn machine_ips(me: &Value) -> Vec<IpAddr> {
-    me["TailscaleIPs"].as_array().into_iter().flatten().filter_map(|i| i.as_str()?.parse::<IpAddr>().ok()).filter(|ip| machine_address(*ip)).collect()
+    shared::own_ips(me, machine_address)
 }
 
 /// A machine on the tailnet that could be the person's own: the same account, or a tag (the policy decides those).
@@ -416,9 +281,9 @@ pub struct Fake {
 
 impl Tailscale {
     async fn ask(&self, args: &[&str]) -> Result<Value, String> {
-        let late = |_| "tailscale did not answer in time".to_string();
         #[cfg(test)]
         if let Some(fake) = &self.fake {
+            let late = |_| "tailscale did not answer in time".to_string();
             let answer = async {
                 tokio::time::sleep(fake.delay).await;
                 if args[0] == "status" {
@@ -431,27 +296,7 @@ impl Tailscale {
             let v = tokio::time::timeout(LOOKUP, answer).await.map_err(late)?;
             return if v.is_null() { Err("no answer".into()) } else { Ok(v) };
         }
-        let bin = binary().ok_or("Tailscale is not installed here (no tailscale command)")?;
-        let mut child = tokio::process::Command::new(bin)
-            .args(args)
-            // The Mac app's binary is also its command; this says which is meant when no terminal is there.
-            .env("TAILSCALE_BE_CLI", "1")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        let stdout = child.stdout.take().ok_or("no output")?;
-        let answer = async {
-            let mut bytes = Vec::new();
-            tokio::io::AsyncReadExt::read_to_end(&mut tokio::io::AsyncReadExt::take(stdout, 8 << 20), &mut bytes).await.map_err(|e| e.to_string())?;
-            if !child.wait().await.map_err(|e| e.to_string())?.success() {
-                return Err("Tailscale is not running here, or does not know that address".to_string());
-            }
-            serde_json::from_slice(&bytes).map_err(|_| "unreadable answer from tailscale".to_string())
-        };
-        tokio::time::timeout(LOOKUP, answer).await.map_err(late)?
+        bridgey_core::tailscale::ask(args, LOOKUP).await
     }
 
     /// This machine alone.
@@ -502,6 +347,7 @@ impl Tailscale {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bridgey_connect_proto::tailnet::CAPABILITY;
     use serde_json::json;
 
     #[test]

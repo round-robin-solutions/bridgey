@@ -10,3 +10,7 @@ base64.workspace = true
 ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# HPKE (RFC 9180) for wrapping an account's box key: ring has no Diffie-Hellman with a stored key.
+# The same curve code hpke uses, for the secret two listed devices share.
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
+hpke = { version = "0.13", default-features = false, features = ["alloc", "x25519"] }

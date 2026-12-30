@@ -175,6 +175,10 @@ pub struct TrustedDevice {
     /// The person chose Turn on the usual features for a device paired by an invite: it follows the defaults from then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub usual_features: bool,
+    /// On the person's own list (account.rs): `list` when the list brought it here, `code` when it was paired here before.
+    /// `waiting`: not on it, here only for `account.*` until a computer has checked it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// One of a device's own addresses (connect.addresses): an IP, `lan`, `vpn` or `public6`, and the VPN's name.
@@ -210,10 +214,14 @@ impl TrustedDevice {
         self.paired_by.as_deref() == Some("invite")
     }
 
+    pub fn waiting(&self) -> bool {
+        self.account.as_deref() == Some("waiting")
+    }
+
     /// The local policy for this device: defaults overlaid with its own switches. A device paired by an invite has no
     /// defaults until the person turns on the usual features, and a server paired by one gets nothing at all.
     pub fn policy(&self, defaults: &FeatureMap) -> FeatureMap {
-        if self.by_invite() && self.platform.as_deref() == Some("cli") {
+        if self.waiting() || self.by_invite() && self.platform.as_deref() == Some("cli") {
             return FeatureMap::all_off();
         }
         let mut map = if self.by_invite() && !self.usual_features { FeatureMap::all_off() } else { defaults.clone() };
@@ -256,7 +264,8 @@ impl TrustStore {
     }
 
     pub fn save(&self, storage: &dyn Storage) -> Result<(), String> {
-        let record = TrustRecord { version: 1, devices: self.devices.clone() };
+        // A device that waits for a check is not trusted, and an older build would read it as if it were.
+        let record = TrustRecord { version: 1, devices: self.devices.iter().filter(|d| !d.waiting()).cloned().collect() };
         storage.store("trust", &serde_json::to_vec(&record).unwrap())
     }
 
@@ -285,6 +294,9 @@ impl TrustStore {
             }
             device.addresses.truncate(ADDRESSES_PER_DEVICE);
             // A pairing again with the same identity keeps Connect away from home; a new identity sets it up again.
+            if old.identity_key == device.identity_key && device.account.is_none() {
+                device.account = old.account.clone().filter(|a| a != "waiting");
+            }
             if old.identity_key == device.identity_key && device.pair_secret.is_none() {
                 device.pair_secret = old.pair_secret.clone();
                 device.learned_port = old.learned_port;
@@ -364,6 +376,7 @@ mod tests {
             learned: vec![],
             paired_by: None,
             usual_features: false,
+            account: None,
         };
         store.put(device("k1"));
         store.get_mut(&id).unwrap().features.insert("clipboard".into(), false);
@@ -375,6 +388,26 @@ mod tests {
         assert_eq!(again.get(&id).unwrap().features.get("clipboard"), Some(&false));
         assert!(again.remove(&id));
         assert!(again.get(&id).is_none());
+    }
+
+    /// Records from before accounts have no `account`, and one that waits for a check is never written down.
+    #[test]
+    fn a_record_without_an_account_loads_and_a_waiting_one_is_not_kept() {
+        let storage = MemoryStorage::default();
+        let (old, waiting) = (crypto::uuid4(), crypto::uuid4());
+        let record = |id: &str| serde_json::json!({"deviceId": id, "name": "x", "identityKey": "k", "protocol": 2, "pairedAtMs": 1});
+        storage.store("trust", serde_json::json!({"version": 1, "devices": [record(&old)]}).to_string().as_bytes()).unwrap();
+        let mut store = TrustStore::load(&storage).unwrap();
+        assert_eq!(store.get(&old).unwrap().account, None);
+        let mut d: TrustedDevice = serde_json::from_value(record(&waiting)).unwrap();
+        d.account = Some("waiting".into());
+        let mut on = FeatureMap::all_off();
+        on.set("clipboard", true);
+        assert!(!d.policy(&on).get("clipboard"), "nothing until it is checked");
+        store.put(d);
+        store.save(&storage).unwrap();
+        let again = TrustStore::load(&storage).unwrap();
+        assert!(again.get(&old).is_some() && again.get(&waiting).is_none());
     }
 
     #[test]
@@ -394,6 +427,7 @@ mod tests {
             learned: vec![],
             paired_by: None,
             usual_features: false,
+            account: None,
         };
         for i in 0..6 {
             d.remember(KnownAddress { host: format!("10.0.0.{i}"), port: 42458, source: "outbound".into(), last_seen_ms: i });

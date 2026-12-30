@@ -6,7 +6,7 @@ import Foundation
 /// unlock and left out of backups.
 final class HybridStore: SecretStore, @unchecked Sendable {
     /// Keys that hold secrets or pairing data.
-    static let keychainKeys: Set<String> = ["identity", "trust", "node", "connect-state"]
+    static let keychainKeys: Set<String> = ["identity", "trust", "node", "connect-state", "account"]
 
     let keychain: SecretStore
     let folder: URL

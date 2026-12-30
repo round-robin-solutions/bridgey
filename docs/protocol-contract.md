@@ -160,7 +160,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 19 draft; message kinds 30 core, 130 extension, 47 draft.
+v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 20 draft; message kinds 30 core, 130 extension, 52 draft.
 
 ### Feature keys
 
@@ -219,6 +219,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 | `machine_files_draft1` | edition-draft | draft | no | false |
 | `media_peers_draft1` | edition-draft | draft | no | false |
 | `mesh_draft1` | edition-draft | draft | no | false |
+| `account_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
 
@@ -245,7 +246,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 
 ### Messages
 
-207 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
+212 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
 
 #### `pairing.*`
 
@@ -2415,5 +2416,67 @@ Between two installs of the bridgey command only. For every request the receiver
 - `error`: with ok false: {code ([a-z_]{1,32}), message (at most 1,000 characters)}
 
 The other fields depend on the op (docs/protocol.md, Files between machines). An answer whose id nobody waits for is ignored.
+
+#### `account.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `account.invite` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
+| `account.join` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
+| `account.joined` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
+| `account.list` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
+| `account.key` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | client |
+
+`account.invite`
+
+- `version`: integer, 1
+- `via`: account | tailscale
+
+A listed device asks a device it is already paired with to join its list. The one kind here that is sent to, and taken by, a device that does not show the key: older versions ignore it. The device shows a question and answers with account.join after a yes; nothing is signed before that.
+
+`account.join`
+
+- `version`: integer, 1
+- `via`: account | tailscale
+- `platform`: android | ios | macos | windows | linux; anything else is refused
+- `seal`: base64url, 32 bytes: X25519 public key
+- `write`: base64url, 32 bytes: Ed25519 public key
+
+Answered by `account.joined`, `account.list`.
+
+From a new device to the one whose six digits a person just compared, or after a yes to account.invite. The device ID and identity key are the session's, never the message's.
+
+`account.joined`
+
+- `version`: integer, 1
+- `scope`: all | device | none: none is Not me, and also the answer of a paired device that declines account.invite
+- `waiting`: optional boolean: with all, a listed computer still has to check the device over Tailscale
+- `helpers`: with waiting: array of at most 20 {deviceId, key}, the computers that can; no names
+
+Read only from the device the receiver joins through, or one it named as a helper.
+
+`account.list`
+
+- `version`: integer, 1
+- `list`: base64url, 32 bytes: the list's ID
+- `heads`: array of at most 16 base64url entry IDs, ascending: two lists are the same exactly when these are
+- `key`: base64url ID of the box key the sender holds, or null
+- `data`: base64url digest of the settings and own data the sender holds
+- `entries`: optional base64url: the list ID and every entry
+- `answer`: optional boolean: do not answer with entries again
+- `settings`: optional object, setting key to signed record
+- `own`: optional object, device target to that device's signed data
+
+Answered by `account.list`, `account.key`.
+
+Only between listed devices, and to a device that joins. The receiver checks every entry and record itself and drops what does not count. Sent with heads only when two listed devices connect, before other features start.
+
+`account.key`
+
+- `version`: integer, 1
+- `epoch`: integer, at least 1
+- `key`: base64url, 32 bytes: the box key
+
+Only to a listed device. The receiver keeps it only when the signed list names this key as the one in force.
 
 <!-- END GENERATED -->

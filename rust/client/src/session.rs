@@ -108,6 +108,8 @@ pub struct Authenticated {
     /// This end dialled.
     pub dialled: bool,
     pub peer: SocketAddr,
+    /// This end's address, for asking Tailscale whether the connection is its.
+    pub local: Option<SocketAddr>,
     pub handle: Handle,
 }
 
@@ -513,7 +515,9 @@ pub fn spawn_on(session: u64, stream: TcpStream, role: Role, host: Arc<dyn Host>
     let own = handle.clone();
     tokio::spawn(async move {
         let peer = stream.peer_addr().unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
+        let local = stream.local_addr().ok();
         let mut s = Session::new(session, stream, role, host.clone(), own, peer);
+        s.local = local;
         s.tunnel = tunnel;
         let reason = s.run(rx).await;
         s.end_transfers(&reason);
@@ -536,6 +540,7 @@ struct Session {
     host: Arc<dyn Host>,
     handle: Handle,
     peer: SocketAddr,
+    local: Option<SocketAddr>,
     reader: Option<BufReader<OwnedReadHalf>>,
     write: mpsc::UnboundedSender<(Vec<u8>, bool)>,
     /// Chunks queued for the socket, and a wake when one has gone.
@@ -586,6 +591,7 @@ impl Session {
             host,
             handle,
             peer,
+            local: None,
             reader: Some(BufReader::with_capacity(MAX_FRAME + 2, read)),
             write: frames,
             in_flight,
@@ -1006,6 +1012,7 @@ impl Session {
             invited: self.st.remote_platform.clone().filter(|_| self.invite().is_some()),
             dialled: self.initiated(),
             peer: self.peer,
+            local: self.local,
             handle: self.handle.clone(),
         };
         if !self.host.authenticated(auth) {
@@ -1594,7 +1601,9 @@ impl Session {
                     }
                     None => return Step::Continue,
                 };
-                if plain.len() > spec.max || !self.host.policy(&device_id).get(spec.feature) {
+                // An invitation to a list reaches a device that has not turned accounts on: that is what it asks.
+                let on = kind == crate::account::INVITE || self.host.policy(&device_id).get(spec.feature);
+                if plain.len() > spec.max || !on {
                     return Step::Continue;
                 }
                 // A request answered with its own message ID (a simulated phone's calls.request) carries it along.
@@ -2472,13 +2481,7 @@ pub fn find_payload() -> String {
     json!({"alertId": FIND_ALERT}).to_string()
 }
 
-/// Control, format (bidi, zero-width, tags), separator and private-use characters cannot be shown safely.
-pub fn invisible(c: char) -> bool {
-    c.is_control()
-        || matches!(c,
-            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E000}'..='\u{F8FF}' | '\u{E0000}'..='\u{E007F}' | '\u{F0000}'..='\u{10FFFF}')
-}
+pub use bridgey_connect_proto::text::invisible;
 
 /// A peer's name as the apps show it: visible characters, trimmed, at most 64, never empty.
 pub fn sanitized_name(name: Option<&str>) -> String {
