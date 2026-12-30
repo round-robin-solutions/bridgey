@@ -669,6 +669,11 @@ impl App {
     }
 
     pub fn on_event(self: &Rc<Self>, e: Event) {
+        if let Event::Phone { area, device_id, what, id, json } = &e {
+            self.on_phone(*area, device_id, what, *id, json);
+            self.queue_render();
+            return;
+        }
         let connected = matches!(e, Event::Connected { .. } | Event::Features { .. });
         let fx = {
             let settings = self.settings.borrow().clone();
@@ -925,7 +930,8 @@ impl App {
         });
     }
 
-    pub fn quit(&self) {
+    pub fn quit(self: &Rc<Self>) {
+        ui::phone_screen::close_all(self);
         self.ringer.stop();
         self.hold.borrow_mut().take();
         self.core.client.stop();

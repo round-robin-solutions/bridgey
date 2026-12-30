@@ -2,6 +2,11 @@
 //! BRIDGEY_LANG. Strings live in one table, so the AppImage needs no gettext catalogue; terms follow the Mac's
 //! Russian strings (macos/Resources/ru.lproj).
 
+mod calls;
+mod messages;
+mod phone_files;
+mod phone_screen;
+
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +46,7 @@ pub fn lang_code() -> &'static str {
 }
 
 fn lookup(key: &str, lang: Lang) -> Option<&'static str> {
-    STRINGS.iter().find(|(k, ..)| *k == key).map(|(_, en, ru)| if lang == Lang::Ru { *ru } else { *en })
+    strings().find(|(k, ..)| *k == key).map(|(_, en, ru)| if lang == Lang::Ru { *ru } else { *en })
 }
 
 /// The string for `key` in the app's language. A missing key shows the key, so a test catches it.
@@ -56,6 +61,11 @@ pub fn tf(key: &str, args: &[&str]) -> String {
         s = s.replace(&format!("{{{i}}}"), a);
     }
     s
+}
+
+/// Every table: the app's own and one per phone feature (src/i18n/).
+fn strings() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
+    [STRINGS, messages::STRINGS, calls::STRINGS, phone_files::STRINGS, phone_screen::STRINGS].into_iter().flatten()
 }
 
 /// (key, English, Russian).
@@ -345,7 +355,7 @@ mod tests {
     #[test]
     fn every_string_has_both_languages_and_no_duplicates() {
         let mut seen = HashSet::new();
-        for (k, en, ru) in STRINGS {
+        for (k, en, ru) in strings() {
             assert!(seen.insert(*k), "duplicate {k}");
             assert!(!en.is_empty() && !ru.is_empty(), "{k}");
             let placeholders = |s: &str| (0..4).filter(|i| s.contains(&format!("{{{i}}}"))).count();
@@ -357,7 +367,7 @@ mod tests {
     fn copy_rules_hold() {
         // No em dashes, British spelling, no eyebrow-style capitals.
         let american = ["color", "favorite", "canceled", "optimize", "behavior", "center", "license ", "organize", "analyze"];
-        for (k, en, ru) in STRINGS {
+        for (k, en, ru) in strings() {
             assert!(!en.contains('\u{2014}') && !ru.contains('\u{2014}'), "{k} has an em dash");
             let lower = en.to_lowercase();
             for word in american {

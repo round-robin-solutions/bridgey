@@ -8,6 +8,7 @@ mod core;
 mod history;
 mod i18n;
 mod paths;
+mod phone;
 mod platform;
 mod settings;
 mod state;
