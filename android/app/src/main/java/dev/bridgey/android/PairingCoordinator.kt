@@ -1568,6 +1568,20 @@ class PairingCoordinator(
         deviceDisconnected(deviceId, "user_disconnect", current.agentSessionToken)
     }
 
+    /** Every session that names [deviceId] and is not connected yet closes, whichever end dialled it. */
+    private fun closeWaiting(deviceId: String) {
+        val waiting = registry.pendingSessions().filter {
+            it.remoteDeviceId.equals(deviceId, ignoreCase = true) || it.expectedDeviceId.equals(deviceId, ignoreCase = true)
+        }
+        waiting.forEach { session ->
+            registry.remove(session)
+            session.dropReason = "forgotten"
+            pairingSlot.releaseIf(session) { mutablePairingFlow.value = PairingState.Idle }
+            session.close()
+        }
+        if (waiting.isNotEmpty()) publish()
+    }
+
     fun forget(deviceId: String) {
         // An agent's grants, questions, requests and activity go with it.
         if (isAgent(deviceId)) agents.forget(deviceId)
@@ -1585,6 +1599,7 @@ class PairingCoordinator(
         outgoingOwnershipChanged()
         mutableFileTransfers.update { transfers -> transfers.filterValues { it.kind != TransferKind.FOLDER || it.active || it.deviceId != deviceId } }
         trust.remove(deviceId)
+        closeWaiting(deviceId)
         connectStore.forget(deviceId)
         reconnect.forget(deviceId)
         settings.removeDevice(deviceId)
@@ -3976,6 +3991,12 @@ class PairingCoordinator(
         publish()
     }
 
+    /** Reset: every session closes, then every saved device goes, so none is saved again by a session that was open. */
+    fun resetPairings() {
+        pause()
+        trust.clear()
+    }
+
     /** Recomputes the per-device list and the aggregate flows (selected device, any ringing). */
     private fun publish() {
         synchronized(publishLock) {
@@ -4551,9 +4572,7 @@ class PairingCoordinator(
                 val proof = message.proof ?: return failHandshake(current, PairingFailure.INVALID, "Invalid pairing confirmation")
                 val signature = message.signature ?: return failHandshake(current, PairingFailure.INVALID, "Invalid pairing confirmation")
                 val pinnedKey = trust.identityKey(remoteId)
-                if (pinnedKey != null && pinnedKey != identityKey) {
-                    return failHandshake(current, PairingFailure.IDENTITY_CHANGED, "Pinned identity changed")
-                }
+                if (!PairingRules.mayTrust(current.prompted, pinnedKey, identityKey)) return refuseIdentity(current, pinnedKey)
                 if (
                     remoteId != current.remoteDeviceId || !Crypto.verifyConfirmationProof(
                         current.pairingKey!!,
@@ -5883,6 +5902,14 @@ class PairingCoordinator(
         completeIfConfirmed(current)
     }
 
+    /** The key [current] proved may not be trusted: another one is saved, or none is and no code was shown. */
+    private fun refuseIdentity(current: Session, savedKey: String?) {
+        if (savedKey != null) return failHandshake(current, PairingFailure.IDENTITY_CHANGED, "Pinned identity changed")
+        current.dropReason = PairingCancelReason.NOT_TRUSTED
+        current.send(Message(kind = "pairing.cancel", sessionId = current.id, reason = PairingCancelReason.NOT_TRUSTED))
+        failHandshake(current, PairingFailure.INVALID, "Reconnect without a saved identity")
+    }
+
     private fun authTranscript(current: Session): ByteArray {
         val fields = if (current.initiatedLocally) {
             listOf(localDeviceId, current.remoteDeviceId, current.localEphemeralKey, current.remoteEphemeralKey)
@@ -5917,8 +5944,15 @@ class PairingCoordinator(
         // other device's own choice).
         val viaTailnet = current.tunnel == null && current.invite == null && trust.identityKey(current.remoteDeviceId) != current.remoteIdentityKey &&
             current.remoteHost?.let { dev.bridgey.android.agents.isTailnetAddress(it) } == true
-        trust.save(current.remoteDeviceId, current.peerName, current.remoteIdentityKey!!,
-            platform = if (current.invite != null || viaTailnet) dev.bridgey.android.agents.AGENT_PLATFORM else null)
+        // Checked again in the same step as the write: the record may have gone since the confirm.
+        val identityKey = current.remoteIdentityKey!!
+        val saved = trust.saveIf(current.remoteDeviceId, current.peerName, identityKey,
+            platform = if (current.invite != null || viaTailnet) dev.bridgey.android.agents.AGENT_PLATFORM else null,
+        ) { savedKey -> !current.closed && PairingRules.mayTrust(current.prompted, savedKey, identityKey) }
+        if (!saved) {
+            if (!current.closed) refuseIdentity(current, trust.identityKey(current.remoteDeviceId))
+            return
+        }
         if (viaTailnet) {
             trust.markTailnet(current.remoteDeviceId)
             agents.paired(current.remoteDeviceId)
@@ -6131,7 +6165,12 @@ class PairingCoordinator(
         if (!current.agent && dev.bridgey.android.agents.advertisesAgent(drafts)) {
             // A server paired over the tailnet (not by invite) says what it is in its own authenticated map: from now on it
             // is an agent here, with every grant off, exactly as one paired by invite (docs/mesh-and-codes.md, phase 2).
-            trust.save(deviceId, current.peerName, current.remoteIdentityKey ?: return fail(current, "Invalid feature state"), platform = dev.bridgey.android.agents.AGENT_PLATFORM)
+            // It changes the saved record; it never makes one.
+            val identityKey = current.remoteIdentityKey ?: return fail(current, "Invalid feature state")
+            if (!trust.saveIf(deviceId, current.peerName, identityKey, dev.bridgey.android.agents.AGENT_PLATFORM) { it == identityKey }) {
+                current.dropReason = PairingCancelReason.NOT_TRUSTED
+                return fail(current, "Feature state without a saved identity")
+            }
             current.agent = true
             agents.paired(deviceId)
             scope.launch { sendFeatureState(current) }
@@ -7228,7 +7267,7 @@ class PairingCoordinator(
         }
         var id = ""
         var peerName = "Device"
-        var remoteDeviceId = ""
+        @Volatile var remoteDeviceId = ""
         var remoteIdentityKey: String? = null
         var initiatedLocally = false
         var localEphemeralKey = ""
@@ -7914,20 +7953,32 @@ private class AndroidTrustRegistry(context: Context) {
     private val mutableDevices = MutableStateFlow(loadDevices())
     val trustedDevices: StateFlow<List<TrustedDevice>> = mutableDevices.asStateFlow()
 
-    fun save(deviceId: String, name: String, identityKey: String) = save(deviceId, name, identityKey, null)
+    /** Held for each check with its write, never while the flows change (their collectors may run inline). */
+    private val lock = Any()
 
     /**
+     * Saves the device only when [allowed] agrees, given the key saved for it now (null: none). The check and the write
+     * are one step, so a record that [remove] deleted is not written back. False when it was not saved.
+     *
      * [platform] when known at pairing: the agent platform for a device paired by invite (never the invite's own `p`);
      * a later save without it keeps the stored one.
      */
-    fun save(deviceId: String, name: String, identityKey: String, platform: String?) {
-        preferences.edit()
-            .putString("peer.$deviceId.name", name)
-            .putString("peer.$deviceId.identityKey", identityKey)
-            .apply { platform?.let { putString("peer.$deviceId.platform", it) } }
-            .apply()
-        mutableIds.value = loadIds()
-        mutableDevices.value = loadDevices()
+    fun saveIf(deviceId: String, name: String, identityKey: String, platform: String?, allowed: (savedKey: String?) -> Boolean): Boolean {
+        synchronized(lock) {
+            if (!allowed(identityKey(deviceId))) return false
+            preferences.edit()
+                .putString("peer.$deviceId.name", name)
+                .putString("peer.$deviceId.identityKey", identityKey)
+                .apply { platform?.let { putString("peer.$deviceId.platform", it) } }
+                .apply()
+        }
+        refresh()
+        return true
+    }
+
+    private fun refresh() {
+        mutableIds.update { loadIds() }
+        mutableDevices.update { loadDevices() }
     }
 
     /** Paired over the tailnet: restricted (an agent, every grant off) until the person trusts it as their device. */
@@ -7940,20 +7991,26 @@ private class AndroidTrustRegistry(context: Context) {
     /** Trust as my device: no longer an agent here; the next session is an ordinary paired device. */
     fun promote(deviceId: String) {
         preferences.edit().putString("peer.$deviceId.platform", "device").remove("peer.$deviceId.tailnet").apply()
-        mutableDevices.value = loadDevices()
+        mutableDevices.update { loadDevices() }
     }
 
     fun remove(deviceId: String) {
-        preferences.edit()
-            .remove("peer.$deviceId.tailnet")
-            .remove("peer.$deviceId.name")
-            .remove("peer.$deviceId.identityKey")
-            .remove("peer.$deviceId.protocol")
-            .remove("peer.$deviceId.platform")
-            .remove("peer.$deviceId.lanFirst")
-            .apply()
-        mutableIds.value = loadIds()
-        mutableDevices.value = loadDevices()
+        synchronized(lock) {
+            preferences.edit()
+                .remove("peer.$deviceId.tailnet")
+                .remove("peer.$deviceId.name")
+                .remove("peer.$deviceId.identityKey")
+                .remove("peer.$deviceId.protocol")
+                .remove("peer.$deviceId.platform")
+                .remove("peer.$deviceId.lanFirst")
+                .apply()
+        }
+        refresh()
+    }
+
+    fun clear() {
+        synchronized(lock) { preferences.edit().clear().apply() }
+        refresh()
     }
 
     fun identityKey(deviceId: String): String? = preferences.getString("peer.$deviceId.identityKey", null)
@@ -7965,7 +8022,9 @@ private class AndroidTrustRegistry(context: Context) {
     fun pinnedProtocol(deviceId: String): Long = preferences.getLong("peer.$deviceId.protocol", 1L)
 
     fun pinProtocol(deviceId: String, version: Long) {
-        if (version > pinnedProtocol(deviceId)) preferences.edit().putLong("peer.$deviceId.protocol", version).apply()
+        synchronized(lock) {
+            if (identityKey(deviceId) != null && version > pinnedProtocol(deviceId)) preferences.edit().putLong("peer.$deviceId.protocol", version).apply()
+        }
     }
 
     /** The device advertised lan_first_draft2 in the last features.update this phone had from it (LanFirst.kt). */
