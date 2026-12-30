@@ -35,6 +35,8 @@ pub fn esc(s: &str) -> String {
     glib::markup_escape_text(s).to_string()
 }
 
+/// A setting is its name and a switch. `subtitle` only where a person would choose wrongly without it: something leaves this
+/// computer, a copy is kept or deleted, or others can read it. The rest is in the user guide.
 fn switch(app: &Rc<App>, title: &str, subtitle: &str, get: fn(&AppSettings) -> bool, set: fn(&mut AppSettings, bool)) -> adw::SwitchRow {
     let row = adw::SwitchRow::builder().title(esc(title)).active(get(&app.settings.borrow())).build();
     if !subtitle.is_empty() {
@@ -55,12 +57,9 @@ fn shared(app: &Rc<App>, key: &'static str, title: &str, subtitle: &str, get: fn
     super::sync::row(app, key, switch(app, title, subtitle, get, set), get)
 }
 
-fn group(title: &str, description: &str) -> adw::PreferencesGroup {
-    let g = adw::PreferencesGroup::builder().title(esc(title)).build();
-    if !description.is_empty() {
-        g.set_description(Some(&esc(description)));
-    }
-    g
+/// Rows that belong together. A title only where the rows do not say it themselves.
+fn group(title: &str) -> adw::PreferencesGroup {
+    adw::PreferencesGroup::builder().title(esc(title)).build()
 }
 
 /// Contacts or Call history: its switch, and under it the phones it is allowed for.
@@ -128,7 +127,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
 
     // ---- Devices ----
     let devices = page(t("settings.devices"), "network-workgroup-symbolic", "devices");
-    let this = group(t("settings.this_computer"), "");
+    let this = group(t("settings.this_computer"));
     let name = adw::EntryRow::builder().title(t("settings.name")).text(crate::core::device_name(&app.settings.borrow())).show_apply_button(true).build();
     let me = app.clone();
     name.connect_apply(move |e| {
@@ -137,10 +136,10 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     });
     this.add(&name);
     devices.add(&this);
-    let devices_group = group(t("settings.paired"), t("settings.paired_detail"));
+    let devices_group = group(t("settings.paired"));
     devices.add(&devices_group);
     // Both names in the title, so searching Settings for either finds it.
-    let account_group = group("", "");
+    let account_group = group("");
     let account_row = adw::ActionRow::builder().title(t("account.row")).activatable(true).build();
     account_row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     let me = app.clone();
@@ -149,38 +148,38 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     if crate::account::ENABLED {
         devices.add(&account_group);
     }
-    let pair_group = group(t("pair.title"), "");
-    let pair_row = adw::ActionRow::builder().title(t("pair.title")).subtitle(t("settings.pair_detail")).activatable(true).build();
+    let pair_group = group("");
+    let pair_row = adw::ActionRow::builder().title(t("pair.title")).activatable(true).build();
     pair_row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     let me = app.clone();
     pair_row.connect_activated(move |_| super::pair::open(&me));
     pair_group.add(&pair_row);
     devices.add(&pair_group);
-    let away = group(t("settings.away"), t("settings.away_detail"));
+    let away = group("");
     away.add(&shared(app, "connect.away", t("settings.away"), "", |s| s.connect_away, |s, v| s.connect_away = v));
     let connect_status = adw::ActionRow::builder().title(t("settings.status")).build();
     connect_status.add_css_class("property");
     away.add(&connect_status);
     devices.add(&away);
-    let more = group(t("settings.device_features"), "");
-    more.add(&shared(app, "feature.battery", t("settings.battery"), t("settings.battery_detail"), |s| s.battery, |s, v| s.battery = v));
-    more.add(&shared(app, "feature.find_device", t("settings.find"), t("settings.find_detail"), |s| s.find_device, |s, v| s.find_device = v));
+    let more = group("");
+    more.add(&shared(app, "feature.battery", t("settings.battery"), "", |s| s.battery, |s, v| s.battery = v));
+    more.add(&shared(app, "feature.find_device", t("settings.find"), "", |s| s.find_device, |s, v| s.find_device = v));
     more.add(&shared(app, "feature.ping", t("settings.ping"), "", |s| s.ping, |s, v| s.ping = v));
     devices.add(&more);
     dialog.add(&devices);
 
     // ---- Sharing ----
     let sharing = page(t("settings.sharing"), "send-to-symbolic", "sharing");
-    let clip = group(t("settings.clipboard"), "");
-    clip.add(&shared(app, "feature.clipboard", t("settings.clipboard"), t("settings.clipboard_detail"), |s| s.clipboard, |s, v| s.clipboard = v));
+    let clip = group("");
+    clip.add(&shared(app, "feature.clipboard", t("settings.clipboard"), "", |s| s.clipboard, |s, v| s.clipboard = v));
     clip.add(&shared(app, "clipboard.automatic", t("settings.auto_clipboard"), t("settings.auto_clipboard_detail"), |s| s.automatic_clipboard, |s, v| s.automatic_clipboard = v));
-    clip.add(&switch(app, t("settings.background_clipboard"), t("settings.background_clipboard_detail"), |s| s.background_clipboard, |s, v| s.background_clipboard = v));
+    clip.add(&switch(app, t("settings.background_clipboard"), "", |s| s.background_clipboard, |s, v| s.background_clipboard = v));
     let clipboard_row = adw::ActionRow::builder().title(t("settings.clipboard_here")).build();
     clipboard_row.add_css_class("property");
     clip.add(&clipboard_row);
     sharing.add(&clip);
-    let files = group(t("settings.files"), "");
-    files.add(&shared(app, "feature.files", t("settings.files"), t("settings.files_detail"), |s| s.files, |s, v| s.files = v));
+    let files = group("");
+    files.add(&shared(app, "feature.files", t("settings.files"), "", |s| s.files, |s, v| s.files = v));
     let folder = adw::ActionRow::builder().title(t("settings.receive_folder")).subtitle(esc(&app.settings.borrow().receive_dir().to_string_lossy())).build();
     let change = text_button(t("settings.change"));
     change.update_property(&[gtk::accessible::Property::Label(t("settings.change_folder"))]);
@@ -200,20 +199,20 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     folder.add_suffix(&change);
     files.add(&folder);
     files.add(&switch(app, t("settings.file_notifications"), "", |s| s.file_notifications, |s, v| s.file_notifications = v));
-    files.add(&switch(app, t("settings.file_manager"), t("settings.file_manager_detail"), |s| s.file_manager_actions, |s, v| s.file_manager_actions = v));
+    files.add(&switch(app, t("settings.file_manager"), "", |s| s.file_manager_actions, |s, v| s.file_manager_actions = v));
     sharing.add(&files);
-    let links = group(t("settings.links"), "");
-    links.add(&shared(app, "feature.links", t("settings.links"), t("settings.links_detail"), |s| s.links, |s, v| s.links = v));
-    links.add(&switch(app, t("settings.open_links"), t("settings.open_links_detail"), |s| s.open_links_right_away, |s, v| s.open_links_right_away = v));
+    let links = group("");
+    links.add(&shared(app, "feature.links", t("settings.links"), "", |s| s.links, |s, v| s.links = v));
+    links.add(&switch(app, t("settings.open_links"), "", |s| s.open_links_right_away, |s, v| s.open_links_right_away = v));
     sharing.add(&links);
     dialog.add(&sharing);
 
     // ---- Phone ----
     let phone = page(t("settings.phone"), "preferences-system-notifications-symbolic", "phone");
-    let notes = group(t("settings.notifications"), "");
-    notes.add(&shared(app, "feature.notifications", t("settings.notifications"), t("settings.notifications_detail"), |s| s.notifications, |s, v| s.notifications = v));
-    notes.add(&switch(app, t("settings.banners"), t("settings.banners_detail"), |s| s.notification_banners, |s, v| s.notification_banners = v));
-    let muted = adw::ExpanderRow::builder().title(t("settings.muted")).subtitle(t("settings.muted_detail")).build();
+    let notes = group("");
+    notes.add(&shared(app, "feature.notifications", t("settings.notifications"), "", |s| s.notifications, |s, v| s.notifications = v));
+    notes.add(&switch(app, t("settings.banners"), "", |s| s.notification_banners, |s, v| s.notification_banners = v));
+    let muted = adw::ExpanderRow::builder().title(t("settings.muted")).build();
     for package in app.settings.borrow().muted_apps.clone() {
         let row = adw::ActionRow::builder().title(esc(&package)).build();
         let unmute = super::widgets::icon_button("list-remove-symbolic", &tf("settings.unmute", &[&package]));
@@ -228,14 +227,14 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     notes.add(&muted);
     notes.add(&switch(app, t("settings.history"), t("settings.history_detail"), |s| s.notification_history, |s, v| s.notification_history = v));
     phone.add(&notes);
-    let codes = group(t("settings.codes"), t("settings.codes_detail"));
+    let codes = group("");
     codes.add(&shared(app, "codes.enabled", t("settings.codes"), "", |s| s.codes_from_messages, |s, v| s.codes_from_messages = v));
     codes.add(&shared(app, "codes.email", t("settings.codes_email"), "", |s| s.codes_from_email, |s, v| s.codes_from_email = v));
-    codes.add(&switch(app, t("settings.copy_codes"), "", |s| s.copy_codes, |s, v| s.copy_codes = v));
+    codes.add(&switch(app, t("settings.copy_codes"), t("settings.copy_codes_detail"), |s| s.copy_codes, |s, v| s.copy_codes = v));
     phone.add(&codes);
-    let messages = group("", "");
+    let messages = group("");
     messages.add(&shared(app, "feature.sms", t("messages.title"), "", |s| s.text_messages, |s, v| s.text_messages = v));
-    messages.add(&switch(app, t("messages.keep"), "", |s| s.keep_conversations, |s, v| s.keep_conversations = v));
+    messages.add(&switch(app, t("messages.keep"), t("messages.keep_detail"), |s| s.keep_conversations, |s, v| s.keep_conversations = v));
     let forget = adw::ActionRow::builder().title(t("messages.forget")).build();
     let forget_button = text_button(t("messages.forget.button"));
     forget_button.update_property(&[gtk::accessible::Property::Label(t("messages.forget"))]);
@@ -244,29 +243,29 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     forget.add_suffix(&forget_button);
     messages.add(&forget);
     phone.add(&messages);
-    let calls = group(t("nav.calls"), "");
+    let calls = group("");
     calls.add(&switch(app, t("calls.settings.window"), "", |s| s.calls_window, |s, v| s.calls_window = v));
     calls.add(&switch(app, t("calls.settings.show_whatsapp"), "", |s| s.calls_show_whatsapp, |s, v| s.calls_show_whatsapp = v));
     calls.add(&phonebook(app, t("calls.settings.contacts"), |s| s.contacts_sync, |s, v| s.contacts_sync = v, |s| &mut s.contacts_sync_allowed));
     calls.add(&phonebook(app, t("calls.settings.history"), |s| s.call_history_sync, |s, v| s.call_history_sync = v, |s| &mut s.call_history_sync_allowed));
     phone.add(&calls);
-    let screen = group("", "");
+    let screen = group("");
     screen.add(&switch(app, t("screen.settings_switch"), "", |s| s.show_phone_screens, |s, v| s.show_phone_screens = v));
     phone.add(&screen);
     dialog.add(&phone);
 
     // ---- Control ----
     let control = page(t("settings.control"), "input-mouse-symbolic", "control");
-    let media = group(t("settings.media"), "");
-    media.add(&shared(app, "feature.media", t("settings.media"), t("settings.media_detail"), |s| s.media, |s, v| s.media = v));
+    let media = group("");
+    media.add(&shared(app, "feature.media", t("settings.media"), "", |s| s.media, |s, v| s.media = v));
     control.add(&media);
     dialog.add(&control);
 
     // ---- Privacy ----
     let privacy = page(t("settings.privacy"), "security-high-symbolic", "privacy");
-    let activity = group(t("settings.activity"), "");
-    activity.add(&shared(app, "activity.previews", t("settings.previews"), t("settings.previews_detail"), |s| s.show_previews, |s, v| s.show_previews = v));
-    activity.add(&switch(app, t("settings.presence"), t("settings.presence_detail"), |s| s.share_activity, |s, v| s.share_activity = v));
+    let activity = group("");
+    activity.add(&shared(app, "activity.previews", t("settings.previews"), "", |s| s.show_previews, |s, v| s.show_previews = v));
+    activity.add(&switch(app, t("settings.presence"), "", |s| s.share_activity, |s, v| s.share_activity = v));
     let clear = adw::ActionRow::builder().title(t("settings.clear_activity")).build();
     let clear_button = text_button(t("settings.clear"));
     let me = app.clone();
@@ -280,15 +279,15 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     clear.add_suffix(&clear_button);
     activity.add(&clear);
     privacy.add(&activity);
-    let data = group(t("settings.data"), t("settings.data_detail"));
-    let data_row = adw::ActionRow::builder().title(t("settings.data_folder")).subtitle(esc(&crate::paths::data_dir().to_string_lossy())).build();
+    let data = group("");
+    let data_row = adw::ActionRow::builder().title(t("settings.data")).subtitle(esc(&crate::paths::data_dir().to_string_lossy())).build();
     data.add(&data_row);
     privacy.add(&data);
     dialog.add(&privacy);
 
     // ---- App ----
     let app_page = page(t("settings.app"), "emblem-system-symbolic", "app");
-    let updates = group(t("settings.updates"), "");
+    let updates = group(t("settings.updates"));
     let channels = gtk::StringList::new(&[t("channel.stable"), t("channel.beta"), t("channel.nightly")]);
     let current = match app.settings.borrow().channel(edition::VERSION_NAME) {
         "stable" => 0,
@@ -303,7 +302,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
         me.check_updates(true);
     });
     updates.add(&channel);
-    updates.add(&switch(app, t("settings.auto_update"), t("settings.auto_update_detail"), |s| s.auto_update_check, |s, v| s.auto_update_check = v));
+    updates.add(&switch(app, t("settings.auto_update"), "", |s| s.auto_update_check, |s, v| s.auto_update_check = v));
     let update_status = adw::ActionRow::builder().title(t("settings.version")).build();
     let update_button = text_button(t("update.check"));
     let me = app.clone();
@@ -317,12 +316,12 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     update_status.add_suffix(&update_button);
     updates.add(&update_status);
     app_page.add(&updates);
-    let general = group(t("settings.general"), "");
-    general.add(&switch(app, t("settings.autostart"), t("settings.autostart_detail"), |s| s.start_at_sign_in, |s, v| s.start_at_sign_in = v));
-    general.add(&switch(app, t("settings.keep_running"), t("settings.keep_running_detail"), |s| s.keep_running, |s, v| s.keep_running = v));
+    let general = group(t("settings.general"));
+    general.add(&switch(app, t("settings.autostart"), "", |s| s.start_at_sign_in, |s, v| s.start_at_sign_in = v));
+    general.add(&switch(app, t("settings.keep_running"), "", |s| s.keep_running, |s, v| s.keep_running = v));
     // A .deb or .rpm brings its own menu entry, which this switch cannot take away.
     if !crate::update::from_package() {
-        general.add(&switch(app, t("settings.app_menu"), t("settings.app_menu_detail"), |s| s.app_menu_entry, |s, v| s.app_menu_entry = v));
+        general.add(&switch(app, t("settings.app_menu"), "", |s| s.app_menu_entry, |s, v| s.app_menu_entry = v));
     }
     general.add(&switch(app, t("settings.sync"), "", |s| s.sync_settings, |s, v| s.sync_settings = v));
     let themes = gtk::StringList::new(&[t("theme.system"), t("theme.light"), t("theme.dark")]);
@@ -341,7 +340,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
         me.update_settings(|s| s.theme = v);
     });
     general.add(&theme);
-    general.add(&shared(app, "display.reduce_motion", t("settings.reduce_motion"), t("settings.reduce_motion_detail"), |s| s.reduce_motion, |s, v| s.reduce_motion = v));
+    general.add(&shared(app, "display.reduce_motion", t("settings.reduce_motion"), "", |s| s.reduce_motion, |s, v| s.reduce_motion = v));
     let tray_row = adw::ActionRow::builder().title(t("settings.tray")).build();
     tray_row.add_css_class("property");
     general.add(&tray_row);
@@ -513,6 +512,31 @@ pub fn close() {
     if let Some(p) = OPEN.with(|o| o.borrow().clone()) {
         p.dialog.close();
     }
+}
+
+/// Every row of Settings as search sees it, a title and the line under it, by page: for the smoke test.
+pub fn rows() -> Vec<(String, String, String)> {
+    fn walk(w: &gtk::Widget, page: &str, out: &mut Vec<(String, String, String)>) {
+        let mut page = page.to_string();
+        if let Some(p) = w.downcast_ref::<adw::PreferencesPage>() {
+            page = p.name().map(|n| n.to_string()).unwrap_or_default();
+        }
+        // Account rows and a device's own switches are inside others; Adwaita's own rows inside an expander have no title.
+        if let Some(row) = w.downcast_ref::<adw::PreferencesRow>().filter(|r| r.is_visible() && !page.is_empty() && !r.title().is_empty()) {
+            let line = row.downcast_ref::<adw::ActionRow>().and_then(|r| r.subtitle()).or_else(|| row.downcast_ref::<adw::ExpanderRow>().map(|r| r.subtitle()));
+            out.push((page.clone(), row.title().to_string(), line.map(|l| l.to_string()).unwrap_or_default()));
+        }
+        let mut c = w.first_child();
+        while let Some(x) = c {
+            walk(&x, &page, out);
+            c = x.next_sibling();
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(p) = OPEN.with(|o| o.borrow().clone()) {
+        walk(p.dialog.upcast_ref(), "", &mut out);
+    }
+    out
 }
 
 pub fn show(name: &str) {

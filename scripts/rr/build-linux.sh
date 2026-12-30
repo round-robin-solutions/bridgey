@@ -105,9 +105,10 @@ logged ui-x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" "$UI_PY
   --out "$OUT/screenshots/x11" --langs "$langs" --themes "$themes" --expect-clipboard X11
 
 if [ "$QUICK" = 0 ]; then
+  # The first look goes through every page: light on X11, dark here.
   step "UI smoke tests: Wayland (headless sway, data-control)"
   logged ui-wayland dbus-run-session -- linux/tests/headless-sway.sh "$UI_PY" linux/tests/ui_smoke.py --wayland --expect-clipboard DataControl \
-    --app "$APP" --peer "$PEER" --out "$OUT/screenshots/wayland" --langs en --themes light,dark --skip-update --port 42710
+    --app "$APP" --peer "$PEER" --out "$OUT/screenshots/wayland" --langs en --themes dark,light --skip-update --port 42710
 fi
 
 step "Packages (.deb and .rpm)"

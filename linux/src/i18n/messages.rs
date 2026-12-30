@@ -30,6 +30,7 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("messages.forget.done", "Messages forgotten", "Сообщения удалены"),
     ("messages.forget.title", "Forget the messages on this computer?", "Удалить сообщения на этом компьютере?"),
     ("messages.keep", "Keep conversations on this computer", "Хранить переписку на этом компьютере"),
+    ("messages.keep_detail", "Not encrypted", "Без шифрования"),
     ("messages.link_copy", "Copy {0}", "Скопировать {0}"),
     ("messages.link_open", "Open {0}", "Открыть {0}"),
     ("messages.load_failed", "{0} couldn't load some messages", "{0} не смог загрузить часть сообщений"),

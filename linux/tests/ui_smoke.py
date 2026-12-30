@@ -52,6 +52,25 @@ def wait(what, check, timeout=20.0, step=0.2):
     raise Failure(f"timed out waiting for {what} (last: {last!r})")
 
 
+# What Settings has, by the names people search for.
+SETTINGS = """Name|Pair a new device|Connect away from home|Status|Battery|Find device|Ping|Clipboard|Automatic clipboard|Work in the background
+On this desktop|Files|Save received files in|Notify when a file arrives|Send to Bridgey in Files|Links|Open links right away|Notifications
+Desktop notifications|Apps without banners|Keep notification history|Codes from messages|Also read codes in email|Copy codes automatically
+Text messages|Keep conversations on this computer|Forget messages|Calls window|Show WhatsApp calls|Contacts|Call history|Show phone screens
+Media controls|Show previews in activity|Share when I'm using this computer|Clear activity and notifications|Data folder|Update channel
+Check when Bridgey opens|Version|Start at sign-in|Keep running when the window closes|Sync settings with paired devices|Appearance|Reduce motion
+Tray icon""".replace("\n", "|").split("|")
+
+
+def settings_check(rows, lang):
+    """A setting is its name and a control: search finds each by name, and a line under one is short. Paths and states are longer."""
+    if lang == "en":
+        missing = set(SETTINGS) - {title for _, title, _ in rows}
+        assert not missing, f"settings that search cannot find: {missing}"
+    lines = [(title, line) for page, title, line in rows if len(line.split()) > 9 and page != "devices" and "/" not in line]
+    assert not lines, f"settings with a long line: {lines}"
+
+
 class Peer:
     """The scripted phone: JSON lines out, commands in."""
 
@@ -486,9 +505,11 @@ def run(args, lang, theme, full):
         app.ctl("start-reply 1 0")
         shot("05-notifications")
         app.ctl("page home")
-        for page in ("devices", "sharing", "phone", "app"):
+        for page in ("devices", "sharing", "phone", "control", "privacy", "app"):
             app.ctl(f"settings {page}")
             shot(f"06-settings-{page}")
+        settings_check(app.ctl("settings-rows")["rows"], lang)
+        results.append("settings: every one has its name to search by, and no long lines")
         if ACCOUNTS:
             app.ctl("account")
             shot("06-account")
