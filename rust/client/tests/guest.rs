@@ -203,7 +203,9 @@ fn a_device_that_ignores_being_a_guest_gets_nothing_more() {
     let link = r#"{"version":1,"requestId":"7f0c0c3e-9d2b-4a63-8a5e-0f4b3c1d2e6f","feature":"links","action":"open","value":"https://example.com","sequence":1}"#;
     guest.client.send_raw_for_tests(&to, "quick.request", link).unwrap();
     host.wait("the link, not opened", |e| matches!(e, Event::Link { open: false, .. }).then_some(()));
-    assert!(!host.saw(|e| matches!(e, Event::Clipboard { .. } | Event::Ping { .. } | Event::FindRequested { .. } | Event::Battery { .. } | Event::Notification { .. } | Event::Phone { .. } | Event::Error { .. })));
+    // The library's own word that Phone files does not work with this device is no message from it.
+    let own_word = |e: &Event| matches!(e, Event::Phone { area: bridgey_core::phone::Area::PhoneFiles, what, json, .. } if what == "status" && json.contains(r#""available":false"#));
+    assert!(!host.saw(|e| !own_word(e) && matches!(e, Event::Clipboard { .. } | Event::Ping { .. } | Event::FindRequested { .. } | Event::Battery { .. } | Event::Notification { .. } | Event::Phone { .. } | Event::Error { .. })));
     // What either side shows as on for the other is the guest list, so no host offers Phone files, folders or screens.
     let device = &host.client.snapshot()["devices"][0];
     for map in ["local", "remote"] {
