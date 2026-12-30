@@ -34,7 +34,7 @@ WINDOWS_PROJECTS = ("windows/src/Bridgey.App/Bridgey.App.csproj", "windows/src/B
 WINDOWS_ROOT_CRATE = "bridgey-client"
 PACKAGE_REFERENCE = re.compile(r'<PackageReference\s+Include="(?P<name>[^"]+)"\s+Version="(?P<version>[^"]+)"')
 TOOL_NAME = "bridgey-rr-supplychain"
-BUILD_TYPE = "https://github.com/round-robin-solutions/bridgey/blob/rr/main/docs/rr-edition.md#releases"
+BUILD_TYPE = "https://github.com/round-robin-solutions/bridgey/blob/rr/main/docs/rr-edition.md#releasing"
 UNKNOWN = "unknown"
 
 GRADLE_LINE = re.compile(r"^(?P<prefix>(?:[| ] {4})*)[+\\]--- (?P<body>.+)$")
