@@ -1,6 +1,7 @@
 import AuthenticationServices
 import LocalAuthentication
 import UIKit
+import UserNotifications
 
 /// The sign-in page in the system's browser sheet; tests replace it.
 @MainActor
@@ -72,6 +73,38 @@ final class SystemDeviceLock: DeviceLock {
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return .noPasscode }
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true ? .unlocked : .cancelled
     }
+}
+
+/// Reminds the person of a recovery key that is not saved; tests replace it.
+@MainActor
+protocol RecoveryReminding: AnyObject {
+    func set(_ on: Bool)
+}
+
+/// One notification a day, with nothing of the key in it. It goes to Notification Centre without a sound, for which iOS asks the
+/// person nothing.
+@MainActor
+final class RecoveryReminder: RecoveryReminding {
+    private static let id = "account.recovery"
+
+    func set(_ on: Bool) {
+        let centre = UNUserNotificationCenter.current()
+        centre.removePendingNotificationRequests(withIdentifiers: [Self.id])
+        guard on else { return centre.removeDeliveredNotifications(withIdentifiers: [Self.id]) }
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Save your recovery key")
+        let request = UNNotificationRequest(identifier: Self.id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 86_400, repeats: true))
+        Task {
+            _ = try? await centre.requestAuthorization(options: [.alert, .provisional])
+            try? await centre.add(request)
+        }
+    }
+}
+
+/// Tests and screenshots leave the system alone.
+@MainActor
+final class NoReminder: RecoveryReminding {
+    func set(_ on: Bool) {}
 }
 
 /// What an iPhone app can know about Tailscale. iOS tells no app which others are installed unless they publish an address

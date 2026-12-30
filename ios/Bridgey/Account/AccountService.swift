@@ -8,6 +8,12 @@ enum AccountFault: Error, Equatable {
     case wrongPassword, wrongCode, disabled, signUpClosed, google, otherAccount
     /// The sign-in has ended. The devices' list and keys on this device stay as they are.
     case signedOut
+    /// The service wants the password or Google once more, for something a stolen device must not do by itself.
+    case signInAgain
+    /// The box doesn't list the key that signed, or has changed since the call was signed.
+    case notListed, changed
+    /// What was asked about is no longer there, or was answered elsewhere.
+    case gone
     case cancelled
 
     var text: String {
@@ -22,7 +28,9 @@ enum AccountFault: Error, Equatable {
         case .signUpClosed: String(localized: "New accounts are closed for now.")
         case .google: String(localized: "Google sign-in didn’t finish.")
         case .otherAccount: String(localized: "That is a different account.")
-        case .signedOut: String(localized: "Sign in again.")
+        case .signedOut, .signInAgain: String(localized: "Sign in again.")
+        case .notListed, .changed: String(localized: "Another device changed this meanwhile. Try again.")
+        case .gone: String(localized: "The request has ended. Ask again on the new device.")
         case .cancelled: ""
         }
     }
@@ -44,11 +52,26 @@ struct AccountSession: Codable, Equatable {
     var idToken: String?
     var email: String
     var method: Method
+
+    /// Who it is, to tell another account from the same one.
+    var subject: String? { AccountService.claims(idToken)["sub"] as? String }
 }
 
+/// The service's whole answer about the box. The library compares who may write it with the list inside.
 struct AccountBox: Equatable {
     var revision: String
     var box: String
+    var writers: [String] = []
+    var recoveryWriter: String?
+}
+
+/// A call only a listed device may make, exactly as the library signed it (`box.call`, `box.deleted`).
+struct AccountCall: Equatable {
+    var method: String
+    var path: String
+    var body = ""
+    var writer: String
+    var signature: String
 }
 
 struct AccountBoxVersion: Equatable {
@@ -56,17 +79,11 @@ struct AccountBoxVersion: Equatable {
     var writtenAt: Date
 }
 
-/// A new device's request, as the box service passes it on.
-struct AccountRequest: Equatable {
-    var id: String
-    var offer: String
-}
-
 enum BoxWriteResult: Equatable {
     case written(revision: String)
     /// Somebody else wrote meanwhile: read, merge and write again.
     case changed
-    /// This device or recovery key is not one the service takes writes from. Never retried by itself.
+    /// This device is not one the service takes this write from, or only the recovery key may make it. Never retried by itself.
     case notAWriter
 }
 
@@ -79,7 +96,11 @@ protocol AccountServing: AnyObject {
     func resetPassword(email: String) async throws
     func signIn(_ credential: AccountCredential) async throws
     func signInWithGoogle() async throws
+    /// Once more for the account that is signed in, with its password or, without one, Google. The older sign-in ends.
+    func signInAgain(password: String?) async throws
     func signOut() async
+    /// Ends every other sign-in of the account, within 10 minutes of signing in here. The devices stay on the list.
+    func signOutOthers() async throws
     func deleteAccount(password: String) async throws
     var deletePage: URL? { get }
     /// Nil: the account has no box.
@@ -87,12 +108,12 @@ protocol AccountServing: AnyObject {
     func write(body: String, writer: String, signature: String) async throws -> BoxWriteResult
     func versions() async throws -> [AccountBoxVersion]
     func version(_ revision: String) async throws -> AccountBox?
-    /// Deletes the box and every version of it; the sign-in stays.
-    func startFresh() async throws
-    func requests() async throws -> [AccountRequest]
-    /// False when the request is gone or was answered elsewhere.
-    func answer(_ id: String) async throws -> Bool
-    func decline(_ id: String) async throws
+    /// Boxes somebody deleted, kept for 7 days, as the library takes them.
+    func deletedBoxes() async throws -> [[String: Any]]
+    /// Deletes the box: signed by a listed device, or without a signature within 10 minutes of signing in. The sign-in stays.
+    func deleteBox(_ signed: AccountCall?) async throws
+    @discardableResult
+    func send(_ call: AccountCall) async throws -> [String: Any]
     /// What both services hold about the person.
     func export() async throws -> [String: Any]
 }
@@ -234,7 +255,20 @@ final class AccountService: AccountServing {
         guard status == 200 else { throw Self.fault(status, json) }
     }
 
-    func signIn(_ credential: AccountCredential) async throws {
+    func signIn(_ credential: AccountCredential) async throws { try await signIn(credential, again: nil) }
+
+    func signInWithGoogle() async throws { try await google(again: nil) }
+
+    func signInAgain(password: String?) async throws {
+        guard let session else { throw AccountFault.signedOut }
+        if session.method == .password {
+            try await signIn(.password(email: session.email, password: password ?? ""), again: session)
+        } else {
+            try await google(again: session)
+        }
+    }
+
+    private func signIn(_ credential: AccountCredential, again: AccountSession?) async throws {
         let attempt = SignInAttempt()
         let given: [String: Any]
         let email: String
@@ -258,10 +292,10 @@ final class AccountService: AccountServing {
         guard json["state"] as? String == attempt.state, json["iss"] as? String == issuer, let code = json["authorization_code"] as? String else {
             throw AccountFault.unavailable
         }
-        try await redeem(code, attempt, email: email, method: .password)
+        try await redeem(code, attempt, email: email, method: .password, again: again)
     }
 
-    func signInWithGoogle() async throws {
+    private func google(again: AccountSession?) async throws {
         let attempt = SignInAttempt()
         var page = URLComponents(string: issuer + "/oauth2/authorize")
         page?.queryItems = [
@@ -272,7 +306,7 @@ final class AccountService: AccountServing {
         ]
         guard let url = page?.url, let scheme = URL(string: Self.redirect)?.scheme else { throw AccountFault.unavailable }
         let answer = try await web.open(url, scheme: scheme)
-        try await redeem(Self.code(in: answer, state: attempt.state, issuer: issuer), attempt, email: "", method: .google)
+        try await redeem(Self.code(in: answer, state: attempt.state, issuer: issuer), attempt, email: "", method: .google, again: again)
     }
 
     /// The code in the address the browser came back to, if the answer belongs to this attempt and this service.
@@ -286,18 +320,26 @@ final class AccountService: AccountServing {
         return code
     }
 
-    private func redeem(_ code: String, _ attempt: SignInAttempt, email: String, method: AccountSession.Method) async throws {
+    /// `again`: the sign-in this one takes the place of. It has to be the same account.
+    private func redeem(_ code: String, _ attempt: SignInAttempt, email: String, method: AccountSession.Method, again: AccountSession?) async throws {
         let (status, json) = try await token(["grant_type": "authorization_code", "code": code, "code_verifier": attempt.verifier, "redirect_uri": Self.redirect])
         guard status == 200, let refresh = json["refresh_token"] as? String else { throw status == 429 ? AccountFault.slowDown : AccountFault.unavailable }
         let id = json["id_token"] as? String
-        let address = Self.email(in: id) ?? email
-        try keep(AccountSession(refreshToken: refresh, idToken: id, email: address, method: method), json)
+        let new = AccountSession(refreshToken: refresh, idToken: id, email: Self.claims(id)["email"] as? String ?? email, method: method)
+        guard let again else { return try keep(new, json) }
+        guard new.subject != nil, new.subject == again.subject else {
+            await revoke(new)
+            throw AccountFault.otherAccount
+        }
+        // Saved first: the older sign-in ends right after.
+        try keep(new, json)
+        await revoke(again)
     }
 
-    /// The address to show. The token came straight from the service over TLS; nothing is decided by it.
-    static func email(in idToken: String?) -> String? {
-        guard let part = idToken?.split(separator: ".").dropFirst().first, let data = Data(base64URL: String(part)) else { return nil }
-        return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["email"] as? String
+    /// What a token says, to show it or compare it. It came straight from the service over TLS; nothing is trusted because of it.
+    nonisolated static func claims(_ token: String?) -> [String: Any] {
+        guard let part = token?.split(separator: ".").dropFirst().first, let data = Data(base64URL: String(part)) else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
     // MARK: Tokens
@@ -306,7 +348,7 @@ final class AccountService: AccountServing {
         try await call("POST", issuer + "/oauth2/token", form: fields.merging(["client_id": Self.client, "resource": services.box]) { $1 })
     }
 
-    /// Saved before it is used: a refresh token works once, and a lost one signs the person out.
+    /// Saved before it is used: a refresh token works once.
     private func keep(_ new: AccountSession, _ json: [String: Any]) throws {
         guard let token = json["access_token"] as? String, let data = try? JSONEncoder().encode(new) else { throw AccountFault.unavailable }
         do { try store.store(Self.sessionKey, data) } catch { throw AccountFault.unavailable }
@@ -325,8 +367,9 @@ final class AccountService: AccountServing {
         return try await refresh()
     }
 
-    /// One refresh at a time. iOS may suspend the app any moment, and an answer that is lost costs the sign-in, so it asks
-    /// for the time to finish.
+    /// One refresh at a time, and only here: the extensions have no part in the sign-in. iOS may suspend the app any moment, so it
+    /// asks for the time to finish. An answer that is lost is no harm: the same token gets a new one. An answer to a request
+    /// that was given up on is never saved, since using it after a retry would look like theft.
     private func refresh() async throws -> String {
         if let refreshing { return try await refreshing.value }
         guard let old = session else { throw AccountFault.signedOut }
@@ -341,8 +384,11 @@ final class AccountService: AccountServing {
                 }
                 throw Self.fault(status, json)
             }
-            // Signed out while this was on its way.
-            guard session == old else { throw AccountFault.signedOut }
+            // Signed out, or in once more, while this was on its way: its answer is not this sign-in's.
+            guard session == old else {
+                guard session != nil, let access else { throw AccountFault.signedOut }
+                return access.token
+            }
             var new = old
             new.refreshToken = json["refresh_token"] as? String ?? old.refreshToken
             new.idToken = json["id_token"] as? String ?? old.idToken
@@ -359,10 +405,17 @@ final class AccountService: AccountServing {
     func signOut() async {
         guard let old = session else { return }
         drop()
-        _ = try? await call("POST", issuer + "/oauth2/revoke", form: ["token": old.refreshToken, "token_type_hint": "refresh_token", "client_id": Self.client])
-        guard let id = old.idToken, var page = URLComponents(string: issuer + "/oauth2/end-session") else { return }
-        page.queryItems = [.init(name: "id_token_hint", value: id), .init(name: "client_id", value: Self.client)]
-        if let url = page.url?.absoluteString { _ = try? await call("GET", url) }
+        await revoke(old)
+    }
+
+    /// Ends one sign-in, and only that one.
+    private func revoke(_ old: AccountSession) async {
+        _ = try? await call("POST", issuer + "/oauth2/revoke", form: ["token": old.refreshToken, "client_id": Self.client])
+    }
+
+    func signOutOthers() async throws {
+        let (status, json) = try await signed("POST", services.signIn + "/native/v1/sign-out", json: ["client_id": Self.client, "keep_this": true])
+        guard status == 200, json["signed_out"] as? Bool == true else { throw Self.fault(status, json) }
     }
 
     func deleteAccount(password: String) async throws {
@@ -382,7 +435,7 @@ final class AccountService: AccountServing {
         let (status, json) = try await signed("GET", services.box + route)
         if status == 404, ["no_box", "not_found"].contains(json["error"] as? String) { return nil }
         guard status == 200, let revision = json["revision"] as? String, let box = json["box"] as? String else { throw Self.fault(status, json) }
-        return AccountBox(revision: revision, box: box)
+        return AccountBox(revision: revision, box: box, writers: json["writers"] as? [String] ?? [], recoveryWriter: json["recoveryWriter"] as? String)
     }
 
     func versions() async throws -> [AccountBoxVersion] {
@@ -402,40 +455,36 @@ final class AccountService: AccountServing {
             guard let revision = json["revision"] as? String else { throw AccountFault.unavailable }
             return .written(revision: revision)
         case (412, _): return .changed
-        case (403, "not_a_writer"): return .notAWriter
+        case (403, "not_a_writer"), (403, "recovery_key_only"): return .notAWriter
         default: throw Self.fault(status, json)
         }
     }
 
-    func startFresh() async throws {
-        let (status, json) = try await signed("DELETE", services.box + "/v1/account")
-        guard status == 204 else { throw Self.fault(status, json) }
+    func deletedBoxes() async throws -> [[String: Any]] {
+        let (status, json) = try await signed("GET", services.box + "/v1/box/deleted")
+        guard status == 200 else { throw Self.fault(status, json) }
+        return json["boxes"] as? [[String: Any]] ?? []
+    }
+
+    func deleteBox(_ call: AccountCall?) async throws {
+        if let call { try await send(call) } else {
+            let (status, json) = try await signed("DELETE", services.box + "/v1/account")
+            guard status == 204 else { throw Self.fault(status, json) }
+        }
+        // Tokens from before the deletion no longer count.
         try await Task.sleep(for: settle)
         access = nil
         _ = try await refresh()
     }
 
-    // MARK: Requests from new devices
-
-    func requests() async throws -> [AccountRequest] {
-        let (status, json) = try await signed("GET", services.box + "/v1/approvals")
-        guard status == 200 else { throw Self.fault(status, json) }
-        return (json["approvals"] as? [[String: Any]] ?? []).compactMap { a in
-            guard a["state"] as? String == "waiting", let id = a["id"] as? String, let offer = a["offer"] as? String else { return nil }
-            return AccountRequest(id: id, offer: offer)
-        }
-    }
-
-    func answer(_ id: String) async throws -> Bool {
-        let (status, json) = try await signed("POST", services.box + "/v1/approvals/\(Self.path(id))/answer", json: ["reply": Data(#"{"v":1}"#.utf8).base64URL])
-        if status == 404 || status == 409 { return false }
-        guard status == 204 else { throw Self.fault(status, json) }
-        return true
-    }
-
-    func decline(_ id: String) async throws {
-        let (status, json) = try await signed("POST", services.box + "/v1/approvals/\(Self.path(id))/decline", json: [:])
-        guard [204, 404, 409].contains(status) else { throw Self.fault(status, json) }
+    /// The path and the body go exactly as they were signed.
+    @discardableResult
+    func send(_ call: AccountCall) async throws -> [String: Any] {
+        guard call.path.hasPrefix("/v1/") else { throw AccountFault.unavailable }
+        let (status, json) = try await signed(call.method, services.box + call.path, raw: call.body.isEmpty ? nil : Data(call.body.utf8),
+                                              headers: ["Bridgey-Writer": call.writer, "Bridgey-Signature": call.signature])
+        guard (200..<300).contains(status) else { throw Self.fault(status, json) }
+        return json
     }
 
     func export() async throws -> [String: Any] {
@@ -498,6 +547,10 @@ final class AccountService: AccountServing {
         case (_, _, "ACCOUNT_DISABLED"): .disabled
         case (_, _, "SIGN_UP_DISABLED"): .signUpClosed
         case (_, _, "ACCOUNT_MISMATCH"): .otherAccount
+        case (_, _, "SIGN_IN_AGAIN"), (403, "sign_in_again", _): .signInAgain
+        case (403, "not_a_writer", _), (403, "recovery_key_only", _): .notListed
+        case (412, _, _): .changed
+        case (404, "not_found", _), (409, "already_answered", _): .gone
         case (401, _, _): .signedOut
         case (400, "invalid_grant", _): .wrongPassword
         default: .unavailable

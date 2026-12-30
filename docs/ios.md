@@ -48,9 +48,10 @@ use them too.
 - **Clipboard in the background, screenshots and copied images.** iOS tells no app that something was copied or that a
   screenshot was taken while another app is open, so nothing goes by itself and there is no Last screenshot button.
   Pictures go as files.
-- **Notifications of its own.** Nothing arrives while the app is closed, so there is no notification for a received file, a
-  pairing request or a file that failed. They show in the app. iOS lets no app read other apps' notifications, so the
-  notification history holds only what an Android phone sent.
+- **Notifications of its own.** Nothing arrives while the app is closed, so apart from the reminder of an unsaved
+  recovery key there is no notification: not for a received file, a pairing request or a file that failed. They show
+  in the app. iOS lets no app read other apps' notifications, so the notification history holds only what an Android
+  phone sent.
 - **Quick Settings, widgets and shortcuts** that send in the background, and Update all: the first need the session, the
   second is TestFlight's and the App Store's job.
 
@@ -181,6 +182,22 @@ until chosen. Setup only offers **Restore my devices**, for a list that is alrea
   with Google is deleted on the service's own page, because an iPhone has no other way to confirm a Google account.
 - **Only while Bridgey is open.** Requests from new devices, changes from the others and writes to the account wait until then.
 - **Without a passcode** nothing can be added, removed or restored, and no recovery key made.
+- **The recovery key** has no way past it but typing its last four characters. Until then it is the first thing in Account, behind the
+  lock (`recovery.show`), no device can be added, and one quiet notification a day says so (provisional, so iOS asks nothing). A new
+  key asks for the present one. Without it the list starts again: the old list signs its box away, which is sent once the new key is
+  saved. Bridgey closed before that asks "Replace it?" about the copy of the earlier list.
+- **Remove** asks about the devices the removed one had added before anything happens, writes the box at once, then offers to sign
+  out the other devices. One yes from the lock covers both steps of one Remove, for a minute.
+- **A second device under one ID** is shown as not trusted, with who added it, and removed by its entry. A device that left by itself is
+  shown with each one it had added: Keep or Remove.
+- **Questions that a thief could cause** never open by themselves and are never answered by closing them: a list started again by
+  another device, and a box that was deleted. They wait on a card and in Account.
+- **Starting again with the recovery key** shows a row for each membership, with who added it and when. It ticks none beforehand, since
+  those that are ticked are trusted without a yes, and of two that claim one ID it takes at most one.
+- **Sign in again.** The service asks for the password or Google before some calls (`sign_in_again`). The app saves the new tokens, ends
+  the older sign-in and goes on with what it was doing. Work in the background only shows a row for it.
+- **One token refresh at a time,** in the app alone; the extensions have no part in the sign-in. An answer that comes after the
+  sign-in has changed is dropped.
 
 **What an app can tell about Tailscale.** iOS tells no app which others are installed unless they have an address scheme to ask for,
 and Tailscale documents none, so "not installed" and "not connected" can't be told apart. Connected can: the tunnel then has an address
@@ -192,9 +209,9 @@ goes on by itself once the tunnel is up. An iPhone can't ask Tailscale who anyon
 recovery key. It can approve a new device from anywhere, with Connect away from home on.
 
 **Where it is kept.** The list with its keys and the sign-in are in the app's own Keychain group, which the Share and broadcast
-extensions can't read, on this device only and never in a backup that moves to another one. The access token and a recovery key are
-in memory only. A copied recovery key stays on this device's clipboard for two minutes. The Keychain outlives a deleted app, so a
-reinstalled Bridgey is still on the list.
+extensions can't read, on this device only and never in a backup that moves to another one. The access token and a recovery key
+are in the app's memory only; the library keeps the key beside the list until it is saved. A copied recovery key stays on this
+device's clipboard for two minutes. The Keychain outlives a deleted app, so a reinstalled Bridgey is still on the list.
 
 **A device that comes through the list** starts with **Screen** and **Share this screen** off for it here.
 

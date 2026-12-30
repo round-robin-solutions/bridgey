@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en-GB",
   "strings" : {
+    "%@ also added these. Remove them too?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ добавил и эти. Удалить их тоже?"
+          }
+        }
+      }
+    },
     "%@ asks." : {
       "localizations" : {
         "ru" : {
@@ -351,6 +361,16 @@
         }
       }
     },
+    "%@ left your devices" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ больше не среди ваших устройств"
+          }
+        }
+      }
+    },
     "%@ made a new recovery key" : {
       "localizations" : {
         "ru" : {
@@ -433,12 +453,42 @@
         }
       }
     },
+    "%@ said no." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: ответ «нет»."
+          }
+        }
+      }
+    },
     "%@ sees this screen" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ видит этот экран"
+          }
+        }
+      }
+    },
+    "%@ started your devices again" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ начинает ваш список заново"
+          }
+        }
+      }
+    },
+    "%@ started your devices again. Join?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ начинает ваш список заново. Присоединиться?"
           }
         }
       }
@@ -711,6 +761,26 @@
         }
       }
     },
+    "A second %@, added by %@. Not trusted." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Второй %1$@, добавлен с %2$@. Без доверия."
+          }
+        }
+      }
+    },
+    "A second %@. Not trusted." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Второй %@. Без доверия."
+          }
+        }
+      }
+    },
     "About" : {
       "localizations" : {
         "ru" : {
@@ -871,6 +941,46 @@
         }
       }
     },
+    "Added %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено %@"
+          }
+        }
+      }
+    },
+    "Added by %@, %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено с %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "Added by %@, which left by itself" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено с %@, которое вышло само"
+          }
+        }
+      }
+    },
+    "Added with the recovery key, %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено ключом восстановления, %@"
+          }
+        }
+      }
+    },
     "Adding %@" : {
       "localizations" : {
         "ru" : {
@@ -941,22 +1051,22 @@
         }
       }
     },
+    "Another device changed this meanwhile. Try again." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другое устройство тем временем это изменило. Попробуйте снова."
+          }
+        }
+      }
+    },
     "Another device is controlling %@." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ уже управляет другое устройство."
-          }
-        }
-      }
-    },
-    "Another recovery key replaced yours in the account." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ваш ключ восстановления в аккаунте заменили другим."
           }
         }
       }
@@ -2104,6 +2214,16 @@
         }
       }
     },
+    "Each of your other devices asks before it joins." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждое другое устройство спросит, прежде чем присоединиться."
+          }
+        }
+      }
+    },
     "Email" : {
       "localizations" : {
         "ru" : {
@@ -2140,6 +2260,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сначала введите почту."
+          }
+        }
+      }
+    },
+    "Enter your present recovery key" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Введите нынешний ключ восстановления"
           }
         }
       }
@@ -2460,12 +2590,12 @@
         }
       }
     },
-    "How many devices you have, and the size and times of your saved copy" : {
+    "How many devices you have, and the size and times of the copy on your account" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Число устройств, размер и время изменений сохранённой копии"
+            "value" : "Число устройств, размер и время изменений копии в вашем аккаунте"
           }
         }
       }
@@ -2476,6 +2606,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "У меня уже есть аккаунт"
+          }
+        }
+      }
+    },
+    "I don’t have it" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У меня его нет"
           }
         }
       }
@@ -2496,6 +2636,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Если для %@ есть аккаунт, ссылка для нового пароля уже в пути."
+          }
+        }
+      }
+    },
+    "If a device is stolen, this key is how you take your devices back. We do not have it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если устройство украдут, этот ключ вернёт вам ваши устройства. У нас его нет."
           }
         }
       }
@@ -2546,6 +2696,16 @@
         }
       }
     },
+    "It had added %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С него добавлено: %@."
+          }
+        }
+      }
+    },
     "It is the last one, so the list is deleted." : {
       "localizations" : {
         "ru" : {
@@ -2572,6 +2732,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Остановлено: %@ отключился."
+          }
+        }
+      }
+    },
+    "Join" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Присоединиться"
+          }
+        }
+      }
+    },
+    "Keep" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставить"
+          }
+        }
+      }
+    },
+    "Keep %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оставить %@"
           }
         }
       }
@@ -2662,26 +2852,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Последние четыре символа"
-          }
-        }
-      }
-    },
-    "Leave" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выйти"
-          }
-        }
-      }
-    },
-    "Leave without saving the key?" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выйти, не сохранив ключ?"
           }
         }
       }
@@ -2808,6 +2978,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Создать новый ключ восстановления"
+          }
+        }
+      }
+    },
+    "Make a recovery key" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создайте ключ восстановления"
           }
         }
       }
@@ -2942,6 +3122,16 @@
         }
       }
     },
+    "No" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет"
+          }
+        }
+      }
+    },
     "No answer." : {
       "localizations" : {
         "ru" : {
@@ -2968,6 +3158,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Переписок пока нет."
+          }
+        }
+      }
+    },
+    "No device answered. Try again." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ни одно устройство не ответило. Попробуйте снова."
           }
         }
       }
@@ -3232,16 +3432,6 @@
         }
       }
     },
-    "Old recovery key" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Старый ключ восстановления"
-          }
-        }
-      }
-    },
     "On" : {
       "localizations" : {
         "ru" : {
@@ -3358,6 +3548,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Этому %@ доверяет только одно ваше устройство"
+          }
+        }
+      }
+    },
+    "Only say yes if you did this yourself." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Соглашайтесь, только если это сделали вы."
           }
         }
       }
@@ -3818,6 +4018,16 @@
         }
       }
     },
+    "Put it back" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вернуть"
+          }
+        }
+      }
+    },
     "Received" : {
       "localizations" : {
         "ru" : {
@@ -3928,6 +4138,36 @@
         }
       }
     },
+    "Remove the old one first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала удалите старое."
+          }
+        }
+      }
+    },
+    "Remove the second %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить второй %@"
+          }
+        }
+      }
+    },
+    "Remove the second %@?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить второй %@?"
+          }
+        }
+      }
+    },
     "Remove this %@" : {
       "localizations" : {
         "ru" : {
@@ -3948,12 +4188,22 @@
         }
       }
     },
-    "Replace the saved copy" : {
+    "Removed" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Заменить сохранённую копию"
+            "value" : "Удалено"
+          }
+        }
+      }
+    },
+    "Replace it" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заменить его"
           }
         }
       }
@@ -4094,6 +4344,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сохраните ключ восстановления"
+          }
+        }
+      }
+    },
+    "Save your recovery key first." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сначала сохраните ключ восстановления."
           }
         }
       }
@@ -4444,12 +4704,32 @@
         }
       }
     },
+    "Show the key" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать ключ"
+          }
+        }
+      }
+    },
     "Show unread only" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Только непрочитанные"
+          }
+        }
+      }
+    },
+    "Show your recovery key" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать ключ восстановления"
           }
         }
       }
@@ -4474,6 +4754,26 @@
         }
       }
     },
+    "Sign in again" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войдите снова"
+          }
+        }
+      }
+    },
+    "Sign in again to save your devices." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войдите снова, чтобы сохранить устройства."
+          }
+        }
+      }
+    },
     "Sign in again." : {
       "localizations" : {
         "ru" : {
@@ -4490,6 +4790,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выйти из аккаунта"
+          }
+        }
+      }
+    },
+    "Sign out other devices" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершить вход на других"
+          }
+        }
+      }
+    },
+    "Sign out other devices?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершить вход на других устройствах?"
           }
         }
       }
@@ -4594,36 +4914,6 @@
         }
       }
     },
-    "Start" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Начать"
-          }
-        }
-      }
-    },
-    "Start a clean list" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Начать список заново"
-          }
-        }
-      }
-    },
-    "Start a clean list?" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Начать список заново?"
-          }
-        }
-      }
-    },
     "Start again" : {
       "localizations" : {
         "ru" : {
@@ -4654,12 +4944,32 @@
         }
       }
     },
+    "Start the list again" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать список заново"
+          }
+        }
+      }
+    },
     "Start with this %@" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Начать с этого %@"
+          }
+        }
+      }
+    },
+    "Start your list again?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать список заново?"
           }
         }
       }
@@ -4710,16 +5020,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Остановить показ"
-          }
-        }
-      }
-    },
-    "Stop the old key now" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отключить старый ключ сразу"
           }
         }
       }
@@ -5070,6 +5370,46 @@
         }
       }
     },
+    "The copy on your account is gone." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Копии в вашем аккаунте больше нет."
+          }
+        }
+      }
+    },
+    "The copy on your account keeps going back to an older one." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Копия в вашем аккаунте снова и снова становится старой."
+          }
+        }
+      }
+    },
+    "The copy on your account was deleted on %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Копия в вашем аккаунте удалена %@."
+          }
+        }
+      }
+    },
+    "The copy on your account was deleted on %@. Put it back?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Копия в вашем аккаунте удалена %@. Вернуть её?"
+          }
+        }
+      }
+    },
     "The email or password is wrong." : {
       "localizations" : {
         "ru" : {
@@ -5110,6 +5450,16 @@
         }
       }
     },
+    "The first device, %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Первое устройство, %@"
+          }
+        }
+      }
+    },
     "The folder couldn’t be read." : {
       "localizations" : {
         "ru" : {
@@ -5120,12 +5470,12 @@
         }
       }
     },
-    "The key doesn’t open the saved copy." : {
+    "The key doesn’t open the copy on your account." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ключ не открывает сохранённую копию."
+            "value" : "Ключ не открывает копию в вашем аккаунте."
           }
         }
       }
@@ -5150,16 +5500,6 @@
         }
       }
     },
-    "The list has this device with an older key. Remove it on another device, then try again." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В списке это устройство со старым ключом. Удалите его на другом устройстве и попробуйте снова."
-          }
-        }
-      }
-    },
     "The list holds 20 devices. Remove one first." : {
       "localizations" : {
         "ru" : {
@@ -5180,32 +5520,12 @@
         }
       }
     },
-    "The old key works for 7 more days." : {
+    "The old one no longer works." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Старый ключ проработает ещё 7 дней."
-          }
-        }
-      }
-    },
-    "The old key works until a second device has been here for 7 days." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Старый ключ работает, пока второе устройство не пробудет в списке 7 дней."
-          }
-        }
-      }
-    },
-    "The old one stops on %@." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Старый перестанет работать %@."
+            "value" : "Старый больше не работает."
           }
         }
       }
@@ -5270,26 +5590,6 @@
         }
       }
     },
-    "The saved copy in your account is gone." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сохранённой копии в аккаунте больше нет."
-          }
-        }
-      }
-    },
-    "The saved copy in your account keeps going back to an older one." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сохранённая копия в аккаунте снова и снова становится старой."
-          }
-        }
-      }
-    },
     "The screen of %@ turned off." : {
       "localizations" : {
         "ru" : {
@@ -5336,6 +5636,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сообщение не отправлено."
+          }
+        }
+      }
+    },
+    "There is no copy on your account." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В вашем аккаунте нет копии."
           }
         }
       }
@@ -5400,6 +5710,16 @@
         }
       }
     },
+    "They sign in again and stay on your list." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Они войдут снова и останутся в списке."
+          }
+        }
+      }
+    },
     "Things you send and receive appear here." : {
       "localizations" : {
         "ru" : {
@@ -5460,12 +5780,12 @@
         }
       }
     },
-    "This account has no saved copy." : {
+    "This account still has your earlier list." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В этом аккаунте нет сохранённой копии."
+            "value" : "В этом аккаунте ещё ваш прежний список."
           }
         }
       }
@@ -5476,16 +5796,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Это нельзя отменить."
-          }
-        }
-      }
-    },
-    "This copy is from %@." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Копия от %@."
           }
         }
       }
@@ -5510,16 +5820,6 @@
         }
       }
     },
-    "This key isn’t shown again." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Этот ключ больше не покажут."
-          }
-        }
-      }
-    },
     "Those aren’t the last four characters." : {
       "localizations" : {
         "ru" : {
@@ -5536,6 +5836,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Эти файлы нельзя добавить."
+          }
+        }
+      }
+    },
+    "Those you choose are trusted at once. The others have to join again." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбранным доверие вернётся сразу. Остальные придётся добавить снова."
           }
         }
       }
@@ -5740,6 +6050,16 @@
         }
       }
     },
+    "Two devices claim to be this one. Tick only the one you know." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Два устройства выдают себя за это. Отметьте только то, которое знаете."
+          }
+        }
+      }
+    },
     "Two devices started a new list at once. Remove this %@ here, then join again." : {
       "localizations" : {
         "ru" : {
@@ -5930,16 +6250,6 @@
         }
       }
     },
-    "We can’t recover it for you." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Мы не сможем его восстановить."
-          }
-        }
-      }
-    },
     "What we store" : {
       "localizations" : {
         "ru" : {
@@ -5966,6 +6276,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Видеозвонок WhatsApp"
+          }
+        }
+      }
+    },
+    "Which devices come along?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Какие устройства взять с собой?"
           }
         }
       }
@@ -6090,22 +6410,22 @@
         }
       }
     },
+    "Your list is full. Remove the device that is filling it, or start again with your recovery key." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Список переполнен. Удалите устройство, которое его заполняет, или начните заново с ключом восстановления."
+          }
+        }
+      }
+    },
     "Your list of devices was started again. Join it from here." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Список устройств начат заново. Присоединитесь к нему здесь."
-          }
-        }
-      }
-    },
-    "Your other devices have to join again." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Остальные устройства придётся добавить снова."
           }
         }
       }
@@ -6136,16 +6456,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ваш телефон"
-          }
-        }
-      }
-    },
-    "Your recovery key isn’t saved." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ключ восстановления не сохранён."
           }
         }
       }

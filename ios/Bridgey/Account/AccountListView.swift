@@ -21,6 +21,7 @@ struct AccountListView: View {
             attention
             Section {
                 ForEach(account.members) { device in row(device) }
+                ForEach(account.doubles, id: \.entry) { claim in double(claim) }
             } header: { Text("Your devices") }
                 .listRowBackground(c.s1)
             if !account.others.isEmpty {
@@ -36,6 +37,13 @@ struct AccountListView: View {
                         account.step = .newKey
                     }
                     .accessibilityIdentifier("account.newKey")
+                    if account.signedIn {
+                        Button("Start the list again") {
+                            account.failure = nil
+                            account.step = .enterKey(clean: true)
+                        }
+                        .accessibilityIdentifier("account.startAgain")
+                    }
                 }
                 Button("Save a copy") {
                     Task {
@@ -91,7 +99,7 @@ struct AccountListView: View {
             Section {
                 Button { account.open(ask) } label: {
                     HStack {
-                        Text(ask.name.map { String(localized: "\($0) wants to join") } ?? String(localized: "A new device wants to join")).foregroundStyle(c.on)
+                        Text(title(ask)).foregroundStyle(c.on)
                         Spacer()
                         Text("Answer").foregroundStyle(c.tbi)
                     }
@@ -100,32 +108,42 @@ struct AccountListView: View {
             }
             .listRowBackground(c.s1)
         }
-        if let notice = account.status.notice {
-            Section { RecoveryNoticeText(notice: notice) }.listRowBackground(c.s1)
+        if let found = account.deleted {
+            Section {
+                Text("The copy on your account was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)).").foregroundStyle(c.on)
+                Button("Answer") { account.openDeleted() }.accessibilityIdentifier("account.deletedAnswer")
+            }
+            .listRowBackground(c.s1)
         }
         if let text = trouble {
             Section { Text(text).foregroundStyle(c.on) }.listRowBackground(c.s1)
         }
-        if account.status.recovery == .unsaved {
-            fix(String(localized: "Your recovery key isn’t saved."), "Make a new one") { account.step = .newKey }
-        } else if account.signedIn, account.status.recovery == .none {
-            fix(String(localized: "The account needs a recovery key."), "Make one") { Task { await account.newRecoveryKey(oldKey: nil) } }
+        if account.signedIn, account.status.recovery == .none {
+            fix(String(localized: "The account needs a recovery key."), "Make one") { account.step = .newList }
         }
-        if account.full, account.signedIn {
-            fix(AccountOpFault(code: "full").text, "Start a clean list") { account.step = .enterKey(clean: true) }
+        if account.signedIn, account.full || account.status.full {
+            fix(String(localized: "Your list is full. Remove the device that is filling it, or start again with your recovery key."), "Start again") { account.step = .enterKey(clean: true) }
+        }
+        if account.needsSignIn {
+            fix(String(localized: "Sign in again to save your devices."), "Sign in") { Task { await account.saveNow() } }
+        }
+        if account.earlier != nil {
+            fix(String(localized: "This account still has your earlier list."), "Replace it") { Task { await account.replaceEarlier() } }
         }
         if account.boxMissing {
-            fix(String(localized: "The saved copy in your account is gone."), "Save it again") { Task { await account.makeNewCopy() } }
-        } else if account.refused {
-            fix(String(localized: "Another recovery key replaced yours in the account."), "Replace the saved copy") { Task { await account.makeNewCopy() } }
+            fix(String(localized: "The copy on your account is gone."), "Save it again") { Task { await account.makeNewCopy() } }
         }
+    }
+
+    private func title(_ ask: AccountAsk) -> String {
+        if ask.kind == .again { return AccountAgain.title(ask) }
+        return ask.name.map { String(localized: "\($0) wants to join") } ?? String(localized: "A new device wants to join")
     }
 
     /// One thing at a time, the most serious first.
     private var trouble: String? {
-        if account.otherList { return AccountOpFault(code: "other_list").text }
         if account.conflict { return String(localized: "Two devices started a new list at once. Remove this \(ThisDevice.model) here, then join again.") }
-        if account.wentBack { return String(localized: "The saved copy in your account keeps going back to an older one.") }
+        if account.wentBack { return String(localized: "The copy on your account keeps going back to an older one.") }
         if account.status.keyMissing { return AccountOpFault(code: "no_key").text }
         if account.status.unconfirmed { return String(localized: "Not compared with another of your devices yet.") }
         return nil
@@ -150,6 +168,8 @@ struct AccountListView: View {
                     Text("This \(ThisDevice.model)").font(.footnote).foregroundStyle(c.on2)
                 } else if account.needsPairing.contains(device.id) {
                     Text("Forget it, then pair it again").font(.footnote).foregroundStyle(c.warn)
+                } else if device.adderLeft {
+                    Text(device.origin).font(.footnote).foregroundStyle(c.on2)
                 }
             }
             Spacer(minLength: 8)
@@ -161,6 +181,25 @@ struct AccountListView: View {
                     .accessibilityLabel("Remove \(device.name)")
                     .accessibilityIdentifier("account.remove")
             }
+        }
+    }
+
+    /// A second device under the ID of another one, and whoever added it.
+    private func double(_ claim: AccountDevice) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(claim.claim).font(.subheadline.weight(.medium)).foregroundStyle(c.warn).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 20) {
+                Button("Remove") { removing = RemoveTarget(id: claim.id, entry: claim.entry, name: claim.name) }
+                    .accessibilityLabel("Remove the second \(claim.name)")
+                    .accessibilityIdentifier("account.removeDouble")
+                if let adder = account.members.first(where: { $0.id == claim.addedBy && !$0.isSelf }) {
+                    Button("Remove \(adder.name)") { removing = RemoveTarget(id: adder.id, name: adder.name) }
+                        .accessibilityIdentifier("account.removeAdder")
+                }
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(c.warn)
+            .frame(minHeight: 44)
         }
     }
 
@@ -212,70 +251,91 @@ struct AccountListView: View {
     }
 }
 
-struct RecoveryNoticeText: View {
-    let notice: AccountStatus.Notice
-    @EnvironmentObject private var account: AccountModel
-    @Environment(\.brand) private var c
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("\(notice.name ?? String(localized: "One of your devices")) made a new recovery key").font(.subheadline.weight(.semibold)).foregroundStyle(c.on)
-            Text("The old one stops on \(notice.endsAt.formatted(date: .long, time: .omitted)).").font(.subheadline).foregroundStyle(c.on2)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("account.recoveryNotice")
+/// A device of this list started another one. Who says so is named first, since only the person knows whether it was them.
+enum AccountAgain {
+    static func title(_ ask: AccountAsk) -> String {
+        String(localized: "\(ask.name ?? String(localized: "One of your devices")) started your devices again")
     }
 }
 
-/// On the stream: a device somebody added elsewhere, and a new recovery key somebody made elsewhere.
+/// On the stream, until each is answered or read: a list started again by another device, a deleted box, a new recovery key, and a
+/// device that somebody added elsewhere.
 struct AccountCards: View {
     @EnvironmentObject private var account: AccountModel
+    @EnvironmentObject private var model: AppModel
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
     @State private var removing: RemoveTarget?
 
+    private var again: [AccountAsk] { account.asks.filter { $0.kind == .again } }
+
     var body: some View {
         Group {
-            if let notice = account.openNotice {
-                CardShell {
-                    HStack(alignment: .top, spacing: 12) {
-                        IconTile(symbol: "key", tint: .purple)
-                        RecoveryNoticeText(notice: notice)
-                    }
-                    HStack(spacing: 8) {
-                        Button("OK") { account.closeNotice() }.buttonStyle(PillButtonStyle(kind: .tonal))
-                        if let id = notice.deviceID, let name = notice.name, !account.isSelf(id) { remove(id, name) }
-                    }
+            ForEach(again) { ask in
+                card("arrow.triangle.2.circlepath", .purple, AccountAgain.title(ask)) {
+                    Button("Answer") { account.open(ask) }.buttonStyle(PillButtonStyle(kind: .tonal))
                 }
-                .transition(BrandMotion.arrival(reduce: reduce))
+                .accessibilityIdentifier("card.accountAgain")
+            }
+            if let found = account.deleted, found.key == nil {
+                card("tray", .purple, String(localized: "The copy on your account was deleted on \(found.deletedAt.formatted(date: .long, time: .omitted)).")) {
+                    Button("Answer") { account.openDeleted() }.buttonStyle(PillButtonStyle(kind: .tonal))
+                }
+                .accessibilityIdentifier("card.accountDeleted")
+            }
+            ForEach(account.openClaims, id: \.entry) { claim in
+                card("exclamationmark.triangle", .neutral, claim.claim) {
+                    Button("OK") { account.closeClaim(claim) }.buttonStyle(PillButtonStyle(kind: .tonal))
+                    Button("Remove") { removing = RemoveTarget(id: claim.id, entry: claim.entry, name: claim.name) }
+                        .buttonStyle(PillButtonStyle(kind: .danger))
+                        .accessibilityLabel("Remove the second \(claim.name)")
+                }
+                .accessibilityIdentifier("card.accountDouble")
+            }
+            ForEach(account.memory.left) { left in
+                ForEach(left.brought) { brought in
+                    card("laptopcomputer.and.iphone", .blue, String(localized: "\(left.name) left your devices"), String(localized: "It had added \(brought.name).")) {
+                        Button("Keep") { account.keepBrought(brought.id) }.buttonStyle(PillButtonStyle(kind: .tonal)).accessibilityLabel("Keep \(brought.name)")
+                        Button("Remove \(brought.name)") { removing = RemoveTarget(id: brought.id, name: brought.name) }
+                            .buttonStyle(PillButtonStyle(kind: .danger))
+                    }
+                    .accessibilityIdentifier("card.accountLeft")
+                }
+            }
+            if let by = account.memory.restartedBy {
+                card("key", .purple, String(localized: "\(by.isEmpty ? String(localized: "One of your devices") : by) made a new recovery key"), String(localized: "The old one no longer works.")) {
+                    Button("OK") { account.closeRestarted() }.buttonStyle(PillButtonStyle(kind: .tonal))
+                }
+                .accessibilityIdentifier("card.accountRestarted")
             }
             ForEach(account.memory.added) { added in
-                CardShell {
-                    HStack(alignment: .top, spacing: 12) {
-                        IconTile(symbol: "laptopcomputer.and.iphone", tint: .blue)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("\(added.name) was added to your devices").font(.subheadline.weight(.semibold)).foregroundStyle(c.on)
-                            Text(added.by.map { String(localized: "By \($0).") } ?? String(localized: "With your recovery key.")).font(.subheadline).foregroundStyle(c.on2)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityElement(children: .combine)
-                    }
-                    HStack(spacing: 8) {
-                        Button("OK") { account.closeAdded(added) }.buttonStyle(PillButtonStyle(kind: .tonal))
-                        remove(added.deviceID, added.name)
-                    }
+                card("laptopcomputer.and.iphone", .blue, String(localized: "\(added.name) was added to your devices"), added.by.map { String(localized: "By \($0).") } ?? String(localized: "With your recovery key.")) {
+                    Button("OK") { account.closeAdded(added) }.buttonStyle(PillButtonStyle(kind: .tonal))
+                    Button("Remove \(added.name)") { removing = RemoveTarget(id: added.deviceID, name: added.name) }
+                        .buttonStyle(PillButtonStyle(kind: .danger))
                 }
                 .accessibilityIdentifier("card.accountAdded")
-                .transition(BrandMotion.arrival(reduce: reduce))
             }
         }
         .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: account.memory)
-        .modifier(RemoveDeviceDialog(device: $removing))
+        .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: account.doubles)
+        .animation(BrandMotion.animation(BrandMotion.pop, reduce: reduce), value: again)
+        .modifier(RemoveDeviceDialog(device: $removing) { model.notice = $0 })
     }
 
-    private func remove(_ id: String, _ name: String) -> some View {
-        Button("Remove \(name)") { removing = RemoveTarget(id: id, name: name) }
-            .buttonStyle(PillButtonStyle(kind: .danger))
+    private func card(_ symbol: String, _ tint: TileTint, _ title: String, _ detail: String? = nil, @ViewBuilder buttons: () -> some View) -> some View {
+        CardShell {
+            HStack(alignment: .top, spacing: 12) {
+                IconTile(symbol: symbol, tint: tint)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(c.on)
+                    if let detail { Text(detail).font(.subheadline).foregroundStyle(c.on2) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            }
+            HStack(spacing: 8) { buttons() }
+        }
+        .transition(BrandMotion.arrival(reduce: reduce))
     }
 }

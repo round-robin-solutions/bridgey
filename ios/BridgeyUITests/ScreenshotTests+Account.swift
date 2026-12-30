@@ -1,6 +1,6 @@
 import XCTest
 
-/// The account screens with sample data (BRIDGEY_DEMO=account, account-key, account-approve), light and dark. Skipped in a build
+/// The account screens with sample data (BRIDGEY_DEMO=account, account-key, account-approve, account-brought), light and dark. Skipped in a build
 /// without accounts (ACCOUNTS_ENABLED=0), whose Settings has no such row.
 extension ScreenshotTests {
     @objc func testAccountScreensLight() throws { try captureAccount("light") }
@@ -20,9 +20,11 @@ extension ScreenshotTests {
             shot(app, appearance, screen)
             app.terminate()
         }
-        let app = launch(appearance, demo: "account-approve")
-        XCTAssertTrue(app.buttons["account.askMatch"].waitForExistence(timeout: 10))
-        shot(app, appearance, "account-approve")
-        app.terminate()
+        for (demo, button) in [("account-approve", "account.askMatch"), ("account-brought", "account.removeThose")] {
+            let app = launch(appearance, demo: demo)
+            XCTAssertTrue(app.buttons[button].waitForExistence(timeout: 10))
+            shot(app, appearance, demo)
+            app.terminate()
+        }
     }
 }
