@@ -644,8 +644,7 @@ final class SetupCenter: ObservableObject {
             if choice == .everything, let pairing {
                 // Sessions end before their pairings go, and nothing new connects meanwhile.
                 discovery?.stop()
-                pairing.cancel()
-                for phone in pairing.connectedPhones { pairing.disconnect(deviceID: phone.id) }
+                pairing.endSessionsForReset()
             }
             reset.perform(choice)
             reset.schedule(choice)
