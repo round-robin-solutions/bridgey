@@ -81,7 +81,7 @@ class MeshUpdatesTest {
 
     private fun machine(effects: Effects, relayed: Boolean = false) = UpdateRunMachine({ now }, effects).apply {
         val target = PlanTarget("a", "Office Mac", "1.0.1", 1, "1.0.2", 2, WireChannel.STABLE, UpdatePlatform.MACOS)
-        start(UpdatePlan(listOf(target), emptyList(), emptyList(), channelsDiffer = false, visible = true), run, relayed = relayed)
+        start(UpdatePlan(listOf(target), emptyList(), emptyList(), channelsDiffer = false, visible = true), this@MeshUpdatesTest.run, relayed = relayed)
         onResult("a", UpdateResult(effects.starts.last().requestId, UpdateResultStatus.ACCEPTED))
     }
 
