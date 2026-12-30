@@ -24,3 +24,5 @@ deadpool-postgres = { version = "0.14", default-features = false, features = ["r
 
 [dev-dependencies]
 tower = { version = "0.5", default-features = false, features = ["util"] }
+# tests/devices.rs: the rules every device runs, so their real signatures meet the real service.
+bridgey-connect-proto = { path = "../proto" }

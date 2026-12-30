@@ -114,6 +114,8 @@ struct Server {
     key: String,
     recovery: String,
     marks: Vec<String>,
+    /// The service does not take this device's word for this box.
+    shut: bool,
 }
 
 /// A device that came off the list, for the host to drop. `removal`: its membership, so another removal reads differently.
@@ -166,6 +168,10 @@ struct State {
     /// Box keys, the newest first. The older ones open a box that somebody wrote before hearing of the change.
     keys: Vec<String>,
     recovery_unsaved: bool,
+    /// The recovery key until the person has saved it, so that closing the app does not lose it. Then gone from here.
+    recovery_key: Option<String>,
+    /// Deleted boxes the person said to leave.
+    left: Vec<String>,
     unconfirmed: bool,
     /// When this device began to join.
     since: u64,
@@ -295,7 +301,7 @@ impl<'a> Engine<'a> {
         }
         let mode = self.st.mode;
         // Adding, removing and recovery keys ask for the screen lock: the app says it just did.
-        let locked = matches!(op, "approve" | "invite.paired" | "remove" | "recovery.new") || op == "restore" && cmd["accept"] == true;
+        let locked = matches!(op, "approve" | "invite.paired" | "remove" | "recovery.new" | "recovery.show") || op == "restore" && cmd["accept"] == true;
         if locked && cmd["unlocked"] != true {
             return Err(Fault::NeedsUnlock);
         }
@@ -305,7 +311,11 @@ impl<'a> Engine<'a> {
             "recovery.check" => {
                 RecoveryKey::read(text(cmd, "recoveryKey"))?;
             }
-            "recovery.saved" => self.st.recovery_unsaved = false,
+            "recovery.saved" => self.recovery_saved()?,
+            "recovery.show" => {
+                let key = self.st.recovery_key.clone().ok_or(Fault::Off)?;
+                self.reply.insert("recoveryKey".into(), json!(key));
+            }
             "recovery.new" => self.recovery_new(cmd)?,
             "join.start" => self.join_start(cmd)?,
             "join.cancel" => self.join_cancel()?,
@@ -336,6 +346,15 @@ impl<'a> Engine<'a> {
             "box.write" => self.box_write()?,
             "box.wrote" => self.box_wrote(cmd)?,
             "box.call" => self.box_call(cmd)?,
+            "box.none" => {
+                self.on()?;
+                let lost = self.st.server.is_some();
+                self.reply.insert("lost".into(), json!(lost));
+                if lost {
+                    self.news.push(json!({"what": "box_lost", "why": "no_box"}));
+                }
+            }
+            "box.deleted" => self.box_deleted(cmd)?,
             "box.gone" => {
                 self.on()?;
                 (self.st.server, self.st.writing) = (None, None);
@@ -618,7 +637,17 @@ impl<'a> Engine<'a> {
     fn show_key(&mut self, new: &RecoveryKey) {
         self.st.account = true;
         self.st.recovery_unsaved = true;
+        self.st.recovery_key = Some(new.text());
         self.reply.insert("recoveryKey".into(), json!(new.text()));
+    }
+
+    /// Now the others are asked to a list started again: before this it could still come to nothing.
+    fn recovery_saved(&mut self) -> Result<(), Fault> {
+        let first = std::mem::take(&mut self.st.recovery_unsaved);
+        self.st.recovery_key = None;
+        let again: Vec<Peer> = self.st.invited.values().filter(|i| first && i.again).map(|i| i.peer.clone()).collect();
+        again.iter().for_each(|p| self.send_invite(p));
+        Ok(())
     }
 
     /// With the key there is now, the list goes on under a new one and nobody is asked. Without it nobody can tell this
@@ -884,7 +913,7 @@ impl<'a> Engine<'a> {
     }
 
     fn send_invite(&mut self, peer: &Peer) {
-        let Some(i) = self.st.invited.get(&peer.device_id) else { return };
+        let Some(i) = self.st.invited.get(&peer.device_id).filter(|i| !(i.again && self.st.recovery_unsaved)) else { return };
         let mut body = json!({"version": 1, "via": i.via});
         if i.again {
             body["again"] = json!(true);
@@ -1140,6 +1169,8 @@ impl<'a> Engine<'a> {
         use ring::signature::KeyPair;
         self.on()?;
         let view = self.view();
+        // Only a list with an account has a box, and every box names the recovery key that can always write it.
+        let recovery = b64::url_encode(&view.recovery.ok_or(Fault::Off)?.write);
         let key = self.box_key(&view).ok_or(Fault::NoKey)?;
         let lock = self.lock(&view).ok_or(Fault::NoKey)?.clone();
         let list = self.list.as_ref().ok_or(Fault::Off)?;
@@ -1151,7 +1182,6 @@ impl<'a> Engine<'a> {
         }
         writers.sort_unstable();
         writers.dedup();
-        let recovery = view.recovery.map(|r| b64::url_encode(&r.write));
         let previous = self.st.server.as_ref().map(|s| s.revision.clone());
         let body = json!({"previous": previous, "box": b64::url_encode(&bytes), "writers": writers, "recoveryWriter": recovery}).to_string();
         let keys = self.keys()?;
@@ -1173,6 +1203,7 @@ impl<'a> Engine<'a> {
             key: self.lock(view).map(|l| l.key.clone()).unwrap_or_default(),
             recovery: view.recovery.map(|r| b64::url_encode(&r.write)).unwrap_or_default(),
             marks: list.marks().into_iter().collect(),
+            shut: false,
         })
     }
 
@@ -1190,7 +1221,7 @@ impl<'a> Engine<'a> {
                 self.keys()?
             }
         };
-        let signature = keys.write.sign(format!("bridgey-accounts-call-v1\n{method} {path}\n{body}").as_bytes());
+        let signature = keys.write.sign(call_text(method, path, body).as_bytes());
         self.reply.insert("writer".into(), json!(b64::url_encode(keys.write.public_key().as_ref())));
         self.reply.insert("signature".into(), json!(b64::url_encode(signature.as_ref())));
         Ok(())
@@ -1238,6 +1269,16 @@ impl<'a> Engine<'a> {
         let rolled_back = before.as_ref().is_some_and(|s| s.revision != revision && s.marks.iter().any(|m| had.contains(m) && !has.contains(m)));
         let (first, view) = (list.first, self.view());
         self.adopt(&json!(c.lock), &view);
+        // The service's word on who may write, when the app passed it on. A listed device can delete the box and make another
+        // with the same list in it and only itself, or its own recovery key, in this place.
+        let recovery = inside.recovery.map(|r| b64::url_encode(&r.write)).unwrap_or_default();
+        let named = cmd.get("recoveryWriter").map(|n| n.as_str().unwrap_or_default().to_string()).unwrap_or(recovery.clone());
+        let me = self.on()?;
+        let shut = cmd["writers"].as_array().is_some_and(|w| !w.iter().any(|w| *w == b64::url_encode(&me.device.write)));
+        let why = if !named.is_empty() && named != recovery { Some("recovery_writer") } else { (shut && inside.member(&me.id).is_some()).then_some("writers") };
+        if let Some(why) = why {
+            self.news.push(json!({"what": "box_lost", "why": why}));
+        }
         let mut seen = (Settings::new(), Owns::new());
         // Under an older key a removed device could have written these.
         if c.lock.holds(&view) {
@@ -1257,11 +1298,65 @@ impl<'a> Engine<'a> {
             state: id_text(&theirs.digest()),
             data,
             key: c.lock.key.clone(),
-            recovery: inside.recovery.map(|r| b64::url_encode(&r.write)).unwrap_or_default(),
+            recovery: named,
             marks: has.into_iter().collect(),
+            shut,
         });
         self.reply.insert("relation".into(), json!(relation.as_str()));
         self.reply.insert("rolledBack".into(), json!(rolled_back));
+        Ok(())
+    }
+
+    /// Of the boxes the service still has after somebody deleted them, the newest that was this list's, with the signed call
+    /// that puts it back. Only after the person says so. `no`: the one they said to leave.
+    fn box_deleted(&mut self, cmd: &Value) -> Result<(), Fault> {
+        if let Some(no) = cmd["no"].as_str() {
+            self.on()?;
+            self.st.left.retain(|l| l != no);
+            self.st.left.push(no.into());
+            let many = self.st.left.len().saturating_sub(8);
+            self.st.left.drain(..many);
+            return Ok(());
+        }
+        let typed = cmd["recoveryKey"].as_str().map(RecoveryKey::read).transpose()?.map(|k| k.keys());
+        let (keys, first) = match typed {
+            Some(keys) => (keys, None),
+            None => {
+                self.on()?;
+                (self.keys()?, Some(self.list()?.first))
+            }
+        };
+        self.reply.insert("found".into(), Value::Null);
+        // A listed device started again and asks: that is why the box is gone. Its question comes first.
+        if first.is_some() && self.st.invited.values().any(|i| i.again) {
+            return Ok(());
+        }
+        let writer = b64::url_encode(&keys.write_public());
+        let mut best: Option<(u64, Value)> = None;
+        for b in cmd["boxes"].as_array().ok_or(Fault::Invalid)?.iter().take(10) {
+            let revision = text(b, "revision");
+            let mine = text(b, "recoveryWriter") == writer || b["writers"].as_array().is_some_and(|w| w.iter().any(|w| *w == writer));
+            let plain = !revision.is_empty() && revision.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'));
+            if !mine || !plain || self.st.left.iter().any(|l| l == revision) {
+                continue;
+            }
+            let Some(c) = b64::url_decode(text(b, "box")).and_then(|bytes| locked::open(&bytes, &keys, &self.held()).ok()) else { continue };
+            let Ok(list) = List::anchor(&c.list) else { continue };
+            let view = list.view();
+            let right = view.recovery.is_some_and(|r| text(b, "recoveryWriter") == b64::url_encode(&r.write));
+            let at = b["writtenAt"].as_u64().unwrap_or(0);
+            if first.is_some_and(|f| f != list.first) || holds_key(&c, &view).is_err() || !right || best.as_ref().is_some_and(|(t, _)| *t >= at) {
+                continue;
+            }
+            let path = format!("/v1/box/deleted/{revision}/restore");
+            let signature = keys.write.sign(call_text("POST", &path, "").as_bytes());
+            let call = json!({"method": "POST", "path": path, "body": "", "writer": writer, "signature": b64::url_encode(signature.as_ref())});
+            let names: Vec<&str> = view.members.iter().map(|m| m.device.name.as_str()).collect();
+            best = Some((at, json!({"revision": revision, "writtenAt": at, "deletedAt": b["deletedAt"], "keptUntil": b["keptUntil"], "devices": names, "call": call})));
+        }
+        if let Some((_, found)) = best {
+            self.reply.insert("found".into(), found);
+        }
         Ok(())
     }
 
@@ -1808,9 +1903,10 @@ impl<'a> Engine<'a> {
         let full = list.is_some_and(|l| l.encode().len() > BOX_LIST);
         let write = self.st.account && !full && list.and_then(|_| self.now_at(view, String::new())).is_some_and(|now| {
             self.st.server.as_ref().is_none_or(|s| {
-                // After a new recovery key the service takes the next box only from the device that has the one before.
-                let may = s.recovery.is_empty() || s.recovery == now.recovery || self.st.writer.is_some();
-                may && (&s.state, &s.data, &s.key) != (&now.state, &now.data, &now.key)
+                // After a new recovery key the service takes the next box only from the device that has the one before, and a
+                // device that just joined waits for the one that let it in to say so there.
+                let may = !s.shut && (s.recovery.is_empty() || s.recovery == now.recovery) || self.st.writer.is_some();
+                may && (&s.state, &s.data, &s.key, &s.recovery) != (&now.state, &now.data, &now.key, &now.recovery)
             })
         });
         json!({
@@ -1888,6 +1984,11 @@ fn dedup(keys: &[String]) -> Vec<String> {
     keys.sort_unstable();
     keys.dedup();
     keys
+}
+
+/// What a signature on a call to the service covers.
+fn call_text(method: &str, path: &str, body: &str) -> String {
+    format!("bridgey-accounts-call-v1\n{method} {path}\n{body}")
 }
 
 /// The key a box was locked with is the one a device listed inside vouches for.

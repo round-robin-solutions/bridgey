@@ -529,7 +529,15 @@ fn an_account_added_later_or_a_lost_recovery_key_starts_the_list_again() {
     phone.ok(json!({"op": "own.put", "data": {"name": "Phone"}}));
     assert_eq!(mac.error(json!({"op": "box.write"})), "off");
     let old = mac.status["list"].clone();
-    let reply = phone.ok(json!({"op": "recovery.new", "unlocked": true}));
+    let made = phone.ok(json!({"op": "recovery.new", "unlocked": true}));
+    // Nobody is asked before the key is saved. Until then it can be shown again, and then it is gone.
+    assert!(made["send"].as_array().unwrap().is_empty());
+    assert_eq!(phone.error(json!({"op": "recovery.show"})), "needs_unlock");
+    assert_eq!(phone.ok(json!({"op": "recovery.show", "unlocked": true}))["recoveryKey"], made["recoveryKey"]);
+    let mut reply = phone.ok(json!({"op": "recovery.saved"}));
+    assert_eq!(phone.error(json!({"op": "recovery.show", "unlocked": true})), "off");
+    assert!(!phone.state.as_ref().unwrap().contains(made["recoveryKey"].as_str().unwrap()));
+    (reply["asked"], reply["recoveryKey"]) = (made["asked"].clone(), made["recoveryKey"].clone());
     assert_eq!(reply["asked"], json!([mac.me.device_id, pc.me.device_id]));
     assert!(reply["recoveryKey"].is_string() && phone.status["via"] == json!(["account", "tailscale"]) && phone.status["list"] != old);
     assert_eq!(phone.members(), ["Device 2"]);
@@ -709,7 +717,8 @@ fn a_stolen_phone_cannot_touch_the_recovery_key() {
     // All it can do is begin a list of its own and ask. Twice makes no difference.
     let mut thief = s[1].twin();
     for _ in 0..2 {
-        let own = thief.ok(json!({"op": "recovery.new", "unlocked": true}));
+        thief.ok(json!({"op": "recovery.new", "unlocked": true}));
+        let own = thief.ok(json!({"op": "recovery.saved"}));
         for m in own["send"].as_array().unwrap() {
             tell(&mut s[0], &thief.peer(), m["kind"].as_str().unwrap(), serde_json::from_str(m["plaintext"].as_str().unwrap()).unwrap());
         }
@@ -996,6 +1005,74 @@ fn calls_to_the_service_are_signed_as_a_listed_device_or_with_the_recovery_key()
         bad[k] = json!(v);
         assert_eq!(s[0].error(bad), "invalid");
     }
+}
+
+/// A stolen, still listed device deletes the box: and makes one of its own, one with the same list and itself as the recovery
+/// writer, or none.
+#[test]
+fn a_deleted_box_is_noticed_and_can_be_put_back_after_a_yes() {
+    let (mut s, key, server) = started(&["macos", "android", "linux"]);
+    s[0].ok(read(&server));
+    let (revision, body) = server.clone().unwrap();
+    let deleted = |revision: &str, body: &Value, at: u64| json!({"revision": revision, "writtenAt": at, "deletedAt": 7, "keptUntil": 8, "box": body["box"], "writers": body["writers"], "recoveryWriter": body["recoveryWriter"]});
+    // None: the core knows that there was one, says so, and does not make another by itself.
+    let none = s[0].ok(json!({"op": "box.none"}));
+    assert_eq!((none["lost"].clone(), s[0].heard("box_lost").unwrap()["why"].clone(), s[0].status["write"].clone()), (json!(true), json!("no_box"), json!(false)));
+    assert_eq!(Sim::new(9, "linux").error(json!({"op": "box.none"})), "off");
+    // One of its own.
+    let mut thief = s[1].twin();
+    thief.ok(json!({"op": "recovery.new", "unlocked": true}));
+    let mut theirs = None;
+    write(&mut thief, &mut theirs);
+    assert_eq!(s[0].error(read(&theirs)), "not_listed");
+    // The same list, and its own key where the recovery key's belongs.
+    let mut cmd = read(&server);
+    cmd["recoveryWriter"] = body["writers"][0].clone();
+    s[0].news.clear();
+    s[0].ok(cmd.clone());
+    assert_eq!(s[0].heard("box_lost").unwrap()["why"], "recovery_writer");
+    // Or nobody there but itself. With nobody in the recovery key's place alone, this device's next write puts it right.
+    for (writers, lost) in [(json!([body["writers"][1]]), true), (body["writers"].clone(), false)] {
+        s[0].news.clear();
+        (cmd["recoveryWriter"], cmd["writers"]) = (Value::Null, writers);
+        let mine = cmd["writers"].as_array().unwrap().contains(&s[0].ok(json!({"op": "box.call", "method": "GET", "path": "/v1/box"}))["writer"]);
+        s[0].ok(cmd.clone());
+        assert_eq!((s[0].heard("box_lost").is_some(), s[0].status["write"].clone()), (!mine, json!(mine)));
+        assert!(lost || mine);
+    }
+    cmd["recoveryWriter"] = body["writers"][0].clone();
+    s[0].ok(cmd);
+    s[0].ok(json!({"op": "settings.put", "values": {"files.folder_conflict": "merge"}}));
+    assert_eq!(s[0].status["write"], false, "the service would refuse it");
+    let mut good = read(&server);
+    good["recoveryWriter"] = body["recoveryWriter"].clone();
+    s[0].news.clear();
+    s[0].ok(good);
+    assert!(s[0].heard("box_lost").is_none() && s[0].status["write"] == true);
+    // What the service still has: a stranger's, the thief's, the swapped one, an older one of ours and ours.
+    let mut fake = body.clone();
+    fake["recoveryWriter"] = body["writers"][0].clone();
+    let their_body = &theirs.as_ref().unwrap().1;
+    let boxes = json!([deleted("dGhl", their_body, 90), deleted("c3dh", &fake, 80), deleted("b2xk", &body, 40), deleted(&revision, &body, 50), deleted("a/../b", &body, 95)]);
+    let found = s[0].ok(json!({"op": "box.deleted", "boxes": boxes}))["found"].clone();
+    assert_eq!((found["revision"].clone(), found["devices"].clone(), found["deletedAt"].clone()), (json!(revision), json!(["Device 1", "Device 2", "Device 3"]), json!(7)));
+    assert_eq!(found["call"]["path"], json!(format!("/v1/box/deleted/{revision}/restore")));
+    let same = s[0].ok(json!({"op": "box.call", "method": "POST", "path": found["call"]["path"]}));
+    assert_eq!((same["writer"].clone(), same["signature"].clone()), (found["call"]["writer"].clone(), found["call"]["signature"].clone()));
+    // With nothing but the recovery key, too. Another device's key finds nothing.
+    let by_key = Sim::new(8, "ios").ok(json!({"op": "box.deleted", "boxes": boxes, "recoveryKey": key}))["found"].clone();
+    assert_eq!((by_key["revision"].clone(), by_key["call"]["writer"].clone()), (json!(revision), body["recoveryWriter"].clone()));
+    assert!(thief.ok(json!({"op": "box.deleted", "boxes": [deleted(&revision, &body, 50)]}))["found"].is_null());
+    // A no is remembered for that box.
+    s[0].ok(json!({"op": "box.deleted", "no": revision}));
+    assert_eq!(s[0].ok(json!({"op": "box.deleted", "boxes": boxes}))["found"]["revision"], "b2xk");
+    // While a listed device asks this one to a new list, that is the reason, and that question comes first.
+    let ask = thief.ok(json!({"op": "recovery.saved"}))["send"][0]["plaintext"].clone();
+    let from = s[1].peer();
+    tell(&mut s[0], &from, "account.invite", serde_json::from_str(ask.as_str().unwrap()).unwrap());
+    assert!(s[0].ok(json!({"op": "box.deleted", "boxes": boxes}))["found"].is_null());
+    s[0].ok(json!({"op": "invite.answer", "device": from, "yes": false}));
+    assert!(s[0].ok(json!({"op": "box.deleted", "boxes": boxes}))["found"].is_object());
 }
 
 /// Settings of a newer version cannot be checked here, so they are few and go with the device they name.
@@ -1293,7 +1370,8 @@ fn nothing_secret_is_shown_and_an_unreadable_state_is_kept() {
     for secret in [state["seed"].as_str().unwrap(), state["keys"][0].as_str().unwrap()] {
         assert!(!copy.contains(secret) && !mac.status.to_string().contains(secret) && !mac.trust.to_string().contains(secret));
     }
-    assert!(!mac.state.as_ref().unwrap().contains("recoveryKey"));
+    mac.ok(json!({"op": "recovery.saved"}));
+    assert!(mac.stored()["recoveryKey"].is_null());
     for broken in ["{", "[]", r#"{"version":2}"#, r#"{"version":1,"mode":"on","list":"AAAA"}"#] {
         assert_eq!(engine::run(&mac.me, Some(broken), 1, &json!({"op": "status"}), &mut &mac.who)["error"], "state", "{broken}");
     }

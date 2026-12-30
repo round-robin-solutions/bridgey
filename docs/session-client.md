@@ -317,7 +317,8 @@ the calls to the service that keeps the box, and the screens.
 | `status` | | `status`, `trust` |
 | `start` | `via` | `recoveryKey` with `via: "account"` |
 | `recovery.check` | `recoveryKey` | `ok`, or `length`, `characters`, `check` |
-| `recovery.saved` | | |
+| `recovery.saved` | | Only after the person typed the last four characters. Now the key is gone from this device, and a list started again asks the others (`send`) |
+| `recovery.show` **lock** | | `recoveryKey` once more, until `recovery.saved`. After that `off` |
 | `recovery.new` **lock** | `oldKey?` | `recoveryKey`. With `oldKey` the list goes on and nobody is asked. Without it, also as the step from Tailscale to an account, this device starts a new list and each other one is asked: `asked` has their IDs |
 | `join.start`, `join.cancel` | `via` | |
 | `approve` **lock** | `device`, `scope`, `vouched?`, `restricted` | `send`, `trust`, `waiting` |
@@ -336,10 +337,12 @@ the calls to the service that keeps the box, and the screens.
 | `signer` | `entry` | `listed`; with `true` also `deviceId`, `name`: that membership is on the list now |
 | `own.put` | `data` | `send` |
 | `data` | | `settings` (records that count, with `deviceId`), `own` by device ID; `pending: true` on a device that has just joined, until the others' settings have come: settings sync waits for them |
-| `box.read` | `box`, `revision` | `relation`, `rolledBack`, `write`, `trust`, `news` |
+| `box.read` | the service's whole answer: `box`, `revision`, `writers`, `recoveryWriter` | `relation`, `rolledBack`, `write`, `trust`, `news` |
 | `box.write` | | `write`: `{body, writer, signature}` for the service's `PUT`, exactly as given |
 | `box.wrote` | `revision` | |
 | `box.call` | `method`, `path` (starts `/v1/`), `body?`, `recoveryKey?` | `writer`, `signature` (base64url) for a call only listed devices may make. `body` exactly as sent |
+| `box.none` | | The service answered `no_box`: `lost: true` if there was one before, with `box_lost` |
+| `box.deleted` | `boxes`: as `GET /v1/box/deleted` answers, `recoveryKey?`; or `no`: a revision | `found`: null, or `{revision, writtenAt, deletedAt, keptUntil, devices: [names], call: {method, path, body, writer, signature}}`, the newest that was this list's. Ask the person, then send `call` as it is. `no` remembers that they said no |
 | `box.gone` | | Only after the person said to make a new box where the service answers `no_box`: the next `box.write` has `previous: null` |
 | `export` | | `copy`: readable JSON for Save a copy. No keys |
 
@@ -347,6 +350,10 @@ the calls to the service that keeps the box, and the screens.
 may come before the new device's request: it answers `queued: true`, waits two minutes and ends with the event `approved`.
 `restore` with `accept` changes nothing until `box.wrote`, so a write that failed is just tried again. `{"op":"tailscale"}` looks for the
 person's other devices on this computer's Tailscale and answers with the event of that name.
+
+**When the box is gone or somebody else's.** Whoever steals a listed device can delete the box and make another. So on `box_lost` (`no_box` comes from the app: op `box.none`), and each time the app opens while that has not been settled: `GET /v1/box/deleted`, then `box.deleted` with the answer.
+With `found`, ask: "Your Bridgey box was deleted on 3 January. Put it back?" with the devices in it. **Never by itself, and never make a new box instead.** Yes: ask for the sign-in again if the service says `sign_in_again`, send `call`, read the box, and show the device list so that the person can remove the
+one that did it. No: `box.deleted` with `no`. Without `found`: after `no_box` offer to make a new one (`box.gone`), after the others say nothing. While a listed device is asking this one to a new list (`invited` with `again`), nothing is found: that is why the box went, and that question comes first.
 
 Signing out of the account keeps the list: stop reading and writing the box, and call nothing here. `remove` takes another device
 off and `leave` this one. A device that was removed can be paired again by code; that pairing stays, for this device alone.
@@ -367,6 +374,7 @@ Events have the kind `Account` (55): `name` is the change, `text` its JSON.
 | `declined`, `expired` | Not me on the other device, or no answer in 10 minutes. The state is `off` again |
 | `restarted` | A listed device started the list again with the recovery key, and this one is still on it: `{by}`. The recovery key is another one now |
 | `reset`, `conflict` | See protocol.md |
+| `box_lost` | The box at the service is not this list's any more: `{why}`, one of `no_box`, `recovery_writer`, `writers` (somebody deleted it and made another), `not_listed`, `other_list`, `cannot_open` (that, or this device came off). Look for deleted boxes, see below |
 | `write` | The box is out of date: `box.write`, then `PUT` |
 | `not_checked` | This computer's Tailscale did not confirm a waiting device: `{deviceId, error}`. Shown only if the person is looking at that device |
 | `key_differs` | The list has another key for a paired device; it needs pairing again: `{deviceId, name}` |

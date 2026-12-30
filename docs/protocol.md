@@ -3173,7 +3173,18 @@ one device, and never to a server or a guest.
 - **Scope**: `all` (All my devices, the default) or `device` (Only this device).
 - **Box**: the list, settings and per-device data, locked with the **box key** in force.
 
-What the list promises a person, and what it cannot, is in [SECURITY.md](../SECURITY.md); `rust/proto/src/account/hostile.rs` checks each promise on random hostile histories and holds every attack that was found.
+### What the list promises
+
+"Stolen" means that somebody can sign with a device's keys and chooses what they say, to whom and in what order. `rust/proto/src/account/hostile.rs` checks each promise on random hostile histories, and holds every attack that was ever found.
+
+1. **Off is off.** Once a removal by a device that was ever on this list has reached a device, the removed one does not count there again, whatever it or anybody it brought signs. It comes back only by joining again, or with the recovery key.
+2. **What it brought goes too,** unless the person who removed it said that it stays.
+3. **The recovery key wins.** No device can add, replace or end one. A list started again with it is taken by every device of the old one, and has nobody on it but those the person named.
+4. **No device can break or fill the list.** Whatever a listed device sends, the list can still be read, and every device that counts can remove it.
+5. **Every copy agrees** once all have heard the same entries, in any order and in any portions.
+6. **Adding is all a device can do quietly.** It cannot change what another device signed, take its place, or stop its removal from counting.
+
+What it cannot prevent: a stolen device can take off every device it knows, once, and add devices until it is removed. If it takes off all others first, only the recovery key helps, or starting again. A device that nobody else can reach goes on trusting it until it hears.
 
 ### Entries
 
@@ -3217,8 +3228,8 @@ cosignature = by the recovery key a root names, over "bridgey-account-root-v1" 0
 
 So whatever a removed device signs afterwards, and whatever anybody it brought signs, can take devices off and never put one on.
 
-**What is kept.** After every merge a device drops what the answer does not rest on. It keeps removals of devices that nothing leads to any more, at most 16 for each signer that has a place, so that such a device does not come back through an add
-somebody had not sent yet.
+**What is kept.** After every merge a device drops what the answer does not rest on. It keeps removals of devices that nothing leads to any more, so that such a device does not come back through an add somebody had not sent yet: at most 16 for each signer
+that has a place, and 4 for all those together that it brought and that have none. What shows who signed a removal is kept whole.
 
 **Limits.** 20 listed devices, 48 with a place including the removed ones. From 24,576 bytes, or 45 places, a device signs no more adds (`full`): start again with the recovery key. When somebody else goes over a limit (48 places, 262,144 bytes) a
 device takes only removals and what shows who signed them, so filling the list never stops a removal. The stored list is only read, never judged again: no rule can lock a device out of its own state.
@@ -3308,7 +3319,7 @@ signed = "bridgey-account-setting-v1" 0x00 || list ID (32) || by (32) || changed
 - Reading: any case; spaces and hyphens ignored; `O` is 0, `I` and `L` are 1; `U` is refused. Errors: `length`, `characters`, `check`.
 - `HKDF-SHA256(16 bytes, salt "bridgey-recovery-v1", info "sign" | "seal" | "write", 32)`: Ed25519 seed, HPKE DeriveKeyPair input, Ed25519 seed (the service's recovery writer).
 - No slow hash: 128 random bits cannot be guessed, unlike a password.
-- The core returns it once, as `recoveryKey`. The app keeps it in memory for that screen, checks the last four itself, then sends `recovery.saved`.
+- The core answers it as `recoveryKey` and keeps it, where the identity key is kept, until `recovery.saved`. The app checks the last four itself.
 
 ### Flows, message by message
 
@@ -3383,6 +3394,10 @@ or held until it came off at most 30 days ago. The one before may be in the serv
 a stolen recovery key can cut devices off with it, but starting again never makes a device trust a new one that the key did not name.
 
 **The service's recovery writer** changes only in a write signed by the one before. The device that made the new recovery key keeps what it needs for that until `box.wrote`; until then `status.write` is false on the others.
+
+**When the box is gone or somebody else's.** Whoever steals a listed device can delete the box and make another. So on `box_lost` (`no_box` comes from the app: op `box.none`), and each time the app opens while that has not been settled: `GET /v1/box/deleted`, then `box.deleted` with the answer.
+With `found`, ask: "Your Bridgey box was deleted on 3 January. Put it back?" with the devices in it. **Never by itself, and never make a new box instead.** Yes: ask for the sign-in again if the service says `sign_in_again`, send `call`, read the box, and show the device list so that the person can remove the
+one that did it. No: `box.deleted` with `no`. Without `found`: after `no_box` offer to make a new one (`box.gone`), after the others say nothing. While a listed device is asking this one to a new list (`invited` with `again`), nothing is found: that is why the box went, and that question comes first.
 
 **Leave.** `leave` signs a removal of this device when it can, which lets everything it brought stay, then forgets the list and box key. Direct pairings stay.
 

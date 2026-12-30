@@ -1,5 +1,5 @@
 //! The list against devices that do as they please: they sign what they like with their own keys, hold back what they like,
-//! and bring it to whom they like in any order. First random histories, checked against the promises in SECURITY.md, then
+//! and bring it to whom they like in any order. First random histories, checked against the promises in docs/protocol.md, then
 //! each attack that was ever found, by itself.
 
 use super::entry::*;
@@ -293,27 +293,43 @@ fn history(seed: u64) -> Result<(), String> {
                 let all: Vec<Entry> = world.values().cloned().collect();
                 let some = dice.some(&all, 1 + dice.0 as usize % 3);
                 let copy = copies.get_mut(&me).unwrap();
+                let was = copy.clone();
                 let before = on(copy);
-                let only_theirs = some.iter().all(|e| signed_by_stolen.contains(&e.id) || heard[&me].contains_key(&e.id));
+                let there: HashSet<Id> = entries(&was).iter().map(|e| e.id).collect();
+                let only_theirs = some.iter().all(|e| signed_by_stolen.contains(&e.id) || there.contains(&e.id));
                 let bad = |id: &Id| stolen.iter().any(|s| who[*s].id == *id) || who[who.len() - 3..].iter().any(|w| w.id == *id);
                 let none_of_them = !before.iter().any(bad);
                 offer(copy, &some).map_err(|e| format!("a thief's entries spoil a list: {e:?}"))?;
                 // Only what can be checked with what is there counts as heard.
                 if only_theirs && none_of_them && !on(copy).is_subset(&before) {
+                    show("before", &entries(&was));
+                    show("offered", &some);
+                    show("after", &entries(copy));
+                    println!("{before:x?} {:x?}", on(copy));
                     return Err("a removed device put somebody on the list".into());
                 }
                 let (known, h) = (entries(copy), heard.get_mut(&me).unwrap());
                 h.extend(known.into_iter().map(|e| (e.id, e)));
                 touched = vec![];
-                check_off(me, copy, off.entry(me).or_default())?;
+                check_off(me, copy, off.entry(me).or_default()).inspect_err(|_| {
+                    show("before", &entries(&was));
+                    show("offered", &some);
+                    show("after", &entries(copy));
+                })?;
             }
             // Two devices compare lists.
             _ => {
                 let other = honest[dice.under(honest.len())];
+                let was = copies[&me].clone();
                 let blob = copies[&other].encode();
                 copies.get_mut(&me).unwrap().merge(&blob).map_err(|e| format!("a good list is refused: {e:?}"))?;
                 let theirs = heard[&other].clone();
                 heard.get_mut(&me).unwrap().extend(theirs);
+                check_off(me, &copies[&me], off.entry(me).or_default()).inspect_err(|_| {
+                    show("before", &entries(&was));
+                    show("heard", &entries(&copies[&other]));
+                    show("after", &entries(&copies[&me]));
+                })?;
                 touched = vec![me];
             }
         }
@@ -338,7 +354,7 @@ fn history(seed: u64) -> Result<(), String> {
             offer(copy, part).map_err(|e| format!("{e:?}"))?;
         }
         offer(copy, &all).map_err(|e| format!("{e:?}"))?;
-        check_off(*i, copy, off.entry(*i).or_default())?;
+        check_off(*i, copy, off.entry(*i).or_default()).inspect_err(|_| show("everything", &all))?;
     }
     for _ in 0..2 {
         for (a, b) in honest.iter().flat_map(|a| honest.iter().map(move |b| (*a, *b))) {
@@ -390,6 +406,21 @@ fn history(seed: u64) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The entries of a history that failed, by place in the cast.
+fn show(what: &str, all: &[Entry]) {
+    let n = |id: &Id| cast().all.iter().position(|w| w.id == *id).map_or(0, |i| i + 1);
+    println!("{what}");
+    for e in all {
+        let short = |id: &Id| format!("{:02x}{:02x}", id[0], id[1]);
+        match &e.fields {
+            Fields::Add { by, device, check } => println!("  {} {:?} adds {}{}", short(&e.id), by.as_ref().map(n), n(&device.member()), if *check { ", to check" } else { "" }),
+            Fields::Remove { by, member, keep } => println!("  {} {} removes {}, stays {:?}", short(&e.id), n(by), n(member), keep.iter().map(short).collect::<Vec<_>>()),
+            Fields::Check { by, member } => println!("  {} {} checks {}", short(&e.id), n(by), n(member)),
+            _ => {}
+        }
+    }
 }
 
 /// Whoever this copy has seen come off is still off.
@@ -547,6 +578,21 @@ fn a_removed_device_stays_off_when_its_own_adder_goes_too() {
     offer(&mut list, &[c.adds(&root, &d, false)]).unwrap();
     assert_eq!(names(&list), [1, 3]);
     assert!(list.view().removed.iter().any(|(id, _)| *id == d.id));
+}
+
+/// The same, and the device that signed the removal has gone as well, with the one that brought it.
+#[test]
+fn a_removal_outlives_the_device_that_signed_it() {
+    let (mut list, a, b, c, _) = three();
+    let root = list.root().id;
+    let (tablet, d) = (Who::new(4, Platform::Ios), Who::new(5, Platform::Linux));
+    list.put(b.adds(&root, &tablet, false));
+    list.put(tablet.adds(&root, &d, false));
+    list.put(tablet.removes(&root, &d, &[]));
+    list.put(a.removes(&root, &b, &[]));
+    assert_eq!(names(&list), [1, 3]);
+    offer(&mut list, &[c.adds(&root, &d, false)]).unwrap();
+    assert_eq!(names(&list), [1, 3]);
 }
 
 #[test]
@@ -713,7 +759,7 @@ fn a_flood_leaves_a_list_that_works_and_one_removal_ends_it() {
     let mut other = List::anchor(&list.encode()).unwrap();
     list.put(a.removes(&root, &b, &[]));
     assert_eq!(names(&list), [1, 3]);
-    assert!(list.encode().len() < 12_000, "{}", list.encode().len());
+    assert!(list.encode().len() < 20_000, "{}", list.encode().len());
     other.merge(&list.encode()).unwrap();
     assert_eq!(names(&other), [1, 3]);
     assert!(list.room(Some(&a.id)).is_ok());
@@ -775,4 +821,21 @@ fn a_waiting_device_is_not_let_in_by_the_removed_one() {
     assert_eq!((names(&list), list.view().waiting.len()), (vec![1, 2], 1));
     list.put(a.signs(&root, 0, Fields::Check { by: a.id, member: d.id }));
     assert_eq!(names(&list), [1, 2, 4]);
+}
+
+/// What shows who signed a removal is kept whole, also when a part of it is there for another reason: here the phone's add of
+/// the tablet, which stays, while the add that made the phone's word count does not.
+#[test]
+fn a_tidied_list_is_tidy() {
+    let (a, b, c, d, e) = (Who::new(1, Platform::Macos), Who::new(2, Platform::Linux), Who::new(3, Platform::Linux), Who::new(4, Platform::Android), Who::new(5, Platform::Ios));
+    let mut list = a.starts(None);
+    let root = list.root().id;
+    // B stands on A directly and on C; D on B's word with A's check, and on C.
+    let (cc, bc) = (a.adds(&root, &c, false), c.adds(&root, &b, false));
+    let direct = c.adds(&root, &d, false);
+    offer(&mut list, &[a.adds(&root, &b, false), cc.clone(), bc, b.adds(&root, &d, true), a.signs(&root, 0, Fields::Check { by: a.id, member: d.id }), direct, d.adds(&root, &e, false)]).unwrap();
+    offer(&mut list, &[d.removes(&root, &a, &[&cc]), d.removes(&root, &e, &[])]).unwrap();
+    let again = List::anchor(&list.encode()).unwrap();
+    assert_eq!((again.encode(), again.view()), (list.encode(), list.view()));
+    assert_eq!(names(&list), [2, 3, 4]);
 }

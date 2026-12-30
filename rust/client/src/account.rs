@@ -161,6 +161,14 @@ pub(crate) fn command(inner: &Inner, op: &Value) -> Value {
                 return inner.account_run_on(&op, Some(state));
             }
         }
+        "box.read" => {
+            let reply = inner.account_run(&op);
+            // The box there is not this list's any more: somebody deleted it and made another, or this device came off.
+            if let Some(why) = reply["error"].as_str().filter(|e| matches!(*e, "not_listed" | "other_list" | "cannot_open")) {
+                phone::emit(inner, Area::Account, "", "box_lost", 0, json!({"why": why}));
+            }
+            return reply;
+        }
         "start" | "join.start" => *inner.account.restoring.lock().unwrap() = None,
         _ => {}
     }

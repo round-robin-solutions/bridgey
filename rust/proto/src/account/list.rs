@@ -1,5 +1,5 @@
-//! Who is on the list (docs/protocol.md "Who is listed"). The promises it keeps are in SECURITY.md, and `tests.rs` checks
-//! them on random hostile histories.
+//! Who is on the list (docs/protocol.md "Who is listed"). The promises it keeps are there too, and
+//! `hostile.rs` checks them on random hostile histories.
 //!
 //! A list is a **set** of signed entries under one root. Nothing depends on the order they came in, on a clock, or on what
 //! a signer says it knew, because a stolen device says what suits it. [List::evaluate] reads the set:
@@ -20,8 +20,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 const MAX_DEPTH: usize = 8;
 /// Devices with a place, the removed ones included. A new list with the recovery key starts from nothing again.
 const MAX_PLACES: usize = 48;
-/// Removals of devices without a place that are kept, for each device that signed them.
+/// Removals of devices without a place that are kept, for each device that signed them, and for all those together that a
+/// device brought and that have no place themselves any more.
 const MAX_LOOSE: usize = 16;
+const MAX_LOOSE_FALLEN: usize = 4;
 /// How many different `keep`s the removals of one device can have before nothing of it stays.
 const MAX_KEEPS: usize = 2;
 /// Roots kept, for a device that missed some.
@@ -118,8 +120,8 @@ struct Read<'a> {
     waiting: HashSet<Id>,
     /// The adds and checks that give those places.
     good: BTreeSet<Id>,
-    /// Removals of devices that have no place just now, by devices that have one. Kept, so that such a device does not come
-    /// back with an add nobody here has heard of yet.
+    /// Removals of devices that have no place just now. Kept, so that such a device does not come back with an add nobody
+    /// here has heard of yet.
     loose: BTreeSet<Id>,
 }
 
@@ -563,14 +565,25 @@ impl List {
             _ => false,
         });
         good.retain(|id| !matches!(&set[id].fields, Fields::Check { member, .. } if !placed.contains(member) && !waiting.contains(member)));
+        // Whose word it is: the signer's, or that of the nearest device with a place that leads to the signer.
+        let answers = |by: &Id| {
+            let mut at = *by;
+            while !placed.contains(&at) {
+                match ever.get(&at).and_then(|(_, why)| why.first()).map(|add| &set[add].fields) {
+                    Some(Fields::Add { by: Some(by), .. }) => at = *by,
+                    _ => return (root, false),
+                }
+            }
+            (at, at == *by)
+        };
         let mut loose = BTreeSet::new();
-        let mut signed: HashMap<Id, HashSet<Id>> = HashMap::new();
+        let mut signed: HashMap<(Id, bool), HashSet<Id>> = HashMap::new();
         for e in set.values() {
             if let Fields::Remove { by, member, .. } = &e.fields {
-                let on = placed.contains(member) || waiting.contains(member);
-                if !on && placed.contains(by) && gone.contains_key(member) {
-                    let theirs = signed.entry(*by).or_default();
-                    if theirs.len() < MAX_LOOSE && theirs.insert(*member) {
+                if ever.contains_key(by) && gone.contains_key(member) && !placed.contains(member) && !waiting.contains(member) {
+                    let who = answers(by);
+                    let theirs = signed.entry(who).or_default();
+                    if theirs.len() < if who.1 { MAX_LOOSE } else { MAX_LOOSE_FALLEN } && theirs.insert(*member) {
                         loose.insert(e.id);
                     }
                 }
@@ -579,26 +592,20 @@ impl List {
         Read { devices, ever, gone, placed, waiting, good, loose }
     }
 
-    /// The entries that show a device was ever on the list.
+    /// The entries that show a device was ever on the list: all of them, whatever `into` has already for another reason.
     fn way(&self, read: &Read, member: &Id, into: &mut BTreeSet<Id>) {
-        let Some((_, why)) = read.ever.get(member) else {
-            // Known but never checked: its add, and the way to whoever signed that.
-            for e in self.entries.values() {
-                if let Fields::Add { by, .. } = &e.fields {
-                    if brought(e) == *member && by.is_none_or(|by| read.ever.contains_key(&by)) {
-                        if let (true, Some(by)) = (into.insert(e.id), by) {
-                            self.way(read, by, into);
-                        }
-                        return;
-                    }
-                }
+        let (mut next, mut seen) = (vec![*member], HashSet::new());
+        while let Some(member) = next.pop() {
+            if !seen.insert(member) {
+                continue;
             }
-            return;
-        };
-        for id in why {
-            if into.insert(*id) {
-                if let Fields::Add { by: Some(by), .. } | Fields::Check { by, .. } = &self.entries[id].fields {
-                    self.way(read, by, into);
+            // Known but never checked: its add shows it.
+            let added = || self.entries.values().find(|e| matches!(&e.fields, Fields::Add { by, .. } if brought(e) == member && by.is_none_or(|by| read.ever.contains_key(&by))));
+            let why = read.ever.get(&member).map(|(_, why)| why.clone()).unwrap_or_else(|| added().map(|e| e.id).into_iter().collect());
+            for id in why {
+                into.insert(id);
+                if let Fields::Add { by: Some(by), .. } | Fields::Check { by, .. } = &self.entries[&id].fields {
+                    next.push(*by);
                 }
             }
         }
