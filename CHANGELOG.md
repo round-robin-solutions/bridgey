@@ -2,6 +2,19 @@
 
 Bridgey by Round Robin releases, newest first. Nightly builds are not listed. From 1.0 the edition has its own version numbers. Before that, versions followed the upstream Bridgey roadmap milestone a release contained, with -rr.N for Round Robin.
 
+## 1.1.1 Beta 1 (1.1.1-beta.1), 30 December 2026
+
+A security fix for Android and the Mac. Please update both.
+
+### Android and Mac
+
+- Forget now also ends a connection that is still being made. Pair a device again with the code if you want it back.
+- Reset > Everything does the same for every device.
+
+### Mac
+
+- Bridgey needs macOS 13.3 or later. Our pages said 13.
+
 ## 1.1 (1.1.0), 28 December 2026
 
 ### Android
