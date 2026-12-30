@@ -5,7 +5,8 @@
 //! the connect library. No network, no files, no clock and no log in here; the caller passes the time and the state.
 //!
 //! - [entry]: one signed entry, byte for byte.
-//! - [list]: which entries count, who is listed, which box key and recovery key are in force.
+//! - [list]: which entries count and who is listed.
+//! - [lock]: which box key is in force.
 //! - [recovery]: the recovery key's text and what is derived from it.
 //! - [sealing]: HPKE for the box key, and the keys a device makes for the list.
 //! - [locked]: the box.
@@ -18,10 +19,13 @@ pub mod data;
 pub mod engine;
 pub mod entry;
 pub mod list;
+pub mod lock;
 pub mod locked;
 pub mod recovery;
 pub mod sealing;
 
+#[cfg(test)]
+mod hostile;
 #[cfg(test)]
 mod tests;
 
@@ -32,9 +36,9 @@ pub const ENABLED: bool = env!("BRIDGEY_ACCOUNTS_ENABLED").as_bytes()[0] == b'1'
 pub const FEATURE: &str = "account_draft1";
 /// The largest plaintext of an `account.*` message.
 pub const MAX_MESSAGE: usize = 45_056;
-/// Entries of a list, in bytes, and where adding stops so that removals always fit.
-pub const MAX_LIST: usize = 32_768;
-pub const FULL_LIST: usize = 28_672;
+/// The most a list can grow to, in bytes, while a listed device does its worst, and where this device stops adding to one.
+pub const MAX_LIST: usize = 262_144;
+pub const FULL_LIST: usize = 24_576;
 pub const MAX_DEVICES: usize = 20;
 /// Off for a device this one trusts through the list until the person turns them on here.
 pub const HELD: [&str; 5] = ["screen_draft1", "screen_control_draft1", "phone_control_draft1", "remote_input_draft1", "mac_actions_draft1"];

@@ -3171,82 +3171,75 @@ one device, and never to a server or a guest.
 - **Device**: an identity made at first run: device ID and P-256 identity key, as pinned at pairing.
 - **List**: a set of signed entries. **Listed**: on the list by the rules in [Who is listed](#who-is-listed). **Entry ID**: 32 bytes, SHA-256.
 - **Scope**: `all` (All my devices, the default) or `device` (Only this device).
-- **Box**: the list, settings and per-device data, locked with the **box key** of the current **epoch**.
+- **Box**: the list, settings and per-device data, locked with the **box key** in force.
+
+### What the list promises
+
+"Stolen" means that somebody can sign with a device's keys and chooses what they say, to whom and in what order. `rust/proto/src/account/hostile.rs` checks each promise on random hostile histories, and holds every attack that was ever found.
+
+1. **Off is off.** Once a removal by a device that was ever on this list has reached a device, the removed one does not count there again, whatever it or anybody it brought signs. It comes back only by joining again, or with the recovery key.
+2. **What it brought goes too,** unless the person who removed it said that it stays.
+3. **The recovery key wins.** No device can add, replace or end one. A list started again with it is taken by every device of the old one, and has nobody on it but those the person named.
+4. **No device can break or fill the list.** Whatever a listed device sends, the list can still be read, and every device that counts can remove it.
+5. **Every copy agrees** once all have heard the same entries, in any order and in any portions.
+6. **Adding is all a device can do quietly.** It cannot change what another device signed, take its place, or stop its removal from counting.
+
+What it cannot prevent: a stolen device can take off every device it knows, once, and add devices until it is removed. If it takes off all others first, only the recovery key helps, or starting again. When it signs its own device off, or that of an accomplice, it can name a device that it shows only later: that one then appears as newly added, and is
+removed like any other. A removal by one of the owner's devices leaves no room for this. A device that nobody else can reach goes on trusting it until it hears.
 
 ### Entries
 
 Big-endian integers. No optional or trailing bytes: a reader refuses anything that is not exactly this.
 
 ```
-entry   = u16 length || body || u16 length || signature
-signed  = "bridgey-account-entry-v1" 0x00 || body
+entry   = u16 length || body || u16 length || signature || u16 length || cosignature
+signed  = "bridgey-account-entry-v1" 0x00 || root ID (32 zero bytes for a root itself) || body
 id      = SHA-256(signed)                         (the signature is not part of the ID)
-body    = 0x01 || type u8 || signer || at u64 (Unix ms) || n u8 || n * id (ascending, no repeats, at most 16) || fields
-signer  = 0x00                                    a start entry: the device in its own fields
-        | 0x01 || id of the entry that put the signer on the list (start, add or reset)
-        | 0x02 || id of the entry that set the recovery key (recovery or reset)
+body    = 0x01 || type u8 || at u64 (Unix ms) || fields
 device  = device ID (16 bytes) || identity key (65, uncompressed P-256) || seal key (32, X25519) || write key (32, Ed25519)
           || platform u8 || u8 length || name (UTF-8, 1 to 64 bytes)
 platform: 1 android, 2 ios, 3 macos, 4 windows, 5 linux. There is no number for a server or the bridgey command.
-newkey  = epoch u32 || SHA-256("bridgey-account-key-id-v1" 0x00 || box key)
 recovery= sign key (32, Ed25519) || seal key (32, X25519) || write key (32, Ed25519)
-target  = SHA-256("bridgey-account-device-v1" 0x00 || device ID || identity key)
+member  = SHA-256("bridgey-account-device-v1" 0x00 || device ID || identity key || seal key || write key || platform)
+cosignature = by the recovery key a root names, over "bridgey-account-root-v1" 0x00 || id. Empty on everything else
 ```
 
-| Type | Number | Signer | Fields |
+| Type | Number | Signed by | Fields |
 | --- | --- | --- | --- |
-| `start` | 1 | itself | device, 16 random bytes, newkey (epoch 1). No earlier entries. Its ID names the list |
-| `add` | 2 | device, recovery | device, `via` u8: 1 account, 2 tailscale, 3 recovery (3 exactly when the recovery key signs) |
-| `remove` | 3 | device | target, newkey, or 36 zero bytes when a device removes itself |
-| `check` | 4 | device, a computer | target |
-| `recovery` | 5 | device, recovery | recovery |
-| `reset` | 6 | recovery | device, 16 random bytes, newkey, recovery |
-| `key` | 7 | device | newkey |
-| `settle` | 8 | device | ID of a `recovery` entry (32) |
+| `start`, a root | 1 | itself | device, 0x01 and recovery or 0x00, 16 random bytes |
+| `reset`, a root | 2 | the recovery key of the root before | ID of that root, device, recovery (a new one), 16 random bytes |
+| `add` | 3 | a device, or the recovery key | signer's member (32 zero bytes: the recovery key), device, 0x01 if a computer still has to check it over Tailscale, else 0x00 |
+| `remove` | 4 | a device | signer's member, member, u8 count, IDs of the entries that stay (ascending, at most 24) |
+| `check` | 5 | a computer | signer's member, member |
 
-- `n * id` are the newest entries the signer had (its **heads**). Everything they lead back to is what it had **seen**.
+- A list is a list ID, its roots in order, and a set of entries: `list ID || root entries || entries by ascending ID`. The list ID is the ID of its first root ever, and stays when the list is started again.
+- **Member** names one membership. A device makes new seal and write keys each time it joins, so one that comes back is somebody else to the list.
+- **No entry says what its signer had seen, and no rule reads `at`.** A stolen device says what suits it, so nothing rests on its word. Order never matters.
 - Devices sign with the identity key: ECDSA P-256 with SHA-256, DER, as in `pairing.confirm`. The recovery key signs with Ed25519.
-- `at` is only shown. No rule reads it, so a wrong clock changes nothing.
-- Limits: 32,768 bytes of entries, 20 listed devices. From 28,672 bytes the core refuses to sign an `add` (`full`): start a
-  clean list with the recovery key.
 - An entry with a version or type this build does not know refuses the whole list with `newer`. It is never skipped.
 
 ### Who is listed
 
-Merging is the union of the entries that pass these checks. Order of arrival never matters, except for two clean lists (rule 7).
+1. **Ever**: whoever a chain of at most 8 adds leads to from the root, removals not looked at. An `add` with the mark leads on only with a `check` by a computer that is itself ever listed, and not by the device about itself.
+2. **Off**: whoever a device that was ever listed has removed, for good. Nothing undoes a removal, also not removing the device that signed it.
+3. **Placed**: whoever a chain leads to that leaves out what removed devices signed. An entry of a removed device still counts if **every** removal of it names that entry. (Three removals or more that name different ones: none counts.)
+4. **Listed**: ever, placed and not off. **Waiting**: added by a placed device and still without its check. A waiting device can sign nothing.
+5. **The recovery key** is in the root. Only a `reset` signed by it replaces it, and that starts the list again: nothing signed for the old root means anything under the new one. Every device of the old list takes it
+   for that signature alone. Of two that were started again from the same root a device keeps the one it has and reports `conflict`.
 
-1. **Complete.** Every entry it names is present. (A `reset` may name entries that are gone.)
-2. **Signed** by the key of the entry it names as signer.
-3. **Allowed.** The signer was listed in what the entry had seen. This is worked out once, from the entry's own past, so nothing
-   that arrives later can make a bad entry good.
-4. **A removal always counts** and names a device (ID and key). It takes that device off unless the entry adding it had seen
-   the removal. So a removal beats an add it did not know about, whoever signed that add, and adding a removed device again
-   works only on a device that knows of the removal.
-5. **It cancels what the removed device did** that the remover had not seen: its adds, checks, keys and recovery keys, and
-   whatever rests on those. Its own removals still count, with one exception: they do not touch an entry whose signer already knew that this
-   device was removed. So a stolen device can take others off once, never again after they are added back.
-6. **`via: tailscale` needs a `check`** if the list the approver had seen contained a computer other than the new device. Until then the
-   device is **waiting**: not listed, and it can sign nothing.
-7. **`reset` starts a clean list** with one device. Only entries that had seen it count, it needs the recovery key in force, and it sets a new one. Every other device is off the
-   list and has to join again (see [Flows](#flows-message-by-message)). A second reset that has not seen the first is refused and reported as `conflict`.
-8. **Two listed entries for one device ID with different keys** list neither until one is removed.
-   Two for the same device count once: the entry that had seen the other, else the one with the lower ID.
-9. **Recovery keys in force.** The first one on a list is in force at once. One made later by a device is **new**: it works, and the older one keeps working beside it, until a `settle`.
-   A listed device other than its maker signs the `settle`, by itself, once it has shown the notice for 7 days by its own clock. Then the older key is dead. Removing the maker first ends the new key instead.
-   A replacement signed by the old key itself (`recovery.new` with `oldKey`) ends the old one at once: for a paper copy someone else has seen.
-10. **A dead recovery key** signs nothing, and an entry it signed that the settling device had not seen is void, so it cannot backdate one. The box is no longer locked to it.
-    With one device on the list nothing settles: both keys work until a second device has been there for 7 days.
+So whatever a removed device signs afterwards, and whatever anybody it brought signs, can take devices off and never put one on.
 
-    Why: a thief with an unlocked phone and its PIN can make a new recovery key, but cannot end the owner's with it. The owner types the old key on another device, or removes the phone on one.
-    If the box is gone or no longer opens with the owner's key, the way back is an older version from the service (`restore` with `clean`), then the service's "start fresh" and `box.gone`.
-11. **Box key in force:** of the counted entries with a newkey, the highest epoch, then the lowest key ID. An epoch is exactly one more than the highest the signer had seen.
-    If any removal was not seen by the entry that made it, a listed device signs a `key` entry before the next box write.
+**What is kept.** After every merge a device drops what the answer does not rest on. It keeps removals of devices that nothing leads to any more, so that such a device does not come back through an add somebody had not sent yet: at most 16 for each signer
+that has a place, and 4 for all those together that it brought and that have none. What shows who signed a removal is kept whole.
 
-Rule 11's last line is why `key` exists: after two removals at once, each side's new key is still known to the device the other side removed.
+**Limits.** 20 listed devices, 48 with a place including the removed ones. From 24,576 bytes, or 45 places, a device signs no more adds (`full`): start again with the recovery key. When somebody else goes over a limit (48 places, 262,144 bytes) a
+device takes only removals and what shows who signed them, so filling the list never stops a removal. The stored list is only read, never judged again: no rule can lock a device out of its own state.
+
+**What the remover signs.** `remove` asks which of the devices the removed one brought stay. The removal names their entries. One that stays but was brought by one that goes gets a new `add` by the remover. Every other one gets a removal of its own.
 
 ### Comparing two lists, and going back
 
-Two lists are the same exactly when their heads are the same. `relation` in answers is what the other copy was:
+Two lists are the same exactly when their `state` is: `SHA-256("bridgey-account-state-v1" 0x00 || the IDs of the root and all entries, ascending)`. `relation` in answers is what the other copy was:
 
 | `relation` | Means | The core |
 | --- | --- | --- |
@@ -3255,10 +3248,10 @@ Two lists are the same exactly when their heads are the same. `relation` in answ
 | `behind` | It has less | keeps ours, `write: true` for a box |
 | `both` | Each has something | merges, `write: true` |
 
-- Nothing is ever dropped because another copy lacks it. An old box replayed by a server therefore changes nothing on a device that has state.
+- An old box replayed by a server changes nothing on a device that has state.
 - `rolledBack: true`: the box lacks entries that an earlier box from this server had. Write ours back. Show nothing the first time; if it happens again within a day
   say that the account on the server went back.
-- A different first entry is `other_list`: refused. Never replace a list with it.
+- Another list ID is `other_list`: refused. Never replace a list with it.
 - A device restored with the recovery key alone has nothing to compare with. It shows the devices and `lastChange` first, and stays `unconfirmed` until it
   has compared with a listed device.
 
@@ -3266,17 +3259,25 @@ Two lists are the same exactly when their heads are the same. `relation` in answ
 
 ```
 box      = header || nonce (12) || AES-256-GCM(k, nonce, plaintext, aad = header)
-header   = "BRGB" || 0x01 || epoch u32 || key ID (32) || n u8 || n * wrap
+header   = "BRGB" || 0x01 || key ID (32) || n u8 || n * wrap
 wrap     = tag (8) || enc (32) || sealed (48)
+key ID   = SHA-256("bridgey-account-key-id-v1" 0x00 || box key)
 k        = HKDF-SHA256(box key, salt "", info "bridgey-account-box-v1", 32)
 tag      = SHA-256("bridgey-account-wrap-v1" 0x00 || seal key || key ID)[0..8]
-enc, sealed = HPKE (RFC 9180) base mode, X25519 / HKDF-SHA256 / AES-256-GCM, info = "bridgey-account-wrap-v1" 0x00 || epoch || key ID, aad "", box key
-plaintext= sections: tag u8 || u32 length || bytes.  1 list ID (32) and entries, 2 settings (JSON), 3 own (JSON), 0 zeros up to a multiple of 4,096
+enc, sealed = HPKE (RFC 9180) base mode, X25519 / HKDF-SHA256 / AES-256-GCM, info = "bridgey-account-wrap-v1" 0x00 || key ID, aad "", box key
+plaintext= sections: tag u8 || u32 length || bytes.  1 list, 4 lock (JSON), 2 settings (JSON), 3 own (JSON), 0 zeros up to a multiple of 4,096
 ```
 
-- One wrap for each listed device and each recovery key in force. A waiting or `device` device has none.
-- At most 65,536 bytes. If it does not fit, `own` data is left out, oldest first. Entries and settings always fit.
-- The reader takes the box only if the list inside is valid, belongs to its own list, and names this key ID as the key in force. A box locked with any other key is refused, whoever wrapped it.
+**Lock**: which box key is in force. `{"by":"<member>","key":"<key ID>","sig":"<signature>"}`, signed by the identity key over `"bridgey-account-lock-v1" 0x00 || root ID || by || out || key ID`, with
+`out = SHA-256("bridgey-account-out-v1" 0x00 || root ID || the members that are off, ascending)`.
+
+- It holds only while `by` is listed and exactly those devices are off. As soon as another one comes off it stops holding by itself, and a listed device makes a new box key and signs a new lock. So after any removal, or two at
+  once, the key in force is one that no removed device was given.
+- Of two that hold, every device takes the one with the lower key ID, then the lower `by`. The lock is not part of the list and cannot fill it.
+- One wrap for each listed device and one for the recovery key. A waiting or `device` device has none.
+- At most 65,536 bytes. If it does not fit, `own` data is left out, oldest first. `status.full`: a list over 40,000 bytes does not go into the box, which only a listed device doing harm can bring about; removing it ends that.
+- The reader takes the box only if the list inside is valid, belongs to its own list, and the lock inside holds for that list and names this key. Settings and own data are read only if the lock also holds for the list as this device knows it: a removed device could have written an
+  older one.
 - An unknown section is kept and written back.
 
 Each device makes 32 random bytes, its **seed**, when it starts or joins. Seal key: HPKE DeriveKeyPair of `HKDF(seed, salt "bridgey-account-device-v1", info "seal", 32)`.
@@ -3285,26 +3286,26 @@ Write key: Ed25519 from the seed `HKDF(..., info "write", 32)`. Neither is the i
 **Settings**: a JSON object, key to signed record. The same in the box and in `account.list`.
 
 ```
-{"files.folder_conflict": {"v":1, "value":"merge", "changedAt":1800000000000, "version":3, "by":"<entry ID>", "sig":"<signature>"}}
+{"files.folder_conflict": {"v":1, "value":"merge", "changedAt":1800000000000, "version":3, "by":"<member>", "sig":"<signature>"}}
 
 signed = "bridgey-account-setting-v1" 0x00 || list ID (32) || by (32) || changedAt u64 || version u64
          || u8 length || key || value: 0x00 false, 0x01 true, 0x02 || u8 length || text
 ```
 
-- `by` is the entry that put the changing device on the list, `sig` its identity key over `signed` (as for an entry, base64url). About 230 bytes a record.
-- **Rule: a record counts only while the entry in `by` lists a device.** An entry that was taken off never lists anyone again, and adding the device back makes a new entry. So a signer that is listed now
+- `by` is the changing device's member, `sig` its identity key over `signed` (as for an entry, base64url). About 230 bytes a record.
+- **Rule: a record counts only while `by` is listed.** A membership that came off never is again. So a signer that is listed now
   was listed when it signed, and nothing depends on a time the signer wrote.
-- **So a removed device's settings all stop counting, also the honest ones from before**, because nobody can tell those from ones it backdates. What must survive is signed again: the device that signs a `remove` signs again,
-  with the same value and `changedAt` and `version` one higher, each record of the removed device that it holds. For a device that left by itself, the one that signs the next `key` does it. After a clean list, the device that started it does it for all.
+- **So a removed device's settings all stop counting, also the honest ones from before**, because nobody can tell those from ones it backdates. What must survive is signed again: whoever signs the new lock (the device that signs a `remove`, or for a
+  device that left by itself the first that hears of it) signs again, with the same value and `changedAt` and `version` one higher, each record it holds by a device that is off. After the list was started again, the device that did it does so for those that are not on it any more.
   Nobody else signs another device's value again: a device that had not heard of the removal could otherwise pass on a value made by the thief.
 - Until the new signatures arrive, a device keeps the value it has. A record that stops counting never changes a setting by itself; only a record that counts does.
 - What this loses: a change the removed device made that the remover never received. The setting goes back to the last value the remover had.
 - Winner between two that count: later `changedAt`, then higher `version`, then the larger `by`. More than a year ahead of this clock is dropped.
 - Known keys take only their own values. An unknown key is kept and passed on if it is 1 to 64 of `a-z 0-9 . _` and its value is a boolean or 1 to 64 of `a-z 0-9 _` starting with a letter. At most 64 records.
-- A `v` this build does not know: the record is kept and passed on, not applied, and never wins here.
+- A `v` this build does not know: the record is kept and passed on while `by` is listed, not applied, and never wins here. At most 16 of these.
 
 **Own**: per device, at most 4,096 bytes, signed by that device over
-`"bridgey-account-own-v1" 0x00 || target || changedAt u64 || JSON`. Only these fields:
+`"bridgey-account-own-v1" 0x00 || member || changedAt u64 || JSON`. Only these fields:
 
 ```
 {"name": "...", "switches": {"<device ID>": {"<feature key>": true}}, "apps": {"<package name>": false}, "keeps": {"<setting key>": "merge"}}
@@ -3319,7 +3320,7 @@ signed = "bridgey-account-setting-v1" 0x00 || list ID (32) || by (32) || changed
 - Reading: any case; spaces and hyphens ignored; `O` is 0, `I` and `L` are 1; `U` is refused. Errors: `length`, `characters`, `check`.
 - `HKDF-SHA256(16 bytes, salt "bridgey-recovery-v1", info "sign" | "seal" | "write", 32)`: Ed25519 seed, HPKE DeriveKeyPair input, Ed25519 seed (the service's recovery writer).
 - No slow hash: 128 random bits cannot be guessed, unlike a password.
-- The core returns it once, as `recoveryKey`. The app keeps it in memory for that screen, checks the last four itself, then sends `recovery.saved`.
+- The core answers it as `recoveryKey` and keeps it, where the identity key is kept, until `recovery.saved`. The app checks the last four itself.
 
 ### Flows, message by message
 
@@ -3328,11 +3329,11 @@ while it is on a list, joining or waiting, and never to a server or guest.
 
 | Kind | From, to | Plaintext |
 | --- | --- | --- |
-| `account.invite` | a listed device to one already paired | `{version, via}` |
+| `account.invite` | a listed device to one already paired | `{version, via, again?}`. `again`: to a device of the list the sender has just left behind |
 | `account.join` | the device that wants to join | `{version, via, platform, seal, write}` |
 | `account.joined` | the approver to it | `{version, scope: "all", "device" or "none", waiting?, helpers?: [{deviceId, key}]}` |
-| `account.list` | listed devices, both ways | `{version, list, heads, key, data, entries?, answer?, settings?, own?, all?}`. `entries` starts with the list ID; `key` is the key ID it holds or null; `data` a digest of settings and own; `all` is true on the last message that brings all of them |
-| `account.key` | a listed device to another | `{version, epoch, key}` |
+| `account.list` | listed devices, both ways | `{version, list, state, lock, key, data, entries?, part?, answer?, settings?, own?, all?}`. `entries` is the whole list, or with `part` `[n, of]` a piece of it (30,000 bytes each, in order); `lock` the lock it goes by or null; `key` the key ID it holds or null; `data` a digest of settings and own; `all` is true on the last message that brings all of them |
+| `account.key` | a listed device to another | `{version, key}` |
 
 **First device.** `start` with `via`. With an account: show `recoveryKey`, `recovery.saved`, then `box.write` and the service's `PUT` with `previous: null`.
 
@@ -3365,34 +3366,47 @@ is proved and Tailscale has answered. Afterwards the new device sends `account.j
 Nothing announces that a device is joining. A computer lists the person's own unpaired devices by their Tailscale names, and the person picks one.
 
 **A device already paired.** `account.invite` is the one message sent to, and taken by, a device that does not show `account_draft1`: older versions ignore it. The app offers each one when a list starts. L: `invite.paired`, sends `account.invite`. D shows the question, Not me and Add. Add: `invite.answer`, sends `account.join`. L signs the `add` without a second yes, since its
-person chose D and compared a code before. Nothing is signed before D's yes. On the Tailscale way rule 6 applies.
+person chose D and compared a code before. Nothing is signed before D's yes. On the Tailscale way it still needs its check.
 
 **Not me.** L sends `account.joined` with `scope: "none"` and N stops joining. A paired device that says no to an invitation sends the same to L, which does not ask again.
 N gives up by itself 10 minutes after it began.
 
 **Trust on all my devices.** `approve` again with `scope: "all"` for a `device` record. N has to be connected. No new code.
 
-**Every connection between listed devices.** Each sends `connected` for the other: `account.list` with heads only. Different heads: each sends its entries. A device without the key in force is sent `account.key`.
+**Every connection between listed devices.** Each sends `connected` for the other: `account.list` without entries. Different `state`: each sends its entries. A device without the key in force is sent `account.key`.
 Then settings and own data. Do this before other features start on that connection.
 
-**Remove.** `remove` signs it with a new box key. `trust.removed` names the device: forget it and close its connection. Send the list to connected devices and write the box. A recovery key it made that is
-still new ends with it.
+**Remove.** `remove`. If the device brought others, the answer is `brought` with `devices`: show them, ask which go too, and send `remove` again with `keep`. A device the remover itself stands on has `needed` and stays. `trust.removed` names whoever is off: forget
+each and close its connection. Send the list to connected devices and **write the box at once**: until then the service still takes the removed device's word. Then offer "Sign out other devices".
 
-**A new recovery key was made elsewhere.** `news` has `recovery_changed` with `by` and `endsAt`, and `status.recoveryNotice` stays until then. Every device shows it: who made it, and that the old key stops on that day. The one action besides closing it is
-Remove for that device. The app calls `status` at least once a day, which is when the core settles it.
+**A removed device hears that it is off.** For 30 days it is in `trust.waiting` with `why: "removed"`: let it connect for `account.*` and nothing else, and never dial it. It is sent who is off and who signed that, nothing about devices that came later, and the
+connection ends. What it sends is not read. It is let in again after an hour at the earliest.
+
+**A new recovery key.** With `oldKey` the list is started again with everybody on it, under a new key. Nobody is asked, and the others show `restarted`. **Without the old key nobody can tell the owner from a thief**, so this device starts a list of its own (new list ID) and sends each other device
+`account.invite` with `again`. Each asks its person ("Study Mac started your devices again. Join?"); a yes leaves the old list and joins the new one without a code. An account added to a list that began with Tailscale is the same case. The old box is another list's: sign its deletion before `recovery.new`, send that once the new key is saved, then make a first box.
 
 **Restore with the recovery key.** `GET /v1/box`, then `restore` without `accept`: show `devices` and `lastChange`. After a yes, `restore` with `accept: true` and `PUT` the `write` in the answer. On any failure throw the answer away, state included, and start with a
-new `GET`. `clean: true` starts a clean list with this device alone.
+new `GET`.
 
-**After a clean list**, every other device goes to `reset`: it drops the records the old list made, keeps the ones a code made, and joins again like a new device. So someone holding a stolen recovery key can cut devices
-off with it, but a clean list never makes a device trust a new one.
+**Start again after a theft.** `restore` with `keep`: the devices that come along, also ones that were taken off (`removed` in the answer without `accept`). They are listed at once and need no yes and no code. `keep: []` or `clean: true`: this device alone. Without `box` it starts from what this device holds,
+or held until it came off at most 30 days ago. The one before may be in the service's older versions.
 
-**Leave.** `leave` signs a removal of this device when it can, then forgets the list and box key. Direct pairings stay.
+**After that**, a device that was kept goes on; one that had been taken off comes back by itself, from a kept device it meets or from the box (`joined` with `again`). Every other device goes to `reset`: it drops the records the old list made, keeps the ones a code made, and joins again like a new device. So someone holding
+a stolen recovery key can cut devices off with it, but starting again never makes a device trust a new one that the key did not name.
+
+**The service's recovery writer** changes only in a write signed by the one before. The device that made the new recovery key keeps what it needs for that until `box.wrote`; until then `status.write` is false on the others.
+
+**When the box is gone or somebody else's.** Whoever steals a listed device can delete the box and make another. So on `box_lost` (`no_box` comes from the app: op `box.none`), and each time the app opens while that has not been settled: `GET /v1/box/deleted`, then `box.deleted` with the answer.
+With `found`, ask: "Your Bridgey box was deleted on 3 January. Put it back?" with the devices in it. **Never by itself, and never make a new box instead.** Yes: ask for the sign-in again if the service says `sign_in_again`, send `call`, read the box, and show the device list so that the person can remove the
+one that did it. No: `box.deleted` with `no`. Without `found`: after `no_box` offer to make a new one (`box.gone`), after the others say nothing. While a listed device is asking this one to a new list (`invited` with `again`), nothing is found: that is why the box went, and that question comes first.
+
+**Leave.** `leave` signs a removal of this device when it can, which lets everything it brought stay, then forgets the list and box key. Direct pairings stay.
 
 ### What a device does with the list
 
 1. For each device that was taken off: forget the pairing with that ID **and key**, whatever made it, and close the connection. Once: a
-   person may pair it again for this device alone, and that pairing stays until something new takes the device off.
+   person may pair it again for this device alone, and that pairing stays until something new takes the device off. After that it is only let in to hear that it is off.
+   A second device with a listed one's ID and another key is left out: whoever was here first keeps the place.
 2. For each listed device it does not know: a pairing pinned to the listed key, with the ordinary defaults, but `screen_draft1`,
    `screen_control_draft1`, `phone_control_draft1`, `remote_input_draft1`, `mac_actions_draft1` and unattended access off for it until the
    person turns them on here.
@@ -3422,6 +3436,10 @@ another listed device can work it out. It only finds the other device and seals 
 | HPKE (RFC 9180) for wrapping the box key, from the `hpke` crate | A device that was away and a key on paper have to open a new box key without being there. ring has no Diffie-Hellman with a stored key; a standard with test vectors beats putting one together |
 | AES-256-GCM and HKDF-SHA256 for the box | As for sessions and sealed signalling. The key ID in the authenticated header ties the box to one key |
 | Fixed binary entries | One way to write each entry, so an ID is the same everywhere and nothing depends on a JSON writer |
+| A set, with no word on what a signer had seen | Whoever steals a device chooses that word. A set reads the same in every order, and more entries by a removed device can only take devices off |
+| Removals for good, and a new membership at each join | A removal that can be undone can be undone by a thief. One that comes back is somebody else, so nothing old speaks for it or against it |
+| The recovery key signs the root it is named in | Its public half is on the list. Without its signature anybody listed could plant a list that seems to be its owner's |
+| The lock beside the list, bound to who is off | A removal alone ends the old box key. Nothing has to be counted, and a thief cannot run a counter up |
 | No slow hash for the recovery key | 128 random bits. A slow hash helps passwords, and no password opens anything here |
 
 ## Compatibility

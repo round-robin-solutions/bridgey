@@ -98,7 +98,7 @@ fn a_yes_on_one_device_reaches_the_others_and_so_does_a_removal() {
     until("B is on the list", || state(&b) == "on");
     // C joins through B. A and C never compare a code and never pair.
     join(&b, &c, "all");
-    until("A knows C", || device(&a, &c.id()).is_some());
+    until("A knows C, and could find it away from home", || device(&a, &c.id()).is_some_and(|d| d["away"] == true));
     until("C knows A", || device(&c, &a.id()).is_some());
     assert_eq!(heard(&a, "added")["here"], true);
     let at_a = device(&a, &c.id()).unwrap();
@@ -113,15 +113,25 @@ fn a_yes_on_one_device_reaches_the_others_and_so_does_a_removal() {
     a.client.add_discovered(Some(&c.id()), "Third", Some("linux"), "127.0.0.1", c.client.port()).unwrap();
     a.wait("A and C", connected(&c.id()));
 
-    ok(&a, json!({"op": "remove", "deviceId": b.id(), "unlocked": true}));
+    // B brought C. The person is asked about that, and until then nothing happens.
+    let ask = a.client.account(&json!({"op": "remove", "deviceId": b.id(), "unlocked": true}));
+    assert_eq!((ask["error"].clone(), ask["devices"][0]["deviceId"].clone()), (json!("brought"), json!(c.id())));
+    assert!(device(&a, &b.id()).is_some());
+    ok(&a, json!({"op": "remove", "deviceId": b.id(), "keep": [c.id()], "unlocked": true}));
     assert!(device(&a, &b.id()).is_none(), "at once here");
+    assert!(device(&a, &c.id()).is_some());
     until("C drops B", || device(&c, &b.id()).is_none());
     assert_eq!(heard(&c, "removed")["deviceId"], json!(b.id()));
-    // B cannot connect to either any more.
-    b.clear();
+    // B has not heard of it. The next time it reaches one of them it is told, and nothing else gets through.
     b.client.network_changed();
-    std::thread::sleep(Duration::from_millis(800));
-    assert!(!b.saw(|e| matches!(e, Event::Connected { .. })));
+    assert_eq!(heard(&b, "removed")["deviceId"], json!(b.id()));
+    until("B is off", || state(&b) == "removed");
+    until("and let go", || a.client.snapshot()["devices"].as_array().unwrap().len() == 1 && device(&a, &b.id()).is_none());
+    let met = |p: &Peer| p.saw(|e| matches!(e, Event::Connected { device_id, .. } if *device_id == b.id()));
+    a.clear();
+    c.clear();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!met(&a) && !met(&c));
     for p in [a, b, c] {
         p.stop();
     }

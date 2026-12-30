@@ -118,7 +118,7 @@ class Device:
         self.seed = bytes([0xA0 + n] * 32)
         part = lambda info: hkdf(self.seed, b"bridgey-account-device-v1", info)
         self.seal, self.write = raw(seal_pair(part(b"seal")).public_key()), raw(Ed25519PrivateKey.from_private_bytes(part(b"write")).public_key())
-        self.target = sha("bridgey-account-device-v1", self.id, self.key)
+        self.member = sha("bridgey-account-device-v1", self.id, self.key, self.seal, self.write, bytes([PLATFORMS[platform]]))
 
     def uuid(self):
         h = self.id.hex()
@@ -133,31 +133,22 @@ class Device:
 
 
 class Entry:
-    def __init__(self, number, who, signer, prev, fields, at=NOW, version=1):
-        body = bytes([version, number]) + signer + struct.pack(">Q", at) + bytes([len(prev)]) + b"".join(sorted(p.id for p in prev)) + fields
-        signed = b"bridgey-account-entry-v1\0" + body
+    """`root`: the ID of the root it belongs to, zeros for a root itself. `paper`: a root's own recovery key."""
+
+    def __init__(self, root, number, who, fields, at=NOW, version=1, paper=None):
+        body = bytes([version, number]) + struct.pack(">Q", at) + fields
+        signed = b"bridgey-account-entry-v1\0" + root + body
         self.id, signature = hashlib.sha256(signed).digest(), who.signature(signed)
-        self.bytes = struct.pack(">H", len(body)) + body + struct.pack(">H", len(signature)) + signature
+        cosign = paper.signature(b"bridgey-account-root-v1\0" + self.id) if paper else b""
+        self.bytes = b"".join(struct.pack(">H", len(part)) + part for part in (body, signature, cosign))
 
 
 def key_id(key):
     return sha("bridgey-account-key-id-v1", key)
 
 
-def new_key(epoch, key):
-    return struct.pack(">I", epoch) + key_id(key)
-
-
-def by_device(entry):
-    return b"\x01" + entry.id
-
-
-def by_recovery(entry):
-    return b"\x02" + entry.id
-
-
-def blob(entries):
-    return entries[0].id + b"".join(e.bytes for e in entries)
+def blob(first, roots, entries):
+    return first.id + b"".join(e.bytes for e in roots + sorted(entries, key=lambda e: e.id))
 
 
 MAC, PHONE, PC, FRIEND = Device(1, "Office Mac", "macos"), Device(2, "Phone", "android"), Device(3, "Study PC", "windows"), Device(4, "Later", "linux")
@@ -166,98 +157,97 @@ K = [bytes([0x10 + i] * 32) for i in range(8)]
 
 
 def build():
-    start = Entry(1, MAC, b"\0", [], MAC.fields() + bytes(range(16)) + new_key(1, K[1]))
-    add = lambda who, at_, seen, device, via=1: Entry(2, who, by_device(at_), seen, device.fields() + bytes([via]))
-    phone = add(MAC, start, [start], PHONE)
-    pc = add(MAC, start, [phone], PC)
-    paper = Entry(5, MAC, by_device(start), [pc], PAPER.fields())
-    three = [start, phone, pc]
-    off = lambda who, at_, seen, device, epoch, key: Entry(3, who, by_device(at_), seen, device.target + new_key(epoch, key))
+    start = Entry(bytes(32), 1, MAC, MAC.fields() + b"\x01" + PAPER.fields() + bytes(range(16)), paper=PAPER)
+    add = lambda who, device, check=0, root=start: Entry(root.id, 3, who, who.member + device.fields() + bytes([check]))
+    off = lambda who, device, *keep, at=NOW: Entry(start.id, 4, who, who.member + device.member + bytes([len(keep)]) + b"".join(sorted(k.id for k in keep)), at=at)
+    check = lambda who, device: Entry(start.id, 5, who, who.member + device.member)
+    three = [add(MAC, PHONE), add(MAC, PC)]
     lists = []
 
-    def case(name, entries, members, waiting=(), recovery=0, key=(1, K[1]), clean=True):
-        lists.append({"name": name, "blob": url(blob(entries)), "ids": [url(e.id) for e in entries], "members": [d.name for d in members], "waiting": [d.name for d in waiting],
-                      "recoveryKeys": recovery, "epoch": key[0], "keyId": url(key_id(key[1])), "keyClean": clean})
+    def case(name, entries, members, waiting=(), removed=(), roots=None, paper=PAPER, kept=None):
+        """`kept`: the entries that say something, when some of `entries` do not."""
+        roots = roots or [start]
+        members = sorted(members, key=lambda d: d.id)
+        lists.append({"name": name, "blob": url(blob(start, roots, entries)), "kept": url(blob(start, roots, entries if kept is None else kept)), "members": [d.name for d in members],
+                      "waiting": [d.name for d in waiting], "removed": sorted(d.name for d in removed), "recovery": url(paper.sign) if paper else None,
+                      "out": url(sha("bridgey-account-out-v1", roots[-1].id, *sorted(d.member for d in removed)))})
 
     def bad(name, data, error):
         lists.append({"name": name, "blob": url(data), "error": error})
 
-    case("one device", [start], [MAC])
+    case("one device", [], [MAC])
     case("three devices", three, [MAC, PHONE, PC])
-    gone = off(MAC, start, [pc], PHONE, 2, K[2])
-    case("a removal and a new box key", three + [gone], [MAC, PC], key=(2, K[2]))
-    unseen = add(PHONE, phone, [pc], FRIEND)
-    case("a device added by a removed one, unseen by the remover", three + [gone, unseen], [MAC, PC], key=(2, K[2]))
-    seen = off(MAC, start, [unseen], PHONE, 2, K[2])
-    case("the same, seen by the remover, stays", three + [unseen, seen], [MAC, PC, FRIEND], key=(2, K[2]))
-    back = add(MAC, start, [gone], PHONE)
-    bomb = off(PHONE, phone, [pc], PC, 2, K[3])
-    again = add(MAC, start, [gone, bomb], PC)
-    case("a stolen device takes another off", three + [gone, bomb], [MAC], key=(2, K[2]), clean=False)
-    case("added back by someone who knew of the removal", three + [gone, back], [MAC, PHONE, PC], key=(2, K[2]))
-    late = Entry(3, PHONE, by_device(phone), [pc], PC.target + new_key(2, K[4]), at=NOW + 1)
-    case("and not a second time", three + [gone, bomb, again, late], [MAC, PC], key=(2, K[2]), clean=False)
-    other = off(PC, pc, [pc], PHONE, 2, K[5])
-    mac_off_phone = off(MAC, start, [pc], PHONE, 2, K[2])
-    winner = min([(key_id(K[2]), K[2]), (key_id(K[5]), K[5])])[1]
-    case("two removals at once", three + [mac_off_phone, other], [MAC, PC], key=(2, winner), clean=False)
-    fresh = Entry(7, PC, by_device(pc), [mac_off_phone, other], new_key(3, K[6]))
-    case("and the key made after both", three + [mac_off_phone, other, fresh], [MAC, PC], key=(3, K[6]))
-    phone_adds = add(PHONE, phone, [pc], FRIEND, via=2)
-    case("over Tailscale, waiting for a check", three + [phone_adds], [MAC, PHONE, PC], waiting=[FRIEND])
-    check = Entry(4, PC, by_device(pc), [phone_adds], FRIEND.target)
-    case("checked by a listed computer", three + [phone_adds, check], [MAC, PHONE, PC, FRIEND])
-    second = Entry(5, PHONE, by_device(phone), [paper], SECOND.fields())
-    case("a recovery key", three + [paper], [MAC, PHONE, PC], recovery=1)
-    case("a second one beside it", three + [paper, second], [MAC, PHONE, PC], recovery=2)
-    settle = Entry(8, PC, by_device(pc), [second], second.id)
-    case("settled by another device", three + [paper, second, settle], [MAC, PHONE, PC], recovery=1)
-    maker_off = off(MAC, start, [second], PHONE, 2, K[2])
-    case("ended with its maker", three + [paper, second, maker_off], [MAC, PC], recovery=1, key=(2, K[2]))
-    restored = Entry(2, PAPER, by_recovery(paper), [paper], FRIEND.fields() + b"\x03")
-    case("restored with the recovery key", three + [paper, restored], [MAC, PHONE, PC, FRIEND], recovery=1)
+    case("a removal", three + [off(MAC, PHONE)], [MAC, PC], removed=[PHONE])
+    brings = add(PHONE, FRIEND)
+    case("what a removed device brought goes too", three + [brings, off(MAC, PHONE)], [MAC, PC], removed=[PHONE], kept=three + [off(MAC, PHONE)])
+    case("unless the removal says that it stays", three + [brings, off(MAC, PHONE, brings)], [MAC, PC, FRIEND], removed=[PHONE])
+    itself = off(PHONE, PHONE)
+    case("and every removal has to say so", three + [brings, off(MAC, PHONE, brings), itself], [MAC, PC], removed=[PHONE], kept=three + [off(MAC, PHONE, brings), itself])
+    case("a stolen device takes another off", three + [off(MAC, PHONE), off(PHONE, PC)], [MAC], removed=[PHONE, PC])
+    case("two that remove each other are both off", three + [off(PC, PHONE), off(PHONE, PC)], [MAC], removed=[PHONE, PC])
+    twice = off(PC, PHONE)
+    case("a second removal says nothing more", three + [off(MAC, PHONE), twice], [MAC, PC], removed=[PHONE], kept=three + [off(MAC, PHONE)])
+    case("over Tailscale, waiting for a check", three + [add(PHONE, FRIEND, 1)], [MAC, PHONE, PC], waiting=[FRIEND])
+    case("a phone cannot check", three + [add(MAC, FRIEND, 1), check(PHONE, FRIEND)], [MAC, PHONE, PC], waiting=[FRIEND], kept=three + [add(MAC, FRIEND, 1)])
+    case("checked by a listed computer", three + [add(PHONE, FRIEND, 1), check(PC, FRIEND)], [MAC, PHONE, PC, FRIEND])
+    gone = add(PHONE, FRIEND)
+    case("off, and the one that brought it too", three + [gone, off(MAC, FRIEND), off(MAC, PHONE)], [MAC, PC], removed=[PHONE, FRIEND])
+    restored = Entry(start.id, 3, PAPER, bytes(32) + FRIEND.fields() + b"\0")
+    case("restored with the recovery key", three + [restored], [MAC, PHONE, PC, FRIEND])
+    again = Entry(bytes(32), 2, PAPER, start.id + PC.fields() + SECOND.fields() + bytes(range(16, 32)), paper=SECOND)
+    case("started again with the recovery key", [add(PC, MAC, root=again)], [MAC, PC], roots=[start, again], paper=SECOND)
+    plain = Entry(bytes(32), 1, MAC, MAC.fields() + b"\0" + bytes(range(16)))
+    lists.append({"name": "without an account", "blob": url(plain.id + plain.bytes), "kept": url(plain.id + plain.bytes), "members": [MAC.name], "waiting": [], "removed": [], "recovery": None,
+                  "out": url(sha("bridgey-account-out-v1", plain.id))})
+    stranger = add(FRIEND, FRIEND)
+    case("a stranger's own word counts for nothing", three + [stranger], [MAC, PHONE, PC], kept=three)
 
-    bad("cut short", blob(three)[:-1], "invalid")
-    bad("another list's name", bytes(32) + blob(three)[32:], "invalid")
-    bad("an entry nobody listed signed", blob(three + [Entry(2, FRIEND, by_device(start), [pc], FRIEND.fields() + b"\x01")]), "invalid")
-    bad("an entry that skips an epoch", blob(three + [off(MAC, start, [pc], PHONE, 3, K[2])]), "invalid")
-    bad("settled by its maker", blob(three + [paper, second, Entry(8, PHONE, by_device(phone), [second], second.id)]), "invalid")
-    bad("a type of a later build", blob(three + [Entry(9, MAC, by_device(start), [pc], b"")]), "newer")
-    bad("a version of a later build", blob(three + [Entry(7, MAC, by_device(start), [pc], new_key(2, K[2]), version=2)]), "newer")
+    good = blob(start, [start], three)
+    bad("cut short", good[:-1], "invalid")
+    bad("another list's name", bytes(32) + good[32:], "invalid")
+    planted = Entry(bytes(32), 1, FRIEND, FRIEND.fields() + b"\x01" + PAPER.fields() + bytes(16), paper=SECOND)
+    bad("in the name of a recovery key that did not sign", blob(planted, [planted], []), "invalid")
+    taken = Entry(bytes(32), 2, SECOND, start.id + PHONE.fields() + SECOND.fields() + bytes(16), paper=SECOND)
+    bad("started again with another recovery key", blob(start, [start, taken], []), "invalid")
+    bad("a type of a later build", good + Entry(start.id, 9, MAC, b"").bytes, "newer")
+    bad("a version of a later build", good + Entry(start.id, 5, MAC, MAC.member + PC.member, version=2).bytes, "newer")
 
     # The box, locked for the Mac, the phone, the PC and the recovery key.
-    entries = three + [paper]
+    entries = three
+    list_ = blob(start, [start], entries)
+    out = sha("bridgey-account-out-v1", start.id)
+    lock = {"by": url(MAC.member), "key": url(key_id(K[1])), "sig": url(MAC.signature(b"bridgey-account-lock-v1\0" + start.id + MAC.member + out + key_id(K[1])))}
 
-    def setting(who, entry, key, value, version=1):
+    def setting(who, by, key, value, version=1):
         coded = {False: b"\0", True: b"\x01"}[value] if isinstance(value, bool) else b"\x02" + bytes([len(value)]) + value.encode()
-        signed = b"bridgey-account-setting-v1\0" + start.id + entry.id + struct.pack(">QQ", NOW, version) + bytes([len(key)]) + key.encode() + coded
-        return {"v": 1, "value": value, "changedAt": NOW, "version": version, "by": url(entry.id), "sig": url(who.signature(signed))}
+        signed = b"bridgey-account-setting-v1\0" + start.id + by.member + struct.pack(">QQ", NOW, version) + bytes([len(key)]) + key.encode() + coded
+        return {"v": 1, "value": value, "changedAt": NOW, "version": version, "by": url(by.member), "sig": url(who.signature(signed))}
 
     settings = {
-        "display.reduce_motion": setting(PHONE, phone, "display.reduce_motion", True),
-        "files.folder_conflict": setting(MAC, start, "files.folder_conflict", "merge"),
-        "files.folder_include_hidden": setting(FRIEND, start, "files.folder_include_hidden", True),
+        "display.reduce_motion": setting(PHONE, PHONE, "display.reduce_motion", True),
+        "files.folder_conflict": setting(MAC, MAC, "files.folder_conflict", "merge"),
+        "files.folder_include_hidden": setting(FRIEND, MAC, "files.folder_include_hidden", True),
     }
     own_json = json.dumps({"name": "Phone", "switches": {MAC.uuid(): {"files": True}}, "keeps": {"display.reduce_motion": False}}, separators=(",", ":"))
-    own_signed = b"bridgey-account-own-v1\0" + PHONE.target + struct.pack(">Q", NOW) + own_json.encode()
-    own = {url(PHONE.target): {"changedAt": NOW, "json": own_json, "signature": std(PHONE.signature(own_signed))}}
-    header = b"BRGB\x01" + new_key(1, K[1]) + bytes([4])
-    info = b"bridgey-account-wrap-v1\0" + new_key(1, K[1])
+    own_signed = b"bridgey-account-own-v1\0" + PHONE.member + struct.pack(">Q", NOW) + own_json.encode()
+    own = {url(PHONE.member): {"changedAt": NOW, "json": own_json, "signature": std(PHONE.signature(own_signed))}}
+    header = b"BRGB\x01" + key_id(K[1]) + bytes([4])
+    info = b"bridgey-account-wrap-v1\0" + key_id(K[1])
     for i, to in enumerate([MAC.seal, PHONE.seal, PC.seal, PAPER.seal]):
         enc, sealed = hpke_seal(to, info, K[1], X25519PrivateKey.from_private_bytes(bytes([0x31 + i] * 32)))
         header += sha("bridgey-account-wrap-v1", to, key_id(K[1]))[:8] + enc + sealed
     section = lambda tag, body: bytes([tag]) + struct.pack(">I", len(body)) + body
     text = lambda v: json.dumps(v, separators=(",", ":")).encode()
-    plain = section(1, blob(entries)) + section(2, text(settings)) + section(3, text(own)) + section(200, b"later")
+    plain = section(1, list_) + section(4, text(lock)) + section(2, text(settings)) + section(3, text(own)) + section(200, b"later")
     plain += bytes(-len(plain) % 4096)
     nonce = bytes(range(12))
     box = header + nonce + AESGCM(hkdf(K[1], b"", b"bridgey-account-box-v1")).encrypt(nonce, plain, header)
 
-    devices = [{"name": d.name, "platform": d.platform, "deviceId": d.uuid(), "key": std(d.key), "seed": url(d.seed), "seal": url(d.seal), "write": url(d.write), "target": url(d.target)} for d in (MAC, PHONE, PC, FRIEND)]
+    devices = [{"name": d.name, "platform": d.platform, "deviceId": d.uuid(), "key": std(d.key), "seed": url(d.seed), "seal": url(d.seal), "write": url(d.write), "member": url(d.member)} for d in (MAC, PHONE, PC, FRIEND)]
     good = PAPER.text()
     vectors = {
         "description": "Accounts and Continue with Tailscale (docs/protocol.md, account_draft1). Written by protocol/tools/account_vectors.py. Bytes are base64url; identity keys and "
-                       "own signatures are standard base64. lists: a list as it travels and who is on it, or why it is refused as a first copy. box: opened with the seed of a listed device or the recovery key.",
+                       "own signatures are standard base64. lists: a list as it travels, who is on it, and what a device keeps of it (`kept`), or why it is refused as a first copy. box: opened with the seed of a listed device or the recovery key.",
         "recovery": [{"secret": url(r.secret), "text": r.text(), "sign": url(r.sign), "seal": url(r.seal), "write": url(r.write)} for r in (PAPER, SECOND)],
         "recoveryTexts": [
             {"text": good, "expect": "ok"}, {"text": good.lower().replace("-", " "), "expect": "ok"}, {"text": good.replace("0", "o").replace("1", "I"), "expect": "ok"},
@@ -266,17 +256,18 @@ def build():
         ],
         "devices": devices,
         "lists": lists,
-        "box": {"now": NOW, "seed": url(PHONE.seed), "recoveryKey": good, "boxKey": url(K[1]), "list": url(blob(entries)), "settings": settings, "settingsThatCount": 2, "own": own, "bytes": url(box)},
+        "box": {"now": NOW, "seed": url(PHONE.seed), "recoveryKey": good, "boxKey": url(K[1]), "lock": lock, "list": url(list_), "settings": settings, "settingsThatCount": 2, "own": own, "bytes": url(box)},
     }
     state = {
         "description": "What the session client keeps as `account`, in the first build that had accounts. Written by protocol/tools/account_vectors.py. The Mac and the phone keep the same text.",
         "now": NOW,
         "me": {"deviceId": MAC.uuid(), "key": std(MAC.key), "platform": MAC.platform, "name": MAC.name},
         "members": [MAC.name, PHONE.name, PC.name],
-        "state": {"version": 1, "mode": "on", "account": True, "tailscale": False, "seed": url(MAC.seed), "list": url(blob(entries)), "keys": [url(K[1])], "recoveryUnsaved": False,
-                  "unconfirmed": False, "expect": None, "helpers": [], "joins": {}, "invited": {}, "forgotten": [], "dropped": [], "notices": {},
-                  "settings": {k: settings[k] for k in ("display.reduce_motion", "files.folder_conflict")}, "own": own,
-                  "server": {"revision": "cmV2aXNpb24tMDAwMDAwMQ", "heads": [url(paper.id)], "data": ""}, "writing": None, "extra": []},
+        "state": {"version": 1, "mode": "on", "account": True, "tailscale": False, "seed": url(MAC.seed), "list": url(list_), "lock": lock, "lockOut": url(out), "keys": [url(K[1])],
+                  "recoveryUnsaved": False, "unconfirmed": False, "since": 0, "expect": None, "helpers": [], "joins": {}, "invited": {}, "forgotten": [], "dropped": [], "repaired": [],
+                  "seats": {d.uuid(): url(d.member) for d in (MAC, PHONE, PC)}, "last": None, "pieces": None, "writer": None,
+                  "settings": {k: settings[k] for k in ("display.reduce_motion", "files.folder_conflict")}, "own": own, "pending": False,
+                  "server": {"revision": "cmV2aXNpb24tMDAwMDAwMQ", "state": "", "data": "", "key": "", "recovery": url(PAPER.write), "marks": []}, "writing": None, "extra": []},
     }
     return {"account-v1.json": vectors, "migrations/client/account.v1.json": state}
 

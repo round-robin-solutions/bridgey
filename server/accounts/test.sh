@@ -25,7 +25,9 @@ until docker exec "$name" pg_isready -q -h 127.0.0.1 -U postgres; do
   [ "$tries" -lt 60 ] || { docker logs "$name" >&2; exit 1; }
   sleep 0.5
 done
-docker exec -i -u postgres "$name" sh -c 'cat >/tmp/schema.sql' <"$here/../../rust/accounts/migrations/0001_boxes.sql"
+docker exec -i -u postgres "$name" sh -c 'cat >/tmp/schema.sql' <<SQL
+$(cat "$here"/../../rust/accounts/migrations/*.sql)
+SQL
 port=$(docker port "$name" 5432/tcp | head -n 1 | sed 's/.*://')
 
 status=0

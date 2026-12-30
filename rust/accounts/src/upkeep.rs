@@ -65,6 +65,7 @@ pub async fn tidy(client: &Client) -> Result<(), Refusal> {
             "delete from approval where expires_at <= now();
              delete from recent_use where at <= now() - interval '1 hour';
              delete from box_version where replaced_at <= now() - interval '30 days';
+             delete from deleted_box where deleted_at <= now() - interval '7 days';
              delete from deletion where deleted_at <= now() - interval '15 days';",
         )
         .await?;
@@ -104,7 +105,7 @@ pub async fn unused(client: &mut Client, sign_in: &SignIn) -> Result<(), String>
         };
         let change = match answer {
             Notice::NoSuchUser => {
-                store::delete(client, &subject, true).await.map_err(failed)?;
+                store::erase(client, &subject).await.map_err(failed)?;
                 continue;
             }
             Notice::Sent => "notices = notices + 1, last_notice_on = current_date",
@@ -126,11 +127,11 @@ pub async fn after_restore(client: &mut Client, sign_in: &SignIn) -> Result<u64,
         .execute("delete from account a using deletion d where d.subject_hash = sha256(convert_to(a.subject, 'UTF8')) and a.created_at <= d.deleted_at", &[])
         .await
         .map_err(|e| failed(e.into()))?;
-    let subjects = client.query("select subject from account order by subject", &[]).await.map_err(|e| failed(e.into()))?;
+    let subjects = client.query("select subject from account union select subject from deleted_box order by subject", &[]).await.map_err(|e| failed(e.into()))?;
     for row in subjects {
         let subject: String = row.get(0);
         if !sign_in.exists(&subject).await? {
-            store::delete(client, &subject, true).await.map_err(failed)?;
+            store::erase(client, &subject).await.map_err(failed)?;
             gone += 1;
         }
     }

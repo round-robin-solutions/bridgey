@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State};
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, ETAG, IF_NONE_MATCH, RETRY_AFTER};
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{from_fn, from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -27,6 +27,8 @@ const MAX_BODY: usize = 96 * 1024;
 /// Reading the request included, so a slow sender cannot hold a connection open.
 const TIMEOUT: Duration = Duration::from_secs(20);
 const WRITE_CONTEXT: &[u8] = b"bridgey-accounts-write-v1\n";
+/// Signs every other call that only a listed device may make: this, the method, a space, the path, a newline, the body.
+const CALL_CONTEXT: &str = "bridgey-accounts-call-v1\n";
 
 pub struct App {
     pub pool: Pool,
@@ -42,6 +44,8 @@ type Answer = Result<Response, Refusal>;
 pub fn public(app: Arc<App>) -> Router {
     let people = Router::new()
         .route("/v1/box", get(read_box).put(write_box))
+        .route("/v1/box/deleted", get(deleted_boxes))
+        .route("/v1/box/deleted/{revision}/restore", post(put_back))
         .route("/v1/box/versions", get(versions))
         .route("/v1/box/versions/{revision}", get(read_version))
         .route("/v1/approvals", get(waiting).post(ask))
@@ -49,7 +53,7 @@ pub fn public(app: Arc<App>) -> Router {
         .route("/v1/approvals/{id}/answer", post(answer))
         .route("/v1/approvals/{id}/decline", post(decline))
         .route("/v1/export", get(export))
-        .route("/v1/account", delete(delete_account))
+        .route("/v1/account", delete(delete_box))
         .layer(from_fn_with_state(app.clone(), sign_in));
     Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -86,6 +90,8 @@ impl IntoResponse for Refusal {
             Refusal::NoBox => error(StatusCode::NOT_FOUND, "no_box"),
             Refusal::NotFound => error(StatusCode::NOT_FOUND, "not_found"),
             Refusal::NotAWriter => error(StatusCode::FORBIDDEN, "not_a_writer"),
+            Refusal::RecoveryKeyOnly => error(StatusCode::FORBIDDEN, "recovery_key_only"),
+            Refusal::SignInAgain => error(StatusCode::FORBIDDEN, "sign_in_again"),
             Refusal::Changed => error(StatusCode::PRECONDITION_FAILED, "changed"),
             Refusal::Deleted => error(StatusCode::GONE, "deleted"),
             Refusal::ApprovalWaiting => error(StatusCode::CONFLICT, "approval_waiting"),
@@ -212,16 +218,19 @@ fn public_key(text: &str) -> Option<Vec<u8>> {
     crate::decode(text).filter(|k| k.len() == 32 || (k.len() == 65 && k[0] == 4))
 }
 
-/// The signature over the exact bytes of the request, by the key named in the header.
-fn signer(headers: &HeaderMap, body: &[u8]) -> Option<Vec<u8>> {
+/// The key in the header, if it signed this very call. Whether the box lists it is checked with the data.
+fn caller(headers: &HeaderMap, method: &Method, uri: &Uri, body: &[u8]) -> Option<Vec<u8>> {
+    signer(headers, &[format!("{CALL_CONTEXT}{method} {}\n", uri.path()).as_bytes(), body].concat())
+}
+
+fn signer(headers: &HeaderMap, message: &[u8]) -> Option<Vec<u8>> {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let key = public_key(header("bridgey-writer")?)?;
     let signature = crate::decode(header("bridgey-signature")?)?;
-    let message = [WRITE_CONTEXT, body].concat();
     let valid = if key.len() == 32 {
-        UnparsedPublicKey::new(&ED25519, &key).verify(&message, &signature)
+        UnparsedPublicKey::new(&ED25519, &key).verify(message, &signature)
     } else {
-        UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, &key).verify(&message, &signature)
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, &key).verify(message, &signature)
     };
     valid.is_ok().then_some(key)
 }
@@ -243,7 +252,7 @@ fn read_write(headers: &HeaderMap, body: Result<Bytes, BytesRejection>) -> Resul
     if named == 0 || all.len() != named {
         return Err(bad_request());
     }
-    let signer = signer(headers, &bytes).ok_or_else(|| Refusal::NotAWriter.into_response())?;
+    let signer = signer(headers, &[WRITE_CONTEXT, &bytes].concat()).ok_or_else(|| Refusal::NotAWriter.into_response())?;
     Ok(Write { previous, body: content, writers, recovery_writer, signer })
 }
 
@@ -305,31 +314,41 @@ async fn ask(State(app): Shared, Extension(person): Extension<Person>, body: Res
     Ok((StatusCode::CREATED, Json(value)).into_response())
 }
 
-async fn waiting(State(app): Shared, Extension(person): Extension<Person>) -> Answer {
-    Ok(Json(store::waiting(&*app.client().await?, &person.subject).await?).into_response())
+async fn waiting(State(app): Shared, Extension(person): Extension<Person>, method: Method, uri: Uri, headers: HeaderMap) -> Answer {
+    let signer = caller(&headers, &method, &uri, b"");
+    Ok(Json(store::waiting(&*app.client().await?, &person.subject, signer.as_deref()).await?).into_response())
 }
 
 async fn approval(State(app): Shared, Extension(person): Extension<Person>, Path(request): Path<String>) -> Answer {
-    Ok(Json(store::approval(&*app.client().await?, &person.subject, &id(&request)?).await?).into_response())
+    Ok(Json(store::approval(&*app.client().await?, &person, &id(&request)?).await?).into_response())
 }
 
-async fn answer(State(app): Shared, Extension(person): Extension<Person>, Path(request): Path<String>, body: Result<Bytes, BytesRejection>) -> Answer {
-    let reply = match parse::<Reply>(body).and_then(|(_, b)| note(&b.reply)) {
-        Ok(reply) => reply,
+async fn answer(
+    State(app): Shared,
+    Extension(person): Extension<Person>,
+    Path(request): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Answer {
+    let (signer, reply) = match parse::<Reply>(body).and_then(|(raw, b)| Ok((caller(&headers, &method, &uri, &raw), note(&b.reply)?))) {
+        Ok(signed) => signed,
         Err(response) => return Ok(response),
     };
-    store::settle(&mut *app.client().await?, &person, &id(&request)?, Some(&reply)).await?;
+    store::settle(&mut *app.client().await?, &person, signer.as_deref(), &id(&request)?, Some(&reply)).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-async fn decline(State(app): Shared, Extension(person): Extension<Person>, Path(request): Path<String>) -> Answer {
-    store::settle(&mut *app.client().await?, &person, &id(&request)?, None).await?;
+async fn decline(State(app): Shared, Extension(person): Extension<Person>, Path(request): Path<String>, method: Method, uri: Uri, headers: HeaderMap) -> Answer {
+    let signer = caller(&headers, &method, &uri, b"");
+    store::settle(&mut *app.client().await?, &person, signer.as_deref(), &id(&request)?, None).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn cancel(State(app): Shared, Extension(person): Extension<Person>, Path(request): Path<String>) -> Answer {
     if let Ok(request) = id(&request) {
-        store::cancel(&*app.client().await?, &person.subject, &request).await?;
+        store::cancel(&*app.client().await?, &person, &request).await?;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -338,9 +357,32 @@ async fn export(State(app): Shared, Extension(person): Extension<Person>) -> Ans
     Ok(Json(store::export(&mut *app.client().await?, &person.subject).await?).into_response())
 }
 
-async fn delete_account(State(app): Shared, Extension(person): Extension<Person>) -> Answer {
-    store::delete(&mut *app.client().await?, &person.subject, false).await?;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteBody {
+    revision: String,
+}
+
+/// With an empty body from someone who has just signed in, or signed by a listed device for the revision it has seen.
+async fn delete_box(State(app): Shared, Extension(person): Extension<Person>, method: Method, uri: Uri, headers: HeaderMap, body: Result<Bytes, BytesRejection>) -> Answer {
+    let signed = match body {
+        Ok(body) if body.is_empty() => None,
+        body => match parse::<DeleteBody>(body) {
+            Ok((raw, body)) => Some((caller(&headers, &method, &uri, &raw).ok_or(Refusal::NotAWriter)?, id(&body.revision)?)),
+            Err(response) => return Ok(response),
+        },
+    };
+    store::delete_box(&mut *app.client().await?, &person, signed.as_ref().map(|(key, revision)| (key.as_slice(), revision.as_slice()))).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn deleted_boxes(State(app): Shared, Extension(person): Extension<Person>) -> Answer {
+    Ok(Json(store::deleted_boxes(&mut *app.client().await?, &person.subject).await?).into_response())
+}
+
+async fn put_back(State(app): Shared, Extension(person): Extension<Person>, Path(revision): Path<String>, method: Method, uri: Uri, headers: HeaderMap) -> Answer {
+    let signer = caller(&headers, &method, &uri, b"");
+    Ok(Json(store::put_back(&mut *app.client().await?, &person, signer.as_deref(), &id(&revision)?).await?).into_response())
 }
 
 async fn delete_person(State(app): Shared, Path(subject): Path<String>, headers: HeaderMap) -> Answer {
@@ -358,6 +400,6 @@ async fn delete_person(State(app): Shared, Path(subject): Path<String>, headers:
     if subject.is_empty() || subject.len() > 128 {
         return Ok(bad_request());
     }
-    store::delete(&mut *app.client().await?, &subject, true).await?;
+    store::erase(&mut *app.client().await?, &subject).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

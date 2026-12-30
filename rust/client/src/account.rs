@@ -161,6 +161,14 @@ pub(crate) fn command(inner: &Inner, op: &Value) -> Value {
                 return inner.account_run_on(&op, Some(state));
             }
         }
+        "box.read" => {
+            let reply = inner.account_run(&op);
+            // The box there is not this list's any more: somebody deleted it and made another, or this device came off.
+            if let Some(why) = reply["error"].as_str().filter(|e| matches!(*e, "not_listed" | "other_list" | "cannot_open")) {
+                phone::emit(inner, Area::Account, "", "box_lost", 0, json!({"why": why}));
+            }
+            return reply;
+        }
         "start" | "join.start" => *inner.account.restoring.lock().unwrap() = None,
         _ => {}
     }
@@ -208,8 +216,7 @@ impl Inner {
                 if ticks % LOOK_EVERY == 0 {
                     inner.account_ask_host_to_look();
                 }
-                // Once an hour: a new recovery key that has been on show for long enough settles here.
-                // Every minute while joining, which ends after ten.
+                // Once an hour: what is kept for a month ends here. Every minute while joining, which ends after ten.
                 let joining = *inner.account.mode.lock().unwrap() == "joining";
                 if (joining || ticks % 60 == 0) && inner.account_shows() {
                     inner.account_run(&json!({"op": "status"}));
@@ -393,17 +400,18 @@ impl Inner {
         let peer = |v: &Value| Some((v["deviceId"].as_str()?.to_string(), v["key"].as_str()?.to_string()));
         for (id, key) in list("removed").iter().filter_map(peer) {
             // With this very key: a device paired again since then has another one.
-            if self.account_device(&id).is_some_and(|d| d.identity_key == key) {
+            if self.account_device(&id).is_some_and(|d| d.identity_key == key && !d.waiting()) {
                 self.drop_device(&id);
             }
         }
         let members: Vec<Value> = list("members").into_iter().filter(|m| m["self"] != true).collect();
-        let waiting: Vec<(String, String)> = list("waiting").iter().filter_map(peer).collect();
+        let waiting: Vec<(String, String, &str)> = list("waiting").iter().filter_map(|w| Some((peer(w)?, if w["why"] == "removed" { "removed" } else { "waiting" }))).map(|((id, key), mark)| (id, key, mark)).collect();
         *self.account.waits.lock().unwrap() = list("waiting").iter().filter_map(|w| Some((w["deviceId"].as_str()?.to_string(), w["platform"].as_str()?.to_string()))).collect();
-        let named: HashSet<String> = members.iter().filter_map(peer).chain(waiting.iter().cloned()).map(|(id, _)| id).collect();
+        let named: HashSet<String> = members.iter().filter_map(peer).map(|(id, _)| id).collect();
         let marked: Vec<(String, String)> = self.trust.lock().unwrap().all().iter().filter_map(|d| Some((d.device_id.clone(), d.account.clone()?))).collect();
         for (id, mark) in marked.into_iter().filter(|(id, _)| !named.contains(id)) {
-            if mark == "device" {
+            // Told apart from a listed device: one that was asked to a new list is only that until it has said yes.
+            if mark == "device" || waiting.iter().any(|(w, _, as_)| *w == id && *as_ == mark) {
                 continue;
             }
             if mark == "code" {
@@ -456,9 +464,9 @@ impl Inner {
             }
         }
         self.account.differs.lock().unwrap().retain(|id, key| members.iter().any(|m| m["deviceId"] == id.as_str() && m["key"] == key.as_str()) && self.account_device(id).is_some_and(|d| d.identity_key != *key));
-        for (id, key) in waiting {
+        for (id, key, mark) in waiting {
             if self.account_device(&id).is_none() {
-                let d = json!({"deviceId": id, "name": "", "identityKey": key, "protocol": 2, "pairedAtMs": now_ms(), "account": "waiting"});
+                let d = json!({"deviceId": id, "name": "", "identityKey": key, "protocol": 2, "pairedAtMs": now_ms(), "account": mark});
                 self.account_put(serde_json::from_value(d).expect("a record"));
                 self.ensure_loop(&id);
             }
@@ -703,6 +711,7 @@ impl Inner {
                 if checks.is_empty() {
                     // This one waits: a computer that can check it is one of these.
                     for id in me.waiting_devices() {
+                        // Nothing for one that is only told it is off.
                         me.try_addresses(&id, &addrs);
                     }
                 }

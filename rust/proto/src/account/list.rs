@@ -1,120 +1,81 @@
-//! The signed list: which entries count, who is listed, and which box key and recovery key are in force
-//! (docs/protocol.md "Who is listed").
+//! Who is on the list (docs/protocol.md "Who is listed"). The promises it keeps are there too, and
+//! `hostile.rs` checks them on random hostile histories.
 //!
-//! Two devices can change the list at once, so it is a set of entries and not a chain. Every entry names the newest ones its
-//! signer had, and everything they lead back to is what the signer had **seen**. Two lists merge into their union, and
-//! [List::evaluate] reads the same answer from the same set on every device, whatever order the entries came in.
+//! A list is a **set** of signed entries under one root. Nothing depends on the order they came in, on a clock, or on what
+//! a signer says it knew, because a stolen device says what suits it. [List::evaluate] reads the set:
 //!
-//! Three steps keep that free of circles. Whether an entry was *allowed* is worked out once, from what it had seen, so nothing
-//! that comes later changes it. Removals act on that alone. Everything else then *counts* only if it rests on entries that
-//! count, starting from the first one.
+//! 1. **Ever**: the devices that a chain of adds leads to from the root, removals not looked at. What any of them removes is
+//!    removed, for good. So a removal can never be argued away, not even by removing whoever signed it.
+//! 2. **Placed**: the same, but nothing a removed device signed leads on, unless every removal of it names that very entry.
+//! 3. **Members** are placed and not removed.
+//!
+//! More entries by a removed device, or by anybody only it brought, can therefore only take devices off. They never put one on.
+//! What does not matter to the answer is dropped again ([List::settle]), so a device cannot fill the list for others either.
 
-use super::entry::{Body, Device, Entry, Fields, Id, NewKey, Platform, Reader, RecoveryKeys, Signer, Via, MAX_PREV};
+use super::entry::{hash, Device, Entry, Fields, Id, Platform, Reader, RecoveryKeys};
 use super::{Fault, FULL_LIST, MAX_DEVICES, MAX_LIST};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-/// A set of positions in the list. The smallest entry is over 130 bytes, so 256 hold any list of [MAX_LIST] bytes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Bits([u64; 4]);
+/// How long a chain of adds may be. An honest one grows by one when a device added by the newest one replaces the oldest.
+const MAX_DEPTH: usize = 8;
+/// Devices with a place, the removed ones included. A new list with the recovery key starts from nothing again.
+const MAX_PLACES: usize = 48;
+/// Removals of devices without a place that are kept, for each device that signed them, and for all those together that a
+/// device brought and that have no place themselves any more.
+const MAX_LOOSE: usize = 16;
+const MAX_LOOSE_FALLEN: usize = 4;
+/// How many different `keep`s the removals of one device can have before nothing of it stays.
+const MAX_KEEPS: usize = 2;
+/// Roots kept, for a device that missed some.
+const MAX_ROOTS: usize = 8;
 
-const MAX_ENTRIES: usize = 256;
-
-impl Bits {
-    fn set(&mut self, i: usize) {
-        self.0[i / 64] |= 1 << (i % 64);
-    }
-    fn has(&self, i: usize) -> bool {
-        self.0[i / 64] >> (i % 64) & 1 == 1
-    }
-    fn join(&mut self, other: &Bits) {
-        for (a, b) in self.0.iter_mut().zip(other.0) {
-            *a |= b;
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-struct Node {
-    entry: Entry,
-    /// Everything the signer had seen.
-    past: Bits,
-    /// The entry its signer stands on: the one that listed the device, or that set the recovery key.
-    stands_on: Option<usize>,
-    /// The device that signed it, and the device it lists, as removals name them. Kept, because the rules ask often.
-    signer: Option<Id>,
-    lists: Option<Id>,
-    /// It waits for another entry: an add over Tailscale for a computer's check, a recovery key made beside an older one
-    /// for another device to settle it.
-    pending: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Via {
+    /// The first device of this root.
+    Start,
+    Account,
+    Tailscale,
+    Recovery,
 }
 
 /// A listed or waiting device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     pub device: Device,
-    /// The entry that put it on the list: what its own entries name as their signer.
-    pub entry: Id,
+    /// Its membership ([Device::member]).
+    pub id: Id,
     pub at: u64,
-    pub via: Option<Via>,
-    /// The device that signed the entry. None for the first device and for the recovery key.
+    pub via: Via,
+    /// The membership that added it. None for the first device and for the recovery key.
     pub by: Option<Id>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Recovery {
-    /// The entry that set it: what an entry it signs names as its signer.
-    pub entry: Id,
-    pub keys: RecoveryKeys,
-    /// The device that made it.
-    pub by: Option<Id>,
-    /// New: an older one still works beside it.
-    pub unsettled: bool,
 }
 
 /// What the list says now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct View {
-    /// By device ID, one for each device.
+    /// By device ID.
     pub members: Vec<Member>,
     /// Added over Tailscale and not checked yet. Not listed.
     pub waiting: Vec<Member>,
-    /// Put on the list once and not there now.
-    pub removed: Vec<Device>,
-    /// Devices with one ID and different keys: listed by nobody until one is removed.
-    pub clashing: Vec<Device>,
-    /// Usually one. Two when two devices each made one at the same time.
-    pub recovery: Vec<Recovery>,
-    pub key: Option<NewKey>,
-    /// False when a removal was not seen by whoever made the key: the removed device may hold it.
-    pub key_clean: bool,
-    /// Every entry that lists a device now, with that device. A device added twice at once has two.
-    pub entries: Vec<(Id, Device)>,
+    /// Taken off, with their memberships.
+    pub removed: Vec<(Id, Device)>,
+    pub recovery: Option<RecoveryKeys>,
+    pub root: Id,
+    /// Stands for the root and everybody taken off: a box key is good for exactly one of these.
+    pub out: Id,
     /// The latest `at`, for showing.
     pub last_change: u64,
 }
 
 impl View {
-    /// The device an entry lists now. Once an entry is taken off it never lists anyone again.
-    pub fn listed_by(&self, entry: &Id) -> Option<&Device> {
-        self.entries.iter().find(|(id, _)| id == entry).map(|(_, d)| d)
+    pub fn member(&self, id: &Id) -> Option<&Member> {
+        self.members.iter().find(|m| m.id == *id)
     }
 
-    pub fn member(&self, target: &Id) -> Option<&Member> {
-        self.members.iter().find(|m| m.device.target() == *target)
+    /// The membership of the device with this ID and identity key, whichever time it joined.
+    pub fn device(&self, id: &[u8; 16], key: &[u8; 65]) -> Option<&Member> {
+        self.members.iter().find(|m| m.device.is(id, key))
     }
-}
-
-struct Counted {
-    scope: Vec<usize>,
-    counted: Bits,
-    /// Positions of the entries that list a device now, and of those that wait.
-    live: Vec<usize>,
-    clash: Vec<usize>,
-    waiting: Vec<usize>,
-    recovery: Vec<usize>,
-    unsettled: Vec<usize>,
-    key: Option<usize>,
-    key_clean: bool,
 }
 
 /// What another copy was, next to this one.
@@ -137,64 +98,185 @@ impl Relation {
     }
 }
 
+type Set = BTreeMap<Id, Entry>;
+
 #[derive(Clone, Debug)]
 pub struct List {
-    /// The ID of its first entry ever, which names it. Kept when a clean list drops that entry.
+    /// The ID of its first root ever, which names it. Kept when it is started again.
     pub first: Id,
-    nodes: Vec<Node>,
+    /// The present root last, the ones before it as far back as they are kept.
+    roots: Vec<Entry>,
+    entries: Set,
 }
 
-/// Reads a list's bytes without judging them: its ID and its entries.
-pub fn read(blob: &[u8]) -> Result<(Id, Vec<Entry>), Fault> {
-    if blob.len() > 32 + MAX_LIST {
+/// The rules' reading of a set. Devices by membership.
+struct Read<'a> {
+    devices: HashMap<Id, &'a Entry>,
+    /// Steps from the root, and the add (and check) of the shortest way there.
+    ever: HashMap<Id, (usize, Vec<Id>)>,
+    /// Who is removed, by which entries.
+    gone: HashMap<Id, Vec<&'a Entry>>,
+    placed: HashSet<Id>,
+    waiting: HashSet<Id>,
+    /// The adds and checks that give those places.
+    good: BTreeSet<Id>,
+    /// Removals of devices that have no place just now. Kept, so that such a device does not come back with an add nobody
+    /// here has heard of yet.
+    loose: BTreeSet<Id>,
+}
+
+impl Read<'_> {
+    fn has_place(&self, id: &Id) -> bool {
+        self.placed.contains(id) || self.waiting.contains(id)
+    }
+
+    fn places(&self) -> usize {
+        self.placed.len() + self.waiting.len()
+    }
+}
+
+fn device_of(e: &Entry) -> &Device {
+    e.fields.device().expect("brings a device")
+}
+
+fn brought(e: &Entry) -> Id {
+    e.brings.expect("brings a device")
+}
+
+/// Reads a list's bytes without judging them: its ID, its roots and its entries, each once.
+pub fn read(blob: &[u8]) -> Result<(Id, Vec<Entry>, Vec<Entry>), Fault> {
+    read_after(blob, &[])
+}
+
+/// The same, by one that has checked `known` before.
+fn read_after(blob: &[u8], known: &[Entry]) -> Result<(Id, Vec<Entry>, Vec<Entry>), Fault> {
+    if blob.len() > 32 + 2 * MAX_LIST {
         return Err(Fault::Invalid);
     }
     let mut r = Reader(blob);
     let first = r.array()?;
-    let mut entries = Vec::new();
+    let (mut roots, mut entries): (Vec<Entry>, Set) = (vec![], Set::new());
     while !r.0.is_empty() {
-        entries.push(Entry::read(&mut r)?);
-        if entries.len() > MAX_ENTRIES {
-            return Err(Fault::Invalid);
+        let e = Entry::read(&mut r, &roots.last().map(|z| z.id).unwrap_or_default())?;
+        if e.fields.root() {
+            // The roots come first, each naming the one before.
+            if !entries.is_empty() || roots.len() >= MAX_ROOTS || roots.last().is_some_and(|z| !matches!(&e.fields, Fields::Reset { before, .. } if *before == z.id)) {
+                return Err(Fault::Invalid);
+            }
+            roots.push(e);
+        } else {
+            entries.insert(e.id, e);
         }
     }
-    Ok((first, entries))
+    // Each later root by the recovery key of the one before it.
+    let new = |z: &Entry| !known.contains(z);
+    let follow = roots.windows(2).all(|w| !(new(&w[0]) || new(&w[1])) || w[0].fields.recovery().is_some_and(|k| w[1].signed_by_recovery(&[0; 32], &k.sign)));
+    if roots.is_empty() || !follow || !roots.iter().all(|z| !new(z) || z.stands()) {
+        return Err(Fault::Invalid);
+    }
+    Ok((first, roots, entries.into_values().collect()))
+}
+
+/// Of removals that say the same, the one with the lowest ID.
+fn trim(set: &mut Set) {
+    let mut seen: HashSet<(Id, Id, Vec<Id>)> = HashSet::new();
+    set.retain(|_, e| match &e.fields {
+        Fields::Remove { by, member, keep } => seen.insert((*by, *member, keep.clone())),
+        _ => true,
+    });
+}
+
+/// Everybody a round of adds leads to. `leads(by, entry)`: whether that entry of `by` counts.
+fn reach(root: Id, set: &Set, rounds: usize, checks: &HashMap<Id, Vec<(Id, Id)>>, leads: &dyn Fn(&Id, &Id) -> bool) -> HashMap<Id, (usize, Vec<Id>)> {
+    let mut found: HashMap<Id, (usize, Vec<Id>)> = HashMap::from([(root, (0, vec![]))]);
+    let adds: Vec<(Id, Option<Id>, Id, bool)> = set
+        .values()
+        .filter_map(|e| match &e.fields {
+            Fields::Add { by, check, .. } => Some((e.id, *by, brought(e), *check)),
+            _ => None,
+        })
+        .collect();
+    for round in 1..=rounds {
+        let mut next: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
+        for (id, by, to, check) in &adds {
+            if found.contains_key(to) || next.contains_key(to) || !by.is_none_or(|by| found.contains_key(&by) && leads(&by, id)) {
+                continue;
+            }
+            if !check {
+                next.insert(*to, vec![*id]);
+            } else if let Some((c, _)) = checks.get(to).into_iter().flatten().find(|(c, by)| found.contains_key(by) && leads(by, c)) {
+                next.insert(*to, vec![*id, *c]);
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        found.extend(next.into_iter().map(|(to, why)| (to, (round, why))));
+    }
+    found
 }
 
 impl List {
-    /// A new list with its first entry.
-    pub fn start(entry: Entry) -> List {
-        let mut list = List { first: entry.id, nodes: Vec::new() };
-        list.push(entry, false);
-        list
+    pub fn start(root: Entry) -> List {
+        List { first: root.id, roots: vec![root], entries: Set::new() }
     }
 
-    /// A list this device has no earlier copy of. Its first entry (or its clean start) cannot be checked against anything,
-    /// so the caller must have the bytes from someone it trusts for that: the device whose code a person compared, or a
-    /// box the recovery key opened. Everything after it is checked as always.
+    /// A list this device has no earlier copy of. Its root cannot be checked against anything but its own recovery key, so the
+    /// caller must have the bytes from someone it trusts for that: the device whose code a person compared, or a box the
+    /// recovery key opened and a root it signed.
     pub fn anchor(blob: &[u8]) -> Result<List, Fault> {
-        let (first, entries) = read(blob)?;
-        let mut list = List { first, nodes: Vec::new() };
-        let wanted = entries.len();
-        let merged = list.take(entries, true)?;
-        // From one honest copy every entry fits. Anything left over is not a list to begin with.
-        if list.nodes.is_empty() || merged.taken != wanted {
+        let (first, roots, entries) = read(blob)?;
+        let root = roots.last().expect("one").clone();
+        let ok = match &root.fields {
+            // A first root signs for itself. Of a later one, its own recovery key's word is all there is to see.
+            Fields::Start { device, .. } => root.id == first && root.signed_by_device(&[0; 32], &device.key),
+            _ => true,
+        };
+        if !ok {
             return Err(Fault::Invalid);
         }
+        let mut list = List { first, roots, entries: Set::new() };
+        list.take(entries)?;
         Ok(list)
     }
 
-    /// Takes what `blob` has and this list has not. Nothing here is ever dropped because the other copy lacks it.
+    /// This device's own stored list. It was checked when it came, so it is only read: no limit and no rule can shut a
+    /// device out of what it already has.
+    pub fn load(blob: &[u8]) -> Result<List, Fault> {
+        let mut r = Reader(blob);
+        let first = r.array()?;
+        let (mut roots, mut entries): (Vec<Entry>, Set) = (vec![], Set::new());
+        while !r.0.is_empty() {
+            let e = Entry::read(&mut r, &roots.last().map(|z| z.id).unwrap_or_default())?;
+            if e.fields.root() { roots.push(e) } else { drop(entries.insert(e.id, e)) }
+        }
+        if roots.is_empty() { Err(Fault::Invalid) } else { Ok(List { first, roots, entries }) }
+    }
+
+    /// Takes what `blob` has and this list has not.
     pub fn merge(&mut self, blob: &[u8]) -> Result<Relation, Fault> {
-        let (first, entries) = read(blob)?;
+        let (first, roots, entries) = read_after(blob, &self.roots)?;
         if first != self.first {
             return Err(Fault::OtherList);
         }
-        let theirs: HashSet<Id> = entries.iter().map(|e| e.id).collect();
-        let merged = self.take(entries, false)?;
-        // After taking, what is here and not there. A clean list may have dropped the rest.
-        let behind = self.nodes.iter().any(|n| !theirs.contains(&n.entry.id));
-        Ok(match (merged.taken > 0, behind) {
+        let mine = self.root().id;
+        let before = self.ids();
+        let theirs: HashSet<Id> = roots.last().map(|z| z.id).into_iter().chain(entries.iter().map(|e| e.id)).collect();
+        if roots.last().is_some_and(|z| z.id == mine) {
+            self.take(entries)?;
+        } else if let Some(i) = roots.iter().position(|z| matches!(&z.fields, Fields::Reset { before, .. } if *before == mine)) {
+            // Started again with the recovery key, once or more. Only that key is asked, and nothing in here is.
+            if !self.root().fields.recovery().is_some_and(|k| roots[i].signed_by_recovery(&[0; 32], &k.sign)) {
+                return Err(Fault::OtherList);
+            }
+            (self.roots, self.entries) = (roots, Set::new());
+            self.take(entries)?;
+        } else if !self.roots.iter().any(|z| roots.last().is_some_and(|t| t.id == z.id)) {
+            // Two lists begun from the same one with one recovery key. The one that is here stays.
+            return Err(Fault::Conflict);
+        }
+        let after = self.ids();
+        Ok(match (after != before, after.iter().any(|id| !theirs.contains(id))) {
             (false, false) => Relation::Same,
             (true, false) => Relation::Ahead,
             (false, true) => Relation::Behind,
@@ -203,511 +285,364 @@ impl List {
     }
 
     pub fn encode(&self) -> Vec<u8> {
+        self.encoded(self.entries.values())
+    }
+
+    fn encoded<'a>(&'a self, entries: impl Iterator<Item = &'a Entry>) -> Vec<u8> {
         let mut out = self.first.to_vec();
-        for node in &self.nodes {
-            node.entry.encode(&mut out);
-        }
+        self.roots.iter().chain(entries).for_each(|e| e.encode(&mut out));
         out
     }
 
+    /// For a device that is off the list: who is off, and what shows it. Nothing about devices that came later.
+    pub fn notice(&self) -> Vec<u8> {
+        let read = self.evaluate(&self.entries);
+        let mut show = BTreeSet::new();
+        for removal in read.gone.values().flatten() {
+            show.insert(removal.id);
+            if let Fields::Remove { by, member, .. } = &removal.fields {
+                self.way(&read, by, &mut show);
+                self.way(&read, member, &mut show);
+            }
+        }
+        self.encoded(show.iter().map(|id| &self.entries[id]))
+    }
+
+    /// The same for two lists exactly when they have the same entries.
+    pub fn digest(&self) -> Id {
+        let ids = self.ids();
+        hash(b"bridgey-account-state-v1\0", &ids.iter().map(|id| &id[..]).collect::<Vec<_>>())
+    }
+
     pub fn len(&self) -> usize {
-        self.nodes.len()
+        self.entries.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty()
+        self.entries.is_empty()
     }
 
-    pub fn has(&self, id: &Id) -> bool {
-        self.index(id).is_some()
-    }
-
-    /// The newest entries: what the next one names. Two lists are the same exactly when these are.
-    pub fn heads(&self) -> Vec<Id> {
-        let root = self.newest_reset(&self.all());
-        let mut seen = Bits::default();
-        for node in &self.nodes {
-            seen.join(&node.past);
-        }
-        let mut heads: Vec<Id> = (0..self.nodes.len())
-            .filter(|i| !seen.has(*i) && root.is_none_or(|z| *i == z || self.nodes[*i].past.has(z)))
-            .map(|i| self.nodes[i].entry.id)
-            .collect();
-        heads.sort_unstable();
-        heads
+    pub fn root(&self) -> &Entry {
+        self.roots.last().expect("never empty")
     }
 
     pub fn view(&self) -> View {
-        let all = self.all();
-        let c = self.evaluate(&all);
-        let device = |i: usize| self.nodes[i].entry.body.fields.device().expect("lists a device");
-        let member = |i: &usize| {
-            let node = &self.nodes[*i];
-            Member {
-                device: device(*i).clone(),
-                entry: node.entry.id,
-                at: node.entry.body.at,
-                via: if let Fields::Add { via, .. } = node.entry.body.fields { Some(via) } else { None },
-                by: node.signer.filter(|_| matches!(node.entry.body.signer, Signer::Device(_))),
-            }
+        let read = self.evaluate(&self.entries);
+        let member = |id: &Id| {
+            let e = read.devices[id];
+            // The add that gives the place now, the first of them; the root has none.
+            let add = self.entries.values().filter(|a| read.good.contains(&a.id)).find(|a| a.brings == Some(*id)).unwrap_or(e);
+            let (via, by) = match &add.fields {
+                Fields::Add { by: None, .. } => (Via::Recovery, None),
+                Fields::Add { by, check, .. } => (if *check { Via::Tailscale } else { Via::Account }, *by),
+                _ => (Via::Start, None),
+            };
+            Member { device: device_of(add).clone(), id: *id, at: add.at, via, by }
         };
-        let once = |list: &[usize]| {
-            let mut out: Vec<Member> = list.iter().map(member).collect();
-            // Listed twice: the entry that had seen the other (a device that came back with new keys), else the lower ID (two
-            // devices added it at once). The same one everywhere.
-            let replaced = |m: &Member| list.iter().any(|i| self.nodes[*i].lists == Some(m.device.target()) && self.index(&m.entry).is_some_and(|old| self.nodes[*i].past.has(old)));
-            out.sort_by_cached_key(|m| (m.device.id, replaced(m), m.entry));
-            out.dedup_by_key(|m| m.device.id);
+        let sorted = |ids: Vec<&Id>| {
+            let mut out: Vec<Member> = ids.into_iter().map(member).collect();
+            out.sort_by_key(|m| (m.device.id, m.id));
             out
         };
-        let members = once(&c.live);
-        let mut waiting = once(&c.waiting);
-        waiting.retain(|w| !members.iter().any(|m| m.device.target() == w.device.target()));
-        let mut removed: Vec<Device> = Vec::new();
-        for node in &self.nodes {
-            if let Some(d) = node.entry.body.fields.device() {
-                let t = d.target();
-                if ![&members, &waiting].iter().any(|l| l.iter().any(|m| m.device.target() == t)) && !removed.iter().any(|r| r.target() == t) {
-                    removed.push(d.clone());
-                }
-            }
-        }
-        // In an order of their own, not the one they came in: every device shows the same.
-        removed.sort_by_key(Device::target);
-        let mut clashing: Vec<Device> = c.clash.iter().map(|i| device(*i).clone()).collect();
-        clashing.sort_by_key(Device::target);
-        let mut recovery: Vec<Recovery> = c
-            .recovery
-            .iter()
-            .map(|i| Recovery { entry: self.nodes[*i].entry.id, keys: *self.nodes[*i].entry.body.fields.recovery().expect("sets a key"), by: self.nodes[*i].signer, unsettled: c.unsettled.contains(i) })
-            .collect();
-        recovery.sort_by_key(|r| r.entry);
-        let mut entries: Vec<(Id, Device)> = c.live.iter().map(|i| (self.nodes[*i].entry.id, device(*i).clone())).collect();
-        entries.sort_by_key(|(id, _)| *id);
+        let loose = read.loose.iter().filter_map(|e| match &self.entries[e].fields {
+            Fields::Remove { member, .. } => Some(member),
+            _ => None,
+        });
+        let off: BTreeSet<&Id> = read.gone.keys().filter(|id| read.has_place(id)).chain(loose).collect();
+        let removed: Vec<(Id, Device)> = off.into_iter().map(|id| (*id, device_of(read.devices[id]).clone())).collect();
+        let root = self.root();
+        let out: Vec<&[u8]> = std::iter::once(&root.id[..]).chain(removed.iter().map(|(id, _)| &id[..])).collect();
         View {
-            members,
-            waiting,
+            members: sorted(read.placed.iter().filter(|id| !read.gone.contains_key(*id)).collect()),
+            waiting: sorted(read.waiting.iter().filter(|id| !read.gone.contains_key(*id)).collect()),
+            recovery: root.fields.recovery().copied(),
+            root: root.id,
+            out: hash(b"bridgey-account-out-v1\0", &out),
+            last_change: self.entries.values().map(|e| e.at).chain([root.at]).max().unwrap_or(0),
             removed,
-            clashing,
-            recovery,
-            key: c.key.and_then(|i| self.nodes[i].entry.body.fields.new_key()),
-            key_clean: c.key_clean,
-            entries,
-            last_change: self.nodes.iter().map(|n| n.entry.body.at).max().unwrap_or(0),
         }
     }
 
-    pub fn next_epoch(&self) -> u32 {
-        self.highest_epoch(&self.all()).saturating_add(1)
+    /// Who would fall with a device if only `keep` of what it added stayed.
+    pub fn falls_with(&self, member: &Id, keep: Vec<Id>) -> Vec<Member> {
+        let now = self.view();
+        let mut without = self.clone();
+        // Unsigned and never kept: only to see.
+        let e = Entry::new(&now.root, 0, Fields::Remove { by: brought(self.root()), member: *member, keep }, |_| vec![0]);
+        without.entries.insert(e.id, e);
+        let then = without.view();
+        // One whose check goes with it is not listed any more either.
+        let listed = now.members.iter().filter(|m| then.member(&m.id).is_none());
+        let waiting = now.waiting.iter().filter(|m| !then.members.iter().chain(&then.waiting).any(|t| t.id == m.id));
+        listed.chain(waiting).filter(|m| m.id != *member).cloned().collect()
     }
 
-    /// Signs and adds an entry that has seen everything here. The same rules as for one that comes in, plus the limits
-    /// that only apply to making one.
-    pub fn append(&mut self, signer: Signer, at: u64, fields: Fields, sign: impl FnOnce(&[u8]) -> Vec<u8>) -> Result<Id, Fault> {
-        if matches!(fields, Fields::Add { .. }) {
-            let v = self.view();
-            if v.members.len() + v.waiting.len() >= MAX_DEVICES {
-                return Err(Fault::TooMany);
-            }
-            if self.size() >= FULL_LIST {
-                return Err(Fault::Full);
-            }
+    /// What `member` signed that gives somebody a place, with the device it is about: what a removal of it can keep.
+    pub fn signed_by(&self, member: &Id) -> Vec<(Id, Id)> {
+        let read = self.evaluate(&self.entries);
+        let about = |id: &Id| match &self.entries[id].fields {
+            Fields::Add { by: Some(by), .. } if by == member => Some((*id, brought(&self.entries[id]))),
+            Fields::Check { by, member: to } if by == member => Some((*id, *to)),
+            _ => None,
+        };
+        read.good.iter().filter_map(about).filter(|(_, to)| to != member).collect()
+    }
+
+    /// Whether adding one more would leave this list with room to work.
+    pub fn room(&self, by: Option<&Id>) -> Result<(), Fault> {
+        let read = self.evaluate(&self.entries);
+        let v = self.view();
+        if v.members.len() + v.waiting.len() >= MAX_DEVICES {
+            return Err(Fault::TooMany);
         }
-        let mut prev = self.heads();
-        prev.truncate(MAX_PREV);
-        let entry = Entry::new(Body { signer, at, prev, fields }, sign);
-        let id = entry.id;
-        if self.size() + entry.encoded_len() > MAX_LIST || self.nodes.len() >= MAX_ENTRIES {
+        let deep = by.is_some_and(|by| read.ever.get(by).is_none_or(|(steps, _)| *steps >= MAX_DEPTH));
+        if deep || self.size() >= FULL_LIST || read.places() + 4 > MAX_PLACES {
             return Err(Fault::Full);
         }
-        let (past, _) = self.past_of(&entry);
-        let pending = self.allowed(&entry, &past).ok_or(Fault::NotListed)?;
-        self.push(entry, pending);
-        self.prune();
-        Ok(id)
+        Ok(())
+    }
+
+    /// Short names of the entries, to see later that a copy has lost some.
+    pub fn marks(&self) -> BTreeSet<String> {
+        self.ids().iter().map(|id| crate::b64::url_encode(&id[..6])).collect()
+    }
+
+    /// Adds an entry this device just signed.
+    pub fn put(&mut self, entry: Entry) {
+        self.entries.insert(entry.id, entry);
+        self.settle();
+    }
+
+    /// Starts again from this list with a root its recovery key signed. Asks nothing of the old entries.
+    pub fn restart(&mut self, root: Entry) {
+        self.roots.push(root);
+        if self.roots.len() > MAX_ROOTS {
+            self.roots.remove(0);
+        }
+        self.entries.clear();
     }
 
     // The rest is private.
 
-    fn all(&self) -> Bits {
-        let mut all = Bits::default();
-        (0..self.nodes.len()).for_each(|i| all.set(i));
-        all
+    fn ids(&self) -> BTreeSet<Id> {
+        self.entries.keys().copied().chain([self.root().id]).collect()
     }
 
     fn size(&self) -> usize {
-        self.nodes.iter().map(|n| n.entry.encoded_len()).sum()
+        self.entries.values().map(Entry::encoded_len).sum()
     }
 
-    fn index(&self, id: &Id) -> Option<usize> {
-        self.nodes.iter().position(|n| n.entry.id == *id)
-    }
-
-    /// What the entry had seen of this list, and whether every entry it names is here.
-    fn past_of(&self, entry: &Entry) -> (Bits, bool) {
-        let (mut past, mut complete) = (Bits::default(), true);
-        for id in &entry.body.prev {
-            match self.index(id) {
-                Some(i) => {
-                    past.set(i);
-                    past.join(&self.nodes[i].past);
-                }
-                None => complete = false,
+    /// Checks signatures and takes the entries. A bad one is left out by itself.
+    fn take(&mut self, entries: Vec<Entry>) -> Result<(), Fault> {
+        let root = self.root().id;
+        let recovery = self.root().fields.recovery().copied();
+        // A membership is a hash of the device's keys, so whoever names a device cannot give it another key.
+        let mut keys: HashMap<Id, [u8; 65]> = HashMap::from([(brought(self.root()), device_of(self.root()).key)]);
+        for e in self.entries.values().chain(&entries) {
+            if let Fields::Add { device, .. } = &e.fields {
+                keys.insert(brought(e), device.key);
             }
         }
-        (past, complete)
-    }
-
-    fn push(&mut self, entry: Entry, pending: bool) {
-        let (past, _) = self.past_of(&entry);
-        let stands_on = match entry.body.signer {
-            Signer::Itself => None,
-            Signer::Device(id) | Signer::Recovery(id) => self.index(&id),
-        };
-        let signer = match entry.body.signer {
-            Signer::Itself => entry.body.fields.device().map(Device::target),
-            Signer::Device(_) => stands_on.and_then(|i| self.nodes[i].lists),
-            Signer::Recovery(_) => None,
-        };
-        let lists = entry.body.fields.device().map(Device::target);
-        self.nodes.push(Node { entry, past, stands_on, signer, lists, pending });
-    }
-
-    /// Once a clean list is here, the old entries say nothing any more. Earlier clean starts stay, for a device that missed one.
-    fn prune(&mut self) {
-        let Some(z) = self.newest_reset(&self.all()) else { return };
-        let keep: Vec<(Entry, bool)> = self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(i, n)| *i == z || n.past.has(z) || is_reset(&n.entry))
-            .map(|(_, n)| (n.entry.clone(), n.pending))
-            .collect();
-        if keep.len() < self.nodes.len() {
-            self.nodes.clear();
-            for (entry, pending) in keep {
-                self.push(entry, pending);
-            }
-        }
-    }
-
-    fn newest_reset(&self, mask: &Bits) -> Option<usize> {
-        // Clean starts follow one another (`take` refuses any other), so the highest epoch is the newest.
-        (0..self.nodes.len()).filter(|i| mask.has(*i) && is_reset(&self.nodes[*i].entry)).max_by_key(|i| self.nodes[*i].entry.body.fields.new_key().map(|k| k.epoch))
-    }
-
-    fn highest_epoch(&self, mask: &Bits) -> u32 {
-        (0..self.nodes.len()).filter(|i| mask.has(*i)).filter_map(|i| self.nodes[i].entry.body.fields.new_key()).map(|k| k.epoch).max().unwrap_or(0)
-    }
-
-    /// The rules of the module's head comment, over the entries in `mask` (which holds everything its entries had seen).
-    fn evaluate(&self, mask: &Bits) -> Counted {
-        let n = &self.nodes;
-        let root = self.newest_reset(mask);
-        let scope: Vec<usize> = (0..n.len()).filter(|i| mask.has(*i) && root.is_none_or(|z| *i == z || n[*i].past.has(z))).collect();
-        let lists = |i: usize| n[i].lists;
-        let removes = |i: usize| if let Fields::Remove { target, .. } = &n[i].entry.body.fields { Some(*target) } else { None };
-        let removals: Vec<usize> = scope.iter().copied().filter(|i| removes(*i).is_some()).collect();
-        let seen = |by: usize, what: usize| n[by].past.has(what);
-
-        // A removal acts on what had not seen it. The exception: its signer had been removed itself, and whoever signed `what`
-        // knew that while the remover did not. Otherwise a stolen device could take others off again and again.
-        let acts_on = |r: usize, what: usize| {
-            let outdated = !seen(r, what) && removals.iter().any(|q| seen(what, *q) && removes(*q) == n[r].signer && !seen(*q, r));
-            r != what && !seen(what, r) && !outdated
-        };
-        // Signed by a device that was removed, and not seen by the one that removed it.
-        let cancelled: Vec<bool> = (0..n.len()).map(|e| n[e].signer.is_some() && removals.iter().any(|r| removes(*r) == n[e].signer && !seen(*r, e) && acts_on(*r, e))).collect();
-        let off = |slot: usize| removals.iter().any(|r| removes(*r) == lists(slot) && acts_on(*r, slot));
-        let checked = |slot: usize, counted: &Bits| {
-            !n[slot].pending
-                || scope.iter().any(|c| matches!(&n[*c].entry.body.fields, Fields::Check { target } if Some(*target) == lists(slot)) && seen(*c, slot) && counted.has(*c))
-        };
-        let sets_recovery = |i: &usize| n[*i].entry.body.fields.recovery().is_some();
-
-        // The least set that holds itself up: an entry joins once what it stands on has. Entries that only hold each other up never do.
-        let count = |stale: &[bool]| {
-            let mut counted = Bits::default();
-            loop {
-                let before = counted;
-                for &e in &scope {
-                    let ok = counted.has(e)
-                        || Some(e) == root
-                        || match (n[e].entry.body.signer, n[e].stands_on) {
-                            (Signer::Itself, _) => true,
-                            (Signer::Device(_), Some(slot)) => counted.has(slot) && checked(slot, &counted) && !cancelled[e],
-                            (Signer::Recovery(_), Some(set)) => counted.has(set) && !stale[e],
-                            _ => false,
-                        };
-                    if ok {
-                        counted.set(e);
-                    }
-                }
-                if counted == before {
-                    return counted;
-                }
-            }
-        };
-        let first = count(&vec![false; n.len()]);
-        // A recovery key made by a device works beside the older one until another device settles it. A removal of its maker
-        // that had not seen it settled ends it instead.
-        let ended_by = |r: usize, key: usize| removes(r).is_some() && removes(r) == n[key].signer && acts_on(r, key);
-        let settling = |key: usize| {
-            scope.iter().copied().find(|s| {
-                matches!(&n[*s].entry.body.fields, Fields::Settle { recovery } if *recovery == n[key].entry.id) && first.has(*s) && !removals.iter().any(|r| ended_by(*r, key) && !seen(*r, *s))
-            })
-        };
-        // (old, end): from the entry `end` on, the recovery key `old` is dead.
-        let mut ends: Vec<(usize, usize)> = Vec::new();
-        let keys: Vec<usize> = scope.iter().copied().filter(|i| sets_recovery(i) && first.has(*i)).collect();
-        let mut unsettled = Vec::new();
-        for &new in &keys {
-            let settled = if n[new].pending { settling(new) } else { Some(new) };
-            if let Some(end) = settled {
-                ends.extend(keys.iter().filter(|old| seen(new, **old)).map(|old| (*old, end)));
-                // Two made at once, neither knowing of the other: one of them may be backdated. Taking its maker off ends it too.
-                let beside = keys.iter().any(|k| *k != new && n[*k].signer != n[new].signer && !seen(*k, new) && !seen(new, *k));
-                if beside && !n[new].pending {
-                    ends.extend(removals.iter().filter(|r| ended_by(**r, new)).map(|r| (new, *r)));
-                }
-            } else {
-                unsettled.push(new);
-                ends.extend(removals.iter().filter(|r| ended_by(**r, new)).map(|r| (new, *r)));
-                // Its maker's own earlier try, never settled either.
-                ends.extend(keys.iter().filter(|old| n[**old].pending && settling(**old).is_none() && n[**old].signer == n[new].signer && seen(new, **old)).map(|old| (*old, new)));
-            }
-        }
-        // Signed by a recovery key that had been replaced, without having seen that: an old key cannot backdate.
-        let stale: Vec<bool> = (0..n.len())
-            .map(|e| {
-                let by_recovery = matches!(n[e].entry.body.signer, Signer::Recovery(_));
-                by_recovery && ends.iter().any(|(old, end)| Some(*old) == n[e].stands_on && *end != e && !seen(e, *end) && !seen(*end, e))
+        let by_device = |e: &Entry, by: &Id| keys.get(by).is_some_and(|k| e.signed_by_device(&root, k));
+        let fresh: Vec<Entry> = entries
+            .into_iter()
+            .filter(|e| !self.entries.contains_key(&e.id))
+            .filter(|e| match &e.fields {
+                Fields::Add { by: None, .. } => recovery.is_some_and(|k| e.signed_by_recovery(&root, &k.sign)),
+                Fields::Add { by: Some(by), .. } | Fields::Remove { by, .. } | Fields::Check { by, .. } => by_device(e, by),
+                _ => false,
             })
             .collect();
-        let counted = count(&stale);
-
-        let slots = || scope.iter().copied().filter(|i| lists(*i).is_some() && counted.has(*i) && !off(*i));
-        let mut live: Vec<usize> = slots().filter(|i| checked(*i, &counted)).collect();
-        let id = |i: usize| n[i].entry.body.fields.device().map(|d| d.id);
-        // One device ID with two keys: neither, until one is removed.
-        let clash: Vec<usize> = live.iter().copied().filter(|a| live.iter().any(|b| id(*a) == id(*b) && lists(*a) != lists(*b))).collect();
-        live.retain(|i| !clash.contains(i));
-        let waiting = slots().filter(|i| !checked(*i, &counted)).collect();
-        let recovery: Vec<usize> = keys.iter().copied().filter(|i| counted.has(*i) && !ends.iter().any(|(old, _)| old == i)).collect();
-        let key = scope
-            .iter()
-            .copied()
-            .filter(|i| counted.has(*i))
-            .filter_map(|i| n[i].entry.body.fields.new_key().map(|k| (i, k)))
-            .max_by_key(|(_, k)| (k.epoch, std::cmp::Reverse(k.id)))
-            .map(|(i, _)| i);
-        let key_clean = key.is_some_and(|k| removals.iter().all(|r| *r == k || seen(k, *r)));
-        Counted { scope, counted, live, clash, waiting, recovery, unsettled, key, key_clean }
-    }
-
-    /// Whether the entry's signer could sign it, by what it had seen. `Some(true)`: allowed, and it waits for another entry.
-    fn allowed(&self, entry: &Entry, past: &Bits) -> Option<bool> {
-        if is_reset(entry) {
-            return Some(false);
+        if fresh.is_empty() {
+            return Ok(());
         }
-        let v = self.evaluate(past);
-        let n = &self.nodes;
-        let next = |key: &NewKey| key.epoch == self.highest_epoch(past).saturating_add(1);
-        let (device, recovery) = match entry.body.signer {
-            Signer::Itself => return None,
-            Signer::Device(id) => (self.index(&id).filter(|i| v.live.contains(i)).and_then(|i| n[i].entry.body.fields.device()), false),
-            Signer::Recovery(id) => (None, self.index(&id).is_some_and(|i| v.recovery.contains(&i))),
-        };
-        if device.is_none() && !recovery {
-            return None;
-        }
-        let was_listed = |t: &Id| v.scope.iter().any(|i| v.counted.has(*i) && n[*i].lists == Some(*t));
-        match &entry.body.fields {
-            Fields::Add { via, .. } if recovery => (*via == Via::Recovery).then_some(false),
-            Fields::Add { device: new, via } => match via {
-                Via::Account => Some(false),
-                Via::Tailscale => Some(v.live.iter().any(|i| n[*i].entry.body.fields.device().is_some_and(|d| d.platform.computer() && d.target() != new.target()))),
-                Via::Recovery => None,
-            },
-            // The first recovery key is in force at once, and so is one signed by the key it replaces.
-            Fields::Recovery { .. } => Some(!recovery && !v.recovery.is_empty()),
-            Fields::Settle { recovery: key } => {
-                let by_another = |i: &usize| n[*i].entry.id == *key && v.unsettled.contains(i) && n[*i].signer != Some(device.map(Device::target).unwrap_or_default());
-                (device.is_some() && v.recovery.iter().any(by_another)).then_some(false)
-            }
-            Fields::Remove { target, key } => {
-                let own = device?.target() == *target;
-                let key_ok = if own { key.is_none() } else { key.as_ref().is_some_and(next) };
-                (key_ok && was_listed(target)).then_some(false)
-            }
-            Fields::Check { target } => (device?.platform.computer() && device?.target() != *target && was_listed(target)).then_some(false),
-            Fields::Key { key } => (device.is_some() && next(key)).then_some(false),
-            Fields::Start { .. } | Fields::Reset { .. } => None,
-        }
-    }
-
-    fn take(&mut self, entries: Vec<Entry>, fresh: bool) -> Result<Taken, Fault> {
-        let (mut taken, mut refused_reset) = (0, None);
-        let known: HashSet<Id> = self.nodes.iter().map(|n| n.entry.id).collect();
-        let (mut resets, mut todo): (Vec<Entry>, Vec<Entry>) = entries.into_iter().filter(|e| !known.contains(&e.id)).partition(is_reset);
-        // Clean starts first, oldest first: most of the rest only makes sense after them.
-        resets.sort_by_key(|e| e.body.fields.new_key().map(|k| k.epoch));
-        // In a copy with nothing before it, a clean start whose own beginnings are gone is the beginning.
-        let has_start = todo.iter().any(|e| e.body.signer == Signer::Itself);
-        if fresh && !has_start {
-            for reset in resets.drain(..) {
-                self.push(reset, false);
-                taken += 1;
-            }
-        }
-        loop {
-            let mut progress = false;
-            let mut later = Vec::new();
-            for entry in todo.drain(..) {
-                match self.admit(&entry, fresh) {
-                    Admit::Take(pending) => {
-                        self.push(entry, pending);
-                        taken += 1;
-                        progress = true;
+        let mut all = List { first: self.first, roots: self.roots.clone(), entries: self.entries.clone() };
+        all.entries.extend(fresh.iter().map(|e| (e.id, e.clone())));
+        trim(&mut all.entries);
+        let here = self.evaluate(&self.entries);
+        let read = all.evaluate(&all.entries);
+        if read.places() > MAX_PLACES || all.size() > MAX_LIST {
+            // Somebody still listed is filling it. What takes devices off always gets in, with what shows who signed it.
+            // Past the last limit, only what takes off devices that have a place here.
+            let removals = |any: bool| {
+                let mut only = BTreeSet::new();
+                for e in all.entries.values() {
+                    if let Fields::Remove { by, member, .. } = &e.fields {
+                        if any || here.has_place(member) {
+                            only.insert(e.id);
+                            all.way(&read, by, &mut only);
+                            all.way(&read, member, &mut only);
+                        }
                     }
-                    Admit::Later => later.push(entry),
-                    Admit::Refuse => {}
+                }
+                let mut less = all.clone();
+                less.entries.retain(|id, _| self.entries.contains_key(id) || only.contains(id));
+                less.settle();
+                less
+            };
+            let less = removals(true);
+            let less = if less.size() > MAX_LIST { removals(false) } else { less };
+            self.entries = less.entries;
+            return Ok(());
+        }
+        all.settle();
+        self.entries = all.entries;
+        Ok(())
+    }
+
+    fn evaluate<'a>(&'a self, set: &'a Set) -> Read<'a> {
+        let root = brought(self.root());
+        let mut devices: HashMap<Id, &Entry> = HashMap::from([(root, self.root())]);
+        for e in set.values() {
+            if let Fields::Add { .. } = &e.fields {
+                devices.entry(brought(e)).or_insert(e);
+            }
+        }
+        // Only a computer can ask its Tailscale, and none for itself.
+        let mut checks: HashMap<Id, Vec<(Id, Id)>> = HashMap::new();
+        for e in set.values() {
+            if let Fields::Check { by, member } = &e.fields {
+                if by != member && devices.get(by).is_some_and(|e| device_of(e).platform.computer()) {
+                    checks.entry(*member).or_default().push((e.id, *by));
                 }
             }
-            todo = later;
-            if !progress && !resets.is_empty() {
-                let reset = resets.remove(0);
-                match self.admit_reset(&reset) {
-                    Ok(true) => {
-                        self.push(reset, false);
-                        self.prune();
-                        taken += 1;
-                    }
-                    Ok(false) => {}
-                    Err(e) => refused_reset = Some(e),
+        }
+        let ever = reach(root, set, MAX_DEPTH, &checks, &|_, _| true);
+        // Known to the list: somebody on it added it, checked or not.
+        let mut known: HashSet<Id> = ever.keys().copied().collect();
+        for e in set.values() {
+            if let Fields::Add { by, .. } = &e.fields {
+                if by.is_none_or(|by| ever.contains_key(&by)) {
+                    known.insert(brought(e));
                 }
-                progress = true;
-            }
-            if !progress {
-                break;
             }
         }
-        match refused_reset {
-            // Someone started clean and this device cannot tell whether they could. It keeps its own list and says so.
-            Some(e) if taken == 0 => Err(e),
-            _ => Ok(Taken { taken }),
+        let mut gone: HashMap<Id, Vec<&Entry>> = HashMap::new();
+        for e in set.values() {
+            if let Fields::Remove { by, member, .. } = &e.fields {
+                if ever.contains_key(by) && known.contains(member) {
+                    gone.entry(*member).or_default().push(e);
+                }
+            }
         }
-    }
-
-    fn admit(&self, entry: &Entry, fresh: bool) -> Admit {
-        let (past, complete) = self.past_of(entry);
-        let size = self.size() + entry.encoded_len();
-        // The last part of the room is for taking devices off and what follows from that.
-        let room = if matches!(entry.body.fields, Fields::Remove { .. } | Fields::Key { .. }) { MAX_LIST } else { (MAX_LIST + FULL_LIST) / 2 };
-        if size > room || self.nodes.len() >= MAX_ENTRIES {
-            return Admit::Refuse;
-        }
-        if let (Signer::Itself, Some(device)) = (entry.body.signer, entry.body.fields.device()) {
-            let first = fresh && self.nodes.is_empty() && entry.id == self.first && entry.body.fields.new_key().is_some_and(|k| k.epoch == 1);
-            return if first && entry.signed_by_device(&device.key) { Admit::Take(false) } else { Admit::Refuse };
-        }
-        if !complete {
-            return Admit::Later;
-        }
-        if self.newest_reset(&self.all()).is_some_and(|z| !past.has(z)) {
-            // From before the clean start.
-            return Admit::Refuse;
-        }
-        let signer = match entry.body.signer {
-            Signer::Device(id) | Signer::Recovery(id) => self.index(&id).filter(|i| past.has(*i)),
-            Signer::Itself => None,
-        };
-        let Some(fields) = signer.map(|i| &self.nodes[i].entry.body.fields) else { return Admit::Refuse };
-        let signed = match entry.body.signer {
-            Signer::Device(_) => fields.device().is_some_and(|d| entry.signed_by_device(&d.key)),
-            _ => fields.recovery().is_some_and(|k| entry.signed_by_recovery(&k.sign)),
-        };
-        match signed.then(|| self.allowed(entry, &past)).flatten() {
-            Some(pending) => Admit::Take(pending),
-            None => Admit::Refuse,
-        }
-    }
-
-    /// A clean start needs the recovery key in force in the list as it is here.
-    fn admit_reset(&self, entry: &Entry) -> Result<bool, Fault> {
-        let Signer::Recovery(set) = entry.body.signer else { return Ok(false) };
-        // Two clean starts by one recovery key: the first one here stays.
-        if self.nodes.iter().any(|n| is_reset(&n.entry) && n.entry.body.signer == entry.body.signer) {
-            return Err(Fault::Conflict);
-        }
-        let Some(i) = self.index(&set) else { return Err(Fault::OtherList) };
-        let v = self.evaluate(&self.all());
-        if !v.recovery.contains(&i) {
-            // An older clean start than the one here, or an old key.
-            return if self.newest_reset(&self.all()).is_some() { Ok(false) } else { Err(Fault::Conflict) };
-        }
-        let keys = self.nodes[i].entry.body.fields.recovery().expect("sets a key");
-        let (past, complete) = self.past_of(entry);
-        let epoch = entry.body.fields.new_key().map(|k| k.epoch).unwrap_or(0);
-        let highest = self.highest_epoch(&past);
-        let epoch_ok = if complete { epoch == highest.saturating_add(1) } else { epoch > highest };
-        if self.size() + entry.encoded_len() > MAX_LIST || self.nodes.len() >= MAX_ENTRIES {
-            return Err(Fault::Full);
-        }
-        Ok(epoch_ok && entry.signed_by_recovery(&keys.sign))
-    }
-
-    /// Starts clean with the recovery key: one device, a new box key and a new recovery key.
-    pub fn reset(&mut self, set: Id, at: u64, fields: Fields, sign: impl FnOnce(&[u8]) -> Vec<u8>) -> Result<Id, Fault> {
-        let mut prev = self.heads();
-        prev.truncate(MAX_PREV);
-        let entry = Entry::new(Body { signer: Signer::Recovery(set), at, prev, fields }, sign);
-        if !is_reset(&entry) || !self.admit_reset(&entry)? {
-            return Err(Fault::WrongKey);
-        }
-        let id = entry.id;
-        self.push(entry, false);
-        self.prune();
-        Ok(id)
-    }
-
-    /// The device an entry put on the list, whether or not it is still there.
-    pub fn added(&self, entry: &Id) -> Option<&Device> {
-        self.index(entry).and_then(|i| self.nodes[i].entry.body.fields.device())
-    }
-
-    /// Names the way a device came off the list. The same for as long as nothing new takes it off: a host that has dropped
-    /// the device for it, or that has paired it again since, need not do so twice.
-    pub fn removal(&self, target: &Id) -> Id {
-        let mut why: Vec<Id> = self
-            .nodes
+        // What stays of a removed device: what every removal of it names. Many that differ are nobody's doing but a thief's.
+        let keeps: HashMap<Id, Option<HashSet<Id>>> = gone
             .iter()
-            .filter(|n| n.lists == Some(*target) || matches!(&n.entry.body.fields, Fields::Remove { target: t, .. } if t == target))
-            .map(|n| n.entry.id)
+            .map(|(id, all)| {
+                let each: HashSet<&Vec<Id>> = all.iter().filter_map(|e| if let Fields::Remove { keep, .. } = &e.fields { Some(keep) } else { None }).collect();
+                let first = all.first().and_then(|e| if let Fields::Remove { keep, .. } = &e.fields { Some(keep) } else { None });
+                let stay = (each.len() <= MAX_KEEPS).then(|| first.into_iter().flatten().filter(|e| each.iter().all(|k| k.binary_search(e).is_ok())).copied().collect());
+                (*id, stay)
+            })
             .collect();
-        why.sort_unstable();
-        super::entry::hash(b"bridgey-account-removal-v1\0", &why.iter().map(|id| &id[..]).collect::<Vec<_>>())
+        let stays = |by: &Id, entry: &Id| keeps.get(by).is_none_or(|k| k.as_ref().is_some_and(|k| k.contains(entry)));
+        let mut placed: HashSet<Id> = reach(root, set, set.len() + 1, &checks, &stays).into_keys().collect();
+        placed.retain(|id| ever.contains_key(id));
+        let mut good = BTreeSet::new();
+        let mut waiting = HashSet::new();
+        for e in set.values() {
+            match &e.fields {
+                Fields::Add { by, .. } => {
+                    let to = brought(e);
+                    if by.is_none_or(|by| placed.contains(&by) && stays(&by, &e.id)) {
+                        good.insert(e.id);
+                        if !placed.contains(&to) {
+                            waiting.insert(to);
+                        }
+                    }
+                }
+                Fields::Check { by, member } if placed.contains(by) && stays(by, &e.id) && checks.get(member).is_some_and(|c| c.iter().any(|(id, _)| *id == e.id)) => {
+                    good.insert(e.id);
+                }
+                _ => {}
+            }
+        }
+        // Of entries that say the same, the first. A check for nobody who is here says nothing.
+        let mut seen: HashSet<(u8, Option<Id>, Id)> = HashSet::new();
+        good.retain(|id| match &set[id].fields {
+            Fields::Add { by, check, .. } => seen.insert((u8::from(*check), *by, brought(&set[id]))),
+            Fields::Check { by, member } => seen.insert((2, Some(*by), *member)),
+            _ => false,
+        });
+        good.retain(|id| !matches!(&set[id].fields, Fields::Check { member, .. } if !placed.contains(member) && !waiting.contains(member)));
+        // Whose word it is: the signer's, or that of the nearest device with a place that leads to the signer.
+        let answers = |by: &Id| {
+            let mut at = *by;
+            while !placed.contains(&at) {
+                match ever.get(&at).and_then(|(_, why)| why.first()).map(|add| &set[add].fields) {
+                    Some(Fields::Add { by: Some(by), .. }) => at = *by,
+                    _ => return (root, false),
+                }
+            }
+            (at, at == *by)
+        };
+        let mut loose = BTreeSet::new();
+        let mut signed: HashMap<(Id, bool), HashSet<Id>> = HashMap::new();
+        for e in set.values() {
+            if let Fields::Remove { by, member, .. } = &e.fields {
+                if ever.contains_key(by) && gone.contains_key(member) && !placed.contains(member) && !waiting.contains(member) {
+                    let who = answers(by);
+                    let theirs = signed.entry(who).or_default();
+                    if theirs.len() < if who.1 { MAX_LOOSE } else { MAX_LOOSE_FALLEN } && theirs.insert(*member) {
+                        loose.insert(e.id);
+                    }
+                }
+            }
+        }
+        Read { devices, ever, gone, placed, waiting, good, loose }
     }
 
-    /// Devices that took themselves off.
-    pub fn left(&self) -> Vec<Id> {
-        self.nodes.iter().filter_map(|n| if let Fields::Remove { target, key: None } = n.entry.body.fields { Some(target) } else { None }).collect()
+    /// The entries that show a device was ever on the list: all of them, whatever `into` has already for another reason.
+    fn way(&self, read: &Read, member: &Id, into: &mut BTreeSet<Id>) {
+        let (mut next, mut seen) = (vec![*member], HashSet::new());
+        while let Some(member) = next.pop() {
+            if !seen.insert(member) {
+                continue;
+            }
+            // Known but never checked: its add shows it.
+            let added = || self.entries.values().find(|e| matches!(&e.fields, Fields::Add { by, .. } if brought(e) == member && by.is_none_or(|by| read.ever.contains_key(&by))));
+            let why = read.ever.get(&member).map(|(_, why)| why.clone()).unwrap_or_else(|| added().map(|e| e.id).into_iter().collect());
+            for id in why {
+                into.insert(id);
+                if let Fields::Add { by: Some(by), .. } | Fields::Check { by, .. } = &self.entries[&id].fields {
+                    next.push(*by);
+                }
+            }
+        }
     }
-}
 
-struct Taken {
-    taken: usize,
-}
-
-enum Admit {
-    Take(bool),
-    /// It names an entry that is not here (yet).
-    Later,
-    Refuse,
-}
-
-fn is_reset(entry: &Entry) -> bool {
-    matches!(entry.body.fields, Fields::Reset { .. })
+    /// Drops what no longer matters: what a removed device added and nobody kept, and removals that say nothing more than
+    /// another. The answer stays the same.
+    fn settle(&mut self) {
+        trim(&mut self.entries);
+        let read = self.evaluate(&self.entries);
+        let mut stay: BTreeSet<Id> = read.good.union(&read.loose).copied().collect();
+        for (member, removals) in &read.gone {
+            if !read.has_place(member) {
+                continue;
+            }
+            // One for each `keep`, the easiest to show, and no more of them than it takes to say that nothing stays.
+            let mut removals = removals.clone();
+            removals.sort_by_key(|e| {
+                let Fields::Remove { by, .. } = &e.fields else { unreachable!("a removal") };
+                (!read.placed.contains(by), read.ever[by].0, e.id)
+            });
+            let mut keeps: HashSet<&Vec<Id>> = HashSet::new();
+            for e in removals {
+                let Fields::Remove { keep, .. } = &e.fields else { continue };
+                if keeps.len() <= MAX_KEEPS && keeps.insert(keep) {
+                    stay.insert(e.id);
+                }
+            }
+        }
+        for id in stay.clone() {
+            if let Fields::Remove { by, member, .. } = &self.entries[&id].fields {
+                self.way(&read, by, &mut stay);
+                self.way(&read, member, &mut stay);
+            }
+        }
+        self.entries.retain(|id, _| stay.contains(id));
+    }
 }
 
 /// The platforms a name in an op or a message may be.

@@ -1,10 +1,11 @@
 //! The box: the list, the settings and each device's own data, locked with the box key. The key itself is wrapped inside
 //! for every listed device and for the recovery key, so a device that was away while it changed can still open the box.
-//! The service that keeps it sees a version, an epoch, a hash of the key, how many can open it, and the size.
+//! The service that keeps it sees a version, a hash of the key, how many can open it, and the size.
 
 use super::data::{Owns, Settings};
 use super::entry::{hash, key_id, Id, Reader};
 use super::list::View;
+use super::lock::Lock;
 use super::sealing::{self, Keys, ENC, SEALED};
 use super::{Fault, Io};
 use crate::derive::hkdf_sha256;
@@ -17,10 +18,11 @@ const BUCKET: usize = 4_096;
 const LIST: u8 = 1;
 const SETTINGS: u8 = 2;
 const OWN: u8 = 3;
+const LOCK: u8 = 4;
 
 pub struct Contents {
     pub key: [u8; 32],
-    pub epoch: u32,
+    pub lock: Lock,
     pub list: Vec<u8>,
     pub settings: Value,
     pub own: Value,
@@ -28,8 +30,8 @@ pub struct Contents {
     pub extra: Vec<(u8, Vec<u8>)>,
 }
 
-fn info(epoch: u32, id: &Id) -> Vec<u8> {
-    [&b"bridgey-account-wrap-v1\0"[..], &epoch.to_be_bytes(), id].concat()
+fn info(id: &Id) -> Vec<u8> {
+    [&b"bridgey-account-wrap-v1\0"[..], id].concat()
 }
 
 fn tag(seal: &[u8; 32], id: &Id) -> [u8; 8] {
@@ -46,21 +48,23 @@ fn section(out: &mut Vec<u8>, tag: u8, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
-/// Locks the box for everyone `view` lists. `key` is the key in force there.
-pub fn lock(view: &View, key: &[u8; 32], list: &[u8], settings: &Settings, own: &Owns, extra: &[(u8, Vec<u8>)], io: &mut dyn Io) -> Result<Vec<u8>, Fault> {
+/// Locks the box for everyone `view` lists. `lock` names `key` and holds for `view`, which the caller has seen to.
+#[allow(clippy::too_many_arguments)]
+pub fn lock(view: &View, key: &[u8; 32], lock: &Lock, list: &[u8], settings: &Settings, own: &Owns, extra: &[(u8, Vec<u8>)], io: &mut dyn Io) -> Result<Vec<u8>, Fault> {
     let id = key_id(key);
-    let named = view.key.filter(|k| k.id == id).ok_or(Fault::NoKey)?;
-    let to: Vec<[u8; 32]> = view.members.iter().map(|m| m.device.seal).chain(view.recovery.iter().map(|r| r.keys.seal)).collect();
+    if lock.key_id() != Some(id) {
+        return Err(Fault::NoKey);
+    }
+    let to: Vec<[u8; 32]> = view.members.iter().map(|m| m.device.seal).chain(view.recovery.iter().map(|r| r.seal)).collect();
     if to.len() > usize::from(u8::MAX) {
         return Err(Fault::TooMany);
     }
     let mut header = MAGIC.to_vec();
-    header.extend_from_slice(&named.epoch.to_be_bytes());
     header.extend_from_slice(&id);
     let mut wraps = Vec::new();
     for seal in &to {
         // A device that gave a key nothing can be locked to only shuts itself out.
-        let Some((enc, sealed)) = sealing::seal(seal, key, &info(named.epoch, &id), io) else { continue };
+        let Some((enc, sealed)) = sealing::seal(seal, key, &info(&id), io) else { continue };
         wraps.push([&tag(seal, &id)[..], &enc, &sealed].concat());
     }
     header.push(wraps.len() as u8);
@@ -72,6 +76,7 @@ pub fn lock(view: &View, key: &[u8; 32], list: &[u8], settings: &Settings, own: 
     let mut plain = loop {
         let mut plain = Vec::new();
         section(&mut plain, LIST, list);
+        section(&mut plain, LOCK, &serde_json::to_vec(lock).expect("JSON"));
         section(&mut plain, SETTINGS, &serde_json::to_vec(settings).expect("JSON"));
         section(&mut plain, OWN, &serde_json::to_vec(&own.iter().cloned().collect::<std::collections::BTreeMap<_, _>>()).expect("JSON"));
         // Another build's sections go first when there is no room, then own data, the oldest first. The list always fits.
@@ -116,13 +121,13 @@ fn parse(bytes: &[u8], keys: &Keys, known: &[[u8; 32]]) -> Result<Contents, Faul
     if r.take(MAGIC.len())? != MAGIC {
         return Err(Fault::CannotOpen);
     }
-    let (epoch, id): (u32, Id) = (r.u32()?, r.array()?);
+    let id: Id = r.array()?;
     let mine = tag(&keys.seal, &id);
     let mut key = known.iter().find(|k| key_id(k) == id).copied();
     for _ in 0..r.u8()? {
         let (tag, enc, sealed) = (r.take(8)?, r.array::<ENC>()?, r.take(SEALED)?);
         if key.is_none() && tag == mine {
-            key = keys.open(&enc, sealed, &info(epoch, &id)).filter(|k| key_id(k) == id);
+            key = keys.open(&enc, sealed, &info(&id)).filter(|k| key_id(k) == id);
         }
     }
     let header = &bytes[..bytes.len() - r.0.len()];
@@ -132,7 +137,8 @@ fn parse(bytes: &[u8], keys: &Keys, known: &[[u8; 32]]) -> Result<Contents, Faul
     let mut data = r.0.to_vec();
     let plain = cipher(&key).open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(header), &mut data).map_err(|_| Fault::CannotOpen)?;
     let mut r = Reader(plain);
-    let mut out = Contents { key, epoch, list: Vec::new(), settings: Value::Null, own: Value::Null, extra: Vec::new() };
+    let mut lock = None;
+    let (mut list, mut settings, mut own, mut extra) = (Vec::new(), Value::Null, Value::Null, Vec::new());
     while !r.0.is_empty() {
         let tag = r.u8()?;
         if tag == 0 {
@@ -145,11 +151,12 @@ fn parse(bytes: &[u8], keys: &Keys, known: &[[u8; 32]]) -> Result<Contents, Faul
         let n = r.u32()? as usize;
         let body = r.take(n)?;
         match tag {
-            LIST => out.list = body.to_vec(),
-            SETTINGS => out.settings = serde_json::from_slice(body).map_err(|_| Fault::CannotOpen)?,
-            OWN => out.own = serde_json::from_slice(body).map_err(|_| Fault::CannotOpen)?,
-            _ => out.extra.push((tag, body.to_vec())),
+            LIST => list = body.to_vec(),
+            LOCK => lock = Some(serde_json::from_slice(body).map_err(|_| Fault::CannotOpen)?),
+            SETTINGS => settings = serde_json::from_slice(body).map_err(|_| Fault::CannotOpen)?,
+            OWN => own = serde_json::from_slice(body).map_err(|_| Fault::CannotOpen)?,
+            _ => extra.push((tag, body.to_vec())),
         }
     }
-    Ok(out)
+    Ok(Contents { key, lock: lock.ok_or(Fault::CannotOpen)?, list, settings, own, extra })
 }
