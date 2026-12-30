@@ -10,6 +10,7 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
     [
         new("thisPc", "This PC", "\uE7F4", true),
         new("devices", "Devices", "\uE772", true),
+        new("account", "Account", "\uE77B", true),
         new("away", "Away from home", "\uE774", true),
         new("clipboard", "Clipboard", "\uE77F", true),
         new("notifications", "Notifications", "\uEA8F", true),

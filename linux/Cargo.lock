@@ -281,6 +281,7 @@ dependencies = [
  "ksni",
  "libadwaita",
  "libc",
+ "ring",
  "serde",
  "serde_json",
  "tokio",

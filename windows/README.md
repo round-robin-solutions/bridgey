@@ -39,6 +39,13 @@ in plain words, shows **Slower mode** when the phone sends screenshots because n
 **Control** when the phone allows it: presses, drags and the wheel go to the phone, with Back, Home and Recents, and
 typing on Android 13 and later. Windows' own H.264 decoder shows the picture.
 
+**Account** (Settings) puts the person's own devices on one signed list, with Tailscale alone or with an account: adding a
+device with the six digits and All my devices or Only this PC, restoring this PC, the recovery key, Remove and Save a copy.
+`bridgey_core` holds the list and makes and checks every signature; the app asks for Windows Hello or the Windows password
+first and carries the locked box to the service. The sign-in is kept in `signin.dat`, encrypted with DPAPI like the pairing
+data. Google opens the browser and comes back to a loopback address with PKCE. While `ACCOUNTS_SIGN_IN_URL` and
+`ACCOUNTS_BOX_URL` in `rr-edition.properties` are empty, Google and email are hidden and Tailscale works.
+
 Files go from the device card's **Send files**, by dragging them onto the window or a device card, from the
 notification area menu, or from Explorer: right-click, **Send to**, **Bridgey**. Received files go to
 Downloads\Bridgey (Settings > Files changes it) and are never overwritten: a second `photo.jpg` becomes
@@ -120,6 +127,7 @@ The settings that change the app's behaviour are in Settings:
 - Notifications, on: Windows notifications (on), which apps show banners, history (off; 7 days, at most 200,
   encrypted), Codes from messages (off), Also read codes in email (off), Copy codes automatically (off), and Share
   when I'm using this PC (on);
+- Account, off until you choose a way;
 - Away from home: Connect away from home, on, and its status;
 - Text messages, off, and Keep conversations on this PC (on);
 - the Calls window, off, the phones it may call through (each off until allowed), Call from (Ask each time), Show
@@ -145,7 +153,8 @@ Test hooks: `BRIDGEY_DATA_DIR` runs a separate profile. That profile has its own
 sign-in items or the Send to menu, and runs as its own single instance. `BRIDGEY_PORT` and `BRIDGEY_DISCOVERY=0`
 change the port and turn off discovery. `BRIDGEY_NO_BROWSER=1` logs links instead of opening them. `BRIDGEY_RECEIVE_DIR` and `BRIDGEY_SENDTO_DIR` move the default receive
 folder and the Send to shortcut. `BRIDGEY_UPDATE_FEED_BASE`, `BRIDGEY_UPDATE_TRUSTED_PREFIX`, `BRIDGEY_UPDATE_PUBLIC_KEY`
-and `BRIDGEY_UPDATE_CURRENT_BUILD` point a separate profile's updater at a test feed (a normal install ignores them). `"fastTransfers": false` in settings.json sends JSON chunks instead of binary frames.
+and `BRIDGEY_UPDATE_CURRENT_BUILD` point a separate profile's updater at a test feed, and `BRIDGEY_ACCOUNTS_SIGN_IN_URL` and
+`BRIDGEY_ACCOUNTS_BOX_URL` its accounts at test services over https (a normal install ignores them all). `"fastTransfers": false` in settings.json sends JSON chunks instead of binary frames.
 
 ## Not yet
 

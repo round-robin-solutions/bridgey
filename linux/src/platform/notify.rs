@@ -41,6 +41,8 @@ enum Kind {
     Ring,
     File { path: String },
     Clipboard,
+    /// About the person's list of devices; `request` is the question it can answer, or empty.
+    Account { request: String },
     Plain,
 }
 
@@ -51,6 +53,7 @@ struct Book {
     phone: HashMap<NoticeKey, u32>,
     ring: Option<u32>,
     clipboard: Option<u32>,
+    account: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -188,6 +191,7 @@ impl Notifier {
                 }
                 Kind::Ring => book.ring = None,
                 Kind::Clipboard => book.clipboard = None,
+                Kind::Account { .. } if book.account == Some(id) => book.account = None,
                 _ => {}
             }
         }
@@ -205,6 +209,7 @@ impl Notifier {
             (Some(Kind::File { path }), "folder") => UiMsg::OpenPath { path, folder: true },
             (Some(Kind::File { path }), _) => UiMsg::OpenPath { path, folder: false },
             (Some(Kind::Clipboard), _) => UiMsg::ApplyClipboard { token },
+            (Some(Kind::Account { request }), key) => UiMsg::Account { request, yes: match key { "yes" => Some(true), "no" => Some(false), _ => None }, token },
             _ => UiMsg::ShowWindow { token },
         };
         let _ = self.tx.send_blocking(msg);
@@ -239,6 +244,7 @@ impl Notifier {
                     }
                     Kind::Ring => book.ring = Some(id),
                     Kind::Clipboard => book.clipboard = Some(id),
+                    Kind::Account { .. } => book.account = Some(id),
                     _ => {}
                 }
                 book.kinds.insert(id, kind);
@@ -328,6 +334,20 @@ impl Notifier {
 
     pub fn clipboard_done(&self) {
         let id = self.book.lock().unwrap().clipboard.take();
+        if let Some(id) = id {
+            self.close(id);
+        }
+    }
+
+    /// Something about the person's list of devices: a click opens the Account page. A request can be answered here.
+    pub fn account(&self, title: &str, request: &str) {
+        let replaces = self.book.lock().unwrap().account.unwrap_or(0);
+        let buttons = if request.is_empty() { vec![] } else { vec![("yes".into(), t("account.continue").into()), ("no".into(), t("account.not_me").into())] };
+        self.send(Kind::Account { request: request.to_string() }, replaces, title.to_string(), String::new(), buttons, HashMap::new(), None, -1);
+    }
+
+    pub fn account_done(&self) {
+        let id = self.book.lock().unwrap().account.take();
         if let Some(id) = id {
             self.close(id);
         }

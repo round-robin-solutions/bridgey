@@ -677,6 +677,45 @@ Open **Settings > Account**.
 Adding, removing, restoring and a new recovery key ask for Face ID, Touch ID or your passcode. Seeing a device's screen, and showing it
 yours, stay off for a device that came through the list until you turn them on for it.
 
+### On Windows and Linux
+
+Open **Settings > Account** on Windows, or **Settings > Devices > Account or Tailscale** on Linux.
+
+**The first device.** Choose Google, Tailscale, or an email address and password. With an account Bridgey shows your recovery key once: copy it or
+save it as a PDF, then type its last four characters. Bridgey then offers the devices this computer is paired with. Each one asks there first.
+
+**A new device, or one you set up again.** Choose **Restore this PC** (Windows) or **Restore this computer** (Linux) on the first screen, or the
+same way in Settings.
+
+1. Open Bridgey on a device that is on the list. It looks for a request when it opens, when it reconnects and every five minutes. On the same
+   network, or with Tailscale, you can also choose the device from the list on the new one. A computer on the list shows a phone that uses the
+   same Tailscale account under **Settings > Account**: choose **Add** there.
+2. Check that both screens show the same six digits.
+3. On the device you have, choose **All my devices**, or **Only this PC** (**Only this computer** on Linux) to trust it there alone. Then enter your
+   PIN or password. **Trust on all my devices** is there later without a new code.
+
+No device to hand? With an account, choose **Use my recovery key**. It shows the devices before it changes anything.
+
+A new device starts with the usual features. Seeing and controlling screens stays off until you turn it on for that device. After a yes on a phone,
+the Tailscale way needs a computer on the list to see the new device too, when there is one.
+
+**On the list:**
+
+- **Remove** takes a device off for all your devices. One that is offline trusts it until it next connects. **Forget** is for this computer only.
+- **New recovery key** makes another. Type the old one to end it at once; without it, the old key works for 7 more days. Every device then says
+  who made the new key and when the old one stops, so you can remove a device that should not have done it.
+- **Save a copy** writes a readable file with the list, your settings and what we hold about you. It has no keys.
+- **What we store** says it in a few lines.
+- **Sign out** ends the sign-in on this computer, which stays on the list. **Leave** takes this computer off it.
+- **Delete account** removes the account and the locked copy. Your devices stay paired.
+
+Windows asks for your PIN, face, fingerprint or password before the list changes, and Linux for your password. A Windows user without either has to
+set one up first. On Linux this needs polkit and Bridgey from its package.
+
+**Tailscale** must be installed and connected, with the same account on both devices. Shared devices, servers with tags and other people on a work
+network are refused. On Windows, Tailscale has to run for the Windows user who uses Bridgey. On Linux, Bridgey shows the command when Tailscale is
+stopped or signed out.
+
 ## Update channels and updates
 
 Bridgey updates itself. Open **Settings > App > Updates** on the phone, the Mac or Linux, or **Settings > Updates** on Windows.

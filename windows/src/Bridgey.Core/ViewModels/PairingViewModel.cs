@@ -53,6 +53,9 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
         }
     }
 
+    /// <summary>The person is pairing here: codes belong to this page.</summary>
+    internal bool IsActive => _open || _pairing is not null;
+
     public bool IsChoosing => _state == PairingState.Choose;
     public bool IsBusy => _state is PairingState.Connecting or PairingState.Waiting;
     public bool IsInvite => _state == PairingState.Invite;
@@ -248,6 +251,7 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
             {
                 "connect_off" => "Turn on Connect away from home first.",
                 "expired" => "This invite has ended. Make a new one.",
+                "own" => "This invite was made on this PC. Open it on your other device.",
                 "other_service" => "This invite is for another connection service.",
                 "version_1" => "Open this link on your phone.",
                 _ => "This is not a Bridgey invite.",

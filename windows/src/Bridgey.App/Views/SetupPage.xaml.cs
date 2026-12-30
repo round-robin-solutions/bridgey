@@ -16,4 +16,12 @@ public sealed partial class SetupPage : UserControl
         if (!string.IsNullOrWhiteSpace(NameBox.Text)) Settings.DeviceName = NameBox.Text;
         App.Instance.FinishSetup();
     }
+
+    /// <summary>Someone who used Bridgey before: the Account page, ready to join their devices.</summary>
+    private void OnRestore(object sender, RoutedEventArgs e)
+    {
+        OnContinue(sender, e);
+        App.Model.Account.Restore();
+        App.Instance.Window?.OpenSettings("account");
+    }
 }

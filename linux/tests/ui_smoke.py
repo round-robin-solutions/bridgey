@@ -488,6 +488,8 @@ def run(args, lang, theme, full):
         for page in ("devices", "sharing", "phone", "app"):
             app.ctl(f"settings {page}")
             shot(f"06-settings-{page}")
+        app.ctl("account")
+        shot("06-account")
         app.ctl("close-dialogs")
         app.ctl("resize 400 760")
         shot("07-narrow")

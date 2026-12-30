@@ -26,6 +26,8 @@
     <EditionPlistText>$([System.IO.File]::ReadAllText('$(RepoRoot)/macos/Resources/Info.plist'))</EditionPlistText>
     <EditionUpdateKey>$([System.Text.RegularExpressions.Regex]::Replace('$(EditionPlistText)', '(?s)\A.*?&lt;key&gt;SUPublicEDKey&lt;/key&gt;\s*&lt;string&gt;([^&lt;]*)&lt;/string&gt;.*\z', '$1'))</EditionUpdateKey>
     <EditionConnectControlUrl>$([System.Text.RegularExpressions.Regex]::Replace('$(EditionText)', '(?ms)\A.*?^CONNECT_CONTROL_URL=([^\r\n]*).*\z', '$1'))</EditionConnectControlUrl>
+    <EditionAccountsSignInUrl>$([System.Text.RegularExpressions.Regex]::Replace('$(EditionText)', '(?ms)\A.*?^ACCOUNTS_SIGN_IN_URL=([^\r\n]*).*\z', '$1'))</EditionAccountsSignInUrl>
+    <EditionAccountsBoxUrl>$([System.Text.RegularExpressions.Regex]::Replace('$(EditionText)', '(?ms)\A.*?^ACCOUNTS_BOX_URL=([^\r\n]*).*\z', '$1'))</EditionAccountsBoxUrl>
     <EditionVersionName>$(BridgeyVersionName)</EditionVersionName>
     <EditionVersionName Condition="'$(EditionVersionName)' == ''">$(EditionNextVersion)-dev</EditionVersionName>
   </PropertyGroup>
@@ -45,6 +47,8 @@
       <EditionLine Include="    public const string UpstreamBase = &quot;$(EditionUpstreamBase)&quot;%3B" />
       <EditionLine Include="    public const string Repository = &quot;$(EditionRepository)&quot;%3B" />
       <EditionLine Include="    public const string ConnectControlUrl = &quot;$(EditionConnectControlUrl)&quot;%3B" />
+      <EditionLine Include="    public const string AccountsSignInUrl = &quot;$(EditionAccountsSignInUrl)&quot;%3B" />
+      <EditionLine Include="    public const string AccountsBoxUrl = &quot;$(EditionAccountsBoxUrl)&quot;%3B" />
       <EditionLine Include="    public const string AppId = &quot;$(EditionAppId)&quot;%3B" />
       <EditionLine Include="    public const string UpdateFeedBase = &quot;$(EditionFeedBase)&quot;%3B" />
       <EditionLine Include="    public const string UpdateAssetPrefix = &quot;$(EditionAssetPrefix)&quot;%3B" />

@@ -24,13 +24,14 @@ struct Prefs {
     update_button: gtk::Button,
     tray_row: adw::ActionRow,
     clipboard_row: adw::ActionRow,
+    account_row: adw::ActionRow,
 }
 
 thread_local! {
     static OPEN: RefCell<Option<Rc<Prefs>>> = const { RefCell::new(None) };
 }
 
-fn esc(s: &str) -> String {
+pub fn esc(s: &str) -> String {
     glib::markup_escape_text(s).to_string()
 }
 
@@ -138,6 +139,14 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     devices.add(&this);
     let devices_group = group(t("settings.paired"), t("settings.paired_detail"));
     devices.add(&devices_group);
+    // Both names in the title, so searching Settings for either finds it.
+    let account_group = group("", "");
+    let account_row = adw::ActionRow::builder().title(t("account.row")).activatable(true).build();
+    account_row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    let me = app.clone();
+    account_row.connect_activated(move |_| open_account(&me));
+    account_group.add(&account_row);
+    devices.add(&account_group);
     let pair_group = group(t("pair.title"), "");
     let pair_row = adw::ActionRow::builder().title(t("pair.title")).subtitle(t("settings.pair_detail")).activatable(true).build();
     pair_row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -347,16 +356,32 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
         update_button,
         tray_row,
         clipboard_row,
+        account_row,
     });
     OPEN.with(|o| *o.borrow_mut() = Some(p));
     super::widgets::keep_after_close(&dialog);
-    dialog.connect_closed(|_| OPEN.with(|o| o.borrow_mut().take()).map(|_| ()).unwrap_or(()));
+    dialog.connect_closed(|_| {
+        super::account::closed();
+        drop(OPEN.with(|o| o.borrow_mut().take()));
+    });
     render(app);
     super::sync::render(app);
     if device.is_some() {
         dialog.set_visible_page_name("devices");
     }
     dialog.present(app.window().as_ref());
+}
+
+/// The Account page, on top of Settings.
+pub fn open_account(app: &Rc<App>) {
+    open(app, None);
+    if super::account::is_open() {
+        return;
+    }
+    if let Some(p) = OPEN.with(|o| o.borrow().clone()) {
+        p.dialog.set_visible_page_name("devices");
+        p.dialog.push_subpage(&super::account::page(app));
+    }
 }
 
 /// The person confirms before an update is installed.
@@ -394,6 +419,9 @@ const PER_DEVICE: [(&str, &str); 9] = [
 pub fn render(app: &Rc<App>) {
     let Some(p) = OPEN.with(|o| o.borrow().clone()) else { return };
     let st = app.state.borrow();
+    let account = app.account.borrow();
+    p.account_row.set_subtitle(&esc(&if account.manages() { account.manage_title() } else { t("account.off").to_string() }));
+    drop(account);
     p.connect_status.set_subtitle(connect_text(&st.connect_state));
     p.clipboard_row.set_subtitle(clipboard_text(app.clip_mode.get()));
     p.tray_row.set_subtitle(if app.tray_shown.get() { t("settings.tray_shown") } else { t("settings.tray_missing") });

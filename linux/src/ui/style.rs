@@ -76,6 +76,8 @@ const COMMON: &str = r#"
 .chip.green { background: @brand_tint_green; color: @brand_tint_green_ink; }
 .chip.purple { background: @brand_tint_purple; color: @brand_tint_purple_ink; }
 .code { font-family: "Space Grotesk", monospace; font-size: 30pt; font-weight: 600; letter-spacing: 4px; }
+.recovery-key { padding: 16px 20px; }
+.recovery-group { font-family: "Space Grotesk", monospace; font-size: 16pt; font-weight: 600; letter-spacing: 2px; }
 .code-chip { font-family: monospace; font-weight: 700; }
 .notice-card { padding: 12px 14px; }
 .banner-card { padding: 10px 14px; background: @brand_tint_blue; color: @brand_tint_blue_ink; border: none; }

@@ -69,6 +69,8 @@ public enum BridgeyEventKind : uint
     GuestEnded = 44,
     /// <summary>Settings that stay the same on a person's devices. Name = what changed, Text = JSON detail; no device.</summary>
     Settings = 45,
+    /// <summary>The signed list of the person's own devices, as <see cref="Sms"/>.</summary>
+    Account = 55,
     /// <summary>
     /// Not from the library: BridgeyClient folds the four file events into one per change, with the whole transfer as
     /// <see cref="TransferInfo"/> JSON in Text and its <see cref="TransferState"/> in Status. Id = transfer.
@@ -86,6 +88,8 @@ public enum PhoneArea : uint
     Phonebook = 6,
     /// <summary>About all devices: the device ID is empty.</summary>
     Settings = 9,
+    /// <summary>The signed list of the person's own devices. The device ID of these commands is empty.</summary>
+    Account = 10,
 }
 
 /// <summary>This PC's activity for presence.state (bridgey_set_presence).</summary>
