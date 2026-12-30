@@ -246,9 +246,9 @@ class SettingsSyncController(
         }
         val fresh = listed.records.filter { (key, record) -> seen?.get(key.key) != stamp(record) }
         val now = clock()
-        val changes = current.takeListed(fresh) { now - it.changedAt > SETTINGS_LATE_MILLIS }
+        val changes = current.takeListed(fresh, first = seen == null) { now - it.changedAt > SETTINGS_LATE_MILLIS }
         saveSeen()
-        fresh.entries.filter { (key, _) -> changes.any { it.key == key } }.groupBy { it.value.deviceId }.forEach { (device, records) ->
+        fresh.entries.filter { (key, _) -> changes.any { it.key == key } }.groupBy { it.value.deviceId }.minus(localDeviceId).forEach { (device, records) ->
             reportChanges(current, device, changes.filter { change -> records.any { it.key == change.key } })
         }
         shareWithList(current, link)

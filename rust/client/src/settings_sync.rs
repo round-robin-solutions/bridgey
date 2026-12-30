@@ -727,10 +727,12 @@ impl Engine {
                 return changes;
             }
         }
+        // After a clean start with the recovery key this device signed every record itself, without having the values yet.
+        let first = self.kept.seen.is_none();
         let seen = self.kept.seen.take().unwrap_or_default();
         for (key, listed) in &list.records {
             let away = !CATCH_UP_TAKES_NEWER && now - listed.changed_at > LATE_MS && self.record(key).chosen();
-            let known = seen.get(key) == Some(&listed.stamp()) || listed.device_id == self.me;
+            let known = seen.get(key) == Some(&listed.stamp()) || (listed.device_id == self.me && !first);
             if !known && !away && !CONTROL.contains(&key.as_str()) && !self.pinned(key) && !self.made_here_after(key, Some(listed)) {
                 self.take(key, listed.record(), format!("{NOT_PASSED_ON}{LIST}"), &mut changes);
             }
@@ -1328,6 +1330,9 @@ mod tests {
         let mut a = device("a");
         assert_eq!(a.list_changed(list(shared.clone(), json!({})), NOW)["feature.media"], json!(true));
         assert!(!a.list_asking && a.list_work().put.is_empty());
+        // Also what it signed again itself, when it started the list clean with the recovery key.
+        let mut again = device("b");
+        assert_eq!(again.list_changed(list(shared.clone(), json!({})), NOW)["feature.media"], json!(true));
         // One choice made here is enough to be asked.
         let mut b = device("c");
         b.set(&object(json!({"feature.links": true})), NOW);

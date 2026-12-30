@@ -189,6 +189,25 @@ fn pairing_again_after_a_removal_holds() {
     b.stop();
 }
 
+/// A device with choices of its own joins: it is asked, and until then nothing of it reaches the others.
+#[test]
+fn joining_never_puts_old_choices_over_the_lists() {
+    let (a, b) = (Peer::new("First"), Peer::new("Second"));
+    ok(&a, json!({"op": "start", "via": "account"}));
+    let begin = |d: &Peer, value: &str| d.client.phone(Area::Settings, "", &json!({"op": "start", "values": {"files.folder_conflict": value}, "defaults": {"files.folder_conflict": "ask"}}));
+    assert_eq!(begin(&a, "merge")["ok"], true);
+    assert_eq!(begin(&b, "replace")["ok"], true);
+    until("A's choice is on the list", || ok(&a, json!({"op": "data"}))["settings"]["files.folder_conflict"]["value"] == "merge");
+    join(&a, &b, "all");
+    let open = || b.client.phone(Area::Settings, "", &json!({"op": "state"}))["questions"].clone();
+    until("B is asked about the list, and about no single device", || open() == json!([{"deviceId": "list", "name": ""}]));
+    assert_eq!(ok(&a, json!({"op": "data"}))["settings"]["files.folder_conflict"]["value"], "merge");
+    assert_eq!(b.client.phone(Area::Settings, "", &json!({"op": "answer", "device": "list", "use": true}))["ok"], true);
+    b.wait("A's value at B", |e| matches!(e, Event::Phone { area: Area::Settings, what, json, .. } if what == "apply" && json.contains("merge")).then_some(()));
+    a.stop();
+    b.stop();
+}
+
 /// Settings sync over the list: B and C never pair with a code, and a setting changed on one reaches the other signed.
 #[test]
 fn a_setting_changed_on_one_device_reaches_all_on_the_list() {

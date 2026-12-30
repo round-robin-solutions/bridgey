@@ -1137,9 +1137,11 @@ final class SettingsSyncEngine {
 
     /// Takes the signed `incoming` records, each new to this device; the core has checked that a listed device made them.
     /// `late` ones were made while it was away. A value taken this way never goes on to a device that is not on the list.
-    func takeListed(_ incoming: [SyncKey: ListedRecord], late: (ListedRecord) -> Bool) -> [SyncKey: SyncValue] {
+    /// `first`: its first look at this list. After a clean start with the recovery key it signed every record itself, without
+    /// having the values yet.
+    func takeListed(_ incoming: [SyncKey: ListedRecord], first: Bool = false, late: (ListedRecord) -> Bool) -> [SyncKey: SyncValue] {
         var taken: [SyncKey: ListedRecord] = [:]
-        for (key, listed) in incoming where !SyncKey.control.contains(key) && !excluded.contains(key) && listed.deviceID != localDeviceID {
+        for (key, listed) in incoming where !SyncKey.control.contains(key) && !excluded.contains(key) && (first || listed.deviceID != localDeviceID) {
             if !settingsSyncCatchUpTakesNewer && late(listed) && record(key).chosen { continue }
             if !madeHereAfter(key, listed) { taken[key] = listed }
         }
@@ -1642,9 +1644,10 @@ final class SettingsSyncController: ObservableObject {
         }
         let fresh = listed.records.filter { seen?[$0.key.rawValue] != Self.stamp($0.value) }
         let now = clock()
-        let changes = engine.takeListed(fresh) { now - $0.changedAt > SettingsSyncLimits.lateMillis }
+        let changes = engine.takeListed(fresh, first: seen == nil) { now - $0.changedAt > SettingsSyncLimits.lateMillis }
         saveSeen()
-        for (device, keys) in Dictionary(grouping: changes.keys, by: { fresh[$0]?.deviceID ?? "" }).sorted(by: { $0.key < $1.key }) {
+        for (device, keys) in Dictionary(grouping: changes.keys, by: { fresh[$0]?.deviceID ?? "" }).sorted(by: { $0.key < $1.key })
+            where device != engine.localDeviceID {
             announce(SettingsSyncReceipt(changes: changes.filter { keys.contains($0.key) }), from: device)
         }
         shareWithList(list)

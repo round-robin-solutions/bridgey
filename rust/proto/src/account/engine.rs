@@ -138,6 +138,8 @@ struct State {
     notices: BTreeMap<String, u64>,
     settings: Settings,
     own: Owns,
+    /// Joined, and the settings the others share have not come yet: nothing here may be taken for a change to them.
+    pending: bool,
     server: Option<Server>,
     writing: Option<Server>,
     extra: Vec<(u8, String)>,
@@ -427,8 +429,12 @@ impl<'a> Engine<'a> {
             let (settings, own) = parts.last_mut().expect("one");
             if setting { settings.insert(key, value) } else { own.insert(key, value) };
         }
-        for (settings, own) in parts.into_iter().filter(|(s, o)| !s.is_empty() || !o.is_empty()) {
+        let last = parts.len();
+        for (n, (settings, own)) in parts.into_iter().enumerate().filter(|(_, (s, o))| !s.is_empty() || !o.is_empty()) {
             let mut body = head.clone();
+            if only.is_none() && n + 1 == last && !self.st.pending {
+                body["all"] = json!(true);
+            }
             body["settings"] = Value::Object(settings);
             body["own"] = Value::Object(own);
             self.message(to, "account.list", body);
@@ -940,6 +946,7 @@ impl<'a> Engine<'a> {
             self.settings_changed.extend(data::merge_settings(&mut self.st.settings, &c.settings, &first, &view, self.now));
             self.own_changed.extend(merge_own(&mut self.st.own, &c.own, &view, self.now));
             self.st.extra = c.extra.iter().map(|(t, b)| (*t, b64::url_encode(b))).collect();
+            self.st.pending = false;
         }
         // A full box leaves own data out. That is not a reason to write it again, by every device in turn.
         let full = bytes.len() + 4_096 > locked::MAX_BOX && seen.0 == self.st.settings;
@@ -1078,7 +1085,7 @@ impl<'a> Engine<'a> {
         };
         if self.guide(&peer) {
             let Some(blob) = entries else { return Ok(()) };
-            return self.first_list(&peer, &blob);
+            return self.first_list(&peer, &blob, text(m, "data"));
         }
         let target = peer.target()?;
         self.on()?;
@@ -1114,8 +1121,13 @@ impl<'a> Engine<'a> {
         if holding {
             self.settings_changed.extend(data::merge_settings(&mut self.st.settings, &m["settings"], &first, &view, self.now));
             self.own_changed.extend(merge_own(&mut self.st.own, &m["own"], &view, self.now));
-        } else if entries.is_none() && text(m, "data") != data::digest(&self.st.settings, &self.st.own) {
-            self.send_data(&peer.device_id, None);
+            self.st.pending &= m["all"] != true;
+        } else if entries.is_none() {
+            if text(m, "data") == data::digest(&self.st.settings, &self.st.own) {
+                self.st.pending = false;
+            } else {
+                self.send_data(&peer.device_id, None);
+            }
         }
         let theirs = m["key"].as_str();
         if !holding && theirs != view.key.map(|k| id_text(&k.id)).as_deref() {
@@ -1130,7 +1142,7 @@ impl<'a> Engine<'a> {
     }
 
     /// The list a joining device starts from. The sender is the device whose code a person compared, or one it named.
-    fn first_list(&mut self, peer: &Peer, blob: &[u8]) -> Result<(), Fault> {
+    fn first_list(&mut self, peer: &Peer, blob: &[u8], data: &str) -> Result<(), Fault> {
         let list = List::anchor(blob)?;
         let view = list.view();
         let me = self.my_device(&self.keys()?)?;
@@ -1142,6 +1154,7 @@ impl<'a> Engine<'a> {
         self.list = Some(list);
         self.st.mode = Mode::On;
         (self.st.expect, self.st.helpers, self.st.invited) = (None, vec![], BTreeMap::new());
+        self.st.pending = data != data::digest(&Settings::new(), &Owns::new());
         self.news.push(json!({"what": "joined", "scope": "all", "waiting": false}));
         // The one that approved it may only be passing the list on after another computer's check. Ask for the rest.
         let body = self.list_message(&view);
@@ -1248,6 +1261,9 @@ impl<'a> Engine<'a> {
         }
         self.reply.insert("settings".into(), Value::Object(settings));
         self.reply.insert("own".into(), Value::Object(own));
+        if self.st.pending {
+            self.reply.insert("pending".into(), json!(true));
+        }
         Ok(())
     }
 

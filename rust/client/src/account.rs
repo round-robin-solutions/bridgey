@@ -316,10 +316,15 @@ impl Inner {
     /// What the list says about settings, when that is something else than settings sync was told before.
     fn account_settings(&self, trust: &Value) -> Option<Option<crate::settings_sync::ListData>> {
         let on = *self.account.mode.lock().unwrap() == "on";
-        let now = on.then(|| {
-            let state = self.account.stored.lock().unwrap().clone();
+        let state = self.account.stored.lock().unwrap().clone();
+        let data = on.then(|| self.account_rules(state.as_deref(), &json!({"op": "data"})));
+        if data.as_ref().is_some_and(|d| d["pending"] == true) {
+            // Just joined: an empty list would look as if nobody had chosen anything, and this device's old choices would go to all.
+            return None;
+        }
+        let now = data.map(|data| {
             let others = trust["members"].as_array().into_iter().flatten().filter(|m| m["self"] != true).filter_map(|m| Some((m["deviceId"].as_str()?.to_string(), m["name"].as_str()?.to_string())));
-            crate::settings_sync::ListData::read(&self.account_rules(state.as_deref(), &json!({"op": "data"})), others.collect())
+            crate::settings_sync::ListData::read(&data, others.collect())
         });
         let mut told = self.account.settings.lock().unwrap();
         if told.as_ref() == Some(&now) || (told.is_none() && now.is_none()) {

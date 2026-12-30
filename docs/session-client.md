@@ -332,7 +332,7 @@ the calls to the service that keeps the box, and the screens.
 | `pair.secret` | `deviceId` | `pairSecret` (standard base64) for a listed device: use it for Connect anywhere with a device that has no pair secret yet, so two listed devices that never met can find each other. Never log it |
 | `signer` | `entry` | `listed`; with `true` also `deviceId`, `name`: on the list now, and since that entry (A6) |
 | `own.put` | `data` | `send` |
-| `data` | | `settings` (records that count, with `deviceId`), `own` by device ID |
+| `data` | | `settings` (records that count, with `deviceId`), `own` by device ID; `pending: true` on a device that has just joined, until the others' settings have come: settings sync waits for them |
 | `box.read` | `box`, `revision` | `relation`, `rolledBack`, `write`, `trust`, `news` |
 | `box.write` | | `write`: `{body, writer, signature}` for the service's `PUT`, exactly as given |
 | `box.wrote` | `revision` | |

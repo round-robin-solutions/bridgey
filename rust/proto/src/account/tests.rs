@@ -402,7 +402,12 @@ fn a_new_recovery_key_from_one_device_does_not_end_the_old_one() {
     owner.put(recovery_fields(&paper)).unwrap();
     stolen.hears(&owner);
     let new = stolen.put(recovery_fields(&thiefs)).unwrap();
-    let keys = |c: &Copy| c.list.view().recovery.iter().map(|r| (r.keys.sign == paper.keys().sign_public(), r.unsettled)).collect::<Vec<_>>();
+    let keys = |c: &Copy| {
+        let mut keys = c.list.view().recovery.iter().map(|r| (r.keys.sign == paper.keys().sign_public(), r.unsettled)).collect::<Vec<_>>();
+        // The paper's first: the list has them by their IDs, which are random.
+        keys.sort_unstable_by(|a, b| b.cmp(a));
+        keys
+    };
     assert_eq!(keys(&stolen), [(true, false), (false, true)]);
     assert_eq!(stolen.put(Fields::Settle { recovery: new }), Err(Fault::NotListed), "never by its maker");
     // The owner removes the phone before anyone settled it: the paper still works, the thief's key does not.
@@ -1306,6 +1311,37 @@ fn settings_are_signed_and_go_through_any_listed_device() {
         assert_eq!(mac.error(json!({"op": "own.put", "data": bad})), "invalid");
     }
     mac.ok(json!({"op": "own.put", "data": {"name": "Device 1", "switches": {pc.me.device_id.clone(): {"files": true}}, "apps": {"org.example.app": false}, "keeps": {"files.folder_conflict": "ask"}}}));
+}
+
+/// The list comes first and the settings after it: until then a joining device must not take the others for having none.
+#[test]
+fn a_joining_device_knows_when_the_settings_have_come() {
+    let (mut mac, mut phone) = (Sim::new(1, "macos"), Sim::new(2, "android"));
+    mac.ok(json!({"op": "start", "via": "account"}));
+    assert!(mac.ok(json!({"op": "data"}))["pending"].is_null(), "the first device has nobody to wait for");
+    mac.ok(json!({"op": "settings.put", "values": {"files.folder_conflict": "merge"}}));
+    phone.ok(json!({"op": "join.start", "via": "account"}));
+    let (peer_l, peer_n) = (mac.peer(), phone.peer());
+    let asked = phone.ok(json!({"op": "join.paired", "device": peer_l}));
+    mac.ok(json!({"op": "receive", "device": peer_n, "kind": "account.join", "plaintext": asked["send"][0]["plaintext"]}));
+    let answer = mac.ok(json!({"op": "approve", "device": peer_n, "name": "Device 2", "platform": "android", "scope": "all", "restricted": false, "unlocked": true}));
+    let mut waited = false;
+    for m in answer["send"].as_array().unwrap().iter().filter(|m| m["to"] == peer_n["deviceId"]) {
+        // On the list already, it has no use for the `account.joined` behind it.
+        phone.run(json!({"op": "receive", "device": peer_l, "kind": m["kind"], "plaintext": m["plaintext"]}));
+        if phone.status["state"] == "on" {
+            let data = phone.ok(json!({"op": "data"}));
+            assert_eq!(data["pending"] == true, data["settings"] == json!({}), "{data}");
+            waited |= data["pending"] == true;
+        }
+    }
+    assert!(waited);
+    assert_eq!(phone.ok(json!({"op": "data"}))["settings"]["files.folder_conflict"]["value"], "merge");
+    // Two that have nothing to say do not wait for each other.
+    let (mut a, mut b) = (Sim::new(3, "macos"), Sim::new(4, "android"));
+    a.ok(json!({"op": "start", "via": "account"}));
+    join(&mut [&mut a, &mut b], 1, 0, "account", "all", false);
+    assert!(b.ok(json!({"op": "data"}))["pending"].is_null());
 }
 
 #[test]

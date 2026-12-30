@@ -3328,7 +3328,7 @@ while it is on a list, joining or waiting, and never to a server or guest.
 | `account.invite` | a listed device to one already paired | `{version, via}` |
 | `account.join` | the device that wants to join | `{version, via, platform, seal, write}` |
 | `account.joined` | the approver to it | `{version, scope: "all", "device" or "none", waiting?, helpers?: [{deviceId, key}]}` |
-| `account.list` | listed devices, both ways | `{version, list, heads, key, data, entries?, answer?, settings?, own?}`. `entries` starts with the list ID; `key` is the key ID it holds or null; `data` a digest of settings and own |
+| `account.list` | listed devices, both ways | `{version, list, heads, key, data, entries?, answer?, settings?, own?, all?}`. `entries` starts with the list ID; `key` is the key ID it holds or null; `data` a digest of settings and own; `all` is true on the last message that brings all of them |
 | `account.key` | a listed device to another | `{version, epoch, key}` |
 
 **First device.** `start` with `via`. With an account: show `recoveryKey`, `recovery.saved`, then `box.write` and the service's `PUT` with `previous: null`.

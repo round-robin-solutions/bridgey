@@ -924,13 +924,15 @@ class SettingsSyncEngine(
     /**
      * Takes the signed [incoming] records, each new to this device; the core has checked that a listed device made them.
      * [late] ones were made while it was away. A value taken this way never goes on to a device that is not on the list.
+     * [first]: its first look at this list. After a clean start with the recovery key it signed every record itself, without
+     * having the values yet.
      */
-    @Synchronized fun takeListed(incoming: Map<SyncKey, ListedRecord>, late: (ListedRecord) -> Boolean): List<SyncChange> {
+    @Synchronized fun takeListed(incoming: Map<SyncKey, ListedRecord>, first: Boolean = false, late: (ListedRecord) -> Boolean): List<SyncChange> {
         val changes = ArrayList<SyncChange>()
         val pinned = excluded()
         incoming.forEach { (key, record) ->
             val away = !CATCH_UP_TAKES_NEWER && late(record) && records.getValue(key).chosen
-            if (key in ControlSyncKeys || key in pinned || record.deviceId == localDeviceId || away || madeHereAfter(key, record)) return@forEach
+            if (key in ControlSyncKeys || key in pinned || (record.deviceId == localDeviceId && !first) || away || madeHereAfter(key, record)) return@forEach
             take(key, SyncRecord(record.value, record.changedAt, record.version, record.deviceId), changes, LIST)
         }
         save()
