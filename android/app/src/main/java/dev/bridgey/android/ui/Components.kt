@@ -223,6 +223,7 @@ class GroupScope {
  * A settings or permission row: tile, title and detail, then a trailing control. [compact] is the
  * device page's 56 dp row with a 36 dp tile; the default is 64 dp with a 40 dp tile.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ListRow(
     shape: Shape,

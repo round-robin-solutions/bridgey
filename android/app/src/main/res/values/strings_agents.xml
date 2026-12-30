@@ -65,7 +65,6 @@
     <string name="agent_preset_files">Files</string>
     <string name="agent_preset_find">Find my phone</string>
     <string name="agent_invite_title">Pair a device away from this network</string>
-    <string name="agent_invite_paste">Paste the link from bridgey pair</string>
 
     <!-- Phone only (not in the shared wording) -->
     <string name="agent_invite_field">Link</string>

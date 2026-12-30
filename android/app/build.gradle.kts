@@ -266,6 +266,8 @@ val buildConnectCore by tasks.registering(Exec::class) {
     description = "Builds libbridgey_connect.so with cargo-ndk"
     rustForAndroid("-t", "arm64-v8a", "-t", "x86_64", "-o", connectJniDir.get().asFile.path, "build", "--release", "--locked", "-p", "bridgey-connect", "--lib")
     inputs.files(fileTree(connectRustDir) { include("Cargo.toml", "Cargo.lock", "core/**", "proto/**"); exclude("**/target/**") })
+    // ACCOUNTS_ENABLED is built into the library too (rust/proto/build.rs).
+    inputs.file(connectRustDir.resolveSibling("rr-edition.properties"))
     outputs.dir(connectJniDir)
 }
 

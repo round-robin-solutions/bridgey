@@ -58,7 +58,6 @@
     <string name="agent_preset_files">Файлы</string>
     <string name="agent_preset_find">Найти телефон</string>
     <string name="agent_invite_title">Подключить устройство вне этой сети</string>
-    <string name="agent_invite_paste">Вставьте ссылку из bridgey pair</string>
 
     <string name="agent_invite_field">Ссылка</string>
     <string name="agent_invite_paste_button">Вставить</string>
