@@ -837,7 +837,7 @@ struct AccountAskView: View {
     var body: some View {
         switch ask {
         case let .request(_, platform):
-            AccountFrame(symbol: AccountText.symbol(platform), title: add(AccountText.kind(platform))) {
+            AccountFrame(symbol: AccountText.symbol(platform), title: String(format: L10n.text("account.add.kind", fallback: "Add %@ to your devices?"), AccountText.kind(platform))) {
                 AccountPair(other: AccountText.notMe, danger: true, act: actions.notMe) { AccountMainButton(title: AccountText.continueTitle, busy: busy, action: actions.meet) }
             }
         case let .code(prompt):

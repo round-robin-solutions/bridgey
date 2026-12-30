@@ -2315,6 +2315,7 @@
 
 /* Settings > Devices > Account, and its windows */
 "account.add" = "Добавить";
+"account.add.kind" = "Добавить %@ к вашим устройствам?";
 "account.add.label" = "Добавить %@ в список";
 "account.add.title" = "Добавить «%@» к вашим устройствам?";
 "account.added" = "Добавлено %@";
