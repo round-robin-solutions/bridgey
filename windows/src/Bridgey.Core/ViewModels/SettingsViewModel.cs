@@ -6,10 +6,11 @@ namespace Bridgey.ViewModels;
 /// </summary>
 public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSettings> save, string defaultDeviceName) : ObservableObject
 {
-    public static IReadOnlyList<SettingsSection> Sections { get; } =
+    public static IReadOnlyList<SettingsSection> Sections { get; } = ((SettingsSection[])
     [
         new("thisPc", "This PC", "\uE7F4", true),
         new("devices", "Devices", "\uE772", true),
+        new("account", "Account", "\uE77B", true),
         new("away", "Away from home", "\uE774", true),
         new("clipboard", "Clipboard", "\uE77F", true),
         new("notifications", "Notifications", "\uEA8F", true),
@@ -22,7 +23,7 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         new("updates", "Updates", "\uE895", true),
         new("general", "General", "\uE713", true),
         new("about", "About", "\uE946", true),
-    ];
+    ]).Where(s => s.Key != "account" || Edition.AccountsEnabled).ToArray();
 
     public event Action? AppearanceChanged;
     public event Action<bool>? StartAtSignInChanged;
@@ -48,6 +49,75 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         try { save(settings); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        var now = SharedOf(settings);
+        var changed = now.Where(s => _shared[s.Key] != s.Value).ToDictionary(s => s.Key, s => s.Value);
+        _shared = now;
+        if (changed.Count > 0) SharedChanged?.Invoke(changed);
+    }
+
+    private Dictionary<string, bool> _shared = SharedOf(settings);
+
+    /// <summary>The settings the other apps have too, by the key they share, and those that just changed.</summary>
+    public IReadOnlyDictionary<string, bool> Shared => SharedOf(settings);
+    public static IReadOnlyDictionary<string, bool> SharedDefaults { get; } = SharedOf(new AppSettings());
+    public event Action<IReadOnlyDictionary<string, bool>>? SharedChanged;
+
+    private static Dictionary<string, bool> SharedOf(AppSettings s) => new()
+    {
+        ["activity.previews"] = s.ShowPreviews,
+        ["display.reduce_motion"] = s.ReduceMotion,
+        ["feature.clipboard"] = s.Clipboard,
+        ["feature.files"] = s.Files,
+        ["feature.notifications"] = s.Notifications,
+        ["feature.battery"] = s.Battery,
+        ["feature.find_device"] = s.FindDevice,
+        ["feature.ping"] = s.Ping,
+        ["feature.links"] = s.Links,
+        ["feature.media"] = s.Media,
+        ["feature.sms"] = s.TextMessages,
+        ["feature.screen"] = s.ShowPhoneScreens,
+        ["clipboard.automatic"] = s.AutomaticClipboard,
+        ["codes.enabled"] = s.CodesFromMessages,
+        ["codes.email"] = s.CodesFromEmail,
+        ["connect.away"] = s.ConnectAway,
+    };
+
+    /// <summary>Takes a shared setting's value from another device, as if its switch was used here. Any other key changes nothing.</summary>
+    public void SetShared(string key, bool on)
+    {
+        switch (key)
+        {
+            case "activity.previews": ShowPreviews = on; break;
+            case "display.reduce_motion": ReduceMotion = on; break;
+            case "feature.clipboard": Clipboard = on; break;
+            case "feature.files": Files = on; break;
+            case "feature.notifications": Notifications = on; break;
+            case "feature.battery": Battery = on; break;
+            case "feature.find_device": FindDevice = on; break;
+            case "feature.ping": Ping = on; break;
+            case "feature.links": Links = on; break;
+            case "feature.media": Media = on; break;
+            case "feature.sms": TextMessages = on; break;
+            case "feature.screen": ShowPhoneScreens = on; break;
+            case "clipboard.automatic": AutomaticClipboard = on; break;
+            case "codes.enabled": CodesFromMessages = on; break;
+            case "codes.email": CodesFromEmail = on; break;
+            case "connect.away": ConnectAway = on; break;
+        }
+    }
+
+    /// <summary>Sync settings with paired devices.</summary>
+    public bool SyncSettings
+    {
+        get => settings.SyncSettings;
+        set
+        {
+            if (value == settings.SyncSettings) return;
+            settings.SyncSettings = value;
+            Changed();
+            Raise();
+            FeatureDefaultChanged?.Invoke("settings_sync_draft1", value);
+        }
     }
 
     /// <summary>The name other devices show; empty means this PC's name.</summary>
@@ -309,6 +379,7 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         ("sms_draft1", settings.TextMessages),
         ("screen_draft1", settings.ShowPhoneScreens),
         ("phone_control_draft1", settings.ShowPhoneScreens),
+        ("settings_sync_draft1", settings.SyncSettings),
     ];
 
     /// <summary>Keep conversations on this PC changed.</summary>
@@ -639,6 +710,9 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         }
     }
 
+    /// <summary>Which phone apps show no banners changed.</summary>
+    public event Action? MutedAppsChanged;
+
     /// <summary>Banners from one phone app off (muted) or on again.</summary>
     public void SetAppMuted(string package, bool muted)
     {
@@ -647,6 +721,7 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         if (muted) list.Add(package);
         else list.Remove(package);
         Changed();
+        MutedAppsChanged?.Invoke();
     }
 
     public bool SetupDone

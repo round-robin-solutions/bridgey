@@ -94,6 +94,8 @@ enum SetupEvent: Equatable {
     /// Continue on the switches or permissions page (it works whatever the permissions say).
     case proceed
     case summarySwitch(String, Bool)
+    /// This Mac joined the person's other devices from Welcome, and has their settings.
+    case restored
     /// "Leave setup?": shown, or answered Keep going.
     case askLeave, keepGoing
 }
@@ -218,6 +220,11 @@ struct SetupFlow: Equatable {
         case (.welcome, .chooseAdvanced):
             path = .advanced
             screen = .intro
+        case (.welcome, .restored):
+            // The choices came with the list: only macOS's own permissions are left to give.
+            path = .advanced
+            screen = permissionsPage(facts) ? .permissions : .summary
+            trail = [screen]
 
         case let (.quick(step), .next):
             if let permission = step.permission { skipped.remove(permission) }

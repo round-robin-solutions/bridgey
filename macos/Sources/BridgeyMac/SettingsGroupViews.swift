@@ -47,6 +47,7 @@ struct SettingsCardView: View {
         case .thisMac: ThisMacCard(model: model, actions: actions)
         case .pairedDevices: PairedDevicesSection(model: model, actions: actions)
         case .pair: PairNewCard(model: model, actions: actions)
+        case .account: AccountCard(display: model.account, actions: actions.account)
         case .tailscale: TailscaleSetupCard(display: model.tailscaleSetup, actions: actions)
         case .away: ConnectAwayCard(model: model, actions: actions)
         case .battery: BatteryCard(model: model, actions: actions)
@@ -88,11 +89,11 @@ struct SettingsCardView: View {
 func featureToggle(_ feature: BridgeyFeature, _ model: SettingsModel, _ actions: SettingsActions) -> CardToggle {
     CardToggle(title: feature.title,
                isOn: feature.needsDeviceGrant ? model.globalFeatures[feature] == true : model.globalFeatures[feature] != false,
-               synced: model.syncs(SyncKey.key(for: feature)),
+               sync: model.sync(SyncKey.key(for: feature), actions),
                set: { actions.setGlobal(feature, $0) })
 }
 
-/// The sync line of a feature's switch ("Different on OnePlus 11"), first in its card.
+/// The sync line of a feature's switch ("On, waiting for permission"), first in its card.
 struct FeatureSyncLine: View {
     let feature: BridgeyFeature
     let model: SettingsModel
@@ -206,12 +207,12 @@ struct ClipboardCard: View {
         FeatureCard(card: .clipboard, toggle: featureToggle(.clipboard, model, actions),
                     footnote: L10n.text("settings.autoClipboard.note", fallback: "Works while both devices are connected and Clipboard is on for both. Passwords and other concealed clips are never sent. With an older Bridgey on the other device, or with Copy images and files off, only text up to 32 KiB moves.")) {
             FeatureSyncLine(feature: .clipboard, model: model, actions: actions)
-            AutoClipboardToggle(isOn: model.autoClipboard, synced: model.syncs(.autoClipboard), set: actions.setAutoClipboard)
+            AutoClipboardToggle(isOn: model.autoClipboard, sync: model.sync(.autoClipboard, actions), set: actions.setAutoClipboard)
                 .disabled(!on)
             SyncStatusLine(key: .autoClipboard, model: model, actions: actions)
             SettingsToggle(title: L10n.text("settings.clipboardFiles", fallback: "Copy images and files"),
                            subtitle: L10n.text("settings.clipboardFiles.detail", fallback: "Images, videos, files and long text. Big items move when you paste."),
-                           synced: model.syncs(.clipboardFiles), isOn: model.clipboardFiles, set: actions.setClipboardFiles)
+                           sync: model.sync(.clipboardFiles, actions), isOn: model.clipboardFiles, set: actions.setClipboardFiles)
                 .disabled(!on)
             SyncStatusLine(key: .clipboardFiles, model: model, actions: actions)
             DeviceChoicesRow(feature: SettingsCardID.clipboard.title, chips: DeviceChoices.feature(.clipboard, model, actions))
@@ -274,16 +275,16 @@ struct FilesCard: View {
             SettingsCard(footnote: L10n.text("settings.folders.note", fallback: "These are the defaults; the send sheet can change them for one folder. Links and Finder aliases are never sent.")) {
                 SettingsToggle(title: L10n.text("settings.folders.hidden", fallback: "Include hidden files when sending folders"),
                                subtitle: L10n.text("settings.folders.hidden.detail", fallback: "Files and folders whose names start with a dot, such as .gitignore or .config."),
-                               divider: false, synced: model.syncs(.folderIncludeHidden), isOn: model.folderIncludeHidden, set: actions.setFolderIncludeHidden)
+                               divider: false, sync: model.sync(.folderIncludeHidden, actions), isOn: model.folderIncludeHidden, set: actions.setFolderIncludeHidden)
                 SyncStatusLine(key: .folderIncludeHidden, model: model, actions: actions)
                 SettingsToggle(title: L10n.text("settings.folders.system", fallback: "Include system files when sending folders"),
                                subtitle: L10n.text("settings.folders.system.detail", fallback: "Clutter the system makes, such as .DS_Store, ._ files and Thumbs.db."),
-                               synced: model.syncs(.folderIncludeSystem), isOn: model.folderIncludeSystem, set: actions.setFolderIncludeSystem)
+                               sync: model.sync(.folderIncludeSystem, actions), isOn: model.folderIncludeSystem, set: actions.setFolderIncludeSystem)
                 SyncStatusLine(key: .folderIncludeSystem, model: model, actions: actions)
             }
             SettingsCard(footnote: L10n.text("settings.folders.receive.note", fallback: "Folders from other devices keep their structure. Received files get a Where from line in Finder.")) {
                 SettingsRow(title: L10n.text("settings.folders.receive", fallback: "Folders sent to this Mac"),
-                            subtitle: nil, divider: false, synced: model.syncs(.folderDestination)) {
+                            subtitle: nil, divider: false, sync: model.sync(.folderDestination, actions)) {
                     ChoiceButton(value: folderReceiveModeTitle(model.folderReceiveMode)) {
                         MacFolderReceiveMode.allCases.map { mode in
                             PopUpMenuItem(title: folderReceiveModeTitle(mode), checked: mode == model.folderReceiveMode) { actions.setFolderReceiveMode(mode) }
@@ -292,7 +293,7 @@ struct FilesCard: View {
                 }
                 SyncStatusLine(key: .folderDestination, model: model, actions: actions)
                 SettingsRow(title: L10n.text("settings.folders.conflict", fallback: "When a folder already exists"), subtitle: nil,
-                            synced: model.syncs(.folderConflict)) {
+                            sync: model.sync(.folderConflict, actions)) {
                     ChoiceButton(value: folderConflictTitle(model.folderConflictPolicy)) {
                         MacFolderConflictPolicy.allCases.map { policy in
                             PopUpMenuItem(title: folderConflictTitle(policy), checked: policy == model.folderConflictPolicy) { actions.setFolderConflictPolicy(policy) }
@@ -423,7 +424,7 @@ struct PhoneScreenCard: View {
     var body: some View {
         FeatureCard(card: .phoneScreen, detail: PhoneScreenSettings.switchDetail,
                     toggle: CardToggle(title: PhoneScreenSettings.switchTitle, isOn: model.phoneScreenEnabled,
-                                       synced: model.syncs(.featureScreen), set: actions.setPhoneScreen),
+                                       sync: model.sync(.featureScreen, actions), set: actions.setPhoneScreen),
                     footnote: PhoneScreenSettings.footnote) {
             SyncStatusLine(key: .featureScreen, model: model, actions: actions)
         }
@@ -441,7 +442,7 @@ struct ActivityCard: View {
         FeatureCard(card: .activity) {
             SettingsToggle(title: L10n.text("settings.previews", fallback: "Show previews in activity"),
                            subtitle: L10n.text("settings.previews.detail", fallback: "Clipboard text, app names and callers. Off keeps only what happened."),
-                           synced: model.syncs(.activityPreviews), isOn: model.showPreviews, set: actions.setShowPreviews)
+                           sync: model.sync(.activityPreviews, actions), isOn: model.showPreviews, set: actions.setShowPreviews)
             SyncStatusLine(key: .activityPreviews, model: model, actions: actions)
             SettingsRow(title: L10n.text("settings.activity.clear", fallback: "Clear activity"),
                         subtitle: L10n.text("settings.activity.detail", fallback: "Kept only on this Mac, for 7 days. Never in diagnostics.")) {
@@ -471,7 +472,7 @@ struct GeneralCard: View {
                            isOn: model.launchAtLogin, set: actions.setLaunchAtLogin)
             SettingsToggle(title: L10n.text("settings.reduceMotion", fallback: "Reduce motion"),
                            subtitle: L10n.text("settings.reduceMotion.detail", fallback: "Fade between screens; nothing moves or bounces"),
-                           synced: model.syncs(.reduceMotion), isOn: model.reduceMotion, set: actions.setReduceMotion)
+                           sync: model.sync(.reduceMotion, actions), isOn: model.reduceMotion, set: actions.setReduceMotion)
             SyncStatusLine(key: .reduceMotion, model: model, actions: actions)
         } more: {
             SettingsRow(title: L10n.text("panel.layout", fallback: "Panel layout"), subtitle: nil) {

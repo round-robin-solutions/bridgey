@@ -105,6 +105,9 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME + ".tmp"),
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.LateCancels.FILE_NAME),
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.LateCancels.FILE_NAME + ".tmp"),
+            // Single files that can go on: names, sizes and the device each came from.
+            ResetTarget.Path(ResetRoot.NO_BACKUP, "file-resume.json"),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, "file-resume.json.tmp"),
             ResetTarget.Path(ResetRoot.FILES, dev.bridgey.android.sharing.SharedSources.DIRECTORY),
         ),
     ),
@@ -169,6 +172,9 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             // Connect away from home: the secret shared with each device, and this phone's key for the service.
             ResetTarget.Preferences("bridgey.connect"),
             ResetTarget.KeystoreAlias(LocalDataReset.CONNECT_WRAP_ALIAS), ResetTarget.KeystoreAlias(LocalDataReset.CONNECT_NODE_ALIAS),
+            // The account: the list and box key, and the sign-in.
+            ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.account.KeystoreAccountStore.DIRECTORY),
+            ResetTarget.KeystoreAlias(LocalDataReset.ACCOUNT_WRAP_ALIAS),
             // Settings sync's first-connect answers belong with the pairings: Reset > Settings keeps them.
             ResetTarget.Preferences(dev.bridgey.android.sync.SettingsSyncController.ANSWER_PREFERENCES),
         ),
@@ -196,7 +202,11 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
         ),
     ),
     CODES_LINK("codes", listOf(ResetTarget.Live(ResetHook.REMOVE_COMPANION_LINK), ResetTarget.Preferences("bridgey_codes"))),
-    WHATS_NEW("whats_new", listOf(ResetTarget.Preferences(SetupStore.WHATS_NEW_PREFERENCES))),
+    /** The developer menu is hidden again too. */
+    WHATS_NEW(
+        "whats_new",
+        listOf(ResetTarget.Preferences(SetupStore.WHATS_NEW_PREFERENCES), ResetTarget.Preferences(dev.bridgey.android.DeveloperMenu.PREFERENCES)),
+    ),
 }
 
 /** What a kept line in the dialog says. Copy: strings_setup.xml `reset_keep_<key>`. */
@@ -250,6 +260,7 @@ class LocalDataReset(private val environment: ResetEnvironment) {
     companion object {
         const val IDENTITY_ALIAS = "bridgey.identity.p256.v1"
         const val CONNECT_WRAP_ALIAS = "bridgey.connect.wrap.v1"
+        const val ACCOUNT_WRAP_ALIAS = "bridgey.account.wrap.v1"
         const val CONNECT_NODE_ALIAS = "bridgey.connect.node.p256.v1"
 
         private val history = listOf(ResetItem.ACTIVITY, ResetItem.CLIPBOARD_HISTORY, ResetItem.DIAGNOSTICS, ResetItem.TRANSFER_HISTORY, ResetItem.LOG_FILES)

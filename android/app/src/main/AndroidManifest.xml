@@ -176,6 +176,23 @@
             android:taskAffinity="${applicationId}.invite_scan" />
         <!-- Agent devices: answers, swipes and Deny on Bridgey's own notifications, and the grant expiry alarm. -->
         <receiver android:name=".agents.AgentActionReceiver" android:exported="false" />
+        <!-- Account: the browser returns here after Google. The address is open to every app, so it only hands over what came;
+             the state, the issuer and the code's verifier decide (account/AccountSignIn.kt). -->
+        <activity
+            android:name=".account.AccountRedirectActivity"
+            android:enabled="${accountsEnabled}"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Bridgey.Transparent">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="in.roundrobin.bridgey" />
+            </intent-filter>
+        </activity>
         <!-- Guests: Accept, Decline, Accept all and Copy on Bridgey's own notifications. -->
         <receiver android:name=".guest.GuestActionReceiver" android:exported="false" />
         <activity

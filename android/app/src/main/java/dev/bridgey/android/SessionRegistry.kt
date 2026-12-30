@@ -52,6 +52,8 @@ data class DeviceLinkState(
     val remoteMediaPeers: Boolean = false,
     /** The device shows other devices' players; today that is a Mac. */
     val remoteShowsPlayers: Boolean = false,
+    /** The device advertised account_draft1: it is on a list of its person's devices, or joining one. */
+    val remoteAccount: Boolean = false,
     /** The device advertised notification_app_off_draft1, which only phones do. */
     val remotePhone: Boolean = false,
     /** The session's tunnel route (Connect anywhere); null for a plain LAN session. */

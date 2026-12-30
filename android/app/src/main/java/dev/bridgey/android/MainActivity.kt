@@ -721,6 +721,10 @@ private fun BridgeyApp(
     val codeModelState = codes.model?.state?.collectAsStateWithLifecycle()?.value ?: dev.bridgey.android.codes.CodeModelState.NotBuilt
     val codeTestState by dev.bridgey.android.codes.CodeTestSession.state.collectAsStateWithLifecycle()
     val syncUi by pairing.settingsSync.ui.collectAsStateWithLifecycle()
+    // Accounts: absent in tests, and hidden in a build whose library has none.
+    val account = (LocalContext.current.applicationContext as? BridgeyApplication)?.accountOrNull
+    val accountState by (account?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow(dev.bridgey.android.account.AccountUiState()) })
+        .collectAsStateWithLifecycle()
     var permissionPrompt by remember { mutableStateOf<PermissionPrompt?>(null) }
     var pairDialog by rememberSaveable { mutableStateOf(false) }
     // Remote pairing by invite: null hidden, "" the paste field, else the link that opened Bridgey.
@@ -1014,7 +1018,7 @@ private fun BridgeyApp(
     // Settings sync, first connect with a Mac: asked once, in the app.
     syncUi.questions.firstOrNull()?.let { question ->
         dev.bridgey.android.ui.FirstConnectQuestion(
-            question.deviceName,
+            question.deviceName.takeUnless { question.forList },
             onUse = { pairing.settingsSync.answer(question.deviceId, use = true) },
             onKeep = { pairing.settingsSync.answer(question.deviceId, use = false) },
         )
@@ -1025,10 +1029,22 @@ private fun BridgeyApp(
         val target = settingsTarget ?: return@LaunchedEffect
         val section = SettingsDeepLink.section(target)
         if (target == SettingsDeepLink.PERMISSIONS) stack.openSettings(Route.Permissions)
+        else if (target == SettingsDeepLink.ACCOUNT) { if (account != null && Route.Account !in stack.entries) { if (Route.Setup in stack.entries) stack.push(Route.Account) else stack.openSettings(Route.Account) } }
         else if (target == SettingsDeepLink.PLACES) stack.openSettings(Route.Places)
         else if (target == SettingsDeepLink.HOME) { if (Route.Setup !in stack.entries) while (stack.pop()) Unit }
         else if (section != null) showSection(section, push = false)
         onSettingsTargetHandled()
+    }
+
+    // A device wants to join, or offers its list: the question comes before anything else.
+    val accountAsks = accountState.approval != null || accountState.invitation != null
+    LaunchedEffect(accountAsks) { if (accountAsks && Route.Setup !in stack.entries && Route.Account !in stack.entries) stack.push(Route.Account) }
+    val accountOpen = Route.Account in stack.entries
+    var accountWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(accountOpen) {
+        // Only on closing: a sign-in that comes back from the browser starts before the page opens.
+        if (!accountOpen && accountWasOpen) account?.left()
+        accountWasOpen = accountOpen
     }
 
     var quietPhoneAccess by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) }
@@ -1383,6 +1399,8 @@ private fun BridgeyApp(
                             transferPaths = transferPaths,
                             phoneControl = phoneControlUi.state,
                             rings = rings,
+                            accountBuilt = accountState.available,
+                            accountDevices = accountState.members.size,
                             rediscovering = rediscover == RediscoverState.Running,
                             devices = trustedDevices.filterNot { it.isAgent || it.isGuest }.map { device ->
                                 val connection = connectionOf(device.id)
@@ -1402,6 +1420,7 @@ private fun BridgeyApp(
                             openGroup = { stack.push(settingsRoute(it)) },
                             openSection = { showSection(it) },
                             openDevice = { ring -> ring.deviceId?.let { stack.push(Route.Device(it)) } },
+                            openAccount = { stack.push(Route.Account) },
                             addDevice = { pairDialog = true },
                             lookForDevices = pairing::lookForDevices,
                             // The same writes as the device page's switches did.
@@ -1506,6 +1525,7 @@ private fun BridgeyApp(
                             sync = dev.bridgey.android.ui.SyncSettingsActions(
                                 setEnabled = pairing.settingsSync::setEnabled,
                                 applyToAll = pairing.settingsSync::applyToAll,
+                                setPinned = pairing.settingsSync::setPinned,
                                 allow = { stack.openSettings(Route.Permissions) },
                             ),
                             updateAll = updateAllActions,
@@ -1600,6 +1620,12 @@ private fun BridgeyApp(
                                 if (openSettings) stack.openSettings(Route.Settings)
                             },
                             onExit = { stack.pop() },
+                            onRestore = account?.takeIf { accountState.available && accountState.status.phase.free }?.let { controller ->
+                                {
+                                    controller.openRestore()
+                                    stack.push(Route.Account)
+                                }
+                            },
                             apply = { change ->
                                 applySetupChange(change, settings, onSetGlobalFeature, uiPreferences, remotePreferences, updater, pairing.settingsSync::setEnabled)
                             },
@@ -1702,6 +1728,17 @@ private fun BridgeyApp(
                         openAppSettings = codes.openAppSettings,
                     ),
                 )
+                Route.Account -> if (account != null) {
+                    val asked = peers.filter { peer -> peer.host != null && trustedDevices.none { it.id == peer.deviceIdHint } && peer.platformHint != dev.bridgey.android.agents.AGENT_PLATFORM }
+                    dev.bridgey.android.ui.AccountRoute(
+                        account,
+                        nearby = asked.map { dev.bridgey.android.ui.AccountNearby(it.key, it.deviceNameHint, devicePlatform(null, it.platformHint, it.deviceNameHint)) },
+                        onAskNearby = { key ->
+                            asked.firstOrNull { it.key == key }?.let { pairing.pair(it.host!!, it.port ?: 42_458, it.deviceNameHint, it.deviceIdHint, it.addresses) }
+                        },
+                        onClose = { stack.pop() },
+                    )
+                }
                 Route.Places -> dev.bridgey.android.ui.PlacesScreen(
                     state = folderUi.placesState,
                     actions = dev.bridgey.android.ui.PlacesScreenActions(
@@ -1856,8 +1893,10 @@ private fun BridgeyApp(
         )
     }
 
-    // The pairing flow only: connected devices never hide or replace the prompt.
-    PairingSheet(
+    account?.let { dev.bridgey.android.ui.AccountHostEffects(it) }
+
+    // The pairing flow only: connected devices never hide or replace the prompt. The account pages show their own.
+    if (!(accountOpen && accountState.ownsPairing)) PairingSheet(
         pairingFlow,
         PairingSheetActions(
             confirm = pairing::confirm,

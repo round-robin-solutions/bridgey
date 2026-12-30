@@ -146,6 +146,14 @@ impl Invite {
         Ok(Invite { secret, control_url: wire.c, name: wire.n, platform: wire.p, expires_s: wire.x, fragment: fragment.into() })
     }
 
+    /// What a link says, for showing before it is used: name, platform and expiry in Unix ms. `read` decides if it is any good.
+    pub fn peek(link: &str) -> Option<(String, String, u64)> {
+        let link = link.trim();
+        let fragment = link.strip_prefix(LINK_PREFIX).filter(|_| link.len() <= MAX_BYTES)?;
+        let wire: Wire = serde_json::from_slice(&b64::url_decode(fragment)?).ok()?;
+        (wire.v == 2 && known_platform(&wire.p)).then(|| (wire.n, wire.p, wire.x.saturating_mul(1000)))
+    }
+
     pub fn rdv(&self) -> String {
         rdv_id(&self.secret)
     }

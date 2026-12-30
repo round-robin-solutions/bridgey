@@ -36,6 +36,8 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.14", features = ["xfixes", "screensaver"] }
 # The phone's thumbnails are WebP, which GTK reads only with a loader the desktop may not have. Pure Rust.
 image-webp = "0.2"
+# SHA-256 for PKCE; bridgey-client uses it already.
+ring = "0.17"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 libc = "0.2"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

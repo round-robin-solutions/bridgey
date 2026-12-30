@@ -231,6 +231,7 @@ public sealed class ViewModelTests
 
         model.Settings.AutomaticClipboard = true;
         model.LocalCopy("password", privateContent: true);
+        model.LocalCopy("bridgey://pair#eyJ2IjoyfQ", privateContent: false);
         _client.Emit(E(BridgeyEventKind.Clipboard, text: "from the phone"));
         model.LocalCopy("from the phone", privateContent: false);
         await Task.Delay(500, TestContext.Current.CancellationToken);
@@ -327,7 +328,7 @@ public sealed class ViewModelTests
         Assert.Contains("feature  clipboard False", _client.Calls);
         settings.ThemeIndex = 2;
         Assert.Equal(AppTheme.Dark, saved.Theme);
-        Assert.Equal(14, SettingsViewModel.Sections.Count);
+        Assert.Equal(Edition.AccountsEnabled ? 15 : 14, SettingsViewModel.Sections.Count);
         Assert.Equal("About", SettingsViewModel.Sections[^1].Title);
         model.Dispose();
     }

@@ -202,6 +202,12 @@ final class BridgeySettings: ObservableObject {
         defaults.set(invitedDevices, forKey: Self.invitedDevicesKey)
     }
 
+    /// The person took it on as their own, with a code: how it was first paired says nothing more about it.
+    func clearInvited(_ deviceID: String) {
+        guard invitedDevices.removeValue(forKey: deviceID) != nil else { return }
+        defaults.set(invitedDevices, forKey: Self.invitedDevicesKey)
+    }
+
     /// May start updates for this Mac's other devices: off until turned on, per device.
     @Published private(set) var updateForwarders: Set<String> = []
     nonisolated static let updateForwardersKey = "updates.mayForward"
@@ -221,7 +227,10 @@ final class BridgeySettings: ObservableObject {
     /// Set by the coordinator: nil for a permanent device, else whether that guest's link is open.
     var guestOpen: (_ deviceID: String) -> Bool? = { _ in nil }
 
-    func isAgent(_ deviceID: String?) -> Bool { deviceID.map(agentDevices.contains) ?? false }
+    /// Set by the coordinator: a device known only for a check on the person's list. It gets nothing, like a server.
+    var accountOnly: (_ deviceID: String) -> Bool = { _ in false }
+
+    func isAgent(_ deviceID: String?) -> Bool { deviceID.map { agentDevices.contains($0) || accountOnly($0) } ?? false }
 
     /// A device became restricted or stopped being restricted: whatever depends on it re-checks at once (a stream of
     /// this Mac's screen to a device just marked as a server ends).

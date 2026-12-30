@@ -1,7 +1,5 @@
 package dev.bridgey.android.updates
 
-import dev.bridgey.android.sync.RelayedSyncKeys
-import dev.bridgey.android.sync.SETTINGS_FUTURE_LIMIT_MILLIS
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -60,12 +58,6 @@ class MeshUpdatesTest {
         assertEquals("a", seen.starter(run))
         now += SEEN_RUN_MILLIS
         assertEquals("forgotten after an hour", MeshStart.UpdateOnly, seen.decide("b", copy, facts))
-    }
-
-    @Test fun relaysOnlyTheListedSettings() {
-        val listed = vectors.getJSONArray("relayedSettings").let { list -> List(list.length()) { list.getString(it) } }
-        assertEquals(listed.toSet(), RelayedSyncKeys.map { it.key }.toSet())
-        assertEquals(vectors.getLong("settingsFutureLimitMs"), SETTINGS_FUTURE_LIMIT_MILLIS)
     }
 
     private class Effects : UpdateRunEffects {

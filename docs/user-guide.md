@@ -2,13 +2,15 @@
 
 Bridgey by Round Robin connects your Android phone, Macs, Windows PCs, Linux computers and servers. They talk over your
 own Wi-Fi, and away from home through Round Robin's connect service, which is on by default
-([how it works](#connect-away-from-home)). There is no account, and no iPhone or iPad app yet.
+([how it works](#connect-away-from-home)). There is no account, and the iPhone and iPad app is
+not published yet.
 
 Contents: [what works where](#what-works-where), [install](#install), [pair](#pair-two-devices),
 [clipboard and files](#send-the-clipboard-and-files), [browser](#send-from-your-browser), [notifications](#notifications),
 [calls](#calls), [codes from messages](#codes-from-messages), [text messages](#text-messages),
 [remote control and screens](#remote-control), [media](#media-on-all-your-devices),
-[connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates), [permissions](#permissions),
+[connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates),
+[the same settings on every device](#the-same-settings-on-every-device), [permissions](#permissions),
 [reset](#reset-local-data), [uninstall](#uninstall), [troubleshooting](#troubleshooting).
 
 ## What works where
@@ -37,6 +39,7 @@ This is what each computer can do with your phone in version 1.2.
 | [Browser extension](#send-from-your-browser) | Yes | Yes | No |
 | Clipboard history | Yes | No | No |
 | [Update all](#update-all) | Yes | No | No |
+| [The same settings on every device](#the-same-settings-on-every-device) | Yes | Yes | Yes |
 | [Pair by invite](#pair-a-device-that-is-somewhere-else) | Yes | Yes | Yes |
 
 The phone has its own clipboard history and notification history. Which phones and computers Bridgey has been tried on is in
@@ -98,7 +101,7 @@ To let a friend's phone send you files for a while, pair as above and turn on **
 hour, 4 hours or until midnight.
 
 - A guest sends you files, links and text, and gets what you send. Nothing else works between you. It needs the same Wi-Fi.
-- Each file asks first. **Accept all** takes the rest without asking, up to 2 GB a file, 200 files and 10 GB in all.
+- Each file asks first, and the phone has to be unlocked to accept one. **Accept all** takes the rest without asking, up to 2 GB a file, 200 files and 10 GB in all.
 - The device shows the time left. **Extend 1 hour** and **End now** are on its page on the phone, in its menu or Settings on
   the Mac, and on its card on Windows and Linux.
 - When the time is up the link ends and both devices forget each other. A file on its way has two more minutes. To send
@@ -315,6 +318,9 @@ earbuds.
   the phone's loudspeaker, unless a headset is connected. WhatsApp decides its own sound.
 - **Quiet media during calls:** a switch in the phone's **Calls** card. What is playing pauses when a call starts and resumes after
   it, on the phone and on the Macs you allow under it. It asks for the access it needs when you turn it on.
+  For a call on the Mac itself, such as FaceTime or Zoom, right-click Bridgey's menu bar icon and choose **I'm on a Call**. The
+  panel's **Calls** button has it too: right-click it, or press and hold. The panel then shows **On a call**; choose **End**
+  when you are done.
 - **Phone links on a Mac:** **Settings > Phone > Calls > More options > Phone links > Use Bridgey** sends `tel:` links from your
   browser to Bridgey.
 
@@ -339,7 +345,7 @@ default. The phone's notifications must already reach the computer.
    [no code appears](troubleshooting.md#no-code-appears-for-a-text-message).
 
 **What the cloud option sends.** The Mac sends each message that looks like it has a code, up to 600 characters with its sender, through
-Round Robin's relay to Cloudflare Workers AI. Neither the text nor the code is stored or logged by the relay. All users share a free
+Round Robin's relay to Cloudflare Workers AI. Links, phone numbers and other long numbers are taken out first. Neither the text nor the code is stored or logged by the relay. All users share a free
 daily allowance. When it runs out, you see the plain notification without **Copy code** until the next day.
 
 ### On the phone itself
@@ -355,7 +361,7 @@ The phone can find codes too, with no computer connected. In **Settings > Notifi
 - **Use Cloudflare for codes** comes on when you turn on **Show codes on this phone**, and has its own switch right under it. Texts
   the phone cannot read itself are sent through Round Robin's relay to Cloudflare Workers AI to find the code.
 
-**What goes to Cloudflare, and when.** Nothing, until you turn codes on. Then only text messages that look like they have a code, and
+**What goes to Cloudflare from the phone, and when.** Nothing, until you turn codes on. Then only text messages that look like they have a code, and
 only when the phone could not read them and no connected Mac or [server](agent-cli-setup.md) reads codes for it. Links, phone numbers
 and other long numbers are taken out first, and the sender is not sent. Emails never go. Neither the relay nor Cloudflare keeps the
 text. Each one is listed in the phone's activity. If you had codes on before version 1.2 with the cloud off, it stays off.
@@ -601,6 +607,22 @@ Beta and Nightly.
 
 On a Mac you can also start it from Terminal: `"/Applications/Bridgey by Round Robin.app/Contents/MacOS/BridgeyMac" --update-all` checks now,
 updates the connected phones and then the Mac, and prints what it did.
+
+## The same settings on every device
+
+Change a setting on one of your devices and the others follow. It is on by default. The first time two devices sync, one of them
+asks whether to use the other's settings or keep its own.
+
+- **Not everywhere the same?** A small mark appears beside the setting. Click or tap it to see what each device has, and choose
+  **Apply to all** to use this device's value everywhere.
+- **Keep a setting on one device.** Choose **Only on this phone** (or Mac, PC, computer) behind the mark. To get there before anything
+  differs, press and hold the setting on the phone, or right-click it on a computer.
+- **A device that was off** takes the newer value when it is back. If you changed the same setting on both, the later change wins.
+- **You choose these on each device:** remote control, Mac actions and screen sharing. Permissions, pairing and folders stay on each device too.
+- Two computers that are not paired with each other still follow each other through a phone or Mac paired with both. A guest, a server or a
+  device paired by an invite takes no part in that.
+- **Turn it off** for every device with **Sync settings with paired devices** in Settings > App (General on Windows and Linux), or for one
+  device on its own page.
 
 ## Permissions
 

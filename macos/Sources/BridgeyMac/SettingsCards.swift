@@ -53,7 +53,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
 /// One card: a feature, or a part of the app (This Mac, Permissions, About).
 enum SettingsCardID: String, CaseIterable, Identifiable {
     // Devices
-    case thisMac, pairedDevices, pair, tailscale, away, battery, find, ping
+    case thisMac, pairedDevices, pair, account, tailscale, away, battery, find, ping
     // Sharing
     case clipboard, files, media, links
     // Phone
@@ -69,7 +69,7 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
 
     var group: SettingsGroup {
         switch self {
-        case .thisMac, .pairedDevices, .pair, .tailscale, .away, .battery, .find, .ping: .devices
+        case .thisMac, .pairedDevices, .pair, .account, .tailscale, .away, .battery, .find, .ping: .devices
         case .clipboard, .files, .media, .links: .sharing
         case .notifications, .codes, .focus, .messages, .calls, .callsWindow, .contacts, .callHistory, .callQuiet: .phone
         case .remoteControl, .macScreen, .phoneScreen, .macActions: .control
@@ -84,6 +84,7 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
         case .thisMac: L10n.text("settings.thisMac", fallback: "This Mac")
         case .pairedDevices: L10n.text("settings.card.paired", fallback: "Paired devices")
         case .pair: L10n.text("devices.pair", fallback: "Pair a new device")
+        case .account: AccountText.title
         case .tailscale: "Tailscale"
         case .away: L10n.text("settings.away", fallback: "Connect away from home")
         case .battery: L10n.text("settings.card.battery", fallback: "Battery")
@@ -123,6 +124,7 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
         case .thisMac: "laptopcomputer"
         case .pairedDevices: "laptopcomputer.and.iphone"
         case .pair: "plus"
+        case .account: "person.crop.circle"
         case .tailscale: "network"
         case .away: "globe"
         case .battery: "battery.75"
@@ -159,7 +161,7 @@ enum SettingsCardID: String, CaseIterable, Identifiable {
 
     var tint: TileTint {
         switch self {
-        case .thisMac, .pairedDevices, .pair, .tailscale, .away, .clipboard, .media, .links, .find, .ping: .blue
+        case .thisMac, .pairedDevices, .pair, .account, .tailscale, .away, .clipboard, .media, .links, .find, .ping: .blue
         case .battery, .files, .messages, .calls, .callsWindow, .contacts, .callHistory, .phoneScreen: .green
         case .notifications, .codes, .focus, .callQuiet, .remoteControl, .macScreen, .macActions, .updates: .purple
         case .activity, .permissions, .logging, .reset, .general, .sync, .about, .developer: .neutral
@@ -179,6 +181,7 @@ extension SettingsPane {
         switch self {
         case .thisMac: [.thisMac]
         case .devices: [.pairedDevices, .pair, .tailscale]
+        case .account: [.account]
         case .away: [.away, .tailscale]
         case .clipboard: [.clipboard]
         case .notifications: [.notifications, .codes, .focus]
@@ -229,7 +232,7 @@ struct CardToggle {
     /// The switch's own name: the row search finds it by, and what VoiceOver adds when it differs from the card's title.
     let title: String
     let isOn: Bool
-    var synced = false
+    var sync: RowSync?
     var enabled = true
     let set: (Bool) -> Void
 }
@@ -314,7 +317,8 @@ struct FeatureCard<Content: View, More: View>: View {
                 withAnimation(BrandMotion.animation(BrandMotion.small, reduce: reduce)) { toggle.set(!toggle.isOn) }
             } label: {
                 HStack(spacing: 12) {
-                    headerText(synced: toggle.synced)
+                    headerText
+                    SyncMarkSpace(sync: toggle.sync)
                     CardSwitchTrack(isOn: toggle.isOn)
                 }
                 .padding(.vertical, 10)
@@ -327,9 +331,10 @@ struct FeatureCard<Content: View, More: View>: View {
             .accessibilityLabel(Text(name))
             .modifier(OptionalHint(text: toggle.title == name ? nil : toggle.title))
             .switchAccessibility(isOn: toggle.isOn)
+            .modifier(SyncMarkBesideSwitch(sync: toggle.sync))
             .settingsSearchAnchor(toggle.title)
         } else {
-            HStack(spacing: 12) { headerText(synced: false) }
+            HStack(spacing: 12) { headerText }
                 .padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
@@ -337,16 +342,13 @@ struct FeatureCard<Content: View, More: View>: View {
         }
     }
 
-    private func headerText(synced: Bool) -> some View {
+    private var headerText: some View {
         HStack(spacing: 12) {
             IconTile(symbol: card.symbol, tint: card.tint, size: 30, corner: 9)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(name)
-                        .font(BrandFont.body(15, .semibold))
-                        .foregroundStyle(c.on)
-                    if synced { SyncedMark() }
-                }
+                Text(name)
+                    .font(BrandFont.body(15, .semibold))
+                    .foregroundStyle(c.on)
                 if let detail {
                     Text(detail)
                         .font(BrandFont.body(12))

@@ -103,5 +103,11 @@ class CloudCodesTest {
             "Acme code 482913. Help: # or # See",
             cloudText("Acme code 482913. Help: +91 98765 43210 or 18001234567 See https://example.com/reset/ab12cd34"),
         )
+        assertFalse(cloudWorthy("Verification for card 4111 1111 1111 1111"))
+        val vectors = org.json.JSONObject(java.io.File(java.io.File(System.getProperty("bridgey.repoRoot") ?: "../.."),
+            "protocol/test-vectors/codes-reader-v1.json").readText()).getJSONArray("cloudText")
+        (0 until vectors.length()).map(vectors::getJSONObject).forEach { v ->
+            assertEquals(v.toString(), v.getString("expect"), cloudText(dev.bridgey.android.codes.joinCodeDigitBoxes(v.getString("text"))))
+        }
     }
 }

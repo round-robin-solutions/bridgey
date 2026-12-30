@@ -186,6 +186,7 @@ pub fn render(app: &Rc<App>) {
     notices::render(app);
     pair::render(app);
     prefs::render(app);
+    super::account::render(app);
     if let Some(u) = app.ui.borrow().as_ref() {
         u.phone_pages[0].set_badge_number(messages::unread(app));
     }

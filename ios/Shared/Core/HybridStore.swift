@@ -1,20 +1,34 @@
 import Foundation
 
 /// bridgey_core's storage on iOS: the identity, the trusted devices and Connect anywhere's keys and state in the
-/// Keychain (KeychainStore); larger data the library keeps for features, such as the phone's conversations
-/// (`sms-<device>`) and interrupted files (`file-resume`), in files only this app reads, protected until the first
-/// unlock and left out of backups.
+/// Keychain (KeychainStore), and the person's signed list of devices in a part of it the extensions can't read; larger
+/// data the library keeps for features, such as the phone's conversations (`sms-<device>`) and interrupted files
+/// (`file-resume`), in files only this app reads, protected until the first unlock and left out of backups.
 final class HybridStore: SecretStore, @unchecked Sendable {
     /// Keys that hold secrets or pairing data.
     static let keychainKeys: Set<String> = ["identity", "trust", "node", "connect-state"]
 
+    /// What the library keeps for accounts holds the box key and this device's own keys.
+    static func isAccountKey(_ key: String) -> Bool { key.hasPrefix("account") }
+
     let keychain: SecretStore
+    /// The app's own Keychain group: neither extension can read it.
+    let account: SecretStore
     let folder: URL
     private let lock = NSLock()
 
-    init(keychain: SecretStore = KeychainStore(), folder: URL = HybridStore.defaultFolder) {
+    init(keychain: SecretStore = KeychainStore(), account: SecretStore = HybridStore.accountKeychain, folder: URL = HybridStore.defaultFolder) {
         self.keychain = keychain
+        self.account = account
         self.folder = folder
+    }
+
+    static var accountKeychain: SecretStore { KeychainStore(service: "in.roundrobin.bridgey.account", accessGroup: Edition.privateKeychainGroup) }
+
+    /// The store that keeps a key's value; nil for a file.
+    private func secrets(_ key: String) -> SecretStore? {
+        if Self.isAccountKey(key) { return account }
+        return Self.keychainKeys.contains(key) ? keychain : nil
     }
 
     static var defaultFolder: URL {
@@ -31,13 +45,13 @@ final class HybridStore: SecretStore, @unchecked Sendable {
     }
 
     func load(_ key: String) throws -> Data? {
-        if Self.keychainKeys.contains(key) { return try keychain.load(key) }
+        if let secrets = self.secrets(key) { return try secrets.load(key) }
         let url = try file(key)
         return lock.withLock { FileManager.default.fileExists(atPath: url.path) ? try? Data(contentsOf: url) : nil }
     }
 
     func store(_ key: String, _ value: Data) throws {
-        if Self.keychainKeys.contains(key) { return try keychain.store(key, value) }
+        if let secrets = self.secrets(key) { return try secrets.store(key, value) }
         let url = try file(key)
         try lock.withLock {
             var dir = folder
@@ -52,7 +66,7 @@ final class HybridStore: SecretStore, @unchecked Sendable {
     }
 
     func remove(_ key: String) throws {
-        if Self.keychainKeys.contains(key) { return try keychain.remove(key) }
+        if let secrets = self.secrets(key) { return try secrets.remove(key) }
         let url = try file(key)
         try lock.withLock {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }

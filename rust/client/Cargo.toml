@@ -30,6 +30,10 @@ mdns-sd = { version = "0.21", optional = true, default-features = false }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Asking this computer's Tailscale. A phone has none to ask.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+tokio = { workspace = true, features = ["fs", "process"] }
+
 # The stress driver's own unit tests run with the crate's (cargo test -p bridgey-client).
 [[example]]
 name = "stress"

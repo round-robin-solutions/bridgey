@@ -224,11 +224,11 @@ paired with both shows once, with two sections.
 
 Today a phone relays a winning change to its other peers. In a mesh every device may, with these rules:
 
-1. **An allowlist.** Only these keys cross a hop: `activity.previews`, `display.reduce_motion`,
-   `files.folder_include_hidden`, `files.folder_include_system`. Every other key stays per edge (it syncs only
-   between the two devices that share it and is never passed on), including `feature.*`, `clipboard.automatic`,
-   `clipboard.files`, `codes.enabled`, `codes.email`, `focus.*`, `files.folder_destination`, `files.folder_conflict`,
-   `updates.auto_all` and `connect.away`. A key added later is per edge unless it is added to the list.
+1. **What crosses a device.** Every synced setting except `feature.remote_input`, `feature.mac_actions` and
+   `feature.screen`, which are each device's own. The rule is the same for a snapshot and for a change. The first design let
+   only four display and folder preferences cross; that left two computers that share only a phone out of step, so 1.2 went
+   back to what 1.1 did, without the three that let one device see or control another
+   ([folders-and-settings-sync.md 8.6](folders-and-settings-sync.md#86-between-all-of-a-persons-devices-12)).
 2. **Stamps: a fixed rule at the device that made the change, none at relays.** Only the device where the person
    changed a setting stamps it: `changedAt` = the larger of its clock and the key's current `changedAt` plus one,
    `version` + 1, `changedBy` its own ID (the rule today). A relay never stamps, re-stamps or edits a record; it
@@ -237,17 +237,19 @@ Today a phone relays a winning change to its other peers. In a mesh every device
    fixed sanity ceiling, a `changedAt` more than one year ahead of the receiver's clock (a broken or hostile stamp);
    such a record is not stored or relayed by that receiver and is answered `settings.error` `invalid_message`. Nobody
    re-stamps in reply.
-3. **Bounded memory.** Each device remembers, per key on the allowlist and per peer, only the stamp it last relayed.
+3. **Bounded memory.** Each device remembers, per key and per peer, only the stamp it last relayed, and per key, on disk, which
+   device the record came from.
 4. **Relay only winners, only to full peers.** A device that applies a record because it wins (higher `changedAt`,
    then `version`, then `changedBy`) sends it on to its other peers, never back to the one it came from; a record
-   that does not win is not sent on. Devices paired by link and agents neither send relayed records nor receive them.
+   that does not win is not sent on. Devices paired by link, guests, servers and agents neither send relayed records nor receive them.
    Each device therefore sends each (key, stamp) at most once per peer, the flood stops by itself, and duplicates are
    no-ops. Because every copy of a record is identical and the winner rule is a total order, every device that receives
    a record ends on the same winner. The bounded exception: a record stamped more than a year ahead of some device's
    clock is refused by that device and by the part of the mesh it alone connects; the rest converge on it. The rate
    limit (20 in 10 seconds per peer) stays.
 5. **`changedBy` only breaks ties.** It is a device ID the sender wrote; "Changed on <device>" names the
-   authenticated device the record arrived from, never `changedBy`.
+   authenticated device the record arrived from, never `changedBy`. Whether a record may go on is decided from that device
+   too, also after a restart.
 
 ### 4.5 Update all without a hub
 
@@ -319,7 +321,7 @@ Designed, not built: `codes.found` from the phone to Macs under
 | A server lies about a real token | | It could pick another code-like token in the text (an amount) | Limited to messages it was sent; the phone shows which server read what; a second detector cross-check is possible later |
 | Replay | | | `messageId` in the replay window; `candidateId` single use; 30 second expiry |
 | Flooding | | | 60 candidates an hour per server, 20 waiting; the server reads at most 4 at once and answers `busy` beyond |
-| Relays in the mesh (settings, Update all) | Phone relays settings | Every device relays | Settings: an allowlist of four preferences crosses a hop, everything else per edge; one stamp per record, set only where the change was made, relays never re-stamp, a one-year ceiling; no relays to or from link-paired devices or agents; bounded memory; only winners relayed; `changedBy` never shown. Update all: forwarding only from peers with the per-edge grant, one hop, per-peer rate limits, seen runs bounded, the authenticated sender shown; a start names nothing to install and cannot downgrade |
+| Relays in the mesh (settings, Update all) | Phone relays settings | Every device relays | Settings: remote control, Mac actions and screen sharing never cross a hop, in a snapshot or a change; where a record came from is stored; one stamp per record, set only where the change was made, relays never re-stamp, a one-year ceiling; no relays to or from link-paired devices or agents; bounded memory; only winners relayed; `changedBy` never shown. Update all: forwarding only from peers with the per-edge grant, one hop, per-peer rate limits, seen runs bounded, the authenticated sender shown; a start names nothing to install and cannot downgrade |
 | A link decides trust (remote pairing for new kinds) | Server and phone only | Any pair | `v: 1`: only `p: cli`, stored as `cli`. `v: 2`: own derivation labels and no fallback, the received fragment hashed into the transcript, duplicate and unknown keys refused, the kind from the signed `pairing.confirm` (fixed list), `pairedBy: invite` kept apart and gating defaults and handlers, everything off, a permanent label; older builds refuse `v: 2` |
 | A peer of a server claims to be a phone | | Another device sends `codes.candidate` | A release `bridgey` cannot join invites (debug builds only), so every peer of a release server is the device that joined its invite and passed the code check, which only the phone app does. A custom client that joins the invite is accepted as a phone; residual risk accepted until `v: 2` signs the kind |
 | Device IDs gamed for priority | | A server picks a low ID to be asked first | Detectors are ordered by when they were granted, not by ID |
@@ -350,18 +352,18 @@ Sections 4.1, 4.4 and 4.5 are built. The wire is in [protocol.md](protocol.md#in
 | Windows and Linux | `rust/client/src/invite.rs`, `bridgey_invite` in the C ABI, the pair page of each app |
 | `bridgey` | `bridgey pair --any` makes one, `bridgey pair --join LINK` joins either version |
 | Update all, one step further | `updates/MeshUpdates.kt`, `MeshUpdates.swift`; vectors `mesh-updates-v1.json` |
-| Settings sync | The relay rule in both engines; two Macs new to sync now agree which one asks |
+| Settings sync | One rule for snapshots and changes in `SettingsSync.kt`, `SettingsSync.swift` and `rust/client/src/settings_sync.rs`; vectors `settings-sync-1.2.json`; two computers new to sync agree which one asks |
 
 Choices the design left open:
 
 - **The kind is announced before it is signed.** Both ends sign both kinds, so each has to know the other's first.
   `platform` is therefore in the offer and the answer too, and the confirm must repeat it. Rule 5's words need it as well.
 - **One strict reader.** The Rust code reads every link, so the apps have no parser of their own to keep in step.
-- **Snapshots are as before.** The allowlist holds for changes. A snapshot still says what its sender uses, and fills only a
-  setting the receiver never chose, or what its person takes with Use these.
+- **Snapshots follow the same rule as changes.** The first build held only changes to it, so a snapshot could carry any
+  setting on to a third device, and after a restart `changedBy` decided. The security review of 1.2 found it (M1).
 - **Paired by link stays out of relays for good**, also after its features are turned on: it hears and sends changes
   directly, and updates directly, but nothing passes through it.
-- **Windows and Linux** have no Update all or settings sync yet, so they only take part in invites.
+- **Windows and Linux** have no Update all yet. They take part in invites and settings sync.
 - The control service is unchanged: an invite is one more rendezvous ID.
 
 ## Phase 2 (2026-11-04)
@@ -392,7 +394,9 @@ Released in phase 2 as an opt-in for servers; since 1.2 it is the normal way to 
 - **As little as possible.** Only a message with a number close to a word for a code (`cloudWorthy`, the check that hides
   codes in the notification history), which is stricter than the gate for the phone, Macs and servers. On the 900 hard
   messages, made to confuse it, it lets through 434 of 480 with a code and 147 of 420 without one; the looser gate lets
-  through 480 and 348. Links, phone numbers and numbers of nine digits or more are taken out, and the sender is not sent.
+  through 480 and 348. Links, phone numbers and numbers of nine digits or more are taken out, also when they are written in
+  groups ("4111 1111 1111 1111"), and the sender is not sent. A code right beside another number can go with it; then the
+  cloud finds nothing. The Mac's cloud option takes the same out (`cloud_text`, pinned in the shared vectors).
 - **The guard.** The relay's answer counts only if the strict guard finds the code verbatim in the text the phone sent.
   The phone names the service itself.
 - **Limits and failures.** At most 20 cloud reads an hour from the phone, a 3 second timeout, no redirects. A failure,

@@ -130,6 +130,7 @@ the tables at the end of this page are generated from it with
 - Media of every device (`media_peers_draft1`): [`protocol/test-vectors/media-peers-v1.json`](../protocol/test-vectors/media-peers-v1.json)
   (written by `protocol/tools/media_vectors.py`) pins which `media.state` payloads a viewer keeps and which media commands a
   player's device runs; Android (`PhoneMediaTest`) and the Mac (`MediaDevicesTests`) check it.
+- What each device does with settings it did not change (`settings_sync_draft1`): [`protocol/test-vectors/settings-sync-1.2.json`](../protocol/test-vectors/settings-sync-1.2.json)
 - Contacts and call history on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`):
   [`protocol/test-vectors/contacts-sync-v1.json`](../protocol/test-vectors/contacts-sync-v1.json) (written by
   `protocol/tools/contacts_vectors.py`) pins the requests, statuses and pages, the ranges of calls still on the phone, when two
@@ -165,7 +166,7 @@ the tables at the end of this page are generated from it with
 
 <!-- BEGIN GENERATED: protocol/tools/contract.py --write -->
 
-v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 22 draft; message kinds 30 core, 130 extension, 61 draft.
+v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 extension, 23 draft; message kinds 30 core, 130 extension, 66 draft.
 
 ### Feature keys
 
@@ -227,6 +228,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 | `call_history_sync_draft1` | edition-draft | draft | no | false |
 | `mesh_draft1` | edition-draft | draft | no | false |
 | `guest_draft1` | edition-draft | draft | no | false |
+| `account_draft1` | edition-draft | draft | no | false |
 
 ### Envelope fields
 
@@ -253,7 +255,7 @@ v1 statuses ([protocol-v1.md](protocol-v1.md), frozen): feature keys 6 core, 28 
 
 ### Messages
 
-221 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
+226 kinds. Envelope fields ending in `?` are optional. "Replay" is `messageId` (the shared 256-entry window), `sequence` (a per-feature or per-session high-water mark) or none.
 
 #### `pairing.*`
 
@@ -2066,10 +2068,10 @@ Answered by `folders.cancel.ack`.
 
 | Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `settings.snapshot` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 16,384 B | sessionId, messageId, nonce, ciphertext | android, macos |
-| `settings.update` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 16,384 B | sessionId, messageId, nonce, ciphertext | android, macos |
-| `settings.ack` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 8,192 B | sessionId, messageId, nonce, ciphertext | android, macos |
-| `settings.error` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 8,192 B | sessionId, messageId, nonce, ciphertext | android, macos |
+| `settings.snapshot` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 16,384 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `settings.update` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 16,384 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `settings.ack` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 8,192 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `settings.error` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 8,192 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
 
 `settings.snapshot`
 
@@ -2574,5 +2576,68 @@ The text with this messageId is shown.
 `guest.wait`
 
 Only on a guest link, for a files.offer: the receiver is asking its person, who has 120 seconds. The sender lengthens its wait for the answer once, to at least 120 and at most 130 seconds past this message. files.accept or files.cancel follows.
+
+#### `account.*`
+
+| Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `account.invite` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `account.join` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `account.joined` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `account.list` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `account.key` | edition-draft | draft | either | account_draft1 | yes | messageId | 45,056 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+
+`account.invite`
+
+- `version`: integer, 1
+- `via`: account | tailscale
+
+A listed device asks a device it is already paired with to join its list. The one kind here that is sent to, and taken by, a device that does not show the key: older versions ignore it. The device shows a question and answers with account.join after a yes; nothing is signed before that.
+
+`account.join`
+
+- `version`: integer, 1
+- `via`: account | tailscale
+- `platform`: android | ios | macos | windows | linux; anything else is refused
+- `seal`: base64url, 32 bytes: X25519 public key
+- `write`: base64url, 32 bytes: Ed25519 public key
+
+Answered by `account.joined`, `account.list`.
+
+From a new device to the one whose six digits a person just compared, or after a yes to account.invite. The device ID and identity key are the session's, never the message's.
+
+`account.joined`
+
+- `version`: integer, 1
+- `scope`: all | device | none: none is Not me, and also the answer of a paired device that declines account.invite
+- `waiting`: optional boolean: with all, a listed computer still has to check the device over Tailscale
+- `helpers`: with waiting: array of at most 20 {deviceId, key}, the computers that can; no names
+
+Read only from the device the receiver joins through, or one it named as a helper.
+
+`account.list`
+
+- `version`: integer, 1
+- `list`: base64url, 32 bytes: the list's ID
+- `heads`: array of at most 16 base64url entry IDs, ascending: two lists are the same exactly when these are
+- `key`: base64url ID of the box key the sender holds, or null
+- `data`: base64url digest of the settings and own data the sender holds
+- `entries`: optional base64url: the list ID and every entry
+- `answer`: optional boolean: do not answer with entries again
+- `settings`: optional object, setting key to signed record
+- `own`: optional object, device target to that device's signed data
+- `all`: optional boolean: with settings and own, the last message that brings all of them. A device that has just joined shares no settings of its own before it
+
+Answered by `account.list`, `account.key`.
+
+Only between listed devices, and to a device that joins. The receiver checks every entry and record itself and drops what does not count. Sent with heads only when two listed devices connect, before other features start.
+
+`account.key`
+
+- `version`: integer, 1
+- `epoch`: integer, at least 1
+- `key`: base64url, 32 bytes: the box key
+
+Only to a listed device. The receiver keeps it only when the signed list names this key as the one in force.
 
 <!-- END GENERATED -->

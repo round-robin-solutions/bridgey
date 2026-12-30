@@ -58,12 +58,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public PhoneFilesViewModel PhoneFiles { get; }
     /// <summary>Phones' screens in windows on this PC (Show phone screens).</summary>
     public ScreenViewModel Screen { get; }
+    /// <summary>Settings that stay the same on this person's devices.</summary>
+    public SettingsSyncViewModel Sync { get; }
+    /// <summary>The person's own devices on one signed list (Settings > Account).</summary>
+    public AccountViewModel Account { get; }
     /// <summary>Self-update; set by the host before the window opens (none in tests that do not need it).</summary>
     public UpdatesViewModel? Updates { get; set; }
 
     public MainViewModel(IBridgeyClient client, SettingsViewModel settings, IUiDispatcher ui, IClipboardService clipboard, IAlertService alerts, IFileService? files = null,
         IPhoneNotifier? notifier = null, INotificationHistory? history = null, ICompanionAdvertiser? advertiser = null,
-        ILinkOpener? links = null, IMediaHost? media = null)
+        ILinkOpener? links = null, IMediaHost? media = null, Accounts.AccountService? accounts = null, Accounts.IAccountHost? accountHost = null,
+        bool? accountsEnabled = null)
     {
         _client = client;
         _ui = ui;
@@ -79,6 +84,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Calls = new CallsViewModel(client, settings, ui, NameOf);
         PhoneFiles = new PhoneFilesViewModel(client, NameOf);
         Screen = new ScreenViewModel(client, NameOf);
+        Account = new AccountViewModel(this, client, settings, accounts, accountHost, accountsEnabled);
         Notifications.SmsReply = Messages.ReplyToNotification;
         Devices.CollectionChanged += (_, _) => DevicesChanged();
         Activity.CollectionChanged += (_, _) =>
@@ -86,7 +92,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Raise(nameof(HasActivity));
             Raise(nameof(HasNoActivity));
         };
-        Nearby.CollectionChanged += (_, _) => Pairing.NearbyChanged();
+        Nearby.CollectionChanged += (_, _) =>
+        {
+            Pairing.NearbyChanged();
+            Account.NearbyChanged();
+        };
         Settings.ClipboardDefaultChanged += on => Try(() => _client.SetFeature(null, "clipboard", on));
         Settings.FeatureDefaultChanged += (key, on) =>
         {
@@ -97,6 +107,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Settings.ReceiveFolderChanged += folder => Try(() => _client.SetReceiveDir(folder));
         client.EventReceived += e => _ui.Post(() => Handle(e));
         foreach (var (key, on) in Settings.FeatureDefaults) Try(() => _client.SetFeature(null, key, on));
+        Sync = new SettingsSyncViewModel(client, settings);
         if (Settings.ReceiveFolder.Length > 0) Try(() => _client.SetReceiveDir(Settings.ReceiveFolder));
         Settings.LinksChanged += () => Try(() => _client.SetLinksOpen(Settings.OpenLinksRightAway));
         Try(() => _client.SetLinksOpen(Settings.OpenLinksRightAway));
@@ -402,8 +413,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Lets other devices pair with this PC for two minutes (the notification area menu).</summary>
     public void AllowPairing() => Try(() => _client.AllowPairing(TimeSpan.FromMinutes(2)));
 
+    internal void Post(Action action) => _ui.Post(action);
+
+    /// <summary>
+    /// A device left the person's list: bridgey_core has forgotten it, and what it was allowed on this PC goes too, so a
+    /// device added again starts like a new one.
+    /// </summary>
+    internal void AccountRemoved(string deviceId)
+    {
+        ClearAllowances(deviceId);
+        Refresh();
+    }
+
+    private void ClearAllowances(string deviceId)
+    {
+        Settings.SetCallsAllowed(deviceId, false);
+        foreach (var key in SettingsViewModel.PhonebookKeys) Settings.SetPhonebookAllowed(key, deviceId, false);
+    }
+
     private void DevicesChanged()
     {
+        Account.DevicesChanged();
         Raise(nameof(HasDevices));
         Raise(nameof(HasNoDevices));
         Raise(nameof(HasConnected));
@@ -518,7 +548,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     internal void Handle(BridgeyEvent e)
     {
-        Pairing.Handle(e);
+        // A device joining the person's list shows its code on the Account page.
+        if (!Account.HandlePairing(e)) Pairing.Handle(e);
+        Account.Handle(e);
         Notifications.Handle(e);
         Messages.Handle(e);
         Calls.Handle(e);
@@ -574,6 +606,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     Status = e.Status != 0 ? "Ended on the other device" : "",
                 });
                 Refresh();
+                break;
+            case BridgeyEventKind.Settings:
+                Sync.Handle(e);
                 break;
             case BridgeyEventKind.GuestChanged:
             case BridgeyEventKind.TrustChanged:
@@ -1127,10 +1162,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Messages.Forgotten(device.Id);
         Calls.Forgotten(device.Id);
         if (!device.IsGuest)
-        {
-            Settings.SetCallsAllowed(device.Id, false);
-            foreach (var key in SettingsViewModel.PhonebookKeys) Settings.SetPhonebookAllowed(key, device.Id, false);
-        }
+            ClearAllowances(device.Id);
         PhoneFiles.Forgotten(device.Id);
     }
 
@@ -1143,6 +1175,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (!Settings.AutomaticClipboard || privateContent || string.IsNullOrEmpty(text)) return;
         if (text == _lastReceived || text == _lastAutomatic) return;
+        // An invite's link is its secret for ten minutes: never sent on, however it was copied.
+        if (text.Contains("bridgey://pair#", StringComparison.Ordinal)) return;
         if (System.Text.Encoding.UTF8.GetByteCount(text) > 32_768) return;
         _automatic?.Cancel();
         var cts = _automatic = new CancellationTokenSource();

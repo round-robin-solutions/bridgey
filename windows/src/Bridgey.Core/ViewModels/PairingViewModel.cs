@@ -53,6 +53,9 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
         }
     }
 
+    /// <summary>The person is pairing here: codes belong to this page.</summary>
+    internal bool IsActive => _open || _pairing is not null;
+
     public bool IsChoosing => _state == PairingState.Choose;
     public bool IsBusy => _state is PairingState.Connecting or PairingState.Waiting;
     public bool IsInvite => _state == PairingState.Invite;
@@ -103,7 +106,9 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
     /// <summary>Not over an invite: that pairs a permanent device of one's own, and guests need the same network.</summary>
     public bool MayBeGuest => !_byInvite;
 
-    public IReadOnlyList<string> GuestChoices { get; } = ["1 hour", "4 hours", "Until midnight"];
+    /// <summary>A List, as every list the app's XAML shows: under NativeAOT, Windows can't read the type the compiler makes
+    /// for an IReadOnlyList written as [...], and the box would be empty.</summary>
+    public List<string> GuestChoices { get; } = ["1 hour", "4 hours", "Until midnight"];
 
     /// <summary>The place in <see cref="GuestChoices"/>; an hour unless the person picks another.</summary>
     public int GuestChoice
@@ -246,6 +251,7 @@ public sealed partial class PairingViewModel(MainViewModel owner, IBridgeyClient
             {
                 "connect_off" => "Turn on Connect away from home first.",
                 "expired" => "This invite has ended. Make a new one.",
+                "own" => "This invite was made on this PC. Open it on your other device.",
                 "other_service" => "This invite is for another connection service.",
                 "version_1" => "Open this link on your phone.",
                 _ => "This is not a Bridgey invite.",

@@ -4,14 +4,13 @@ import Foundation
 
 /*
  * Settings sync, draft `settings_sync_draft1` (docs/folders-and-settings-sync.md, sections 4.9, 8, 8.4 "As built"
- * and 8.5 "Threat model"). Feature switches and shared preferences stay the same on paired devices, the way
- * T3 Code saves a setting to every connected device: a change goes out at once, a snapshot on connect never
- * overwrites a chosen value (it shows "Different on <device>" with Apply to all), and permissions are never
- * granted remotely (a setting that is on but lacks one is listed as waiting).
+ * 8.5 "Threat model" and 8.6 "Between all of a person's devices"). Feature switches and shared preferences stay the same on
+ * a person's devices: a change goes out at once, a device that was away takes the later change, and permissions are
+ * never granted remotely (a setting that is on but lacks one is listed as waiting).
  *
  * Never synced: pairing, trust, secrets, permissions, per-device grants and overrides, names, folders and paths.
- * Android has the same rules in settingssync/SettingsSync.kt; the golden vectors (settingsPayload,
- * settingsMerge, settingsSnapshot, settingsStamp) pin both.
+ * Android has the same rules in sync/SettingsSync.kt and Windows and Linux in rust/client/src/settings_sync.rs; the golden
+ * vectors (settingsPayload, settingsMerge, settingsSnapshot, settingsStamp) and settings-sync-1.2.json pin all three.
  */
 
 let settingsSyncFeatureKey = "settings_sync_draft1"
@@ -36,6 +35,8 @@ enum SettingsSyncLimits {
     static let maximumInteger: Int64 = 9_007_199_254_740_991
     /// A record stamped further ahead of this Mac's clock than this is broken or hostile: not stored, not passed on.
     static let futureMillis: Int64 = 365 * 24 * 60 * 60 * 1000
+    /// A signed record that arrives this long after the change was made: this Mac was away (DECISION 2).
+    static let lateMillis: Int64 = 60_000
     /// Local edits wait this long, so a burst of changes goes out as one update.
     static let debounce: TimeInterval = 0.5
     /// At most this many settings.* messages from one device per window; more are dropped.
@@ -171,7 +172,7 @@ enum SyncKey: String, CaseIterable, Comparable {
         }
     }
 
-    /// The setting's name in Choose what syncs, change labels and banners.
+    /// The setting's name in change labels and banners.
     var name: String {
         switch self {
         case .folderDestination: L10n.text("sync.name.folderDestination", fallback: "Folders sent to this device")
@@ -564,6 +565,95 @@ enum SettingsSyncDetail {
     }
 }
 
+// MARK: Rules between more than two devices
+
+/// DECISION 1 (docs/folders-and-settings-sync.md 8.6): whether `SyncKey.control` syncs at all. False: each device decides
+/// for itself. True: those settings sync between two devices paired with each other, as in 1.1. The same line is in
+/// SettingsSync.kt and rust/client/src/settings_sync.rs.
+let settingsSyncControlKeys = false
+
+/// DECISION 2 (docs/folders-and-settings-sync.md 8.6): whether a device that was off takes a newer value by itself, the
+/// later change winning where both changed. False: it keeps its own and shows the difference, as in 1.1. The same line is in
+/// SettingsSync.kt and rust/client/src/settings_sync.rs.
+let settingsSyncCatchUpTakesNewer = true
+
+/// Whether a device that was away takes `remote` over the value chosen here (vectors settings-sync-1.2.json, catchUp).
+/// `settled`: the newest change this device already answered with Keep mine, or that is older than the first run of a build
+/// with this rule. Upgrade stamps (`changedAt 1`) never win this way: nobody knows when those values were chosen.
+func takesNewer(local: SyncStamp, remote: SyncStamp, settled: Int64) -> Bool {
+    guard remote.version > 0, remote.changedAt > max(settled, 1) else { return false }
+    let value = SyncValue.bool(false)
+    return compareSyncRecords(SyncRecord(value: value, changedAt: remote.changedAt, version: remote.version, changedBy: remote.changedBy),
+                              SyncRecord(value: value, changedAt: local.changedAt, version: local.version, changedBy: local.changedBy)) > 0
+}
+
+/// Where a record came from, seen from the device that holds it. `blocked`: a guest, a server, an agent, a device paired by
+/// link, or the signed list, which has its own way on.
+enum SyncSource: String {
+    case here
+    case thatPeer = "that_peer"
+    case ownDevice = "own_device"
+    case blocked
+}
+
+/// Whether a record may go to a peer without a list (vectors settings-sync-1.2.json, passOn). `peerRelays`: a device of one's
+/// own in full.
+func maySend(_ key: SyncKey, from source: SyncSource, peerRelays: Bool) -> Bool {
+    switch source {
+    case .here, .thatPeer: true
+    case .ownDevice: peerRelays && !SyncKey.control.contains(key)
+    case .blocked: false
+    }
+}
+
+/// A setting signed by a device on the list, as the core reads it (`data` in accounts-contract A10): `deviceID` made the change.
+struct ListedRecord: Equatable {
+    var value: SyncValue
+    var changedAt: Int64
+    var version: Int64
+    var deviceID: String
+}
+
+/// What the device list says about settings: the records that count, and what each device keeps different.
+struct ListedSettings {
+    var records: [SyncKey: ListedRecord] = [:]
+    var keeps: [String: [SyncKey: SyncValue]] = [:]
+
+    init() {}
+
+    /// The core's answer to `data`. Settings this build does not know stay in the core, which passes them on.
+    init(_ data: [String: Any]) {
+        for (name, json) in data["settings"] as? [String: Any] ?? [:] {
+            guard let key = SyncKey(rawValue: name), let json = json as? [String: Any], let value = Self.value(json["value"], key),
+                  let changedAt = (json["changedAt"] as? NSNumber)?.int64Value, let version = (json["version"] as? NSNumber)?.int64Value,
+                  let device = json["deviceId"] as? String, !device.isEmpty else { continue }
+            records[key] = ListedRecord(value: value, changedAt: changedAt, version: version, deviceID: device)
+        }
+        for (device, json) in data["own"] as? [String: Any] ?? [:] {
+            guard let kept = (json as? [String: Any])?["keeps"] as? [String: Any] else { continue }
+            for (name, json) in kept {
+                guard let key = SyncKey(rawValue: name), let value = Self.value(json, key) else { continue }
+                keeps[device, default: [:]][key] = value
+            }
+        }
+    }
+
+    private static func value(_ json: Any?, _ key: SyncKey) -> SyncValue? {
+        let value: SyncValue? = jsonBool(json).map { .bool($0) } ?? (json as? String).map { .string($0) }
+        return value.flatMap { key.accepts($0) ? $0 : nil }
+    }
+}
+
+/// What goes with the records between launches.
+struct SyncNotes: Equatable {
+    /// Which device each record arrived from; none for one made here.
+    var origins: [SyncKey: String] = [:]
+    /// Keep mine: the `changedAt` of the other value this device declined; only a later change is taken by itself.
+    var settled: [SyncKey: Int64] = [:]
+    /// When this install first ran a build that catches up.
+    var since: Int64 = 0
+}
+
 // MARK: Engine
 
 /// One synced setting as this Mac holds it.
@@ -609,7 +699,7 @@ final class SettingsSyncEngine {
     let localDeviceID: String
     private(set) var records: [SyncKey: SyncRecord]
     var settings: [SyncKey: SyncedSetting]
-    /// Settings that stay on this device: never sent, and records for them are skipped.
+    /// Only on this Mac: the value here is not sent, and others' changes do not reach it.
     var excluded: Set<SyncKey> = []
     /// The keys on here but waiting for a permission (before `excluded` is applied).
     var localWaiting: () -> [SyncKey] = { [] }
@@ -618,8 +708,13 @@ final class SettingsSyncEngine {
     /// A device of one's own in full, which may take part in relays: not one paired by link, not a server, not a guest.
     /// Those hear only what changed here, and what they send is never passed on.
     var relaysWith: (_ peer: String) -> Bool = { _ in true }
-    /// Which device each record arrived from; none for one made here.
-    private var origins: [SyncKey: String] = [:]
+    /// On the same device list as this one: its settings travel as signed records, not in settings.* messages.
+    var listed: (_ peer: String) -> Bool = { _ in false }
+    private(set) var notes: SyncNotes
+    private let saveNotes: (SyncNotes) -> Void
+    /// Before an origin whose changes stop here. Kept with the record: the device may be forgotten before the next launch.
+    private static let notPassedOn = "!"
+    private static let list = "list"
     private let clock: () -> Int64
     private let save: ([SyncKey: SyncRecord]) -> Void
     private var peers: [String: Peer] = [:]
@@ -651,14 +746,22 @@ final class SettingsSyncEngine {
     }
 
     init(localDeviceID: String, records: [SyncKey: SyncRecord], settings: [SyncKey: SyncedSetting],
-         clock: @escaping () -> Int64, save: @escaping ([SyncKey: SyncRecord]) -> Void = { _ in }) {
+         clock: @escaping () -> Int64, notes: SyncNotes = SyncNotes(), saveNotes: @escaping (SyncNotes) -> Void = { _ in },
+         save: @escaping ([SyncKey: SyncRecord]) -> Void = { _ in }) {
         self.localDeviceID = localDeviceID
         var complete = records
         for key in SyncKey.allCases where complete[key] == nil { complete[key] = .defaultRecord(key) }
         self.records = complete
         self.settings = settings
         self.clock = clock
+        self.notes = notes
+        self.saveNotes = saveNotes
         self.save = save
+    }
+
+    private func store() {
+        save(records)
+        saveNotes(notes)
     }
 
     func record(_ key: SyncKey) -> SyncRecord { records[key] ?? .defaultRecord(key) }
@@ -677,24 +780,38 @@ final class SettingsSyncEngine {
     }
 
     /// The waiting list as it goes on the wire.
-    var waitingList: [SyncKey] { Set(localWaiting()).subtracting(excluded).sorted() }
+    var waitingList: [SyncKey] { Set(localWaiting()).subtracting(excluded).subtracting(SyncKey.localOnly).sorted() }
 
-    /// What is never sent to or taken from `peer`: the excluded keys, and the Mac-only keys for a phone.
+    /// What the messages with `peer` leave out, apart from the pinned settings: what each device keeps to itself, the
+    /// Mac-only keys for a phone, and for a device on the same list everything the signed records carry.
     private func skipped(_ peer: String) -> Set<SyncKey> {
-        peerIsMac(peer) ? excluded : excluded.union(SyncKey.onlyBetweenMacs)
+        if listed(peer) { return Set(SyncKey.allCases).subtracting(SyncKey.control.subtracting(SyncKey.localOnly)) }
+        return peerIsMac(peer) ? SyncKey.localOnly : SyncKey.localOnly.union(SyncKey.onlyBetweenMacs)
     }
 
-    /// Whether a changed record may go to `peer`: anything made here, or back to where it came from. A record from another
-    /// device crosses this Mac only when it is one of the four preferences in `SyncKey.relayed`.
+    /// Whether a record may go to `peer`. Where it came from is kept between launches, because `changedBy` is what the
+    /// sender wrote: a device that may not change a setting on a third one could write any name there.
     private func mayGo(_ key: SyncKey, _ record: SyncRecord, to peer: String) -> Bool {
         let changedBy = record.changedBy.isEmpty || record.changedBy == localDeviceID ? nil : record.changedBy
-        guard let origin = origins[key] ?? changedBy else { return true }
-        return origin == peer || (SyncKey.relayed.contains(key) && relaysWith(peer) && relaysWith(origin))
+        let source: SyncSource
+        if let origin = notes.origins[key] ?? changedBy {
+            let stopped = origin.hasPrefix(Self.notPassedOn)
+            if (stopped ? String(origin.dropFirst()) : origin) == peer {
+                source = .thatPeer
+            } else {
+                source = stopped || !relaysWith(origin) ? .blocked : .ownDevice
+            }
+        } else {
+            source = .here
+        }
+        return maySend(key, from: source, peerRelays: relaysWith(peer))
     }
 
+    private func cameFrom(_ peer: String) -> String { relaysWith(peer) ? peer : Self.notPassedOn + peer }
+
     private func shared(_ peer: String) -> [SyncKey: SyncRecord] {
-        let skipped = skipped(peer)
-        return records.filter { !skipped.contains($0.key) }
+        let hidden = skipped(peer).union(excluded)
+        return records.filter { !hidden.contains($0.key) && mayGo($0.key, $0.value, to: peer) }
     }
 
     /// Stamps every setting that no longer matches its record (a local edit made anywhere, excluded ones too).
@@ -714,10 +831,10 @@ final class SettingsSyncEngine {
             let value = setting.read()
             guard key.accepts(value) else { continue }
             records[key] = stampLocalEdit(current, value: value, now: clock(), device: localDeviceID)
-            origins[key] = nil
+            notes.origins[key] = nil
             stamped.append(key)
         }
-        if !stamped.isEmpty { save(records) }
+        if !stamped.isEmpty { store() }
         return stamped
     }
 
@@ -734,8 +851,8 @@ final class SettingsSyncEngine {
         let value = localValue(key)
         let stamped = stampLocalEdit(base, value: value, now: clock(), device: localDeviceID)
         records[key] = stamped
-        origins[key] = nil
-        save(records)
+        notes.origins[key] = nil
+        store()
         // Apply to all is a choice: a setting that followed its default here keeps this value from now on.
         if let setting = settings[key], setting.followsDefault() == true { setting.write(value) }
         return stamped
@@ -779,12 +896,14 @@ final class SettingsSyncEngine {
             let remote = payload.records[key]!
             state.received[key] = remote.stamp
             state.known[key] = remote
+            if excluded.contains(key) { continue }
             let local = record(key)
-            switch snapshotOutcome(local: local, remote: remote, alreadyMeans: { self.alreadyMeans(key, $0) }) {
+            let newer = settingsSyncCatchUpTakesNewer && takesNewer(local: local.stamp, remote: remote.stamp, settled: notes.settled[key] ?? notes.since)
+            switch newer ? SnapshotOutcome.adopt : snapshotOutcome(local: local, remote: remote, alreadyMeans: { self.alreadyMeans(key, $0) }) {
             case .adopt:
                 if settings[key] != nil && !alreadyMeans(key, remote.value) { receipt.changes[key] = remote.value }
                 records[key] = remote
-                origins[key] = peer
+                notes.origins[key] = cameFrom(peer)
                 receipt.applied.append(key)
             case .different:
                 // Nothing changes, and the next flush must not push this value over theirs: Apply to all decides.
@@ -827,13 +946,14 @@ final class SettingsSyncEngine {
             let remote = payload.records[key]!
             state.received[key] = remote.stamp
             state.known[key] = remote
+            if excluded.contains(key) { continue }
             let local = record(key)
             let order = compareSyncRecords(remote, local)
             if order > 0 {
                 // Only what changes here makes an activity entry; a key this device only stores and relays does not.
                 if settings[key] != nil && !alreadyMeans(key, remote.value) { receipt.changes[key] = remote.value }
                 records[key] = remote
-                origins[key] = peer
+                notes.origins[key] = cameFrom(peer)
                 receipt.applied.append(key)
             } else if order < 0 {
                 receipt.kept.append(key)
@@ -847,7 +967,7 @@ final class SettingsSyncEngine {
     /// The record is written first, so the setting's own observer sees a match and never stamps it again.
     private func commit(_ receipt: SettingsSyncReceipt) {
         guard !receipt.applied.isEmpty else { return }
-        save(records)
+        store()
         for key in receipt.applied {
             guard let setting = settings[key], let record = records[key] else { continue }
             // A setting that follows its default takes only a chosen value, which then becomes its choice here.
@@ -878,20 +998,21 @@ final class SettingsSyncEngine {
 
     /// Keep mine (here or on the peer): every setting that still differs stays as it is on both sides. A value
     /// nobody chose here becomes chosen (`changedAt 1, version 1`, like the upgrade stamp), so a later snapshot
-    /// shows it as different instead of quietly adopting the peer's; and it is never pushed over the peer's.
+    /// shows it as different instead of quietly adopting the peer's; and it is never pushed over the peer's. The value
+    /// declined is remembered too, so catching up takes only a later change.
     private func pinDiffering(_ state: inout Peer, _ peer: String) {
-        var pinned = false
-        for key in differingKeys(peer) {
+        let differing = differingKeys(peer)
+        for key in differing {
+            if let declined = state.known[key] { notes.settled[key] = max(notes.settled[key] ?? 0, declined.changedAt) }
             if !record(key).chosen {
                 records[key] = SyncRecord(value: localValue(key), changedAt: 1, version: 1, changedBy: localDeviceID)
-                origins[key] = nil
-                pinned = true
+                notes.origins[key] = nil
             }
             // Keep mine on a setting that follows its default: what it does here becomes its choice.
             if let setting = settings[key], setting.followsDefault() == true { setting.write(record(key).value) }
             state.sent[key] = record(key).stamp
         }
-        if pinned { save(records) }
+        if !differing.isEmpty { store() }
     }
 
     /// What `key` does here: the setting's own value while it follows its default (its record is not stamped
@@ -910,7 +1031,7 @@ final class SettingsSyncEngine {
     /// Asking: the settings that differ between this device and the peer (what Use these would change).
     func differingKeys(_ peer: String) -> [SyncKey] {
         guard let state = peers[peer] else { return [] }
-        let skipped = skipped(peer)
+        let skipped = skipped(peer).union(excluded)
         return SyncKey.allCases.filter { key in
             guard !skipped.contains(key), let known = state.known[key], !bothFollow(key, known) else { return false }
             return !alreadyMeans(key, known.value)
@@ -926,7 +1047,7 @@ final class SettingsSyncEngine {
         for key in differingKeys(peer) {
             if use, let known = state.known[key] {
                 records[key] = known
-                origins[key] = peer
+                notes.origins[key] = cameFrom(peer)
                 receipt.applied.append(key)
                 if settings[key] != nil { receipt.changes[key] = known.value }
                 state.echo.insert(key)
@@ -948,16 +1069,114 @@ final class SettingsSyncEngine {
         peers[peer] = state
     }
 
+    /// What `key` is on each ready peer that said, by peer.
+    func values(_ key: SyncKey) -> [String: SyncValue] {
+        peers.filter { $0.value.ready && !skipped($0.key).contains(key) }
+            .compactMapValues { state in state.known[key].flatMap { bothFollow(key, $0) ? nil : $0.value } }
+    }
+
     /// Ready peers whose value of `key` differs from what this device does.
     func differentOn(_ key: SyncKey) -> [String] {
-        guard !excluded.contains(key) else { return [] }
-        return peers.filter { !skipped($0.key).contains(key) && $0.value.ready && $0.value.known[key].map { !bothFollow(key, $0) && !alreadyMeans(key, $0.value) } == true }.keys.sorted()
+        values(key).filter { !alreadyMeans(key, $0.value) }.keys.sorted()
     }
+
+    /// What this device does for `key`.
+    func value(_ key: SyncKey) -> SyncValue { localValue(key) }
 
     /// Peers that have `key` on but wait for a permission there.
     func peerWaiting(_ key: SyncKey) -> [String] {
-        guard !excluded.contains(key) else { return [] }
+        guard !SyncKey.localOnly.contains(key) else { return [] }
         return peers.filter { $0.value.waiting.contains(key) }.keys.sorted()
+    }
+
+    /// No longer Only on this Mac: the newest value a connected device holds, or, with none connected, whatever the next one
+    /// brings.
+    func rejoin(_ key: SyncKey) {
+        var newest: (peer: String, record: SyncRecord)?
+        for (id, state) in peers where state.ready && !skipped(id).contains(key) {
+            guard let known = state.known[key], known.chosen else { continue }
+            if newest.map({ compareSyncRecords(known, $0.record) > 0 }) ?? true { newest = (id, known) }
+        }
+        if let newest {
+            records[key] = newest.record
+            notes.origins[key] = cameFrom(newest.peer)
+            commit(SettingsSyncReceipt(applied: [key]))
+        } else {
+            records[key] = SyncRecord(value: localValue(key), changedAt: 1, version: 1, changedBy: localDeviceID)
+            notes.origins[key] = nil
+            notes.settled[key] = 1
+            store()
+        }
+    }
+
+    // MARK: The signed records of the device list (accounts-contract A6). The core checks and merges them; this applies them.
+
+    /// What the person chose here that the list does not have: changed on this device since the listed change. The core signs
+    /// it (`settings.put`).
+    func unsent(to listed: [SyncKey: ListedRecord]) -> [SyncKey: SyncValue] {
+        let hidden = excluded.union(SyncKey.control)
+        let keys = SyncKey.allCases.filter { !hidden.contains($0) && madeHereAfter($0, listed[$0]) }
+        return Dictionary(uniqueKeysWithValues: keys.map { ($0, localValue($0)) })
+    }
+
+    private func madeHereAfter(_ key: SyncKey, _ listed: ListedRecord?) -> Bool {
+        let local = record(key)
+        guard let setting = settings[key], local.chosen, notes.origins[key] == nil, setting.followsDefault() != true else { return false }
+        guard let listed else { return true }
+        return local.changedAt > max(listed.changedAt, notes.settled[key] ?? 0) && !alreadyMeans(key, listed.value)
+    }
+
+    /// Nobody has chosen a setting on this device yet, as on one just set up: it takes the list's without a question.
+    var untouched: Bool { !SyncKey.allCases.contains { !SyncKey.control.contains($0) && record($0).chosen && notes.origins[$0] == nil } }
+
+    /// Listed settings whose value here differs: what this device keeps for itself (`own`'s `keeps`).
+    func keeps(against listed: [SyncKey: ListedRecord]) -> [SyncKey: SyncValue] {
+        let keys = listed.keys.filter { !SyncKey.control.contains($0) && settings[$0] != nil && !alreadyMeans($0, listed[$0]!.value) }
+        return Dictionary(uniqueKeysWithValues: keys.map { ($0, localValue($0)) })
+    }
+
+    /// Takes the signed `incoming` records, each new to this device; the core has checked that a listed device made them.
+    /// `late` ones were made while it was away. A value taken this way never goes on to a device that is not on the list.
+    /// `first`: its first look at this list. After a clean start with the recovery key it signed every record itself, without
+    /// having the values yet.
+    func takeListed(_ incoming: [SyncKey: ListedRecord], first: Bool = false, late: (ListedRecord) -> Bool) -> [SyncKey: SyncValue] {
+        var taken: [SyncKey: ListedRecord] = [:]
+        for (key, listed) in incoming where !SyncKey.control.contains(key) && !excluded.contains(key) && (first || listed.deviceID != localDeviceID) {
+            if !settingsSyncCatchUpTakesNewer && late(listed) && record(key).chosen { continue }
+            if !madeHereAfter(key, listed) { taken[key] = listed }
+        }
+        return take(taken)
+    }
+
+    /// Use these, for the whole list: every value that differs, whenever either was chosen.
+    @discardableResult
+    func takeAllListed(_ listed: [SyncKey: ListedRecord]) -> [SyncKey: SyncValue] {
+        let differing = keeps(against: listed)
+        return take(listed.filter { differing[$0.key] != nil && !excluded.contains($0.key) })
+    }
+
+    private func take(_ listed: [SyncKey: ListedRecord]) -> [SyncKey: SyncValue] {
+        var receipt = SettingsSyncReceipt()
+        for key in listed.keys.sorted() {
+            let taken = listed[key]!
+            if settings[key] != nil && !alreadyMeans(key, taken.value) { receipt.changes[key] = taken.value }
+            records[key] = SyncRecord(value: taken.value, changedAt: taken.changedAt, version: taken.version, changedBy: taken.deviceID)
+            notes.origins[key] = Self.notPassedOn + Self.list
+            receipt.applied.append(key)
+        }
+        commit(receipt)
+        return receipt.changes
+    }
+
+    /// Keep mine against the whole list: what differs stays as it is on both sides.
+    func keep(against listed: [SyncKey: ListedRecord]) {
+        for key in keeps(against: listed).keys {
+            let local = record(key)
+            if !local.chosen { records[key] = SyncRecord(value: localValue(key), changedAt: 1, version: 1, changedBy: localDeviceID) }
+            if let setting = settings[key], setting.followsDefault() == true { setting.write(record(key).value) }
+            notes.settled[key] = max(listed[key]!.changedAt, local.changedAt)
+        }
+        store()
     }
 }
 
@@ -1028,17 +1247,46 @@ final class CodesSyncGate {
 
 // MARK: Controller
 
-/// What a synced row shows under it.
+/// What a synced row shows: the lines under it, and behind its mark what each device has.
 struct SyncRowStatus: Equatable {
     /// On here, but this Mac lacks the permission it needs.
     var localWaiting = false
-    /// Names of connected phones where the value differs.
+    /// Names of the devices where the value differs.
     var differentOn: [String] = []
     /// Names of connected phones where it is on but waits for a permission.
     var peerWaiting: [String] = []
+    /// Only on this Mac.
+    var pinned = false
+    /// While a value differs: what it is here, and on each device that said.
+    var here: SyncValue?
+    var there: [SyncDeviceValue] = []
 }
 
-/// Settings sync on this Mac: the switches, Choose what syncs, storage under `settings.sync.*` (so Reset >
+struct SyncDeviceValue: Equatable, Hashable {
+    var name: String
+    var value: SyncValue
+}
+
+/// The device list, as the accounts part runs it (accounts-contract.md A10). It calls `SettingsSyncController.listChanged`
+/// whenever `settings`, `own` or who is listed changes, and once at launch.
+@MainActor
+struct ListSettings {
+    /// This device is on a list.
+    var on: () -> Bool
+    /// The other devices on it.
+    var others: () -> [String]
+    var name: (_ deviceID: String) -> String?
+    /// The core's answer to `data` as it was last read, or nil when it cannot say now.
+    var data: () -> [String: Any]?
+    /// `settings.put`: signs and sends these values.
+    var put: (_ values: [String: Any]) -> Void
+    /// `own.put` with these `keeps`, beside the name, switches and apps the accounts part writes there.
+    var keep: (_ values: [String: Any]) -> Void
+    /// This device is asking to join a list, which soon settles what one device alone would ask.
+    var joining: () -> Bool = { false }
+}
+
+/// Settings sync on this Mac: the switches, Only on this Mac, storage under `settings.sync.*` (so Reset >
 /// Settings clears it), the session rules, the rate limit, the activity item and the banner. The pairing
 /// coordinator owns transport.
 @MainActor
@@ -1048,6 +1296,11 @@ final class SettingsSyncController: ObservableObject {
     static let devicesKey = "settings.sync.devices"
     static let excludedKey = "settings.sync.excluded"
     static let stampedKey = "settings.sync.stamped"
+    static let notesKey = "settings.sync.notes"
+    /// The signed records already dealt with here; missing before the first time on this list.
+    static let listSeenKey = "settings.sync.list.seen"
+    /// Stands for the device list where a question names a device.
+    static let listQuestion = "list"
     /// First-connect answers per phone: "use", "keep", "peer" or "auto". Outside `settings.`, so Reset > Settings
     /// keeps them; Forget and Reset > Everything remove them.
     static let answersKey = "sync.answers"
@@ -1056,7 +1309,7 @@ final class SettingsSyncController: ObservableObject {
     @Published private(set) var enabled: Bool
     /// Devices > [phone] > Sync settings with this device; a missing entry is on.
     @Published private(set) var devices: [String: Bool]
-    /// Choose what syncs: settings that stay on this Mac.
+    /// Only on this Mac.
     @Published private(set) var excluded: Set<SyncKey>
     /// Bumped whenever a row's status may have changed, so Settings redraws.
     @Published private(set) var revision = 0
@@ -1091,9 +1344,16 @@ final class SettingsSyncController: ObservableObject {
     }
     /// A device of one's own in full: not paired by link, not a server, not a guest.
     var relaysWith: (_ deviceID: String) -> Bool {
-        get { engine.relaysWith }
-        set { engine.relaysWith = newValue }
+        get { relaying }
+        set { relaying = newValue }
     }
+
+    /// The signed way between devices on one list; nil without the accounts part. Set it once its stored state is read.
+    var list: ListSettings? { didSet { listChanged() } }
+    private var listed = ListedSettings()
+    private var listAsking = false
+    private var keepsSent: [SyncKey: SyncValue]?
+    private var relaying: (_ deviceID: String) -> Bool = { _ in true }
 
     let engine: SettingsSyncEngine
     private let defaults: UserDefaults
@@ -1116,7 +1376,8 @@ final class SettingsSyncController: ObservableObject {
         devices = (defaults.dictionary(forKey: Self.devicesKey) ?? [:]).compactMapValues { $0 as? Bool }
         excluded = Set((defaults.array(forKey: Self.excludedKey) ?? []).compactMap { ($0 as? String).flatMap(SyncKey.init(rawValue:)) })
         var records: [SyncKey: SyncRecord]
-        if defaults.bool(forKey: Self.stampedKey) {
+        let upgraded = defaults.bool(forKey: Self.stampedKey)
+        if upgraded {
             let stored = defaults.dictionary(forKey: Self.recordsKey) ?? [:]
             records = [:]
             for key in SyncKey.allCases {
@@ -1129,11 +1390,18 @@ final class SettingsSyncController: ObservableObject {
             Self.write(records, to: defaults)
             defaults.set(true, forKey: Self.stampedKey)
         }
-        engine = SettingsSyncEngine(localDeviceID: localDeviceID, records: records, settings: settings, clock: clock) { [defaults] in
+        // Differences from before devices caught up by themselves stay until someone settles them; a fresh install has none.
+        var notes = SyncNotes(since: upgraded ? clock() : 0)
+        if let stored = defaults.dictionary(forKey: Self.notesKey) { notes = SyncNotes(stored) } else { defaults.set(notes.stored, forKey: Self.notesKey) }
+        engine = SettingsSyncEngine(localDeviceID: localDeviceID, records: records, settings: settings, clock: clock, notes: notes,
+                                    saveNotes: { [defaults] in defaults.set($0.stored, forKey: Self.notesKey) }) { [defaults] in
             Self.write($0, to: defaults)
         }
         engine.excluded = excluded
         engine.localWaiting = { [weak self] in self?.computeWaiting() ?? [] }
+        // On a list, only signed changes are passed on, and the core does that.
+        engine.relaysWith = { [weak self] id in self.map { $0.list?.on() != true && $0.relaying(id) } ?? false }
+        engine.listed = { [weak self] id in self?.list.map { $0.on() && $0.others().contains(id) } ?? false }
         // Anything changed while this build was not running is a local edit.
         engine.observeLocal()
     }
@@ -1276,6 +1544,7 @@ final class SettingsSyncController: ObservableObject {
         enabled = on
         defaults.set(on, forKey: Self.enabledKey)
         switchChanged()
+        listChanged()
     }
 
     func setEnabled(_ on: Bool, for deviceID: String) {
@@ -1285,14 +1554,23 @@ final class SettingsSyncController: ObservableObject {
         switchChanged()
     }
 
-    /// Choose what syncs: an unchecked setting stays on this Mac.
-    func setSyncs(_ key: SyncKey, _ syncs: Bool) {
-        guard syncs == excluded.contains(key) else { return }
-        if syncs { excluded.remove(key) } else { excluded.insert(key) }
-        defaults.set(excluded.sorted().map(\.rawValue), forKey: Self.excludedKey)
-        engine.excluded = excluded
-        changed()
+    /// Only on this Mac: on, the value here stays here; off, this Mac takes the others' value.
+    func setPinned(_ key: SyncKey, _ pinned: Bool) {
+        guard pinned != excluded.contains(key) else { return }
+        setExcluded(pinned ? excluded.union([key]) : excluded.subtracting([key]))
+        if !pinned {
+            engine.rejoin(key)
+            if list?.on() == true, let record = listed.records[key] { engine.takeAllListed([key: record]) }
+        }
+        onEvent(pinned ? "kept_here" : "shared_again", nil, nil)
         flush()
+        listChanged()
+    }
+
+    private func setExcluded(_ keys: Set<SyncKey>) {
+        excluded = keys
+        defaults.set(keys.sorted().map(\.rawValue), forKey: Self.excludedKey)
+        engine.excluded = keys
     }
 
     /// Turning sync off keeps every value; only the exchange stops.
@@ -1315,21 +1593,98 @@ final class SettingsSyncController: ObservableObject {
         defaults.set(all, forKey: Self.answersKey)
     }
 
-    private func setQuestions(_ list: [String]) {
-        guard list != questions else { return }
-        questions = list
+    /// Every open question. One about a single device waits while this one joins a list, and goes once both are on it.
+    private var openQuestions: [String] = []
+
+    private func setQuestions(_ open: [String]) {
+        openQuestions = open
+        let shown = list?.joining() == true ? [] : open.filter { $0 == Self.listQuestion || !engine.listed($0) }
+        guard shown != questions else { return }
+        questions = shown
         onQuestionsChange()
     }
 
     /// The person answered "Use the same settings as <phone>?".
     func answer(_ deviceID: String, use: Bool) {
+        if deviceID == Self.listQuestion { return answerList(use: use) }
         guard engine.isAsking(deviceID) else { return }
         let receipt = engine.answer(deviceID, use: use)
         storeAnswer(use ? "use" : "keep", for: deviceID)
-        setQuestions(questions.filter { $0 != deviceID })
+        setQuestions(openQuestions.filter { $0 != deviceID })
         onEvent("first_connect", use ? "use" : "keep", deviceID)
         announce(receipt, from: deviceID)
         flush()
+    }
+
+    // MARK: The device list
+
+    /// The list's settings, what a device keeps, or who is listed changed; or something here did. Takes what is new, sends
+    /// what the person chose here since, and says what this Mac keeps different.
+    func listChanged() {
+        defer { changed() }
+        // No accounts part, or not started yet: that says nothing about the list.
+        guard let list else { return }
+        setQuestions(openQuestions)
+        guard list.on() else {
+            // Off the list: every value stays. Joining one again asks again.
+            defaults.removeObject(forKey: Self.listSeenKey)
+            listed = ListedSettings()
+            setListAsking(false)
+            keepsSent = nil
+            return
+        }
+        guard let data = list.data() else { return }
+        listed = ListedSettings(data)
+        guard enabled else { return }
+        let seen = defaults.dictionary(forKey: Self.listSeenKey) as? [String: String]
+        if seen == nil {
+            // The first time on this list. Nothing that differs, or nothing chosen here yet: no question.
+            setListAsking(!engine.untouched && engine.keeps(against: listed.records).keys.contains { !excluded.contains($0) })
+            if listAsking { return }
+        }
+        let fresh = listed.records.filter { seen?[$0.key.rawValue] != Self.stamp($0.value) }
+        let now = clock()
+        let changes = engine.takeListed(fresh, first: seen == nil) { now - $0.changedAt > SettingsSyncLimits.lateMillis }
+        saveSeen()
+        for (device, keys) in Dictionary(grouping: changes.keys, by: { fresh[$0]?.deviceID ?? "" }).sorted(by: { $0.key < $1.key })
+            where device != engine.localDeviceID {
+            announce(SettingsSyncReceipt(changes: changes.filter { keys.contains($0.key) }), from: device)
+        }
+        shareWithList(list)
+    }
+
+    private func shareWithList(_ list: ListSettings) {
+        func wire(_ values: [SyncKey: SyncValue]) -> [String: Any] { Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value.json) }) }
+        let unsent = engine.unsent(to: listed.records)
+        if !unsent.isEmpty { list.put(wire(unsent)) }
+        let keeps = engine.keeps(against: listed.records)
+        if keeps != keepsSent {
+            keepsSent = keeps
+            list.keep(wire(keeps))
+        }
+    }
+
+    /// "Use the same settings as your other devices?"
+    private func answerList(use: Bool) {
+        guard listAsking, let list, list.on() else { return }
+        setListAsking(false)
+        onEvent("first_connect", use ? "use" : "keep", nil)
+        if use { engine.takeAllListed(listed.records) } else { engine.keep(against: listed.records) }
+        saveSeen()
+        shareWithList(list)
+        flush()
+    }
+
+    private func setListAsking(_ asking: Bool) {
+        listAsking = asking
+        let others = openQuestions.filter { $0 != Self.listQuestion }
+        setQuestions(asking ? others + [Self.listQuestion] : others)
+    }
+
+    private static func stamp(_ record: ListedRecord) -> String { "\(record.changedAt).\(record.version).\(record.deviceID)" }
+
+    private func saveSeen() {
+        defaults.set(Dictionary(uniqueKeysWithValues: listed.records.map { ($0.key.rawValue, Self.stamp($0.value)) }), forKey: Self.listSeenKey)
     }
 
     // MARK: Sessions
@@ -1370,7 +1725,7 @@ final class SettingsSyncController: ObservableObject {
     func sessionEnded(_ deviceID: String) {
         engine.stop(deviceID)
         // An open question goes with the session; the next one asks again.
-        setQuestions(questions.filter { $0 != deviceID })
+        setQuestions(openQuestions.filter { $0 != deviceID })
         failed.remove(deviceID)
         arrivals.removeValue(forKey: deviceID)
         rateErrorSent.removeValue(forKey: deviceID)
@@ -1452,7 +1807,7 @@ final class SettingsSyncController: ObservableObject {
                         _ = engine.answer(deviceID, use: true)
                         storeAnswer("use", for: deviceID)
                     } else {
-                        setQuestions(questions.filter { $0 != deviceID } + [deviceID])
+                        setQuestions(openQuestions.filter { $0 != deviceID } + [deviceID])
                     }
                 }
                 announce(receipt, from: deviceID)
@@ -1498,6 +1853,7 @@ final class SettingsSyncController: ObservableObject {
         let stamped = engine.observeLocal()
         let waitingChanged = engine.waitingList != lastWaiting
         changed()
+        if !stamped.isEmpty { listChanged() }
         guard !stamped.isEmpty || waitingChanged else { return }
         pendingFlush?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.flush() }
@@ -1512,11 +1868,13 @@ final class SettingsSyncController: ObservableObject {
         flush()
     }
 
-    /// "Different on <phone>": this Mac's value, sent to every connected phone as a new edit.
+    /// Apply to all: this Mac's value, sent to every device as a new edit. A device that keeps its own is left alone.
     func applyToAll(_ key: SyncKey) {
+        if excluded.contains(key) { setExcluded(excluded.subtracting([key])) }
         engine.applyToAll(key)
         onEvent("apply_to_all", nil, nil)
         flush()
+        listChanged()
     }
 
     /// Sends every ready phone the records and waiting list it has not seen.
@@ -1536,22 +1894,48 @@ final class SettingsSyncController: ObservableObject {
     // MARK: Status
 
     func status(_ key: SyncKey) -> SyncRowStatus {
-        guard enabled, !excluded.contains(key) else { return SyncRowStatus() }
+        guard enabled, !SyncKey.localOnly.contains(key) else { return SyncRowStatus() }
+        var values = engine.values(key).map { (peerName($0.key), $0.value) }
+        if let list, list.on(), !listAsking, !SyncKey.control.contains(key), let shared = listed.records[key] {
+            values += list.others().map { (list.name($0) ?? peerName($0), listed.keeps[$0]?[key] ?? shared.value) }
+        }
+        let there = values.map { SyncDeviceValue(name: $0.0, value: $0.1) }.sorted { $0.name < $1.name }
+        let different = there.filter { !engine.alreadyMeans(key, $0.value) }.map(\.name)
         return SyncRowStatus(
             localWaiting: computeWaiting().contains(key),
-            differentOn: engine.differentOn(key).map(peerName),
-            peerWaiting: engine.peerWaiting(key).map(peerName)
+            differentOn: different,
+            peerWaiting: engine.peerWaiting(key).map(peerName),
+            pinned: excluded.contains(key),
+            here: different.isEmpty ? nil : engine.value(key),
+            there: different.isEmpty ? [] : there
         )
     }
 }
 
+extension SyncNotes {
+    init(_ stored: [String: Any]) {
+        for (key, value) in stored["origins"] as? [String: String] ?? [:] { if let key = SyncKey(rawValue: key) { origins[key] = value } }
+        for (key, value) in stored["settled"] as? [String: NSNumber] ?? [:] { if let key = SyncKey(rawValue: key) { settled[key] = value.int64Value } }
+        since = (stored["since"] as? NSNumber)?.int64Value ?? 0
+    }
+
+    /// As kept in this Mac's preferences.
+    var stored: [String: Any] {
+        ["origins": Dictionary(uniqueKeysWithValues: origins.map { ($0.key.rawValue, $0.value) }),
+         "settled": Dictionary(uniqueKeysWithValues: settled.map { ($0.key.rawValue, NSNumber(value: $0.value)) }), "since": NSNumber(value: since)]
+    }
+}
+
 extension SyncKey {
-    /// Keys the Mac only stores and relays (no setting here): left out of Choose what syncs.
+    /// Keys the Mac only stores and relays (no setting here).
     static let storeOnlyOnMac: Set<SyncKey> = [.featureCamera]
     /// Never sent to a phone, and never taken from one: they mean something on a Mac only.
     static let onlyBetweenMacs: Set<SyncKey> = [.handoffTakeover]
-    /// The only settings a change passes on through a device it was not made on (docs/mesh-and-codes.md 4.4).
-    static let relayed: Set<SyncKey> = [.activityPreviews, .reduceMotion, .folderIncludeHidden, .folderIncludeSystem]
+    /// Remote control, Mac actions and screen sharing let one device see or control another. A change to one never passes
+    /// through a third device and never goes in the signed records, whatever `settingsSyncControlKeys` says.
+    static let control: Set<SyncKey> = [.featureRemoteInput, .featureMacActions, .featureScreen]
+    /// Settings each device keeps to itself: never sent, and records for them are skipped.
+    static let localOnly: Set<SyncKey> = settingsSyncControlKeys ? [] : control
 }
 
 /// What a synced folder destination does on this Mac.

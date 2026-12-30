@@ -27,6 +27,8 @@ struct SetupActions {
     var holdPairingArmed: (Bool) -> Void = { _ in }
     var openSettings: () -> Void = {}
     var start: () -> Void = {}
+    /// Welcome: this Mac joins the person's other devices. Nil without the shared code.
+    var restore: (() -> Void)?
     /// Leave setup without finishing (Leave in "Leave setup?", or Escape on the first screen).
     var leave: () -> Void = {}
 
@@ -41,6 +43,8 @@ struct SetupWindowView: View {
     let setup: SetupActions
     /// Permissions asked for during this setup (their step then offers Next or Continue).
     var requested: Set<SetupPermission> = []
+    /// Goes up when this Mac has joined the person's other devices.
+    var restored = 0
     /// SendPreferences' image mode (Should photos be made smaller?).
     var sendImageMode = "original"
     /// Screenshots: text already typed on the Intro, bundles already picked, a More options page open.
@@ -57,12 +61,13 @@ struct SetupWindowView: View {
     private var facts: SetupFacts { SetupFacts.make(model: model, sendImageMode: sendImageMode) }
 
     init(flow: SetupFlow, model: SettingsModel, actions: SettingsActions, setup: SetupActions, requested: Set<SetupPermission> = [],
-         sendImageMode: String = "original", typedText: String = "", pickedBundles: Set<String> = [], openPane: SettingsPane? = nil) {
+         restored: Int = 0, sendImageMode: String = "original", typedText: String = "", pickedBundles: Set<String> = [], openPane: SettingsPane? = nil) {
         self.flow = flow
         self.model = model
         self.actions = actions
         self.setup = setup
         self.requested = requested
+        self.restored = restored
         self.sendImageMode = sendImageMode
         self.typedText = typedText
         self.pickedBundles = pickedBundles
@@ -93,6 +98,7 @@ struct SetupWindowView: View {
                 .accessibilityHidden(true)
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        .onChange(of: restored) { _ in send(.restored) }
         .overlay(alignment: .topLeading) {
             // The window's own buttons, drawn only in screenshots.
             if snapshot {
@@ -110,7 +116,7 @@ struct SetupWindowView: View {
 
     @ViewBuilder private var screen: some View {
         switch flow.screen {
-        case .welcome: SetupWelcomeView(send: send)
+        case .welcome: SetupWelcomeView(send: send, restore: setup.restore)
         case let .quick(step):
             SetupQuickStepView(step: step, flow: flow, model: model, actions: actions, setup: setup, requested: requested)
         case .intro:
@@ -176,6 +182,7 @@ private struct SetupBackdrop: View {
 
 private struct SetupWelcomeView: View {
     let send: (SetupEvent) -> Void
+    let restore: (() -> Void)?
     @Environment(\.brand) private var c
 
     var body: some View {
@@ -210,6 +217,13 @@ private struct SetupWelcomeView: View {
                     detail: L10n.setup("setup.advanced.detail", fallback: "Pick what you want, answer a few short questions, and switch on anything else."),
                     highlighted: false
                 ) { send(.chooseAdvanced) }
+            }
+            if let restore {
+                Button(L10n.setup("setup.restore", fallback: "Restore from my other devices"), action: restore)
+                    .buttonStyle(.plain)
+                    .font(BrandFont.body(14, .semibold))
+                    .foregroundStyle(c.pri)
+                    .padding(.top, 22)
             }
             Spacer(minLength: 0)
             Text(L10n.setup("setup.welcome.later", fallback: "You can run setup again from Settings > App > General, More options."))

@@ -49,6 +49,8 @@ class LocalDataResetTest {
         "bridgey.agents", "bridgey.agents.grants", "bridgey.connect",
         // Read codes on this phone: the model's download and accepted terms.
         "bridgey.code_model",
+        // The hidden developer menu.
+        "bridgey_developer",
     )
 
     /** Every file and directory, relative to its root. */
@@ -66,12 +68,17 @@ class LocalDataResetTest {
         // Files waiting for a computer, and copies the share sheet kept for them.
         ResetRoot.NO_BACKUP to "waiting-files.json",
         ResetRoot.NO_BACKUP to "late-cancels.json",
+        // Single files that can go on, with the device each came from.
+        ResetRoot.NO_BACKUP to "file-resume.json",
         ResetRoot.FILES to "shared-files/6f0c/photo.jpg",
         ResetRoot.NO_BACKUP to "document-index.json",
         ResetRoot.NO_BACKUP to "connect-core-state.json",
         // Phone control grants: only Everything (with the pairings) clears them.
         ResetRoot.NO_BACKUP to "phone-control-grants.json",
         ResetRoot.NO_BACKUP to "agents/asks.json",
+        // Account: the list and box key, and the sign-in.
+        ResetRoot.NO_BACKUP to "account/state",
+        ResetRoot.NO_BACKUP to "account/session",
         ResetRoot.CACHE to "diagnostics/Bridgey-Diagnostics.json",
         ResetRoot.CACHE to "updates/bridgey-610.apk",
         ResetRoot.CACHE to "perf-test/bench.bin",
@@ -89,6 +96,7 @@ class LocalDataResetTest {
         aliases += KeystoreHistoryKeys.ALIAS
         aliases += LocalDataReset.CONNECT_WRAP_ALIAS
         aliases += LocalDataReset.CONNECT_NODE_ALIAS
+        aliases += LocalDataReset.ACCOUNT_WRAP_ALIAS
         aliases += "someone.else"
     }
 

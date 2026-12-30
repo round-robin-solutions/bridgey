@@ -46,6 +46,7 @@ struct BridgeyApp: App {
                 .environmentObject(model.share)
                 .environmentObject(model.media)
                 .environmentObject(model.calls)
+                .environmentObject(model.account)
                 .environmentObject(model.clips)
                 .environmentObject(model.alertHistory)
                 .onChange(of: phase) { _, phase in

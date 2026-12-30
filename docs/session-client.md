@@ -35,7 +35,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 | A Mac's screen and control of it (`screen_control_draft1`, `display.*`: requests, the stream, frames, acknowledgements, control input on the shared contract) | viewer | source | `rust/proto` contract only | yes, the viewer and controller side (`display.rs`); frames go to the host through `bridgey_screen_frame`; this device says it is a viewer and controller, never a source or an input host |
 | This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android phone) | source to computers, viewer of Macs | source to phones, viewer of phones | `rust/proto` contract | yes, the source side, view only (`share.rs`); the host captures and encodes. iOS uses it; Windows and Linux do not capture yet ([below](#not-covered-yet)) |
 | What plays on a computer, shown and controlled from this device (`media`) | yes | yes | none | yes (`media.rs`), for a host with no player of its own to offer (`bridgey_set_media_viewer`); iOS uses it |
-| Everything else (sending folders with a root, settings sync, Update all) | yes | yes | none | not yet: each moves when a new platform needs it |
+| Everything else (sending folders with a root, Update all) | yes | yes | none | not yet: each moves when a new platform needs it |
 
 ## How it works
 
@@ -175,6 +175,10 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   `cleared` says it is gone, `command` sends toggle, pause, next, previous, seek or volume and is answered by `result`. One
   command per computer is on its way at a time and four more wait. It needs `bridgey_set_media_viewer`: this device then
   never shows `media_peers_draft1`, sends no state and refuses commands.
+- Settings that stay the same on a person's devices (area 9, `settings_sync.rs`, event kind 45) are about all devices at once, so
+  the device ID is empty. The app calls `start` once with the settings it has and their defaults, `set` when the person changes some,
+  and writes what `apply` brings. `state` gives each row's other values and the open questions; `apply_to_all`, `pin` and `answer` are
+  the person's choices. The ops and events are at the top of the module. Rules: [folders-and-settings-sync.md 8.6](folders-and-settings-sync.md#86-between-all-of-a-persons-devices-12).
 - `bridgey_hold` keeps a trusted device off: its session closes, this end stops dialling it and refuses a session it starts,
   until it is let go or paired again. It is kept in memory, so a host that keeps it across starts calls it right after
   `bridgey_client_new`. `bridgey_set_features_only` limits what a client offers to the keys given, whatever the switches
@@ -269,7 +273,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 - This device's own screen: `src/share/tests.rs` reads what it writes with the viewers' own decoders and checks the pacing and
   bit rate rules. `tests/share.rs` runs it against the shipped viewing side for both lanes: a request, frames, a turn, a
   refusal, Stop from either end and a disconnect, and also a device kept off, a limited session and a computer's player.
-- `protocol/messages.json` lists `client` for the 134 kinds it speaks; a test fails if the sources and the list
+- `protocol/messages.json` lists `client` for the 138 kinds it speaks; a test fails if the sources and the list
   differ.
 
 `include/bridgey_core.h` is generated: `BRIDGEY_WRITE_HEADER=1 cargo test -p bridgey-client --test header`. The
@@ -282,10 +286,12 @@ recorded session is regenerated with `BRIDGEY_WRITE_VECTORS=1 cargo test -p brid
 
 | `op` | Answer |
 | --- | --- |
-| `make` | `id`, `link`, `qr` (rows of `0` and `1`, no quiet zone), `expiresAt` (Unix ms). It replaces an earlier invite |
+| `make` with an optional `name` | `id`, `link`, `qr` (rows of `0` and `1`, no quiet zone), `expiresAt` (Unix ms). It replaces an earlier invite |
 | `accept` with `link` | `id`, `name`, `platform`: what the link says, for the screen before the code |
 | `cancel` with `id` | The invite stops working at once |
 | `usual` with `deviceId` | The device follows this one's usual switches from now on. Refused for a server |
+
+An empty `name` leaves this device's name out of the link, as a link for `request.make` must.
 
 A refusal is `{"ok":false,"error":...}`: `connect_off`, `invalid`, `version_1` (a server's invite, for a phone), `expired`,
 `other_service`, `own`, `unknown` or `server`. `id` is the pairing ID that `PairingCode`, `PairingFinished`,
@@ -294,6 +300,82 @@ A refusal is `{"ok":false,"error":...}`: `connect_off`, `invalid`, `version_1` (
 `invite_expired`, `invite_unreached`, `already_paired`, `invite_platform`.
 
 Never log the link: it is the invite.
+
+## Accounts
+
+**Not in any build yet:** `ACCOUNTS_ENABLED` in `rr-edition.properties` is 0, so the apps and the shared code are built without it.
+Every op then answers `unavailable`, and nothing is stored, asked or sent. `Config::accounts` turns it on for tests.
+
+`Client::account` (C: `bridgey_phone` with area 10 and an empty device ID, JSON in and out) keeps the person's own list of
+devices ([protocol.md](protocol.md#draft-accounts-and-continue-with-tailscale-account_draft1)). The library checks and signs the
+list, keeps it in storage under `account`, makes the trusted devices match it, sends and answers `account.*`, and asks this
+computer's Tailscale. The host does three things: the screen lock right before every op marked **lock** (then `"unlocked": true`),
+the calls to the service that keeps the box, and the screens.
+
+| Op | Fields | Answer |
+| --- | --- | --- |
+| `status` | | `status`, `trust` |
+| `start` | `via` | `recoveryKey` with `via: "account"` |
+| `recovery.check` | `recoveryKey` | `ok`, or `length`, `characters`, `check` |
+| `recovery.saved` | | |
+| `recovery.new` **lock** | `oldKey?` | `recoveryKey`. Also the step from Tailscale to an account. Without `oldKey` the old key works for 7 days more (rule 9) |
+| `join.start`, `join.cancel` | `via` | |
+| `approve` **lock** | `device`, `scope`, `vouched?`, `restricted` | `send`, `trust`, `waiting` |
+| `decline` | `deviceId` | Not me |
+| `restore.cancel` | | Forgets a restore whose box was not written |
+| `invite.paired` **lock** | `device`, `restricted` | `send` |
+| `invite.answer` | `device`, `yes` | `send` |
+| `remove` **lock** | `deviceId` | `send`, `trust` |
+| `request.make` | `link` | `offer` for the service's `POST /v1/approvals`. Refuses a link that carries a name |
+| `request.read` | `offer` | `link`, `platform`, `expiresAt`, or `invalid`, `expired` |
+| `leave` | | `send` |
+| `restore` **lock** with `accept` | `recoveryKey`, `box?`, `revision?`, `clean?`, `accept?` | `devices`, `lastChange`; with `accept`: `write`, `trust`, `recoveryKey` with `clean` |
+| `settings.put` | `values`: `{key: value}`, changed by the person here | `send`. The core sets time and version and signs |
+| `settings.check` | `key`, `record` | `counts`, and `deviceId` and `name` of the signer |
+| `pair.secret` | `deviceId` | `pairSecret` (standard base64) for a listed device: use it for Connect anywhere with a device that has no pair secret yet, so two listed devices that never met can find each other. Never log it |
+| `signer` | `entry` | `listed`; with `true` also `deviceId`, `name`: on the list now, and since that entry (A6) |
+| `own.put` | `data` | `send` |
+| `data` | | `settings` (records that count, with `deviceId`), `own` by device ID; `pending: true` on a device that has just joined, until the others' settings have come: settings sync waits for them |
+| `box.read` | `box`, `revision` | `relation`, `rolledBack`, `write`, `trust`, `news` |
+| `box.write` | | `write`: `{body, writer, signature}` for the service's `PUT`, exactly as given |
+| `box.wrote` | `revision` | |
+| `box.gone` | | Only after the person said to make a new box where the service answers `no_box`: the next `box.write` has `previous: null` |
+| `export` | | `copy`: readable JSON for Save a copy. No keys |
+
+`approve`, `invite.paired` and `invite.answer` take a `deviceId`; the key, name and kind are what this device knows of it. `approve`
+may come before the new device's request: it answers `queued: true`, waits two minutes and ends with the event `approved`.
+`restore` with `accept` changes nothing until `box.wrote`, so a write that failed is just tried again. `{"op":"tailscale"}` looks for the
+person's other devices on this computer's Tailscale and answers with the event of that name.
+
+Signing out of the account keeps the list: stop reading and writing the box, and call nothing here. `remove` takes another device
+off and `leave` this one. A device that was removed can be paired again by code; that pairing stays, for this device alone.
+
+Events have the kind `Account` (55): `name` is the change, `text` its JSON.
+
+| `name` | When |
+| --- | --- |
+| `status` | Any change; `text` is `status` |
+| `join_request` | A device asks to join after pairing: `{deviceId, name, platform, via}`. Answer with `approve` |
+| `invited` | An already paired device offers its list. Answer with `invite.answer` |
+| `joined` | This device got its answer: `{scope, waiting, deviceId?}`, with the approver's ID for `device` |
+| `added`, `removed` | Any change of who is listed, made here or elsewhere: `{deviceId, name, entry, by, here}`. `removed` comes after the records it signs again are ready |
+| `approved` | A queued `approve` ran: `{deviceId, scope, waiting, error?}` |
+| `declined`, `expired` | Not me on the other device, or no answer in 10 minutes. The state is `off` again |
+| `reset`, `conflict`, `recovery_changed` | See protocol.md |
+| `write` | The box is out of date: `box.write`, then `PUT` |
+| `not_checked` | This computer's Tailscale did not confirm a waiting device: `{deviceId, error}`. Shown only if the person is looking at that device |
+| `key_differs` | The list has another key for a paired device; it needs pairing again: `{deviceId, name}` |
+| `tailscale` | The answer to op `tailscale`, and whenever the minute's look found something else than before: `{state: running, not_running, not_installed or unknown, why, devices: [{name, platform, host, port, paired}]}`, the person's own devices that answer on Bridgey's port. `why` is null while it runs, else `not_installed`, `no_service`, `stopped`, `signed_out`, `not_approved` or `no_rights`. Pair with one by `bridgey_pair` and its `host` |
+| `look` | Look for an approval request at the service now. Only with an account |
+| `settings` | Records changed: `{keys}`. `data` has them |
+| `own` | A device's own data changed: `{deviceId}` |
+
+The library connects settings sync to the list by itself: the host sends `settings.put` for nothing, and `own.put` only for its
+`name`, `switches` and `apps`. What the device keeps different (`keeps`) stays as settings sync has it.
+
+In the snapshot each device has `accountScope`: `all`, `device` (trusted by this device alone) or null.
+
+Never log a recovery key, a box, an answer to `pair.secret`, or what `write` holds.
 
 ## Not covered yet
 
@@ -308,5 +390,5 @@ Never log the link: it is the invite.
 - A live pairing with the shipping apps on real devices or an emulator; the checks above are on the wire format
   and shared code.
 - Tailnet discovery (Tailscale's own addresses are learned through `connect.addresses`).
-- Clipboard files and settings sync.
+- Clipboard files.
 - Link-local IPv6 addresses from DNS-SD are skipped (no scope ID is tracked).

@@ -3,6 +3,7 @@ package dev.bridgey.android.sync
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
@@ -96,6 +97,8 @@ class SettingsSyncTest {
         val sync: SettingsSyncController
         val synced = ArrayList<List<SyncChange>>()
         val turnedOn = ArrayList<SyncKey>()
+        /** Devices this one paired by link. */
+        val linkOnly = HashSet<String>()
 
         init {
             if (veteran && answers.all.isEmpty()) answers.edit().putString("an-older-device", SyncAnswers.AUTO).commit()
@@ -114,6 +117,7 @@ class SettingsSyncTest {
                 override fun peerName(deviceId: String): String? = net.devices[deviceId]?.name
                 override fun connected(): Collection<String> = net.links.filter { it.first == this@Device.id }.map { it.second }
                 override fun remoteOn(deviceId: String): Boolean = net.devices[deviceId]?.sync?.advertised(this@Device.id) == true
+                override fun relaysWith(deviceId: String): Boolean = deviceId !in linkOnly
             }
             sync.attach(settings)
             sync.onSynced = { _, _, changes -> synced += changes }
@@ -266,21 +270,24 @@ class SettingsSyncTest {
         assertNull(mac.sync.ui.value.row(SyncKey.FILES))
     }
 
-    @Test fun twoChosenValuesStayDifferentUntilApplyToAll() {
-        val (net, phone, mac) = pair()
-        // While apart: both chose, the Mac later and with a clock far ahead.
-        phone.edit(SyncKey.CALLS, true)
-        now += 3_600_000
-        mac.edit(SyncKey.CALLS, true)
-        mac.edit(SyncKey.CALLS, false)
-        now -= 3_600_000
+    /** Two devices that both chose before this rule existed: the difference stays until someone settles it. */
+    @Test fun aDifferenceFromBeforeStaysUntilApplyToAll() {
+        clear("phone", "mac")
+        for ((id, value, at) in listOf(Triple("phone", true, now - 7_200_000), Triple("mac", false, now - 3_600_000))) {
+            context.getSharedPreferences("sync-test-$id", Context.MODE_PRIVATE).edit().putBoolean(SettingsSyncController.KEY_STAMPED, true)
+                .putString("record.feature.calls", SyncRecord(value, at, 2, id).toJson().toString()).commit()
+        }
+        val net = Net()
+        val phone = Device("phone", "OnePlus 11", net, fakes() + (SyncKey.CALLS to Fake(true)))
+        val mac = Device("mac", "Work Mac", net)
         net.link(phone, mac)
         net.pump()
         assertEquals(true, phone[SyncKey.CALLS])
         assertEquals(false, mac[SyncKey.CALLS])
         assertEquals(listOf("Work Mac"), phone.sync.ui.value.row(SyncKey.CALLS)!!.differentOn)
         assertEquals(listOf("OnePlus 11"), mac.sync.ui.value.row(SyncKey.CALLS)!!.differentOn)
-        // Apply to all on the phone wins on the Mac even though the Mac's clock is ahead.
+        assertEquals(listOf("Work Mac" to false), phone.sync.ui.value.row(SyncKey.CALLS)!!.there)
+        // Apply to all on the phone wins on the Mac even though the Mac chose later.
         phone.sync.applyToAll(SyncKey.CALLS)
         net.pump()
         assertEquals(true, mac[SyncKey.CALLS])
@@ -288,7 +295,7 @@ class SettingsSyncTest {
         assertNull(mac.sync.ui.value.row(SyncKey.CALLS))
     }
 
-    @Test fun aDeviceThatWasOfflineIsMarkedDifferentNotOverwritten() {
+    @Test fun aDeviceThatWasOfflineTakesTheLaterChange() {
         clear("phone", "a", "b")
         val net = Net()
         val phone = Device("phone", "OnePlus 11", net)
@@ -298,20 +305,22 @@ class SettingsSyncTest {
         net.link(phone, b)
         net.pump()
         net.unlink(phone, b)
-        a.edit(SyncKey.REDUCE_MOTION, true)
+        a.edit(SyncKey.MEDIA, true)
+        b.edit(SyncKey.CALLS, true)
+        now += 60_000
+        // Both changed the same two settings while apart: the later change wins everywhere, whichever side made it.
+        b.edit(SyncKey.MEDIA, true)
+        b.edit(SyncKey.MEDIA, false)
+        a.edit(SyncKey.CALLS, true)
+        a.edit(SyncKey.CALLS, false)
         net.pump()
-        b.edit(SyncKey.REDUCE_MOTION, true)
-        b.edit(SyncKey.REDUCE_MOTION, false)
         net.link(phone, b)
         net.pump()
-        assertEquals(true, phone[SyncKey.REDUCE_MOTION])
-        assertEquals(false, b[SyncKey.REDUCE_MOTION])
-        assertEquals(listOf("Home Mac"), phone.sync.ui.value.row(SyncKey.REDUCE_MOTION)!!.differentOn)
-        // Apply to all on the Mac that was away: its value reaches the phone and, relayed, the other Mac.
-        b.sync.applyToAll(SyncKey.REDUCE_MOTION)
-        net.pump()
-        assertEquals(false, phone[SyncKey.REDUCE_MOTION])
-        assertEquals(false, a[SyncKey.REDUCE_MOTION])
+        for (device in listOf(phone, a, b)) {
+            assertEquals(device.name, false, device[SyncKey.MEDIA])
+            assertEquals(device.name, false, device[SyncKey.CALLS])
+            assertNull(device.sync.ui.value.row(SyncKey.MEDIA))
+        }
     }
 
     @Test fun thePhoneRelaysOneMacsChangeToTheOther() {
@@ -328,12 +337,62 @@ class SettingsSyncTest {
         assertEquals(true, phone[SyncKey.REDUCE_MOTION])
         assertEquals(true, b[SyncKey.REDUCE_MOTION])
         assertEquals(a.sync.record(SyncKey.REDUCE_MOTION), b.sync.record(SyncKey.REDUCE_MOTION))
-        // Only four preferences cross a device they were not made on; the rest go between the two that share them.
-        a.edit(SyncKey.FOLDER_CONFLICT, "merge")
+        a.edit(SyncKey.CALLS, true)
         net.pump()
-        assertEquals("merge", phone[SyncKey.FOLDER_CONFLICT])
-        assertTrue(b[SyncKey.FOLDER_CONFLICT] != "merge")
-        assertEquals(4, RelayedSyncKeys.size)
+        assertEquals(true, b[SyncKey.CALLS])
+        // Remote control, Mac actions and screen sharing are each device's own (DECISION 1).
+        ControlSyncKeys.forEach { a.edit(it, true) }
+        net.pump()
+        ControlSyncKeys.forEach { key ->
+            assertEquals(CONTROL_KEYS_SYNC, phone[key])
+            assertEquals("never through a third device", false, b[key])
+        }
+    }
+
+    /** What a device paired by link says stops here: not in an update, not in a snapshot, not after a restart. */
+    @Test fun aLinkOnlyDeviceNeverChangesASettingOnAThird() {
+        clear("phone", "a", "guest")
+        val net = Net()
+        val phone = Device("phone", "OnePlus 11", net)
+        val linked = Device("guest", "Laptop", net)
+        val a = Device("a", "Work Mac", net)
+        phone.linkOnly += "guest"
+        net.link(phone, a)
+        net.link(phone, linked)
+        net.pump()
+        linked.edit(SyncKey.CALLS, true)
+        net.pump()
+        assertEquals(true, phone[SyncKey.CALLS])
+        assertEquals(false, a[SyncKey.CALLS])
+        // And nothing another device chose reaches it.
+        a.edit(SyncKey.MEDIA, true)
+        net.pump()
+        assertEquals(true, phone[SyncKey.MEDIA])
+        assertEquals(false, linked[SyncKey.MEDIA])
+        // The phone starts again, forgets the link and meets the Mac: the record still knows where it came from.
+        net.unlink(phone, a)
+        net.unlink(phone, linked)
+        val again = Device("phone", "OnePlus 11", net, phone.settings)
+        net.link(again, a)
+        net.pump()
+        assertEquals(false, a[SyncKey.CALLS])
+    }
+
+    @Test fun theSharedRules() {
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "protocol/test-vectors/settings-sync-1.2.json") }.first(File::exists)
+        val vectors = JSONObject(file.readText())
+        fun cases(name: String) = vectors.getJSONArray(name).let { list -> List(list.length()) { list.getJSONObject(it) } }
+        fun stamp(json: JSONObject) = SyncStamp(json.getLong("changedAt"), json.getLong("version"), json.getString("changedBy"))
+        for (case in cases("catchUp")) {
+            assertEquals(case.getString("name"), case.getBoolean("expect"), takesNewer(stamp(case.getJSONObject("local")), stamp(case.getJSONObject("remote")), case.getLong("settled")))
+        }
+        for (case in cases("passOn")) {
+            val source = SyncSource.valueOf(case.getString("source").uppercase())
+            assertEquals(case.getString("name"), case.getBoolean("expect"), maySend(SyncKey.from(case.getString("key"))!!, source, case.getBoolean("relays")))
+        }
+        val control = vectors.getJSONArray("controlKeys").let { list -> List(list.length()) { list.getString(it) } }
+        assertEquals(control.toSet(), ControlSyncKeys.map { it.key }.toSet())
+        assertEquals(vectors.getLong("futureLimitMs"), SETTINGS_FUTURE_LIMIT_MILLIS)
     }
 
     @Test fun aRecordFromFarInTheFutureIsNeitherStoredNorPassedOn() {
@@ -358,6 +417,7 @@ class SettingsSyncTest {
         val a = Device("a", "Work Mac", net)
         val b = Device("b", "Home Mac", net)
         a.edit(SyncKey.MEDIA, true)
+        now += 1_000
         b.edit(SyncKey.MEDIA, true)
         b.edit(SyncKey.MEDIA, false)
         // Both Macs connect at once; the phone (never chose) hears Work Mac first.
@@ -368,33 +428,177 @@ class SettingsSyncTest {
         net.pump()
         fromB.forEach(net.queue::addLast)
         net.pump()
-        assertEquals(true, phone[SyncKey.MEDIA])
-        assertEquals(false, b[SyncKey.MEDIA])
-        assertEquals(listOf("Home Mac"), phone.sync.ui.value.row(SyncKey.MEDIA)!!.differentOn)
+        // Home Mac chose last, so its value is the one everywhere, although the phone heard the other first.
+        for (device in listOf(phone, a, b)) assertEquals(device.name, false, device[SyncKey.MEDIA])
     }
 
-    @Test fun aSettingKeptOnThisPhoneStaysHereUntilSyncIsTurnedOnAgain() {
+    @Test fun aSettingKeptOnThisPhoneShowsTheDifferenceUntilItIsShared() {
         clear("phone", "mac")
-        context.getSharedPreferences("sync-test-phone", Context.MODE_PRIVATE).edit()
-            .putStringSet(SettingsSyncController.KEY_EXCLUDED, setOf(SyncKey.LINKS.key)).commit()
         val net = Net()
         val phone = Device("phone", "OnePlus 11", net)
         val mac = Device("mac", "Work Mac", net)
+        phone.sync.setPinned(SyncKey.LINKS, true)
         net.link(phone, mac)
         net.pump()
         assertFalse(net.log.first { it.from == "phone" && it.kind == SettingsSyncKinds.SNAPSHOT }.payload.getJSONObject("records").has("feature.links"))
         mac.edit(SyncKey.LINKS, true)
         net.pump()
         assertEquals(false, phone[SyncKey.LINKS])
-        // On while it was on already changes nothing; off and on again is a new choice, for every setting.
-        phone.sync.setEnabled(true)
-        assertEquals(setOf(SyncKey.LINKS), phone.sync.switches.value.excluded)
-        phone.sync.setEnabled(false)
-        assertEquals(setOf(SyncKey.LINKS), phone.sync.switches.value.excluded)
-        phone.sync.setEnabled(true)
+        val row = phone.sync.ui.value.row(SyncKey.LINKS)!!
+        assertTrue(row.pinned)
+        assertEquals(listOf("Work Mac" to true), row.there)
+        // Shared again: this phone takes the others' value, not the other way round.
+        phone.sync.setPinned(SyncKey.LINKS, false)
         net.pump()
+        assertEquals(true, phone[SyncKey.LINKS])
+        assertEquals(true, mac[SyncKey.LINKS])
+        assertNull(phone.sync.ui.value.row(SyncKey.LINKS))
+        // Apply to all from a pinned setting makes its value everyone's and ends the pin.
+        phone.sync.setPinned(SyncKey.LINKS, true)
+        phone.edit(SyncKey.LINKS, false)
+        net.pump()
+        assertEquals(true, mac[SyncKey.LINKS])
+        phone.sync.applyToAll(SyncKey.LINKS)
+        net.pump()
+        assertEquals(false, mac[SyncKey.LINKS])
         assertTrue(phone.sync.switches.value.excluded.isEmpty())
-        assertTrue(net.log.last { it.from == "phone" && it.kind == SettingsSyncKinds.SNAPSHOT }.payload.getJSONObject("records").has("feature.links"))
+    }
+
+    // MARK: The device list (accounts-contract A6)
+
+    /** What the core does with the signed records, without the signatures: one store, every listed device reads it. */
+    private inner class FakeList {
+        val members = LinkedHashMap<String, Device>()
+        val away = HashSet<String>()
+        private val records = LinkedHashMap<String, JSONObject>()
+        private val own = LinkedHashMap<String, JSONObject>()
+
+        fun join(device: Device) {
+            members[device.id] = device
+            device.sync.list = object : ListSettings {
+                override fun on() = true
+                override fun others() = members.keys - device.id
+                override fun name(deviceId: String) = members[deviceId]?.name
+                override fun data() = JSONObject().put("settings", JSONObject(records.toMap())).put("own", JSONObject(own.toMap()))
+                override fun put(values: Map<String, Any>) {
+                    values.forEach { (key, value) ->
+                        val old = records[key]
+                        val at = maxOf(now, (old?.getLong("changedAt") ?: 0) + 1)
+                        records[key] = JSONObject().put("value", value).put("changedAt", at).put("version", (old?.getLong("version") ?: 0) + 1).put("deviceId", device.id)
+                    }
+                    changed()
+                }
+                override fun keep(values: Map<String, Any>) {
+                    own[device.id] = JSONObject().put("keeps", JSONObject(values))
+                    changed()
+                }
+            }
+            device.sync.listChanged()
+        }
+
+        fun changed() = members.values.filter { it.id !in away }.forEach { it.sync.listChanged() }
+        fun value(key: SyncKey): Any? = records[key.key]?.get("value")
+        fun keys(): Set<String> = records.keys
+    }
+
+    @Test fun aSignedChangeReachesEveryListedDeviceAndNobodyElse() {
+        clear("phone", "a", "b", "other")
+        val net = Net()
+        val phone = Device("phone", "OnePlus 11", net)
+        val a = Device("a", "Work Mac", net)
+        val b = Device("b", "Home Mac", net)
+        val other = Device("other", "Old Mac", net)
+        val list = FakeList()
+        listOf(phone, a, b).forEach(list::join)
+        // Only paired with the phone, and not on the list.
+        net.link(phone, other)
+        net.pump()
+        // The Macs are not paired with each other at all.
+        a.edit(SyncKey.CALLS, true)
+        a.edit(SyncKey.SCREEN, true)
+        net.pump()
+        assertEquals(true, phone[SyncKey.CALLS])
+        assertEquals(true, b[SyncKey.CALLS])
+        assertEquals("a listed change goes to listed devices only", false, other[SyncKey.CALLS])
+        assertTrue("control settings are never signed", ControlSyncKeys.none { it.key in list.keys() })
+        // And a device outside the list changes the one it is paired with, no other.
+        other.edit(SyncKey.MEDIA, true)
+        net.pump()
+        assertEquals(true, phone[SyncKey.MEDIA])
+        assertEquals(false, b[SyncKey.MEDIA])
+        assertNull(list.value(SyncKey.MEDIA))
+    }
+
+    @Test fun aListedDeviceThatWasAwayCatchesUpAndAKeptValueShows() {
+        clear("a", "b")
+        val net = Net()
+        val a = Device("a", "Work Mac", net)
+        val b = Device("b", "Home Mac", net)
+        val list = FakeList()
+        listOf(a, b).forEach(list::join)
+        list.away += "b"
+        a.edit(SyncKey.CALLS, true)
+        a.edit(SyncKey.MEDIA, true)
+        now += 3_600_000
+        list.away -= "b"
+        list.changed()
+        assertEquals(true, b[SyncKey.CALLS])
+        // Only on this device: the others see the difference, and Apply to all there leaves it alone.
+        b.sync.setPinned(SyncKey.MEDIA, true)
+        b.edit(SyncKey.MEDIA, false)
+        assertEquals(true, a[SyncKey.MEDIA])
+        assertEquals(listOf("Home Mac" to false), a.sync.ui.value.row(SyncKey.MEDIA)!!.there)
+        a.sync.applyToAll(SyncKey.MEDIA)
+        assertEquals(false, b[SyncKey.MEDIA])
+        b.sync.setPinned(SyncKey.MEDIA, false)
+        assertEquals(true, b[SyncKey.MEDIA])
+        assertNull(a.sync.ui.value.row(SyncKey.MEDIA))
+    }
+
+    @Test fun aDeviceJustSetUpTakesTheListWithoutAQuestion() {
+        clear("a", "new")
+        val net = Net()
+        val a = Device("a", "Work Mac", net)
+        a.edit(SyncKey.CALLS, true)
+        val list = FakeList()
+        list.join(a)
+        val new = Device("new", "New Mac", net)
+        list.join(new)
+        assertTrue(new.sync.ui.value.questions.isEmpty())
+        assertEquals(true, new[SyncKey.CALLS])
+        assertEquals("nothing of its own goes out", setOf(SyncKey.CALLS.key), list.keys())
+    }
+
+    @Test fun joiningTheListAsksOnce() {
+        clear("a", "b")
+        val net = Net()
+        val a = Device("a", "Work Mac", net)
+        val b = Device("b", "Home Mac", net)
+        a.edit(SyncKey.CALLS, true)
+        b.edit(SyncKey.MEDIA, true)
+        val list = FakeList()
+        list.join(a)
+        assertEquals("the first device brings its choices", true, list.value(SyncKey.CALLS))
+        list.join(b)
+        assertEquals(listOf(SyncQuestion.LIST), b.sync.ui.value.questions.map { it.deviceId })
+        assertEquals("nothing moves before the answer", false, b[SyncKey.CALLS])
+        assertNull(list.value(SyncKey.MEDIA))
+        b.sync.answer(SyncQuestion.LIST, use = false)
+        assertEquals(false, b[SyncKey.CALLS])
+        assertEquals("what only this device chose goes to the others", true, a[SyncKey.MEDIA])
+        assertEquals(listOf("Home Mac" to false), a.sync.ui.value.row(SyncKey.CALLS)!!.there)
+        assertTrue(b.sync.ui.value.questions.isEmpty())
+        // The app starts again: before the accounts part is there, nothing is forgotten, and it does not ask again.
+        val again = Device("b", "Home Mac", net, b.settings)
+        again.sync.localChanged()
+        list.join(again)
+        assertTrue(again.sync.ui.value.questions.isEmpty())
+        assertEquals(false, again[SyncKey.CALLS])
+        // A later change is taken as usual.
+        now += 1_000
+        a.edit(SyncKey.CALLS, false)
+        a.edit(SyncKey.CALLS, true)
+        assertEquals(true, b[SyncKey.CALLS])
     }
 
     /** Reduce motion and the folder options, which the phone fixed: passed on between the Macs, with no effect here. */
@@ -523,7 +727,7 @@ class SettingsSyncTest {
         assertEquals(SyncRecord(false, 0, 0, ""), again.sync.record(SyncKey.CALLS))
     }
 
-    @Test fun aFeatureSwitchThePhoneOnlyStoresGoesNoFurther() {
+    @Test fun aFeatureSwitchThePhoneOnlyStoresIsPassedOn() {
         clear("phone", "a", "b")
         val net = Net()
         val phone = Device("phone", "OnePlus 11", net)
@@ -535,7 +739,7 @@ class SettingsSyncTest {
         net.pump()
         a.edit(SyncKey.CODES, true)
         net.pump()
-        assertEquals(false, b[SyncKey.CODES])
+        assertEquals(true, b[SyncKey.CODES])
         assertEquals(true, phone.sync.record(SyncKey.CODES)!!.value)
         // Nothing to show on the phone for a setting it does not have.
         assertTrue(phone.synced.isEmpty())
@@ -688,14 +892,9 @@ class SettingsSyncTest {
         // The permission is this phone's to give: the one case that notifies.
         assertEquals(listOf(SyncKey.SMS), phone.turnedOn)
         assertEquals(listOf("OnePlus 11"), mac.sync.ui.value.row(SyncKey.SMS)!!.waitingOn)
-        // Screen sharing asks on the phone each time, so turning it on never waits.
-        mac.edit(SyncKey.SCREEN, true)
-        net.pump()
-        assertEquals(true, phone[SyncKey.SCREEN])
-        assertEquals(listOf(SyncKey.SMS), phone.turnedOn)
     }
 
-    @Test fun updateAllDevicesAutomaticallyIsKeptButNotPassedOn() {
+    @Test fun updateAllDevicesAutomaticallyIsPassedOn() {
         clear("phone", "a", "b")
         val net = Net()
         val phone = Device("phone", "OnePlus 11", net)
@@ -707,7 +906,7 @@ class SettingsSyncTest {
         net.pump()
         a.edit(SyncKey.AUTO_UPDATE_ALL, true)
         net.pump()
-        assertEquals(false, b[SyncKey.AUTO_UPDATE_ALL])
+        assertEquals(true, b[SyncKey.AUTO_UPDATE_ALL])
         assertEquals(true, phone.sync.record(SyncKey.AUTO_UPDATE_ALL)!!.value)
     }
 

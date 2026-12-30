@@ -3,8 +3,8 @@ import Foundation
 /*
  * What this Mac keeps of one phone's contacts and call history (docs/protocol.md): at most 10,000 contacts, 1,000 photos
  * and the newest 1,000 calls, in files per phone under Application Support/<edition>/Phonebook, each 0600 and the folder
- * 0700, as text messages are kept (SmsStore). Contacts and history have files of their own, so turning one switch off
- * deletes only its copy.
+ * 0700 and out of Time Machine, as text messages are kept (SmsStore). Contacts and history have files of their own, so
+ * turning one switch off deletes only its copy.
  */
 
 struct KeptContacts: Codable, Equatable {
@@ -62,7 +62,7 @@ struct PhonebookStore {
 
     private func save(_ value: some Encodable, _ phoneID: String, _ file: File) {
         guard let data = try? JSONEncoder().encode(value) else { return }
-        if !TrayStore.writeOwnerOnly(data, to: url(phoneID, file)) { BridgeyLog.notifications.error("phonebook write failed") }
+        if !TrayStore.writeOwnerOnly(data, to: url(phoneID, file), backedUp: false) { BridgeyLog.notifications.error("phonebook write failed") }
     }
 
     func contacts(_ phoneID: String) -> KeptContacts? { load(KeptContacts.self, phoneID, .contacts).flatMap { $0.version == 1 ? $0 : nil } }

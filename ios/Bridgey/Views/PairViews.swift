@@ -22,6 +22,7 @@ struct PairSheet: View {
         .onAppear { model.pairingScreen(open: true) }
         .onDisappear { model.pairingScreen(open: false) }
         .presentationDetents([.large])
+        .accountQuestions()
     }
 }
 

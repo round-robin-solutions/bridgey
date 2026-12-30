@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Bridgey asks for the person's own password before their list of devices changes. It gains no rights from the answer. -->
+<policyconfig>
+  <vendor>Round Robin</vendor>
+  <vendor_url>https://github.com/round-robin-solutions/bridgey</vendor_url>
+  <action id="in.roundrobin.bridgey.account">
+    <description>Change your list of Bridgey devices</description>
+    <description xml:lang="ru">Изменить список ваших устройств Bridgey</description>
+    <message>Enter your password to change your list of Bridgey devices</message>
+    <message xml:lang="ru">Введите пароль, чтобы изменить список ваших устройств Bridgey</message>
+    <icon_name>in.roundrobin.bridgey</icon_name>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

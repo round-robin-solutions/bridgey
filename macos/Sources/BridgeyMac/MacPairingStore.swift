@@ -292,6 +292,9 @@ enum PairingFileFormat {
         /// Guests, apart from the devices: a build from before guests skips this key, so going back to one never turns a
         /// guest into a permanent device.
         var guests: [MacTrustedDevice]?
+        /// Devices only the signed list vouches for, apart for the same reason: a build from before accounts could not hear
+        /// that one was removed. The list makes them again.
+        var listed: [MacTrustedDevice]?
     }
 
     static func encode(_ value: MacPairingContents) throws -> Data {
@@ -299,8 +302,10 @@ enum PairingFileFormat {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let devices = value.devices.values.sorted { $0.id < $1.id }
         let guests = devices.filter(\.isGuest)
+        let listed = devices.filter { !$0.isGuest && $0.listed == true }
         return try encoder.encode(File(version: version, identityKey: value.identityKey.base64EncodedString(),
-                                       devices: devices.filter { !$0.isGuest }, guests: guests.isEmpty ? nil : guests))
+                                       devices: devices.filter { !$0.isGuest && $0.listed != true }, guests: guests.isEmpty ? nil : guests,
+                                       listed: listed.isEmpty ? nil : listed))
     }
 
     static func decode(_ data: Data) throws -> MacPairingContents {
@@ -310,7 +315,8 @@ enum PairingFileFormat {
               (try? P256.Signing.PrivateKey(rawRepresentation: key)) != nil else {
             throw PairingFileError.invalidIdentityKey
         }
-        let all = file.devices.filter { !$0.isGuest } + (file.guests ?? []).filter(\.isGuest)
+        let all = (file.listed ?? []).filter { !$0.isGuest && $0.listed == true } + file.devices.filter { !$0.isGuest }
+            + (file.guests ?? []).filter(\.isGuest)
         let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         return MacPairingContents(identityKey: key, devices: validDevices(byID))
     }
@@ -425,6 +431,7 @@ enum PairingFile {
         }
     }
 
+    /// A file, or a folder with all it holds. Nothing happens when it is not there.
     static func excludeFromBackup(_ url: URL) {
         var target = url
         var values = URLResourceValues()

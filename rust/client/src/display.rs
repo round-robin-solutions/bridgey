@@ -631,6 +631,10 @@ fn frame_part(inner: &Inner, device_id: &str, part: Part) {
                 ack(s, fx, frame, 0, true);
             }
             Assembled::Complete(frame) => {
+                let (first, now) = (&s.start.geometry, &s.geometry);
+                if !crate::h264::fits(&frame.data, &[first.width, first.height, now.width, now.height]) {
+                    return stop(m, fx, "failed");
+                }
                 if s.waiting_for_key && !frame.key {
                     // Dropped while waiting for a key frame: acknowledged so the Mac's count drains.
                     ack(s, fx, frame.frame, 0, true);

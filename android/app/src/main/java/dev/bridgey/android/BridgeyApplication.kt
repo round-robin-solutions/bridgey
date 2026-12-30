@@ -105,6 +105,12 @@ class BridgeyApplication : Application() {
     val phoneCodesOrNull: dev.bridgey.android.codes.PhoneCodes? get() = if (::phoneCodes.isInitialized) phoneCodes else null
     var isBridgeyEnabled: Boolean = false
         private set
+
+    /** Optional accounts and Continue with Tailscale (account/AccountController.kt). */
+    private lateinit var account: dev.bridgey.android.account.AccountController
+    internal var accountStore: dev.bridgey.android.account.KeystoreAccountStore? = null
+        private set
+    val accountOrNull: dev.bridgey.android.account.AccountController? get() = if (::account.isInitialized) account else null
     private lateinit var networkWatcher: NetworkWatcher
 
     /** Connect anywhere's core, running while "Connect away from home" and Bridgey are both on. */
@@ -183,7 +189,13 @@ class BridgeyApplication : Application() {
         // Reconnects: NSD sightings, network, Doze and screen events go to the coordinator, which
         // keeps dialling every trusted device that is not connected at its known addresses.
         networkWatcher = NetworkWatcher(
-            this, onRecoveryEvent = pairing::linkEvent, onObservation = pairing::observe,
+            this,
+            onRecoveryEvent = { reason ->
+                pairing.linkEvent(reason)
+                // On a network again: a new device may be asking to join (account/AccountController.kt).
+                if (reason in setOf("network_available", "local_network_available", "link_change")) accountOrNull?.awake()
+            },
+            onObservation = pairing::observe,
             // Update all devices automatically checks on waking up and on a network change, and looks again when the screen goes off.
             onUpdateEvent = { event -> if (::updateAll.isInitialized) updateAll.deviceEvent(event) },
         )
@@ -256,17 +268,17 @@ class BridgeyApplication : Application() {
      */
     private fun startSettingsSync() {
         val sync = pairing.settingsSync
-        sync.attach(
-            dev.bridgey.android.sync.phoneSyncedSettings(
-                settings, uiPreferences, dev.bridgey.android.sync.AndroidSyncPermissions(this),
-                // Update all devices automatically follows the channel until chosen (here or on a synced device).
-                autoUpdateDefault = {
-                    dev.bridgey.android.updates.AutoUpdateRules.defaultOn(
-                        dev.bridgey.android.updates.WireChannel.fromWire(updater.state.value.channel.key) ?: dev.bridgey.android.updates.WireChannel.STABLE,
-                    )
-                },
-            ),
+        val synced = dev.bridgey.android.sync.phoneSyncedSettings(
+            settings, uiPreferences, dev.bridgey.android.sync.AndroidSyncPermissions(this),
+            // Update all devices automatically follows the channel until chosen (here or on a synced device).
+            autoUpdateDefault = {
+                dev.bridgey.android.updates.AutoUpdateRules.defaultOn(
+                    dev.bridgey.android.updates.WireChannel.fromWire(updater.state.value.channel.key) ?: dev.bridgey.android.updates.WireChannel.STABLE,
+                )
+            },
         )
+        sync.attach(synced)
+        startAccount()
         sync.onSynced = { deviceId, deviceName, changes ->
             activityLog.record(
                 dev.bridgey.android.activity.ActivityKind.SETTINGS_SYNCED, deviceId, deviceName,
@@ -292,6 +304,37 @@ class BridgeyApplication : Application() {
             // controller stamps only what differs from its record, so applied changes are never sent back.
             combine(settings.state, uiPreferences.showPreviews) { _, _ -> }.collect { sync.localChanged() }
         }
+    }
+
+    /**
+     * Accounts: off until the person turns one on. Google and email need the services' addresses, which are empty in
+     * rr-edition.properties for now; Continue with Tailscale needs nothing of ours.
+     */
+    private fun startAccount() {
+        if (!BuildGates.accounts) return
+        val store = dev.bridgey.android.account.KeystoreAccountStore(File(noBackupFilesDir, dev.bridgey.android.account.KeystoreAccountStore.DIRECTORY))
+        accountStore = store
+        val authAddress = dev.bridgey.android.account.accountAddress(BuildConfig.ACCOUNTS_SIGN_IN_URL)
+        val boxAddress = dev.bridgey.android.account.accountAddress(BuildConfig.ACCOUNTS_BOX_URL)
+        val signIn = if (authAddress != null && boxAddress != null) dev.bridgey.android.account.AccountSignIn(authAddress, boxAddress, store) else null
+        val power = getSystemService(android.os.PowerManager::class.java)
+        account = dev.bridgey.android.account.AccountController(
+            host = pairing,
+            core = dev.bridgey.android.account.AccountCore(store, pairing::self, pairing::sign),
+            signIn = signIn,
+            box = signIn?.let { dev.bridgey.android.account.AccountBox(boxAddress!!, it) },
+            settings = dev.bridgey.android.account.AccountSettings(settings),
+            settingsChanged = settings.state.map { },
+            sync = pairing.settingsSync,
+            notices = dev.bridgey.android.account.AccountNotifier(this),
+            tailscale = { dev.bridgey.android.tailscale.TailscaleNetwork.reach(this) },
+            controlUrl = ::controlUrl,
+            resting = { !isBridgeyEnabled || power.isDeviceIdleMode },
+            scope = applicationScope,
+        )
+        pairing.account = account
+        account.start()
+        applicationScope.launch { combine(pairing.trustedDevices, pairing.connections) { _, _ -> }.collect { account.refresh() } }
     }
 
     /** The app came to the front: a permission may have changed, so the Macs hear the new waiting list. */
@@ -543,7 +586,10 @@ class BridgeyApplication : Application() {
                     activity is ClipboardCaptureActivity && activity.intent?.action == ClipboardCaptureActivity.ACTION_OPEN_CONTEXT) {
                     localClipboardActionActivities.add(activity)
                 }
-                if (activity is MainActivity) startedMainActivities++
+                if (activity is MainActivity) {
+                    startedMainActivities++
+                    accountOrNull?.awake()
+                }
                 if (startedActivityCount++ == 0 && !clipListenerRegistered) {
                     getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipboardChangeListener)
                     clipListenerRegistered = true
@@ -645,6 +691,7 @@ class BridgeyApplication : Application() {
             lastBatteryIntent = registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             batteryReceiverRegistered = true
         }
+        accountOrNull?.awake()
         lastBatteryIntent?.let(::publishBattery)
         lastBatteryIntent?.let(::chargingFrom)
         if (!interruptionFilterReceiverRegistered) {

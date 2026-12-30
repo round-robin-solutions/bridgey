@@ -7,6 +7,9 @@ BRIDGEY_BUNDLE_ID = in.roundrobin.bridgey
 BRIDGEY_APP_GROUP = group.in.roundrobin.bridgey
 // Prefixed with the team ID when signed; KeychainStore falls back to the app's own Keychain without it.
 BRIDGEY_KEYCHAIN_GROUP = $(AppIdentifierPrefix)in.roundrobin.bridgey.shared
+// The app's own group, which every app has under its ID without an entitlement. The extensions have other IDs, so they
+// can't read what accounts keep there.
+BRIDGEY_PRIVATE_KEYCHAIN_GROUP = $(AppIdentifierPrefix)$(BRIDGEY_BUNDLE_ID)
 
 // Versions (docs/rr-edition.md "Versions"). The store version is plain numbers; the edition's name goes in
 // Info.plist as BridgeyVersionName.
@@ -17,6 +20,12 @@ BRIDGEY_UPSTREAM_BASE = 0.6.0-rc.2
 // Connect anywhere's control service (rr-edition.properties CONNECT_CONTROL_URL; `$()` keeps "//" from starting a
 // comment). scripts/rr/build-ios.sh passes the edition's value.
 BRIDGEY_CONNECT_CONTROL_URL = wss:/$()/connect.roundrobin.in/v1/ws
+// Optional accounts and Continue with Tailscale (rr-edition.properties ACCOUNTS_ENABLED). 0: the app has none of it.
+BRIDGEY_ACCOUNTS_ENABLED = 0
+// The services (rr-edition.properties ACCOUNTS_SIGN_IN_URL and ACCOUNTS_BOX_URL). Empty: Google and email are hidden
+// and Continue with Tailscale still works.
+BRIDGEY_ACCOUNTS_SIGN_IN_URL =
+BRIDGEY_ACCOUNTS_BOX_URL =
 
 IPHONEOS_DEPLOYMENT_TARGET = 17.0
 TARGETED_DEVICE_FAMILY = 1,2

@@ -65,6 +65,18 @@ CONNECT_CONTROL_URL=$(sed -n "s/^CONNECT_CONTROL_URL=//p" ../rr-edition.properti
 if [ -n "$CONNECT_CONTROL_URL" ]; then
   "$PLIST_BUDDY" -c "Add :BridgeyConnectControlURL string $CONNECT_CONTROL_URL" "$APP_PATH/Contents/Info.plist"
 fi
+# Optional accounts and Continue with Tailscale: at 0 the app has none of it (Edition.accountsEnabled).
+if [ "$(edition_value ACCOUNTS_ENABLED)" = 1 ]; then
+  "$PLIST_BUDDY" -c "Add :BridgeyAccountsEnabled bool true" "$APP_PATH/Contents/Info.plist"
+fi
+# The sign-in service and the box service. While either is empty, Google and email are hidden and Continue with Tailscale still
+# works.
+ACCOUNTS_SIGN_IN_URL=$(sed -n "s/^ACCOUNTS_SIGN_IN_URL=//p" ../rr-edition.properties | tail -n 1)
+ACCOUNTS_BOX_URL=$(sed -n "s/^ACCOUNTS_BOX_URL=//p" ../rr-edition.properties | tail -n 1)
+if [ -n "$ACCOUNTS_SIGN_IN_URL" ] && [ -n "$ACCOUNTS_BOX_URL" ]; then
+  "$PLIST_BUDDY" -c "Add :BridgeyAccountsAuthURL string $ACCOUNTS_SIGN_IN_URL" "$APP_PATH/Contents/Info.plist"
+  "$PLIST_BUDDY" -c "Add :BridgeyAccountsURL string $ACCOUNTS_BOX_URL" "$APP_PATH/Contents/Info.plist"
+fi
 CODE_MODEL_MANIFEST_URL=$(edition_value OTP_MODEL_MANIFEST_URL)
 ASSET_URL_PREFIX=$(edition_value UPDATE_ASSET_URL_PREFIX)
 "$PLIST_BUDDY" -c "Add :BridgeyCodeModelManifestURL string $CODE_MODEL_MANIFEST_URL" "$APP_PATH/Contents/Info.plist"
@@ -87,6 +99,11 @@ fi
 ditto "$SPARKLE_FRAMEWORK" "$APP_PATH/Contents/Frameworks/Sparkle.framework"
 if ! otool -l "$APP_PATH/Contents/MacOS/BridgeyMac" | grep -q "@executable_path/../Frameworks"; then
   install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_PATH/Contents/MacOS/BridgeyMac"
+fi
+# The app must not need llama to start: the framework is for macOS 13.3, the app for 13.0 (LlamaLibrary.swift).
+if otool -L "$APP_PATH/Contents/MacOS/BridgeyMac" | grep -q "llama.framework"; then
+  echo "error: BridgeyMac links llama.framework, so it would not start before macOS 13.3" >&2
+  exit 1
 fi
 # llama.cpp (MIT) for the on-device code model, also a SwiftPM binary framework. The release
 # framework is universal; keep only the architectures the app itself was built for.
@@ -177,32 +194,40 @@ for localization in Resources/*.lproj; do
   cp -R "$localization" "$APP_PATH/Contents/Resources/"
 done
 # Shortcuts and Siri: App Intents metadata (Metadata.appintents), which Xcode makes with
-# appintentsmetadataprocessor and SwiftPM does not. The compiler already wrote the .swiftconstvalues
-# files; run the processor with the flags Xcode uses. Best effort: without it the app still works,
-# only its actions are missing from Shortcuts (docs/automation.md).
-CONFIG_DIR=$(printf '%s' "$CONFIGURATION" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
-INTENTS_OBJECTS=$(find .build/out/Intermediates.noindex/BridgeyMac.build/"$CONFIG_DIR" -type d -path "*BridgeyMac-p.build/Objects-normal/*" 2>/dev/null | head -n 1)
-if [ -n "$INTENTS_OBJECTS" ] && ls "$INTENTS_OBJECTS"/*.swiftconstvalues >/dev/null 2>&1 && xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
-  CONST_LIST="$CACHE_ROOT/BridgeyMac-constvalues.list"
-  mkdir -p "$CACHE_ROOT"
-  ls "$INTENTS_OBJECTS"/*.swiftconstvalues > "$CONST_LIST"
-  ARCH=$(basename "$INTENTS_OBJECTS")
+# appintentsmetadataprocessor and SwiftPM does not. The compiler writes the .swiftconstvalues it reads next to the
+# object files (Package.swift): one for the module in a release build, one per source file in a debug build. A release
+# must have it; a debug build without the tool (no full Xcode) works without its actions in Shortcuts.
+no_intents() {
+  if [ "$CONFIGURATION" = release ] || [ "${CI:-}" = 1 ]; then
+    echo "error: $1" >&2
+    exit 1
+  fi
+  echo "warning: $1; Shortcuts will not list Bridgey actions" >&2
+}
+mkdir -p "$CACHE_ROOT"
+CONST_LIST="$CACHE_ROOT/BridgeyMac-constvalues.list"
+INTENTS_SOURCES="$CACHE_ROOT/BridgeyMac-sources.list"
+find "$PWD/.build/$CONFIGURATION/BridgeyMac.build" -name '*.swiftconstvalues' 2>/dev/null | sort > "$CONST_LIST"
+find "$PWD/Sources/BridgeyMac" -name '*.swift' | sort > "$INTENTS_SOURCES"
+if [ ! -s "$CONST_LIST" ]; then
+  no_intents "the compiler wrote no .swiftconstvalues for App Intents"
+elif ! xcrun --find appintentsmetadataprocessor >/dev/null 2>&1; then
+  no_intents "appintentsmetadataprocessor is missing (it comes with Xcode)"
+else
   XCODE_BUILD=$(xcodebuild -version 2>/dev/null | sed -n 's/^Build version //p')
   if xcrun appintentsmetadataprocessor \
       --toolchain-dir "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain" \
       --module-name BridgeyMac --sdk-root "$SDK_PATH" --xcode-version "${XCODE_BUILD:-unknown}" \
       --platform-family macOS --deployment-target 13.0 --bundle-identifier "$EDITION_APP_ID" \
-      --target-triple "$ARCH-apple-macos13.0" --binary-file "$APP_PATH/Contents/MacOS/BridgeyMac" \
-      --source-file-list "$INTENTS_OBJECTS/BridgeyMac.SwiftFileList" --swift-const-vals-list "$CONST_LIST" \
+      --target-triple "${APP_ARCHS%% *}-apple-macos13.0" --binary-file "$APP_PATH/Contents/MacOS/BridgeyMac" \
+      --source-file-list "$INTENTS_SOURCES" --swift-const-vals-list "$CONST_LIST" \
       --output "$APP_PATH/Contents/Resources" --compile-time-extraction --deployment-aware-processing \
-      --no-app-shortcuts-localization --force >"$CACHE_ROOT/appintents.log" 2>&1 \
-      && [ -f "$APP_PATH/Contents/Resources/Metadata.appintents/extract.actionsdata" ]; then
-    echo "App Intents metadata: $APP_PATH/Contents/Resources/Metadata.appintents"
+      --no-app-shortcuts-localization --force >"$CACHE_ROOT/appintents.log" 2>&1; then
+    python3 ./check-app-intents.py "$APP_PATH" Sources/BridgeyMac || no_intents "the App Intents metadata is not complete"
   else
-    echo "warning: App Intents metadata failed (see $CACHE_ROOT/appintents.log); Shortcuts will not list Bridgey actions" >&2
+    cat "$CACHE_ROOT/appintents.log" >&2
+    no_intents "App Intents metadata failed"
   fi
-else
-  echo "warning: no .swiftconstvalues or appintentsmetadataprocessor; Shortcuts will not list Bridgey actions" >&2
 fi
 python3 ./create-icns.py \
   "Resources/AppIcon.iconset" \

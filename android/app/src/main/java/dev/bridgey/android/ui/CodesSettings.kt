@@ -141,7 +141,7 @@ internal fun GroupScope.codesMainRows(
         SwitchRow(
             shape, stringResource(R.string.codes_email), null,
             BridgeyIcons.Notifications, if (state.emailCodes) Tint.BLUE else Tint.NEUTRAL, state.emailCodes, actions.setEmailCodes,
-            synced = sync.syncs(dev.bridgey.android.sync.SyncKey.EMAIL_CODES),
+            sync = rowSync(dev.bridgey.android.sync.SyncKey.EMAIL_CODES, sync, syncActions),
         )
     }
     syncRows(dev.bridgey.android.sync.SyncKey.EMAIL_CODES, sync, syncActions)

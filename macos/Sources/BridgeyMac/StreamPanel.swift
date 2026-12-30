@@ -90,7 +90,9 @@ struct PanelModel {
     var notificationPrompt: NotificationPrompt?
     /// What plays on every device (MediaCard.swift); nil when there is nothing to show.
     var mediaCard: MediaCardState?
+    /// Quiet media during calls is on: the Calls button's menu can mark a call on this Mac.
     var callMediaEnabled = false
+    /// A call is marked on this Mac.
     var callMediaManual = false
     /// The browser "Send the current tab" asks (Safari or Chrome), nil when none is running.
     var browserName: String?
@@ -134,7 +136,7 @@ struct PanelModel {
             || !agentsWaiting.isEmpty
     }
 
-    var hasMedia: Bool { mediaCard != nil || callMediaEnabled }
+    var hasMedia: Bool { mediaCard != nil || callMediaManual }
 
     /// A pairing that runs or has failed, or a device that asked while pairing was off.
     var showsPairingCard: Bool {
@@ -374,7 +376,7 @@ struct BridgeyPanel: View {
         model.panelLayout = presentation.layout
         model.showsSetupReview = setupCenter.showsReviewBanner
         model.state = pairing.state
-        model.pairingFlow = pairing.pairingFlow
+        model.pairingFlow = pairing.pairingCard
         model.pairingArmedSeconds = pairing.armedRemainingSeconds
         model.pairingRequest = pairing.pairingRequest
         model.rings = deviceRings(trusted: pairing.trustedDevices, peers: discovery.peers + pairing.tailnetPeers, connected: pairing.connectedPhones,

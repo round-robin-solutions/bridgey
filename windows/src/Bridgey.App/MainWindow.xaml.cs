@@ -22,6 +22,12 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, FrameworkElement> _pages = new();
     private string _current = "";
     private bool _navigating;
+    private bool _active;
+
+    /// <summary>The person is looking at this window.</summary>
+    internal bool IsInFront => _active && AppWindow.IsVisible;
+    internal bool OnAccountPage => _current == SettingsPage && Page(SettingsPage) is Views.SettingsPage { Current: "account" };
+    internal nint Handle => Hwnd;
 
     public MainWindow()
     {
@@ -44,10 +50,45 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new SizeInt32(Math.Min((int)(1040 * scale), area.Width - (int)(48 * scale)), Math.Min((int)(720 * scale), area.Height - (int)(48 * scale))));
         AppWindow.Move(new PointInt32(area.X + Math.Max(0, (area.Width - AppWindow.Size.Width) / 2), area.Y + Math.Max(0, (area.Height - AppWindow.Size.Height) / 2)));
         AppWindow.Closing += OnClosing;
+        Activated += (_, args) => _active = args.WindowActivationState != WindowActivationState.Deactivated;
 
         ApplyTheme();
         Motion.ShowHide(CallCard);
         Navigate(App.Model.Settings.SetupDone ? HomePage : SetupPage);
+        App.Model.Sync.QuestionAsked += AskAboutSettings;
+        Activated += (_, _) => AskAboutSettings();
+    }
+
+    private bool _asking;
+
+    /// <summary>"Use the same settings as Name?", over the open window. Closed without an answer, it is asked again next time.</summary>
+    private async void AskAboutSettings()
+    {
+        if (_asking || !AppWindow.IsVisible || Root.XamlRoot is null || App.Model.Sync.Question is not { } question) return;
+        _asking = true;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot,
+                RequestedTheme = Root.ActualTheme,
+                Title = question.Title,
+                PrimaryButtonText = "Use these",
+                SecondaryButtonText = "Keep mine",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog, "SettingsQuestion");
+            var answer = await dialog.ShowAsync();
+            if (answer != ContentDialogResult.None) App.Model.Sync.Answer(question, answer == ContentDialogResult.Primary);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // Another dialog is open: the next time the window comes forward asks.
+        }
+        finally
+        {
+            _asking = false;
+        }
     }
 
     /// <summary>Light, dark or Windows' choice, for the content and the caption buttons.</summary>
@@ -170,6 +211,20 @@ public sealed partial class MainWindow : Window
         catch (Exception e)
         {
             App.Log($"Folder picker failed: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Where to save a file made here (a recovery key, a copy of the account). Null when the person cancels.</summary>
+    public async Task<string?> PickSave(string name, string kind)
+    {
+        var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = name };
+        picker.FileTypeChoices.Add(kind.TrimStart('.').ToUpperInvariant(), new List<string> { kind });
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, Hwnd);
+        try { return (await picker.PickSaveFileAsync())?.Path; }
+        catch (Exception e)
+        {
+            App.Log($"Save dialog failed: {e.Message}");
             return null;
         }
     }

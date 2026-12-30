@@ -27,6 +27,12 @@
                     <Button Content="Allow" Click="OnAllowRequest" />
                 </InfoBar.ActionButton>
             </InfoBar>
+            <InfoBar x:Name="AccountBar" IsOpen="{x:Bind Model.Account.HasHomeText, Mode=OneWay}" Severity="Informational" IsClosable="False"
+                     Message="{x:Bind Model.Account.HomeText, Mode=OneWay}" AutomationProperties.AutomationId="AccountBar">
+                <InfoBar.ActionButton>
+                    <Button Content="Open" Click="OnOpenAccount" AutomationProperties.AutomationId="OpenAccount" />
+                </InfoBar.ActionButton>
+            </InfoBar>
             <InfoBar x:Name="RingingBar" IsOpen="{x:Bind Model.IsRinging, Mode=OneWay}" Severity="Informational" IsClosable="False"
                      Message="{x:Bind Model.RingingText, Mode=OneWay}" AutomationProperties.AutomationId="RingingBar">
                 <InfoBar.IconSource>

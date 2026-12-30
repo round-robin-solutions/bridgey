@@ -34,7 +34,7 @@ The upstream column is upstream Bridgey 0.6, the version this edition was built 
 | Mac screen on the phone | none | Unattended access, on by default on the Mac: your phones see it without asking, never servers; each phone can be Default, Off, Ask each time or Allow without asking. The phone shows the chosen Mac display and, when that phone also has remote control, taps and types on it; H.264 from ScreenCaptureKit and VideoToolbox over the session (draft `screen_control_draft1`, see below and [screen-sharing.md](screen-sharing.md)) |
 | Files 2.0 | planned for 0.8 | Folders both ways; Mac "Phone files" window (photos and videos, recent documents, granted folders) with instant thumbnails, Quick Look, drag out and in; Android attach sheet; Mac send sheet, Tray, menu-bar drops and send optimisation; Finder metadata and transfer history (drafts `folders_draft1`, `places_draft1`, `files_browse_draft1`, `folders_receive_draft1`; see [files-browse.md](files-browse.md)) |
 | Connect away from home | none (LAN only) | On by default, one switch to turn it off (Settings > Devices > Connect away from home): paired devices reach each other off the home network, directly or through a Round Robin relay that sees only ciphertext. It keeps a connection to `connect.roundrobin.in` and uses a relay only when the same Wi-Fi is not available (draft `connect_draft1`, see [Connect anywhere](connect-anywhere.md)) |
-| Settings sync | none | On by default, one switch to turn it off (and one per device): feature switches and shared preferences stay the same on paired devices; a phone with two Macs carries changes between them. Permissions, per-device grants, pairing and folders never sync; a device that differs shows "Different on <device>" with Apply to all, and every change from another device is in the activity stream (draft `settings_sync_draft1`, see [folders-and-settings-sync.md](folders-and-settings-sync.md) 8.4) |
+| Settings sync | none | On by default, one switch to turn it off (and one per device): feature switches and shared preferences stay the same on paired devices; a phone or computer paired with two of them carries changes between them. Remote control, Mac actions, screen sharing, permissions, per-device grants, pairing and folders never sync; a setting that differs shows a small mark with each device's value, Apply to all and Only on this device, and every change from another device is in the activity stream (draft `settings_sync_draft1`, see [folders-and-settings-sync.md](folders-and-settings-sync.md) 8.4 and 8.6) |
 | Codes from text messages | none | Opt-in: the Mac shows "Code 482913 from HDFC Bank" with Copy code, read on the Mac by a small downloaded model (default) or, if chosen, through Round Robin's relay to Cloudflare Workers AI; a companion link lets Android 15+ show Bridgey the codes (draft `sms_codes_draft1`, see below). Also from email: Gmail, Outlook, Proton Mail and Spark notifications, read on the Mac only (draft `email_codes_draft1`, [codes-from-email.md](codes-from-email.md)) |
 | Text messages | notification replies only | Opt-in, off by default: SMS conversations on the Mac (Messages window with conversations, new messages to a contact or number, delivery status, the SIM per conversation, MMS images read only) and a Reply field on every text message notification; incremental sync over the encrypted session, no cloud (draft `sms_draft1`, see below and [sms-call-policy.md](sms-call-policy.md)) |
 | Calls window | `calls.v1` (one number from the Mac) | Opt-in, off by default, per device on both sides: a Mac Calls window with a keypad, contact search on the phone, recent calls and the SIM; calls go through the phone, WhatsApp voice and video through the phone's WhatsApp, and "Open in WhatsApp on this Mac" when WhatsApp Desktop is installed. Call audio stays on the phone (draft `dialer_draft1`, see below and [sms-call-policy.md](sms-call-policy.md)) |
@@ -56,6 +56,8 @@ Edition settings live in one file, `rr-edition.properties`: app id, names, the n
 the GitHub repository, the feed base URL and the expected Android certificate fingerprint.
 Gradle, `macos/build-app.sh` and `scripts/rr/*` all read it. The Sparkle public key is in
 `macos/Resources/Info.plist` (`SUPublicEDKey`).
+
+`ACCOUNTS_ENABLED` in the same file is 0: the apps and the shared code are built without accounts and Continue with Tailscale.
 
 ### Android activity stream and privacy
 
@@ -490,8 +492,8 @@ a real phone.
   (Settings > App > About > Licences) and on the `models` release, and Bridgey's model terms
   (`licences/BRIDGEY-MODEL-TERMS.txt`) pass on Google's use restrictions as a condition of use.
   llama.cpp (b11899, MIT) is a SwiftPM binary target; `build-app.sh` embeds it, thins it to the
-  app's architectures and signs it. It is built for macOS 13.3 and later; on older systems On this
-  Mac shows as not available.
+  app's architectures and signs it. It is built for macOS 13.3 and later, so the app loads it on first use
+  instead of linking it (`LlamaLibrary.swift`); on older systems On this Mac says it needs macOS 13.3.
 - **Published:** model version 1 is `bridgey-otp-v1.gguf` (253,115,744 bytes, SHA-256
   `69fe14b205ecaebbd1fa5d167f48a25c687b493341ff92476ca163a2ea12390f`) at
   https://github.com/round-robin-solutions/bridgey/releases/tag/models. Its GGUF metadata

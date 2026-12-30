@@ -76,6 +76,9 @@ pub struct App {
     /// Files from Send to Bridgey waiting for a device to connect (just after start).
     pending_send: RefCell<Vec<PathBuf>>,
     pub pairing_open: Cell<bool>,
+    /// The person's own devices on one signed list, and the services behind an account.
+    pub account: RefCell<crate::model::account::Account>,
+    pub accounts: Arc<crate::accounts::Service>,
     /// A notification's Reply that waits for the person in Bridgey.
     pub reply_to: RefCell<Option<(NoticeKey, usize)>>,
 }
@@ -88,6 +91,7 @@ fn now_secs() -> u64 {
 
 impl App {
     pub fn new(gtk: &adw::Application, core: Core, store: SettingsStore, settings: AppSettings, tx: UiTx) -> AppRc {
+        let accounts = Arc::new(crate::accounts::Service::new(crate::core::storage()));
         Rc::new(App {
             gtk: gtk.clone(),
             core,
@@ -117,6 +121,8 @@ impl App {
             presence_on: Arc::default(),
             pending_send: RefCell::new(Vec::new()),
             pairing_open: Cell::new(false),
+            account: RefCell::default(),
+            accounts,
             reply_to: RefCell::new(None),
         })
     }
@@ -148,6 +154,7 @@ impl App {
 
         self.start_clipboard();
         self.apply_feature_defaults();
+        self.start_settings_sync();
         self.apply_connect();
         self.apply_integration();
         self.set_keep_running(self.settings.borrow().keep_running);
@@ -165,6 +172,7 @@ impl App {
                 me.on_msg(m);
             }
         });
+        crate::account::start(self);
         crate::control::start(self);
         if self.settings.borrow().auto_update_check && update::due(self.settings.borrow().last_update_check, now_secs()) {
             self.check_updates(false);
@@ -219,6 +227,11 @@ impl App {
         }
         if before.phonebook() != after.phonebook() {
             self.apply_phonebook();
+        }
+        // The library leaves alone what came from another device: those values are the ones it holds.
+        let changed: serde_json::Map<_, _> = after.shared().into_iter().zip(before.shared()).filter(|(new, old)| new != old).map(|((k, on), _)| (k.to_string(), on.into())).collect();
+        if !changed.is_empty() {
+            self.phone(bridgey_core::phone::Area::Settings, "", &serde_json::json!({"op": "set", "values": changed}));
         }
         if before.device_name != after.device_name {
             let _ = c.set_device_name(&crate::core::device_name(&after));
@@ -296,6 +309,27 @@ impl App {
         }
         self.media_on.store(s.media, std::sync::atomic::Ordering::Relaxed);
         self.presence_on.store(s.share_activity, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Which settings this app shares with the others, and what they are now.
+    fn start_settings_sync(&self) {
+        let map = |s: &AppSettings| s.shared().into_iter().map(|(k, on)| (k.to_string(), on.into())).collect::<serde_json::Map<_, _>>();
+        let command = serde_json::json!({"op": "start", "values": map(&self.settings.borrow()), "defaults": map(&AppSettings::default())});
+        self.phone(bridgey_core::phone::Area::Settings, "", &command);
+    }
+
+    /// Another device changed settings here, its rows may read differently, or a question waits.
+    pub fn on_settings(self: &Rc<Self>, what: &str, detail: &serde_json::Value) {
+        match what {
+            "apply" => {
+                let values = detail["values"].as_object().cloned().unwrap_or_default();
+                self.update_settings(|s| values.iter().filter_map(|(k, v)| Some((k, v.as_bool()?))).for_each(|(k, on)| s.set_shared(k, on)));
+                ui::sync::render(self);
+            }
+            "changed" => ui::sync::render(self),
+            "question" => ui::sync::ask(self),
+            _ => {}
+        }
     }
 
     fn apply_connect(&self) {
@@ -443,7 +477,7 @@ impl App {
     fn clip_changed(self: &Rc<Self>, clip: Clip) {
         *self.last_clip.borrow_mut() = Some(clip.clone());
         let Clip::Text { text, secret } = clip else { return };
-        if !self.settings.borrow().automatic_clipboard || secret {
+        if !self.settings.borrow().automatic_clipboard || secret || clipboard::holds_invite(&text) {
             return;
         }
         if self.clip_bg.borrow().is_some() && self.clip_since.get().is_some_and(|t| t.elapsed() < Duration::from_millis(1500)) {
@@ -695,19 +729,38 @@ impl App {
     /// A forgotten device leaves no allowance behind for a pairing later.
     pub fn forget(self: &Rc<Self>, id: &str) {
         let _ = self.core.client.forget(id);
-        let known = self.settings.borrow().phonebook().iter().any(|(_, _, allowed)| allowed.iter().any(|a| a == id));
+        self.clear_allowances(id);
+    }
+
+    fn clear_allowances(self: &Rc<Self>, id: &str) {
+        let known = {
+            let s = self.settings.borrow();
+            s.phonebook().iter().any(|(_, _, allowed)| allowed.iter().any(|a| a == id)) || s.account_only_here.iter().any(|a| a == id)
+        };
         if known {
             self.update_settings(|s| {
                 s.contacts_sync_allowed.retain(|a| a != id);
                 s.call_history_sync_allowed.retain(|a| a != id);
+                s.account_only_here.retain(|a| a != id);
             });
         }
+    }
+
+    /// A device left the person's list: the session client has forgotten it, and what it was allowed here goes too, so a
+    /// device added again starts like a new one.
+    pub fn device_removed(self: &Rc<Self>, id: &str) {
+        self.clear_allowances(id);
+        self.refresh();
     }
 
     pub fn on_event(self: &Rc<Self>, e: Event) {
         if let Event::Phone { area, device_id, what, id, json } = &e {
             self.on_phone(*area, device_id, what, *id, json);
             self.queue_render();
+            return;
+        }
+        // A device joining the person's list shows its code on the Account page, not in the pairing dialog.
+        if crate::account::on_pairing(self, &e) {
             return;
         }
         let connected = matches!(e, Event::Connected { .. } | Event::Features { .. });
@@ -835,6 +888,7 @@ impl App {
                     }
                 });
             }
+            UiMsg::Account { request, yes, token } => crate::account::from_notice(self, &request, yes, token.as_deref()),
             UiMsg::ClipboardChanged(clip) => self.clip_changed(clip),
             UiMsg::MediaState(state) => {
                 if self.settings.borrow().media {

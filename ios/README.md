@@ -21,8 +21,9 @@ the phone's messages, files, notifications and calls while it is open. What iOS 
   through the library's storage callbacks. The app and its two extensions share them through a Keychain access
   group and an App Group; the extensions only read them. What the library keeps for features (the phone's conversations, interrupted files) goes
   to files only the app reads, protected until first unlock and left out of backups (`Shared/Core/HybridStore.swift`).
+  The person's signed list of devices and the sign-in are in the app's own Keychain group, out of the extensions' reach.
 - **Features:** `AppModel` runs the session and hands it to one model per feature (`ScreenModel`, `MessagesModel`,
-  `PhoneFilesModel`, `AlertsModel`, `ShareScreenModel`, `MediaModel`, `CallsModel`), which drive `bridgey_phone` and the
+  `PhoneFilesModel`, `AlertsModel`, `ShareScreenModel`, `MediaModel`, `CallsModel`, `AccountModel`), which drive `bridgey_phone` and the
   event kinds from 23 on. Screen frames come
   through `bridgey_screen_frame` on their own thread, never through the event queue.
 - **Screen keys by platform:** the same feature key means different things to different apps, so each paired device
@@ -97,13 +98,15 @@ Each has a sensible default and a switch:
 - Media controls, off; Calls, off;
 - Battery, on; Find device, on;
 - Connect away from home, on;
+- Account, off ([how it works](../docs/ios.md#accounts-and-continue-with-tailscale));
 - Appearance, automatic;
 - Reduce motion, off (iOS's own setting always applies).
 
 Each paired device has its own Clipboard, Files, Links, Battery and Find device switches, Phone notifications and Text
 messages for a phone, Screen for a phone or a Mac, Share this screen, a ping, Ring, Disconnect and Forget.
 
-Permissions: Local Network, Bluetooth (linking for codes) and Camera (Take photo). Photos needs none: iOS's picker hands over
+Permissions: Local Network, Bluetooth (linking for codes), Camera (Take photo) and Face ID (adding or removing one of your devices,
+restoring them, and a new recovery key). Photos needs none: iOS's picker hands over
 only what is picked.
 
 ## TestFlight

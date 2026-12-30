@@ -82,6 +82,16 @@ class SessionSecurityTest {
         assertFalse(PairingRules.autoConfirms(dialled(holdsCommitment = false, hasKey = true), trusted = false))
     }
 
+    @Test
+    fun aReconnectNeedsTheSavedKeyAndOnlyACodeMakesANewRecord() {
+        assertTrue(PairingRules.mayTrust(codeShown = false, savedKey = "a", identityKey = "a"))
+        assertFalse(PairingRules.mayTrust(codeShown = false, savedKey = null, identityKey = "a"))
+        assertFalse(PairingRules.mayTrust(codeShown = false, savedKey = "b", identityKey = "a"))
+        assertTrue("a first pairing", PairingRules.mayTrust(codeShown = true, savedKey = null, identityKey = "a"))
+        assertTrue("paired again", PairingRules.mayTrust(codeShown = true, savedKey = "a", identityKey = "a"))
+        assertFalse("another key is saved", PairingRules.mayTrust(codeShown = true, savedKey = "b", identityKey = "a"))
+    }
+
     /** Attack (round 3, item 2): send committed offers to a phone nobody is pairing with, to get prompts on its screen. */
     @Test
     fun aCommittedOfferToAnUnarmedPhoneIsRefusedBeforeTheAnswer() {

@@ -257,6 +257,10 @@ internal class TrustRegistryProbe(context: Context) {
     fun devices(): List<TrustedDevice> = (method("getTrustedDevices").invoke(instance) as StateFlow<List<TrustedDevice>>).value
 
     fun save(deviceId: String, name: String, identityKey: String) {
-        method("save", String::class.java, String::class.java, String::class.java).invoke(instance, deviceId, name, identityKey)
+        val allowed: (String?) -> Boolean = { true }
+        val pairing = Class.forName("dev.bridgey.android.CodePairing")
+        val saved = method("saveIf", String::class.java, String::class.java, String::class.java, String::class.java, pairing, Function1::class.java)
+            .invoke(instance, deviceId, name, identityKey, null, null, allowed)
+        check(saved.toString() == "SAVED")
     }
 }

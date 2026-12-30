@@ -145,6 +145,18 @@ final class SettingsSearchRegistryTests: XCTestCase {
             AgentDevice(deviceId: "agent-1", name: "Contabo Europe", platform: "cli", app: "bridgey 0.2.0", os: "linux x86_64",
                         pairedAt: 1, online: true, grants: [], activity: []),
         ], receivedAt: Date())], live: [phoneID])
+        model.account.available = true
+        model.account.hasServices = true
+        model.account.signedIn = true
+        model.account.status = AccountStatus(state: .on, via: ["account"], recovery: "set")
+        return model
+    }
+
+    /// On a list made with Tailscale: no recovery key yet.
+    private var tailscaleModel: SettingsModel {
+        var model = fullModel
+        model.account.signedIn = false
+        model.account.status = AccountStatus(state: .on, via: ["tailscale"])
         return model
     }
 
@@ -155,7 +167,7 @@ final class SettingsSearchRegistryTests: XCTestCase {
         return model
     }
 
-    private var models: [SettingsModel] { [fullModel, emptyModel] }
+    private var models: [SettingsModel] { [fullModel, tailscaleModel, emptyModel] }
 
     /// Anchors drawn twice in one render, by the last `recorded` call.
     private var duplicates: [SearchAnchorID] = []

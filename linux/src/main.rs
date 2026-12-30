@@ -1,6 +1,8 @@
 //! Bridgey by Round Robin for Linux: GTK4 and libadwaita on the shared Rust session client (rust/client), linked as a
 //! crate. See linux/README.md.
 
+mod account;
+mod accounts;
 mod app;
 mod cli;
 mod control;

@@ -292,9 +292,9 @@ final class FolderReceiver {
         let queue = DispatchQueue(label: "in.roundrobin.bridgey.folder-receive", qos: .userInitiated)
         let relay = FolderReceiveRelay(owner: self, id: id)
         let session = FolderReceiveSession(offer: offer, peerID: phoneID, peerName: phone, plan: plan, transport: wire.transport,
-                                           clock: makeClock(queue), journals: journals, events: relay) { line in
+                                           clock: makeClock(queue), journals: journals, events: relay, log: { line in
             BridgeyLog.plugin.notice("folder receive \(String(id.prefix(8)), privacy: .public) \(line, privacy: .public)")
-        }
+        })
         relay.session = session
         item.session = session
         item.relay = relay

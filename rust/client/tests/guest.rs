@@ -21,6 +21,7 @@ impl Peer {
         let dir = std::env::temp_dir().join(format!("bridgey-guest-{}", bridgey_core::crypto::uuid4()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut config = Config::new(name, "linux");
+        config.accounts = true;
         config.port = 0;
         config.discovery = false;
         config.receive_dir = Some(dir.join("received"));
@@ -88,6 +89,31 @@ fn pair(guest: &Peer, host: &Peer) {
     host.wait("connected", |e| matches!(e, Event::Connected { .. }).then_some(()));
     host.wait("the guest's features", |e| matches!(e, Event::Features { remote, .. } if remote.get("files")).then_some(()));
     guest.wait("the host's features", |e| matches!(e, Event::Features { remote, .. } if remote.get("files")).then_some(()));
+}
+
+/// Fails if a guest gets onto the person's own list, is asked to join it, or even learns that there is one.
+#[test]
+fn a_guest_stays_out_of_the_persons_list() {
+    let (host, guest) = (Peer::new("Host", true), Peer::new("Guest", false));
+    assert_eq!(host.client.account(&serde_json::json!({"op": "start", "via": "account"}))["ok"], true);
+    pair(&guest, &host);
+    for op in [
+        serde_json::json!({"op": "approve", "deviceId": guest.id(), "scope": "all", "restricted": false, "unlocked": true}),
+        serde_json::json!({"op": "approve", "deviceId": guest.id(), "scope": "device", "restricted": false, "unlocked": true}),
+        serde_json::json!({"op": "invite.paired", "deviceId": guest.id(), "restricted": false, "unlocked": true}),
+    ] {
+        // Whatever the app says about it: the library knows that it is a guest.
+        assert_eq!(host.client.account(&op)["error"], "restricted", "{op}");
+    }
+    assert_ne!(guest.client.snapshot()["devices"][0]["remote"]["account_draft1"], true);
+    // A guest that asks all the same is not heard.
+    assert_eq!(guest.client.account(&serde_json::json!({"op": "join.start", "via": "account"}))["ok"], true);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(host.client.snapshot()["account"]["devices"], 1);
+    assert_eq!(guest.client.snapshot()["account"]["state"], "joining");
+    assert!(!host.guest().is_null() && host.client.snapshot()["devices"][0]["account"] == false);
+    host.stop();
+    guest.stop();
 }
 
 #[test]
@@ -178,7 +204,9 @@ fn a_device_that_ignores_being_a_guest_gets_nothing_more() {
     let link = r#"{"version":1,"requestId":"7f0c0c3e-9d2b-4a63-8a5e-0f4b3c1d2e6f","feature":"links","action":"open","value":"https://example.com","sequence":1}"#;
     guest.client.send_raw_for_tests(&to, "quick.request", link).unwrap();
     host.wait("the link, not opened", |e| matches!(e, Event::Link { open: false, .. }).then_some(()));
-    assert!(!host.saw(|e| matches!(e, Event::Clipboard { .. } | Event::Ping { .. } | Event::FindRequested { .. } | Event::Battery { .. } | Event::Notification { .. } | Event::Phone { .. } | Event::Error { .. })));
+    // The library's own word that Phone files does not work with this device is no message from it.
+    let own_word = |e: &Event| matches!(e, Event::Phone { area: bridgey_core::phone::Area::PhoneFiles, what, json, .. } if what == "status" && json.contains(r#""available":false"#));
+    assert!(!host.saw(|e| !own_word(e) && matches!(e, Event::Clipboard { .. } | Event::Ping { .. } | Event::FindRequested { .. } | Event::Battery { .. } | Event::Notification { .. } | Event::Phone { .. } | Event::Error { .. })));
     // What either side shows as on for the other is the guest list, so no host offers Phone files, folders or screens.
     let device = &host.client.snapshot()["devices"][0];
     for map in ["local", "remote"] {

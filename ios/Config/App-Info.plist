@@ -28,6 +28,14 @@
 	<string>$(BRIDGEY_APP_GROUP)</string>
 	<key>BridgeyKeychainGroup</key>
 	<string>$(BRIDGEY_KEYCHAIN_GROUP)</string>
+	<key>BridgeyPrivateKeychainGroup</key>
+	<string>$(BRIDGEY_PRIVATE_KEYCHAIN_GROUP)</string>
+	<key>BridgeyAccountsEnabled</key>
+	<string>$(BRIDGEY_ACCOUNTS_ENABLED)</string>
+	<key>BridgeyAccountsSignInURL</key>
+	<string>$(BRIDGEY_ACCOUNTS_SIGN_IN_URL)</string>
+	<key>BridgeyAccountsBoxURL</key>
+	<string>$(BRIDGEY_ACCOUNTS_BOX_URL)</string>
 	<key>BridgeyConnectControlURL</key>
 	<string>$(BRIDGEY_CONNECT_CONTROL_URL)</string>
 	<key>LSRequiresIPhoneOS</key>
@@ -38,6 +46,8 @@
 	<string>Bridgey uses Bluetooth only while you link this device with your Android phone, so the phone shares one-time codes with it.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Bridgey takes a photo only when you choose Take photo, and sends it to the device you picked.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Bridgey asks before it adds or removes one of your devices or makes a new recovery key.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_bridgey._tcp</string>

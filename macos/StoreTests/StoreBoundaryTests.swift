@@ -17,6 +17,13 @@ final class StoreBoundaryTests: XCTestCase {
         XCTAssertEqual(StoreFileError.tooLarge.message, "Too large: Bridgey sends files up to 10 GB")
         XCTAssertEqual(StoreFileError.changed.message, "The file changed while Bridgey was reading it. Try again when it has finished.")
     }
+    func testAReconnectNeedsTheSavedKey() {
+        XCTAssertTrue(SessionSecurity.identityAllowed(saved: "key", received: "key", showedCode: false))
+        XCTAssertFalse(SessionSecurity.identityAllowed(saved: "key", received: "other", showedCode: false))
+        XCTAssertFalse(SessionSecurity.identityAllowed(saved: nil, received: "key", showedCode: false))
+        XCTAssertTrue(SessionSecurity.identityAllowed(saved: nil, received: "key", showedCode: true))
+        XCTAssertFalse(SessionSecurity.identityAllowed(saved: "key", received: "other", showedCode: true))
+    }
     func testSharedEnvelopeTagBindsSenderAndKind() throws {
         let key = Data(repeating: 7, count: 32)
         var message = PairingMessage(kind: "clipboard.update", sessionId: "session", messageId: "message")

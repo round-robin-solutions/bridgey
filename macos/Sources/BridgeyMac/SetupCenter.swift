@@ -22,6 +22,8 @@ final class SetupCenter: ObservableObject {
     @Published private(set) var resetMessage: String?
     /// The setup window is open: automatic updates wait until it closes.
     @Published private(set) var setupOpen = false
+    /// Goes up when this Mac has joined the person's other devices from Welcome.
+    @Published private(set) var restored = 0
 
     /// Settings sync hook (settings_sync_draft1): gets the choices when setup finishes. Deferred.
     weak var choicesSink: SetupChoicesSink?
@@ -199,6 +201,7 @@ final class SetupCenter: ObservableObject {
     fileprivate func setupWindowWillClose() {
         stopPolling()
         pairing?.holdPairingArmed(false)
+        pairing?.account.onRestored = nil
         setupOpen = false
     }
 
@@ -216,7 +219,14 @@ final class SetupCenter: ObservableObject {
         actions.openSettings = { [weak self] in self?.finishSetup(openSettings: true) }
         actions.start = { [weak self] in self?.finishSetup(openSettings: false) }
         actions.leave = { [weak self] in self?.leaveSetup() }
+        if pairing?.account.available == true, pairing?.account.listed == false { actions.restore = { [weak self] in self?.restoreFromDevices() } }
         return actions
+    }
+
+    private func restoreFromDevices() {
+        guard let account = pairing?.account else { return }
+        account.onRestored = { [weak self] in self?.restored += 1 }
+        account.open(.join)
     }
 
     /// A row on setup's permissions page: the row already says why, so macOS asks now (or the
@@ -647,8 +657,7 @@ final class SetupCenter: ObservableObject {
             if choice == .everything, let pairing {
                 // Sessions end before their pairings go, and nothing new connects meanwhile.
                 discovery?.stop()
-                pairing.cancel()
-                for phone in pairing.connectedPhones { pairing.disconnect(deviceID: phone.id) }
+                pairing.endSessionsForReset()
             }
             reset.perform(choice)
             reset.schedule(choice)
@@ -720,7 +729,7 @@ final class SetupCenter: ObservableObject {
 extension SetupWindowView {
     /// What LiveSettingsView shows in the setup window.
     @MainActor static func live(model: SettingsModel, actions: SettingsActions, center: SetupCenter) -> SetupWindowView {
-        SetupWindowView(flow: center.flow, model: model, actions: actions, setup: center.setupActions, requested: center.requested,
+        SetupWindowView(flow: center.flow, model: model, actions: actions, setup: center.setupActions, requested: center.requested, restored: center.restored,
                         sendImageMode: SendPreferences.shared.optimization.imageMode.rawValue)
     }
 }

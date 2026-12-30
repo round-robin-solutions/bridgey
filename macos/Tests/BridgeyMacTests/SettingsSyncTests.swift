@@ -3,7 +3,7 @@ import XCTest
 @testable import BridgeyMac
 
 /// Settings sync (docs/folders-and-settings-sync.md 8.2, 8.4 and 8.5): merge and snapshot rules, stamping, the
-/// session rules, permissions, Apply to all, relaying, Choose what syncs and the rate limit. Android runs the
+/// session rules, permissions, Apply to all, relaying, Only on this Mac, the device list and the rate limit. Android runs the
 /// same cases in SettingsSyncTest.kt.
 @MainActor
 final class SettingsSyncTests: XCTestCase {
@@ -105,8 +105,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(SyncKey.allCases.suffix(8).map(\.token),
                        ["screen", "sms", "auto_update_all", "connect_away", "folder_include_hidden", "folder_include_system", "codes_email",
                         "handoff_takeover"])
-        // Update all devices automatically is a setting on the Mac too; Photos for the Mac is only stored and relayed.
-        XCTAssertEqual(SyncKey.listedOnMac.count, 28)
         XCTAssertTrue(SyncKey.allCases.allSatisfy { $0.token.count <= 24 })
         XCTAssertNil(SettingsSyncDetail.clean("reduce motion on"))
         let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
@@ -161,22 +159,39 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(net.controllers[phone]!.status(.featureLinks).differentOn, [])
     }
 
-    /// Both chose while apart: nothing changes on connect, both show "Different on", Apply to all settles it.
-    func testDifferentAfterOfflineThenApplyToAll() {
+    /// Both chose while apart: the later change is the one on both, whichever side made it.
+    func testADeviceThatWasAwayTakesTheLaterChange() {
         let net = Net(self)
         net.add(phone, clock: 5000); net.add(macA, clock: 7000)
         net.edit(phone, .featureCalls, .bool(true))
-        // Chosen off on the Mac: turned on, then off again.
         net.edit(macA, .featureCalls, .bool(true))
         net.edit(macA, .featureCalls, .bool(false))
+        net.connect(phone, macA)
+        net.deliverAll()
+        for id in [phone, macA] {
+            XCTAssertEqual(net.values[id]![.featureCalls], .bool(false))
+            XCTAssertEqual(net.controllers[id]!.status(.featureCalls), SyncRowStatus())
+        }
+    }
+
+    /// A difference from before devices caught up by themselves: nothing changes on connect, both show it, Apply to all settles it.
+    func testADifferenceFromBeforeStaysUntilApplyToAll() {
+        let net = Net(self)
+        for (id, value, at) in [(phone, true, Int64(4000)), (macA, false, 4500)] {
+            let store = suite().0
+            store.set(true, forKey: SettingsSyncController.stampedKey)
+            store.set(["feature.calls": SyncRecord(value: .bool(value), changedAt: at, version: 2, changedBy: id).json], forKey: SettingsSyncController.recordsKey)
+            net.values[id] = Dictionary(uniqueKeysWithValues: SyncKey.allCases.map { ($0, $0 == .featureCalls ? .bool(value) : $0.defaultValue) })
+            net.add(id, clock: 5000, keep: store)
+        }
         net.connect(phone, macA)
         net.deliverAll()
         XCTAssertEqual(net.values[phone]![.featureCalls], .bool(true))
         XCTAssertEqual(net.values[macA]![.featureCalls], .bool(false))
         XCTAssertEqual(net.controllers[macA]!.status(.featureCalls).differentOn, ["Device a"])
-        XCTAssertEqual(net.controllers[phone]!.status(.featureCalls).differentOn, ["Device b"])
+        XCTAssertEqual(net.controllers[phone]!.status(.featureCalls).there, [SyncDeviceValue(name: "Device b", value: .bool(false))])
         XCTAssertEqual(net.sentLog(kind: SettingsSyncKinds.update), 0)
-        // Apply to all on the phone: its value wins even though the Mac's clock runs ahead.
+        // Apply to all on the phone: its value wins even though the Mac chose later.
         net.controllers[phone]!.applyToAll(.featureCalls)
         net.deliverAll()
         XCTAssertEqual(net.values[macA]![.featureCalls], .bool(true))
@@ -225,7 +240,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(SyncKey.codesEmail.defaultValue, .bool(true))
         XCTAssertTrue(SyncKey.codesEmail.sharesWhenOn)
         XCTAssertNil(SyncKey.codesEmail.feature)
-        XCTAssertTrue(SyncKey.listedOnMac.contains(.codesEmail))
         XCTAssertEqual(SyncKey.codesEmail.name, "Codes from email")
         XCTAssertEqual(SettingsSyncDetail.detail("codes_email=0"), "Codes from email turned off")
         // A Mac that stored a choice before sync stamps it as chosen; one that never did keeps following the default.
@@ -261,7 +275,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(SyncKey.handoffTakeover.rawValue, "handoff.takeover")
         XCTAssertEqual(SyncKey.handoffTakeover.defaultValue, .bool(false))
         XCTAssertEqual(SyncKey.onlyBetweenMacs, [.handoffTakeover])
-        XCTAssertTrue(SyncKey.listedOnMac.contains(.handoffTakeover))
         XCTAssertEqual(settingsSyncStoredValues([HandoffTakeoverStore.choiceKey: true])[.handoffTakeover], .bool(true))
         XCTAssertEqual(SettingsSyncDetail.detail("handoff_takeover=1"), "\(SyncKey.handoffTakeover.name) turned on")
 
@@ -439,7 +452,8 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     /// Show phone screens turned on from the phone goes through PhoneScreen.setEnabled, like the Settings switch.
-    func testRemoteScreenEnableAppliesThroughPhoneScreen() {
+    func testRemoteScreenEnableAppliesThroughPhoneScreen() throws {
+        try XCTSkipUnless(settingsSyncControlKeys, "each device decides for itself (DECISION 1)")
         let (defaults, _) = suite()
         let screen = PhoneScreen(defaults: defaults)
         var settingsChanges = 0
@@ -625,8 +639,8 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     /// A Mac with no setting for Update all devices automatically (tests, older builds) stores it, with no activity entry
-    /// of its own, and does not pass it on: only four preferences cross a device they were not made on.
-    func testAFeatureSwitchIsKeptButNotPassedOn() {
+    /// of its own, and passes it on, as in 1.1.
+    func testAFeatureSwitchWithNoSettingHereIsPassedOn() {
         let net = Net(self)
         let phoneB = "7e57d00d-0000-4000-8000-00000000000e"
         net.add(phone, isPhone: true); net.add(phoneB, isPhone: true)
@@ -637,11 +651,166 @@ final class SettingsSyncTests: XCTestCase {
         net.edit(phone, .updatesAutoAll, .bool(true))
         net.controllers[phone]!.flush()
         net.deliverAll()
-        XCTAssertEqual(net.values[phoneB]![.updatesAutoAll], .bool(false))
+        XCTAssertEqual(net.values[phoneB]![.updatesAutoAll], .bool(true))
         XCTAssertEqual(net.values[macA]![.updatesAutoAll], .bool(false), "the Mac has no such setting")
         XCTAssertEqual(net.controllers[macA]!.engine.record(.updatesAutoAll).value, .bool(true))
-        XCTAssertEqual(net.activity, [])
-        XCTAssertEqual(net.log.count, 2)
+        XCTAssertEqual(net.activity, ["\(phoneB)<-\(macA): auto_update_all=1"])
+        XCTAssertEqual(net.log.count, 4)
+    }
+
+    /// Remote control, Mac actions and screen sharing are each device's own (DECISION 1), and never cross a third device.
+    func testControlSettingsStayWithEachDevice() {
+        let net = Net(self)
+        net.add(phone); net.add(macA); net.add(macB)
+        net.connect(phone, macA); net.connect(phone, macB)
+        net.deliverAll()
+        for key in SyncKey.control { net.edit(macA, key, .bool(true)) }
+        net.controllers[macA]!.flush()
+        net.deliverAll()
+        for key in SyncKey.control {
+            XCTAssertEqual(net.values[phone]![key], .bool(settingsSyncControlKeys), key.rawValue)
+            XCTAssertEqual(net.values[macB]![key], .bool(false), key.rawValue)
+        }
+    }
+
+    /// What a device paired by link says stops here: not in an update, not in a snapshot, not after a restart.
+    func testALinkOnlyDeviceNeverChangesASettingOnAThird() {
+        let net = Net(self)
+        net.add(phone); net.add(macA); net.add(macB)
+        let linked = macB
+        net.controllers[phone]!.relaysWith = { $0 != linked }
+        net.connect(phone, macA); net.connect(phone, linked)
+        net.deliverAll()
+        net.edit(linked, .featureCalls, .bool(true))
+        net.controllers[linked]!.flush()
+        net.edit(macA, .featureMedia, .bool(true))
+        net.controllers[macA]!.flush()
+        net.deliverAll()
+        XCTAssertEqual(net.values[phone]![.featureCalls], .bool(true))
+        XCTAssertEqual(net.values[macA]![.featureCalls], .bool(false))
+        XCTAssertEqual(net.values[phone]![.featureMedia], .bool(true))
+        XCTAssertEqual(net.values[linked]![.featureMedia], .bool(false))
+        // The phone starts again and has forgotten the link: the record still knows where it came from.
+        net.disconnect(phone, macA); net.disconnect(phone, linked)
+        net.add(phone, keep: net.defaults[phone])
+        net.connect(phone, macA)
+        net.deliverAll()
+        XCTAssertEqual(net.values[macA]![.featureCalls], .bool(false))
+    }
+
+    func testTheSharedRules() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("protocol/test-vectors/settings-sync-1.2.json")
+        let vectors = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        func stamp(_ json: Any?) throws -> SyncStamp {
+            let json = try XCTUnwrap(json as? [String: Any])
+            return SyncStamp(changedAt: (json["changedAt"] as! NSNumber).int64Value, version: (json["version"] as! NSNumber).int64Value, changedBy: json["changedBy"] as! String)
+        }
+        for item in try XCTUnwrap(vectors["catchUp"] as? [[String: Any]]) {
+            let got = takesNewer(local: try stamp(item["local"]), remote: try stamp(item["remote"]), settled: (item["settled"] as! NSNumber).int64Value)
+            XCTAssertEqual(got, item["expect"] as? Bool, item["name"] as! String)
+        }
+        for item in try XCTUnwrap(vectors["passOn"] as? [[String: Any]]) {
+            let got = maySend(SyncKey(rawValue: item["key"] as! String)!, from: SyncSource(rawValue: item["source"] as! String)!, peerRelays: item["relays"] as! Bool)
+            XCTAssertEqual(got, item["expect"] as? Bool, item["name"] as! String)
+        }
+        XCTAssertEqual(Set(try XCTUnwrap(vectors["controlKeys"] as? [String])), Set(SyncKey.control.map(\.rawValue)))
+        XCTAssertEqual((vectors["futureLimitMs"] as? NSNumber)?.int64Value, SettingsSyncLimits.futureMillis)
+    }
+
+    // MARK: The device list (accounts-contract A6)
+
+    /// What the core does with the signed records, without the signatures: one store, every listed device reads it.
+    @MainActor
+    private final class FakeList {
+        var members: [String: SettingsSyncController] = [:]
+        var away: Set<String> = []
+        var now: Int64 = 10_000
+        private(set) var records: [String: [String: Any]] = [:]
+        private var own: [String: Any] = [:]
+
+        func join(_ id: String, _ controller: SettingsSyncController) {
+            members[id] = controller
+            controller.list = ListSettings(
+                on: { true }, others: { [unowned self] in members.keys.filter { $0 != id }.sorted() }, name: { "Device \($0.suffix(1))" },
+                data: { [unowned self] in ["settings": records, "own": own] },
+                put: { [unowned self] values in
+                    for (key, value) in values {
+                        let old = records[key], at = (old?["changedAt"] as? Int64).map { max(now, $0 + 1) } ?? now
+                        records[key] = ["value": value, "changedAt": at, "version": (old?["version"] as? Int64 ?? 0) + 1, "deviceId": id] as [String: Any]
+                    }
+                    changed()
+                },
+                keep: { [unowned self] values in
+                    own[id] = ["keeps": values]
+                    changed()
+                })
+        }
+
+        func changed() { for id in members.keys.sorted() where !away.contains(id) { members[id]!.listChanged() } }
+    }
+
+    func testASignedChangeReachesEveryListedDeviceAndNobodyElse() {
+        let net = Net(self), list = FakeList()
+        let other = "7e57d00d-0000-4000-8000-00000000000e"
+        for id in [phone, macA, macB, other] { net.add(id, clock: 20_000) }
+        for id in [phone, macA, macB] { list.join(id, net.controllers[id]!) }
+        // Only paired with the phone, and not on the list. The Macs are not paired with each other at all.
+        net.connect(phone, other)
+        net.deliverAll()
+        net.edit(macA, .featureCalls, .bool(true))
+        net.edit(macA, .featureScreen, .bool(true))
+        net.controllers[phone]!.flush()
+        net.deliverAll()
+        XCTAssertEqual(net.values[phone]![.featureCalls], .bool(true))
+        XCTAssertEqual(net.values[macB]![.featureCalls], .bool(true))
+        XCTAssertEqual(net.values[other]![.featureCalls], .bool(false), "a listed change goes to listed devices only")
+        XCTAssertTrue(SyncKey.control.allSatisfy { list.records[$0.rawValue] == nil }, "control settings are never signed")
+        // And a device outside the list changes the one it is paired with, no other.
+        net.edit(other, .featureMedia, .bool(true))
+        net.controllers[other]!.flush()
+        net.deliverAll()
+        XCTAssertEqual(net.values[phone]![.featureMedia], .bool(true))
+        XCTAssertEqual(net.values[macB]![.featureMedia], .bool(false))
+        XCTAssertNil(list.records["feature.media"])
+    }
+
+    func testAMacJustSetUpTakesTheListWithoutAQuestion() {
+        let net = Net(self), list = FakeList()
+        net.add(macA, clock: 5000); net.add(macB, clock: 5000)
+        net.edit(macA, .featureCalls, .bool(true))
+        list.join(macA, net.controllers[macA]!)
+        list.join(macB, net.controllers[macB]!)
+        XCTAssertEqual(net.controllers[macB]!.questions, [])
+        XCTAssertEqual(net.values[macB]![.featureCalls], .bool(true))
+        XCTAssertEqual(list.records.keys.sorted(), ["feature.calls"], "nothing of its own goes out")
+    }
+
+    func testJoiningTheListAsksOnceAndAKeptValueShows() {
+        let net = Net(self), list = FakeList()
+        net.add(macA, clock: 5000); net.add(macB, clock: 5000)
+        net.edit(macA, .featureCalls, .bool(true))
+        net.edit(macB, .featureMedia, .bool(true))
+        list.join(macA, net.controllers[macA]!)
+        XCTAssertEqual(list.records["feature.calls"]?["value"] as? Bool, true, "the first device brings its choices")
+        let b = net.controllers[macB]!
+        list.join(macB, b)
+        XCTAssertEqual(b.questions, [SettingsSyncController.listQuestion])
+        XCTAssertEqual(net.values[macB]![.featureCalls], .bool(false), "nothing moves before the answer")
+        XCTAssertNil(list.records["feature.media"])
+        b.answer(SettingsSyncController.listQuestion, use: false)
+        XCTAssertEqual(b.questions, [])
+        XCTAssertEqual(net.values[macB]![.featureCalls], .bool(false))
+        XCTAssertEqual(net.values[macA]![.featureMedia], .bool(true), "what only this Mac chose goes to the others")
+        XCTAssertEqual(net.controllers[macA]!.status(.featureCalls).there, [SyncDeviceValue(name: "Device c", value: .bool(false))])
+        // Only on this Mac: a later change does not reach it, until it is shared again.
+        b.setPinned(.featureMedia, true)
+        list.now = 30_000
+        list.members[macA]!.applyToAll(.featureCalls)
+        net.edit(macA, .featureMedia, .bool(false))
+        XCTAssertEqual(net.values[macB]![.featureMedia], .bool(true))
+        b.setPinned(.featureMedia, false)
+        XCTAssertEqual(net.values[macB]![.featureMedia], .bool(false))
     }
 
     /// Two Macs new to settings sync, with no phone: exactly one asks, and its answer starts the sync. Both used to wait.
@@ -679,9 +848,9 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(Set(net.activity), ["\(macB)<-\(phone): reduce_motion=1", "\(phone)<-\(macA): reduce_motion=1"])
     }
 
-    /// The hub never chose: Mac A's snapshot arrives first and is adopted; Mac B, connected at the same time with
-    /// a different chosen value, keeps it, and the hub shows it as different.
-    func testHubRaceKeepsEachChosenValue() {
+    /// The hub never chose: Mac A's snapshot arrives first and is adopted; Mac B, connected at the same time, chose later, so
+    /// its value is the one everywhere.
+    func testHubRaceEndsWithTheLaterChange() {
         let net = Net(self)
         net.add(phone, clock: 100); net.add(macA, clock: 200); net.add(macB, clock: 300)
         net.edit(macA, .featureMedia, .bool(true))
@@ -689,31 +858,37 @@ final class SettingsSyncTests: XCTestCase {
         net.edit(macB, .featureMedia, .bool(false))
         net.connect(phone, macA); net.connect(phone, macB)
         net.deliverAll()
-        XCTAssertEqual(net.values[phone]![.featureMedia], .bool(true))
-        XCTAssertEqual(net.values[macA]![.featureMedia], .bool(true))
-        XCTAssertEqual(net.values[macB]![.featureMedia], .bool(false))
-        XCTAssertEqual(net.controllers[phone]!.status(.featureMedia).differentOn, ["Device c"])
-        XCTAssertEqual(net.sentLog(kind: SettingsSyncKinds.update), 0)
+        for id in [phone, macA, macB] {
+            XCTAssertEqual(net.values[id]![.featureMedia], .bool(false), id)
+            XCTAssertEqual(net.controllers[id]!.status(.featureMedia), SyncRowStatus(), id)
+        }
     }
 
-    func testExcludedKeyIsNeitherSentNorApplied() {
+    func testAPinnedSettingIsNeitherSentNorAppliedAndShowsTheDifference() {
         let net = Net(self)
         net.add(phone); net.add(macA)
-        net.controllers[macA]!.setSyncs(.reduceMotion, false)
+        net.controllers[macA]!.setPinned(.reduceMotion, true)
         net.edit(phone, .reduceMotion, .bool(true))
         net.connect(phone, macA)
         net.deliverAll()
         XCTAssertEqual(net.values[macA]![.reduceMotion], .bool(false))
         let macSnapshot = net.log.first { $0.from == macA && $0.kind == SettingsSyncKinds.snapshot }
         XCTAssertNil((macSnapshot?.payload["records"] as? [String: Any])?["display.reduce_motion"])
+        XCTAssertEqual(net.controllers[macA]!.status(.reduceMotion),
+                       SyncRowStatus(differentOn: ["Device a"], pinned: true, here: .bool(false), there: [SyncDeviceValue(name: "Device a", value: .bool(true))]))
         net.log.removeAll()
         net.values[macA]![.reduceMotion] = .bool(true)
         net.controllers[macA]!.localChanged(); net.controllers[macA]!.flush()
         net.deliverAll()
         XCTAssertTrue(net.log.isEmpty)
-        // Stamped anyway, so it goes out with its own stamp once checked again.
-        XCTAssertEqual(net.controllers[macA]!.engine.record(.reduceMotion).changedBy, macA)
-        XCTAssertEqual(net.controllers[macA]!.status(.reduceMotion), SyncRowStatus())
+        XCTAssertEqual(net.controllers[macA]!.status(.reduceMotion), SyncRowStatus(pinned: true))
+        // Shared again: this Mac takes the others' value, not the other way round.
+        net.values[macA]![.reduceMotion] = .bool(false)
+        net.controllers[macA]!.localChanged()
+        net.controllers[macA]!.setPinned(.reduceMotion, false)
+        net.deliverAll()
+        XCTAssertEqual(net.values[macA]![.reduceMotion], .bool(true))
+        XCTAssertEqual(net.values[phone]![.reduceMotion], .bool(true))
     }
 
     func testRateLimitDropsTheExtrasWithOneError() {
@@ -812,7 +987,7 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(first.engine.record(.reduceMotion), SyncRecord(value: .bool(true), changedAt: 1, version: 1, changedBy: macA))
         XCTAssertEqual(first.engine.record(.featureCalls), .neverChosen(.bool(false)))
         first.setEnabled(false, for: phone)
-        first.setSyncs(.featureCamera, false)
+        first.setPinned(.featureCamera, true)
         values[.activityPreviews] = .bool(false)
         first.localChanged()
         let second = SettingsSyncController(localDeviceID: macA, defaults: defaults, settings: settings, clock: { 20 })
@@ -820,7 +995,7 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(second.devices, [phone: false])
         XCTAssertEqual(second.excluded, [.featureCamera])
         let keys = defaults.persistentDomain(forName: name)?.keys.filter { $0.hasPrefix("settings.sync.") }.sorted()
-        XCTAssertEqual(keys, ["settings.sync.devices", "settings.sync.excluded", "settings.sync.records", "settings.sync.stamped"])
+        XCTAssertEqual(keys, ["settings.sync.devices", "settings.sync.excluded", "settings.sync.notes", "settings.sync.records", "settings.sync.stamped"])
         XCTAssertTrue(keys!.allSatisfy { key in LocalDataReset.settingsPrefixes.contains { key.hasPrefix($0) } })
     }
 

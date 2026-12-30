@@ -82,6 +82,8 @@ pub struct AppSettings {
     /// Phones may show their screen here and be controlled from it (`screen_draft1`, `phone_control_draft1`). Off until chosen.
     pub show_phone_screens: bool,
     pub connect_away: bool,
+    /// Settings stay the same on paired devices (`settings_sync_draft1`).
+    pub sync_settings: bool,
     /// stable, beta or nightly. Empty: the channel this build came from.
     pub update_channel: String,
     pub auto_update_check: bool,
@@ -89,6 +91,22 @@ pub struct AppSettings {
     pub last_update_check: u64,
     pub fast_transfers: bool,
     pub setup_done: bool,
+    /// Devices approved with Only this computer (device IDs): the Account page offers Trust on all my devices.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub account_only_here: Vec<String>,
+    /// The replaced recovery key notice the person closed, by the time its old key stops (Unix ms).
+    #[serde(skip_serializing_if = "is_default")]
+    pub account_key_notice_seen: i64,
+    /// The service ended this computer's sign-in, not the person: the Account page offers to sign in again.
+    #[serde(skip_serializing_if = "is_default")]
+    pub account_sign_in_ended: bool,
+    /// When the account's box last lacked something it had before (Unix ms).
+    #[serde(skip_serializing_if = "is_default")]
+    pub account_went_back_at: u64,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Default for AppSettings {
@@ -133,11 +151,16 @@ impl Default for AppSettings {
             call_history_sync_allowed: Vec::new(),
             show_phone_screens: false,
             connect_away: true,
+            sync_settings: true,
             update_channel: String::new(),
             auto_update_check: true,
             last_update_check: 0,
             fast_transfers: true,
             setup_done: false,
+            account_only_here: Vec::new(),
+            account_key_notice_seen: 0,
+            account_sign_in_ended: false,
+            account_went_back_at: 0,
         }
     }
 }
@@ -160,7 +183,53 @@ impl AppSettings {
             ("calls", self.calls_window),
             ("screen_draft1", self.show_phone_screens),
             ("phone_control_draft1", self.show_phone_screens),
+            ("settings_sync_draft1", self.sync_settings),
         ]
+    }
+
+    /// The settings the other apps have too, by the key they share (rust/client/src/settings_sync.rs).
+    pub fn shared(&self) -> [(&'static str, bool); 16] {
+        [
+            ("activity.previews", self.show_previews),
+            ("display.reduce_motion", self.reduce_motion),
+            ("feature.clipboard", self.clipboard),
+            ("feature.files", self.files),
+            ("feature.notifications", self.notifications),
+            ("feature.battery", self.battery),
+            ("feature.find_device", self.find_device),
+            ("feature.ping", self.ping),
+            ("feature.links", self.links),
+            ("feature.media", self.media),
+            ("feature.sms", self.text_messages),
+            ("feature.screen", self.show_phone_screens),
+            ("clipboard.automatic", self.automatic_clipboard),
+            ("codes.enabled", self.codes_from_messages),
+            ("codes.email", self.codes_from_email),
+            ("connect.away", self.connect_away),
+        ]
+    }
+
+    /// Takes a shared setting's value from another device. Any other key changes nothing.
+    pub fn set_shared(&mut self, key: &str, on: bool) {
+        *match key {
+            "activity.previews" => &mut self.show_previews,
+            "display.reduce_motion" => &mut self.reduce_motion,
+            "feature.clipboard" => &mut self.clipboard,
+            "feature.files" => &mut self.files,
+            "feature.notifications" => &mut self.notifications,
+            "feature.battery" => &mut self.battery,
+            "feature.find_device" => &mut self.find_device,
+            "feature.ping" => &mut self.ping,
+            "feature.links" => &mut self.links,
+            "feature.media" => &mut self.media,
+            "feature.sms" => &mut self.text_messages,
+            "feature.screen" => &mut self.show_phone_screens,
+            "clipboard.automatic" => &mut self.automatic_clipboard,
+            "codes.enabled" => &mut self.codes_from_messages,
+            "codes.email" => &mut self.codes_from_email,
+            "connect.away" => &mut self.connect_away,
+            _ => return,
+        } = on;
     }
 
     /// Contacts and Call history: the key, its switch and the phones it is allowed for. Set for each phone, never as a
@@ -308,6 +377,20 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Every shared setting is read and written under the same key.
+    #[test]
+    fn shared_settings_round_trip() {
+        for (key, on) in AppSettings::default().shared() {
+            let mut s = AppSettings::default();
+            s.set_shared(key, !on);
+            let changed: Vec<_> = s.shared().into_iter().zip(AppSettings::default().shared()).filter(|(a, b)| a != b).map(|(a, _)| a).collect();
+            assert_eq!(changed, vec![(key, !on)]);
+        }
+        let mut s = AppSettings::default();
+        s.set_shared("feature.calls", true);
+        assert_eq!(s, AppSettings::default());
     }
 
     #[test]

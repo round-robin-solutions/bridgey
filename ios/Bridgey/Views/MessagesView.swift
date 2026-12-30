@@ -98,7 +98,10 @@ struct MessagesView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .refreshable { await messages.refresh() }
+        .refreshable {
+            messages.refresh()
+            await messages.wait { messages.loadingConversations }
+        }
         .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: messages.conversations.map(\.id))
     }
 }

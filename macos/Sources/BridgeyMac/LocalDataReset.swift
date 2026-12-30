@@ -168,8 +168,10 @@ struct LocalDataLocations {
         case .settings: [support.appendingPathComponent(MailAccountStore.fileName)]
         // The identity key and the trusted phones share trust-v3.json.
         case .trustedDevices: [support.appendingPathComponent(MacPairingStore.fileName)]
-        // Connect anywhere's node key and pair secrets (connect-v1.json) go with the identity.
-        case .identityKeys: [support.appendingPathComponent(MacPairingStore.fileName), support.appendingPathComponent(ConnectStore.fileName)]
+        // Connect anywhere's node key and pair secrets (connect-v1.json) go with the identity, and so do this Mac's place on
+        // the person's list and its sign-in (account-v1.json).
+        case .identityKeys: [support.appendingPathComponent(MacPairingStore.fileName), support.appendingPathComponent(ConnectStore.fileName),
+                             support.appendingPathComponent(AccountStore.fileName)]
         // Connect anywhere's relay round trips and warm relay (docs/connect-anywhere-latency.md).
         case .reconnectAddresses: [support.appendingPathComponent(ConnectStore.coreStateFileName)]
         case .appRecords: []
@@ -226,8 +228,8 @@ struct LocalDataReset {
     /// send and menu-bar drop options and what the Phone files window remembers. The v0.9 automation
     /// settings are all `settings.` keys: `macActions.config`, `links.openRightAway`, `batteryAlerts.<id>.*`,
     /// `focusSync` and `camera.copyToClipboard`. Battery alert state is in memory and goes with the restart.
-    /// Settings sync (v0.10) keeps its records and switches under `settings.sync.`, so a reset device takes the
-    /// other devices' values the next time it connects.
+    /// Settings sync (v0.10) keeps its records and switches under `settings.sync.`, with where each record came from and
+    /// what stays only on this Mac (1.2), so a reset device takes the other devices' values the next time it connects.
     static let settingsPrefixes = ["settings.", "media.", "shortcuts.", "folders.lastDestination.", "setup.", "send.", "phoneFiles."]
     static let settingsKeys = [UpdateChannel.defaultsKey, "SUEnableAutomaticChecks", "SUAutomaticallyUpdate",
                                "SUScheduledCheckInterval", "SUSkippedVersion", "SUSkippedMajorVersion",
@@ -237,12 +239,15 @@ struct LocalDataReset {
     static let identityKeys = ["deviceID", "settings.codes.installId"]
     /// Upstream's pre-file trust records, imported once by MacTrustRegistry.
     /// Settings sync's first-connect answers go with the trusted devices (Reset > Settings keeps them).
-    static let trustKeys = ["trustedDeviceIDs", "sync.answers"]
+    /// So do which devices are servers, were paired by link or may pass updates on: without the pairings a device starts
+    /// over, and clearing them with the settings alone would lift the restrictions of devices still paired.
+    static let trustKeys = ["trustedDeviceIDs", "sync.answers", BridgeySettings.agentDevicesKey, BridgeySettings.invitedDevicesKey,
+                            BridgeySettings.updateForwardersKey]
     static let trustPrefixes = ["trusted.", "protocolPin.", LanFirstMemory.prefix]
     static let addressPrefixes = ["reconnect."]
     /// Update all keeps its last run and the version that did not apply (UpdateAllProtocol.swift) as records,
     /// and automatic updates their waits and Laters, their last run and an accepted automatic start.
-    static let recordKeys = ["settings.codes.model.acceptance", "legacyPreferencesMigrated", pendingKey,
+    static let recordKeys = ["settings.codes.model.acceptance", "legacyPreferencesMigrated", pendingKey, DeveloperMenu.key,
                              UpdateAllCoordinator.runKey, UpdateAllPostponement.defaultsKey, UpdateAttemptStore.pendingKey, UpdateAttemptStore.notAppliedKey,
                              AutoUpdateCoordinator.memoryKey, AutoUpdateCoordinator.lastRunKey, AutoUpdateCoordinator.markerKey]
     static let recordPrefixes = ["whatsNew.", "SU"]

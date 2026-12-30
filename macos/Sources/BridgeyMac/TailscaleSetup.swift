@@ -68,10 +68,12 @@ enum TailscaleStatusCommand {
         case unavailable, timedOut, outputTooLarge
     }
 
-    static func run(executable: URL, timeout: TimeInterval = 5, outputLimit: Int = 1_048_576) -> Result {
+    static func run(executable: URL, arguments: [String] = ["status", "--json"], timeout: TimeInterval = 5, outputLimit: Int = 1_048_576) -> Result {
         let process = Process()
         process.executableURL = executable
-        process.arguments = ["status", "--json"]
+        process.arguments = arguments
+        // The app's own binary (App Store or direct download) is also its command: this says which one is meant.
+        process.environment = ProcessInfo.processInfo.environment.merging(["TAILSCALE_BE_CLI": "1"]) { $1 }
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice

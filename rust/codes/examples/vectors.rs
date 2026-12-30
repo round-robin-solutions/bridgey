@@ -67,6 +67,25 @@ const GUARD_TEXT: &[&str] = &[
     "mail me at a@b.com/x 4821",
 ];
 
+const CLOUD_TEXT: &[&str] = &[
+    "4111 1111 1111 1111",
+    "1234-5678-9012",
+    "98765 43210",
+    "(555) 123-4567",
+    "1800 123 4567",
+    "+91 98765 43210",
+    "9876543210",
+    "+44 (0)20 7946 0958",
+    "4111.1111.1111.1111",
+    "4111\u{00A0}1111\u{00A0}1111\u{00A0}1111",
+    "4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",
+    "Card XX4111 1111 1111 1111 was used",
+    "Acme code 482913. Help: +91 98765 43210 or 18001234567 See https://example.com/reset/ab12cd34",
+    "Code 482913 for card 4111 1111 1111 1111. Not you? (555) 123-4567",
+    "Your code is 482 913. 2499 was debited on 30-12-26",
+    "Code: 4 8 2 9 1 3, ref 7Q3-9XT",
+];
+
 const GATE: &[&str] = &[
     "Your OTP is 482913",
     "Hello, see you at 5",
@@ -133,10 +152,11 @@ fn main() {
         .map(|t| json!({"text": t, "expect": email::email_model_snippets(t)}))
         .collect();
     let doc = json!({
-        "note": "Written by rust/codes/examples/vectors.rs (the bridgey-codes crate is the source of truth for the code rules). guard.expect is accept(answer, code_guard_text(code_read_text(text))); gate is the phone's gate (join, then the gate).",
+        "note": "Written by rust/codes/examples/vectors.rs (the bridgey-codes crate is the source of truth for the code rules). guard.expect is accept(answer, code_guard_text(code_read_text(text))); gate is the phone's gate (join, then the gate). cloudText is what may go to the cloud reader, after the join.",
         "guard": guard_cases,
         "readText": READ_TEXT.iter().map(|t| json!({"text": t, "expect": text::code_read_text(t)})).collect::<Vec<_>>(),
         "guardText": GUARD_TEXT.iter().map(|t| json!({"text": t, "expect": text::code_guard_text(t)})).collect::<Vec<_>>(),
+        "cloudText": CLOUD_TEXT.iter().map(|t| json!({"text": t, "expect": text::cloud_text(&text::code_read_text(t))})).collect::<Vec<_>>(),
         "gate": gate,
         "serviceKey": SERVICE.iter().map(|s| json!({"sender": s, "expect": service::code_service_key(s), "brokerKey": service::broker_service_key(s)})).collect::<Vec<_>>(),
         "sender": SENDER.iter().map(|(t, a)| json!({"title": t, "applicationName": a, "expect": service::code_sender(t, a)})).collect::<Vec<_>>(),

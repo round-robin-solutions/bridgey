@@ -16,7 +16,7 @@ use crate::wire::{read_frames, AbortOnDrop, Message, ReadFrame, MAX_FRAME, READ_
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -109,8 +109,8 @@ pub struct Authenticated {
     /// This end dialled.
     pub dialled: bool,
     pub peer: SocketAddr,
-    /// This end's address on the connection.
-    pub local: Option<IpAddr>,
+    /// This end's address, for asking Tailscale whether the connection is its.
+    pub local: Option<SocketAddr>,
     pub handle: Handle,
 }
 
@@ -627,7 +627,7 @@ struct Session {
     host: Arc<dyn Host>,
     handle: Handle,
     peer: SocketAddr,
-    local: Option<IpAddr>,
+    local: Option<SocketAddr>,
     reader: Option<BufReader<OwnedReadHalf>>,
     write: mpsc::UnboundedSender<(Vec<u8>, bool)>,
     /// Chunks queued for the socket, and a wake when one has gone.
@@ -669,7 +669,7 @@ async fn write_frames(mut write: tokio::net::tcp::OwnedWriteHalf, mut rx: mpsc::
 impl Session {
     fn new(session: u64, stream: TcpStream, role: Role, host: Arc<dyn Host>, handle: Handle, peer: SocketAddr) -> Session {
         let _ = stream.set_nodelay(true);
-        let local = stream.local_addr().ok().map(|a| a.ip());
+        let local = stream.local_addr().ok();
         let (read, write) = stream.into_split();
         let (frames, rx) = mpsc::unbounded_channel();
         let in_flight = Arc::new(AtomicUsize::new(0));
@@ -1807,7 +1807,9 @@ impl Session {
                     }
                     None => return Step::Continue,
                 };
-                if plain.len() > spec.max || !self.host.policy(&device_id).get(spec.feature) {
+                // An invitation to a list reaches a device that has not turned accounts on: that is what it asks.
+                let on = kind == crate::account::INVITE || self.host.policy(&device_id).get(spec.feature);
+                if plain.len() > spec.max || !on {
                     return Step::Continue;
                 }
                 // A request answered with its own message ID (a simulated phone's calls.request) carries it along.
@@ -2809,13 +2811,7 @@ pub fn find_payload() -> String {
     json!({"alertId": FIND_ALERT}).to_string()
 }
 
-/// Control, format (bidi, zero-width, tags), separator and private-use characters cannot be shown safely.
-pub fn invisible(c: char) -> bool {
-    c.is_control()
-        || matches!(c,
-            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E000}'..='\u{F8FF}' | '\u{E0000}'..='\u{E007F}' | '\u{F0000}'..='\u{10FFFF}')
-}
+pub use bridgey_connect_proto::text::invisible;
 
 /// A peer's name as the apps show it: visible characters, trimmed, at most 64, never empty.
 pub fn sanitized_name(name: Option<&str>) -> String {
@@ -2860,7 +2856,7 @@ mod tests {
         let session = include_str!("session.rs");
         let client = include_str!("client.rs");
         // The phone's own features (phone.rs), each in its own module.
-        let areas = [include_str!("sms.rs"), include_str!("calls.rs"), include_str!("phone_files.rs"), include_str!("screen.rs"), include_str!("display.rs"), include_str!("phonebook.rs"), include_str!("share.rs"), include_str!("media.rs"), include_str!("guest.rs")];
+        let areas = [include_str!("sms.rs"), include_str!("calls.rs"), include_str!("phone_files.rs"), include_str!("screen.rs"), include_str!("display.rs"), include_str!("phonebook.rs"), include_str!("share.rs"), include_str!("media.rs"), include_str!("guest.rs"), include_str!("settings_sync.rs")];
         let mut code = format!("{}{}", &session[..session.find("#[cfg(test)]\nmod tests").unwrap()], client.split("#[cfg(test)]\nmod tests").next().unwrap());
         for area in areas {
             code.push_str(area.split("#[cfg(test)]\nmod tests").next().unwrap());
@@ -2875,7 +2871,9 @@ mod tests {
                 && !rest.is_empty()
                 && rest.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
         };
-        let used: std::collections::BTreeSet<String> = code.split('"').skip(1).step_by(2).filter(|s| is_kind(s)).map(str::to_string).collect();
+        let mut used: std::collections::BTreeSet<String> = code.split('"').skip(1).step_by(2).filter(|s| is_kind(s) && crate::settings_sync::key_of(s).is_none()).map(str::to_string).collect();
+        // account.rs by its list: its ops (`join.start`) are written like kinds and never travel.
+        used.extend(crate::account::KINDS.map(str::to_string));
         let contract: Value = serde_json::from_str(include_str!("../../../protocol/messages.json")).unwrap();
         let listed: std::collections::BTreeSet<String> = contract["messages"]
             .as_array()

@@ -220,6 +220,7 @@
 "setup.switches.details" = "Change details in Settings";
 "setup.switches.eyebrow" = "Everything else";
 "setup.switches.title" = "Anything else you want on?";
+"setup.restore" = "Restore from my other devices";
 "setup.welcome.body" = "This Mac and your other devices, working together on your own network: clipboard, files, notifications, calls and more.";
 "setup.welcome.later" = "You can run setup again from Settings > App > General, More options.";
 "setup.welcome.title" = "Welcome to Bridgey";

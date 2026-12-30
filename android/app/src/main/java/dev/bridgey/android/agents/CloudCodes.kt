@@ -20,15 +20,23 @@ const val CLOUD_READS_PER_HOUR = 20
 /** How long a cloud read may take (the relay gives the model 1.5 s). */
 const val CLOUD_TIMEOUT_MS = 3_000
 
-/** A number no code can be: nine digits or more, or a number with a country code. */
-private val LONG_NUMBER = Regex("(?<![0-9A-Za-z])(?:[0-9]{9,}|\\+[0-9][0-9 -]{6,}[0-9])(?![0-9A-Za-z])")
+/** What may stand between two groups of one number: a space, a hyphen or a dot, or a bracket with one of those beside it. */
+private const val SPLIT = "[ .\\-\u00A0\u202F\u2010-\u2013]"
+private const val GROUP_SPLIT = "(?:$SPLIT?\\(|\\)$SPLIT?|$SPLIT)"
 
-/** Whether a message may go to the cloud at all: a number close to a word for a code, not just any number. */
-internal fun cloudWorthy(joined: String): Boolean = holdsCode(joined)
+/** A number no code can be: nine digits or more, or seven with a country code, whole or in groups ("(555) 123-4567"). */
+private val LONG_NUMBER = Regex("\\+\\(?\\p{Nd}(?:$GROUP_SPLIT?\\p{Nd}){6,}|\\p{Nd}(?:$GROUP_SPLIT?\\p{Nd}){8,}")
+private val SPACES = Regex(" {2,}")
 
-/** What is sent of [joined]: links, phone numbers and account numbers taken out, since the code is never in them. */
+/** Whether a message may go to the cloud at all: what is sent of it has a number close to a word for a code. */
+internal fun cloudWorthy(joined: String): Boolean = holdsCode(cloudText(joined))
+
+/**
+ * What is sent of [joined]: links, phone, card and other long numbers taken out, since the code is never in them. The
+ * same rule as the shared reader (rust/codes `cloud_text`, protocol/test-vectors/codes-reader-v1.json).
+ */
 internal fun cloudText(joined: String): String =
-    LONG_NUMBER.replace(codeGuardText(joined), "#").replace(Regex(" {2,}"), " ").trim()
+    SPACES.replace(LONG_NUMBER.replace(codeGuardText(joined), "#"), " ").trim()
 
 /** One request to the relay. The real one is HTTP; tests use a fake. Called off the main thread. */
 fun interface CloudExtractor {

@@ -2,14 +2,17 @@ import SwiftUI
 
 /// First run: the name other devices see, why Bridgey needs Local Network access (before iOS asks), then pairing.
 struct SetupView: View {
-    enum Step: Int { case welcome, network, pair }
+    enum Step: Int { case welcome, network, pair, restore }
 
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var account: AccountModel
     @Environment(\.brand) private var c
     @Environment(\.brandReduceMotion) private var reduce
     @State private var step = Step.welcome
     @State private var name = ""
+    /// This device joins the person's list instead of pairing.
+    @State private var restoring = false
 
     var body: some View {
         ZStack {
@@ -19,12 +22,14 @@ struct SetupView: View {
                 case .welcome: welcome
                 case .network: network
                 case .pair: pair
+                case .restore: restore
                 }
             }
             .id(step)
             .transition(BrandMotion.forward(reduce: reduce))
         }
         .animation(BrandMotion.animation(BrandMotion.page, reduce: reduce), value: step)
+        .accountQuestions()
         .onAppear { name = settings.deviceName }
     }
 
@@ -47,14 +52,48 @@ struct SetupView: View {
             .padding(.top, 12)
         } actions: {
             Button("Continue") {
-                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { settings.deviceName = trimmed }
-                step = .network
+                restoring = false
+                leaveWelcome()
             }
             .buttonStyle(PillButtonStyle(kind: .gradient, fill: true))
             .accessibilityIdentifier("setup.continue")
+            if account.enabled {
+                Button("Restore my devices") {
+                    restoring = true
+                    leaveWelcome()
+                }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("setup.restore")
+            }
         }
     }
+
+    private func leaveWelcome() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { settings.deviceName = trimmed }
+        step = .network
+    }
+
+    private var restore: some View {
+        NavigationStack {
+            AccountView(restoring: true)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Pair instead") {
+                            if account.step == .join { account.stopJoining() }
+                            step = .pair
+                        }
+                        .accessibilityIdentifier("setup.pairInstead")
+                    }
+                }
+        }
+        // On the list, or trusted by the device that said yes: there is nothing left to set up.
+        .onChange(of: isRestored) { if isRestored { settings.setupDone = true } }
+        // The Keychain outlives a deleted app, and the list with it.
+        .onAppear { if isRestored { settings.setupDone = true } }
+    }
+
+    private var isRestored: Bool { (account.status.state == .on || account.status.state == .device) && account.step == .overview }
 
     private var network: some View {
         page {
@@ -70,7 +109,7 @@ struct SetupView: View {
             Button("Continue") {
                 // Starting the session is what makes iOS ask.
                 model.start()
-                step = .pair
+                step = restoring ? .restore : .pair
             }
             .buttonStyle(PillButtonStyle(kind: .gradient, fill: true))
             .accessibilityIdentifier("setup.allow")

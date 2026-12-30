@@ -1,0 +1,69 @@
+{
+  "description": "What the session client keeps as `account`, in the first build that had accounts. Written by protocol/tools/account_vectors.py. The Mac and the phone keep the same text.",
+  "now": 1800000000000,
+  "me": {
+    "deviceId": "01010101-0101-4101-8101-010101010101",
+    "key": "BF0IH/BgcwGA1lIRiG2zYaoyVCmVMVLRkl0iNuG1OYe7B44IlWHCvJ26scPTgOfkNhDAYptGdXvVv+kA3O2ddsc=",
+    "platform": "macos",
+    "name": "Office Mac"
+  },
+  "members": [
+    "Office Mac",
+    "Phone",
+    "Study PC"
+  ],
+  "state": {
+    "version": 1,
+    "mode": "on",
+    "account": true,
+    "tailscale": false,
+    "seed": "oaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaE",
+    "list": "m2ECPxifQc4ZO4yBCV_7pycjRALghm2gimlJz0PSGWEA3QEBAAAAAaMYXFAAAAEBAQEBAUEBgQEBAQEBAQEEXQgf8GBzAYDWUhGIbbNhqjJUKZUxUtGSXSI24bU5h7sHjgiVYcK8nbqxw9OA5-Q2EMBim0Z1e9W_6QDc7Z12x4fKCW1zBwCcgmCgHUNPd90r-WBErZ3PYxxuGW9_nS046wHkqF3NUlNUZfD8ra1fAiRchwAD13yHa0FOncOVt7MDCk9mZmljZSBNYWMAAQIDBAUGBwgJCgsMDQ4PAAAAAdQ436Q2vAAgNDJLQHm6s7lK1biTjEBRNOG85isVIHlrAEYwRAIgN8_bBrwqm_O66OQzerkyOLFKOSA9BvWBIcmKyoCxC40CIFwCkAyuk-lAOXF18BrV-LeDP97Pkx06YsUiqPnXJII9AOUBAgGbYQI_GJ9Bzhk7jIEJX_unJyNEAuCGbaCKaUnPQ9IZYQAAAaMYXFAAAZthAj8Yn0HOGTuMgQlf-6cnI0QC4IZtoIppSc9D0hlhAgICAgICQgKCAgICAgICAgQQkohFza0Nr_vQD-luksEmwOFi56EJHpSwdbKro-0ic4cEel3wi6Tgd-fBlKDRcs6XqxxrYHRw7ludwcdQ65S2EEQPTFPVayIGCzAJI1lFWVKnwnW1Ui3Ht_08n8ygglwmknZo-VD4dO_MY3M_93M2QM7lbsBf1Wzx1cgdSEEL0AEFUGhvbmUBAEYwRAIgXFThA1lPpdQHcRHqkPm2Oq5UAMIam3YoVykwMubkQzICIDb12-WY_b5IQJYVrLrsHR-1jH6Y0cz9jL6mgo954SuqAOgBAgGbYQI_GJ9Bzhk7jIEJX_unJyNEAuCGbaCKaUnPQ9IZYQAAAaMYXFAAAfez6R-sVkQdeCy_DAR8hGCG82HQrRT2AX5TP1hhVaM5AwMDAwMDQwODAwMDAwMDAwT4aVK0Op77iYJgPzkS-1aGm319V64bUUKNg-C0Bg6EiVA7yEAVTB_2t4IVmT0LherS8QFkECzF1t4cB-t4MCKuSXT5BDNYxgm-xTB7PwDmcvGNiSnO7bGInZtmBg8zDia3okWHBeNA7Avj6N9HkxHbfmNm5hI19dmTz-3IA6U5ywQIU3R1ZHkgUEMBAEYwRAIgTVBMTjzOa-cr8UIPjWm44foQwDaiibxrJU5RnD36mN0CICa9COO3yZVrIM9b8_U8-7lUGov7pur5hWrEWGFHJdAeAKwBBQGbYQI_GJ9Bzhk7jIEJX_unJyNEAuCGbaCKaUnPQ9IZYQAAAaMYXFAAAUrhp2NrNWFHmU_ujqH-JP8S_MTJDE9qjECNnoez14BeHMkNLkvBmnJvAS6HppdYgBRUZnXXlfFtKA6wng3jU4Vz-NSIc1vOrBqRI8FvpQFfdCE86yCNsbSGIXQ3EafINL9lkZIJchdrdcfIN1owULcLujXpbthmVB_dEUYBSo5nAEgwRgIhAKQ8xmxd0lzwUs0KwUvMJbM_kIQKBvrsY4LAY48dDumyAiEAxIBezLhT5bGGxyLKldFPejsz58z2f8vGB6FE0pX1eXY",
+    "keys": [
+      "ERERERERERERERERERERERERERERERERERERERERERE"
+    ],
+    "recoveryUnsaved": false,
+    "unconfirmed": false,
+    "expect": null,
+    "helpers": [],
+    "joins": {},
+    "invited": {},
+    "forgotten": [],
+    "dropped": [],
+    "notices": {},
+    "settings": {
+      "display.reduce_motion": {
+        "v": 1,
+        "value": true,
+        "changedAt": 1800000000000,
+        "version": 1,
+        "by": "97PpH6xWRB14LL8MBHyEYIbzYdCtFPYBflM_WGFVozk",
+        "sig": "MEUCIQDXM_U7jWc7DrhoVvO6q-NOsqApDzGfQ0EROYMJUC2fmQIgat7gBxyoPFvuu5tmZSZno4M3BBdzss1udjatHYGFgm0"
+      },
+      "files.folder_conflict": {
+        "v": 1,
+        "value": "merge",
+        "changedAt": 1800000000000,
+        "version": 1,
+        "by": "m2ECPxifQc4ZO4yBCV_7pycjRALghm2gimlJz0PSGWE",
+        "sig": "MEQCIHHtOYVGLXdXR5mYFACOZir9DWMdBB2XruHRP0GljxVTAiAKBJdd6hz22oa577rvgXSx2KTBWPi1bUtU8aef8kyK6g"
+      }
+    },
+    "own": {
+      "7WNiJZmCsxDX4dsaJGK0n4WXWPOXnnmblWfMA_YwZBU": {
+        "changedAt": 1800000000000,
+        "json": "{\"name\":\"Phone\",\"switches\":{\"01010101-0101-4101-8101-010101010101\":{\"files\":true}},\"keeps\":{\"display.reduce_motion\":false}}",
+        "signature": "MEYCIQDVNwqe+YZ/R7DwLQHA1pw87VYxb+EiKqpgoEjqwXANfgIhANohq4TyafyUegkgrSrK00t6VZuJnbcOK0kMo2SyenKl"
+      }
+    },
+    "server": {
+      "revision": "cmV2aXNpb24tMDAwMDAwMQ",
+      "heads": [
+        "CXiSY2H1ORe9RDXnN2HtuP8jinV2mvm_3Q9p8lsJodQ"
+      ],
+      "data": ""
+    },
+    "writing": null,
+    "extra": []
+  }
+}

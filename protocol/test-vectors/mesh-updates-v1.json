@@ -1,5 +1,5 @@
 {
-  "description": "Update all passed on once and settings that cross a hop (mesh_draft1; docs/protocol.md). Written by protocol/tools/invite_vectors.py. start: updates.start plaintexts and what is read from runId and forward; a bad value never drops the message. steps: starts that reach one device in order; mayForward is its own switch for the sender.",
+  "description": "Update all passed on once (mesh_draft1; docs/protocol.md). Written by protocol/tools/invite_vectors.py. start: updates.start plaintexts and what is read from runId and forward; a bad value never drops the message. steps: starts that reach one device in order; mayForward is its own switch for the sender.",
   "start": [
     {
       "name": "the first hop",
@@ -122,12 +122,5 @@
         }
       ]
     }
-  ],
-  "relayedSettings": [
-    "activity.previews",
-    "display.reduce_motion",
-    "files.folder_include_hidden",
-    "files.folder_include_system"
-  ],
-  "settingsFutureLimitMs": 31536000000
+  ]
 }

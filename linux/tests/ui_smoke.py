@@ -30,6 +30,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 LINUX = HERE.parent
 REPO = LINUX.parent
+ACCOUNTS = "ACCOUNTS_ENABLED=1" in (REPO / "rr-edition.properties").read_text(encoding="utf-8").splitlines()
 
 
 def log(*a):
@@ -488,6 +489,9 @@ def run(args, lang, theme, full):
         for page in ("devices", "sharing", "phone", "app"):
             app.ctl(f"settings {page}")
             shot(f"06-settings-{page}")
+        if ACCOUNTS:
+            app.ctl("account")
+            shot("06-account")
         app.ctl("close-dialogs")
         app.ctl("resize 400 760")
         shot("07-narrow")

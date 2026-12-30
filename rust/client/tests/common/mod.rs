@@ -31,6 +31,17 @@ impl Peer {
         config.port = port;
         config.discovery = false;
         config.auto_resume = auto_resume;
+        Peer::with(config, storage, codes)
+    }
+
+    /// One with accounts, whatever the edition says.
+    pub fn with_accounts(name: &str, storage: Arc<dyn Storage>) -> Peer {
+        let mut config = Config::new(name, "linux");
+        (config.port, config.discovery, config.auto_resume, config.accounts) = (0, false, false, true);
+        Peer::with(config, storage, Codes::Accept)
+    }
+
+    pub fn with(config: Config, storage: Arc<dyn Storage>, codes: Codes) -> Peer {
         let client = Arc::new(Client::start(config, storage).expect("client starts"));
         let log: Arc<(Mutex<Vec<Event>>, Condvar)> = Arc::default();
         let pump = {

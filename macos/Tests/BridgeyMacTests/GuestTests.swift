@@ -71,7 +71,7 @@ final class GuestTests: XCTestCase {
         XCTAssertTrue(link.mayLeave(GuestKind.state), "the word that it ended")
     }
 
-    /// Fails if a guest gets into invites, Update all or settings sync, or gets any feature but files and links.
+    /// Fails if a guest gets into invites, Update all, settings sync or the person's own list, or gets any feature but files and links.
     @MainActor func testAGuestTakesNoPartInAnythingElse() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("bridgey-guest-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -92,9 +92,13 @@ final class GuestTests: XCTestCase {
         settings.setForwardsUpdates("guest", true)
         XCTAssertTrue(settings.updateForwarders.isEmpty)
         for kind in ["updates.start", "updates.status", "settings.snapshot", "settings.update", "contacts.page", "calllog.page", "codes.found",
-                     "screen.request", "display.request", "folders.offer", "media.state", "sms.threads"] {
+                     "screen.request", "display.request", "folders.offer", "media.state", "sms.threads"] + AccountKinds.all.sorted() {
             XCTAssertFalse(GuestRules.allowed(kind, .open), kind)
         }
+        // A list that names it leaves the guest a guest.
+        let named = AccountTrust(members: [AccountMember(peer: AccountPeer(id: "guest", key: phone.identityKey))])
+        let plan = AccountTrustPlan.make(named, records: trust.devices.filter(\.isGuest), done: [])
+        XCTAssertTrue(plan.mark.isEmpty && plan.add.isEmpty && plan.forget.isEmpty)
         // An invite's tunnel refuses a device this Mac trusts already, and a guest is one while its link is open.
         XCTAssertNotNil(trust.identityKey(for: "guest"))
         XCTAssertFalse(TunnelRules.inviteAllowed(trusted: true, committed: true, protocolVersion: 2))

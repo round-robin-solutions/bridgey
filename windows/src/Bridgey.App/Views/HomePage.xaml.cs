@@ -16,6 +16,7 @@ public sealed partial class HomePage : UserControl
     {
         InitializeComponent();
         Motion.ShowHide(RequestBar);
+        Motion.ShowHide(AccountBar);
         Motion.ShowHide(NoticeBar);
         Motion.ShowHide(RingingBar);
         Motion.ShowHide(LinkBar);
@@ -46,6 +47,8 @@ public sealed partial class HomePage : UserControl
             e.Handled = true;
         }
     }
+
+    private void OnOpenAccount(object sender, RoutedEventArgs e) => App.Instance.Window?.OpenSettings("account");
 
     private void OnPair(object sender, RoutedEventArgs e) => App.Instance.Pair();
 

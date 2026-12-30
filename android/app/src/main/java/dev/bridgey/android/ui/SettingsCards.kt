@@ -83,6 +83,8 @@ enum class SettingsGroup(@StringRes val titleRes: Int, val icon: () -> ImageVect
 enum class SettingsCard(val group: SettingsGroup) {
     THIS_PHONE(SettingsGroup.DEVICES),
     PAIRED(SettingsGroup.DEVICES),
+    /** Optional: get one's devices back on a new phone (ui/AccountScreens.kt). */
+    ACCOUNT(SettingsGroup.DEVICES),
     AWAY(SettingsGroup.DEVICES),
     FIND_PING(SettingsGroup.DEVICES),
     BATTERY(SettingsGroup.DEVICES),
@@ -123,6 +125,7 @@ val SettingsCard.titleRes: Int?
     get() = when (this) {
         SettingsCard.THIS_PHONE -> R.string.settings_this_phone
         SettingsCard.PAIRED -> R.string.devices_paired
+        SettingsCard.ACCOUNT -> R.string.account_title
         SettingsCard.AWAY -> R.string.settings_connect_away
         SettingsCard.FIND_PING -> R.string.feature_find_ping
         SettingsCard.BATTERY -> R.string.feature_battery
@@ -284,7 +287,7 @@ data class CardHeader(
     val switch: CardSwitch? = null,
 )
 
-data class CardSwitch(val checked: Boolean, val onChange: (Boolean) -> Unit, val enabled: Boolean = true, val synced: Boolean = false)
+data class CardSwitch(val checked: Boolean, val onChange: (Boolean) -> Unit, val enabled: Boolean = true, val sync: RowSync? = null)
 
 /**
  * One card: [header] (no header when null), then [rows] (the two or three people use most), then [more] behind a More
@@ -332,7 +335,7 @@ private fun CardHeaderRow(shape: Shape, header: CardHeader) {
         detail = header.detail,
         icon = header.icon,
         tint = if (on) header.tint else Tint.NEUTRAL,
-        synced = switch?.synced == true,
+        sync = switch?.sync,
         titleStyle = BridgeyType.rowTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
         // The switch inside has no click of its own, so the header says whether it is on.
         modifier = Modifier.semantics(mergeDescendants = true) {

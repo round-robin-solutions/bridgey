@@ -5,10 +5,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gtk::gdk;
 
 use super::widgets::{clear, label, text_button};
 use crate::app::App;
 use crate::i18n::{t, tf};
+use crate::platform::clipboard::{private_mimes, SECRET_HINT};
 use crate::state::{MadeInvite, Pairing};
 
 thread_local! {
@@ -173,6 +175,7 @@ fn invite(app: &Rc<App>, command: serde_json::Value) {
         app.toast(t(match answer["error"].as_str().unwrap_or_default() {
             "connect_off" => "invite.connect_off",
             "expired" => "invite.expired",
+            "own" => "invite.own",
             "other_service" => "invite.other_service",
             "version_1" => "invite.server",
             _ => "invite.invalid",
@@ -313,7 +316,13 @@ pub fn render(app: &Rc<App>) {
                     content.append(&until);
                     let copy = text_button(t("invite.copy"));
                     copy.add_css_class("suggested-action");
-                    copy.connect_clicked(move |b| b.clipboard().set_text(&made.link));
+                    copy.connect_clicked(move |b| {
+                        let link = gtk::glib::Bytes::from(made.link.as_bytes());
+                        let hint = gtk::glib::Bytes::from_static(b"secret");
+                        let offers: Vec<gdk::ContentProvider> =
+                            private_mimes().map(|mime| gdk::ContentProvider::for_bytes(mime, if mime == SECRET_HINT { &hint } else { &link })).collect();
+                        let _ = b.clipboard().set_content(Some(&gdk::ContentProvider::new_union(&offers)));
+                    });
                     buttons.append(&copy);
                 }
                 None => {
