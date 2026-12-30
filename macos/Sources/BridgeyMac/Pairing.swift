@@ -5076,7 +5076,6 @@ final class PairingCoordinator: ObservableObject {
         }
         // The code shows: a parked pairing does not come back after this.
         parkedPairing = nil
-        if current.accountLook { account.lookAnswered(current.remoteHost) }
         current.token = UUID().uuidString.lowercased()
         current.promptedAt = systemUptimeClock()
         publishPrompt(current)
@@ -8197,8 +8196,6 @@ final class Session {
     /// The one tunnel of an invite `v: 2`, and the kind of device the other end says it is.
     var invite: MeshInvite?
     var remotePlatform: String?
-    /// Dialled because this device may be waiting to join the person's list (AccountController.swift).
-    var accountLook = false
     /// Dialled over Tailscale only to see who is there, beside a connection on the local network.
     var accountProbe = false
     /// Trusted before this session and not held back, so known not to be a server.
@@ -8459,6 +8456,13 @@ final class Session {
         closing = true
         guard let encoded = try? JSONEncoder().encode(framed(message)) else { return close() }
         sendFinalAndCancel(connection, encoded + Data([0x0A]))
+    }
+
+    /// Everything sent so far still goes out, then the connection closes. Nothing more is read from it.
+    func closeAfterSending() {
+        guard !closing else { return }
+        closing = true
+        sendFinalAndCancel(connection, nil, timeout: 10)
     }
 
     func acceptMessageID(_ id: String) -> Bool { seenMessageIDs.accept(id) }
@@ -10097,6 +10101,12 @@ extension PairingCoordinator: AccountHost {
                                     nonce: sealed.nonce, ciphertext: sealed.ciphertext))
     }
 
+    func accountPart(_ id: String) {
+        guard let current = registry.session(for: id) else { return }
+        current.closeAfterSending()
+        disconnect(deviceID: id)
+    }
+
     func accountPaired() -> [AccountPaired] {
         let platforms = devicePlatforms(self)
         return trustedDevices.filter { !isGuest($0.id) && !settings.isAgent($0.id) }.map { device in
@@ -10183,13 +10193,8 @@ extension PairingCoordinator: AccountHost {
     func accountHoldPairing(_ on: Bool) { holdPairingArmed(on) }
     func accountForget(_ id: String) { if accountNew.remove(id) != nil { forgetNow(id) } }
 
-    /// A quiet dial: a device that is not joining says no, and nothing shows here.
-    func accountLook(host: String, name: String) {
-        let paired = trustedDevices.contains { [$0.name, $0.announcedName].contains { $0?.caseInsensitiveCompare(name) == .orderedSame } }
-        guard identity != nil, !paired, pairingSession == nil, allowWait == nil,
-              let port = NWEndpoint.Port(rawValue: UInt16(clamping: BonjourDiscovery.defaultPort)) else { return }
-        dial(host: host, port: port, peerName: name, deviceID: nil).accountLook = true
-    }
+    func accountShowList() { perform(.openAccount) }
+    func accountPair(host: String, name: String) { pair(host: host, port: Int(BonjourDiscovery.defaultPort), peerName: name, addresses: [host]) }
 
     /// Only a device with that ID answers, and only its pinned key gets past the handshake.
     func accountDial(_ id: String, host: String) {

@@ -294,7 +294,7 @@ struct InboundPairingLimiter {
 
 /// Sends `data` as the connection's last message and cancels the connection once it has gone out: cancelling right
 /// after a send can drop the send, so a refusal's reason never reached the phone. Cancels anyway after `timeout`.
-func sendFinalAndCancel(_ connection: NWConnection, _ data: Data, timeout: TimeInterval = 2) {
+func sendFinalAndCancel(_ connection: NWConnection, _ data: Data?, timeout: TimeInterval = 2) {
     connection.send(content: data, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
         connection.cancel()
     })

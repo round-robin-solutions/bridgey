@@ -44,6 +44,8 @@ struct AccountMember: Equatable, Identifiable {
     var name = ""
     var addedAt: Date?
     var addedBy: String?
+    /// The device that added it took itself off.
+    var adderLeft = false
     var isSelf = false
 
     var id: String { peer.id }
@@ -63,21 +65,53 @@ struct AccountMember: Equatable, Identifiable {
                   name: sanitizedPeerName(json["name"] as? String, fallback: "Bridgey device"),
                   addedAt: jsonInteger(json["addedAt"]).map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) },
                   addedBy: (json["addedBy"] as? String)?.lowercased(), isSelf: jsonBool(json["self"]) == true)
+        adderLeft = jsonBool(json["adderLeft"]) == true
+    }
+}
+
+/// A device to take `account.*` from and nothing else, and why.
+struct AccountWaiting: Equatable {
+    enum Why: String {
+        /// This Mac can check it on Tailscale, or it can check this Mac.
+        case check, helper
+        /// One of the two started its list again and asks the other along.
+        case again
+        /// It is off the list and may connect to hear that. Never dialled, and shown nowhere.
+        case removed
+    }
+
+    let peer: AccountPeer
+    let why: Why
+    /// What it signed that it is, for the check.
+    var platform = ""
+
+    var id: String { peer.id }
+
+    init(peer: AccountPeer, why: Why, platform: String = "") {
+        self.peer = peer
+        self.why = why
+        self.platform = platform
+    }
+
+    init?(_ json: Any?) {
+        guard let peer = AccountPeer(json), let json = json as? [String: Any] else { return nil }
+        // A reason a later version added gets the least: it may connect, and that is all.
+        self.init(peer: peer, why: (json["why"] as? String).flatMap(Why.init(rawValue:)) ?? .removed, platform: json["platform"] as? String ?? "")
     }
 }
 
 /// Whom to trust because of the list: the whole picture each time.
 struct AccountTrust: Equatable {
     var members: [AccountMember] = []
-    /// Take `account.*` from these and nothing else.
-    var waiting: [AccountPeer] = []
-    /// What a waiting device signed that it is, when the answer says so.
-    var waitingKinds: [String: String] = [:]
+    /// One of these can be in `removed` too: its pairing goes, and it may still connect to hear that.
+    var waiting: [AccountWaiting] = []
     var removed: [AccountPeer] = []
     /// Which removal took each of them off: a later one of the same device is another.
     var removals: [AccountPeer: String] = [:]
+    /// They claim the ID of another device. Shown, so that the person takes them off, and never trusted or connected.
+    var doubles: [AccountNamed] = []
 
-    init(members: [AccountMember] = [], waiting: [AccountPeer] = [], removed: [AccountPeer] = []) {
+    init(members: [AccountMember] = [], waiting: [AccountWaiting] = [], removed: [AccountPeer] = []) {
         self.members = members
         self.waiting = waiting
         self.removed = removed
@@ -86,51 +120,42 @@ struct AccountTrust: Equatable {
     init?(_ json: Any?) {
         guard let json = json as? [String: Any], let members = json["members"] as? [Any],
               let waiting = json["waiting"] as? [Any], let removed = json["removed"] as? [Any] else { return nil }
-        self.init(members: members.compactMap { AccountMember($0) }, waiting: waiting.compactMap { AccountPeer($0) }, removed: removed.compactMap { AccountPeer($0) })
-        for case let item as [String: Any] in waiting {
-            if let peer = AccountPeer(item), let kind = item["platform"] as? String { waitingKinds[peer.id] = kind }
-        }
+        self.init(members: members.compactMap { AccountMember($0) }, waiting: waiting.compactMap { AccountWaiting($0) }, removed: removed.compactMap { AccountPeer($0) })
         for case let item as [String: Any] in removed {
             if let peer = AccountPeer(item), let removal = item["removal"] as? String { removals[peer] = removal }
         }
+        doubles = (json["doubles"] as? [Any] ?? []).compactMap { AccountNamed($0) }.filter { $0.entry != nil }
     }
 
     var others: [AccountMember] { members.filter { !$0.isSelf } }
+    func waits(_ peer: AccountPeer, _ why: AccountWaiting.Why...) -> Bool { waiting.contains { $0.peer == peer && (why.isEmpty || why.contains($0.why)) } }
+    /// Listed or waiting, so a connection with it may stay.
+    func knows(_ id: String) -> Bool { members.contains { $0.id == id } || waiting.contains { $0.id == id } }
 }
 
 struct AccountStatus: Equatable {
     enum State: String { case off, joining, waiting, on, device, removed, reset }
 
-    struct RecoveryNotice: Equatable {
-        var deviceID: String?
-        var name: String?
-        var endsAt: Date
-    }
-
     var state: State = .off
     var via: Set<String> = []
     /// `none`, `unsaved` or `set`.
     var recovery = "none"
-    var notice: RecoveryNotice?
     /// The box is out of date.
     var write = false
+    /// The list is too large for the box, which only a listed device doing harm brings about.
+    var full = false
 
-    init(state: State = .off, via: Set<String> = [], recovery: String = "none", notice: RecoveryNotice? = nil, write: Bool = false) {
+    init(state: State = .off, via: Set<String> = [], recovery: String = "none", write: Bool = false, full: Bool = false) {
         self.state = state
         self.via = via
         self.recovery = recovery
-        self.notice = notice
         self.write = write
+        self.full = full
     }
 
     init?(_ json: Any?) {
         guard let json = json as? [String: Any], let state = (json["state"] as? String).flatMap(State.init(rawValue:)) else { return nil }
-        self.init(state: state, via: Set(json["via"] as? [String] ?? []), recovery: json["recovery"] as? String ?? "none", write: jsonBool(json["write"]) == true)
-        if let raw = json["recoveryNotice"] as? [String: Any], let end = jsonInteger(raw["endsAt"]) {
-            let by = raw["by"] as? [String: Any]
-            notice = RecoveryNotice(deviceID: (by?["deviceId"] as? String)?.lowercased(), name: by?["name"] as? String,
-                                    endsAt: Date(timeIntervalSince1970: TimeInterval(end) / 1000))
-        }
+        self.init(state: state, via: Set(json["via"] as? [String] ?? []), recovery: json["recovery"] as? String ?? "none", write: jsonBool(json["write"]) == true, full: jsonBool(json["full"]) == true)
     }
 }
 
@@ -150,7 +175,9 @@ struct AccountAnswer {
     var recoveryKey: String? { json["recoveryKey"] as? String }
     var write: AccountBoxWrite? { AccountBoxWrite(json["write"]) }
     var news: [[String: Any]] { json["news"] as? [[String: Any]] ?? [] }
-    var devices: [AccountMember] { (json["devices"] as? [Any] ?? []).compactMap { AccountMember($0) } }
+    /// Named in a question only, so without a key where the answer has none.
+    var devices: [AccountNamed] { (json["devices"] as? [Any] ?? []).compactMap { AccountNamed($0) } }
+    var removed: [AccountNamed] { (json["removed"] as? [Any] ?? []).compactMap { AccountNamed($0) } }
     var lastChange: Date? { jsonInteger(json["lastChange"]).map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) } }
 
     var send: [AccountMessage] {
@@ -162,6 +189,75 @@ struct AccountAnswer {
     }
 
     static func failed(_ error: String) -> AccountAnswer { AccountAnswer(json: ["ok": false, "error": error]) }
+}
+
+/// A device in a question: only what the person needs to know which one it is. One membership each: a second one with the same
+/// device ID is another device until the person says otherwise.
+struct AccountNamed: Equatable, Identifiable {
+    let deviceID: String
+    /// The membership, where the answer names it.
+    var entry: String?
+    let name: String
+    var platform = ""
+    var addedAt: Date?
+    /// Who added it: a name, or a device ID.
+    var addedBy: String?
+    /// Another one here has the same device ID, and only one of them can be real.
+    var same = false
+    /// It stays whatever the person says, because this Mac is on the list through it.
+    var needed = false
+
+    var id: String { entry ?? deviceID }
+
+    init(deviceID: String, entry: String? = nil, name: String, platform: String = "") {
+        self.deviceID = deviceID
+        self.entry = entry
+        self.name = name
+        self.platform = platform
+    }
+
+    init?(_ json: Any?) {
+        guard let json = json as? [String: Any], let id = json["deviceId"] as? String else { return nil }
+        self.init(deviceID: id.lowercased(), entry: json["entry"] as? String, name: sanitizedPeerName(json["name"] as? String, fallback: "Bridgey device"),
+                  platform: json["platform"] as? String ?? "")
+        addedAt = jsonInteger(json["addedAt"]).map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
+        addedBy = json["addedBy"] as? String
+        same = jsonBool(json["same"]) == true
+        needed = jsonBool(json["needed"]) == true
+    }
+}
+
+/// A call to the service that only a listed device or the recovery key may make, with its signature. Sent exactly as signed.
+struct AccountCall: Equatable {
+    let method: String
+    let path: String
+    var body = ""
+    let writer: String
+    let signature: String
+
+    init?(_ json: Any?, method: String? = nil, path: String? = nil, body: String? = nil) {
+        guard let json = json as? [String: Any], let writer = json["writer"] as? String, let signature = json["signature"] as? String,
+              let method = method ?? json["method"] as? String, let path = path ?? json["path"] as? String, path.hasPrefix("/v1/") else { return nil }
+        (self.method, self.path, self.writer, self.signature) = (method, path, writer, signature)
+        self.body = body ?? json["body"] as? String ?? ""
+    }
+}
+
+/// A box somebody deleted that was this list's, and the call that puts it back.
+struct AccountDeletedBox: Equatable {
+    let revision: String
+    let deletedAt: Date
+    let devices: [String]
+    let call: AccountCall
+
+    init?(_ json: Any?) {
+        guard let json = json as? [String: Any], let revision = json["revision"] as? String, let at = jsonInteger(json["deletedAt"]),
+              let call = AccountCall(json["call"]) else { return nil }
+        self.revision = revision
+        deletedAt = Date(timeIntervalSince1970: TimeInterval(at) / 1000)
+        devices = (json["devices"] as? [String] ?? []).map { sanitizedPeerName($0, fallback: "Bridgey device") }
+        self.call = call
+    }
 }
 
 /// The box and its signature, for the service, exactly as the shared code made them.

@@ -24,8 +24,17 @@ final class AccountWindows: NSObject, NSWindowDelegate {
         self.settings = settings
         account.$step.map { $0 != nil }.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.showOwn($0) }.store(in: &cancellables)
-        account.$ask.map { $0 != nil }.removeDuplicates().receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.showQuestion($0) }.store(in: &cancellables)
+        // A question floats, so it steps aside for the recovery key and the sign-in that come before its answer.
+        account.$ask.combineLatest(account.$step) { ask, step in
+            switch step {
+            case .key, .signInAgain: false
+            default: ask != nil
+            }
+        }
+        .removeDuplicates().receive(on: DispatchQueue.main)
+        .sink { [weak self] in self?.showQuestion($0) }.store(in: &cancellables)
+        account.$step.map { if case .key = $0 { true } else { false } }.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.own?.standardWindowButton(.closeButton)?.isHidden = $0 }.store(in: &cancellables)
     }
 
     private func showOwn(_ shown: Bool) {
@@ -34,7 +43,10 @@ final class AccountWindows: NSObject, NSWindowDelegate {
             own = nil
             return
         }
-        if own == nil { own = make { LiveAccountStep(account: $0) } }
+        if own == nil {
+            own = make { LiveAccountStep(account: $0) }
+            if case .key = account?.step { own?.standardWindowButton(.closeButton)?.isHidden = true }
+        }
         NSApp.activate(ignoringOtherApps: true)
         own?.makeKeyAndOrderFront(nil)
     }
@@ -87,11 +99,20 @@ struct AccountStepActions {
     var keySaved: (String) -> Bool = { _ in true }
     var savePDF: (String) -> Void = { _ in }
     var makeKey: (_ old: String) -> Void = { _ in }
+    var lostKey: () -> Void = {}
+    var startNewList: () -> Void = {}
+    /// Nil: with Google.
+    var signInAgain: (_ password: String?) -> Void = { _ in }
+    var removeWith: (AccountNamed, _ keep: [String]) -> Void = { _, _ in }
+    var signOutOthers: () -> Void = {}
+    var putBack: () -> Void = {}
+    var leaveDeleted: () -> Void = {}
     var addPaired: ([String]) -> Void = { _ in }
     var confirmCode: (PairingPrompt) -> Void = { _ in }
     var rejectCode: (PairingPrompt) -> Void = { _ in }
     var submitKey: (String) -> Void = { _ in }
-    var accept: (AccountReview) -> Void = { _ in }
+    var accept: (AccountReview, _ keep: [String]) -> Void = { _, _ in }
+    var cleanInstead: (AccountReview) -> Void = { _ in }
     var deleteAccount: (String) -> Void = { _ in }
     var retry: () -> Void = {}
     var turnOnConnect: () -> Void = {}
@@ -115,9 +136,11 @@ private struct LiveAccountStep: View {
     private var actions: AccountStepActions {
         AccountStepActions(form: account.actions, submitCode: { account.submitCode($0, email: $1) }, resendCode: { account.resendCode($0) },
                            openTailscale: { account.openTailscale() }, keySaved: { account.keySaved(lastFour: $0) }, savePDF: { RecoveryKeyPDF.save($0) },
-                           makeKey: { account.newKey(old: $0) }, addPaired: { account.addPaired($0) }, confirmCode: { account.confirmCode($0) },
-                           rejectCode: { account.rejectCode($0) }, submitKey: { account.submitKey($0) }, accept: { account.acceptReview($0) },
-                           deleteAccount: { account.deleteAccount(password: $0) }, retry: { account.retry() }, turnOnConnect: { account.turnOnConnect() },
+                           makeKey: { account.newKey(old: $0) }, lostKey: { account.askNewList() }, startNewList: { account.startNewList() },
+                           signInAgain: { account.signInAgain(password: $0) }, removeWith: { account.remove($0, keep: $1) },
+                           signOutOthers: { account.signOutOthers() }, putBack: { account.putBack() }, leaveDeleted: { account.leaveDeleted() }, addPaired: { account.addPaired($0) }, confirmCode: { account.confirmCode($0) },
+                           rejectCode: { account.rejectCode($0) }, submitKey: { account.submitKey($0) }, accept: { account.acceptReview($0, keep: $1) },
+                           cleanInstead: { account.startCleanInstead($0) }, deleteAccount: { account.deleteAccount(password: $0) }, retry: { account.retry() }, turnOnConnect: { account.turnOnConnect() },
                            close: { account.finish() })
     }
 }
@@ -129,7 +152,7 @@ private struct LiveAccountAsk: View {
         if let ask = account.ask {
             AccountAskView(ask: ask, busy: account.busy, actions: AccountAskActions(
                 meet: { account.meetRequest() }, approveCode: { account.approveCode($0, scope: $1) }, approveJoin: { account.approveJoin(scope: $0) },
-                accept: { account.acceptInvitation() }, turnOnConnect: { account.turnOnConnectForRequest() }, notMe: { account.notMe() },
+                accept: { account.acceptInvitation() }, putBack: { account.putBack() }, leaveDeleted: { account.leaveDeleted() }, turnOnConnect: { account.turnOnConnectForRequest() }, notMe: { account.notMe() },
                 close: { account.closeAsk() }))
                 .id(ask.identity)
         }
@@ -290,6 +313,11 @@ struct AccountStepView: View {
         case .tailscale: "tailscale"
         case .key: "key"
         case .replaceKey: "replace"
+        case .newList: "newList"
+        case .signInAgain: "again"
+        case .brought: "brought"
+        case .signOutOthers: "signOutOthers"
+        case .deleted: "deleted"
         case .addPaired: "paired"
         case .waiting: "waiting"
         case .code: "code"
@@ -312,8 +340,29 @@ struct AccountStepView: View {
                 AccountMainButton(title: AccountText.signIn) { actions.form.open(.join) }
             }
         case let .tailscale(found): TailscaleStep(found: found, actions: actions)
-        case let .key(key): KeyStep(key: key, actions: actions)
+        case let .key(key): KeyStep(key: key, display: display, actions: actions)
         case .replaceKey: ReplaceKeyStep(display: display, actions: actions)
+        case let .newList(first):
+            AccountFrame(symbol: "key", tint: .purple, title: first ? L10n.text("account.newList.first", fallback: "Make a recovery key")
+                         : L10n.text("account.newList.title", fallback: "Start your list again?"),
+                         detail: display.members.count > 1 ? L10n.text("account.newList.detail", fallback: "Each of your other devices asks before it joins.") : nil) {
+                AccountProblemLine(problem: display.problem)
+                AccountPair(other: AccountText.cancel, act: actions.close) {
+                    AccountMainButton(title: first ? AccountText.continueTitle : AccountText.startAgain, busy: display.busy, action: actions.startNewList)
+                }
+            }
+        case .signInAgain: SignInAgainStep(display: display, actions: actions)
+        case let .brought(device, others): BroughtStep(device: device, others: others, display: display, actions: actions)
+        case .signOutOthers:
+            AccountFrame(symbol: "rectangle.portrait.and.arrow.right", title: L10n.text("account.signOutOthers.title", fallback: "Sign out other devices?"),
+                         detail: L10n.text("account.signOutOthers.detail", fallback: "They sign in again and stay on your list.")) {
+                AccountProblemLine(problem: display.problem)
+                AccountPair(other: AccountText.notNow, act: actions.close) {
+                    AccountMainButton(title: AccountText.signOutOthers, busy: display.busy, action: actions.signOutOthers)
+                }
+            }
+        case let .deleted(box):
+            AccountDeletedView(box: box, busy: display.busy, problem: display.problem, putBack: actions.putBack, leave: actions.leaveDeleted)
         case let .addPaired(devices): AddPairedStep(devices: devices, display: display, actions: actions)
         case let .waiting(via):
             AccountFrame(symbol: "laptopcomputer.and.iphone", title: L10n.text("account.waiting.title", fallback: "Open Bridgey on one of your devices")) {
@@ -423,9 +472,10 @@ private struct TailscaleStep: View {
     }
 }
 
-/// Shown once. Done works only with the last four characters typed, so a key nobody saved is noticed here.
+/// The recovery key. The only way on is its last four characters, so a key nobody saved is noticed here.
 private struct KeyStep: View {
     let key: String
+    let display: AccountDisplay
     let actions: AccountStepActions
     @State private var typed = ""
     @State private var wrong = false
@@ -433,8 +483,8 @@ private struct KeyStep: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        AccountFrame(symbol: "key", tint: .purple, title: L10n.text("account.key.title", fallback: "Save your recovery key"),
-                     detail: L10n.text("account.key.detail", fallback: "We cannot recover it for you.")) {
+        AccountFrame(symbol: "key", tint: .purple, title: AccountText.saveKey,
+                     detail: L10n.text("account.key.detail", fallback: "If a device is stolen, this key is how you take your devices back. We do not have it.")) {
             VStack(spacing: 16) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 4), alignment: .leading, spacing: 12) {
                     ForEach(Array(RecoveryKeyText.groups(key).enumerated()), id: \.offset) { _, group in
@@ -459,6 +509,7 @@ private struct KeyStep: View {
                 Text(L10n.text("account.key.last.wrong", fallback: "Those are not its last four characters."))
                     .font(BrandFont.body(13)).foregroundStyle(c.warn).transition(.opacity)
             }
+            AccountProblemLine(problem: display.problem)
             AccountMainButton(title: PairingCopy.done, action: done).disabled(typed.isEmpty)
         }
     }
@@ -481,14 +532,166 @@ private struct ReplaceKeyStep: View {
     @State private var old = ""
 
     var body: some View {
-        AccountFrame(symbol: "key", tint: .purple, title: AccountText.newKey,
-                     detail: L10n.text("account.key.new.detail", fallback: "The old one works for 7 more days.")) {
-            AccountField(title: L10n.text("account.key.old", fallback: "Old key, to stop it now"), text: $old, monospaced: true, submit: { actions.makeKey(old) })
+        AccountFrame(symbol: "key", tint: .purple, title: L10n.text("account.key.present", fallback: "Enter your present recovery key")) {
+            AccountField(title: "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX", text: $old, monospaced: true, submit: submit)
+                .accessibilityLabel(L10n.text("account.key.present", fallback: "Enter your present recovery key"))
             AccountProblemLine(problem: display.problem)
             AccountPair(other: AccountText.cancel, act: actions.close) {
-                AccountMainButton(title: L10n.text("account.key.make", fallback: "Make a New Key"), busy: display.busy) { actions.makeKey(old) }
+                AccountMainButton(title: L10n.text("account.key.make", fallback: "Make a New Key"), busy: display.busy, action: submit).disabled(old.isEmpty)
+            }
+            AccountLink(title: L10n.text("account.key.lost", fallback: "I Do Not Have It"), action: actions.lostKey).disabled(display.busy)
+        }
+    }
+
+    private func submit() { if !old.isEmpty { actions.makeKey(old) } }
+}
+
+/// The password, or Google, once more: the service asks before what a stolen device must not do by itself.
+private struct SignInAgainStep: View {
+    let display: AccountDisplay
+    let actions: AccountStepActions
+    @State private var password = ""
+
+    var body: some View {
+        AccountFrame(symbol: "person.badge.key", title: L10n.text("account.again.signIn", fallback: "Sign in again"), detail: display.email) {
+            if display.google {
+                BrandSignInButton(title: AccountText.google, mark: GoogleMark()) { actions.signInAgain(nil) }.disabled(display.busy)
+                AccountProblemLine(problem: display.problem)
+                AccountPair(other: AccountText.cancel, act: actions.close) { EmptyView() }
+            } else {
+                AccountField(title: L10n.text("account.password", fallback: "Password"), text: $password, secure: true, content: .password, submit: submit)
+                AccountProblemLine(problem: display.problem)
+                AccountPair(other: AccountText.cancel, act: actions.close) {
+                    AccountMainButton(title: AccountText.signIn, busy: display.busy, action: submit).disabled(password.isEmpty)
+                }
             }
         }
+    }
+
+    private func submit() { if !password.isEmpty, !display.busy { actions.signInAgain(password) } }
+}
+
+/// The box around a list in a window.
+private struct AccountPlate: ViewModifier {
+    @Environment(\.brand) private var c
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.s1))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(c.olv, lineWidth: 1))
+            .padding(.bottom, 8)
+    }
+}
+
+private struct AccountTick: Identifiable {
+    let device: AccountNamed
+    var detail: String?
+    var warning = false
+    var id: String { device.id }
+}
+
+/// Devices to choose. Many of them scroll, so the buttons stay on the screen.
+private struct AccountTicks: View {
+    let devices: [AccountTick]
+    @Binding var on: Set<String>
+    @Environment(\.brand) private var c
+
+    var body: some View {
+        if devices.count > 6 { ScrollView { list }.frame(height: 300).modifier(AccountPlate()) } else { list.modifier(AccountPlate()) }
+    }
+
+    /// Of two that claim to be one device, one at most.
+    private func choose(_ tick: AccountTick, _ chosen: Bool) {
+        guard chosen else { return _ = on.remove(tick.id) }
+        on.subtract(devices.filter { $0.device.deviceID == tick.device.deviceID }.map(\.id))
+        on.insert(tick.id)
+    }
+
+    private var list: some View {
+        VStack(spacing: 0) {
+            ForEach(devices) { tick in
+                Toggle(isOn: Binding(get: { on.contains(tick.id) }, set: { choose(tick, $0) })) {
+                    HStack(spacing: 10) {
+                        IconTile(symbol: AccountText.symbol(tick.device.platform), tint: .blue)
+                        RowText(title: tick.device.name, subtitle: tick.detail, warning: tick.warning)
+                    }
+                }
+                .toggleStyle(BrandSwitchStyle())
+                .frame(minHeight: 46)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
+/// What the device being removed added. Nothing has been removed yet.
+private struct BroughtStep: View {
+    let device: AccountNamed
+    let others: [AccountNamed]
+    let display: AccountDisplay
+    let actions: AccountStepActions
+    @State private var going: Set<String>
+
+    init(device: AccountNamed, others: [AccountNamed], display: AccountDisplay, actions: AccountStepActions) {
+        self.device = device
+        self.others = others
+        self.display = display
+        self.actions = actions
+        _going = State(initialValue: Set(others.map(\.id)))
+    }
+
+    var body: some View {
+        AccountFrame(symbol: AccountText.symbol(device.platform), tint: .purple,
+                     title: String(format: L10n.text("account.brought.title", fallback: "%@ also added these. Remove them too?"), device.name)) {
+            AccountTicks(devices: others.map { AccountTick(device: $0) }, on: $going)
+            AccountProblemLine(problem: display.problem)
+            HStack(spacing: 10) {
+                Button(action: actions.close) { Text(AccountText.cancel).frame(maxWidth: .infinity) }.buttonStyle(PillButtonStyle(kind: .outline, height: 38))
+                Button { actions.removeWith(device, others.filter { !going.contains($0.id) }.map(\.deviceID)) } label: { Text(AccountText.remove).frame(maxWidth: .infinity) }
+                    .buttonStyle(PillButtonStyle(kind: .danger, height: 38))
+                    .disabled(display.busy)
+            }
+        }
+    }
+}
+
+/// A box somebody deleted, with the devices in it. It goes back only on a yes.
+struct AccountDeletedView: View {
+    let box: AccountDeletedBox
+    var busy = false
+    var problem: AccountProblem?
+    let putBack: () -> Void
+    let leave: () -> Void
+
+    var body: some View {
+        AccountFrame(symbol: "tray", tint: .purple, title: AccountText.deleted(box)) {
+            AccountNames(names: box.devices)
+            AccountProblemLine(problem: problem)
+            AccountPair(other: L10n.text("account.no", fallback: "No"), act: leave) {
+                AccountMainButton(title: L10n.text("account.deleted.action", fallback: "Put It Back"), busy: busy, action: putBack)
+            }
+        }
+    }
+}
+
+private struct AccountNames: View {
+    let names: [String]
+    var date: Date?
+    @Environment(\.brand) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(names.enumerated()), id: \.offset) { _, name in
+                Text(name).font(BrandFont.body(14, .medium)).foregroundStyle(c.on).lineLimit(1)
+            }
+            if let date {
+                Text(String(format: L10n.text("account.lastChange", fallback: "Last changed on %@"), AccountText.day(date)))
+                    .font(BrandFont.body(12)).foregroundStyle(c.on2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .modifier(AccountPlate())
     }
 }
 
@@ -518,7 +721,7 @@ private struct AddPairedStep: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(c.olv, lineWidth: 1))
             .padding(.bottom, 8)
             AccountProblemLine(problem: display.problem)
-            AccountPair(other: L10n.text("account.notNow", fallback: "Not Now"), act: actions.close) {
+            AccountPair(other: AccountText.notNow, act: actions.close) {
                 AccountMainButton(title: AccountText.add, busy: display.busy) { actions.addPaired(chosen) }.disabled(chosen.isEmpty)
             }
         }
@@ -550,32 +753,40 @@ private struct ReviewStep: View {
     let review: AccountReview
     let display: AccountDisplay
     let actions: AccountStepActions
-    @Environment(\.brand) private var c
+    /// Nothing is ticked beforehand: a ticked device is trusted without another yes, and one of them may be the stolen one.
+    @State private var keep: Set<String> = []
 
     var body: some View {
-        AccountFrame(symbol: "laptopcomputer", tint: .green,
-                     title: review.clean ? L10n.text("account.clean.title", fallback: "Start your list again with this Mac?")
-                         : L10n.text("account.restore.title", fallback: "Join these devices?"),
-                     detail: review.clean ? L10n.text("account.clean.detail", fallback: "Your other devices have to join again.") : nil) {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(review.devices.enumerated()), id: \.offset) { _, name in
-                    Text(name).font(BrandFont.body(14, .medium)).foregroundStyle(c.on).lineLimit(1)
-                }
-                if let date = review.lastChange {
-                    Text(String(format: L10n.text("account.lastChange", fallback: "Last changed on %@"), AccountText.day(date)))
-                        .font(BrandFont.body(12)).foregroundStyle(c.on2)
-                }
+        if review.clean {
+            AccountFrame(symbol: "laptopcomputer", tint: .green,
+                         title: choices.isEmpty ? L10n.text("account.clean.title", fallback: "Start your list again with this Mac?")
+                             : L10n.text("account.clean.choose", fallback: "Which devices come along?"),
+                         detail: choices.isEmpty ? nil : L10n.text("account.clean.detail", fallback: "The others have to join again.")) {
+                if !choices.isEmpty { AccountTicks(devices: choices, on: $keep) }
+                buttons(AccountText.startAgain)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.s1))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(c.olv, lineWidth: 1))
-            .padding(.bottom, 8)
-            AccountProblemLine(problem: display.problem)
-            AccountPair(other: AccountText.cancel, act: actions.close) {
-                AccountMainButton(title: review.clean ? L10n.text("account.clean.action", fallback: "Start Again") : L10n.text("account.restore.action", fallback: "Join"),
-                                  busy: display.busy) { actions.accept(review) }
+        } else {
+            AccountFrame(symbol: "laptopcomputer", tint: .green, title: L10n.text("account.restore.title", fallback: "Join these devices?")) {
+                AccountNames(names: review.devices.map(\.name), date: review.lastChange)
+                buttons(AccountText.join)
+                AccountLink(title: L10n.text("account.clean.instead", fallback: "Start Again Instead")) { actions.cleanInstead(review) }.disabled(display.busy)
             }
+        }
+    }
+
+    private var choices: [AccountTick] { review.devices.map { choice($0) } + review.removed.map { choice($0, off: true) } }
+
+    /// Who added it and when, which tells a new one apart from a device of the same name.
+    private func choice(_ device: AccountNamed, off: Bool = false) -> AccountTick {
+        let lines = [off ? L10n.text("account.clean.removed", fallback: "Removed") : nil, AccountText.added(device.addedAt, by: device.addedBy),
+                     device.same ? L10n.text("account.clean.same", fallback: "Two devices claim to be this one. Tick only the one you know.") : nil]
+        return AccountTick(device: device, detail: lines.compactMap { $0 }.joined(separator: "\n"), warning: device.same)
+    }
+
+    @ViewBuilder private func buttons(_ title: String) -> some View {
+        AccountProblemLine(problem: display.problem)
+        AccountPair(other: AccountText.cancel, act: actions.close) {
+            AccountMainButton(title: title, busy: display.busy) { actions.accept(review, choices.map(\.id).filter(keep.contains)) }
         }
     }
 }
@@ -607,6 +818,8 @@ struct AccountAskActions {
     var approveCode: (PairingPrompt, AccountScope) -> Void = { _, _ in }
     var approveJoin: (AccountScope) -> Void = { _ in }
     var accept: () -> Void = {}
+    var putBack: () -> Void = {}
+    var leaveDeleted: () -> Void = {}
     var turnOnConnect: () -> Void = {}
     var notMe: () -> Void = {}
     var close: () -> Void = {}
@@ -641,6 +854,14 @@ struct AccountAskView: View {
             AccountFrame(symbol: "laptopcomputer.and.iphone", title: String(format: L10n.text("account.invited.title", fallback: "Add this Mac to the devices on %@?"), name)) {
                 AccountPair(other: AccountText.notMe, danger: true, act: actions.notMe) { AccountMainButton(title: AccountText.add, action: actions.accept) }
             }
+        case let .again(_, name, _):
+            // Neither answer is the one to press without reading: a yes leaves this list for another.
+            AccountFrame(symbol: "laptopcomputer.and.iphone", tint: .purple, title: AccountText.again(name), detail: AccountText.onlyYou) {
+                AccountPair(other: AccountText.notMe, danger: true, act: actions.notMe) {
+                    Button(action: actions.accept) { Text(AccountText.join).frame(maxWidth: .infinity) }.buttonStyle(PillButtonStyle(kind: .outline, height: 38))
+                }
+            }
+        case let .deleted(box): AccountDeletedView(box: box, busy: busy, putBack: actions.putBack, leave: actions.leaveDeleted)
         case let .finishing(name):
             AccountFrame(symbol: "laptopcomputer.and.iphone", tint: .green, title: PairingCopy.waitingTitle(name)) {
                 PairingLiveDots().padding(.bottom, 8)

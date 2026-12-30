@@ -18,9 +18,19 @@ enum AccountStep: Equatable {
     case verify(email: String)
     case resetSent(email: String)
     case tailscale(TailscaleSetupDisplay)
-    /// The key itself, in memory for this screen only.
+    /// The key itself, in memory for this screen only. Nothing leads past it but its last four characters.
     case key(String)
     case replaceKey
+    /// Without the present key, or with the first one of a Tailscale list, the list starts again.
+    case newList(first: Bool)
+    /// The service wants the password or Google once more.
+    case signInAgain
+    /// What the device being removed added: nothing is removed before the answer.
+    case brought(AccountNamed, [AccountNamed])
+    /// It is off the list, and still signed in.
+    case signOutOthers
+    /// Found with the recovery key: the box goes back first, on a yes.
+    case deleted(AccountDeletedBox)
     case addPaired([AccountPaired])
     case waiting(AccountVia)
     case code(PairingPrompt)
@@ -38,9 +48,11 @@ enum AccountVia: String { case account, tailscale }
 
 /// What a recovery key opened, before anything is changed.
 struct AccountReview: Equatable {
-    var devices: [String]
+    var devices: [AccountNamed]
+    /// Taken off, by whomever: a thief may have done it, so they can come along to a list started again.
+    var removed: [AccountNamed] = []
     var lastChange: Date?
-    /// Starts the list again with this Mac alone: every other device has to join again.
+    /// Starts the list again with this Mac and the devices ticked. The others have to join again.
     var clean = false
 }
 
@@ -53,6 +65,9 @@ enum AccountAsk: Equatable {
     case join(AccountPeer, name: String, platform: String, via: AccountVia)
     /// A listed device offers its list to this Mac.
     case invited(AccountPeer, name: String, via: AccountVia)
+    /// A device of this very list started another one. A thief can do that too, so this never comes up by itself.
+    case again(AccountPeer, name: String, via: AccountVia)
+    case deleted(AccountDeletedBox)
     case finishing(String)
     case failed(AccountProblem)
 
@@ -61,7 +76,8 @@ enum AccountAsk: Equatable {
         switch self {
         case let .request(id, _): id
         case let .code(prompt): prompt.token
-        case let .join(peer, _, _, _), let .invited(peer, _, _): peer.id
+        case let .join(peer, _, _, _), let .invited(peer, _, _), let .again(peer, _, _): peer.id
+        case let .deleted(box): box.revision
         case .finishing: "finishing"
         case .failed: "failed"
         }
@@ -69,6 +85,13 @@ enum AccountAsk: Equatable {
 }
 
 enum AccountScope: String { case all, device }
+
+/// A device of the person's own on Tailscale that runs Bridgey and is not paired. The person picks the one in their hand.
+struct AccountNear: Equatable, Identifiable {
+    let address: String
+    let name: String
+    var id: String { address }
+}
 
 /// A paired device that is not on the list.
 struct AccountPaired: Equatable, Identifiable {
@@ -92,7 +115,7 @@ enum AccountProblem: Error, Equatable {
     case pairing(String)
     case notListed(String)
     case tailscaleRefused(String)
-    case needsConnect, otherList, newer, unreadable, notSaved, full, controlled, noLock, other
+    case needsConnect, otherList, otherAccount, signInFirst, newer, unreadable, notSaved, full, removeFirst, controlled, noLock, other
 
     init(_ fault: AccountFault) {
         switch fault {
@@ -107,7 +130,9 @@ enum AccountProblem: Error, Equatable {
         case .notFound, .answered: self = .expired
         case .requestWaiting: self = .requestWaiting
         case .requestsBlocked: self = .requestsBlocked
-        case .signedOut, .changed, .notWriter, .other: self = .other
+        case .otherAccount: self = .otherAccount
+        case .signInAgain, .signedOut: self = .signInFirst
+        case .changed, .notWriter, .other: self = .other
         }
     }
 
@@ -123,6 +148,7 @@ enum AccountProblem: Error, Equatable {
         case "state": self = .unreadable
         case "not_saved": self = .notSaved
         case "full", "too_many": self = .full
+        case "remove_first": self = .removeFirst
         case "expired": self = .expired
         default: self = .other
         }
@@ -152,10 +178,13 @@ enum AccountProblem: Error, Equatable {
         case let .tailscaleRefused(name): String(format: L10n.text("account.problem.otherPerson", fallback: "Tailscale does not know %@ as yours."), name)
         case .needsConnect: L10n.text("account.problem.connect", fallback: "Connect away from home is off.")
         case .otherList: L10n.text("account.problem.otherList", fallback: "This account belongs to other devices.")
+        case .otherAccount: L10n.text("account.problem.otherAccount", fallback: "That is another account.")
+        case .signInFirst: L10n.text("account.problem.signIn", fallback: "Sign in to your account first.")
         case .newer: L10n.text("account.problem.newer", fallback: "Update Bridgey on this Mac.")
         case .unreadable: L10n.text("account.problem.unreadable", fallback: "Bridgey cannot read this Mac\u{2019}s account file.")
         case .notSaved: L10n.text("account.problem.notSaved", fallback: "Nothing could be saved on this Mac.")
         case .full: L10n.text("account.problem.full", fallback: "Your list is full. Remove a device first.")
+        case .removeFirst: L10n.text("account.problem.removeFirst", fallback: "Remove the old one first.")
         case .controlled: L10n.text("account.problem.controlled", fallback: "Stop remote control of this Mac first.")
         case .noLock: L10n.text("account.problem.noLock", fallback: "This Mac needs a login password first.")
         case .other: L10n.text("account.problem.other", fallback: "Something went wrong.")
@@ -167,7 +196,7 @@ enum AccountProblem: Error, Equatable {
         case .needsConnect: .turnOnConnect
         case .otherList: .signOut
         case .requestsBlocked: .useKey
-        case .noBox, .newer, .unreadable, .full, .controlled, .noLock: nil
+        case .noBox, .otherAccount, .signInFirst, .newer, .unreadable, .full, .removeFirst, .controlled, .noLock: nil
         default: .tryAgain
         }
     }
@@ -189,6 +218,12 @@ struct AccountTrustPlan: Equatable {
     /// The removal itself where the answer names it: a device paired again here may be added and removed again while this Mac is
     /// off, and that removal counts too.
     static func tag(_ peer: AccountPeer, _ trust: AccountTrust) -> String { trust.removals[peer] ?? "\(peer.id) \(peer.key)" }
+
+    /// The connection with this device ends when the plan is carried out, so what there is to tell it goes out first.
+    func ends(_ id: String, _ trust: AccountTrust, records: [MacTrustedDevice]) -> Bool {
+        guard let record = records.first(where: { $0.id.lowercased() == id }) else { return !trust.knows(id) }
+        return forget.contains(record.id)
+    }
 
     static func make(_ trust: AccountTrust, records: [MacTrustedDevice], done: Set<String>) -> AccountTrustPlan {
         var plan = AccountTrustPlan()
