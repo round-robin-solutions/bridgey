@@ -506,6 +506,7 @@ final class PairingCoordinator: ObservableObject {
     fileprivate var testLastRead: [String: Any]?
     /// Multi-device sessions: pending (handshaking or pairing) and one per phone.
     private lazy var registry = SessionRegistry<Session>(localDeviceID: deviceID)
+    private lazy var sessionTrust = SessionTrust(devices: trustRegistry, sessions: registry)
     /// The session whose code is on screen, or the pairing the user started.
     private var pairingSession: Session?
     private var publishedTarget: String?
@@ -1300,6 +1301,27 @@ final class PairingCoordinator: ObservableObject {
         deviceDisconnected(id, reason: "user_disconnect")
     }
 
+    /// Closes a session that has not authenticated yet. The pairing on screen ends as with Cancel, so the other device
+    /// hears it and no failure card shows.
+    private func closeWaiting(_ current: Session, reason: String) {
+        if pairingSession === current || parkedPairing?.session == ObjectIdentifier(current) { cancel() }
+        // Its last word is going out already, and nothing more is read from it.
+        guard !current.closing else { return }
+        current.dropReason = reason
+        current.ended = true
+        current.connectionTimeout?.cancel()
+        registry.remove(current)
+        dialFinished(current)
+        current.close()
+    }
+
+    /// Reset > Everything: every session ends, the waiting ones too, before the pairings go.
+    func endSessionsForReset() {
+        cancel()
+        registry.pendingSessions.forEach { closeWaiting($0, reason: "reset") }
+        for id in registry.connectedIDs { disconnect(deviceID: id) }
+    }
+
     private func setDisconnectHold(_ id: String, _ held: Bool) {
         guard held ? disconnectHold.hold(id) : disconnectHold.release(id) else { return }
         disconnectHold.save()
@@ -1329,10 +1351,11 @@ final class PairingCoordinator: ObservableObject {
         transferHistory.forget(deviceID: deviceID)
         waitingSends.forget(deviceID: deviceID)
         clearClipboardCache()
-        trustRegistry.remove(deviceID: deviceID)
+        let waiting = sessionTrust.forget(deviceID)
         protocolPins.remove(deviceID)
         lanFirstMemory.remove(deviceID)
         trustedDeviceIDs.remove(deviceID)
+        waiting.forEach { closeWaiting($0, reason: "forgotten") }
         settings.removeDevice(deviceID)
         batteryAlerts.forget(deviceID)
         focusSync.forget(deviceID)
@@ -3474,29 +3497,7 @@ final class PairingCoordinator: ObservableObject {
                 }
                 authenticateOrPrompt(current)
             case "pairing.confirm":
-                guard message.sessionId == current.id, current.pairingKey != nil,
-                      let remoteID = message.deviceId,
-                      remoteID == current.remoteDeviceID,
-                      let identityKey = message.identityKey,
-                      let proof = message.proof,
-                      let signature = message.signature else { throw PairingError.invalidMessage }
-                guard trustedIdentityKey(remoteID).map({ $0 == identityKey }) ?? true else {
-                    current.failure = .identityChanged
-                    throw PairingError.invalidMessage
-                }
-                current.failure = .codeRejected
-                guard verifyConfirmationProof(
-                        proof,
-                        key: current.pairingKey!,
-                        sessionID: current.id,
-                        deviceID: remoteID,
-                        identityKey: identityKey
-                      ),
-                      verifySignature(signature, identityKey: identityKey, data: authTranscript(current))
-                else { throw PairingError.invalidMessage }
-                current.failure = nil
-                current.remoteIdentityKey = identityKey
-                current.remoteConfirmed = true
+                try sessionTrust.takeConfirm(message, in: current, transcript: authTranscript(current))
                 publishPrompt(current)
                 completeIfConfirmed(current)
             case "pairing.cancel":
@@ -4295,6 +4296,12 @@ final class PairingCoordinator: ObservableObject {
     private func completeIfConfirmed(_ current: Session) {
         guard current.localConfirmed, current.remoteConfirmed, !current.authenticated, !current.ended else { return }
         let id = current.remoteDeviceID
+        guard sessionTrust.mayFinish(current) else {
+            current.failure = current.showedCode ? .identityChanged : .invalid
+            current.dropReason = "not_trusted"
+            current.close()
+            return
+        }
         if disconnectHold.holds(id) {
             // A dial or a tunnel already under way when the person chose Disconnect. A code confirmed here lets it back.
             guard current.token != nil || pairingSession === current else {
@@ -4824,14 +4831,6 @@ final class PairingCoordinator: ObservableObject {
 
     private func trustedIdentityKey(_ deviceID: String) -> String? {
         trustRegistry.identityKey(for: deviceID)
-    }
-
-    private func verifySignature(_ value: String, identityKey: String, data: Data) -> Bool {
-        guard let publicData = Data(base64Encoded: identityKey),
-              let signatureData = Data(base64Encoded: value),
-              let publicKey = try? P256.Signing.PublicKey(x963Representation: publicData),
-              let signature = try? P256.Signing.ECDSASignature(derRepresentation: signatureData) else { return false }
-        return publicKey.isValidSignature(signature, for: data)
     }
 
     // MARK: - Reconnect
@@ -6940,11 +6939,7 @@ final class PairingCoordinator: ObservableObject {
             settings.markAgent(current.remoteDeviceID)
             sendFeatureState(to: current)
         }
-        if trustRegistry.remember(
-            deviceID: current.remoteDeviceID,
-            name: current.peerName,
-            identityKey: identityKey
-        ) {
+        if sessionTrust.save(current) {
             trustedDeviceIDs.insert(current.remoteDeviceID)
             // Every authentication saves trust again; only a pairing is an activity. Reconnects stay out of the stream.
             if ActivityRules.recordsPairing(confirmedCode: current.token != nil, wasTrusted: wasTrusted) {
@@ -7296,6 +7291,8 @@ final class Session {
     /// (monotonic), for the two-minute timer.
     var token: String?
     var promptedAt: TimeInterval?
+    /// A pairing whose code the person checks here; without one the session is a reconnect.
+    var showedCode: Bool { token != nil }
     /// The socket connected (a dial that never did "could not connect"; one that did and got no answer "did not answer").
     var socketReady = false
     /// The other device answered `not_armed`: dial it again instead of failing.
