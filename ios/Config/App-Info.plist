@@ -36,6 +36,8 @@
 	<string>Bridgey finds your other devices on this Wi-Fi and connects to them directly, to send text, links and files.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Bridgey uses Bluetooth only while you link this device with your Android phone, so the phone shares one-time codes with it.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Bridgey takes a photo only when you choose Take photo, and sends it to the device you picked.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_bridgey._tcp</string>

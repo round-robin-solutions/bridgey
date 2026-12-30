@@ -31,6 +31,8 @@ struct SettingsView: View {
                     Toggle("Open links right away", isOn: $settings.openLinksRightAway)
                         .disabled(!settings.links)
                     Toggle("Text previews", isOn: $settings.showPreviews)
+                    Toggle("Clipboard history", isOn: $settings.clipboardHistory)
+                        .accessibilityIdentifier("settings.clipboardHistory")
                 } footer: {
                     Text("Received files are in the Files app, under On My \(UIDevice.current.localizedModel) › Bridgey.")
                 }
@@ -51,6 +53,10 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("settings.codesLink")
                         }
                     }
+                    Toggle("Notification history", isOn: $settings.alertHistory)
+                        .disabled(!settings.notifications)
+                    Toggle("Calls", isOn: $settings.callsWindow)
+                        .accessibilityIdentifier("settings.calls")
                     Toggle("Text messages", isOn: $settings.textMessages)
                         .accessibilityIdentifier("settings.textMessages")
                     Toggle("Keep conversations", isOn: $settings.keepConversations)
@@ -63,6 +69,15 @@ struct SettingsView: View {
                 Section {
                     Toggle("Screens", isOn: $settings.screens)
                         .accessibilityIdentifier("settings.screens")
+                    Toggle(isOn: $settings.shareScreen) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Share this screen")
+                            Text("Your devices can ask to see everything on it.").font(.footnote).foregroundStyle(c.on2)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.shareScreen")
+                    Toggle("Media controls", isOn: $settings.mediaControls)
+                        .accessibilityIdentifier("settings.media")
                     Toggle("Battery", isOn: $settings.battery)
                     Toggle("Find device", isOn: $settings.findDevice)
                     Toggle(isOn: $settings.connectAway) {
@@ -74,8 +89,6 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("settings.connectStatus")
                         }
                     }
-                } footer: {
-                    Text("Screens shows an Android phone or a Mac here, and controls it when that device allows.")
                 }
                 .listRowBackground(c.s1)
 
@@ -164,6 +177,7 @@ struct SettingsView: View {
         .onChange(of: settings.keepConversations) { model.applyDefaults() }
         .onChange(of: settings.screens) { model.applyDefaults() }
         .onChange(of: settings.battery) { model.applyDefaults() }
+        .onChange(of: [settings.shareScreen, settings.mediaControls, settings.callsWindow]) { model.applyDefaults() }
         .onChange(of: settings.findDevice) { model.applyDefaults() }
         .onChange(of: settings.connectAway) { model.applyDefaults() }
     }
@@ -233,16 +247,20 @@ struct DeviceSettingsView: View {
                                                    set: { model.setScreen(device, on: $0) }))
                         .disabled(!settings.screens)
                 }
+                if ShareLane.of(platform: device.platform) != nil {
+                    Toggle("Share this screen", isOn: Binding(get: { settings.shareScreen && !settings.shareScreenOff.contains(device.id) },
+                                                              set: { model.setShareScreen(device, on: $0) }))
+                        .disabled(!settings.shareScreen)
+                }
             } footer: {
                 Text("Turned off here, \(device.name) can’t send you that, and you can’t send it there.")
             }
             .listRowBackground(c.s1)
-            if device.pingReady {
-                Section {
-                    Button("Ping \(device.name)") { model.ping(device) }
-                }
-                .listRowBackground(c.s1)
+            Section {
+                if device.pingReady { Button("Ping \(device.name)") { model.ping(device) } }
+                ConnectButton(device: device)
             }
+            .listRowBackground(c.s1)
             Section {
                 Button("Forget \(device.name)", role: .destructive) { confirmForget = true }
             }
@@ -289,7 +307,7 @@ struct AboutView: View {
                 limit("bolt.horizontal", "Bridgey connects while it’s open. iOS pauses it soon after you leave, and it reconnects when you come back.")
                 limit("doc.on.clipboard", "iOS lets apps read the clipboard only when you paste, so sending it takes a tap on Paste.")
                 limit("folder", "Files you receive are in the Files app, under On My \(UIDevice.current.localizedModel) › Bridgey.")
-                limit("hand.raised", "Other devices can’t see or control this \(UIDevice.current.localizedModel). iOS doesn’t allow it.")
+                limit("hand.raised", "Other devices can’t control this \(UIDevice.current.localizedModel). iOS doesn’t allow it.")
                 limit("bell.badge", "Your Android phone’s notifications, messages and calls show while Bridgey is open.")
                 limit("play.slash", "iOS doesn’t let apps control what other apps play, so your other devices can’t control media here.")
             }

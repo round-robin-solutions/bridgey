@@ -1,7 +1,8 @@
 // Settings every target shares. scripts/rr/build-ios.sh passes the version and build number for CI and release
 // builds; a local build is "<next>-dev", build 1.
 
-// The edition's identifiers (rr-edition.properties EDITION_APP_ID). The Share extension adds ".share".
+// The edition's identifiers (rr-edition.properties EDITION_APP_ID). The Share extension adds ".share",
+// the broadcast extension ".broadcast" (Edition.broadcastExtensionID).
 BRIDGEY_BUNDLE_ID = in.roundrobin.bridgey
 BRIDGEY_APP_GROUP = group.in.roundrobin.bridgey
 // Prefixed with the team ID when signed; KeychainStore falls back to the app's own Keychain without it.

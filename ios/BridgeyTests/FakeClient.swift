@@ -80,6 +80,8 @@ final class FakeClient: CoreClient {
     func setPresence(state: Int32, idleSeconds: UInt32) throws { _ = try record("presence \(state)") }
     func setConnect(_ on: Bool, controlURL: String?) throws { _ = try record("connect \(on) \(controlURL ?? "-")") }
     func setLinksOpen(_ on: Bool) throws { _ = try record("linksOpen \(on)") }
+    func hold(_ deviceID: String, on: Bool) throws { _ = try record("hold \(deviceID) \(on)") }
+    func setMediaViewer(_ on: Bool) throws { _ = try record("mediaViewer \(on)") }
 }
 
 final class FakeSystem: SystemServices {

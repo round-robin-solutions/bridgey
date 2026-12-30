@@ -3,7 +3,7 @@
 #
 #  1. bridgey_core (rust/client, without its own DNS-SD) for iOS devices (arm64) and the simulator (arm64), and
 #     ios/Frameworks/BridgeyCore.xcframework from the two.
-#  2. The app, its Share extension and the tests, built once for the simulator.
+#  2. The app, its Share and broadcast extensions and the tests, built once for the simulator.
 #  3. On a throwaway iPhone simulator: the unit tests, then the UI tests, which pair with two scripted Bridgey peers
 #     (rust/client/examples/peer.rs) running on this Mac, one as an Android phone (--phone) and one as a Mac (--mac):
 #     text both ways, the phone's and the Mac's screens, messages, files, notifications and calls; and light and
@@ -306,7 +306,7 @@ if [ "$UI_TESTS" = 1 ]; then
     FAILED="$FAILED peer"
   fi
   # The screen tests' touches reached the peers' simulated phone and Mac.
-  for check in "phone touch" "mac button"; do
+  for check in "phone touch" "phone text" "mac button"; do
     set -- $check
     if grep '"sim_input"' "$LOGS/peer-$1.log" | grep -q "\"op\":\"$2\""; then
       echo "peer $1 received: $2"
@@ -347,6 +347,7 @@ if [ "$DEVICE" = 1 ]; then
     -destination 'generic/platform=iOS' -derivedDataPath "$BUILD" CODE_SIGNING_ALLOWED=NO $VERSION_SETTINGS
   APP="$BUILD/Build/Products/Release-iphoneos/Bridgey.app"
   [ -d "$APP/PlugIns/BridgeyShare.appex" ] || die "the Share extension is missing from the device build"
+  [ -d "$APP/PlugIns/BridgeyBroadcast.appex" ] || die "the broadcast extension is missing from the device build"
   /usr/libexec/PlistBuddy -c "Print :BridgeyVersionName" "$APP/Info.plist"
   ls -la "$APP/Bridgey" | awk '{print "app binary:", $5, "bytes"}'
 fi

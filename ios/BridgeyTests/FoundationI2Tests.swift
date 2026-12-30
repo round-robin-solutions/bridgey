@@ -39,7 +39,7 @@ final class FoundationI2Tests: XCTestCase {
         XCTAssertTrue(client.calls.contains("feature \(Self.phone) screen_draft1 true"))
         XCTAssertTrue(client.calls.contains("feature \(Self.phone) phone_control_draft1 true"))
         XCTAssertTrue(client.calls.contains("feature \(Self.mac) screen_control_draft1 true"))
-        // A Mac would read screen_draft1 as "this phone shares its screen", and a PC gets no screen key at all.
+        // A Mac would read screen_draft1 as "this phone shares its screen", which is off until turned on.
         XCTAssertFalse(client.calls.contains("feature \(Self.mac) screen_draft1 true"))
         XCTAssertFalse(client.calls.contains("feature \(Self.phone) screen_control_draft1 true"))
         XCTAssertFalse(client.calls.contains { $0.hasPrefix("feature \(Self.pc) screen") && $0.hasSuffix("true") })
@@ -61,12 +61,60 @@ final class FoundationI2Tests: XCTestCase {
         XCTAssertTrue(client.calls.contains("feature \(Self.phone) phone_control_draft1 false"))
     }
 
-    func testNoKeyEverOffersThisDeviceAsAScreenSourceOrInputHost() {
-        for platform in ["android", "macos", "windows", "linux", "ios", nil] as [String?] {
-            let keys = ScreenRoles.keys(platform: platform, wanted: true)
+    /// Viewing never offers this device's screen, sharing never asks for another's, and nobody is told it can be controlled.
+    func testEachRoleHasItsOwnKeyOnEachPlatform() {
+        func on(_ platform: String?, view: Bool, share: Bool) -> Set<String> {
+            let keys = ScreenRoles.keys(platform: platform, view: view, share: share)
             XCTAssertEqual(Set(keys.keys), Set(ScreenRoles.keys))
-            XCTAssertFalse(keys.contains { $0.value } && platform != "android" && platform != "macos")
+            return Set(keys.filter { $0.value }.keys)
         }
+        XCTAssertEqual(on("android", view: true, share: false), [ScreenRoles.phoneScreen, ScreenRoles.phoneControl])
+        XCTAssertEqual(on("android", view: false, share: true), [ScreenRoles.macScreen])
+        XCTAssertEqual(on("macos", view: true, share: false), [ScreenRoles.macScreen])
+        for computer in ["macos", "windows", "linux"] {
+            XCTAssertEqual(on(computer, view: false, share: true), [ScreenRoles.phoneScreen])
+            XCTAssertFalse(on(computer, view: true, share: true).contains(ScreenRoles.phoneControl))
+        }
+        for other in ["ios", "cli", nil] as [String?] { XCTAssertTrue(on(other, view: true, share: true).isEmpty) }
+    }
+
+    func testSharingThisScreenIsOffUntilTurnedOnAndFollowsEachDevicesSwitch() {
+        XCTAssertFalse(client.calls.contains { $0.hasPrefix("phone 7") })
+        settings.shareScreen = true
+        model.applyDefaults()
+        XCTAssertTrue(client.calls.contains("feature \(Self.pc) screen_draft1 true"))
+        XCTAssertTrue(client.calls.contains("feature \(Self.phone) screen_control_draft1 true"))
+        let lanes = client.phoneCommands.filter { $0.area == .share }.reduce(into: [String: String]()) { $0[$1.deviceID] = $1.command["lane"] as? String }
+        XCTAssertEqual(lanes, [Self.mac: "phone", Self.pc: "phone", Self.phone: "display"])
+        model.setShareScreen(device(Self.mac), on: false)
+        XCTAssertTrue(client.calls.contains("feature \(Self.mac) screen_draft1 false"))
+        XCTAssertEqual(client.phoneCommands.last { $0.area == .share }?.command["lane"] as? String, "off")
+    }
+
+    func testAComputersPlayerAndThePhonesCallsAreOffUntilTurnedOn() {
+        XCTAssertTrue(client.calls.contains("mediaViewer true"))
+        settings.mediaControls = true
+        settings.callsWindow = true
+        model.applyDefaults()
+        XCTAssertTrue(client.calls.contains("feature \(Self.mac) media true"))
+        XCTAssertFalse(client.calls.contains("feature \(Self.phone) media true"), "a phone shows its player to Macs only")
+        XCTAssertTrue(client.calls.contains("feature \(Self.phone) dialer_draft1 true"))
+        XCTAssertFalse(client.calls.contains("feature \(Self.mac) dialer_draft1 true"))
+    }
+
+    func testDisconnectKeepsADeviceOffAlsoAfterARestart() {
+        model.setConnected(device(Self.mac), false)
+        XCTAssertEqual(client.calls.last, "hold \(Self.mac) true")
+        model.stop()
+        client.calls = []
+        model.start()
+        let hold = client.calls.firstIndex(of: "hold \(Self.mac) true"), feature = client.calls.firstIndex { $0.hasPrefix("feature") }
+        XCTAssertLessThan(hold ?? .max, feature ?? 0, "before anything else")
+        model.setConnected(device(Self.mac), true)
+        XCTAssertEqual(client.calls.last, "hold \(Self.mac) false")
+    }
+
+    func testNoDefaultOffersInputOrAScreen() {
         XCTAssertFalse(model.featureDefaults.contains { $0.0 == "remote_input_draft1" })
         XCTAssertFalse(model.featureDefaults.contains { $0.0.hasPrefix("screen") })
     }

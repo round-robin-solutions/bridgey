@@ -48,6 +48,9 @@ public sealed partial class DeviceItem(MainViewModel owner, string id) : Observa
     /// </summary>
     public bool MayBePhone => Platform is null or "" or "android";
 
+    /// <summary>An iPhone or iPad shares its screen as a phone does (view only), and does nothing else a phone does here.</summary>
+    public bool MayShareScreen => MayBePhone || Platform == "ios";
+
     public bool IsConnected
     {
         get => _connected;

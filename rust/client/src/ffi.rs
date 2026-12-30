@@ -138,6 +138,10 @@ pub enum BridgeyEventKind {
     Screen = 35,
     /// A Mac's screen (BRIDGEY_PHONE_AREA_DISPLAY), as Sms.
     Display = 36,
+    /// This device's own screen on another device (BRIDGEY_PHONE_AREA_SHARE), as Sms.
+    Share = 38,
+    /// What plays on a computer (BRIDGEY_PHONE_AREA_MEDIA), as Sms.
+    Media = 39,
 }
 
 /// Which of the phone's own features a `bridgey_phone` command is for.
@@ -154,6 +158,11 @@ pub enum BridgeyPhoneArea {
     Screen = 4,
     /// A Mac's screen and control of it (`screen_control_draft1`): this device as the viewer and controller.
     Display = 5,
+    /// This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android
+    /// phone): this device as the source, view only. Frames go through bridgey_share_frame.
+    Share = 7,
+    /// What plays on a computer, and control of it (`media`); see bridgey_set_media_viewer.
+    Media = 8,
 }
 
 /// Bytes owned by the library: UTF-8, NUL-terminated for convenience, `len` without the NUL. `ptr` is NULL when
@@ -383,6 +392,8 @@ fn to_c(event: Event) -> BridgeyEvent {
                 crate::phone::Area::PhoneFiles => K::PhoneFiles,
                 crate::phone::Area::Screen => K::Screen,
                 crate::phone::Area::Display => K::Display,
+                crate::phone::Area::Share => K::Share,
+                crate::phone::Area::Media => K::Media,
             };
             (kind, 0, id, Some(device_id), Some(what), Some(json), None)
         }
@@ -1042,6 +1053,8 @@ pub unsafe extern "C" fn bridgey_phone(handle: u64, area: u32, device_id: *const
             3 => crate::phone::Area::PhoneFiles,
             4 => crate::phone::Area::Screen,
             5 => crate::phone::Area::Display,
+            7 => crate::phone::Area::Share,
+            8 => crate::phone::Area::Media,
             _ => return give(crate::phone::error("invalid").to_string()),
         };
         let (Ok(Some(id)), Ok(Some(command))) = (arg(device_id), arg(command)) else { return give(crate::phone::error("invalid").to_string()) };
@@ -1086,6 +1099,71 @@ pub unsafe extern "C" fn bridgey_screen_frame(handle: u64, stream: u64, timeout_
     })
 }
 
+/// Sends one frame of this device's own screen on a stream it started (the id of a BRIDGEY_EVENT_KIND_SHARE `started`
+/// event): one H.264 access unit in Annex B, at most 2 MiB; a key frame (`key` 1) starts with its SPS and PPS.
+/// `capture_micros` is the host's capture clock (only differences mean anything) and `age_ms` how long ago the picture was
+/// captured. Frames never go through bridgey_phone. The bytes are copied before it returns.
+/// Returns 1 when it went; 0 when it was left out to keep up with the link or while a key frame is awaited (a `keyframe`
+/// event asks for one); `BRIDGEY_ERR_NOT_CONNECTED` once the stream has ended.
+///
+/// # Safety
+/// `data` is valid for `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_share_frame(handle: u64, stream: u64, data: *const u8, len: usize, key: u8, capture_micros: i64, age_ms: u32) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        if data.is_null() || len == 0 {
+            return BRIDGEY_ERR_INVALID_ARGUMENT;
+        }
+        match c.share_frame(stream, std::slice::from_raw_parts(data, len), key != 0, capture_micros, age_ms) {
+            Ok(sent) => i32::from(sent),
+            Err(crate::share::FrameError::Invalid) => BRIDGEY_ERR_INVALID_ARGUMENT,
+            Err(crate::share::FrameError::Ended) => BRIDGEY_ERR_NOT_CONNECTED,
+        }
+    })
+}
+
+/// Keeps a trusted device off (`on` 1) until it is let go (0): its session closes, this end stops dialling it and refuses a
+/// session it starts. In memory only: a host that keeps it across starts calls it again right after bridgey_client_new.
+///
+/// # Safety
+/// `device_id` is a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_hold(handle: u64, device_id: *const c_char, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        let Ok(Some(id)) = arg(device_id) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
+        c.hold(id, on != 0).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// Offers only these features (`keys`, comma-separated feature keys), whatever the switches say; NULL lifts it. An iOS
+/// broadcast extension's session shares the screen and nothing else.
+///
+/// # Safety
+/// `keys` is NULL or a NUL-terminated string valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn bridgey_set_features_only(handle: u64, keys: *const c_char) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        let Ok(keys) = arg(keys) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
+        let list: Option<Vec<&str>> = keys.map(|k| k.split(',').map(str::trim).filter(|k| !k.is_empty()).collect());
+        c.set_features_only(list.as_deref());
+        BRIDGEY_OK
+    })
+}
+
+/// This device shows and controls what plays on computers and has no player of its own to offer (1), as on iOS. Off (0) by
+/// default: `media` then offers this device's player (bridgey_set_media_state).
+#[no_mangle]
+pub extern "C" fn bridgey_set_media_viewer(handle: u64, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.set_media_viewer(on != 0);
+        BRIDGEY_OK
+    })
+}
+
 /// Copies `len` bytes into the buffer a storage `load` callback was given.
 ///
 /// # Safety
@@ -1124,5 +1202,16 @@ pub unsafe extern "C" fn bridgey_send_as_phone_for_tests(handle: u64, device_id:
         let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
         let (Ok(Some(id)), Ok(Some(kind)), Ok(Some(json))) = (arg(device_id), arg(kind), arg(json)) else { return BRIDGEY_ERR_INVALID_ARGUMENT };
         c.send_as_phone_for_tests(id, kind, json).map(|_| BRIDGEY_OK).unwrap_or_else(code)
+    })
+}
+
+/// Tests only, never called by an app: 0 stops local network connections and closes the current ones, so a session can only
+/// come up over a Connect away from home tunnel; 1 allows them again.
+#[no_mangle]
+pub extern "C" fn bridgey_set_lan_for_tests(handle: u64, on: u8) -> i32 {
+    guard(|| {
+        let Some(c) = client(handle) else { return BRIDGEY_ERR_STOPPED };
+        c.set_lan_for_tests(on != 0);
+        BRIDGEY_OK
     })
 }

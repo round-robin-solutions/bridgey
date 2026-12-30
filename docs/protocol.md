@@ -1163,6 +1163,11 @@ the decisions are in [screen-control-decision.md](screen-control-decision.md). W
 stream shares the session instead of using a second connection, how it adapts to the link and what it
 measured: [screen-sharing.md](screen-sharing.md).
 
+An iPhone or iPad is the same kind of source to a computer: it sets the key while Share this screen is on for that device and sends
+the messages below as a phone does, with no `mode`, no control object and never `phone_control_draft1`, because iOS lets no
+app put touches into another. To an Android phone it is a source of `screen_control_draft1`, with `control` `false` and
+no `inputHost`. How it captures and why its broadcast extension has a session of its own: [ios.md](ios.md).
+
 **Negotiation.** `features.update` gains the boolean key `screen_draft1`. The phone sets it when
 "Share screen with other devices" is on for that Mac (off by default; a global switch with per-Mac choices, like
 the phone's other features). The Mac sets it when its "Show phone screens" switch is on (off by

@@ -29,10 +29,18 @@ struct DeviceItem: Identifiable, Equatable {
 
     var isPhone: Bool { platform == "android" }
     var isMac: Bool { platform == "macos" }
+    /// Its player can be shown here (iOS has none of its own to offer).
+    var isComputer: Bool { ["macos", "windows", "linux"].contains(platform) }
 
     /// Where its screen comes from: an Android phone's (screen_draft1) or a Mac's (screen_control_draft1). Nil for
     /// anything else: iOS views screens, and only phones and Macs share theirs with it.
     var screenArea: PhoneArea? { ScreenRoles.area(platform: platform) }
+    /// It shows this device's screen when asked to: its viewer is on, and sharing is on here.
+    var shareReady: Bool { ShareLane.of(platform: platform).map { both($0.feature) } ?? false }
+    /// It takes whole folders.
+    var foldersReady: Bool { filesReady && (remote?["folders_draft1"] == true || remote?["folders_receive_draft1"] == true) }
+    /// The phone lets this device place calls and look up its contacts and recent calls.
+    var callsReady: Bool { isPhone && both("dialer_draft1") }
     /// Its screen can be asked for now: the key on at both ends. The phone or Mac still decides at the request.
     var screenReady: Bool {
         switch screenArea {
@@ -56,18 +64,19 @@ struct BatteryLevel: Equatable {
     var charging: Bool
 }
 
-/// The screen keys this device sends a paired device. The same key means different things to different apps, so
-/// they depend on its platform: an Android phone reads `screen_draft1` (with `phone_control_draft1`) as "this device
-/// wants to see and control my screen", while a Mac reads it as "this phone shares its screen". A Mac reads
-/// `screen_control_draft1` as "this device wants to see my screen", and an Android phone reads that as "this Mac
-/// shares its screen". So iOS sends each device only the viewer key it reads that way, never a source or input host
-/// key, and other apps never offer to view or control an iPhone or iPad.
+/// The screen keys this device sends a paired device. The same key means different things to different apps, so they depend
+/// on its platform. `screen_draft1` is "I want to see your screen" to an Android phone and "I share my screen" to a computer;
+/// `screen_control_draft1` is "I want to see your screen" to a Mac and "I share my screen" to an Android phone. So viewing
+/// and sharing each have their own key for each platform, and one never offers the other. `phone_control_draft1` goes only
+/// to an Android phone, as its controller: to a computer it would say that this device can be controlled, which iOS doesn't
+/// allow.
 enum ScreenRoles {
     static let phoneScreen = "screen_draft1"
     static let phoneControl = "phone_control_draft1"
     static let macScreen = "screen_control_draft1"
     static let keys = [phoneScreen, phoneControl, macScreen]
 
+    /// Where the device's own screen comes from.
     static func area(platform: String?) -> PhoneArea? {
         switch platform {
         case "android": .screen
@@ -76,13 +85,13 @@ enum ScreenRoles {
         }
     }
 
-    /// The keys for a device: on only for the viewer role that platform understands, and only when wanted.
-    static func keys(platform: String?, wanted: Bool) -> [String: Bool] {
-        let area = area(platform: platform)
+    /// `view`: this device wants to see that one's screen. `share`: it lets that one ask for its own.
+    static func keys(platform: String?, view: Bool, share: Bool) -> [String: Bool] {
+        let area = area(platform: platform), lane = ShareLane.of(platform: platform)
         return [
-            phoneScreen: wanted && area == .screen,
-            phoneControl: wanted && area == .screen,
-            macScreen: wanted && area == .display,
+            phoneScreen: (view && area == .screen) || (share && lane == .phone),
+            phoneControl: view && area == .screen,
+            macScreen: (view && area == .display) || (share && lane == .display),
         ]
     }
 }
@@ -155,8 +164,39 @@ struct TransferItem: Identifiable, Equatable {
     var incoming: Bool
     var bytes: UInt64 = 0
     var total: UInt64 = 0
+    /// Files sent together share one card.
+    var batch: UUID?
 
     var fraction: Double { total == 0 ? 0 : min(1, Double(bytes) / Double(total)) }
+}
+
+/// Files sent together, for as long as one of them is on its way.
+struct SendBatch: Equatable {
+    var deviceName: String
+    var total: Int
+    var finished = 0
+}
+
+/// Things that go to a device when it is back.
+struct WaitingGroup: Identifiable, Equatable {
+    var deviceID: String
+    var deviceName: String
+    var items: [OutboxItem]
+    var id: String { deviceID }
+}
+
+/// A whole folder on its way to a device.
+struct FolderSend: Identifiable, Equatable {
+    let id: String
+    var deviceID: String
+    var deviceName: String
+    var name: String
+    var files = 0
+    var done = 0
+    var bytes: Int64 = 0
+    var total: Int64 = 0
+
+    var fraction: Double { total > 0 ? min(1, Double(bytes) / Double(total)) : 0 }
 }
 
 /// One row of the activity stream, newest first.
@@ -170,6 +210,8 @@ struct ActivityItem: Identifiable, Equatable, Codable {
     var direction: Direction
     var kind: Kind
     var deviceName: String
+    /// Missing in rows kept by older versions.
+    var deviceID: String?
     /// The text, the link, or the file's name.
     var value: String
     /// A received file's name in the Files folder.
@@ -180,7 +222,7 @@ struct ActivityItem: Identifiable, Equatable, Codable {
     /// The library's request or transfer ID while it is under way.
     var request: UInt64?
 
-    enum CodingKeys: String, CodingKey { case id, date, direction, kind, deviceName, value, savedName, outcome, detail }
+    enum CodingKeys: String, CodingKey { case id, date, direction, kind, deviceName, deviceID, value, savedName, outcome, detail }
 }
 
 extension ByteCountFormatter {

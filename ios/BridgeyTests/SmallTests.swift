@@ -55,7 +55,29 @@ final class KeychainStoreTests: XCTestCase {
     }
 }
 
+/// Security review 1.0, I8: an extension never writes the pairing data back.
+final class ReadOnlyStoreTests: XCTestCase {
+    func testWritesStayInTheExtension() throws {
+        let keychain = MemorySecretStore()
+        try keychain.store("trust", Data("app".utf8))
+        let store = ReadOnlyStore(keychain)
+        XCTAssertEqual(try store.load("trust"), Data("app".utf8))
+        try store.store("trust", Data("extension".utf8))
+        XCTAssertEqual(try store.load("trust"), Data("extension".utf8))
+        try store.remove("trust")
+        XCTAssertNil(try store.load("trust"))
+        XCTAssertEqual(try keychain.load("trust"), Data("app".utf8))
+    }
+}
+
 final class OutboxTests: XCTestCase {
+    func testThingsWaitForADayAtMost() throws {
+        let old = OutboxItem(deviceID: "d", deviceName: "Mac", kind: .text, value: "old", created: Date().addingTimeInterval(-Outbox.lifetime - 1))
+        try Outbox.add(old)
+        XCTAssertFalse(Outbox.items().contains { $0.id == old.id })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Outbox.directory.appendingPathComponent(old.id.uuidString).path))
+    }
+
     func testItemsRoundTripWithTheirFiles() throws {
         let source = FileManager.default.temporaryDirectory.appendingPathComponent("outbox-\(UUID().uuidString).txt")
         try Data("queued".utf8).write(to: source)

@@ -252,6 +252,8 @@ pub enum Command {
     SendFile(OutgoingFile),
     CancelFile(u64),
     Link { url: String, request_id: String, open: bool },
+    /// A media command for the other device's player (media.rs).
+    Media { action: String, value: String, request_id: String },
     /// Any other encrypted message (battery, find, ...): `plaintext` becomes the AES-GCM payload.
     Encrypted { kind: &'static str, plaintext: Vec<u8>, message_id: String },
     /// An outer-only answer that echoes the request's message ID (`calls.started` and its siblings).
@@ -315,6 +317,10 @@ impl Handle {
     }
     pub fn send_link(&self, url: String, request_id: String, open: bool) -> bool {
         self.tx.try_send(Command::Link { url, request_id, open }).is_ok()
+    }
+    /// A command for the other device's player (`quick.request` media), numbered with this session's quick actions.
+    pub fn send_media(&self, action: String, value: String, request_id: String) -> bool {
+        self.tx.try_send(Command::Media { action, value, request_id }).is_ok()
     }
     /// Queues an encrypted message, or false when the queue is full or the session ended.
     pub fn send_encrypted(&self, kind: &'static str, plaintext: Vec<u8>, message_id: String) -> bool {
@@ -842,6 +848,14 @@ impl Session {
                     "sequence": self.quick_sequence,
                 });
                 self.encrypted("quick.request", request.to_string().as_bytes(), crypto::uuid4()).await
+            }
+            Command::Media { action, value, request_id } => {
+                if !self.st.authenticated {
+                    return Step::Continue;
+                }
+                self.quick_sequence += 1;
+                let request = crate::quick::request_payload(&request_id, "media", &action, &value, self.quick_sequence as u64);
+                self.encrypted("quick.request", request.as_bytes(), crypto::uuid4()).await
             }
         }
     }
@@ -2447,7 +2461,7 @@ mod tests {
         let session = include_str!("session.rs");
         let client = include_str!("client.rs");
         // The phone's own features (phone.rs), each in its own module.
-        let areas = [include_str!("sms.rs"), include_str!("calls.rs"), include_str!("phone_files.rs"), include_str!("screen.rs"), include_str!("display.rs")];
+        let areas = [include_str!("sms.rs"), include_str!("calls.rs"), include_str!("phone_files.rs"), include_str!("screen.rs"), include_str!("display.rs"), include_str!("share.rs"), include_str!("media.rs")];
         let mut code = format!("{}{}", &session[..session.find("#[cfg(test)]\nmod tests").unwrap()], client.split("#[cfg(test)]\nmod tests").next().unwrap());
         for area in areas {
             code.push_str(area.split("#[cfg(test)]\nmod tests").next().unwrap());

@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ couldn’t place the call." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось позвонить через %@."
+          }
+        }
+      }
+    },
     "%@ couldn’t share its screen." : {
       "localizations" : {
         "ru" : {
@@ -101,6 +111,26 @@
         }
       }
     },
+    "%@ didn’t do that." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ не выполнил команду."
+          }
+        }
+      }
+    },
+    "%@ didn’t open your screen." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На %@ не открыли ваш экран."
+          }
+        }
+      }
+    },
     "%@ disconnected." : {
       "localizations" : {
         "ru" : {
@@ -169,6 +199,16 @@
         }
       }
     },
+    "%@ doesn’t take folders." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ не принимает папки."
+          }
+        }
+      }
+    },
     "%@ free" : {
       "localizations" : {
         "ru" : {
@@ -195,6 +235,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "На %@ сейчас нет сотовой связи."
+          }
+        }
+      }
+    },
+    "%@ has no SIM to call with." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В %@ нет SIM-карты для звонка."
           }
         }
       }
@@ -343,6 +393,16 @@
         }
       }
     },
+    "%@ sees this screen" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ видит этот экран"
+          }
+        }
+      }
+    },
     "%@ stopped sharing its screen with this %@." : {
       "localizations" : {
         "en-GB" : {
@@ -359,12 +419,32 @@
         }
       }
     },
+    "%@ stopped showing your screen." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ больше не показывает ваш экран."
+          }
+        }
+      }
+    },
     "%@ wants to pair" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ хочет связаться"
+          }
+        }
+      }
+    },
+    "%@ wants to see this screen" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ хочет видеть этот экран"
           }
         }
       }
@@ -421,6 +501,22 @@
         }
       }
     },
+    "%lld of %lld couldn’t be read." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld couldn’t be read."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать: %1$lld из %2$lld."
+          }
+        }
+      }
+    },
     "%lld of %lld didn’t arrive." : {
       "localizations" : {
         "en-GB" : {
@@ -437,6 +533,22 @@
         }
       }
     },
+    "%lld of %lld files arrived." : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld files arrived."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дошло файлов: %1$lld из %2$lld."
+          }
+        }
+      }
+    },
     "%lld of %lld files, %@ of %@" : {
       "localizations" : {
         "en-GB" : {
@@ -449,6 +561,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld из %2$lld файлов, %3$@ из %4$@"
+          }
+        }
+      }
+    },
+    "%lld of %lld sent" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld sent"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправлено %1$lld из %2$lld"
           }
         }
       }
@@ -724,6 +852,16 @@
         }
       }
     },
+    "Bridgey couldn’t reach %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bridgey не удалось связаться с %@."
+          }
+        }
+      }
+    },
     "Bridgey couldn’t reach %@. Check you’re on the same Wi-Fi." : {
       "localizations" : {
         "ru" : {
@@ -804,6 +942,36 @@
         }
       }
     },
+    "Call %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позвонить: %@"
+          }
+        }
+      }
+    },
+    "Call emergency numbers from your phone." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В экстренные службы звоните с телефона."
+          }
+        }
+      }
+    },
+    "Call from" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позвонить с"
+          }
+        }
+      }
+    },
     "Call in progress" : {
       "localizations" : {
         "ru" : {
@@ -830,6 +998,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Проверка звонка на %@"
+          }
+        }
+      }
+    },
+    "Calling from %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок с %@"
+          }
+        }
+      }
+    },
+    "Calls" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонки"
+          }
+        }
+      }
+    },
+    "Calls from %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонит с %@."
           }
         }
       }
@@ -894,6 +1092,16 @@
         }
       }
     },
+    "Clear" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистить"
+          }
+        }
+      }
+    },
     "Clears it on %@ too." : {
       "localizations" : {
         "ru" : {
@@ -910,6 +1118,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Буфер обмена"
+          }
+        }
+      }
+    },
+    "Clipboard history" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История буфера обмена"
           }
         }
       }
@@ -966,6 +1184,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Коды из сообщений"
+          }
+        }
+      }
+    },
+    "Confirm the call on %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подтвердите звонок на %@"
+          }
+        }
+      }
+    },
+    "Connect" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключить"
           }
         }
       }
@@ -1166,6 +1404,56 @@
         }
       }
     },
+    "Delete" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить"
+          }
+        }
+      }
+    },
+    "Delete all" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить всё"
+          }
+        }
+      }
+    },
+    "Delete every clip?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить все записи?"
+          }
+        }
+      }
+    },
+    "Delete every notification?" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить все уведомления?"
+          }
+        }
+      }
+    },
+    "Deleted" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалено"
+          }
+        }
+      }
+    },
     "Delivered" : {
       "localizations" : {
         "ru" : {
@@ -1212,6 +1500,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить"
+          }
+        }
+      }
+    },
+    "Disconnect" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключить"
           }
         }
       }
@@ -1412,6 +1710,16 @@
         }
       }
     },
+    "Folder" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Папка"
+          }
+        }
+      }
+    },
     "For a device that doesn’t appear above. It’s in Bridgey’s settings on that device." : {
       "localizations" : {
         "ru" : {
@@ -1552,6 +1860,16 @@
         }
       }
     },
+    "History" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История"
+          }
+        }
+      }
+    },
     "Home" : {
       "localizations" : {
         "ru" : {
@@ -1634,6 +1952,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Хранить переписки"
+          }
+        }
+      }
+    },
+    "Keep new clips" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранять новые записи"
+          }
+        }
+      }
+    },
+    "Keep notifications" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранять уведомления"
+          }
+        }
+      }
+    },
+    "Keep text you send and receive for 7 days, on this device only." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хранить отправленный и полученный текст 7 дней, только на этом устройстве."
+          }
+        }
+      }
+    },
+    "Keep your phone’s notifications for 7 days, on this device only." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хранить уведомления телефона 7 дней, только на этом устройстве."
           }
         }
       }
@@ -1784,12 +2142,32 @@
         }
       }
     },
+    "Media controls" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Управление медиа"
+          }
+        }
+      }
+    },
     "Messages" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сообщения"
+          }
+        }
+      }
+    },
+    "More" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ещё"
           }
         }
       }
@@ -1824,6 +2202,16 @@
         }
       }
     },
+    "Next" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующий"
+          }
+        }
+      }
+    },
     "Next, iOS asks whether Bridgey may find devices on your local network. Choose Allow." : {
       "localizations" : {
         "ru" : {
@@ -1840,6 +2228,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Нет ответа."
+          }
+        }
+      }
+    },
+    "No clips yet." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записей пока нет."
           }
         }
       }
@@ -1874,12 +2272,32 @@
         }
       }
     },
+    "No notifications yet." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомлений пока нет."
+          }
+        }
+      }
+    },
     "No photos or videos." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Фото и видео нет."
+          }
+        }
+      }
+    },
+    "No recent calls." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Недавних звонков нет."
           }
         }
       }
@@ -1964,12 +2382,42 @@
         }
       }
     },
+    "Nothing found." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не найдено."
+          }
+        }
+      }
+    },
     "Nothing recent." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ничего недавнего."
+          }
+        }
+      }
+    },
+    "Notification history" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История уведомлений"
+          }
+        }
+      }
+    },
+    "Notifications" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомления"
           }
         }
       }
@@ -2124,6 +2572,22 @@
         }
       }
     },
+    "Open See screen for this %@ on %@" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open See screen for this %1$@ on %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте «Смотреть экран» для этого %1$@ на %2$@"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "localizations" : {
         "ru" : {
@@ -2154,12 +2618,12 @@
         }
       }
     },
-    "Other devices can’t see or control this %@. iOS doesn’t allow it." : {
+    "Other devices can’t control this %@. iOS doesn’t allow it." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Другие устройства не могут видеть этот %@ и управлять им. iOS этого не позволяет."
+            "value" : "Другие устройства не могут управлять этим %@: iOS этого не разрешает."
           }
         }
       }
@@ -2244,6 +2708,26 @@
         }
       }
     },
+    "Pause" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пауза"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приостановлено"
+          }
+        }
+      }
+    },
     "Phone call on %@" : {
       "localizations" : {
         "ru" : {
@@ -2270,6 +2754,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Память телефона"
+          }
+        }
+      }
+    },
+    "Photos" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Фото"
           }
         }
       }
@@ -2314,6 +2808,16 @@
         }
       }
     },
+    "Pin" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закрепить"
+          }
+        }
+      }
+    },
     "Ping" : {
       "localizations" : {
         "ru" : {
@@ -2334,6 +2838,36 @@
         }
       }
     },
+    "Pinned" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закреплено"
+          }
+        }
+      }
+    },
+    "Play" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Воспроизвести"
+          }
+        }
+      }
+    },
+    "Position" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позиция"
+          }
+        }
+      }
+    },
     "Preparing on %@" : {
       "localizations" : {
         "ru" : {
@@ -2344,12 +2878,32 @@
         }
       }
     },
+    "Previous" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Предыдущий"
+          }
+        }
+      }
+    },
     "Privacy and security" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Конфиденциальность и безопасность"
+          }
+        }
+      }
+    },
+    "Private number" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрытый номер"
           }
         }
       }
@@ -2464,6 +3018,52 @@
         }
       }
     },
+    "Sending %lld files to %@" : {
+      "localizations" : {
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sending %1$lld files to %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправка файлов на %2$@: %1$lld"
+          }
+        }
+      }
+    },
+    "Share screen" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать экран"
+          }
+        }
+      }
+    },
+    "Share screen with %@" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать экран на %@"
+          }
+        }
+      }
+    },
+    "Share this screen" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать этот экран"
+          }
+        }
+      }
+    },
     "SIM %lld" : {
       "localizations" : {
         "ru" : {
@@ -2500,16 +3100,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Экраны"
-          }
-        }
-      }
-    },
-    "Screens shows an Android phone or a Mac here, and controls it when that device allows." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«Экраны» показывают здесь телефон Android или Mac и позволяют управлять ими, если то устройство разрешает."
           }
         }
       }
@@ -2844,6 +3434,26 @@
         }
       }
     },
+    "Start sharing" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать показ"
+          }
+        }
+      }
+    },
+    "Start sharing from Bridgey." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начните показ экрана в Bridgey."
+          }
+        }
+      }
+    },
     "Starting" : {
       "localizations" : {
         "ru" : {
@@ -2884,6 +3494,16 @@
         }
       }
     },
+    "Stop sharing" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остановить показ"
+          }
+        }
+      }
+    },
     "Stopped on %@." : {
       "localizations" : {
         "ru" : {
@@ -2920,6 +3540,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Прекращает показ этого экрана."
+          }
+        }
+      }
+    },
+    "Take photo" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сделать фото"
           }
         }
       }
@@ -3016,6 +3646,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Текст, ссылки и файлы между этим %@ и другими вашими устройствами."
+          }
+        }
+      }
+    },
+    "That number can’t be called." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этот номер нельзя позвонить."
           }
         }
       }
@@ -3130,6 +3770,16 @@
         }
       }
     },
+    "The connection to %@ was lost." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Связь с %@ потеряна."
+          }
+        }
+      }
+    },
     "The file changed while Bridgey was reading it. Try again when it has finished." : {
       "localizations" : {
         "ru" : {
@@ -3156,6 +3806,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Файл пришёл повреждённым."
+          }
+        }
+      }
+    },
+    "The folder couldn’t be read." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать папку."
           }
         }
       }
@@ -3390,6 +4050,16 @@
         }
       }
     },
+    "Turn on" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включить"
+          }
+        }
+      }
+    },
     "Turn on Bluetooth to link this %@, then try again." : {
       "localizations" : {
         "ru" : {
@@ -3406,6 +4076,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Включите «Управление Bridgey» в настройках специальных возможностей на %@."
+          }
+        }
+      }
+    },
+    "Turn on Calls in Bridgey on %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включите «Звонки» в Bridgey на %@."
+          }
+        }
+      }
+    },
+    "Turn on phone screens in Bridgey on %@." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Включите показ экранов телефонов в Bridgey на %@."
           }
         }
       }
@@ -3460,12 +4150,32 @@
         }
       }
     },
+    "Undo" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отменить"
+          }
+        }
+      }
+    },
     "Unlock %@ to share its screen." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Разблокируйте %@, чтобы показать экран."
+          }
+        }
+      }
+    },
+    "Unpin" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открепить"
           }
         }
       }
@@ -3490,12 +4200,32 @@
         }
       }
     },
+    "Volume" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Громкость"
+          }
+        }
+      }
+    },
     "Wait a few seconds, then try again." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Подождите несколько секунд и попробуйте снова."
+          }
+        }
+      }
+    },
+    "Wait for the call that is starting." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подождите: звонок уже начинается."
           }
         }
       }
@@ -3530,6 +4260,26 @@
         }
       }
     },
+    "WhatsApp call" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок WhatsApp"
+          }
+        }
+      }
+    },
+    "WhatsApp video" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Видеозвонок WhatsApp"
+          }
+        }
+      }
+    },
     "While this is open, your other devices can pair with this %@ too." : {
       "localizations" : {
         "ru" : {
@@ -3550,12 +4300,32 @@
         }
       }
     },
+    "You stopped sharing your screen." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вы остановили показ экрана."
+          }
+        }
+      }
+    },
     "Your Android phone’s notifications, messages and calls show while Bridgey is open." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Уведомления, сообщения и звонки телефона Android видны, пока Bridgey открыт."
+          }
+        }
+      }
+    },
+    "Your devices can ask to see everything on it." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши устройства смогут запрашивать всё, что на нём видно."
           }
         }
       }
@@ -3586,6 +4356,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ваш телефон"
+          }
+        }
+      }
+    },
+    "Your screen couldn’t be shared." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось показать ваш экран."
           }
         }
       }

@@ -17,6 +17,12 @@ final class CoreBridgeTests: XCTestCase {
             condition.unlock()
         }
 
+        func clear() {
+            condition.lock()
+            events = []
+            condition.unlock()
+        }
+
         func wait<T>(_ what: String, timeout: TimeInterval = 20, _ match: (CoreEvent) -> T?) throws -> T {
             let deadline = Date().addingTimeInterval(timeout)
             condition.lock()
