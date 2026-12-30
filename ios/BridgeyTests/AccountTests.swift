@@ -8,8 +8,13 @@ final class FakeAccountService: AccountServing {
     var stored: AccountBox?
     var writes: [String] = []
     var writeResults: [BoxWriteResult] = []
-    var waiting: [AccountRequest] = []
+    var waiting: [[String: Any]] = []
+    var kept: [[String: Any]] = []
+    /// Everything that reached a service, in order.
     var calls: [String] = []
+    var sent: [AccountCall] = []
+    /// Refuses the next ones with this, by the call's name.
+    var refuses: [String: AccountFault] = [:]
     let deletePage: URL? = nil
 
     private func sign() { session = AccountSession(refreshToken: "r", idToken: nil, email: "me@example.com", method: .password) }
@@ -18,19 +23,39 @@ final class FakeAccountService: AccountServing {
     func resetPassword(email: String) async throws {}
     func signIn(_ credential: AccountCredential) async throws { sign() }
     func signInWithGoogle() async throws { sign() }
+    func signInAgain(password: String?) async throws {
+        calls.append("again")
+        refuses = [:]
+        sign()
+    }
     func signOut() async { session = nil }
+    func signOutOthers() async throws {
+        if let fault = refuses["others"] { throw fault }
+        calls.append("others")
+    }
     func deleteAccount(password: String) async throws { session = nil }
     func box() async throws -> AccountBox? { stored }
     func write(body: String, writer: String, signature: String) async throws -> BoxWriteResult {
+        if let fault = refuses["write"] { throw fault }
         writes.append(body)
+        calls.append("write")
         return writeResults.isEmpty ? .written(revision: "new") : writeResults.removeFirst()
     }
     func versions() async throws -> [AccountBoxVersion] { [] }
     func version(_ revision: String) async throws -> AccountBox? { nil }
-    func startFresh() async throws { calls.append("fresh") }
-    func requests() async throws -> [AccountRequest] { waiting }
-    func answer(_ id: String) async throws -> Bool { calls.append("answer \(id)"); return true }
-    func decline(_ id: String) async throws { calls.append("decline \(id)") }
+    func deletedBoxes() async throws -> [[String: Any]] { kept }
+    func deleteBox(_ signed: AccountCall?) async throws {
+        if signed != nil, let fault = refuses["signed delete"] { throw fault }
+        if signed == nil, let fault = refuses["delete"] { throw fault }
+        calls.append(signed == nil ? "delete" : "signed delete")
+        stored = nil
+    }
+    func send(_ call: AccountCall) async throws -> [String: Any] {
+        if let fault = refuses[call.path] { throw fault }
+        sent.append(call)
+        calls.append("\(call.method) \(call.path)")
+        return call.path == "/v1/approvals" ? ["approvals": waiting] : [:]
+    }
     func export() async throws -> [String: Any] { [:] }
 }
 
@@ -45,6 +70,12 @@ final class FakeLock: DeviceLock {
 }
 
 @MainActor
+final class FakeReminder: RecoveryReminding {
+    var on = false
+    func set(_ on: Bool) { self.on = on }
+}
+
+@MainActor
 final class AccountModelTests: XCTestCase {
     private static let mac = FoundationI2Tests.mac
     private static let phone = FoundationI2Tests.phone
@@ -52,6 +83,7 @@ final class AccountModelTests: XCTestCase {
     private var service: FakeAccountService!
     private var lock: FakeLock!
     private var vault: MemorySecretStore!
+    private var reminder: FakeReminder!
     private var account: AccountModel!
     private var model: AppModel!
 
@@ -72,7 +104,10 @@ final class AccountModelTests: XCTestCase {
         service = FakeAccountService()
         lock = FakeLock()
         vault = MemorySecretStore()
-        account = AccountModel(enabled: enabled, service: service, vault: vault, lock: lock, tailscale: { true })
+        reminder = FakeReminder()
+        client.phoneAnswers["box.call"] = ["ok": true, "writer": "w", "signature": "s"]
+        client.phoneAnswers["box.write"] = ["ok": true, "write": ["body": "{}", "writer": "w", "signature": "s"]]
+        account = AccountModel(enabled: enabled, service: service, vault: vault, lock: lock, reminder: reminder, tailscale: { true })
         var options = LaunchOptions()
         options.discovery = false
         options.ephemeral = true
@@ -80,6 +115,14 @@ final class AccountModelTests: XCTestCase {
         model = AppModel(settings: AppSettings(defaults: UserDefaults(suiteName: "bridgey.tests.\(UUID().uuidString)")!), options: options, system: FakeSystem(), activityFile: nil, account: account) { _, _ in fake }
         model.start()
     }
+
+    /// Signed in, with a box in the account.
+    private func signedIn() {
+        service.session = AccountSession(refreshToken: "r", idToken: nil, email: "me@example.com", method: .password)
+        service.stored = AccountBox(revision: "1", box: "B", writers: ["w"], recoveryWriter: "k")
+    }
+
+    private func ops() -> [String] { client.phoneCommands.filter { $0.area == .account }.compactMap { $0.command["op"] as? String } }
 
     private func commands(_ op: String) -> [[String: Any]] {
         client.phoneCommands.filter { $0.area == .account && $0.command["op"] as? String == op }.map(\.command)
@@ -148,7 +191,8 @@ final class AccountModelTests: XCTestCase {
         XCTAssertEqual(account.step, .code(email: "me@example.com"))
         client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "a", me: true)], write: true, recovery: "unsaved")
         await account.enterCode("123456")
-        XCTAssertEqual(account.step, .recoveryKey)
+        XCTAssertNotNil(account.recoveryKey)
+        XCTAssertTrue(reminder.on)
         await account.sync()
         XCTAssertTrue(service.writes.isEmpty)
         await account.saved(lastFour: "0000")
@@ -163,16 +207,16 @@ final class AccountModelTests: XCTestCase {
     func testNothingIsRemovedOrAddedWithoutTheLock() async {
         begin(answer("on", via: ["tailscale"], members: [member(FakeClient().deviceID, "a", me: true), member(Self.phone, "b")]))
         lock.result = .cancelled
-        await account.remove(Self.phone)
+        await account.remove(Self.phone, name: "Pixel 9")
         await account.add(model.devices[0])
-        await account.newRecoveryKey(oldKey: nil)
+        await account.newRecoveryKey(oldKey: "KEY")
         lock.result = .noPasscode
-        await account.remove(Self.phone)
+        await account.remove(Self.phone, name: "Pixel 9")
         XCTAssertNotNil(account.failure)
         XCTAssertEqual(lock.asked, 4)
         XCTAssertTrue(commands("remove").isEmpty && commands("invite.paired").isEmpty && commands("recovery.new").isEmpty)
         lock.result = .unlocked
-        await account.remove(Self.phone)
+        await account.remove(Self.phone, name: "Pixel 9")
         XCTAssertEqual(commands("remove").first?["unlocked"] as? Bool, true)
     }
 
@@ -181,14 +225,17 @@ final class AccountModelTests: XCTestCase {
         begin(answer("on", members: [member(FakeClient().deviceID, "a", me: true)]))
         service.session = AccountSession(refreshToken: "r", idToken: nil, email: "me@example.com", method: .password)
         service.stored = AccountBox(revision: "1", box: "b")
-        service.waiting = [AccountRequest(id: "req", offer: "o")]
+        service.waiting = [["id": "req", "state": "waiting", "offer": "o"]]
         client.phoneAnswers["request.read"] = ["ok": true, "link": "link", "platform": "macos"]
         client.inviteAnswers["accept"] = ["ok": true, "id": 77]
         await account.look()
         XCTAssertEqual(account.shown?.kind, .request)
         XCTAssertTrue(client.inviteCommands.isEmpty, "nothing connects before the yes")
         await account.continueRequest()
-        XCTAssertEqual(service.calls, ["answer req"])
+        XCTAssertTrue(service.calls.contains("POST /v1/approvals/req/answer"))
+        let signed = commands("box.call").last
+        XCTAssertEqual(signed?["path"] as? String, "/v1/approvals/req/answer")
+        XCTAssertEqual(signed?["body"] as? String, service.sent.last?.body, "sent as it was signed")
         model.handle(CoreEvent(kind: .pairingCode, id: 77, deviceID: Self.phone, name: "MacBook Air", text: "605271"))
         XCTAssertEqual(account.approval.phase, .code("605271"))
         account.approval.scope = .device
@@ -224,31 +271,271 @@ final class AccountModelTests: XCTestCase {
         event("added", #"{"entry":"c","here":false}"#, device: Self.phone)
         XCTAssertEqual(account.memory.added.map(\.entry), ["c"])
         XCTAssertEqual(account.memory.added.first?.by, "Device b")
-        let again = AccountModel(enabled: true, service: nil, vault: vault, lock: lock)
+        let again = AccountModel(enabled: true, service: nil, vault: vault, lock: lock, reminder: reminder)
         XCTAssertEqual(again.memory.added.map(\.entry), ["c"])
         account.closeAdded(account.memory.added[0])
         event("status")
         XCTAssertTrue(account.memory.added.isEmpty)
     }
 
-    /// A box that is gone is never made again without asking.
+    /// A box that is gone is never made again without asking, and a refused write is not tried again.
     func testAMissingBoxIsNotRemade() async {
         begin(answer("on", members: [member(FakeClient().deviceID, "a", me: true)], write: true))
-        client.phoneAnswers["box.write"] = ["ok": true, "write": ["body": "{}", "writer": "w", "signature": "s"]]
-        service.session = AccountSession(refreshToken: "r", idToken: nil, email: "me@example.com", method: .password)
-        service.stored = AccountBox(revision: "1", box: "b")
+        signedIn()
         service.writeResults = [.notAWriter]
         await account.sync()
-        XCTAssertEqual(service.writes.count, 1, "refused once, not tried again")
-        await account.sync()
         XCTAssertEqual(service.writes.count, 1)
+        XCTAssertEqual(commands("box.read").first?["writers"] as? [String], ["w"], "the library sees who may write")
+        XCTAssertEqual(commands("box.read").first?["recoveryWriter"] as? String, "k")
         service.stored = nil
         await account.sync()
+        XCTAssertEqual(commands("box.none").count, 1)
         XCTAssertTrue(account.boxMissing)
+        XCTAssertEqual(service.writes.count, 1)
         XCTAssertTrue(commands("box.gone").isEmpty)
         await account.makeNewCopy()
         XCTAssertEqual(commands("box.gone").count, 1)
         XCTAssertGreaterThan(service.writes.count, 1)
+    }
+
+    // MARK: The fourth version of the rules (contract A15, A16)
+
+    private var both: [[String: Any]] { [member(FakeClient().deviceID, "a", me: true), member(Self.phone, "b"), member(Self.pc, "c", by: Self.phone)] }
+    private static let pc = FoundationI2Tests.pc
+
+    /// What a device brought is asked about, and nothing is removed before the answer. Then the box is written at once.
+    func testRemoveAsksAboutTheDevicesItBrought() async {
+        begin(answer("on", members: both, write: true))
+        signedIn()
+        client.phoneAnswers["remove"] = ["ok": false, "error": "brought", "devices": [
+            ["deviceId": Self.pc, "name": "Studio PC", "platform": "windows"], ["deviceId": Self.mac, "name": "MacBook Pro", "platform": "macos", "needed": true],
+        ]]
+        await account.remove(Self.phone, name: "Pixel 9")
+        XCTAssertNil(commands("remove").first?["keep"], "the library is asked first")
+        XCTAssertEqual(account.removal?.brought.map(\.id), [Self.pc], "one this device stands on is no question")
+        XCTAssertEqual(account.removal?.going, [Self.pc], "all ticked")
+        XCTAssertEqual(account.sheet, .removal)
+        XCTAssertNil(account.failure)
+        account.removeAlso(Self.pc, false)
+        client.phoneAnswers["remove"] = ["ok": true]
+        let before = service.writes.count
+        await account.removeWithThose()
+        XCTAssertEqual(commands("remove").last?["keep"] as? [String], [Self.pc])
+        XCTAssertGreaterThan(service.writes.count, before, "written at once")
+        XCTAssertEqual(account.removal?.phase, .signOutOthers)
+        XCTAssertEqual(lock.asked, 1, "one yes for one removal")
+    }
+
+    /// Closed, the question about what it brought is no yes.
+    func testClosingTheQuestionRemovesNothing() async {
+        begin(answer("on", members: both))
+        client.phoneAnswers["remove"] = ["ok": false, "error": "brought", "devices": [["deviceId": Self.pc, "name": "Studio PC", "platform": "windows"]]]
+        await account.remove(Self.phone, name: "Pixel 9")
+        account.closeSheet()
+        XCTAssertNil(account.removal)
+        XCTAssertEqual(commands("remove").count, 1)
+        XCTAssertTrue(commands("remove").allSatisfy { $0["keep"] == nil })
+    }
+
+    /// Signing out the others needs a fresh sign-in, and goes on by itself after it.
+    func testSigningOutTheOthersAsksForTheSignInAgain() async {
+        begin(answer("on", members: both))
+        signedIn()
+        await account.remove(Self.phone, name: "Pixel 9")
+        service.refuses["others"] = .signInAgain
+        await account.signOutOthers()
+        XCTAssertEqual(account.sheet, .signInAgain)
+        XCTAssertFalse(service.calls.contains("others"))
+        await account.signInAgain(password: "secret")
+        XCTAssertEqual(service.calls.suffix(2), ["again", "others"])
+        XCTAssertNil(account.sheet)
+    }
+
+    /// Bridgey was closed on the key: it comes first, behind the lock, and no device is added before it is saved.
+    func testAnUnsavedKeyComesFirstAndHoldsUpEveryNewDevice() async {
+        begin(answer("on", members: [member(FakeClient().deviceID, "a", me: true)], recovery: "unsaved"))
+        XCTAssertTrue(account.status.mustSaveKey)
+        XCTAssertTrue(reminder.on)
+        await account.add(model.devices[0])
+        XCTAssertTrue(commands("invite.paired").isEmpty)
+        event("join_request", device: Self.mac)
+        await account.approve()
+        XCTAssertTrue(commands("approve").isEmpty)
+        client.phoneAnswers["recovery.show"] = ["ok": true, "recoveryKey": "7K2M-Q9XR-4TBV-H3WN-8PDC-J5FY-6Z0A"]
+        lock.result = .cancelled
+        await account.showKey()
+        XCTAssertNil(account.recoveryKey)
+        lock.result = .unlocked
+        await account.showKey()
+        XCTAssertNotNil(account.recoveryKey)
+        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "a", me: true)])
+        await account.saved(lastFour: "6Z0A")
+        XCTAssertFalse(reminder.on)
+        await account.approve()
+        XCTAssertEqual(commands("approve").count, 1)
+    }
+
+    /// With the present key the list goes on; the library alone decides whether it is the right one.
+    func testANewKeyWithThePresentOne() async {
+        begin(answer("on", members: both))
+        client.phoneAnswers["recovery.new"] = ["ok": false, "error": "wrong_key"]
+        await account.newRecoveryKey(oldKey: "KEY")
+        XCTAssertNotNil(account.failure)
+        XCTAssertNil(account.recoveryKey)
+        XCTAssertEqual(commands("recovery.new").first?["oldKey"] as? String, "KEY")
+        XCTAssertTrue(commands("box.call").isEmpty, "the box stays")
+    }
+
+    /// Without it: the old list signs its box away first, and that is sent only once the new key is saved.
+    func testALostKeyStartsTheListAgainInTheRightOrder() async {
+        begin(answer("on", members: both))
+        signedIn()
+        client.phoneAnswers["recovery.new"] = ["ok": true, "recoveryKey": "7K2M-Q9XR-4TBV-H3WN-8PDC-J5FY-6Z0A", "asked": [Self.phone]]
+        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "z", me: true)], write: true, recovery: "unsaved")
+        await account.newRecoveryKey(oldKey: nil)
+        XCTAssertLessThan(ops().firstIndex(of: "box.call")!, ops().firstIndex(of: "recovery.new")!)
+        XCTAssertEqual(commands("box.call").first?["body"] as? String, #"{"revision":"1"}"#)
+        await account.sync()
+        XCTAssertFalse(service.calls.contains("signed delete"), "nothing is lost by stopping here")
+        XCTAssertTrue(service.writes.isEmpty)
+        client.phoneAnswers["status"] = answer("on", members: [member(client.deviceID, "z", me: true)], write: true)
+        await account.saved(lastFour: "6Z0A")
+        XCTAssertEqual(Array(service.calls.prefix(2)), ["signed delete", "write"])
+    }
+
+    /// The signed deletion is gone with the app: a fresh sign-in takes its place, and is never asked for out of nowhere.
+    func testTheOldBoxGoesAfterAFreshSignInWhenTheSignatureIsLost() async {
+        begin(answer("on", members: [member(FakeClient().deviceID, "a", me: true)], write: true))
+        var memory = AccountMemory()
+        memory.replacesBox = true
+        try? vault.store("memory", JSONEncoder().encode(memory))
+        service.refuses["delete"] = .signInAgain
+        signedIn()
+        let again = AccountModel(enabled: true, service: service, vault: vault, lock: lock, reminder: reminder)
+        again.attach(model)
+        again.clientChanged(client)
+        await again.sync()
+        XCTAssertTrue(again.needsSignIn)
+        XCTAssertNil(again.sheet)
+        await again.saveNow()
+        XCTAssertEqual(again.sheet, .signInAgain)
+        await again.signInAgain(password: "secret")
+        XCTAssertEqual(service.calls.filter { ["again", "delete", "write"].contains($0) }.prefix(3), ["again", "delete", "write"])
+        XCTAssertFalse(again.needsSignIn)
+    }
+
+    /// Another device started the list again: never put in front of anybody, and closing it is no answer.
+    func testAListStartedAgainIsAnsweredOnPurpose() async {
+        begin(answer("on", members: both))
+        event("invited", #"{"name":"Study Mac","again":true}"#, device: Self.mac)
+        XCTAssertNil(account.shown)
+        XCTAssertEqual(account.asks.map(\.kind), [.again])
+        account.open(account.asks[0])
+        account.closeSheet()
+        XCTAssertTrue(commands("invite.answer").isEmpty)
+        XCTAssertEqual(account.asks.count, 1, "it can still be answered")
+        account.open(account.asks[0])
+        client.phoneAnswers["status"] = answer("joining")
+        await account.approve()
+        XCTAssertEqual(commands("invite.answer").first?["yes"] as? Bool, true)
+        XCTAssertEqual(account.approval.phase, .adding)
+    }
+
+    /// Not me on the other device, or nobody at all: this one stops waiting and says so.
+    func testARefusedOrForgottenJoinIsSaid() async {
+        for (what, said) in [("declined", "didn’t add this"), ("expired", "No device answered")] {
+            begin(answer("off", via: []))
+            client.phoneAnswers["status"] = answer("joining", via: ["tailscale"])
+            await account.startJoining(.tailscale)
+            XCTAssertEqual(account.step, .join)
+            client.phoneAnswers["status"] = answer("off", via: [])
+            event("status")
+            event(what)
+            XCTAssertEqual(account.step, .overview)
+            XCTAssertTrue(account.failure?.contains(said) == true)
+        }
+    }
+
+    /// Shown until it is read, also after Bridgey was closed.
+    func testANewRecoveryKeyElsewhereIsShownOnce() {
+        begin(answer("on", members: both))
+        event("restarted", "{\"by\":\"\(Self.phone)\"}")
+        XCTAssertEqual(account.memory.restartedBy, "Device b")
+        account.closeRestarted()
+        event("status")
+        XCTAssertNil(account.memory.restartedBy)
+    }
+
+    /// Who comes along to a clean list is chosen: nobody by default, also not one that was taken off.
+    func testStartingAgainTakesOnlyTheChosenDevices() async {
+        begin(answer("on", members: both))
+        signedIn()
+        client.phoneAnswers["restore"] = ["ok": true, "devices": [["deviceId": client.deviceID, "name": "Me"], ["deviceId": Self.phone, "name": "Pixel 9"]],
+                                          "removed": [["deviceId": Self.pc, "name": "Studio PC"]], "recoveryKey": "NEW", "write": ["body": "{}", "writer": "w", "signature": "s"]]
+        await account.openWithKey("KEY", clean: true)
+        guard case let .restore(found) = account.step else { return XCTFail("nothing to start from") }
+        XCTAssertEqual(found.devices.map(\.id), [Self.phone], "this device is on it anyway")
+        XCTAssertEqual(found.removed.map(\.id), [Self.pc])
+        XCTAssertTrue(found.keep.isEmpty)
+        account.keep(Self.pc, true)
+        client.phoneAnswers["status"] = answer("on", members: both, recovery: "unsaved")
+        await account.restore()
+        XCTAssertEqual(commands("restore").last?["keep"] as? [String], [Self.pc])
+        XCTAssertEqual(commands("restore").last?["revision"] as? String, "1")
+        XCTAssertEqual(account.recoveryKey, "NEW")
+    }
+
+    private var deletedBox: [String: Any] {
+        ["revision": "old", "deletedAt": 1_798_934_400_000, "devices": ["Study Mac"],
+         "call": ["method": "POST", "path": "/v1/box/deleted/old/restore", "body": "", "writer": "w", "signature": "s"]]
+    }
+
+    /// Somebody deleted the box and made their own: ours is looked for, asked about, and put back only on a yes.
+    func testADeletedBoxIsPutBackOnlyOnAYes() async {
+        begin(answer("on", members: both, write: true))
+        signedIn()
+        client.phoneAnswers["box.read"] = ["ok": false, "error": "other_list"]
+        client.phoneAnswers["box.deleted"] = ["ok": true, "found": deletedBox]
+        await account.sync()
+        XCTAssertEqual(account.deleted?.devices, ["Study Mac"])
+        XCTAssertNil(account.sheet, "the person opens it")
+        XCTAssertTrue(service.writes.isEmpty, "nothing goes into somebody else's box")
+        account.openDeleted()
+        account.closeSheet()
+        XCTAssertFalse(service.calls.contains { $0.contains("restore") })
+        account.openDeleted()
+        client.phoneAnswers["box.read"] = ["ok": true]
+        service.refuses["/v1/box/deleted/old/restore"] = .signInAgain
+        await account.putBack()
+        XCTAssertEqual(account.sheet, .signInAgain)
+        await account.signInAgain(password: "secret")
+        XCTAssertEqual(service.sent.last(where: { $0.method == "POST" })?.path, "/v1/box/deleted/old/restore")
+        XCTAssertNil(account.deleted)
+    }
+
+    func testNoToADeletedBoxIsRemembered() async {
+        begin(answer("on", members: both))
+        signedIn()
+        service.stored = nil
+        client.phoneAnswers["box.none"] = ["ok": true, "lost": true]
+        client.phoneAnswers["box.deleted"] = ["ok": true, "found": deletedBox]
+        await account.sync()
+        account.openDeleted()
+        await account.leaveDeleted()
+        XCTAssertEqual(commands("box.deleted").last?["no"] as? String, "old")
+        XCTAssertTrue(account.boxMissing, "a new one is offered, not made")
+        XCTAssertTrue(service.writes.isEmpty)
+    }
+
+    /// Signing out ends the sign-in alone: the list is not touched.
+    func testSigningOutKeepsTheList() async {
+        begin(answer("on", members: both))
+        signedIn()
+        await account.sync()
+        await account.signOut()
+        XCTAssertNil(account.session)
+        XCTAssertEqual(account.members.count, 3)
+        XCTAssertTrue(commands("leave").isEmpty && commands("remove").isEmpty)
     }
 
     /// The library tells of a differing key after every op, so answering it with one would never end.
@@ -304,6 +591,45 @@ final class FakeTransport: AccountTransport, @unchecked Sendable {
     }
 }
 
+/// A browser that signs in at once.
+@MainActor
+final class FakeWeb: WebSignIn {
+    func open(_ url: URL, scheme: String) async throws -> URL {
+        let state = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value ?? ""
+        return URL(string: "\(AccountService.redirect)?code=c&state=\(state)&iss=https%3A%2F%2Fsign-in.example%2Fapi%2Fauth")!
+    }
+}
+
+/// Holds the answer to a refresh back until it is told to let go.
+final class SlowRefresh: AccountTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private let idToken: String
+    private var held: CheckedContinuation<Void, Never>?
+    private var last: String?
+
+    init(idToken: String) { self.idToken = idToken }
+
+    var refreshing: Bool { lock.withLock { held != nil } }
+    var token: String? { lock.withLock { last } }
+
+    func finish() { lock.withLock { held }?.resume() }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        var (status, answer) = (200, "{}")
+        if body.contains("grant_type=refresh_token") {
+            await withCheckedContinuation { c in lock.withLock { held = c } }
+            answer = #"{"access_token":"late-access","refresh_token":"late"}"#
+        } else if body.contains("grant_type=authorization_code") {
+            answer = "{\"access_token\":\"fresh-access\",\"refresh_token\":\"fresh\",\"id_token\":\"\(idToken)\"}"
+        } else if request.url?.path == "/v1/box" {
+            lock.withLock { last = request.value(forHTTPHeaderField: "Authorization") }
+            (status, answer) = (404, #"{"error":"no_box"}"#)
+        }
+        return (Data(answer.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 @MainActor
 final class AccountServiceTests: XCTestCase {
     private let services = AccountServices(signIn: "https://sign-in.example/", box: "https://box.example")!
@@ -347,6 +673,57 @@ final class AccountServiceTests: XCTestCase {
         do { _ = try await service.box(); XCTFail("no box without a token") } catch { XCTAssertEqual(error as? AccountFault, .signedOut) }
         XCTAssertNil(kept(store))
         XCTAssertNil(service.session)
+    }
+
+    private func idToken(_ subject: String) -> String { "h." + Data("{\"sub\":\"\(subject)\",\"email\":\"me@example.com\"}".utf8).base64URL + ".s" }
+
+    /// Once more for the same account only: the new tokens are saved, then the older sign-in ends.
+    func testSigningInAgainEndsTheOlderSignIn() async throws {
+        let store = MemorySecretStore()
+        try store.store(AccountService.sessionKey, JSONEncoder().encode(AccountSession(refreshToken: "old", idToken: idToken("me"), email: "me@example.com", method: .google)))
+        let web = FakeWeb()
+        for (subject, ends, stays) in [("you", "new", "old"), ("me", "old", "new")] {
+            let transport = FakeTransport([(200, "{\"access_token\":\"a\",\"refresh_token\":\"new\",\"id_token\":\"\(idToken(subject))\"}"), (200, "{}")])
+            let service = AccountService(services: services, store: store, transport: transport, web: web, settle: .zero)
+            do { try await service.signInAgain(password: nil) } catch { XCTAssertEqual(error as? AccountFault, .otherAccount) }
+            XCTAssertEqual(kept(store)?.refreshToken, stays)
+            let last = try XCTUnwrap(transport.requests.last)
+            XCTAssertEqual(last.url?.path, "/api/auth/oauth2/revoke")
+            XCTAssertTrue(String(decoding: last.httpBody ?? Data(), as: UTF8.self).contains("token=\(ends)"))
+        }
+    }
+
+    /// An answer that comes after the person signed in again belongs to a sign-in that is over, and is not saved.
+    func testALateRefreshIsDropped() async throws {
+        let store = MemorySecretStore()
+        try store.store(AccountService.sessionKey, JSONEncoder().encode(AccountSession(refreshToken: "old", idToken: idToken("me"), email: "me@example.com", method: .google)))
+        let transport = SlowRefresh(idToken: idToken("me"))
+        let service = AccountService(services: services, store: store, transport: transport, web: FakeWeb(), settle: .zero)
+        async let box = service.box()
+        while !transport.refreshing { await Task.yield() }
+        try await service.signInAgain(password: nil)
+        transport.finish()
+        _ = try await box
+        XCTAssertEqual(kept(store)?.refreshToken, "fresh")
+        XCTAssertEqual(transport.token, "Bearer fresh-access")
+    }
+
+    /// A call for listed devices goes as it was signed; what the services ask for has its own faults.
+    func testSignedCallsAndTheirRefusals() async throws {
+        let transport = FakeTransport([(200, #"{"access_token":"a","refresh_token":"b"}"#), (403, #"{"error":"sign_in_again"}"#), (403, #"{"error":"not_a_writer"}"#),
+                                       (412, #"{"error":"changed"}"#), (403, #"{"error":"access_denied","code":"SIGN_IN_AGAIN"}"#)])
+        let service = AccountService(services: services, store: try store("old"), transport: transport, settle: .zero)
+        let call = AccountCall(method: "DELETE", path: "/v1/account", body: #"{"revision":"1"}"#, writer: "w", signature: "s")
+        for expected in [AccountFault.signInAgain, .notListed, .changed] {
+            do { try await service.send(call); XCTFail("refused") } catch { XCTAssertEqual(error as? AccountFault, expected) }
+        }
+        let sent = try XCTUnwrap(transport.requests.last)
+        XCTAssertEqual(sent.url?.absoluteString, "https://box.example/v1/account")
+        XCTAssertEqual(sent.httpBody, Data(call.body.utf8))
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Bridgey-Signature"), "s")
+        do { try await service.signOutOthers(); XCTFail("refused") } catch { XCTAssertEqual(error as? AccountFault, .signInAgain) }
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: transport.requests.last?.httpBody ?? Data()) as? [String: Any])
+        XCTAssertEqual(body["keep_this"] as? Bool, true)
     }
 
     /// The browser's answer counts only with this attempt's state, this service's name and one code.

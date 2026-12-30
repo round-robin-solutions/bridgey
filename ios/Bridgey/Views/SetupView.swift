@@ -78,12 +78,14 @@ struct SetupView: View {
         NavigationStack {
             AccountView(restoring: true)
                 .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Pair instead") {
-                            if account.step == .join { account.stopJoining() }
-                            step = .pair
+                    if !account.status.mustSaveKey {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Pair instead") {
+                                if account.step == .join { account.stopJoining() }
+                                step = .pair
+                            }
+                            .accessibilityIdentifier("setup.pairInstead")
                         }
-                        .accessibilityIdentifier("setup.pairInstead")
                     }
                 }
         }
@@ -93,7 +95,7 @@ struct SetupView: View {
         .onAppear { if isRestored { settings.setupDone = true } }
     }
 
-    private var isRestored: Bool { (account.status.state == .on || account.status.state == .device) && account.step == .overview }
+    private var isRestored: Bool { (account.status.state == .on || account.status.state == .device) && account.step == .overview && !account.status.mustSaveKey }
 
     private var network: some View {
         page {

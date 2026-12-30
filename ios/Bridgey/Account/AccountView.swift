@@ -8,7 +8,6 @@ struct AccountView: View {
     @Environment(\.brandReduceMotion) private var reduce
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
-    @State private var confirmLeaveKey = false
     /// Signing in from the list.
     @State private var signingIn = false
 
@@ -21,18 +20,15 @@ struct AccountView: View {
         .animation(BrandMotion.animation(BrandMotion.page, reduce: reduce), value: screenID)
         .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(inStep)
+        // From the key's screen there is one way on: showing that it is saved.
+        .navigationBarBackButtonHidden(inStep || account.recoveryKey != nil)
+        .interactiveDismissDisabled(account.recoveryKey != nil)
         .toolbar {
-            if inStep {
+            if inStep, account.recoveryKey == nil {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Back", action: back).accessibilityIdentifier("account.back")
                 }
             }
-        }
-        .confirmationDialog("Leave without saving the key?", isPresented: $confirmLeaveKey, titleVisibility: .visible) {
-            Button("Leave", role: .destructive) { account.forgetKey() }
-        } message: {
-            Text("This key isn’t shown again.")
         }
         .onAppear {
             account.refresh()
@@ -47,10 +43,11 @@ struct AccountView: View {
         .onChange(of: phase) { if phase == .active { Task { await account.lookAtTailscale(joining: restoring) } } }
     }
 
-    private var inStep: Bool { account.step != .overview || signingIn }
+    private var inStep: Bool { !account.status.mustSaveKey && (account.step != .overview || signingIn) }
 
     private var screenID: String {
         if account.unreadable != nil { return "unreadable" }
+        if account.status.mustSaveKey { return "key" }
         switch account.step {
         case .overview: return signingIn ? "sign-in" : account.status.state == .on ? "list" : "start"
         case .code: return "code"
@@ -58,7 +55,7 @@ struct AccountView: View {
         case .tailscaleOff: return "tailscale-off"
         case .tailscaleStart: return "tailscale-start"
         case .newKey: return "new-key"
-        case .recoveryKey: return "key"
+        case .newList: return "new-list"
         case .join: return "join"
         case .enterKey: return "enter-key"
         case .restore: return "restore"
@@ -68,6 +65,9 @@ struct AccountView: View {
     @ViewBuilder private var screen: some View {
         if let unreadable = account.unreadable {
             AccountPage(symbol: "exclamationmark.triangle", tint: .neutral, title: unreadable) {}
+        } else if account.status.mustSaveKey {
+            // Before everything else, also when Bridgey was closed on it.
+            AccountKeyView()
         } else {
             switch account.step {
             case .overview:
@@ -117,7 +117,7 @@ struct AccountView: View {
                 }
                 .disabled(account.busy)
             case .newKey: AccountNewKeyView()
-            case .recoveryKey: AccountKeyView()
+            case .newList: AccountNewListView()
             case .join: AccountJoinView()
             case let .enterKey(clean): AccountEnterKeyView(clean: clean)
             case let .restore(found): AccountRestoreView(found: found)
@@ -130,10 +130,10 @@ struct AccountView: View {
         account.note = nil
         switch account.step {
         case .overview: signingIn = false
-        case .recoveryKey: confirmLeaveKey = true
+        case .newList: account.step = account.status.recovery == .none ? .overview : .newKey
         case .join: account.stopJoining()
         case let .enterKey(clean): account.step = clean ? .overview : .join
-        case let .restore(found): account.step = .enterKey(clean: found.clean && found.savedAt == nil)
+        case .restore: account.step = .enterKey(clean: account.status.state == .on)
         default: account.step = .overview
         }
     }

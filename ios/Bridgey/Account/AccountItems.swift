@@ -15,24 +15,20 @@ struct AccountStatus: Equatable {
 
     enum Recovery: String { case none, unsaved, set }
 
-    /// Another device made a new recovery key. The older one ends then.
-    struct Notice: Equatable {
-        var deviceID: String?
-        var name: String?
-        var endsAt: Date
-    }
-
     var state = State.off
     /// Which ways the list uses. Both can be on.
     var account = false
     var tailscale = false
     var recovery = Recovery.none
-    var notice: Notice?
     /// Restored with the key alone and not compared with another device yet.
     var unconfirmed = false
     var keyMissing = false
     /// The box is out of date.
     var write = false
+    /// The list is too large for the box, which only a listed device doing harm brings about.
+    var full = false
+    /// The recovery key has been shown and nobody has said yet that they have it. The library keeps it until then.
+    var mustSaveKey: Bool { state == .on && recovery == .unsaved }
 
     init() {}
 
@@ -44,13 +40,10 @@ struct AccountStatus: Equatable {
         account = via.contains("account")
         tailscale = via.contains("tailscale")
         recovery = (json["recovery"] as? String).flatMap(Recovery.init(rawValue:)) ?? Recovery.none
-        if let n = json["recoveryNotice"] as? [String: Any], let ends = Date(ms: n["endsAt"]) {
-            let by = n["by"] as? [String: Any]
-            notice = Notice(deviceID: by?["deviceId"] as? String, name: by?["name"] as? String, endsAt: ends)
-        }
         unconfirmed = json["unconfirmed"] as? Bool ?? false
         keyMissing = json["keyMissing"] as? Bool ?? false
         write = json["write"] as? Bool ?? false
+        full = json["full"] as? Bool ?? false
     }
 }
 
@@ -74,9 +67,10 @@ struct AccountDevice: Identifiable, Equatable {
     var isSelf = false
 
     init?(_ json: [String: Any]) {
-        guard let id = json["deviceId"] as? String, let entry = json["entry"] as? String else { return nil }
+        guard let id = json["deviceId"] as? String else { return nil }
         self.id = id
-        self.entry = entry
+        // One that is off the list, or named in a question, has none.
+        entry = json["entry"] as? String ?? ""
         name = json["name"] as? String ?? String(localized: "A device")
         platform = json["platform"] as? String
         addedAt = Date(ms: json["addedAt"])
@@ -96,6 +90,9 @@ struct AccountAsk: Identifiable, Equatable {
         case join
         /// A paired device offers this one its list.
         case invited
+        /// A device of this very list left it and started another. A thief can do that too, so it is never put in front of
+        /// anybody: the person opens it.
+        case again
     }
 
     var kind: Kind
@@ -104,7 +101,6 @@ struct AccountAsk: Identifiable, Equatable {
     var name: String?
     var platform: String?
     var link: String?
-    var via: String?
 
     var id: String { "\(kind.rawValue)-\(key)" }
 }
@@ -139,13 +135,63 @@ struct AccountApproval: Equatable {
 /// What the recovery key opened, shown before anything is taken from it.
 struct AccountRestore: Equatable {
     var key: String
-    var box: AccountBox
-    /// A clean list with this device alone. Every other device has to join again.
-    var clean = false
-    /// The older copy it comes from; nil for the account's present one.
+    /// Nil: from what this device holds itself.
+    var box: AccountBox?
+    /// The account's present box, which the restored one takes the place of; nil for a first one.
+    var revision: String?
+    /// When the older copy was made, where the present one doesn't open.
     var savedAt: Date?
+    /// Starts the list again, with this device and those chosen in `keep`.
+    var clean = false
     var devices: [AccountDevice] = []
+    /// Taken off, by whomever.
+    var removed: [AccountDevice] = []
     var lastChange: Date?
+    var keep: Set<String> = []
+}
+
+/// Removing a device: what it added is asked about, and nothing is removed before the answer.
+struct AccountRemoval: Equatable {
+    enum Phase: Equatable {
+        case also
+        /// It is off the list. Its sign-in may go too.
+        case signOutOthers
+    }
+
+    var id: String
+    var name: String
+    var phase = Phase.also
+    var brought: [AccountDevice] = []
+    /// Those of `brought` that go as well.
+    var going: Set<String> = []
+}
+
+/// A box somebody deleted, and the signed call that puts it back.
+struct AccountDeletedBox: Equatable {
+    var revision: String
+    var deletedAt: Date
+    var devices: [String]
+    var call: AccountCall
+    /// Found with a recovery key on a device that is not on the list: restoring goes on after it.
+    var key: String?
+    var clean = false
+
+    init?(_ json: [String: Any]?) {
+        guard let json, let revision = json["revision"] as? String, let at = Date(ms: json["deletedAt"]), let call = AccountCall(json["call"]) else { return nil }
+        self.revision = revision
+        deletedAt = at
+        devices = json["devices"] as? [String] ?? []
+        self.call = call
+    }
+}
+
+extension AccountCall {
+    /// `call` in the library's answer, or an answer to `box.call` for this method, path and body.
+    init?(_ value: Any?, method: String? = nil, path: String? = nil, body: String? = nil) {
+        guard let json = value as? [String: Any], let writer = json["writer"] as? String, let signature = json["signature"] as? String,
+              let method = method ?? json["method"] as? String, let path = path ?? json["path"] as? String else { return nil }
+        self.init(method: method, path: path, body: body ?? json["body"] as? String ?? "", writer: writer, signature: signature)
+    }
 }
 
 /// Another device added this one's neighbour: shown until the person has seen it.
@@ -164,15 +210,15 @@ struct AccountMemory: Codable, Equatable {
     var added: [AccountAdded] = []
     /// Trusted by this device alone, by the person's choice.
     var onlyHere: [String] = []
-    /// The recovery key notice that was closed, by when it ends.
-    var closedNotice: Date?
+    /// Who made a new recovery key, until the person has read it. Empty when nobody can tell.
+    var restartedBy: String?
     /// The account had a box: when it is gone, the person is asked before a new one is made.
     var hadBox = false
-    /// A clean list was started from an older copy, and the account still holds the old box.
-    var mustStartFresh = false
-    var restoredWithKey = false
-    var refusedAt: Date?
+    /// This device started a list of its own, and the account still holds the box of the one before.
+    var replacesBox = false
     var wentBackAt: Date?
+    /// The daily reminder to save the recovery key is set.
+    var reminding = false
 }
 
 /// "iPhone" or "iPad".
@@ -189,6 +235,7 @@ struct AccountOpFault: Error, Equatable {
         let model = ThisDevice.model
         switch code {
         case "not_connected": return String(localized: "That device isn’t connected.")
+        case "save_key": return String(localized: "Save your recovery key first.")
         case "length": return String(localized: "The key has 28 characters.")
         case "characters", "check": return String(localized: "There’s a typing mistake in the key.")
         case "wrong_key": return String(localized: "That isn’t this account’s recovery key.")

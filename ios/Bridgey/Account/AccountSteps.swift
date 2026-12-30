@@ -1,33 +1,45 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A new recovery key, and whether the old one has to stop at once.
+/// A new recovery key, in the place of the present one.
 struct AccountNewKeyView: View {
     @EnvironmentObject private var account: AccountModel
-    @State private var stopOld = false
     @State private var old = ""
 
     var body: some View {
-        AccountPage(symbol: "key", tint: .purple, title: String(localized: "Make a new recovery key"), detail: detail, failure: account.failure) {
-            VStack(spacing: 14) {
-                Toggle("Stop the old key now", isOn: $stopOld)
-                    .modifier(AccountField())
-                    .accessibilityIdentifier("account.stopOldKey")
-                if stopOld { RecoveryKeyField(title: "Old recovery key", key: $old) }
-            }
+        AccountPage(symbol: "key", tint: .purple, title: String(localized: "Enter your present recovery key"), failure: account.failure) {
+            RecoveryKeyField(title: "28 characters", key: $old)
         } actions: {
-            Button { Task { await account.newRecoveryKey(oldKey: stopOld ? old : nil) } } label: { AccountBusyLabel("Continue", busy: account.busy) }
+            Button { Task { await account.newRecoveryKey(oldKey: old) } } label: { AccountBusyLabel("Make a new one", busy: account.busy) }
                 .buttonStyle(PillButtonStyle(kind: .gradient, fill: true))
-                .disabled(stopOld && old.isEmpty)
+                .disabled(old.isEmpty)
                 .accessibilityIdentifier("account.makeKey")
+            Button("I don’t have it") {
+                account.failure = nil
+                account.step = .newList
+            }
+            .buttonStyle(PillButtonStyle(kind: .outline, fill: true))
+            .accessibilityIdentifier("account.noKey")
         }
         .disabled(account.busy)
+        .onDisappear { old = "" }
     }
+}
 
-    private var detail: String? {
-        if stopOld { return nil }
-        // Another device has to have shown the notice for a week before the old key ends.
-        return account.members.count > 1 ? String(localized: "The old key works for 7 more days.") : String(localized: "The old key works until a second device has been here for 7 days.")
+/// A recovery key without the present one to vouch for it: a list that Tailscale began, or a key that is lost.
+struct AccountNewListView: View {
+    @EnvironmentObject private var account: AccountModel
+
+    private var first: Bool { account.status.recovery == .none }
+
+    var body: some View {
+        AccountPage(symbol: "key", tint: .purple, title: first ? String(localized: "Make a recovery key") : String(localized: "Start your list again?"),
+                    detail: account.members.count > 1 ? String(localized: "Each of your other devices asks before it joins.") : nil, failure: account.failure) {
+            Button { Task { await account.newRecoveryKey(oldKey: nil) } } label: { AccountBusyLabel(first ? "Continue" : "Start again", busy: account.busy) }
+                .buttonStyle(PillButtonStyle(kind: .gradient, fill: true))
+                .accessibilityIdentifier("account.newList")
+        }
+        .disabled(account.busy)
     }
 }
 
@@ -48,7 +60,7 @@ struct RecoveryKeyField: View {
     }
 }
 
-/// The key, shown once. The person types its last four characters to show that they have it.
+/// The recovery key, until the person has shown that they have it by typing its last four characters. Nothing leads past it.
 struct AccountKeyView: View {
     @EnvironmentObject private var account: AccountModel
     @Environment(\.brand) private var c
@@ -61,7 +73,23 @@ struct AccountKeyView: View {
     private var groups: [String] { (account.recoveryKey ?? "").split(separator: "-").map(String.init) }
 
     var body: some View {
-        AccountPage(symbol: "key", tint: .purple, title: String(localized: "Save your recovery key"), detail: String(localized: "We can’t recover it for you."), failure: account.failure) {
+        if account.recoveryKey == nil { locked } else { key }
+    }
+
+    private var why: String { String(localized: "If a device is stolen, this key is how you take your devices back. We do not have it.") }
+
+    /// Bridgey was closed on it: the lock first.
+    private var locked: some View {
+        AccountPage(symbol: "key", tint: .purple, title: String(localized: "Save your recovery key"), detail: why, failure: account.failure) {
+            Button { Task { await account.showKey() } } label: { AccountBusyLabel("Show the key", busy: account.busy) }
+                .buttonStyle(PillButtonStyle(kind: .gradient, fill: true))
+                .accessibilityIdentifier("account.showKey")
+        }
+        .disabled(account.busy)
+    }
+
+    private var key: some View {
+        AccountPage(symbol: "key", tint: .purple, title: String(localized: "Save your recovery key"), detail: why, failure: account.failure) {
             VStack(spacing: 16) {
                 VStack(spacing: 10) {
                     ForEach(Array(stride(from: 0, to: groups.count, by: 2)), id: \.self) { i in
@@ -276,34 +304,48 @@ struct AccountRestoreView: View {
     @Environment(\.brand) private var c
 
     var body: some View {
-        AccountPage(tint: .green, title: found.clean ? String(localized: "Start a clean list?") : String(localized: "Restore these devices?"), detail: detail, failure: account.failure) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(found.devices) { device in
-                    HStack(spacing: 12) {
-                        DeviceRingView(state: .offline, platform: device.platform, size: 36)
-                        Text(device.name).font(.body).foregroundStyle(c.on).lineLimit(1)
-                        Spacer(minLength: 0)
+        AccountPage(tint: .green, title: found.clean ? String(localized: "Which devices come along?") : String(localized: "Restore these devices?"), detail: detail, failure: account.failure) {
+            if found.clean {
+                if !found.devices.isEmpty || !found.removed.isEmpty {
+                    AccountDeviceBox {
+                        ForEach(found.devices) { tick($0) }
+                        ForEach(found.removed) { tick($0, detail: String(localized: "Removed")) }
                     }
-                    .padding(.vertical, 10)
-                    .accessibilityElement(children: .combine)
+                }
+            } else {
+                AccountDeviceBox {
+                    ForEach(found.devices) { device in
+                        HStack(spacing: 12) {
+                            DeviceRingView(state: .offline, platform: device.platform, size: 36)
+                            Text(device.name).font(.body).foregroundStyle(c.on).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
+                    }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(c.s1))
         } actions: {
-            Button { Task { await account.restore() } } label: { AccountBusyLabel(found.clean ? "Start" : "Restore", busy: account.busy) }
+            Button { Task { await account.restore() } } label: { AccountBusyLabel(found.clean ? "Start again" : "Restore", busy: account.busy) }
                 .buttonStyle(PillButtonStyle(kind: .gradient, fill: true))
                 .accessibilityIdentifier("account.restore")
+            if !found.clean {
+                Button("Start the list again") { account.startCleanInstead() }
+                    .buttonStyle(PillButtonStyle(kind: .outline, fill: true))
+                    .accessibilityIdentifier("account.startClean")
+            }
         }
         .disabled(account.busy)
     }
 
+    private func tick(_ device: AccountDevice, detail: String? = nil) -> some View {
+        AccountTick(device: device, detail: detail, on: found.keep.contains(device.id)) { account.keep(device.id, $0) }
+    }
+
     private var detail: String? {
         if found.clean {
-            let again = String(localized: "Your other devices have to join again.")
-            guard let saved = found.savedAt else { return again }
-            return String(localized: "This copy is from \(saved.formatted(date: .long, time: .omitted)).") + " " + again
+            // Nobody else is asked about these, so which ones is worth a thought.
+            return String(localized: "Those you choose are trusted at once. The others have to join again.")
         }
         return found.lastChange.map { String(localized: "Last changed \($0.formatted(date: .long, time: .shortened))") }
     }

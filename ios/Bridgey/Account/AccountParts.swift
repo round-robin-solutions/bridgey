@@ -201,14 +201,64 @@ enum RecoveryKeyPage {
 /// Asks before a device is removed, wherever Remove is.
 struct RemoveDeviceDialog: ViewModifier {
     @Binding var device: RemoveTarget?
+    /// Where the screen has no place of its own for what went wrong.
+    var failed: (String) -> Void = { _ in }
     @EnvironmentObject private var account: AccountModel
 
     func body(content: Content) -> some View {
         content.confirmationDialog("Remove \(device?.name ?? "")?", isPresented: Binding(get: { device != nil }, set: { if !$0 { device = nil } }), titleVisibility: .visible, presenting: device) { device in
-            Button("Remove", role: .destructive) { Task { await account.remove(device.id) } }
+            Button("Remove", role: .destructive) {
+                Task {
+                    await account.remove(device.id, name: device.name)
+                    if let failure = account.failure { failed(failure) }
+                }
+            }
         } message: { _ in
             Text("Devices that are off trust it until they next connect. It keeps what it has received.")
         }
+    }
+}
+
+/// A device with a tick, in a question about several.
+struct AccountTick: View {
+    let device: AccountDevice
+    var detail: String?
+    let on: Bool
+    let change: (Bool) -> Void
+    @Environment(\.brand) private var c
+
+    var body: some View {
+        Button { change(!on) } label: {
+            HStack(spacing: 12) {
+                DeviceRingView(state: .offline, platform: device.platform, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.name).font(.body).foregroundStyle(c.on).lineLimit(1)
+                    if let detail { Text(detail).font(.footnote).foregroundStyle(c.on2) }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? c.pri : c.on2)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("account.tick")
+    }
+}
+
+/// Rows of devices on one surface.
+struct AccountDeviceBox<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.brand) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(c.s1))
     }
 }
 
