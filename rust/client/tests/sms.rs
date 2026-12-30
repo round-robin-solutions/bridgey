@@ -123,3 +123,62 @@ fn commands_for_unknown_devices_and_bad_ops_are_refused() {
     assert_eq!(pc.client.phone(Area::Sms, "nobody", &json!({"op": "threads"}))["error"], json!("unknown_device"));
     pc.stop();
 }
+
+/// The cache was once written as a version that is never read back, so a restart lost every kept conversation.
+#[test]
+fn kept_conversations_load_after_a_restart_with_the_phone_away() {
+    let storage = std::sync::Arc::new(bridgey_core::MemoryStorage::default());
+    let pc = Peer::start("Windows PC", storage.clone(), 0, common::Codes::Accept);
+    let phone = Peer::new("Test phone");
+    phone.client.simulate_phone_for_tests(true);
+    for p in [&pc, &phone] {
+        p.client.set_feature(None, "sms_draft1", true).unwrap();
+    }
+    pair(&pc, &phone);
+    wait_sms(&pc, "changed", |v| v["threads"] == json!(true));
+    let key = format!("sms-{}", phone.id());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while bridgey_core::Storage::load(storage.as_ref(), &key).unwrap().is_none() {
+        assert!(std::time::Instant::now() < deadline, "the cache is written within a second or so");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let id = phone.id();
+    phone.stop();
+    pc.stop();
+
+    let again = Peer::start("Windows PC", storage, 0, common::Codes::Accept);
+    again.client.set_feature(None, "sms_draft1", true).unwrap();
+    let kept = again.client.phone(Area::Sms, &id, &json!({"op": "threads"}));
+    assert_eq!(kept["threads"].as_array().unwrap().len(), 3, "{kept}");
+    again.stop();
+}
+
+/// A picture that failed once was never asked for again until Bridgey restarted.
+#[test]
+fn a_picture_that_failed_can_be_asked_for_again() {
+    let pc = Peer::new("Windows PC");
+    let storage = std::sync::Arc::new(bridgey_core::MemoryStorage::default());
+    let phone = Peer::start("Test phone", storage.clone(), 0, common::Codes::Accept);
+    phone.client.simulate_phone_for_tests(true);
+    for p in [&pc, &phone] {
+        p.client.set_feature(None, "sms_draft1", true).unwrap();
+    }
+    pair(&pc, &phone);
+    let (id, port) = (phone.id(), phone.client.port());
+    phone.stop();
+    pc.wait("the phone is away", |e| matches!(e, Event::Disconnected { .. }).then_some(()));
+    let ask = || pc.client.phone(Area::Sms, &id, &json!({"op": "image", "partId": "p42"}));
+    ask();
+    wait_sms(&pc, "image", |v| v["partId"] == json!("p42") && v["failed"] == json!(true));
+
+    pc.clear();
+    let phone = Peer::start("Test phone", storage, port, common::Codes::Accept);
+    phone.client.simulate_phone_for_tests(true);
+    phone.client.set_feature(None, "sms_draft1", true).unwrap();
+    pc.client.network_changed();
+    wait_sms(&pc, "status", |v| v["phone"]["read"] == json!(true));
+    ask();
+    assert!(wait_sms(&pc, "image", |v| v["data"].is_string())["data"].as_str().unwrap().starts_with("iVBOR"));
+    pc.stop();
+    phone.stop();
+}
