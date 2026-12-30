@@ -112,6 +112,8 @@ cargo build --manifest-path rust/Cargo.toml -p bridgey-cli
 
 Use `-p bridgey-client` for the session client and `-p bridgey-connect` for the connection core.
 
+The accounts service needs Docker for its tests: `server/accounts/test.sh`.
+
 ### Browser extension, codes relay and scripts
 
 ```sh

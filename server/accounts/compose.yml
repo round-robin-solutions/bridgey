@@ -1,0 +1,107 @@
+# The accounts service, its own Postgres and the daily encrypted backup. README.md lists the environment.
+# Nothing is published: the reverse proxy joins `proxy`, the sign-in service joins `signin`.
+name: bridgey-accounts
+
+x-health: &health
+  interval: ${HEALTHCHECK_INTERVAL:-30s}
+  timeout: 10s
+  retries: 3
+  start_period: 60s
+  start_interval: 5s
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 5m
+    max-file: "2"
+
+services:
+  accounts:
+    build:
+      context: ../..
+      dockerfile: server/accounts/Dockerfile
+    image: ${BRIDGEY_ACCOUNTS_IMAGE:-bridgey-accounts:local}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data, proxy, signin]
+    environment:
+      BRIDGEY_ACCOUNTS_DATABASE_URL: postgres://bridgey_accounts:${BRIDGEY_ACCOUNTS_DB_PASSWORD:?}@postgres:5432/bridgey_accounts
+      BRIDGEY_ACCOUNTS_ISSUER: ${BRIDGEY_ACCOUNTS_ISSUER:?}
+      BRIDGEY_ACCOUNTS_AUDIENCE: ${BRIDGEY_ACCOUNTS_AUDIENCE:?}
+      BRIDGEY_ACCOUNTS_CLIENTS: ${BRIDGEY_ACCOUNTS_CLIENTS:?}
+      BRIDGEY_ACCOUNTS_JWKS_URL: ${BRIDGEY_ACCOUNTS_JWKS_URL:-}
+      BRIDGEY_ACCOUNTS_TRUST_PROXY: ${BRIDGEY_ACCOUNTS_TRUST_PROXY:-true}
+      BRIDGEY_ACCOUNTS_REQUESTS_PER_MINUTE: ${BRIDGEY_ACCOUNTS_REQUESTS_PER_MINUTE:-}
+      BRIDGEY_ACCOUNTS_INTERNAL_TOKEN: ${BRIDGEY_ACCOUNTS_INTERNAL_TOKEN:?}
+      BRIDGEY_ACCOUNTS_SIGNIN_URL: ${BRIDGEY_ACCOUNTS_SIGNIN_URL:?}
+      BRIDGEY_ACCOUNTS_SIGNIN_TOKEN: ${BRIDGEY_ACCOUNTS_SIGNIN_TOKEN:?}
+      BRIDGEY_ACCOUNTS_SIGNIN_REALM: ${BRIDGEY_ACCOUNTS_SIGNIN_REALM:-bridgey}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/bridgey-accounts", "--health"]
+    logging: *logging
+    mem_limit: 256m
+
+  postgres:
+    image: postgres:18-alpine
+    init: true
+    restart: unless-stopped
+    # Error details can quote the values in a row, and statements can hold them: keep both out of the log.
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic", "-c", "log_statement=none", "-c", "log_connections=off"]
+    networks: [data]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      BRIDGEY_ACCOUNTS_DB_PASSWORD: ${BRIDGEY_ACCOUNTS_DB_PASSWORD:?}
+    volumes:
+      - data:/var/lib/postgresql
+      - ./create-database.sh:/docker-entrypoint-initdb.d/create-database.sh:ro
+    healthcheck:
+      <<: *health
+      # Over TCP: the server that runs the first-start scripts listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bridgey_accounts", "-d", "bridgey_accounts"]
+    logging: *logging
+    mem_limit: 512m
+
+  backup:
+    build: ./backup
+    image: ${BRIDGEY_ACCOUNTS_BACKUP_IMAGE:-bridgey-accounts-backup:local}
+    init: true
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data]
+    environment:
+      PGHOST: postgres
+      PGUSER: bridgey_accounts
+      PGPASSWORD: ${BRIDGEY_ACCOUNTS_DB_PASSWORD:?}
+      PGDATABASE: bridgey_accounts
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?}
+    volumes:
+      - backups:/backups
+    healthcheck:
+      <<: *health
+      test: ["CMD", "backup.sh", "check"]
+    logging: *logging
+    mem_limit: 256m
+
+networks:
+  # The database and nothing else.
+  data:
+    internal: true
+  proxy:
+    name: ${PROXY_NETWORK:?}
+    external: true
+  signin:
+    name: ${SIGNIN_NETWORK:?}
+    external: true
+
+volumes:
+  data:
+  backups:
