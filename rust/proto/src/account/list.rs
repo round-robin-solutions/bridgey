@@ -59,6 +59,8 @@ pub struct View {
     pub waiting: Vec<Member>,
     /// Taken off, with their memberships.
     pub removed: Vec<(Id, Device)>,
+    /// Those of them that nobody but themselves took off.
+    pub left: Vec<Id>,
     pub recovery: Option<RecoveryKeys>,
     pub root: Id,
     /// Stands for the root and everybody taken off: a box key is good for exactly one of these.
@@ -294,16 +296,19 @@ impl List {
         out
     }
 
-    /// For a device that is off the list: who is off, and what shows it. Nothing about devices that came later.
-    pub fn notice(&self) -> Vec<u8> {
+    /// For a device that is off the list: what shows that `cause` is, the device itself or the one that brought it. Nothing
+    /// about anybody else, but for whoever signed that. Without `cause`: everybody who is off.
+    pub fn notice(&self, cause: Option<&Id>) -> Vec<u8> {
         let read = self.evaluate(&self.entries);
         let mut show = BTreeSet::new();
-        for removal in read.gone.values().flatten() {
-            show.insert(removal.id);
-            if let Fields::Remove { by, member, .. } = &removal.fields {
-                self.way(&read, by, &mut show);
-                self.way(&read, member, &mut show);
+        for (member, removals) in read.gone.iter().filter(|(member, _)| cause.is_none_or(|c| c == *member)) {
+            for removal in removals {
+                show.insert(removal.id);
+                if let Fields::Remove { by, .. } = &removal.fields {
+                    self.way(&read, by, &mut show);
+                }
             }
+            self.way(&read, member, &mut show);
         }
         self.encoded(show.iter().map(|id| &self.entries[id]))
     }
@@ -328,17 +333,7 @@ impl List {
 
     pub fn view(&self) -> View {
         let read = self.evaluate(&self.entries);
-        let member = |id: &Id| {
-            let e = read.devices[id];
-            // The add that gives the place now, the first of them; the root has none.
-            let add = self.entries.values().filter(|a| read.good.contains(&a.id)).find(|a| a.brings == Some(*id)).unwrap_or(e);
-            let (via, by) = match &add.fields {
-                Fields::Add { by: None, .. } => (Via::Recovery, None),
-                Fields::Add { by, check, .. } => (if *check { Via::Tailscale } else { Via::Account }, *by),
-                _ => (Via::Start, None),
-            };
-            Member { device: device_of(add).clone(), id: *id, at: add.at, via, by }
-        };
+        let member = |id: &Id| self.shown(&read, id, true);
         let sorted = |ids: Vec<&Id>| {
             let mut out: Vec<Member> = ids.into_iter().map(member).collect();
             out.sort_by_key(|m| (m.device.id, m.id));
@@ -350,6 +345,8 @@ impl List {
         });
         let off: BTreeSet<&Id> = read.gone.keys().filter(|id| read.has_place(id)).chain(loose).collect();
         let removed: Vec<(Id, Device)> = off.into_iter().map(|id| (*id, device_of(read.devices[id]).clone())).collect();
+        let by_itself = |e: &&Entry| matches!(&e.fields, Fields::Remove { by, member, .. } if by == member);
+        let left = removed.iter().map(|(id, _)| *id).filter(|id| read.gone[id].iter().all(by_itself)).collect();
         let root = self.root();
         let out: Vec<&[u8]> = std::iter::once(&root.id[..]).chain(removed.iter().map(|(id, _)| &id[..])).collect();
         View {
@@ -360,7 +357,32 @@ impl List {
             out: hash(b"bridgey-account-out-v1\0", &out),
             last_change: self.entries.values().map(|e| e.at).chain([root.at]).max().unwrap_or(0),
             removed,
+            left,
         }
+    }
+
+    /// A device of this list, also one that is off: what an `add` says of it, and who signed that. The first device is what it
+    /// says itself. Of several adds the one by the device nearest to the first counts here, so that nobody further out speaks
+    /// over it. `good`: only of those that give a place.
+    fn shown(&self, read: &Read, id: &Id, good: bool) -> Member {
+        let near = |a: &&Entry| match &a.fields {
+            Fields::Add { by: Some(by), .. } => read.ever.get(by).map_or(usize::MAX, |(steps, _)| *steps),
+            _ => 0,
+        };
+        let adds = self.entries.values().filter(|a| a.brings == Some(*id) && (!good || read.good.contains(&a.id)));
+        let add = if *id == brought(self.root()) { self.root() } else { adds.min_by_key(|a| (near(a), a.id)).unwrap_or(read.devices[id]) };
+        let (via, by) = match &add.fields {
+            Fields::Add { by: None, .. } => (Via::Recovery, None),
+            Fields::Add { by, check, .. } => (if *check { Via::Tailscale } else { Via::Account }, *by),
+            _ => (Via::Start, None),
+        };
+        Member { device: device_of(add).clone(), id: *id, at: add.at, via, by }
+    }
+
+    /// The same for one that is not on the list now.
+    pub fn about(&self, id: &Id) -> Option<Member> {
+        let read = self.evaluate(&self.entries);
+        read.devices.contains_key(id).then(|| self.shown(&read, id, false))
     }
 
     /// Who would fall with a device if only `keep` of what it added stayed.

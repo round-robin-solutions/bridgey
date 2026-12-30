@@ -687,6 +687,7 @@ fun InviteEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
     ListRow(
         shape = RoundedCornerShape(16.dp),
         title = stringResource(R.string.agent_invite_title),
+        detail = null,
         icon = BridgeyIcons.Public,
         tint = Tint.PURPLE,
         compact = true,

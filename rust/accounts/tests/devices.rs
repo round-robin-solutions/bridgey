@@ -274,7 +274,7 @@ async fn first_box_a_new_device_a_removal_and_a_restore() {
     new.ok(json!({"op": "own.put", "data": {"name": "New phone"}}));
     assert_eq!(new.write(&s).await.0, 200);
     mac.read(&s).await;
-    assert_eq!(mac.members(), ["Device 1", "Device 3"]);
+    assert_eq!(mac.members(), ["Device 1", "New phone"], "by the name it gave itself");
 }
 
 #[tokio::test]
@@ -355,23 +355,26 @@ async fn a_new_recovery_key_with_and_without_the_old_one() {
     phone.ok(json!({"op": "settings.put", "values": {"files.folder_conflict": "merge"}}));
     assert_eq!(phone.write(&s).await.0, 200);
 
-    // Lost: the deletion of the old box is signed while the Mac is still on that list, and sent once the new key is saved.
-    let revision = s.send("GET", "/v1/box", &mac.token, None, "").await.1["revision"].clone();
-    let gone = json!({"revision": revision}).to_string();
-    let delete = mac.ok(json!({"op": "box.call", "method": "DELETE", "path": "/v1/account", "body": gone}));
+    // Lost, and the app was closed before the new box was written: the Mac knows the old box as that of its earlier list, and
+    // can still have it deleted.
     let third = mac.ok(json!({"op": "recovery.new", "unlocked": true}));
-    assert_eq!(third["asked"], json!([phone.me.device_id]));
+    assert_eq!((third["asked"].clone(), mac.status["startedAgain"].clone()), (json!([phone.me.device_id]), json!(true)));
     let asks = mac.ok(json!({"op": "recovery.saved"}));
-    assert_eq!(s.send("DELETE", "/v1/account", &mac.token, Some(&delete), &gone).await.0, 204);
+    assert_eq!(mac.write(&s).await, (412, json!({"error": "changed"})));
+    let earlier = mac.read(&s).await;
+    assert_eq!(earlier["earlier"], true);
+    let call = &earlier["call"];
+    assert_eq!(s.send(call["method"].as_str().unwrap(), call["path"].as_str().unwrap(), &mac.token, Some(call), call["body"].as_str().unwrap()).await.0, 204);
     s.a_moment_later().await;
     assert_eq!(mac.write(&s).await.0, 200);
     carry(&mut [&mut mac, &mut phone], 0, &asks);
-    // The phone reads a box it is not in. The question from the Mac explains it, and nothing is put back.
+    // The phone reads a box it is not in. It could put the old one back, and says that the Mac asks something, which explains it.
     assert_eq!(phone.read(&s).await["error"], "not_listed");
     let (_, mut kept) = s.send("GET", "/v1/box/deleted", &phone.token, None, "").await;
     assert_eq!(kept["boxes"].as_array().unwrap().len(), 1);
     kept["op"] = json!("box.deleted");
-    assert!(phone.ok(kept)["found"].is_null());
+    let both = phone.ok(kept);
+    assert!(both["found"].is_object() && both["asked"]["name"] == "Device 1");
     let yes = phone.ok(json!({"op": "invite.answer", "device": mac.peer(), "yes": true}));
     carry(&mut [&mut mac, &mut phone], 1, &yes);
     assert_eq!(phone.members(), ["Device 1", "Device 2"]);

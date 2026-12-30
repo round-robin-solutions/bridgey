@@ -3329,10 +3329,10 @@ while it is on a list, joining or waiting, and never to a server or guest.
 
 | Kind | From, to | Plaintext |
 | --- | --- | --- |
-| `account.invite` | a listed device to one already paired | `{version, via, again?}`. `again`: to a device of the list the sender has just left behind |
+| `account.invite` | a listed device to one already paired | `{version, via, again?, list?}`. `again`: to a device of the list the sender has just left behind, `list` the ID of the new one. After a No that list is not asked about again, and no other by the same device for a day |
 | `account.join` | the device that wants to join | `{version, via, platform, seal, write}` |
 | `account.joined` | the approver to it | `{version, scope: "all", "device" or "none", waiting?, helpers?: [{deviceId, key}]}` |
-| `account.list` | listed devices, both ways | `{version, list, state, lock, key, data, entries?, part?, answer?, settings?, own?, all?}`. `entries` is the whole list, or with `part` `[n, of]` a piece of it (30,000 bytes each, in order); `lock` the lock it goes by or null; `key` the key ID it holds or null; `data` a digest of settings and own; `all` is true on the last message that brings all of them |
+| `account.list` | listed devices, both ways | `{version, list, state, me, lock, key, data, entries?, part?, answer?, settings?, own?, all?}`. `entries` is the whole list, or with `part` `[n, of]` a piece of it (30,000 bytes each, in order); `me` the sender's own member; `lock` the lock it goes by or null; `key` the key ID it holds or null; `data` a digest of settings and own; `all` is true on the last message that brings all of them |
 | `account.key` | a listed device to another | `{version, key}` |
 
 **First device.** `start` with `via`. With an account: show `recoveryKey`, `recovery.saved`, then `box.write` and the service's `PUT` with `previous: null`.
@@ -3379,7 +3379,7 @@ Then settings and own data. Do this before other features start on that connecti
 **Remove.** `remove`. If the device brought others, the answer is `brought` with `devices`: show them, ask which go too, and send `remove` again with `keep`. A device the remover itself stands on has `needed` and stays. `trust.removed` names whoever is off: forget
 each and close its connection. Send the list to connected devices and **write the box at once**: until then the service still takes the removed device's word. Then offer "Sign out other devices".
 
-**A removed device hears that it is off.** For 30 days it is in `trust.waiting` with `why: "removed"`: let it connect for `account.*` and nothing else, and never dial it. It is sent who is off and who signed that, nothing about devices that came later, and the
+**A removed device hears that it is off.** For 30 days it is in `trust.waiting` with `why: "removed"`: let it connect for `account.*` and nothing else, and never dial it. It is sent its own removal, or that of the device that brought it, and what shows who signed it; nobody else is named, and the
 connection ends. What it sends is not read. It is let in again after an hour at the earliest.
 
 **A new recovery key.** With `oldKey` the list is started again with everybody on it, under a new key. Nobody is asked, and the others show `restarted`. **Without the old key nobody can tell the owner from a thief**, so this device starts a list of its own (new list ID) and sends each other device
@@ -3388,31 +3388,34 @@ connection ends. What it sends is not read. It is let in again after an hour at 
 **Restore with the recovery key.** `GET /v1/box`, then `restore` without `accept`: show `devices` and `lastChange`. After a yes, `restore` with `accept: true` and `PUT` the `write` in the answer. On any failure throw the answer away, state included, and start with a
 new `GET`.
 
-**Start again after a theft.** `restore` with `keep`: the devices that come along, also ones that were taken off (`removed` in the answer without `accept`). They are listed at once and need no yes and no code. `keep: []` or `clean: true`: this device alone. Without `box` it starts from what this device holds,
+**Start again after a theft.** `restore` with `keep`: the `entry` of each device that comes along, also ones that were taken off (`removed` in the answer without `accept`). They are listed at once and need no yes and no code. `keep: []` or `clean: true`: this device alone. Without `box` it starts from what this device holds,
 or held until it came off at most 30 days ago. The one before may be in the service's older versions.
 
 **After that**, a device that was kept goes on; one that had been taken off comes back by itself, from a kept device it meets or from the box (`joined` with `again`). Every other device goes to `reset`: it drops the records the old list made, keeps the ones a code made, and joins again like a new device. So someone holding
-a stolen recovery key can cut devices off with it, but starting again never makes a device trust a new one that the key did not name.
+a stolen recovery key can cut devices off with it, but starting again never makes a device trust a new one that the key did not name. **Whoever has the key and the sign-in can name their own device**, though, and yours then trust it: every device shows `restarted` and `added`.
 
 **The service's recovery writer** changes only in a write signed by the one before. The device that made the new recovery key keeps what it needs for that until `box.wrote`; until then `status.write` is false on the others.
 
 **When the box is gone or somebody else's.** Whoever steals a listed device can delete the box and make another. So on `box_lost` (`no_box` comes from the app: op `box.none`), and each time the app opens while that has not been settled: `GET /v1/box/deleted`, then `box.deleted` with the answer.
 With `found`, ask: "Your Bridgey box was deleted on 3 January. Put it back?" with the devices in it. **Never by itself, and never make a new box instead.** Yes: ask for the sign-in again if the service says `sign_in_again`, send `call`, read the box, and show the device list so that the person can remove the
-one that did it. No: `box.deleted` with `no`. Without `found`: after `no_box` offer to make a new one (`box.gone`), after the others say nothing. While a listed device is asking this one to a new list (`invited` with `again`), nothing is found: that is why the box went, and that question comes first.
+one that did it. No: `box.deleted` with `no`. Without `found`: after `no_box` offer to make a new one (`box.gone`), after the others say nothing. While a listed device is asking this one to a new list (`invited` with `again`), that may be why the box went: the answer then has `asked` `{deviceId, name}`. Show the question first and the offer under it. A stolen device can ask too, so the question never hides the offer.
 
-**Leave.** `leave` signs a removal of this device when it can, which lets everything it brought stay, then forgets the list and box key. Direct pairings stay.
+**Leave.** `leave` signs a removal of this device when it can, which lets everything it brought stay, then forgets the list and box key. It stays because the first phone usually added everything, and could otherwise not be given away. A thief with the phone and its PIN can use that, so the others show it: `removed` with `left` and `brought`, and `adderLeft` on each. Direct pairings stay.
 
 ### What a device does with the list
 
 1. For each device that was taken off: forget the pairing with that ID **and key**, whatever made it, and close the connection. Once: a
    person may pair it again for this device alone, and that pairing stays until something new takes the device off. After that it is only let in to hear that it is off.
-   A second device with a listed one's ID and another key is left out: whoever was here first keeps the place.
+   **One ID, one key.** An ID and its identity key are made together at first run and never part. A list can still name two, because a stolen device writes what it likes. An ID belongs to the key this device knows it with, because a person compared the code here or the two have been
+   connected. Seen only on the list, it is the first device of the list, then whoever was seen here first, until that one is off. Where two are new at once, it is neither, and this device then leaves the box alone. Any other claim is not trusted, gets no box key, and is shown to the person. A device that finds another claim to its own ID on the list
+   takes it off by itself. An approval of an ID that is there with another key is refused (`remove_first`).
 2. For each listed device it does not know: a pairing pinned to the listed key, with the ordinary defaults, but `screen_draft1`,
    `screen_control_draft1`, `phone_control_draft1`, `remote_input_draft1`, `mac_actions_draft1` and unattended access off for it until the
    person turns them on here.
 3. A device it is paired with already keeps its switches. If its pinned key is another one, nothing changes: a list never replaces a
    key a person confirmed.
-4. A pairing the list made goes when the device is no longer listed. One a code made stays, unless rule 1 names it.
+4. What is shown of a device is the name it signs itself (`own`), else what this device first saw. Another `add` of a listed device changes nothing.
+5. A pairing the list made goes when the device is no longer listed. One a code made stays, unless rule 1 names it.
 
 ### Who is there, over Tailscale
 

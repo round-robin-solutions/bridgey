@@ -83,6 +83,9 @@ class SendHarness(journalDir: java.io.File, receiverJournalDir: java.io.File) {
     val sendJournals = FolderSendJournals(journalDir, clock::read)
     val mac = Phone(receiverJournalDir, FolderReceiveSettings(mode = DestinationMode.FIXED, defaultPlaceId = Phone.PICTURES))
     var dropChunkAcksAfter = Int.MAX_VALUE
+
+    /** The computer answers every offer with `busy`: it still holds the connection that broke, or takes another folder. */
+    var busy = false
     private var chunkAcks = 0
 
     val receiver: FolderReceiver = FolderReceiver(
@@ -118,7 +121,9 @@ class SendHarness(journalDir: java.io.File, receiverJournalDir: java.io.File) {
             bridge.post {
                 if (!bridge.connected) return@post
                 when (kind) {
-                    FolderKinds.OFFER -> receiver.offer("mac-1", "OnePlus 11", macLink, copy)
+                    FolderKinds.OFFER ->
+                        if (busy) copy.getString("folderTransferId").let { macLink.send(FolderKinds.REJECTED, foldersRejectedJson(it, FolderCodes.BUSY), it) }
+                        else receiver.offer("mac-1", "OnePlus 11", macLink, copy)
                     FolderKinds.MANIFEST -> receiver.manifest("mac-1", copy, copy.toString().length)
                     "files.offer" -> receiver.fileOffer("mac-1", copy.getString("transferId"), copy)
                     "files.complete" -> receiver.fileComplete("mac-1", copy.getString("transferId"), copy.getString("sha256"))
@@ -329,6 +334,65 @@ class FolderSendTest {
         // Only the files not yet confirmed were read again.
         assertTrue(root.kids.sumOf { it.opens } - opensBefore <= 8 - 3)
         assertNull(h.mac.pictures.find("Big (1)"))
+    }
+
+    /** The phone is back before the computer noticed that the old connection broke: it answers `busy`, and never says when it is free. */
+    @Test
+    fun aBusyComputerIsAskedAgainByItself() {
+        val h = harness()
+        val id = h.sender.send("mac-1", "MacBook Pro", photos())
+        h.runUntilDone(id, 2)
+        h.disconnect()
+        h.busy = true
+        h.reconnect()
+        fun offers() = h.bridge.counts.getValue(FolderKinds.OFFER)
+        assertEquals("offered, and refused as busy", 2, offers())
+        assertEquals(FolderEnd.INTERRUPTED, h.snapshots.last().end)
+        assertTrue(h.finished.isEmpty())
+
+        h.scheduler.advance(4_999)
+        h.run()
+        assertEquals("not at once", 2, offers())
+        h.scheduler.advance(1)
+        h.run()
+        assertEquals("still busy", 3, offers())
+        h.scheduler.advance(9_999)
+        h.run()
+        assertEquals("the next wait is longer", 3, offers())
+
+        h.busy = false
+        h.scheduler.advance(1)
+        h.run()
+        assertEquals(4, offers())
+        assertEquals(FolderEnd.COMPLETE, h.finished.single().end)
+        assertEquals(2_000_000, h.mac.pictures.find("Photos/2019/big.bin")!!.content.size)
+    }
+
+    @Test
+    fun aBusyComputerDoesNotKeepAFolderPastItsDayOrAfterCancel() {
+        fun waiting(): Pair<SendHarness, String> {
+            val h = harness()
+            val id = h.sender.send("mac-1", "MacBook Pro", photos())
+            h.runUntilDone(id, 2)
+            h.disconnect()
+            h.busy = true
+            h.reconnect()
+            return h to id
+        }
+        val (late, _) = waiting()
+        // Asked every minute at most, and each answer is busy: the 24 hours still run out.
+        repeat((FolderTimeouts.RESUME_WINDOW_MILLIS / 60_000).toInt() + 5) {
+            late.scheduler.advance(60_000)
+            late.run()
+        }
+        assertEquals(FolderEnd.INCOMPLETE, late.finished.single().end)
+
+        val (cancelled, id) = waiting()
+        val before = cancelled.bridge.counts.getValue(FolderKinds.OFFER)
+        cancelled.sender.cancel(id)
+        cancelled.scheduler.advance(60_000)
+        cancelled.run()
+        assertEquals("nothing more is offered", before, cancelled.bridge.counts.getValue(FolderKinds.OFFER))
     }
 
     @Test

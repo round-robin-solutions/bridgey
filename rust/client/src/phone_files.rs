@@ -492,6 +492,10 @@ struct Send {
     partial: Option<(usize, u64)>,
     /// How often it was tried again without a new connection (sends.rs, `TRIES`).
     tries: u32,
+    /// How often in a row the device answered `busy`: each makes the next wait longer.
+    busy: u32,
+    /// When it was interrupted (Unix ms), until the device accepts it again: the 24 hours count from here.
+    since: Option<u64>,
     /// Files this session sent, for `folders.complete`.
     sent_now: usize,
     already: u64,
@@ -926,6 +930,9 @@ fn folder_offer(inner: &Inner, device_id: &str, plain: &[u8]) {
     }
     if !files_on(inner, device_id) {
         return reject(inner, device_id, &id, "policy", None, None, None);
+    }
+    if inner.folders_busy.load(Ordering::Relaxed) {
+        return reject(inner, device_id, &id, "busy", None, None, None);
     }
     if !folders::is_portable(&root_name) || files as usize > folders::MAX_FILES || dirs as usize > folders::MAX_FOLDERS || total as u64 > folders::MAX_TOTAL_SIZE || pages as usize > folders::MAX_PAGES {
         return reject(inner, device_id, &id, "limit_exceeded", None, None, None);
@@ -1738,6 +1745,8 @@ fn new_send(id: &str, download_request: Option<String>, destination: Option<(Str
         original: None,
         partial: None,
         tries: 0,
+        busy: 0,
+        since: None,
         sent_now: 0,
         already: 0,
     }
@@ -1766,7 +1775,7 @@ fn send_header(device_id: &str, s: &Send) -> journal::Outgoing {
         skipped: s.skipped.clone(),
         origin: s.origin.clone(),
         accepted: s.accepted,
-        updated: crate::client::now_ms(),
+        updated: s.since.unwrap_or_else(crate::client::now_ms),
     }
 }
 
@@ -1927,6 +1936,31 @@ fn look_again(mut list: Vec<(Entry, Option<Source>)>) -> Vec<(Entry, Option<Sour
 
 /// The connection went, or the folder stopped moving: it waits for its device, and the host hears `paused`.
 fn pause_send(inner: &Inner, device_id: &str, mut s: Send) {
+    s.since = Some(crate::client::now_ms());
+    s.tries += 1;
+    // It stopped answering, or a second connection took over: the device may be here still. When it is not, there is
+    // nothing to do, and `features_changed` comes when it is back.
+    let again = (s.tries <= crate::sends::TRIES).then_some(crate::sends::TRY_AGAIN);
+    hold_send(inner, device_id, s, again);
+}
+
+/// The device took nothing because it was busy. It never says when it is free again, so this end asks by itself, less often
+/// each time. The 24 hours the folder may wait go on meanwhile.
+fn busy_send(inner: &Inner, device_id: &str, mut s: Send) {
+    s.since.get_or_insert_with(crate::client::now_ms);
+    let again = busy_wait(s.busy, inner.busy_retry());
+    s.busy += 1;
+    hold_send(inner, device_id, s, Some(again));
+}
+
+/// How long after the answer `busy` a folder is offered again, after `answers` of them before it: `first`, then twice as
+/// long each time, up to `most`.
+fn busy_wait(answers: u32, (first, most): (Duration, Duration)) -> Duration {
+    most.min(first * (1 << answers.min(10)))
+}
+
+/// The folder waits for its device; `again`: it is offered by itself after that long, unless it went on or ended before.
+fn hold_send(inner: &Inner, device_id: &str, mut s: Send, again: Option<Duration>) {
     if inner.manual {
         return end_send(inner, device_id, &s, "interrupted", Some("interrupted"), None);
     }
@@ -1940,16 +1974,12 @@ fn pause_send(inner: &Inner, device_id: &str, mut s: Send) {
     s.progress.clear();
     s.failures.clear();
     s.partial = None;
-    s.tries += 1;
-    if s.tries <= crate::sends::TRIES {
-        // It stopped answering, or a second connection took over: the device may be here still. When it is not, there is
-        // nothing to do, and `features_changed` comes when it is back.
-        let (device, id, me) = (device_id.to_string(), s.id.clone(), inner.me.clone());
-        inner.rt.spawn(async move {
-            tokio::time::sleep(crate::sends::TRY_AGAIN).await;
-            let Some(inner) = me.upgrade() else { return };
-            if inner.auto_resume.load(Ordering::Relaxed) && takes_folders(&inner, &device) {
-                continue_sends(&inner, &device, Some(&id));
+    if let Some(delay) = again {
+        let (device, id, generation) = (device_id.to_string(), s.id.clone(), s.generation);
+        phone::after(inner, delay, move |inner| {
+            let waits = inner.phone.files.lock().unwrap().paused.get(&id).is_some_and(|(_, s)| s.generation == generation);
+            if waits && inner.auto_resume.load(Ordering::Relaxed) && takes_folders(inner, &device) {
+                continue_sends(inner, &device, Some(&id));
             }
         });
     }
@@ -2168,6 +2198,7 @@ fn send_answer(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) {
                 let first = !std::mem::replace(&mut s.accepted, true);
                 s.phase = SendPhase::Checking;
                 s.generation += 1;
+                (s.busy, s.since) = (0, None);
                 let size = |i: usize| s.entries.get(i).filter(|e| !e.dir).map(|e| e.size);
                 let done = if first { HashSet::new() } else { o.get("completedBitmap").and_then(Value::as_str).and_then(|b| folders::parse_bitmap(b, s.entries.len())).unwrap_or_default() };
                 let partial = if s.marked { resume::parse_partial(o.get("partial"), size).filter(|(i, ..)| !done.contains(i)) } else { None };
@@ -2182,12 +2213,10 @@ fn send_answer(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) {
                     let own = if offset == s.entries[i].size { crate::crypto::unb64(&s.entries[i].sha256) } else { blocks.prefix(offset).map(|p| p.to_vec()) };
                     Some((i, offset, prefix, path.clone(), own))
                 });
-                Some((first.then(|| send_header(device_id, s)), check))
+                Some((send_header(device_id, s), check))
             });
             let Some((header, check)) = accepted else { return };
-            if let Some(h) = header {
-                journal::save_send(inner, h, None);
-            }
+            journal::save_send(inner, header, None);
             match check {
                 None => start_sending(inner, device_id, &id, None),
                 Some((i, offset, prefix, _, Some(own))) => start_sending(inner, device_id, &id, crate::crypto::ct_eq(&own, &prefix).then_some((i, offset))),
@@ -2213,7 +2242,7 @@ fn send_answer(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) {
             if resuming && code == "busy" {
                 // It still holds the connection that broke, or takes another folder: this one keeps its place.
                 if let Some(s) = with(inner, device_id, |p| p.sending.remove(&id)) {
-                    pause_send(inner, device_id, s);
+                    busy_send(inner, device_id, s);
                 }
                 return;
             }
@@ -2524,6 +2553,7 @@ pub(crate) fn load(inner: &Inner) {
         s.skipped = h.skipped;
         s.origin = h.origin;
         s.accepted = h.accepted;
+        s.since = Some(h.updated);
         for (i, (e, path)) in manifest.into_iter().enumerate() {
             if let Some(path) = path {
                 let mime = crate::transfer::mime_for(folders::leaf(&e.path)).to_string();
