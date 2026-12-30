@@ -27,6 +27,13 @@ class LocalClipboardTest {
         assertEquals(ClipboardAutoDecision.SKIP_UNAVAILABLE, autoClipDecision(LocalClip.Items(listOf(image), false), true, false, null))
     }
 
+    /** Copied in the system's share sheet, an invite's link has no mark of Bridgey's: it stays here all the same. */
+    @Test
+    fun anInviteLinkIsNeverSentOn() {
+        val link = LocalClip.Text("bridgey://pair#eyJ2IjoyfQ", null, false)
+        for (offers in listOf(false, true)) assertEquals(ClipboardAutoDecision.SKIP_SENSITIVE, autoClipDecision(link, true, offers, null))
+    }
+
     @Test
     fun longTextImagesAndFilesBecomeOffers() {
         val long = LocalClip.Text("a".repeat(MAX_CLIPBOARD_CONTENT_BYTES + 1), null, false)

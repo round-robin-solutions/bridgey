@@ -1143,6 +1143,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (!Settings.AutomaticClipboard || privateContent || string.IsNullOrEmpty(text)) return;
         if (text == _lastReceived || text == _lastAutomatic) return;
+        // An invite's link is its secret for ten minutes: never sent on, however it was copied.
+        if (text.Contains("bridgey://pair#", StringComparison.Ordinal)) return;
         if (System.Text.Encoding.UTF8.GetByteCount(text) > 32_768) return;
         _automatic?.Cancel();
         var cts = _automatic = new CancellationTokenSource();

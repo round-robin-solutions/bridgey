@@ -61,7 +61,7 @@ It aims for:
   byte of the link and which kind of device each one is, so a changed link cannot pair. A device paired this way starts with
   everything off and always shows that it was paired by link. **Someone who gets hold of the link** can try to pair in your
   place, or use the invite up. They cannot read anything, and they get in only if you confirm a code that your own second
-  device is not showing. Send the link only to yourself.
+  device is not showing. Automatic clipboard never sends the link on. Send it only to yourself.
 - **Away from home** the same session runs inside QUIC with TLS 1.3, and both identity keys sign that channel.
 - **Old versions:** a first pairing with a protocol 1 device (Bridgey by Round Robin 0.9 and older, and the original
   Bridgey) is refused. Pairs made earlier still reconnect.

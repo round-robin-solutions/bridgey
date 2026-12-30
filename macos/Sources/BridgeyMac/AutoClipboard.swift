@@ -74,6 +74,8 @@ struct AutoClipboardFilter {
         if isOwnWrite(snapshot.changeCount) { return .skip(.ownWrite) }
         if snapshot.types.contains(where: skippedClipboardTypes.contains) { return .skip(.secret) }
         if snapshot.types.contains(where: universalClipboardTypes.contains) { return .skip(.universalClipboard) }
+        // An invite's link is its secret for ten minutes: never sent on, however it was copied.
+        if snapshot.text?.contains(MeshInvites.linkPrefix) == true { return .skip(.secret) }
         let decision = Self.content(of: snapshot)
         guard let hash = Self.contentHash(decision) else { return decision }
         if hash == lastContentHash { return .skip(.duplicate) }

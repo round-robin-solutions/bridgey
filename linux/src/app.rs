@@ -443,7 +443,7 @@ impl App {
     fn clip_changed(self: &Rc<Self>, clip: Clip) {
         *self.last_clip.borrow_mut() = Some(clip.clone());
         let Clip::Text { text, secret } = clip else { return };
-        if !self.settings.borrow().automatic_clipboard || secret {
+        if !self.settings.borrow().automatic_clipboard || secret || clipboard::holds_invite(&text) {
             return;
         }
         if self.clip_bg.borrow().is_some() && self.clip_since.get().is_some_and(|t| t.elapsed() < Duration::from_millis(1500)) {
