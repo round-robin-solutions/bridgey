@@ -29,7 +29,7 @@ use crate::app::App;
 use crate::i18n::{t, tf};
 use crate::model::phone_files::{self as model, Cache, Item, Jobs, Page, Section, SECTIONS, SORTS};
 
-pub use transfers::{cancel, send_folder};
+pub use transfers::{cancel, retry, send_folder};
 
 /// Decoded thumbnails kept in memory: some 500 at the size asked for.
 const THUMBNAILS: usize = 96 * 1024 * 1024;

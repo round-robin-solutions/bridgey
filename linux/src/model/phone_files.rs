@@ -381,6 +381,8 @@ pub enum JobState {
     /// Waits here for another transfer in its direction: a phone takes one at a time (`busy` otherwise).
     Queued,
     Running,
+    /// Cut off: it goes on by itself when the device is back, and nothing waits behind it.
+    Paused,
     Done,
     /// Some of it arrived.
     Partial,
@@ -412,7 +414,12 @@ pub struct Job {
 
 impl Job {
     pub fn active(&self) -> bool {
-        matches!(self.state, JobState::Queued | JobState::Running)
+        matches!(self.state, JobState::Queued | JobState::Running | JobState::Paused)
+    }
+
+    /// Try again is offered: a download goes on when the phone sends it again.
+    pub fn can_retry(&self) -> bool {
+        self.state == JobState::Paused && !self.download()
     }
 
     pub fn download(&self) -> bool {
@@ -435,6 +442,7 @@ impl Job {
             return self.end(JobState::Cancelled, t("phone_files.job.cancelled").into());
         }
         let detail = match (self.kind, code) {
+            (_, "expired") => t("file.expired").into(),
             (JobKind::SendFolder, "feature_off") => tf("phone_files.folder.off", &[phone]),
             (JobKind::SendFolder, "invalid" | "unreadable" | "not_found") => t("phone_files.folder.unreadable").into(),
             (JobKind::SendFolder, "timeout" | "declined" | "policy") => tf("phone_files.folder.not_accepted", &[phone]),
@@ -459,6 +467,16 @@ impl Job {
             self.short = short.into();
         };
         match d["state"].as_str().unwrap_or("") {
+            "paused" => {
+                self.state = JobState::Paused;
+                self.detail = t("file.waiting").into();
+                self.short = self.detail.clone();
+            }
+            // Until something moves: how much was there already.
+            "receiving" | "sending" if n("already") > 0 && bytes == n("already") => {
+                let text = tf("file.continuing", &[&bytes_text(bytes)]);
+                say(text.clone(), &text);
+            }
             "queued" => say(t("phone_files.job.queued").into(), t("phone_files.job.queued")),
             "hashing" | "started" => say(t("phone_files.job.hashing").into(), t("phone_files.job.hashing")),
             "offered" | "waiting" => say(tf("phone_files.job.waiting", &[phone]), t("phone_files.job.queued")),
@@ -472,7 +490,7 @@ impl Job {
             "incomplete" => {
                 let failed = n("failed").max(d["result"]["failedCount"].as_u64().unwrap_or(0));
                 let state = if done == 0 { JobState::Failed } else { JobState::Partial };
-                self.end(state, if failed > 0 { tf("phone_files.job.some_failed", &[&failed.to_string()]) } else { t("phone_files.job.stopped").into() });
+                self.end(state, if d["error"] == "expired" { t("file.expired").into() } else if failed > 0 { tf("phone_files.job.some_failed", &[&failed.to_string()]) } else { t("phone_files.job.stopped").into() });
             }
             "cancelled" => self.fail("cancelled", phone),
             _ => self.fail(d["error"].as_str().unwrap_or(""), phone),
@@ -546,11 +564,19 @@ impl Jobs {
         let key = match known {
             Some((_, false)) => return None,
             Some((key, true)) => key,
-            None if download && d["pushed"].as_bool() == Some(true) => {
-                let title = d["rootName"].as_str().filter(|n| !n.is_empty()).unwrap_or(t("phone_files.folder")).to_string();
-                let key = self.add(device, JobKind::Download, title, Value::Null);
+            // Also one the last run left: it waits to go on.
+            None if (download && d["pushed"].as_bool() == Some(true)) || d["state"] == "paused" => {
+                let kind = match (download, d["destination"].is_object()) {
+                    (true, _) => JobKind::Download,
+                    (false, true) => JobKind::Upload,
+                    (false, false) => JobKind::SendFolder,
+                };
+                let unnamed = || if kind == JobKind::Upload { tf("phone_files.items", &[&d["files"].as_u64().unwrap_or(0).to_string()]) } else { t("phone_files.folder").to_string() };
+                let title = d["rootName"].as_str().filter(|n| !n.is_empty()).map_or_else(unnamed, str::to_string);
+                let command = if d["destination"].is_object() { d["destination"].clone() } else { Value::Null };
+                let key = self.add(device, kind, title, command);
                 self.started(key, id);
-                self.get_mut(key)?.pushed = true;
+                self.get_mut(key)?.pushed = d["pushed"].as_bool() == Some(true);
                 key
             }
             None => return None,
@@ -668,5 +694,25 @@ mod tests {
         let pushed = jobs.apply("p1", true, &json!({"requestId": "f1", "pushed": true, "state": "receiving", "rootName": "Trip"}), "Pixel").unwrap();
         assert!(jobs.get(pushed).unwrap().pushed);
         assert_eq!(jobs.apply("p1", true, &json!({"requestId": "zz", "state": "receiving"}), "Pixel"), None);
+    }
+
+    #[test]
+    fn a_cut_off_folder_waits_blocks_nothing_and_comes_back_after_a_restart() {
+        let mut jobs = Jobs::default();
+        let up = jobs.add("p1", JobKind::Upload, "a".into(), json!({"placeId": "default", "path": "A"}));
+        jobs.started(up, "u1");
+        let next = jobs.add("p1", JobKind::Upload, "b".into(), json!({"placeId": "default", "path": "A"}));
+        assert_eq!(jobs.startable(), None);
+        jobs.apply("p1", false, &json!({"uploadId": "u1", "state": "paused", "error": "interrupted"}), "Pixel");
+        let paused = jobs.get(up).unwrap();
+        assert!(paused.active() && paused.can_retry(), "not the end: Try again and Cancel");
+        assert_eq!(jobs.startable(), Some(next));
+        jobs.apply("p1", false, &json!({"uploadId": "u1", "state": "sending", "files": 1, "bytes": 2048, "already": 2048, "total": 4096}), "Pixel");
+        assert_eq!((jobs.get(up).unwrap().state, jobs.get(up).unwrap().detail.clone()), (JobState::Running, tf("file.continuing", &[&bytes_text(2048)])));
+        // After a restart the session client says what the last run left.
+        let folder = jobs.apply("p1", false, &json!({"uploadId": "u9", "state": "paused", "rootName": "Trip", "destination": null}), "Pixel").unwrap();
+        assert_eq!((jobs.get(folder).unwrap().kind, jobs.get(folder).unwrap().title.as_str()), (JobKind::SendFolder, "Trip"));
+        jobs.apply("p1", false, &json!({"uploadId": "u9", "state": "failed", "error": "expired"}), "Pixel");
+        assert_eq!(jobs.get(folder).unwrap().detail, t("file.expired"));
     }
 }

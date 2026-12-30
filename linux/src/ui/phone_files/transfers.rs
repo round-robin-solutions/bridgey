@@ -26,6 +26,7 @@ pub(super) struct JobRow {
     title: gtk::Label,
     detail: gtk::Label,
     bar: gtk::ProgressBar,
+    retry: gtk::Button,
     cancel: gtk::Button,
     show: gtk::Button,
     clear: gtk::Button,
@@ -53,6 +54,13 @@ pub fn send_folder(app: &Rc<App>, device: &str, path: &Path) {
 pub fn cancel(app: &Rc<App>, key: u64) {
     if let Some(v) = super::view(app) {
         v.cancel_job(key);
+    }
+}
+
+/// Try again on a folder or files that were cut off.
+pub fn retry(app: &Rc<App>, key: u64) {
+    if let Some(v) = super::view(app) {
+        v.retry_job(key);
     }
 }
 
@@ -188,6 +196,12 @@ impl View {
         self.tidy();
     }
 
+    pub(super) fn retry_job(self: &Rc<Self>, key: u64) {
+        let Some(job) = self.jobs.borrow().get(key).filter(|j| j.can_retry()).cloned() else { return };
+        // Away: it goes by itself when the device is back.
+        self.app.phone(Area::PhoneFiles, &job.device, &json!({"op": "retry_upload", "uploadId": job.id}));
+    }
+
     /// A job moved on or ended: its rows follow, and what waited for its end happens.
     fn changed(self: &Rc<Self>, key: u64) {
         let Some(job) = self.jobs.borrow().get(key).cloned() else { return };
@@ -196,6 +210,7 @@ impl View {
                 a.status = job.short.clone();
                 a.progress = Some(job.progress).filter(|p| job.active() && p.1 > 0);
                 a.job = job.active().then_some(key);
+                a.job_paused = job.can_retry();
                 if !job.active() && job.download() {
                     a.path = job.saved.first().cloned();
                 }
@@ -288,6 +303,7 @@ impl View {
             row.detail.set_tooltip_text(Some(&job.detail));
             row.bar.set_visible(job.active());
             row.bar.set_fraction(if job.progress.1 > 0 { job.progress.0 as f64 / job.progress.1 as f64 } else { 0.0 });
+            row.retry.set_visible(job.can_retry());
             row.cancel.set_visible(job.active());
             row.show.set_visible(!job.active() && !job.saved.is_empty());
             row.clear.set_visible(!job.active());
@@ -301,12 +317,13 @@ impl View {
         let text = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).valign(gtk::Align::Center).build();
         text.append(&title);
         text.append(&detail);
+        let retry = text_button(t("file.try_again"));
         let cancel = text_button(t("common.cancel"));
         let show = icon_button("folder-open-symbolic", t("file.show_in_folder"));
         let clear = icon_button("window-close-symbolic", &tf("phone_files.clear", &[&job.title]));
         let top = gtk::Box::builder().spacing(8).build();
         top.append(&text);
-        for b in [&cancel, &show, &clear] {
+        for b in [&retry, &cancel, &show, &clear] {
             top.append(b);
         }
         let bar = gtk::ProgressBar::new();
@@ -318,6 +335,11 @@ impl View {
 
         let (app, key) = (self.app.clone(), job.key);
         cancel.connect_clicked(move |_| cancel_later(&app, key));
+        let (app, key) = (self.app.clone(), job.key);
+        retry.connect_clicked(move |_| {
+            let app = app.clone();
+            glib::idle_add_local_once(move || self::retry(&app, key));
+        });
         let (app, key) = (self.app.clone(), job.key);
         show.connect_clicked(move |_| {
             let saved = super::view(&app).and_then(|v| v.jobs.borrow().get(key).and_then(|j| j.saved.first().cloned()));
@@ -340,7 +362,7 @@ impl View {
             });
         });
         widgets::arrive(&root);
-        JobRow { root, title, detail, bar, cancel, show, clear }
+        JobRow { root, title, detail, bar, retry, cancel, show, clear }
     }
 }
 

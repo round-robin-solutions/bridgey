@@ -118,6 +118,10 @@ pub struct Activity {
     pub progress: Option<(u64, u64)>,
     /// A transfer of the Files page or a whole folder that can be cancelled (ui::phone_files::cancel).
     pub job: Option<u64>,
+    /// A file that was cut off and goes on by itself (its transfer): Try again and Cancel.
+    pub waiting: Option<u64>,
+    /// `job` is a folder that was cut off: Try again.
+    pub job_paused: bool,
     pub at_ms: u64,
 }
 
@@ -296,7 +300,7 @@ impl State {
     pub fn add_activity(&mut self, direction: Direction, title: String, preview: String, status: String) -> u64 {
         let id = self.next_activity;
         self.next_activity += 1;
-        self.activity.push_front(Activity { id, direction, title, preview, status, path: None, progress: None, job: None, at_ms: now_ms() });
+        self.activity.push_front(Activity { id, direction, title, preview, status, path: None, progress: None, job: None, waiting: None, job_paused: false, at_ms: now_ms() });
         self.activity.truncate(ACTIVITY_LIMIT);
         id
     }
@@ -493,7 +497,7 @@ impl State {
                 if let Some(row) = self.transfers.get(&transfer).copied() {
                     if let Some(a) = self.activity_mut(row) {
                         a.progress = Some((bytes, total));
-                        if a.status == t("file.waiting") {
+                        if a.waiting.take().is_some() {
                             a.status = t("activity.sending").into();
                         }
                     }
@@ -512,6 +516,7 @@ impl State {
                 };
                 if let Some(a) = self.activity_mut(row) {
                     a.status = t("file.waiting").into();
+                    a.waiting = Some(transfer);
                 }
             }
             Event::FileDone { transfer, device_id, incoming, name, path, .. } => {
@@ -519,6 +524,7 @@ impl State {
                 if let Some(a) = row.and_then(|r| self.activity_mut(r)) {
                     a.status = if incoming { t("activity.saved").into() } else { String::new() };
                     a.progress = None;
+                    a.waiting = None;
                     a.preview = name.clone();
                     if let Some(p) = &path {
                         a.path = Some(PathBuf::from(p));
@@ -536,6 +542,7 @@ impl State {
                 if let Some(a) = self.transfers.remove(&transfer).and_then(|r| self.activity_mut(r)) {
                     a.status = status;
                     a.progress = None;
+                    a.waiting = None;
                 }
             }
             Event::Link { device_id, url, open } => {

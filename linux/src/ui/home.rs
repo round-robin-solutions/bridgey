@@ -453,6 +453,31 @@ fn activity_row(app: &Rc<App>, a: &crate::state::Activity) -> (gtk::ListBoxRow, 
         row.append(&open);
         row.append(&folder);
     }
+    let again = || icon_button("view-refresh-symbolic", t("file.try_again"));
+    if let Some(transfer) = a.waiting {
+        let retry = again();
+        let me = app.clone();
+        retry.connect_clicked(move |_| {
+            // Away: it goes by itself when the device is back.
+            let _ = me.core.client.retry_file(transfer);
+        });
+        let cancel = icon_button("process-stop-symbolic", &tf("phone_files.cancel", &[&a.preview]));
+        let me = app.clone();
+        cancel.connect_clicked(move |_| {
+            let _ = me.core.client.cancel_file(transfer);
+        });
+        row.append(&retry);
+        row.append(&cancel);
+    }
+    if let Some(job) = a.job.filter(|_| a.job_paused) {
+        let retry = again();
+        let me = app.clone();
+        retry.connect_clicked(move |_| {
+            let me = me.clone();
+            glib::idle_add_local_once(move || super::phone_files::retry(&me, job));
+        });
+        row.append(&retry);
+    }
     if let Some(job) = a.job {
         let cancel = icon_button("process-stop-symbolic", &tf("phone_files.cancel", &[&a.preview]));
         let me = app.clone();

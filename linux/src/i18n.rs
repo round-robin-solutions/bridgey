@@ -143,6 +143,8 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("file.failed", "Not sent", "Не отправлено"),
     ("file.waiting", "Waiting to continue", "Ждёт продолжения"),
     ("file.expired", "Waited 24 hours", "Прошло 24 часа"),
+    ("file.continuing", "Continuing from {0}", "Продолжается с {0}"),
+    ("file.try_again", "Try again", "Повторить"),
     ("file.interrupted", "Interrupted. It continues when you send it again.", "Прервано. Продолжится, когда вы отправите его снова."),
     ("file.no_app", "No app here opens this file.", "Нет приложения, которое откроет этот файл."),
     ("file.not_accepted", "Not accepted there", "Не принято там"),
