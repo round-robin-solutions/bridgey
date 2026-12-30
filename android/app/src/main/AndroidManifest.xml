@@ -180,6 +180,7 @@
              the state, the issuer and the code's verifier decide (account/AccountSignIn.kt). -->
         <activity
             android:name=".account.AccountRedirectActivity"
+            android:enabled="${accountsEnabled}"
             android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"

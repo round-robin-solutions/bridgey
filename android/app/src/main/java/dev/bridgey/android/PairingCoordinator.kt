@@ -6452,7 +6452,9 @@ class PairingCoordinator(
         // Draft, edition only: this phone understands guest.* messages (guest/Guests.kt). A capability, on protocol 2 only.
         featureValues.put(GUEST_FEATURE_KEY, current.envelopeKey != null)
         // Draft, edition only: accounts, while this phone is on a list, joining or waiting (account/AccountController.kt).
-        featureValues.put(dev.bridgey.android.account.ACCOUNT_FEATURE_KEY, current.envelopeKey != null && account?.shows == true)
+        // A build without accounts leaves the key out.
+        dev.bridgey.android.account.accountAdvertised(account, protocol2 = current.envelopeKey != null)
+            ?.let { featureValues.put(dev.bridgey.android.account.ACCOUNT_FEATURE_KEY, it) }
         // Draft, edition only: the agents mirror (agents.state, agents.grant_set, codes.found, codes.read). A capability.
         featureValues.put(dev.bridgey.android.agents.AGENTS_MIRROR_FEATURE_KEY, true)
         // Draft, edition only: LAN first (LanFirst.kt). Capabilities, so always on: the duplicate rule both ends run
@@ -7239,6 +7241,7 @@ class PairingCoordinator(
 
     /** account.*: from one's own permanent devices on protocol 2, or a computer that may check this phone. */
     private fun receiveAccountMessage(current: Session, message: Message) {
+        if (account == null) return
         if (!registry.isActive(current) || message.sessionId != current.id || current.agent || current.guest || current.envelopeKey == null) return
         val key = current.pairingKey ?: return
         if (!current.acceptMessageId(message.messageId ?: return)) return

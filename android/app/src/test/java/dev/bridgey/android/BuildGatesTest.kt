@@ -3,9 +3,12 @@ package dev.bridgey.android
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.bridgey.android.account.accountAdvertised
 import dev.bridgey.android.setup.PermissionCatalog
 import dev.bridgey.android.setup.PermissionFacts
 import dev.bridgey.android.setup.PermissionKind
@@ -20,7 +23,9 @@ import dev.bridgey.android.setup.Answers
 import dev.bridgey.android.setup.SetupFlow
 import dev.bridgey.android.setup.SetupSetting
 import dev.bridgey.android.sync.SyncUiState
+import dev.bridgey.android.ui.SettingsCard
 import dev.bridgey.android.ui.SettingsSection
+import dev.bridgey.android.ui.cardsOn
 import dev.bridgey.android.ui.sampleSettingsState
 import dev.bridgey.android.ui.search.SearchDevice
 import dev.bridgey.android.ui.search.SettingsSearchRegistry
@@ -30,6 +35,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -49,6 +55,17 @@ class BuildGatesTest {
         listOf("bridgey.settings", "bridgey.updates").forEach {
             context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
+    }
+
+    /** `ACCOUNTS_ENABLED=0`: no search result, no page's card, no address the browser could open, and no key in features.update. */
+    @Test
+    fun withoutAccountsNothingOfThemShowsOrIsAdvertised() {
+        val found = SettingsSearchRegistry.resolve(context, developerMenu = true, sync = SyncUiState(), devices = emptyList())
+        assertEquals(BuildGates.accounts, found.any { it.id == "devices.account" })
+        assertEquals(BuildGates.accounts, SettingsCard.ACCOUNT in cardsOn(SettingsCard.ACCOUNT.group, sampleSettingsState(now = 0).copy(accountBuilt = true)))
+        val browser = Intent(Intent.ACTION_VIEW, Uri.parse("in.roundrobin.bridgey:/oauth/callback?code=1")).addCategory(Intent.CATEGORY_BROWSABLE)
+        assertEquals(BuildGates.accounts, context.packageManager.queryIntentActivities(browser, 0).any { it.activityInfo.name.endsWith("AccountRedirectActivity") })
+        assertNull("not even as off", accountAdvertised(null, protocol2 = true))
     }
 
     /** Google Play gets plain numbers (1.0.0-beta.3 is 1.0.0 there); the build number stays the versionCode. */

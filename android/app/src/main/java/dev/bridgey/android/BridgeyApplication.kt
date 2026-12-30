@@ -108,7 +108,7 @@ class BridgeyApplication : Application() {
 
     /** Optional accounts and Continue with Tailscale (account/AccountController.kt). */
     private lateinit var account: dev.bridgey.android.account.AccountController
-    internal lateinit var accountStore: dev.bridgey.android.account.KeystoreAccountStore
+    internal var accountStore: dev.bridgey.android.account.KeystoreAccountStore? = null
         private set
     val accountOrNull: dev.bridgey.android.account.AccountController? get() = if (::account.isInitialized) account else null
     private lateinit var networkWatcher: NetworkWatcher
@@ -311,6 +311,7 @@ class BridgeyApplication : Application() {
      * rr-edition.properties for now; Continue with Tailscale needs nothing of ours.
      */
     private fun startAccount() {
+        if (!BuildGates.accounts) return
         val store = dev.bridgey.android.account.KeystoreAccountStore(File(noBackupFilesDir, dev.bridgey.android.account.KeystoreAccountStore.DIRECTORY))
         accountStore = store
         val authAddress = dev.bridgey.android.account.accountAddress(BuildConfig.ACCOUNTS_SIGN_IN_URL)

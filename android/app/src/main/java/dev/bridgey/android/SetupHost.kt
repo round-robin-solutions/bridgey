@@ -128,7 +128,7 @@ internal fun BridgeyApplication.runResetHook(hook: ResetHook) {
         ResetHook.DISCONNECT -> {
             discovery.stop()
             pairing.pause()
-            accountStore.close()
+            accountStore?.close()
         }
         ResetHook.CLEAR_ACTIVITY -> activityLog.clear()
         ResetHook.CLEAR_CLIPBOARD_HISTORY -> pairing.clipHistory.erase()
