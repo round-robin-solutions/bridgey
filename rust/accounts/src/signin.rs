@@ -11,7 +11,25 @@ pub enum Answer {
     NotFound,
 }
 
+#[derive(Debug, PartialEq)]
+pub enum Scope {
+    Narrow,
+    /// The realm's own token: it can read addresses and manage accounts, which nobody who breaks in here should get.
+    TooWide,
+}
+
 impl SignIn {
+    /// Tries a route this service has no use for. It is a read that names nobody and stops at its missing parameter,
+    /// so the wide token gets a 400 and nothing happens. Only a clear refusal counts as narrow.
+    pub async fn scope(&self) -> Result<Scope, String> {
+        let url = format!("{}/internal/realms/{}/clients/none/grants", self.url, self.realm);
+        match crate::http::send(Method::GET, &url, Some(&self.token), None).await?.0 {
+            401 | 403 => Ok(Scope::Narrow),
+            500.. => Err("the sign-in service is not ready".into()),
+            _ => Ok(Scope::TooWide),
+        }
+    }
+
     /// Asks for the email that says an unused account will be deleted on `delete_on` (YYYY-MM-DD).
     pub async fn unused_notice(&self, subject: &str, notice: i16, delete_on: &str) -> Result<Answer, String> {
         self.call(Method::POST, &format!("{}/unused-notice", self.person(subject)), Some(json!({ "notice": notice, "deleteOn": delete_on }))).await

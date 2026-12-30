@@ -1,5 +1,6 @@
 #!/bin/sh
 # Runs the accounts service's tests and a backup and restore drill against a throwaway Postgres, removed afterwards.
+#   test.sh [test name ...]   only those tests, and no drill
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../../scripts/rr/rust-env.sh"
@@ -29,9 +30,10 @@ port=$(docker port "$name" 5432/tcp | head -n 1 | sed 's/.*://')
 
 status=0
 BRIDGEY_ACCOUNTS_TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$port/postgres" \
-  "$CARGO_BIN" test --locked --manifest-path "$here/../../rust/Cargo.toml" -p bridgey-accounts >"$work/rules" 2>&1 &
+  "$CARGO_BIN" test --locked --manifest-path "$here/../../rust/Cargo.toml" -p bridgey-accounts -- "$@" >"$work/rules" 2>&1 &
 rules=$!
-docker exec -i -u postgres -e PGHOST=127.0.0.1 -e PGUSER=bridgey_accounts -e PGPASSWORD=test -e PGDATABASE=bridgey_accounts "$name" sh -eu \
+: >"$work/drill"
+[ $# -gt 0 ] || docker exec -i -u postgres -e PGHOST=127.0.0.1 -e PGUSER=bridgey_accounts -e PGPASSWORD=test -e PGDATABASE=bridgey_accounts "$name" sh -eu \
   <"$here/backup/drill.sh" >"$work/drill" 2>&1 || status=1
 wait "$rules" || status=1
 cat "$work/rules" "$work/drill"

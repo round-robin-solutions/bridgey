@@ -12,7 +12,7 @@ Code: `rust/accounts`. It needs Postgres 18 and a sign-in service that issues Op
 | --- | --- |
 | The person's ID at the sign-in service, the day of last use, when the box was first made | Until deleted |
 | The box, at most 64 KB, and the public keys that may replace it (20 devices and a recovery key) | Until deleted |
-| The four versions before it | 30 days after each was replaced |
+| The four boxes before it, and the newest box of each day, oldest dropped first above 1 MB in all | 30 days after each was replaced |
 | A new device's request and the answer to it | 15 minutes |
 | "Not me": no new requests until a time | Until deleted. It has no effect after a day |
 | Times of the last hour's writes and requests | 1 hour |
@@ -48,7 +48,7 @@ database password goes into a URL.
 | `BRIDGEY_ACCOUNTS_CLIENTS` | The apps whose tokens are taken, with commas between them |
 | `BRIDGEY_ACCOUNTS_JWKS_URL` | Optional. The realm's keys; the issuer followed by `/jwks` by default. Must be https |
 | `BRIDGEY_ACCOUNTS_INTERNAL_TOKEN` | What the sign-in service presents here to delete a person. At least 32 characters |
-| `BRIDGEY_ACCOUNTS_SIGNIN_URL`, `BRIDGEY_ACCOUNTS_SIGNIN_TOKEN` | The sign-in service's internal API, and the token for it |
+| `BRIDGEY_ACCOUNTS_SIGNIN_URL`, `BRIDGEY_ACCOUNTS_SIGNIN_TOKEN` | The sign-in service's internal API, and a token that allows only this service's calls. With the realm's own internal token the service does not start |
 | `BRIDGEY_ACCOUNTS_SIGNIN_REALM` | `bridgey` by default |
 | `BRIDGEY_ACCOUNTS_TRUST_PROXY` | `true` in `compose.yml`: read the client's address from `X-Real-IP`, from private addresses only |
 | `BRIDGEY_ACCOUNTS_REQUESTS_PER_MINUTE` | 240 by default |
@@ -103,3 +103,4 @@ If the old database was lost, a person who deleted only the box, and kept the si
 ## Tests
 
 `server/accounts/test.sh` starts a throwaway Postgres in Docker, runs the tests and a backup and restore drill, and removes it.
+With test names it runs only those, without the drill.

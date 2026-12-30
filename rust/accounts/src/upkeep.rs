@@ -2,7 +2,7 @@
 
 use crate::api::App;
 use crate::config::SignIn;
-use crate::signin::Answer;
+use crate::signin::{Answer, Scope};
 use crate::store::{self, Refusal};
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,18 +19,41 @@ pub async fn run(app: Arc<App>, sign_in: Option<SignIn>) {
     }
     let mut minute = tokio::time::interval(Duration::from_secs(60));
     let mut round = 0u32;
+    let mut checked = false;
     loop {
         minute.tick().await;
         app.addresses.forget_idle();
+        // The sign-in service was away at the start: its token is checked before the first use instead.
+        if let Some(sign_in) = sign_in.as_ref().filter(|_| !checked) {
+            checked = token_is_narrow(sign_in).await;
+        }
         if let Ok(mut client) = app.client().await {
             let _ = tidy(&client).await;
-            if let Some(sign_in) = sign_in.as_ref().filter(|_| round % 60 == 0) {
+            if let Some(sign_in) = sign_in.as_ref().filter(|_| checked && round % 60 == 0) {
                 if let Err(e) = unused(&mut client, sign_in).await {
                     eprintln!("unused accounts: {e}; trying again in an hour");
                 }
             }
         }
-        round = round.wrapping_add(1);
+        // Rounds count from the first one that could ask the sign-in service.
+        if checked || sign_in.is_none() {
+            round = round.wrapping_add(1);
+        }
+    }
+}
+
+/// Ends the program when the token can do more than it should. False when the sign-in service could not be asked.
+pub async fn token_is_narrow(sign_in: &SignIn) -> bool {
+    match sign_in.scope().await {
+        Ok(Scope::Narrow) => true,
+        Ok(Scope::TooWide) => {
+            eprintln!("BRIDGEY_ACCOUNTS_SIGNIN_TOKEN is the realm's own token, which can read addresses and manage accounts. Use the one made for this service.");
+            std::process::exit(1)
+        }
+        Err(e) => {
+            eprintln!("sign-in token not checked: {e}");
+            false
+        }
     }
 }
 

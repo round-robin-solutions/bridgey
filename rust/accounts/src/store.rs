@@ -13,8 +13,11 @@ pub const MAX_DEVICES: usize = 20;
 pub const MAX_NOTE: usize = 4_096;
 const WRITES_PER_HOUR: i64 = 60;
 const APPROVALS_PER_HOUR: i64 = 5;
-/// The current box and the four before it.
+/// The current box and the four before it are always kept.
 const VERSIONS_KEPT: i64 = 5;
+/// All of a person's boxes together, the current one included. Past it the oldest daily ones go first; the last
+/// [VERSIONS_KEPT] take a third of it at most.
+const MAX_HISTORY: i64 = 1024 * 1024;
 /// A token issued up to this many seconds after a deletion is still refused: the two services' clocks may differ.
 const DELETION_MARGIN_S: i64 = 5;
 
@@ -203,18 +206,36 @@ pub async fn write_box(client: &mut Client, person: &Person, write: &Write) -> R
         .query_one(
             "insert into box_version (revision, subject, position, body)
              select $1, $2, coalesce(max(position), 0) + 1, $3 from box_version where subject = $2
-             returning position, (extract(epoch from written_at) * 1000)::bigint",
+             returning (extract(epoch from written_at) * 1000)::bigint",
             &[&revision, &subject, &write.body],
         )
         .await?;
-    tx.execute("delete from box_version where subject = $1 and position <= $2", &[&subject, &(row.get::<_, i64>(0) - VERSIONS_KEPT)]).await?;
+    prune(&tx, subject).await?;
     tx.execute("delete from writer where subject = $1", &[&subject]).await?;
     tx.execute("insert into writer (subject, key) select $1, unnest($2::bytea[])", &[&subject, &write.writers]).await?;
     if let Some(key) = &write.recovery_writer {
         tx.execute("insert into writer (subject, key, recovery) values ($1, $2, true)", &[&subject, key]).await?;
     }
     tx.commit().await?;
-    Ok(json!({ "revision": crate::encode(&revision), "writtenAt": row.get::<_, i64>(1) }))
+    Ok(json!({ "revision": crate::encode(&revision), "writtenAt": row.get::<_, i64>(0) }))
+}
+
+/// Keeps the last boxes and the newest of each day (UTC), so quick changes cannot push out every older box. The 30
+/// days are counted in [crate::upkeep::tidy].
+async fn prune(tx: &Transaction<'_>, subject: &str) -> Result<(), Refusal> {
+    tx.execute(
+        "with ranked as (
+             select revision, position, octet_length(body) as bytes, row_number() over (order by position desc) as age,
+                 row_number() over (partition by (written_at at time zone 'UTC')::date order by position desc) as of_day
+             from box_version where subject = $1
+         ), kept as (
+             select revision, age, sum(bytes) over (order by position desc) as total from ranked where age <= $2 or of_day = 1
+         )
+         delete from box_version where subject = $1 and revision not in (select revision from kept where age <= $2 or total <= $3)",
+        &[&subject, &VERSIONS_KEPT, &MAX_HISTORY],
+    )
+    .await?;
+    Ok(())
 }
 
 /// Counts one use against an hourly limit. Call it under the person's lock.

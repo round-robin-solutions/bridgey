@@ -37,6 +37,14 @@ async fn main() {
         health();
     }
     let config = Config::from_env(|name| std::env::var(name).ok()).unwrap_or_else(|e| fail(&e));
+    // Before anything else: a token that can do too much must not sit in a running service. When the sign-in service
+    // cannot be asked, boxes are still served, and the token is not used until it has been checked.
+    if let Some(sign_in) = config.sign_in.as_ref().filter(|_| command != "migrate") {
+        let checked = upkeep::token_is_narrow(sign_in).await;
+        if !checked && command == "after-restore" {
+            fail("after-restore needs the sign-in service. Run it again before starting the service.");
+        }
+    }
     let pool = store::pool(&config.database_url, 16).unwrap_or_else(|e| fail(&e));
     let mut client = pool.get().await.unwrap_or_else(|_| fail("cannot reach the database"));
     match command.as_str() {

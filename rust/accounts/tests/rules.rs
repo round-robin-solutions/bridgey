@@ -9,6 +9,7 @@ use axum::{Json, Router};
 use bridgey_accounts::api::{self, App};
 use bridgey_accounts::config::SignIn;
 use bridgey_accounts::limits::PerAddress;
+use bridgey_accounts::signin::Scope;
 use bridgey_accounts::token::Verifier;
 use bridgey_accounts::{encode, store, unix_ms, upkeep};
 use http_body_util::BodyExt;
@@ -277,24 +278,64 @@ async fn size_device_and_hourly_limits() {
 }
 
 #[tokio::test]
-async fn five_versions_for_thirty_days() {
+async fn the_last_five_and_one_a_day_for_thirty_days() {
     let s = Service::start().await;
     let token = s.realm.token("anna");
     let phone = Device::new();
-    let mut revision = s.first_box(&token, &[&phone]).await;
-    for n in 2..=7u8 {
-        revision = s.write(&token, &phone, &content(Some(&revision), &[n], &[&phone])).await.1["revision"].as_str().unwrap().into();
+    let mut revision: Option<String> = None;
+    let mut n = 0u8;
+    // Three boxes two days ago, two yesterday and six today. Each box holds its own number.
+    for (days_ago, boxes) in [(2, 3), (1, 2), (0, 6)] {
+        for _ in 0..boxes {
+            n += 1;
+            let (status, value) = s.write(&token, &phone, &content(revision.as_deref(), &[n], &[&phone])).await;
+            assert_eq!(status, 200, "{value}");
+            revision = Some(value["revision"].as_str().unwrap().into());
+            s.sql(&format!(
+                "update box_version set written_at = (date_trunc('day', now() at time zone 'UTC') at time zone 'UTC') - interval '{days_ago} days' where position = {n}"
+            ))
+            .await;
+        }
     }
+    let revision = revision.unwrap();
+    let held = |export: Value| export["boxes"].as_array().unwrap().iter().map(|b| b["box"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let numbers = |list: &[u8]| list.iter().map(|n| encode(&[*n])).collect::<Vec<_>>();
+    // Six quick changes today did not push out yesterday's last box or the one from the day before.
+    assert_eq!(held(s.call("GET", "/v1/export", &token, None).await.1), numbers(&[11, 10, 9, 8, 7, 5, 3]));
     let list = s.call("GET", "/v1/box/versions", &token, None).await.1["versions"].as_array().unwrap().clone();
-    assert_eq!(list.len(), 5);
-    assert_eq!(list[0]["revision"], revision);
-    let oldest = format!("/v1/box/versions/{}", list[4]["revision"].as_str().unwrap());
+    assert_eq!((list.len(), &list[0]["revision"]), (7, &json!(revision)));
+    let oldest = format!("/v1/box/versions/{}", list[6]["revision"].as_str().unwrap());
     assert_eq!(s.call("GET", &oldest, &token, None).await.1["box"], encode(&[3]));
-    // Old versions go 30 days after they were replaced; the current box stays however old it is.
-    s.sql("update box_version set written_at = now() - interval '1 year', replaced_at = replaced_at - interval '30 days'").await;
+
+    // A full box on each of 25 days before that is more than 1 MB: the oldest go, never the newer ones.
+    s.sql(
+        "insert into box_version (revision, subject, position, body, written_at, replaced_at)
+         select substring(sha256(d::text::bytea) for 16), 'anna', -d, convert_to(repeat('x', 65536), 'UTF8'), now() - (d + 2) * interval '1 day', now() - (d + 1) * interval '1 day'
+         from generate_series(1, 25) d",
+    )
+    .await;
+    let (status, twelfth) = s.write(&token, &phone, &content(Some(&revision), &[12], &[&phone])).await;
+    assert_eq!(status, 200);
+    let boxes = held(s.call("GET", "/v1/export", &token, None).await.1);
+    assert_eq!(boxes[..7], numbers(&[12, 11, 10, 9, 8, 5, 3]));
+    assert_eq!(boxes.len(), 7 + 15);
+    assert_eq!(s.count("select -min(position) from box_version").await, 15);
+    assert!(s.count("select sum(octet_length(body))::bigint from box_version").await <= 1024 * 1024);
+
+    // Each goes 30 days after it was replaced; the current box stays however old it is.
+    s.sql("update box_version set written_at = written_at - interval '1 year', replaced_at = now() - interval '29 days 23 hours'").await;
+    s.sql("update box_version set replaced_at = null where position = 12").await;
+    upkeep::tidy(&*s.app.client().await.unwrap()).await.unwrap();
+    assert_eq!(s.count("select count(*) from box_version").await, 22);
+    s.sql("update box_version set replaced_at = replaced_at - interval '1 hour'").await;
     upkeep::tidy(&*s.app.client().await.unwrap()).await.unwrap();
     assert_eq!(s.count("select count(*) from box_version").await, 1);
-    assert_eq!(s.call("GET", "/v1/box", &token, None).await.1["revision"], revision);
+    assert_eq!(s.call("GET", "/v1/box", &token, None).await.1["revision"], twelfth["revision"]);
+
+    // Deleting takes the daily boxes too.
+    s.sql("insert into box_version (revision, subject, position, body, written_at, replaced_at) select substring(sha256('old') for 16), 'anna', 1, 'old', now() - interval '9 days', now() - interval '8 days'").await;
+    assert_eq!(s.call("DELETE", "/v1/account", &token, None).await.0, 204);
+    assert_eq!(s.count("select count(*) from box_version").await, 0);
 }
 
 // endregion
@@ -630,6 +671,22 @@ async fn unused_accounts_go_only_after_two_emails() {
     upkeep::unused(&mut client, &sign_in).await.unwrap();
     assert_eq!(fake.taken(), [format!("DELETE {users} {{\"approver\":\"bridgey-accounts\",\"reason\":\"unused\"}}")]);
     assert_eq!(s.count("select count(*) from account").await, 0);
+}
+
+#[tokio::test]
+async fn the_wide_sign_in_token_is_refused() {
+    // The realm's own token gets as far as the missing parameter; one made for this service is turned away.
+    let answers = |status: u16| async move {
+        let url = serve(Router::new().route("/internal/realms/bridgey/clients/none/grants", any(move || async move { StatusCode::from_u16(status).unwrap() }))).await;
+        SignIn { url, token: INTERNAL.into(), realm: "bridgey".into() }.scope().await
+    };
+    for wide in [400, 404, 200] {
+        assert_eq!(answers(wide).await, Ok(Scope::TooWide), "{wide}");
+    }
+    for narrow in [401, 403] {
+        assert_eq!(answers(narrow).await, Ok(Scope::Narrow), "{narrow}");
+    }
+    assert!(answers(503).await.is_err(), "not known yet, so not used yet");
 }
 
 #[tokio::test]
