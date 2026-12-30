@@ -173,7 +173,8 @@ A guest is a device you pair for a while, such as a friend's phone. The code che
   message as it arrives, before it is read. It also covers what your device sends, so a guest never gets your clipboard,
   notifications or settings.
 - **Files** wait for your answer unless you choose **Accept all**. A guest can send 2 GB a file, 200 files and 10 GB in all.
-  Links never open by themselves, and text reaches your clipboard only when you copy it.
+  Links never open by themselves, and text reaches your clipboard only when you copy it. A phone has to be unlocked to
+  accept a file or copy a text, and one that arrives while it is locked shows no file name or text.
 - **The end** is enforced on your device. The connection closes and the guest's key is deleted, also after a restart or
   sleep. Moving your clock back does not give a guest more time. A file already on its way gets two more minutes.
 - **The same network only.** A guest cannot connect over a relay, a tailnet or a public address.

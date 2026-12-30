@@ -98,7 +98,7 @@ To let a friend's phone send you files for a while, pair as above and turn on **
 hour, 4 hours or until midnight.
 
 - A guest sends you files, links and text, and gets what you send. Nothing else works between you. It needs the same Wi-Fi.
-- Each file asks first. **Accept all** takes the rest without asking, up to 2 GB a file, 200 files and 10 GB in all.
+- Each file asks first, and the phone has to be unlocked to accept one. **Accept all** takes the rest without asking, up to 2 GB a file, 200 files and 10 GB in all.
 - The device shows the time left. **Extend 1 hour** and **End now** are on its page on the phone, in its menu or Settings on
   the Mac, and on its card on Windows and Linux.
 - When the time is up the link ends and both devices forget each other. A file on its way has two more minutes. To send
