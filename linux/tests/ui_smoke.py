@@ -54,12 +54,11 @@ def wait(what, check, timeout=20.0, step=0.2):
 
 # What Settings has, by the names people search for.
 SETTINGS = """Name|Pair a new device|Connect away from home|Status|Battery|Find device|Ping|Clipboard|Automatic clipboard|Work in the background
-On this desktop|Files|Save received files in|Notify when a file arrives|Send to Bridgey in Files|Links|Open links right away|Notifications
-Desktop notifications|Apps without banners|Keep notification history|Codes from messages|Also read codes in email|Copy codes automatically
+Files|Save received files in|Notify when a file arrives|Send to Bridgey in Files|Links|Open links right away|Notifications
+Desktop notifications|Apps without banners|Keep alerts for 7 days|Codes from messages|Also read codes in email|Copy codes automatically
 Text messages|Keep conversations on this computer|Forget messages|Calls window|Show WhatsApp calls|Contacts|Call history|Show phone screens
 Media controls|Show previews in activity|Share when I'm using this computer|Clear activity and notifications|Data folder|Update channel
-Check when Bridgey opens|Version|Start at sign-in|Keep running when the window closes|Sync settings with paired devices|Appearance|Reduce motion
-Tray icon""".replace("\n", "|").split("|")
+Check when Bridgey opens|Version|Start at sign-in|Keep running when the window closes|Sync settings with paired devices|Appearance|Reduce motion""".replace("\n", "|").split("|")
 
 
 def settings_check(rows, lang):
@@ -508,6 +507,11 @@ def run(args, lang, theme, full):
         for page in ("devices", "sharing", "phone", "control", "privacy", "app"):
             app.ctl(f"settings {page}")
             shot(f"06-settings-{page}")
+        for word, title in (("ring", "Find device"), ("autostart", "Start at sign-in"), ("password", "Automatic clipboard")) if lang == "en" else (("позвонить", "Поиск устройства"), ("ring", "Поиск устройства")):
+            app.ctl(f"settings-search {word}")
+            wait(f"{title} for {word!r}", lambda: title in app.ctl("settings-search")["found"], 10)
+        app.ctl("settings-search -")
+        # After the search, so its words must be out of the rows again.
         settings_check(app.ctl("settings-rows")["rows"], lang)
         results.append("settings: every one has its name to search by, and no long lines")
         if ACCOUNTS:

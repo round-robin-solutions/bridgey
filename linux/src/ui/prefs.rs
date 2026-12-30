@@ -94,15 +94,6 @@ fn page(title: &str, icon: &str, name: &str) -> adw::PreferencesPage {
     adw::PreferencesPage::builder().title(title).icon_name(icon).name(name).build()
 }
 
-pub fn clipboard_text(mode: Mode) -> &'static str {
-    match mode {
-        Mode::DataControl => t("clipboard.mode.datacontrol"),
-        Mode::X11 => t("clipboard.mode.x11"),
-        Mode::XWayland => t("clipboard.mode.xwayland"),
-        Mode::Foreground => t("clipboard.mode.foreground"),
-    }
-}
-
 fn connect_text(state: &str) -> &'static str {
     match state {
         "online" => t("connect.online"),
@@ -174,7 +165,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     clip.add(&shared(app, "feature.clipboard", t("settings.clipboard"), "", |s| s.clipboard, |s, v| s.clipboard = v));
     clip.add(&shared(app, "clipboard.automatic", t("settings.auto_clipboard"), t("settings.auto_clipboard_detail"), |s| s.automatic_clipboard, |s, v| s.automatic_clipboard = v));
     clip.add(&switch(app, t("settings.background_clipboard"), "", |s| s.background_clipboard, |s, v| s.background_clipboard = v));
-    let clipboard_row = adw::ActionRow::builder().title(t("settings.clipboard_here")).build();
+    let clipboard_row = adw::ActionRow::builder().title(t("settings.clipboard_here")).subtitle(t("clipboard.mode.foreground")).build();
     clipboard_row.add_css_class("property");
     clip.add(&clipboard_row);
     sharing.add(&clip);
@@ -341,7 +332,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
     });
     general.add(&theme);
     general.add(&shared(app, "display.reduce_motion", t("settings.reduce_motion"), "", |s| s.reduce_motion, |s, v| s.reduce_motion = v));
-    let tray_row = adw::ActionRow::builder().title(t("settings.tray")).build();
+    let tray_row = adw::ActionRow::builder().title(t("settings.tray")).subtitle(t("settings.tray_missing")).build();
     tray_row.add_css_class("property");
     general.add(&tray_row);
     app_page.add(&general);
@@ -360,6 +351,7 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
         account_row,
     });
     OPEN.with(|o| *o.borrow_mut() = Some(p));
+    super::search::attach(&dialog);
     super::widgets::keep_after_close(&dialog);
     dialog.connect_closed(|_| {
         super::account::closed();
@@ -427,8 +419,9 @@ pub fn render(app: &Rc<App>) {
     p.account_row.set_subtitle(&esc(&if account.manages() { account.manage_title() } else { t("account.off").to_string() }));
     drop(account);
     p.connect_status.set_subtitle(connect_text(&st.connect_state));
-    p.clipboard_row.set_subtitle(clipboard_text(app.clip_mode.get()));
-    p.tray_row.set_subtitle(if app.tray_shown.get() { t("settings.tray_shown") } else { t("settings.tray_missing") });
+    // Only while something is missing.
+    p.clipboard_row.set_visible(app.clip_mode.get() == Mode::Foreground);
+    p.tray_row.set_visible(!app.tray_shown.get());
     let (status, button, sensitive) = match &*app.update.borrow() {
         UpdateStatus::Idle => (tf("update.current", &[edition::VERSION_NAME]), t("update.check"), true),
         UpdateStatus::Checking => (t("update.checking").to_string(), t("update.check"), false),
@@ -537,6 +530,15 @@ pub fn rows() -> Vec<(String, String, String)> {
         walk(p.dialog.upcast_ref(), "", &mut out);
     }
     out
+}
+
+/// The search, for the smoke test: types `text` ("-" closes it) and answers with what it finds now.
+pub fn search(text: &str) -> Vec<String> {
+    let Some(p) = OPEN.with(|o| o.borrow().clone()) else { return vec![] };
+    if !text.is_empty() {
+        super::search::test_type(&p.dialog, if text == "-" { "" } else { text });
+    }
+    super::search::test_results(&p.dialog)
 }
 
 pub fn show(name: &str) {

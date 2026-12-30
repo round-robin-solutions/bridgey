@@ -202,6 +202,7 @@ async fn run(app: &Rc<App>, line: &str) -> Value {
             }
             ok
         }
+        "settings-search" => json!({"ok": true, "found": ui::prefs::search(&arg)}),
         "settings-rows" => json!({"ok": true, "rows": ui::prefs::rows()}),
         "account" => {
             ui::prefs::open_account(app);

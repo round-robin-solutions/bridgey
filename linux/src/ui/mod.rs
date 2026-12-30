@@ -10,6 +10,7 @@ pub mod pair;
 pub mod phone_files;
 pub mod phone_screen;
 pub mod prefs;
+pub mod search;
 pub mod style;
 pub mod sync;
 pub mod widgets;
