@@ -37,7 +37,7 @@ struct AccountRecord: Codable, Equatable {
     var revision: String?
     /// Devices trusted by this Mac only, chosen when they joined.
     var onlyHere: [String] = []
-    /// Removals carried out already, by device and key. The list names every removed device for good, and a device the person
+    /// Removals carried out already, each by its own ID. The list names every removed device for good, and a device the person
     /// pairs again with a code must not be dropped a second time.
     var removals: [String] = []
     var notices: [AccountNotice] = []
@@ -118,8 +118,11 @@ final class AccountStore {
                 guard let data = try? JSONEncoder().encode(tokens),
                       let sealed = try? MailSeal.seal(String(decoding: data, as: UTF8.self), account: Self.label, key: key) else { return false }
                 next.sealed = sealed
-            } else {
+            } else if keys.plain {
                 next.tokens = tokens
+            } else {
+                // This Mac has an Enclave that made no key: nothing is kept unsealed in silence.
+                return false
             }
         }
         next.key = next.sealed == nil ? nil : key?.stored

@@ -74,6 +74,8 @@ struct AccountTrust: Equatable {
     /// What a waiting device signed that it is, when the answer says so.
     var waitingKinds: [String: String] = [:]
     var removed: [AccountPeer] = []
+    /// Which removal took each of them off: a later one of the same device is another.
+    var removals: [AccountPeer: String] = [:]
 
     init(members: [AccountMember] = [], waiting: [AccountPeer] = [], removed: [AccountPeer] = []) {
         self.members = members
@@ -87,6 +89,9 @@ struct AccountTrust: Equatable {
         self.init(members: members.compactMap { AccountMember($0) }, waiting: waiting.compactMap { AccountPeer($0) }, removed: removed.compactMap { AccountPeer($0) })
         for case let item as [String: Any] in waiting {
             if let peer = AccountPeer(item), let kind = item["platform"] as? String { waitingKinds[peer.id] = kind }
+        }
+        for case let item as [String: Any] in removed {
+            if let peer = AccountPeer(item), let removal = item["removal"] as? String { removals[peer] = removal }
         }
     }
 

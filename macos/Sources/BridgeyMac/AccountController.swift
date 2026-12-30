@@ -52,6 +52,9 @@ protocol AccountHost: AnyObject {
     func accountLook(host: String, name: String)
     /// A device on the list, or waiting, at an address it may have.
     func accountDial(_ id: String, host: String)
+    /// A waiting device that is connected on the local network: a second, short connection to a Tailscale address, which only
+    /// proves who is there (`probed`). The first one goes on.
+    func accountProbe(_ id: String, host: String)
 }
 
 @MainActor
@@ -81,9 +84,14 @@ final class AccountController: ObservableObject {
     private let session: AccountSession?
     private weak var host: AccountHost?
 
-    /// Records changed elsewhere, and this Mac has just joined.
-    var onSettings: () -> Void = {}
+    /// The list's settings, a device's own data or who is listed changed, also here. And this Mac has just joined.
+    var onList: () -> Void = {}
     var onJoined: () -> Void = {}
+    /// The shared code's last answer to `data`.
+    private(set) var listData: [String: Any]?
+    private var toldList: Data?
+    /// This Mac joined to get its devices back, not as one more: an older Mac's own choices are its own.
+    private(set) var restored = false
     /// Setup goes on once this Mac is on the list.
     var onRestored: (() -> Void)?
 
@@ -168,7 +176,22 @@ final class AccountController: ObservableObject {
         for item in answer.news { hear(item) }
         if status.state != .off { startTicking() }
         if status.write { syncSoon() }
+        if readList() { onList() }
         return answer
+    }
+
+    /// Reads the settings and own data again. True when they, or who is listed, are not what was last told.
+    private func readList() -> Bool {
+        listData = nil
+        if listed {
+            let answer = core.run("data")
+            guard answer.ok else { return false }
+            listData = answer.json.filter { ["settings", "own", "pending"].contains($0.key) }
+        }
+        let now = try? JSONSerialization.data(withJSONObject: ["state": status.state.rawValue, "members": trust.members.map(\.id), "data": listData ?? [:]] as [String: Any],
+                                              options: .sortedKeys)
+        defer { toldList = now }
+        return now != toldList
     }
 
     private func apply(_ next: AccountTrust) {
@@ -215,7 +238,6 @@ final class AccountController: ObservableObject {
             guard let notice = status.notice else { return }
             BridgeyNotice.post(id: "bridgey.account.key", kind: BridgeyNotice.account, title: AccountText.keyReplaced(notice.name),
                                body: AccountText.keyEnds(notice.endsAt))
-        case "settings": onSettings()
         default: break
         }
     }
@@ -637,6 +659,7 @@ final class AccountController: ObservableObject {
         }
         if window { step = .done(onlyOne: onlyOne) }
         guard !onlyOne else { return }
+        restored = mode == .join || onRestored != nil
         onJoined()
         syncSoon()
     }
@@ -764,15 +787,29 @@ final class AccountController: ObservableObject {
 
     /// This computer asks its own Tailscale about a device that waits for that.
     private func vouch(_ peer: AccountPeer) {
-        guard let path = host?.accountPath(peer.id), vouching.insert(peer.id).inserted else { return }
+        guard let path = host?.accountPath(peer.id) else { return }
+        // Still the same connection afterwards, whose other end proved this very key.
+        vouch(peer, path) { [weak self] in self?.host?.accountPeer(peer.id) == peer && self?.host?.accountPath(peer.id) == path }
+    }
+
+    /// A connection of `accountProbe` proved the key of a waiting device at the other end of `path`, and is over.
+    func probed(_ peer: AccountPeer, _ path: AccountTailscale.Path) { vouch(peer, path) { true } }
+
+    private func vouch(_ peer: AccountPeer, _ path: AccountTailscale.Path, still: @escaping @MainActor () -> Bool) {
+        guard trust.waiting.contains(peer), TailnetStatus.isTailnet(path.remote), vouching.insert(peer.id).inserted else { return }
         Task { [self] in
             defer { vouching.remove(peer.id) }
             let platform = trust.waitingKinds[peer.id] ?? systems[path.remote] ?? ""
-            // Still the same connection afterwards, whose other end proved this very key.
-            guard await AccountTailscale.ask(path, platform: platform) == .samePerson, host?.accountPeer(peer.id) == peer,
-                  host?.accountPath(peer.id) == path else { return }
+            guard await AccountTailscale.ask(path, platform: platform) == .samePerson, trust.waiting.contains(peer), still() else { return }
             take(core.run("vouched", ["device": peer.json]))
         }
+    }
+
+    /// People compared a code with this device, whatever for, and its pairing is about to be written down: an earlier removal
+    /// on the list must not take it away again.
+    func paired(_ peer: AccountPeer) {
+        guard store.record.state != nil else { return }
+        take(core.run("paired", ["device": peer.json]))
     }
 
     /// Not Me: nothing is signed, and the device is not trusted here either.
@@ -787,7 +824,10 @@ final class AccountController: ObservableObject {
             pending = nil
             host?.accountReject(prompt.token)
             later { $0.accountEndPairing() }
-        case let .join(peer, _, _, _): host?.accountForget(peer.id)
+        case let .join(peer, _, _, _):
+            // It hears the no before its connection closes, or it would go on waiting.
+            take(core.run("decline", ["device": peer.json]))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.host?.accountForget(peer.id) }
         case let .invited(peer, _, via): take(core.run("invite.answer", ["device": peer.json, "yes": false, "via": via.rawValue]))
         case .finishing, .failed: break
         }
@@ -898,6 +938,13 @@ final class AccountController: ObservableObject {
         let absent = (trust.others.map(\.id) + trust.waiting.map(\.id)).filter { host.accountPeer($0) == nil }
         let addresses = peers.compactMap(\.address)
         for id in absent { addresses.forEach { host.accountDial(id, host: $0) } }
+        // The local network says nothing about whose device it is, so one that is connected there is met on Tailscale too.
+        if listed {
+            let local = trust.waiting.filter { peer in
+                host.accountPeer(peer.id) == peer && host.accountPath(peer.id).map { TailnetStatus.isTailnet($0.remote) } != true
+            }
+            for peer in local { addresses.forEach { host.accountProbe(peer.id, host: $0) } }
+        }
         // A new device waits to be found, and asks its person to open Bridgey here. One that is not joining would show that
         // this Mac wants to pair, so nothing is dialled at other times, and one that says no is asked less and less.
         guard listed, status.via.contains("tailscale"), Date().timeIntervalSince(openedAt) < 600, ask == nil, !busy else { return }
@@ -1081,6 +1128,7 @@ final class AccountController: ObservableObject {
         take(answer)
         step = .key(key)
         if let write = answer.write, let revision = try? await session.put(write) { wrote(revision) }
+        restored = true
         onJoined()
     }
 
@@ -1180,12 +1228,11 @@ final class AccountController: ObservableObject {
 
     // MARK: Settings and own data (AccountSettings.swift)
 
-    /// The records that count, and each device's own data. Empty while there is no list.
-    func data() -> (settings: [String: Any], own: [String: Any]) {
-        guard listed else { return ([:], [:]) }
-        let answer = core.run("data")
-        return (answer.json["settings"] as? [String: Any] ?? [:], answer.json["own"] as? [String: Any] ?? [:])
-    }
+    /// Just joined, and the others' settings are still on their way.
+    var pending: Bool { jsonBool(listData?["pending"]) == true }
+
+    /// What the device kept for itself, as the list has it.
+    func own(_ id: String) -> [String: Any]? { (listData?["own"] as? [String: Any])?[id] as? [String: Any] }
 
     func put(settings values: [String: Any]) {
         guard listed, !values.isEmpty else { return }

@@ -4560,6 +4560,16 @@ final class PairingCoordinator: ObservableObject {
             }
             current.guest.open(until: end, clock: trustRegistry.guestClock)
         }
+        if let key = current.remoteIdentityKey {
+            if current.accountProbe {
+                // It has proved a waiting device's key, which is all it was for. Tailscale says whose device that is.
+                if let path = accountPath(of: current) { account.probed(AccountPeer(id: id, key: key), path) }
+                closeWaiting(current, reason: "account_probe")
+                return
+            }
+            // Before the pairing is written down.
+            if prompted { account.paired(AccountPeer(id: id, key: key)) }
+        }
         let stale: (Session) -> Bool = { sessionLooksStale(supported: $0.heartbeatSupported, lastReceivedAt: $0.lastReceivedAt, tunnel: $0.tunnel != nil) }
         switch registry.authenticate(current, deviceID: id, peerName: current.peerName, isStale: stale,
                                      tier: { self.tier(of: $0) }, hasActiveTransfer: { self.hasActiveTransfer($0) },
@@ -8189,6 +8199,8 @@ final class Session {
     var remotePlatform: String?
     /// Dialled because this device may be waiting to join the person's list (AccountController.swift).
     var accountLook = false
+    /// Dialled over Tailscale only to see who is there, beside a connection on the local network.
+    var accountProbe = false
     /// Trusted before this session and not held back, so known not to be a server.
     var knownBefore = false
     /// The peer's features arrived in this session, they are a server's, and they have shown accounts.
@@ -10063,8 +10075,10 @@ extension PairingCoordinator: AccountHost {
         return AccountPeer(id: id, key: key)
     }
 
-    func accountPath(_ id: String) -> AccountTailscale.Path? {
-        guard let current = registry.session(for: id), current.tunnel == nil, let path = current.connection.currentPath,
+    func accountPath(_ id: String) -> AccountTailscale.Path? { registry.session(for: id).flatMap { accountPath(of: $0) } }
+
+    fileprivate func accountPath(of current: Session) -> AccountTailscale.Path? {
+        guard current.tunnel == nil, let path = current.connection.currentPath,
               let remote = path.remoteEndpoint, case let .hostPort(_, port) = remote, let host = endpointHost(remote),
               let local = path.localEndpoint.flatMap(endpointHost) else { return nil }
         return AccountTailscale.Path(remote: host, port: Int(port.rawValue), local: local)
@@ -10183,6 +10197,15 @@ extension PairingCoordinator: AccountHost {
               trustRegistry.isAccountOnly(id) || reconnect.addressBook.addresses(for: id).isEmpty,
               let port = NWEndpoint.Port(rawValue: UInt16(clamping: BonjourDiscovery.defaultPort)) else { return }
         dial(host: host, port: port, peerName: accountName(id), deviceID: id)
+    }
+
+    func accountProbe(_ id: String, host: String) {
+        guard trustRegistry.isAccountOnly(id), registry.session(for: id) != nil, !disconnectHold.holds(id),
+              let port = NWEndpoint.Port(rawValue: UInt16(clamping: BonjourDiscovery.defaultPort)) else { return }
+        let current = dial(host: host, port: port, peerName: accountName(id), deviceID: id)
+        current.accountProbe = true
+        // Not a reconnect: the device is connected already.
+        current.dialFinished = true
     }
 
     /// `account_draft1` in this Mac's features for that device: never to a server or a guest, so not before it said what it is.

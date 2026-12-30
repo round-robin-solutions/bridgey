@@ -186,7 +186,9 @@ struct AccountTrustPlan: Equatable {
     /// The removals that count as carried out once `forget` is.
     var removals: Set<String> = []
 
-    static func tag(_ peer: AccountPeer) -> String { "\(peer.id) \(peer.key)" }
+    /// The removal itself where the answer names it: a device paired again here may be added and removed again while this Mac is
+    /// off, and that removal counts too.
+    static func tag(_ peer: AccountPeer, _ trust: AccountTrust) -> String { trust.removals[peer] ?? "\(peer.id) \(peer.key)" }
 
     static func make(_ trust: AccountTrust, records: [MacTrustedDevice], done: Set<String>) -> AccountTrustPlan {
         var plan = AccountTrustPlan()
@@ -200,8 +202,8 @@ struct AccountTrustPlan: Equatable {
         for peer in trust.removed {
             if members[peer] != nil {
                 // Added again since: a later removal counts afresh.
-                plan.removals.remove(tag(peer))
-            } else if plan.removals.insert(tag(peer)).inserted, let record = records[peer.id], same(record, peer) {
+                plan.removals.remove(tag(peer, trust))
+            } else if plan.removals.insert(tag(peer, trust)).inserted, let record = records[peer.id], same(record, peer) {
                 plan.forget.append(record.id)
             }
         }

@@ -46,6 +46,7 @@ final class AccountTests: XCTestCase {
         func accountForget(_ id: String) {}
         func accountLook(host: String, name: String) {}
         func accountDial(_ id: String, host: String) {}
+        func accountProbe(_ id: String, host: String) {}
     }
 
     private var root: URL!
@@ -85,6 +86,14 @@ final class AccountTests: XCTestCase {
         let back = AccountTrustPlan.make(AccountTrust(members: [member(one, keyA)], removed: [AccountPeer(id: one, key: keyA)]), records: [record], done: plan.removals)
         XCTAssertEqual(back.forget, [])
         XCTAssertEqual(AccountTrustPlan.make(trust, records: [record], done: back.removals).forget, [one])
+        // Both of that happened while this Mac was off: the second removal has an ID of its own.
+        func named(_ removal: String) -> AccountTrust? {
+            AccountTrust(["members": [Any](), "waiting": [Any](), "removed": [["deviceId": one, "key": keyA, "removal": removal]]])
+        }
+        let first = AccountTrustPlan.make(named("r1")!, records: [record], done: [])
+        XCTAssertEqual(first.removals, ["r1"])
+        XCTAssertEqual(AccountTrustPlan.make(named("r1")!, records: [record], done: first.removals).forget, [])
+        XCTAssertEqual(AccountTrustPlan.make(named("r2")!, records: [record], done: first.removals).forget, [one])
     }
 
     func testTheListNeverReplacesAKeyAndTakesBackOnlyWhatItMade() {
@@ -151,6 +160,9 @@ final class AccountTests: XCTestCase {
         let copied = AccountStore(directory: directory, keys: .none)
         XCTAssertNil(copied.tokens)
         XCTAssertEqual(copied.record.state, "the list")
+        // An Enclave that makes no key: the sign-in is not kept unsealed.
+        let broken = AccountStore(directory: directory, keys: .init(create: { nil }, restore: { _ in nil }))
+        XCTAssertFalse(broken.setTokens(AccountTokens(refresh: "refresh-secret", id: nil)))
 
         let later = Data(#"{"version": 2}"#.utf8)
         try later.write(to: store.fileURL)
@@ -233,7 +245,8 @@ final class AccountTests: XCTestCase {
         let many = (0..<200).map { "com.example.application.number\($0)" }
         let small = AccountSettings.own(name: "Mac", features: features, muted: many, listed: [one])
         XCTAssertLessThanOrEqual(try JSONSerialization.data(withJSONObject: small).count, AccountSettings.ownBytes)
-        XCTAssertTrue(AccountSettings.never.isDisjoint(with: AccountSettings.keys))
+        let kept = AccountSettings.own(name: "Mac", features: features, muted: many, listed: [one], keeps: ["files.folder_conflict": "ask"])
+        XCTAssertEqual(kept["keeps"] as? [String: String], ["files.folder_conflict": "ask"], "the app choices make room")
     }
 
     func testTheRecoveryKeyReadsInFours() {
