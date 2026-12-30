@@ -2120,8 +2120,9 @@ public sealed partial class AccountViewModel : ObservableObject
                 _host?.Notify(Read.Text(d?["byName"]) is { } adder ? $"A second {name}, added by {adder}. Not trusted." : $"A second {name}. Not trusted.");
                 break;
             case "restarted" when Read.Text(d?["by"]) != _client.DeviceId:
-                _restarted = _members.FirstOrDefault(m => m.Id == Read.Text(d?["by"]))?.Name ?? "One of your devices";
                 Refresh();
+                _restarted = _members.FirstOrDefault(m => m.Id == Read.Text(d?["by"]))?.Name ?? "One of your devices";
+                Changed();
                 _host?.Notify($"{_restarted} made a new recovery key. The old one no longer works.");
                 break;
             case "box_lost":

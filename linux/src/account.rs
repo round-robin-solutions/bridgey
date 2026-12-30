@@ -1949,6 +1949,7 @@ pub fn on_event(app: &Rc<App>, device_id: &str, what: &str, d: &Value) {
         "restarted" => {
             let by = d["by"].as_str().unwrap_or_default();
             if by != app.core.client.device_id() {
+                refresh(app);
                 let who = with(app, |a| a.status.members.iter().find(|m| m.id == by).map(|m| m.name.clone())).unwrap_or_else(|| t("account.one_of_yours").into());
                 notify(app, &tf("account.restarted", &[&who]), "");
                 with(app, |a| a.restarted = Some(who));

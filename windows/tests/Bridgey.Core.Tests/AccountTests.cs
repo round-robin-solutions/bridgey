@@ -608,7 +608,8 @@ public sealed class AccountViewModelTests
     public async Task ABoxThatDisappearedIsNeverMadeAgainByItself()
     {
         _store.Store("signin", """{"refresh":"r0","email":"a@example.test"}"""u8.ToArray());
-        _services.Answer = (call, _) => call.EndsWith("token") ? (200, """{"access_token":"a","refresh_token":"r","expires_in":300}""") : (404, """{"error":"no_box"}""");
+        _services.Answer = (call, _) => call.EndsWith("token") ? (200, """{"access_token":"a","refresh_token":"r","expires_in":300}""")
+            : call.EndsWith("deleted") ? (200, """{"boxes":[]}""") : (404, """{"error":"no_box"}""");
         _client.PhoneAnswers["box.write"] = """{"ok":true,"write":{"body":"{\"previous\":\"v1\"}","writer":"w","signature":"s"}}""";
         _client.PhoneAnswers["box.none"] = """{"ok":true,"lost":true}""";
         _client.PhoneAnswers["box.deleted"] = """{"ok":true,"found":null}""";
