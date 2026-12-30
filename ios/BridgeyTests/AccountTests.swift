@@ -89,6 +89,18 @@ final class AccountModelTests: XCTestCase {
         model.handle(CoreEvent(kind: .account, deviceID: device, name: name, text: json))
     }
 
+    /// Only one's own permanent devices are offered the list.
+    func testServersGuestsAndLinkOnlyDevicesAreNotOfferedTheList() {
+        begin(answer("on"))
+        func device(_ id: String, _ platform: String, by: String? = nil, usual: Bool? = nil, guest: Bool = false) -> CoreSnapshot.Device {
+            .init(deviceId: id, name: id, platform: platform, connected: true, pairedAtMs: nil, lastConnectedMs: nil, local: [:], remote: [:],
+                  pairedBy: by, usualFeatures: usual, guest: guest ? .init(secondsLeft: 60) : nil)
+        }
+        client.snapshotValue.devices = [device("mine", "macos"), device("server", "cli"), device("link", "windows", by: "invite", usual: false), device("guest", "android", guest: true)]
+        model.refresh()
+        XCTAssertEqual(account.others.map(\.id), ["mine"])
+    }
+
     /// The library keeps a restore aside until the account has its box. A write that fails leaves this device as it was.
     func testARestoreCountsOnlyOnceTheAccountHasItsBox() async {
         begin(answer("off", via: []))

@@ -90,6 +90,31 @@ fn pair(guest: &Peer, host: &Peer) {
     guest.wait("the host's features", |e| matches!(e, Event::Features { remote, .. } if remote.get("files")).then_some(()));
 }
 
+/// Fails if a guest gets onto the person's own list, is asked to join it, or even learns that there is one.
+#[test]
+fn a_guest_stays_out_of_the_persons_list() {
+    let (host, guest) = (Peer::new("Host", true), Peer::new("Guest", false));
+    assert_eq!(host.client.account(&serde_json::json!({"op": "start", "via": "account"}))["ok"], true);
+    pair(&guest, &host);
+    for op in [
+        serde_json::json!({"op": "approve", "deviceId": guest.id(), "scope": "all", "restricted": false, "unlocked": true}),
+        serde_json::json!({"op": "approve", "deviceId": guest.id(), "scope": "device", "restricted": false, "unlocked": true}),
+        serde_json::json!({"op": "invite.paired", "deviceId": guest.id(), "restricted": false, "unlocked": true}),
+    ] {
+        // Whatever the app says about it: the library knows that it is a guest.
+        assert_eq!(host.client.account(&op)["error"], "restricted", "{op}");
+    }
+    assert_ne!(guest.client.snapshot()["devices"][0]["remote"]["account_draft1"], true);
+    // A guest that asks all the same is not heard.
+    assert_eq!(guest.client.account(&serde_json::json!({"op": "join.start", "via": "account"}))["ok"], true);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(host.client.snapshot()["account"]["devices"], 1);
+    assert_eq!(guest.client.snapshot()["account"]["state"], "joining");
+    assert!(!host.guest().is_null() && host.client.snapshot()["devices"][0]["account"] == false);
+    host.stop();
+    guest.stop();
+}
+
 #[test]
 fn a_guest_sends_a_file_after_an_answer_and_text_and_both_sides_clean_up() {
     let (host, guest) = (Peer::new("Host", true), Peer::new("Guest", false));
