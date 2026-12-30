@@ -1,7 +1,6 @@
 # Upgrades and on-disk formats
 
-Status: draft for v0.10 (stabilisation, before 1.0). These rules are to be fixed at 1.0; until
-then they may still change. Round Robin edition only.
+These rules have applied since 1.0. Round Robin edition only.
 
 ## Which upgrades are supported
 
@@ -39,7 +38,7 @@ Downgrades are not supported. Here is what happens if you try:
     used again after the next upgrade.
   - Folder journals (before Beta 10), the remote control audit (before Beta 9) and the code model
     files (before Beta 13) are ignored and left on disk.
-  - Codes from messages: from this change on, an engine value a build does not know reads as "On
+  - Codes from messages: since this rule, an engine value a build does not know reads as "On
     this Mac", never as the cloud.
 
 If you must go back, the reliable path is: Forget the device on both sides, install the older
@@ -111,8 +110,8 @@ back to a new identity because a read failed.
 Run the suites:
 
 ```sh
-# Android (on rr-dev-1 every Gradle run goes through iieon-slot)
-cd android && iieon-slot ./gradlew :app:testDebugUnitTest --tests 'dev.bridgey.android.migrations.*'
+# Android
+cd android && ./gradlew :app:testDebugUnitTest --tests 'dev.bridgey.android.migrations.*'
 
 # macOS
 cd macos && swift test -Xswiftc -warnings-as-errors --filter Migration
@@ -125,7 +124,7 @@ and restores every `settings.*` key there.
 
 ## Formats
 
-Commits are on `rr/main`; "Beta N" is the first edition tag `v0.6.0-rr.1-beta.N` that contains them.
+"Beta N" is the first edition tag `v0.6.0-rr.1-beta.N` that contains them.
 
 ### macOS
 

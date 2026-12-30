@@ -1,4 +1,4 @@
-# Automation and connection health (roadmap 0.9, first part)
+# Automation and connection health
 
 Bridgey by Round Robin edition. This covers Mac actions, Shortcuts from the phone, Android
 Device Controls, the widget and tiles, link handoff, and the connection health view. The wire

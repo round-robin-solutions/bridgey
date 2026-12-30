@@ -1,21 +1,18 @@
-# Screen sharing and control: implementation plan
+# Screen sharing and control: decisions
 
-Status: Mac screen to phone and phone control from the Mac shipped in 1.0 Beta 5 and 6;
-unattended access (below) follows them. User decisions on 2026-11-07: both
-directions and native Android/macOS/Windows/Linux/iOS clients as core targets. The 7 Nov
-rule "persistent unattended grants for explicitly selected trusted devices" is replaced by
-the 26 Nov decision below. The [five-platform architecture](platform-architecture.md)
+Design record. Mac screen to phone, phone control from the Mac and unattended access (below) are released.
+Both directions, and native Android, macOS, Windows, Linux and iOS clients, are core targets. The [five-platform architecture](platform-architecture.md)
 defines the shared core.
 
-## Unattended access (decision, 2026-11-26)
+## Unattended access
 
-Rahul, 26 November 2026: a person's own devices may view and control each other's
+A person's own devices may view and control each other's
 screens without a confirmation prompt each time.
 
 - **One switch, Unattended access, on by default,** on each device that can be viewed or
   controlled: Settings > Remote control on the Mac (This Mac's screen) and on Android
   (with Let Macs control this phone). Windows has no screen source yet; the switch comes
-  with its screen work in Windows M3. iOS cannot be viewed or controlled unattended, so it
+  with its screen work. iOS cannot be viewed or controlled unattended, so it
   offers nothing.
 - **Per-device overrides.** Each paired device's grant can still be Off, Ask each time or
   Allow without asking. A device with no choice of its own shows Default and follows the
@@ -68,15 +65,9 @@ screens without a confirmation prompt each time.
   Pairing still needs the code confirmed on both screens, so the person has to pair it
   themselves; set such a device to Off, or turn the switch off.
 
-## Existing behavior
+## Order of work
 
-Android can share a view-only H.264 screen to the Mac using MediaProjection and
-MediaCodec. The phone can also control a Mac's pointer/keyboard through the
-separate, Accessibility-gated remote-input feature. The Mac cannot yet send its
-screen to the phone, and the Mac viewer cannot inject input into Android.
-Windows, Linux and iOS native apps are not implemented in this repository yet.
-
-## First complete phone/computer slice
+Steps 1 to 3 are done. In step 4, Windows, Linux and iOS cannot be viewed or controlled yet.
 
 1. Add shared Rust capability, session/grant, replay/rate and geometry rules.
    Keep old peers' view-only and touchpad behavior compatible.
@@ -132,10 +123,10 @@ the current API 26 minimum. Serialize gestures through callbacks: starting a new
 gesture can cancel an existing one, so pointer packets cannot each become a new
 independent gesture. Bound duration/queues and fence late completions after Stop.
 
-API 33+ offers Accessibility InputMethod APIs for focused-editor text. The user
-chose remote typing on Android 13+ only, while retaining basic compatibility and
+API 33+ offers Accessibility InputMethod APIs for focused-editor text. Remote typing is for
+Android 13+ only, while retaining basic compatibility and
 gesture/navigation support on Android 8–12. No older-version keyboard workaround
-is planned for the first release. Do not silently add `canRetrieveWindowContent`,
+is planned. Do not silently add `canRetrieveWindowContent`,
 read accessibility UI trees, overwrite the clipboard, or enable ADB as a typing
 fallback. The earlier proposed `ACTION_SET_TEXT` fallback did not fit the promise
 of no window-content access and is withdrawn.
@@ -149,12 +140,12 @@ Measure input-to-present latency and capture/encode/network/decode stages on rea
 supported devices before setting targets. No one-frame or battery claim follows
 from language choice or emulator-only measurements.
 
-Owned RR CI covers pure rules, cross-platform wire fixtures and injected native
+CI covers pure rules, cross-platform wire fixtures and injected native
 adapter tests. Native acceptance additionally covers OS permission denial/revoke,
 selected-device grants, source changes, rotation/multi-monitor mapping, held keys
 on disconnect, replay after reconnect, resize-before-input acknowledgement,
 network failover, long-session memory and battery/thermal behavior. Use synthetic
-screens and owned devices; do not change private user accounts or permissions to
+screens and your own devices; do not change private user accounts or permissions to
 make a test pass.
 
 ## Platform references

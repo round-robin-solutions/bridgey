@@ -1,10 +1,8 @@
 # Quiet media during calls
 
-Shipped in 0.11.0-rr.1 Beta 1 (15 November 2026): [#5](https://github.com/round-robin-solutions/bridgey/pull/5)
-landed in the stacked [#20](https://github.com/round-robin-solutions/bridgey/pull/20). This is a v0.6 extension.
+Shipped in 0.11 Beta 1 (15 November 2026).
 Pausing, the Android media-stream fallback, the settings and the wire contract below are in every build since.
-The Mac's selective process mute still lacks native acceptance on an isolated audio host (see Acceptance).
-Platform research is recorded in PA `outputs/bridgey/roadmap-run/call-media-research.md` with official source links.
+The Mac's selective process mute has not been proven on real hardware (see [Acceptance](#acceptance)).
 
 ## Agreed behavior
 
@@ -13,7 +11,7 @@ Platform research is recorded in PA `outputs/bridgey/roadmap-run/call-media-rese
 - After the last call ends, default to restoring sound and resuming only playback Bridgey paused.
   Also offer Restore sound, leave playback paused and Leave both for manual action.
   On Mac, temporary process mutes always release at call end. The old manual-restoration key
-  now leaves playback paused while releasing sound, as requested. A separate Restore sound
+  now leaves playback paused while releasing sound. A separate Restore sound
   button can release Bridgey's mute during a call or retry failed cleanup without playing media.
 - Quiet once when a no-call interval becomes an active-call interval. Later manual playback stays
   allowed. Overlapping calls hold the same interval; ending one does not restore under another.
@@ -133,19 +131,18 @@ manual Mac source are explicit; do not infer an actual call merely from micropho
 
 ## Acceptance
 
-Native Core Audio graph checks are quarantined after disrupting the Work Mac's shared audio
-server. Private taps do not isolate failures in that server. Do not run audio-backed tests or
-the native probe on either daily-use Mac. Owner: Bridgey native acceptance. Ordinary CI skips
-these checks; only a dedicated isolated audio host may set `BRIDGEY_CALL_AUDIO_ISOLATED=1`.
-Until the incident is understood and isolated native acceptance passes, the selective mute stays
+Native Core Audio graph checks once disrupted the shared audio server of the Mac they ran on. Private taps
+do not isolate failures in that server, so do not run audio-backed tests or the native probe on a Mac
+you use every day. Ordinary CI skips these checks; set `BRIDGEY_CALL_AUDIO_ISOLATED=1` only on a Mac kept
+for audio tests. Until isolated native acceptance passes, the selective mute stays
 unproven on real hardware; pausing does not depend on it. A passing model suite or skipped hardware check is not native proof.
 
 Meaningful checks include all three modes/restoration options, mid-call joining, notifications
 Off, per-device permission Off, overlapping calls, stale/forged/replayed/oversized state,
 permission revoke, lease expiry, disconnect, manual resume/seek/volume/route changes, process
 replacement, unsupported players, call-host audio, and old-peer fallback. Use shared golden
-vectors and both platform engines' deterministic async tests on the owned RR CI fleet.
+vectors and both platform engines' deterministic async tests.
 
 Live acceptance must verify call audio on real devices and permission prompts. Emulators and
 unit tests do not certify other OEMs, macOS versions or every browser/app. Keep untested rows
-open. No new feature release or v1.0 freeze follows merely from a passing model test.
+open.

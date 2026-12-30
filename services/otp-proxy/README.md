@@ -1,6 +1,6 @@
 # Bridgey OTP proxy
 
-A tiny Cloudflare Worker for Bridgey by Round Robin. The Mac app sends the text of one SMS that probably holds a one-time code. The Worker asks Cloudflare Workers AI which token is the code and returns JSON. The Workers AI binding lives on the server, so no API key ships in the app.
+A tiny Cloudflare Worker for Bridgey by Round Robin. When the person has chosen cloud reading, the Mac or Android app sends the text of one SMS that probably holds a one-time code. The Worker asks Cloudflare Workers AI which token is the code and returns JSON. The Workers AI binding lives on the server, so no API key ships in the app.
 
 Plain JavaScript ES modules, no build step, no runtime dependencies.
 
@@ -19,7 +19,7 @@ Plain JavaScript ES modules, no build step, no runtime dependencies.
   - 502 `{"error":"upstream"}`: AI error or unparseable answer.
   - 504 `{"error":"timeout"}`: no answer within `AI_TIMEOUT_MS` (default 1500).
   - 503: a rate-limit binding is missing (fails closed).
-- Success 200: `{"is_otp": <bool>, "code": <string or null>}`. `code` is 1 to 24 characters or null, and always null when `is_otp` is false. The Worker does no further check. Clients must verify that the code appears verbatim in the SMS.
+- Success 200: `{"is_otp": <bool>, "code": <string or null>}`. `code` is 1 to 24 characters or null, and always null when `is_otp` is false. A code that does not appear in the message comes back as null; the check ignores letter case, spaces and hyphens. Clients must still verify the code against the SMS.
 
 `GET /health` returns 200 `{"ok":true}` with no AI call and no rate limit. Unknown paths return 404, wrong methods 405.
 
@@ -50,7 +50,7 @@ Workers Rate Limiting bindings, each 60 second window:
 | --- | --- | --- | --- |
 | `PER_INSTALL` | 10 | install id | one app cannot hammer the model |
 | `PER_IP` | 10 | `CF-Connecting-IP` | bounds a script that rotates install ids, well below `GLOBAL` |
-| `GLOBAL` | 30 | constant `global` | caps total Workers AI spend |
+| `GLOBAL` | 30 | constant `global` | caps total use, shared by everyone |
 
 Install and IP limits are checked before the AI call, then the global one. The limits are per Cloudflare location and approximate, which is fine for abuse control.
 
@@ -81,21 +81,22 @@ curl -s localhost:8799/v1/extract \
 
 Use only synthetic messages.
 
-## Deploy (Round Robin Solutions Cloudflare account)
+## Deploy your own
 
-`account_id` is not in `wrangler.toml`. Set these from the vault in the shell (never write the values into files):
+`account_id` is not in `wrangler.toml`. Set the account and a token that may edit Workers in the shell (never write the values into files):
 
 ```
-export CLOUDFLARE_ACCOUNT_ID=...   # Round Robin Solutions account id
-export CLOUDFLARE_EMAIL=...        # account member email
-export CLOUDFLARE_API_KEY=...      # that member's global API key
+export CLOUDFLARE_ACCOUNT_ID=...
+export CLOUDFLARE_API_TOKEN=...
 cd services/otp-proxy
 npx wrangler@4 deploy
 ```
 
-The Worker is served at `https://bridgey-otp-proxy.<account-subdomain>.workers.dev` (`workers_dev = true`). Check `/health`, then send one synthetic message to `/v1/extract`.
+The Worker is served at `https://bridgey-otp-proxy.<account-subdomain>.workers.dev` (`workers_dev = true`). Check `/health`, then send one synthetic message to `/v1/extract`. An app build uses the address in `rr-edition.properties` `OTP_PROXY_URL`.
 
-Live since 2026-10-26: `https://bridgey-otp-proxy.cs-share.workers.dev` (the address in `rr-edition.properties` `OTP_PROXY_URL`). The account is on Workers Free, so Workers AI stops answering after the free daily allocation instead of billing; the apps then show the plain notification. Cloudflare's browser check answers some default HTTP agents (Python's urllib, for one) with `403 error code: 1010`; the apps send `User-Agent: BridgeyRR/1 (macOS)` or `(Android)`, and manual tests should set an agent too.
+## The hosted service
+
+Round Robin runs one Worker for the published apps. Everyone shares its limits: the rate limits above, and the free daily allocation of Workers AI. When that runs out, the Worker stops answering until the next day and the apps show the plain notification. Cloudflare's browser check answers some default HTTP agents (Python's urllib, for one) with `403 error code: 1010`; the apps send `User-Agent: BridgeyRR/1 (macOS)` or `(Android)`, and manual tests should set an agent too.
 
 ## Roll back
 

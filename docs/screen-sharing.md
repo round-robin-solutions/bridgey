@@ -1,6 +1,6 @@
-# Phone screen on the Mac (v0.9 prototype)
+# Phone screen on the Mac
 
-Status: **prototype, off by default on both sides.** The wire format is the draft `screen_draft1` in
+Off by default on both sides. The wire format is the draft `screen_draft1` in
 [protocol.md](protocol.md) ("Phone screen to Mac"). It is view only unless the phone allows the Mac to control
 it, a separate grant and key (`phone_control_draft1`, "The Mac controls the phone" below); the decisions are in
 [screen-control-decision.md](screen-control-decision.md).
@@ -79,8 +79,8 @@ Mac window shows latency, Mb/s and frames a second in its header, and both sides
 
 ## Measured
 
-Live, 2026-10-27: the signed release APK on the Android 15 (API 35) emulator on the personal Mac
-(M4), streaming to a Mac build of this branch on the same Mac. The link is the emulator's network
+Live, 2026-10-27: the signed release APK on an Android 15 (API 35) emulator on an M4 Mac,
+streaming to a Mac build on the same Mac. The link is the emulator's network
 and an `adb forward`, so it is a loopback, not Wi-Fi. The emulator only has Android's software
 encoder (`c2.android.avc.encoder`), so encoding on a real phone's hardware encoder is untested.
 Capture 720x1600 from 1080x2400.
@@ -165,8 +165,8 @@ posts an event, so no Screen Recording or Accessibility permission is involved.
 ### Measured
 
 Live, 2026-11-25: a throwaway test instance of the debug Mac app with the synthetic display (1512 by
-982 points at 2x, streamed at 1,920 by 1,246) on the personal Mac (M4), viewed by the release-minified
-test build (`stress`, its own app ID) on the Android 16 emulator (bridgey-api36) on the same Mac,
+982 points at 2x, streamed at 1,920 by 1,246) on an M4 Mac, viewed by the release-minified
+test build (`stress`, its own app ID) on an Android 16 emulator on the same Mac,
 through `adb forward`, so a loopback rather than Wi-Fi. The emulator decodes in software
 (`c2.goldfish.h264.decoder`). The Mac used VideoToolbox's low-latency encoder
 (`com.apple.videotoolbox.videoencoder.h264.rtvc`); macOS does not say whether that one runs in
@@ -223,8 +223,8 @@ later.
 ### Measured
 
 Live, 2026-11-26: a throwaway test instance of the debug Mac app (its own bundle ID, port and Bonjour type) on
-the personal Mac (M4) controlling the release-minified test build (`stress`, its own app ID) on the Android 16
-emulator (bridgey-api36) on the same Mac, through `adb forward`, so a loopback rather than Wi-Fi. Input came
+an M4 Mac controlling the release-minified test build (`stress`, its own app ID) on an Android 16
+emulator on the same Mac, through `adb forward`, so a loopback rather than Wi-Fi. Input came
 from the instance's control files, which call the same coordinator methods as the window; the mapping from
 mouse, trackpad and keys to those calls is covered by unit tests only.
 

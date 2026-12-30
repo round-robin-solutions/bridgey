@@ -21,5 +21,3 @@ Retained code bytes use anonymous memory with `mlock`, and are zeroed before rel
 The endpoint is `$TMPDIR/bridgey-local-codes-<uid>/codes.sock`: a Unix socket, with no network listener. The directory must belong to the current user and have mode `0700`; the socket must have mode `0600`. Symlinks and unsafe permissions are refused. Both ends verify the peer's macOS user ID with `getpeereid`. Any process running as that user can read while the setting is on.
 
 The read-only request is `{"version":1,"command":"read"}` followed by a newline. Other requests are refused. Each read, including empty results and refused requests, logs the user ID, result and count through macOS logging. Codes, message text and sender names never enter that log.
-
-No Bridgey installation, update or release is part of this change.

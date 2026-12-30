@@ -1,10 +1,9 @@
 # Folders and settings sync
 
-Status: folder transfers in both directions and shared settings sync are implemented in
-`rr/main` and included in the published v0.10 Betas as of 2026-11-04. Folder recovery skips
-verified completed files; recovery inside an interrupted file remains future work. The
-original 2026-10-25 design below records the staged scope; phone-file browsing and downloads
-were added separately in [files-browse.md](files-browse.md). Written for Bridgey by Round Robin
+Design record from 25 October 2026. Folder transfers in both directions and settings sync are released.
+Folder recovery skips verified completed files; recovery inside an interrupted file of a folder is designed, not
+built ([file-resume.md](file-resume.md)). The design below records the staged scope; phone-file browsing and downloads
+came separately in [files-browse.md](files-browse.md). Written for Bridgey by Round Robin
 first and kept unbranded for upstream proposals. The wire summary is in
 [protocol.md](protocol.md#draft-folders-places-and-settings-sync).
 
@@ -12,13 +11,12 @@ Two features:
 
 1. **Folders.** Put a whole folder from the Mac on the phone as it is: every subfolder, empty
    ones included, and decide where it lands. O+ Connect cannot send folders; Blip can, but
-   you cannot choose where they land. Phone to Mac uses the same messages and comes later.
+   you cannot choose where they land. Phone to Mac uses the same messages.
 2. **Settings sync.** Keep shared preferences the same on paired devices (where folders land,
    what happens when a folder exists, automatic clipboard, activity previews, reduce motion).
    Names, folders and update channels stay per device.
 
-Both build on the held multi-file queue (`FileSendQueue`, commit `ed2c457`, upstream issue #18):
-a folder is one item in that queue. Section 11 covers the port onto `rr/main`.
+Both build on the multi-file queue (`FileSendQueue`, upstream issue #18): a folder is one item in that queue.
 
 ## 1. Scope
 
@@ -44,28 +42,28 @@ Out:
 
 ## 2. Decisions at a glance
 
-"Rahul" means decided on 2026-10-25. "Call" means a judgement call made in this spec; each one
-is open to change (section 13).
+"Product" means a maintainer decision about how the feature should behave. "Call" means a judgement call made in
+this spec.
 
 | # | Decision | Source |
 | --- | --- | --- |
-| D1 | Mac to phone first. Phone to Mac uses the same messages, built after settings sync | Rahul (recommended) |
-| D2 | Three destination modes, default "Choose on the sending device" | Rahul |
+| D1 | Mac to phone first. Phone to Mac uses the same messages, built after settings sync | Product |
+| D2 | Three destination modes, default "Choose on the sending device" | Product |
 | D3 | The receiving device's setting decides, because it owns the storage. With sync on, both devices hold the same value, so it reads the same everywhere | Call |
-| D4 | Folder exists: ask each time by default. Merge (keep both on clashes), Replace files, Save as new folder. A setting can preselect one of them | Rahul; the preselect setting follows from "conflict behaviour" being synced |
-| D5 | The question shows where you act: the Mac in mode (a), the phone in (b) and (c) | Rahul |
-| D6 | Questions time out after 3 minutes and cancel. Nothing is written, nothing is overwritten | Rahul (cancel); 3 minutes is a call |
-| D7 | Symlinks and Finder aliases are skipped on the Mac and counted | Rahul (recommended) |
+| D4 | Folder exists: ask each time by default. Merge (keep both on clashes), Replace files, Save as new folder. A setting can preselect one of them | Product; the preselect setting follows from "conflict behaviour" being synced |
+| D5 | The question shows where you act: the Mac in mode (a), the phone in (b) and (c) | Product |
+| D6 | Questions time out after 3 minutes and cancel. Nothing is written, nothing is overwritten | Product (cancel); 3 minutes is a call |
+| D7 | Symlinks and Finder aliases are skipped on the Mac and counted | Product |
 | D8 | Packages (`.app`, `.photoslibrary`, `.rtfd`) are sent as ordinary folders, with a notice | Call |
 | D9 | `.DS_Store`, `._*` and macOS system files are always skipped. Other hidden files are skipped by default; "Include hidden files" on the Mac turns them on | Call (default off, matches what Finder shows) |
 | D10 | Files that live only in iCloud or another cloud (not downloaded) are skipped and counted | Call |
-| D11 | Partial folders keep what completed and are marked incomplete. Automatic resume within 30 minutes of the disconnect, Resume button until 24 hours | Rahul (keep what completed); times are a call |
-| D12 | "Sync settings with paired devices" is on by default, with a per-device switch | Rahul; default on flagged |
-| D13 | Sync conflicts: the later timestamp wins; timestamps never go backwards on a device; version and device ID break ties | Rahul (timestamp plus version) |
+| D11 | Partial folders keep what completed and are marked incomplete. Automatic resume within 30 minutes of the disconnect, Resume button until 24 hours | Product (keep what completed); times are a call |
+| D12 | "Sync settings with paired devices" is on by default, with a per-device switch | Product |
+| D13 | Sync conflicts: the later timestamp wins; timestamps never go backwards on a device; version and device ID break ties | Product |
 | D14 | Mode (b) shows a Bridgey "Save to…" sheet listing your places; "Other folder…" opens Android's folder picker | Call |
 | D15 | Mode (c) whose folder lost access falls back to asking on the phone, with the reason | Call |
 | D16 | `Download/Bridgey` works with no grant through MediaStore, with limits; one tap grants it as a full place | Call |
-| D17 | Folder transfers number clashes as "Name (1)" and "name (1).ext" on both platforms | Rahul's wording |
+| D17 | Folder transfers number clashes as "Name (1)" and "name (1).ext" on both platforms | Product |
 | D18 | The sender makes every name safe for FAT-style storage; the receiver checks and rejects anything else | Call |
 | D19 | Limits: 10,000 files, 2,000 folders, depth 32, 220-byte names, 1,024-byte paths | Call |
 | D20 | The edition advertises draft feature keys (`folders_draft1`, ...) until upstream accepts the design | Call |
@@ -169,7 +167,7 @@ case, section 5). The setting "When a folder already exists" decides: **Ask each
   their reason, then the last 200 completed names. Large folders never render every row.
 - **Cancel** cancels the whole folder (the current file stops; waiting files are not sent).
   Cancel All also cancels folders. There is no per-file cancel inside a folder.
-- **Partial folders** (Rahul): files that completed stay; the file in progress is deleted; the
+- **Partial folders:** files that completed stay; the file in progress is deleted; the
   folder is marked incomplete in the row and the activity stream. Nobody deletes the
   completed files automatically, because Merge may have mixed them with files that were
   there before.
@@ -177,8 +175,7 @@ case, section 5). The setting "When a folder already exists" decides: **Ask each
   itself if the devices reconnect within 30 minutes; after that, **Resume** stays on the row for
   24 hours. Resuming skips verified files and restarts the file that was cut off.
 - The Android notification for a folder is one ongoing notification ("Photos · 37 of 124
-  files") with **Cancel**. Queued items get no notification until they start (section 11.1 fixes this
-  in the queue port).
+  files") with **Cancel**. Queued items get no notification until they start.
 - When done: Mac "Photos saved on OnePlus 11 in Pictures/Trip"; phone notification "Folder
   Photos saved to Pictures/Trip (124 files)" with **Open** (opens the folder in the Files app
   when the device supports it).
@@ -974,9 +971,8 @@ where it is today; the store wraps the setter (`setLocal` stamps, `applyRemote` 
 ### 8.4 As built (v0.10, 2026-10-27)
 
 Settings sync shipped in v0.10 under `settings_sync_draft1`. Where the build differs from 8.1 to
-8.3, this section wins. Rahul widened it on 2026-10-27: feature switches sync too, "similar to how
-T3 Code works" (a change made in Settings is saved to every connected device that supports it; a
-device that was offline or still differs shows it, with Apply to all). That replaces the earlier
+8.3, this section wins. Feature switches sync too: a change made in Settings is saved to every connected device that
+supports it, and a device that was offline or still differs shows it, with Apply to all. That replaces the earlier
 rule that sync never turns a feature on.
 
 **What syncs.** An allowlist of 28 schema 1 keys, the same on both platforms. A device that has no
@@ -1006,7 +1002,7 @@ Macs.
 | `feature.screen` | Share screen with other devices | Control > Show phone screens (a preference here) | Each share is still asked on the phone, every time |
 | `feature.sms` | Text messages | Text messages | Android: SMS permission (read and send) |
 | `updates.auto_all` | Settings > App > Updates > Update all devices automatically | Same | Each device follows its own channel until someone chooses: a value nobody chose is never sent, asked about or shown as different; a synced value is that device's choice too |
-| `connect.away` | Connect away from home | Connect away from home | Both ends need it on for a phone to reach a Mac away from home, so it follows the other devices (Rahul's call, 2026-10-30). On until someone chooses (Rahul, 2026-10-30): like `updates.auto_all`, a value nobody chose is never sent, asked about or shown as different |
+| `connect.away` | Connect away from home | Connect away from home | Both ends need it on for a phone to reach a Mac away from home, so it follows the other devices. On until someone chooses: like `updates.auto_all`, a value nobody chose is never sent, asked about or shown as different |
 
 `feature.find_device` and `feature.ping` are one switch on the phone: it writes both and shows on when either is on. A key
 the phone only relays never changes anything there, is never sent back as an edit, and is not a difference to ask about.
@@ -1030,7 +1026,7 @@ never relayed.
 after 500 ms to every connected device it syncs with, which applies it and passes it on. Two
 changes to the same setting at the same moment resolve by 8.2: the later edit wins on all devices.
 
-**First connect: ask once (Rahul, 2026-10-27).** The first time two devices sync, the new one
+**First connect: ask once.** The first time two devices sync, the new one
 asks "Use the same settings as <device>?":
 
 - **Use these** takes the other device's value for every setting that differs, features included.
@@ -1067,8 +1063,8 @@ for permission" with **Allow** (Android: the Permissions page; Mac: the matching
 Where turning a setting on here asks for a consent or terms first (codes from messages on the
 Mac: the cloud relay consent, or the on-device model), a remote turn-on does not turn it on: the
 setting waits for that consent on this device and counts as on for sync, so nothing is sent back. If a paired device turned it
-on, a notification says so ("Calls turned on from Work Mac") with an Allow action. That is the
-only notification sync posts (Rahul, 2026-10-27). Each device
+on, a notification says so ("Calls turned on from Office Mac") with an Allow action. That is the
+only notification sync posts. Each device
 lists such keys in a `waiting` array in every snapshot and update (an update with no records when
 only the list changes), and the other devices show "Turned on, needs permission on <device>".
 
@@ -1081,7 +1077,7 @@ turned off and on); an unchecked setting stays on this device (it is not sent, a
 are skipped). Turning sync off keeps every value as it is.
 
 **Activity and notifications.** Every snapshot or update that changed something here records one
-item in Other, "Settings synced with Work Mac", with the changes as its detail ("Calls turned on,
+item in Other, "Settings synced with Office Mac", with the changes as its detail ("Calls turned on,
 Reduce motion turned off"). The changes are stored as tokens, never free text. A remote change that
 turns a feature on is in the activity stream only; it notifies (a notification on the phone, a
 banner on the Mac) only when this device must give a permission for it.
@@ -1102,7 +1098,7 @@ because the phone cannot choose a folder on the Mac, and does not count that as 
 stored before gets `changedAt 1, version 1` (chosen); a value never stored stays at 0 (not chosen).
 Reset > Settings also clears the sync records, switches and choices but keeps the first-connect
 answers, so the device takes the other devices' chosen values again, silently, the next time it
-connects. Nothing is pushed to the other devices (Rahul, 2026-10-27).
+connects. Nothing is pushed to the other devices.
 
 **Storage.** Android: `SharedPreferences` file `bridgey.sync` (`record.<key>` JSON, `enabled`,
 `device.<deviceId>`, `excluded`, `stamped`). Mac: `settings.sync.records`, `settings.sync.enabled`,
@@ -1149,7 +1145,7 @@ item, notification, "Different on" markers) and the switches.
 | The Mac sees the phone's storage | Only places the user granted, plus `Download/Bridgey`. Listing is served only in mode `sender_picks`, and only folder names and two counts per folder. Hidden folders are not listed. No message returns file names, sizes, dates or contents from the phone |
 | Broad storage access | None. `ManifestPermissionsTest` already pins the exact permission set; it stays as it is (plus `WAKE_LOCK` only if 6.3 needs it) |
 | Path traversal | Strict portable names and manifest paths (5.1, 5.2); the receiver resolves components through document IDs and never builds file system paths from strings; MediaStore `RELATIVE_PATH` is built only from validated components; the Mac receiver never follows a symlink in the destination |
-| A compromised paired Mac writes into places | It can already send files to `Download/Bridgey`. Folders add writes into granted places, bounded by free space, visible as transfers and in the activity stream. Replace from the Mac overwrites clashing files without a phone prompt (question 3 in section 13) |
+| A compromised paired Mac writes into places | It can already send files to `Download/Bridgey`. Folders add writes into granted places, bounded by free space, visible as transfers and in the activity stream. Replace from the Mac overwrites clashing files without a phone prompt only when the phone's "Allow other devices to replace files here" is on (off by default, [later decisions](#later-decisions)) |
 | Crawling by browse requests | Places only in mode `sender_picks`; 4 requests in flight and 20 per 10 s; names only |
 | Resource exhaustion | All limits in 5.4 checked before allocation; manifest at most 4 MiB in memory; one folder transfer per direction; every wait has a timeout |
 | Replay | Message ID replay cache as today; `places.create_folder` repeats return the first answer; `folders.resolve` is valid only in its waiting state; journals are tied to peer and manifest digest |
@@ -1195,8 +1191,6 @@ macOS (`swift test`):
 
 ### 10.2 Two-device checklist
 
-OnePlus 11 with the personal Mac, then the work Mac. Other phones stay recorded as unverified.
-
 | # | Check | Expected |
 | --- | --- | --- |
 | 1 | Mode (a): drop a folder with 3 levels, 2 empty folders, 50 files into Pictures/Trip | Same tree in the Files app, empty folders included; activity items on both devices |
@@ -1221,56 +1215,10 @@ OnePlus 11 with the personal Mac, then the work Mac. Other phones stay recorded 
 | 20 | Sync off on one side; forget device | "Off on <device>"; values kept; pair records removed |
 | 21 | `adb logcat` and Mac Console during 1 to 20; export diagnostics | No file, folder or place names, paths or listings |
 
-## 11. Build plan
+## 11. Build order
 
-Each step is one small reviewed commit (or a short series), green on RR CI checks before the
-next. Size: S about a day, M two to three, L four to five.
-
-| # | Step | Size | Notes |
-| --- | --- | --- | --- |
-| 1 | Port the multi-file queue onto `rr/main` | S | Below |
-| 2 | Protocol and negotiation | M | Final text of the draft in `protocol.md`; schemas in `protocol/schema`; test vectors; feature keys (draft names); portable names, path checks, manifest codec and digest on both platforms; no UI. Update `rr-edition.md` ("unchanged wire protocol" becomes "plus negotiated draft extensions") |
-| 3 | Folder send Mac to phone, mode (c) | L | Mac scanner and send session with pipelining; Android receive session, SAF writer, MediaStore fallback, a minimal journal (`p` lines) so a killed app leaves no part files; folder rows, notification, cancel, partial policy, activity items, Places screen with Add and Remove and the default folder picker; README line "Folders are not sent" replaced |
-| 4 | Mode (a): places browsing | M | `places.*` on Android with rate limits; Mac send sheet with browse, New Folder and last destination |
-| 5 | Mode (b): ask on the phone | M | Save to… sheet, notification channel, waiting state and countdown on the Mac, timeouts |
-| 6 | Conflicts | M | Exists check and clash count, the question on both platforms, Merge, Replace (part written first, old file deleted only after verification, `r` journal lines), Save as new folder, the "When a folder already exists" setting |
-| 7 | Resume | M | The rest of the journal (`v1`, `d`, `f` lines) on both sides, `resume` offers, bitmap, automatic resume and the Resume button. Not in the original list; it is needed for "resume after disconnect" |
-| 8 | Settings sync | M | Store wrappers, messages, merge rules, General and device-page switches, first-sync item; every schema 1 key whose setting exists on at least one platform (the other stores and relays it) |
-| 9 | Phone to Mac | M | Android tree picker and scanner, Mac receive session, Mac places in Settings |
-
-Steps 3 to 7 can ship to Beta one by one; until step 6 lands, an existing folder is handled as
-Save as new folder, never merged silently.
-
-### 11.1 Porting the multi-file queue (`ed2c457`)
-
-`ed2c457` is based on upstream `main` (`33a398c`), not `rr/main`. A trial merge
-(`git merge-tree rr/main ed2c457`) shows `PairingCoordinator.kt`, `Pairing.swift`, both
-`FileSendQueue` files, their tests, `FileDropWindow.swift`, `FileTransferWindow.swift`,
-`protocol.md` and `README.md` apply cleanly. Conflicts:
-
-- `MainActivity.kt`: `rr/main` deleted the old screens that `ed2c457` edited. Keep `rr/main`'s
-  deletion and drop the old `DeviceScreen` and `TransferCard` hunks. The share path already
-  merges to `pairing.sendFiles(content.files)`. Change the Stream picker by hand (`MainActivity.kt`
-  line 421 on `rr/main`): `ActivityResultContracts.OpenMultipleDocuments()` calling
-  `pairing.sendFiles(uris)`.
-- `values/strings.xml` and `values-ru/strings.xml`: keep both sides (`file_queued`,
-  `transfers_cancel_all` and the design B strings).
-
-Steps: branch `rr/multi-file` from `rr/main`, `git cherry-pick -x ed2c457`, resolve as above,
-then add what the new UI needs:
-
-- `ui/Stream.kt` `TransferCardContent`: no progress bar and "Queued" for queued transfers;
-  **Cancel all** on the live cards when more than one transfer is active.
-- `BridgeyConnectionService.updateTransferNotifications`: skip queued transfers. As written,
-  `ed2c457` marks queued files active, so 50 queued files post 50 ongoing "Cancel this file"
-  notifications. Fix this on the upstream branch too before it is proposed.
-- `ActivityRecorder.transferOutcome`: check that cancelled queued files record nothing and
-  interrupted ones stay retryable.
-- macOS: if design B's Stream panel has landed, carry `queued` into its transfer cards.
-
-Then `testDebugUnitTest` (`FileSendQueueTest`) and `swift test` (`FileSendQueueTests`) on RR CI,
-and the multi-file part of the two-device checklist (several files, cancel one, cancel all,
-disconnect).
+Folders shipped in this order, each step on its own: protocol and negotiation; Mac to phone into the default folder;
+browsing places; asking on the phone; conflicts; resume; settings sync; phone to Mac.
 
 ## 12. Upstream
 
@@ -1295,21 +1243,7 @@ Storage Access Framework". This design answers those three:
 - "Upload to and download from granted folders" stays half done on purpose: upload is
   covered; download needs a separate capability and consent.
 
-## 13. Open questions for Rahul
-
-1. **Hidden files default (D9).** Off matches Finder; "as-is" could argue for on. Keep off,
-   with the count and the one-click Include in the send sheet?
-2. **Settings sync default on (D12).** Decided 2026-10-27: on, and setup's summary mentions it
-   (see the settings sync decisions below).
-3. **Replace without a phone prompt.** In mode (a) the Mac decides Replace, so a paired Mac can
-   overwrite files in granted places. Add a phone-only switch "Allow other devices to replace
-   files here" (default on), or leave it?
-4. **Timeouts (D6, D11).** 3 minutes for questions, 30 minutes for automatic resume, 24 hours
-   for the Resume button. Change any?
-5. **Mode (b) sheet (D14).** A Bridgey sheet of places plus "Other folder…", rather than
-   jumping straight into Android's picker. Fine?
-
-## Decisions confirmed by Rahul (2026-10-25)
+## Later decisions
 
 - Hidden files and system files are two separate options in the send sheet (and as defaults in Settings, Files), both off by default:
   - "Include hidden files": user dotfiles and dot-folders (`.gitignore`, `.env`, `.config/`) that are not system files.
@@ -1318,20 +1252,20 @@ Storage Access Framework". This design answers those three:
 - Settings sync: on by default; every change made by a paired device is recorded in the activity stream.
 - Replace safety: a phone-only switch "Allow other devices to replace files here", off by default. Until it is on, a Replace chosen on the Mac asks on the phone first.
 - Ask on the phone: a Bridgey "Save to..." sheet with granted folders and recent destinations, plus "Other folder..." for Android's picker.
-- Timeouts as proposed: 3 minutes for questions, 30 minutes for automatic resume, 24 hours for the Resume button (not objected to; revisit after use).
+- Timeouts: 3 minutes for questions, 30 minutes for automatic resume, 24 hours for the Resume button.
 
-## Decisions confirmed by Rahul (2026-10-27, settings sync)
+### Settings sync
 
-- Feature switches sync too, similar to T3 Code: a change is saved to every connected device that
+- Feature switches sync too: a change is saved to every connected device that
   supports it; a device that was offline or differs shows it, with Apply to all.
 - First connect of a new device: ask once, "Use the same settings as <device>?" with Use these
   (adopt the other device's choices, features included) or Keep mine (keep local values, show
   Different on with Apply to all). After the answer sync runs silently; the answer is kept per device.
 - Sync is on by default and setup mentions it: the summary has "Settings stay the same on your
   devices" with a switch, on both apps.
-- A remote turn-on is an activity entry only ("Calls turned on from Work Mac"); a notification only
+- A remote turn-on is an activity entry only ("Calls turned on from Office Mac"); a notification only
   when this device needs a permission for it.
-- Reset > Settings resets only this device, as built: it takes the others' choices back on the next
+- Reset > Settings resets only this device: it takes the others' choices back on the next
   connect. No push to all.
-- The Mac reads "Let the sending device choose" as Always save to Received files: keep.
-- Rate limit of 20 settings messages per device per 10 seconds: keep.
+- The Mac reads "Let the sending device choose" as Always save to Received files.
+- Rate limit: 20 settings messages per device per 10 seconds.

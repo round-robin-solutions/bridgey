@@ -5,9 +5,10 @@ is supported when its native client, supported features and upgrade path have
 been exercised there. A cross-compiled binary or the agent CLI alone does not
 establish desktop or mobile app support.
 
-Android and macOS apps exist today. The repository already has a portable Rust
-networking core and agent CLI. Native Windows, Linux and iOS clients remain
-required work. Keep their milestones visible while improving the existing apps.
+Android, macOS, Windows and Linux apps are published. The iOS app builds from this
+repository and is not published ([ios.md](ios.md)). They share a portable Rust networking
+core with the `bridgey` command. Work left on the newer clients stays visible while the
+older ones improve.
 
 ## Share the core, keep the OS integration native
 
@@ -17,7 +18,7 @@ Extend the existing `rust/` workspace rather than add another transport stack.
 | --- | --- |
 | Wire formats, decoding limits, version negotiation and golden fixtures | Shared Rust protocol modules |
 | Encrypted sessions, identity pins, LAN/private-network/direct/relay routing | Existing Rust connection core and the session client (`rust/client`, [session-client.md](session-client.md)) |
-| Screen/control session transitions, geometry versions, replay/rate limits and bounded queues | Shared Rust interaction module, to be implemented |
+| Screen/control session transitions, geometry versions, replay/rate limits and bounded queues | Shared Rust contract ([screen-control-core.md](screen-control-core.md)) |
 | Permissions, secure storage, capture, hardware codecs, input injection and background lifecycle | Native adapter on each OS |
 | Settings, accessibility, device pickers, notification actions and app lifecycle | Native UI using the platform's conventions |
 
@@ -87,30 +88,20 @@ must not wait behind video frames; bound both queues and discard obsolete video.
 
 ## Work in order
 
-1. **Finish the focused improvements already in progress.** Verify and ship the
-   menu-bar opening fix, guided external Tailscale setup, and contextual phone
-   clipboard actions. These do not require a new account service.
-   Reconcile the open call/media/selection and smart-routing branches against the
-   current release, then complete their native acceptance; green older branch
-   checks are not evidence that those features are already shipped.
-2. **Extract the shared screen/control contract.** Add capability/session/grant/
-   geometry rules and cross-platform fixtures to Rust. Define the native adapter
-   boundary before adding a second independent control implementation.
-3. **Complete the existing phone/computer pair.** Add a Mac screen source and
-   phone viewer alongside the existing phone-to-Mac input adapter. Add Android
-   gesture input and a Mac controller alongside the existing phone screen stream.
-   Exercise selected-device unattended grants and OS consent independently.
-4. **Deliver Windows and Linux native clients against the same contract.** Both
+1. **Shared screen/control contract.** Done: [screen-control-core.md](screen-control-core.md).
+2. **The phone and Mac pair.** Done: each can see and control the other
+   ([screen-sharing.md](screen-sharing.md)).
+3. **Windows and Linux native clients against the same contract.** Both
    controller/viewer and supported capture/input host roles are required. Record
    Wayland/X11 and Windows integrity limits explicitly.
-5. **Deliver the iOS/iPadOS client.** Viewer/controller, OS-consented screen source,
+4. **The iOS/iPadOS client.** Viewer/controller, OS-consented screen source,
    device connection and supported sharing functions use the same core. Do not
    advertise unrestricted input hosting where no public API exists.
-6. **Verify the supported cross-platform matrix.** Mixed versions, LAN/Tailscale/
+5. **The supported cross-platform matrix.** Mixed versions, LAN/Tailscale/
    relay routes, sleep/wake, permission revocation, interrupted sessions, updates
    and long-running memory/battery behavior must have native evidence.
 
-Stages 3–5 can proceed in parallel once the shared contract is stable. Completing
+Stages 3 and 4 can proceed in parallel. Completing
 Android/macOS does not close the other three platform milestones.
 
 ## Performance and CI
@@ -121,10 +112,8 @@ the device, OS, build, content, route and load with every result. Establish
 baselines before choosing numeric budgets; do not call an emulator result a
 physical-device result.
 
-All builds/tests use owned RR CI. Extend its native platform coverage through
-reviewed, verified runner profiles; no parallel GitHub test pipeline. Hosted free
-capacity remains build-only. Windows native tests need an owned Windows runner;
-iOS and GPU-dependent Mac acceptance need the appropriate Mac/device capacity.
+Windows native tests need a Windows machine;
+iOS and GPU-dependent Mac acceptance need the right Mac and devices.
 Do not label an unavailable platform tested because a different host compiled it.
 
 Keep native fixtures synthetic and permissions injected in unit tests. Real

@@ -1,15 +1,14 @@
 # Mesh pairing and codes without a Mac
 
-Status: phases 1 and 2 merged into `rr/main` and released in app Beta 22 and CLI 0.2.0,
-2026-11-04. This includes server code detection, the phone's opt-in SMS cloud fallback and
+Design record. Phases 1 and 2 are released (app 0.10 Beta 22 and CLI 0.2.0, 4 November 2026).
+This includes server code detection, the phone's opt-in SMS cloud fallback and
 pairing over the tailnet ([Phase 2](#phase-2-2026-11-04)). Full mesh invites (`v: 2`),
 one-hop Update all and email for servers remain deferred. The design and baseline below
 also describe future work; the phone's local-model measurements are a prototype, not a
 shipped local-phone reader. See [phase 1 as built](#as-built-phase-1-2026-11-04).
-Bridgey by Round Robin only. Rahul, 2026-11-03: "What if all Macs are offline? All devices should be able to pair
-with each other. There is no central device."
 
-Two changes:
+The problem: with every Mac asleep or away, nothing found codes and some devices could not pair. The aim is that any
+device can pair with any other and none is central. Two changes:
 
 1. **Peer pairing.** Any two Bridgey devices can pair: phone and Mac, Mac and Mac, Mac and server, server and
    server, phone and server. Each pair has its own trust, grants and audit. No device is the hub.
@@ -17,12 +16,12 @@ Two changes:
    guard, the prompt and the llama.cpp model runner) moves into the shared Rust core, so any device with the model
    can read codes: a server with the `bridgey` command now, the phone itself next.
 
-## 1. Where we are (rr/main a1a332c)
+## 1. Before phase 1
 
 | Topic | Today | Source |
 | --- | --- | --- |
 | Pairing | Protocol 2 (commit and reveal, `bridgey-sas-v2` code, envelope tags). Phone and Mac on the local network; phone and server by invite (the server invites, the phone joins). A phone refuses an invite whose `p` is not `cli` | protocol.md "Pairing flow", "Remote pairing by invite" |
-| Mac and Mac | **Works on the local network already.** A Mac lists every Bridgey it discovers, other Macs included, and since beta 19 two Macs that tap each other pair (the crossed pairing fix). The MacBook Pro trusts both other Macs today. The pages that said "Macs never pair" (protocol.md Update all, user-guide.md, folders-and-settings-sync.md 8, rr-edition.md) were corrected in phase 2 | rr/devices-fix notes, plan.md 2026-11-01 |
+| Mac and Mac | **Works on the local network already.** A Mac lists every Bridgey it discovers, other Macs included, and since beta 19 two Macs that tap each other pair (the crossed pairing fix) | protocol.md |
 | Server and server | A debug-only test hook (`bridgey pair --join`) | rust/cli |
 | Hub | Settings sync relays through the phone; Update all from a phone reaches its Macs; agent grants, the codes broker and the agent audit live on the phone; Connect anywhere tunnels are per pair | protocol.md |
 | Codes | Only the Mac finds codes (Swift CodeReader, CodeGuard, CodeText, EmailCodeRules, LlamaRunner; Gemma 3 270M fine-tuned, 253 MB GGUF). The phone gates mail previews and brokers codes the Macs send back (`codes.found`) to servers with Read codes | codes-from-email.md, agent-cli.md |
@@ -55,7 +54,7 @@ the copies and the apps call the crate.
 **Accuracy guard.** The production path of the crate, end to end (candidate rule, gate, join, model, guard, the
 mail second pass), on the research's synthetic sets, same model file (`bridgey-otp-v1.gguf`, SHA-256 `69fe14b2...`):
 
-| Set | Before (Mac, Swift, Metal) | Rust reader, Metal (personal Mac M4) | Rust reader, CPU (rr-dev-1, 4 threads) | Rust reader, Android arm64 (emulator, 4 threads) |
+| Set | Before (Mac, Swift, Metal) | Rust reader, Metal (M4 Mac) | Rust reader, CPU (x86-64 server, 4 threads) | Rust reader, Android arm64 (emulator, 4 threads) |
 | --- | --- | --- | --- | --- |
 | bench (42) | 30/30, 0 wrong, 0 false | 30/30, 0, 0 | 30/30, 0, 0 | 30/30, 0, 0 |
 | synth (2,000) | 1,127/1,130, 0, 0 | 1,127/1,130, 0, 0 | 1,126/1,130, 0, 0 | not run (time) |
@@ -71,7 +70,7 @@ reader gives exactly the Mac's numbers on every set.** CPU builds of llama.cpp d
 the arithmetic differs, not the code path: on x86, one code fewer on synth, two more expired codes in Indian languages
 shown on hard3, one more on hard4, one more code found on mail blind; on arm64 (the phone's CPU), the same two on
 hard3 and, on hard2, two codes fewer and one wrong code. The research's own CPU run gave 8 false on hard3. A busy host
-also matters: with Gradle and cargo saturating rr-dev-1, 7 of 2,000 reads took over 10 seconds, so a server reads with
+also matters: with builds saturating the server, 7 of 2,000 reads took over 10 seconds, so a server reads with
 a 20 second budget (the phone waits 30). The phone's own reader (phase 2) should be checked on the full sets on a
 real device before it ships; the arm64 wrong code on hard2 is the one result that is worse in kind.
 
@@ -109,7 +108,7 @@ it sees the text anyway, so no server needs to. A Mac without the mirror sends n
 while it is the only reader; that trades a little availability for less exposure. A Mac whose Notifications switch is
 off on the phone receives nothing and does not count.
 
-Among servers the one Rahul gave Detect codes first wins (the grant's time on the phone, then the device ID). Device
+Among servers the one given Detect codes first wins (the grant's time on the phone, then the device ID). Device
 IDs are random UUIDs each device chose for itself, so a "lowest ID wins" rule would let a paired server always pick
 itself; the grant time is the phone's own record. At most 60 candidates an hour each (the slot is taken when the
 server is picked, so two messages at once cannot both slip past), at most 20 waiting in all; a server that does not
@@ -117,7 +116,7 @@ answer within 30 seconds is not asked again for that message.
 
 Detect codes is switched only on the phone: a Mac's `agents.grant_set` for it is refused (the phone answers with
 `agents.state`, so the Mac's switch goes back) and the Mac shows the row read-only. It sends message text to a server,
-so it needs a tap where the messages are. A Mac older than this branch skips the unknown grant and the
+so it needs a tap where the messages are. A Mac older than phase 1 skips the unknown grant and the
 `codes.detect` activity rows (its decoder drops unknown grant keys and actions), so it neither shows nor changes them;
 it keeps working for everything else.
 
@@ -130,8 +129,8 @@ was away shows the same card without a second banner.
 
 ### 3.4 The phone as a reader (phase 2): measurements
 
-The Rust reader built for Android arm64 (`cargo ndk`, static libc++, 6.1 MB binary), run on the bridgey-api36
-emulator (arm64, 4 vCPUs on the personal Mac's M4, 2.5 GB RAM), with the same model:
+The Rust reader built for Android arm64 (`cargo ndk`, static libc++, 6.1 MB binary), run on an Android 16
+emulator (arm64, 4 vCPUs on an M4 Mac, 2.5 GB RAM), with the same model:
 
 | Measure | Emulator | OnePlus 11 estimate | Basis of the estimate |
 | --- | --- | --- | --- |
@@ -142,13 +141,12 @@ emulator (arm64, 4 vCPUs on the personal Mac's M4, 2.5 GB RAM), with the same mo
 | Battery per day | | under 0.2% for 30 code messages, plus about 1 J per model load | |
 | Storage | 253 MB | 253 MB | One download, Wi-Fi only |
 
-That is fast enough and cheap enough for a phone with 8 GB or more: the phone becomes self-sufficient, and no
-message text leaves it. The open part is real-device numbers (thermal state, a cold flash read), which the first
-build on Rahul's OnePlus 11 measures. Phones under 6 GB of RAM keep using a server or a Mac.
+That would be fast enough and cheap enough for a phone with 8 GB or more, with no message text leaving it. Real-device
+numbers (thermal state, a cold flash read) were never taken: phase 2 chose the cloud read below instead.
 
 ### 3.5 Privacy
 
-- A server sees a code text only if Rahul switched Detect codes on for it on the phone (never in a preset, its own
+- A server sees a code text only if the phone's owner switched Detect codes on for it on the phone (never in a preset, its own
   window like every grant), only while no Mac reads codes, only while some server has Read codes on, and only text
   messages from the default SMS app that pass the gate (no other message ever leaves). Phase 1 sends no mail.
 - One audit entry per message on the phone ("Read a code message", the app's name, never the text) and one on the
@@ -191,8 +189,8 @@ must never decide how far a device is trusted. Invites for other kinds are a new
 4. **Paired by link is its own fact.** Each end stores `pairedBy: "invite"` next to the platform, never folded into
    it. Defaults and inbound handlers check that flag: a device paired by link starts with nothing granted, a Mac
    included, and handlers that today trust "a Mac" (notifications to it, Update all starts, settings relays, Mac
-   actions) treat it as an agent until Rahul switches things on. Its page carries a permanent "Paired by link" label.
-5. **The code screen says what it is.** "Pair with Work Mac, a Mac paired by link? It can do nothing until you
+   actions) treat it as an agent until the person switches things on. Its page carries a permanent "Paired by link" label.
+5. **The code screen says what it is.** "Pair with Office Mac, a Mac paired by link? It can do nothing until you
    switch things on."
 
 `v: 2` invites are refused by every build before this change (they check `v == 1`), so an older device can never
@@ -302,10 +300,9 @@ fragment hash and the signed `platform` in the transcript, `pairedBy`); `updates
 ## 6. Migration
 
 - Nothing changes for existing pairs. New keys are false until both ends know them.
-- Detect codes is off for every server until Rahul switches it on.
+- Detect codes is off for every server until the phone's owner switches it on.
 - A server needs a build with the model runner (`--features detect`) and `bridgey codes model download
   --accept-terms` (the same file the Mac downloads, SHA-256 checked, Gemma terms accepted with a date).
-- Docs that said Macs never pair were corrected in phase 2.
 
 ## 7. Security analysis
 
@@ -314,13 +311,13 @@ fragment hash and the signed `platform` in the transcript, `pairedBy`); `updates
 | More trust edges (mesh) | n phones times m Macs | up to n(n-1)/2 pairs | Each pair has its own keys, grants, audit and Forget; no transitive trust; a device acts only on its own things |
 | A server is compromised | Agent grants only | Plus code texts while Detect codes is on | Explicit grant with a window; only when no Mac reads; one server per message; only gated SMS; text never stored or logged; audit on both sides; Forget revokes at once |
 | A server injects codes | Not possible | Could claim a code for a message | One answer per candidate it was sent; the phone's guard must find the code in that text; the phone names the service; a refusal is logged on the server's activity |
-| A server lies about a real token | | It could pick another code-like token in the text (an amount) | Limited to messages it was sent; Rahul sees which server read what; a second detector cross-check is possible later |
+| A server lies about a real token | | It could pick another code-like token in the text (an amount) | Limited to messages it was sent; the phone shows which server read what; a second detector cross-check is possible later |
 | Replay | | | `messageId` in the replay window; `candidateId` single use; 30 second expiry |
 | Flooding | | | 60 candidates an hour per server, 20 waiting; the server reads at most 4 at once and answers `busy` beyond |
 | Relays in the mesh (settings, Update all) | Phone relays settings | Every device relays | Settings: an allowlist of four preferences crosses a hop, everything else per edge; one stamp per record, set only where the change was made, relays never re-stamp, a one-year ceiling; no relays to or from link-paired devices or agents; bounded memory; only winners relayed; `changedBy` never shown. Update all: forwarding only from peers with the per-edge grant, one hop, per-peer rate limits, seen runs bounded, the authenticated sender shown; a start names nothing to install and cannot downgrade |
 | A link decides trust (remote pairing for new kinds) | Server and phone only | Any pair | Today: only `p: cli` invites, stored as `cli`. `v: 2`: own derivation labels and no fallback, the received fragment hashed into the transcript, duplicate and unknown keys refused, the kind from the signed `pairing.confirm` (fixed list), `pairedBy: invite` kept apart and gating defaults and handlers, everything off, a permanent label; older builds refuse `v: 2` |
 | A peer of a server claims to be a phone | | Another device sends `codes.candidate` | A release `bridgey` cannot join invites (debug builds only), so every peer of a release server is the device that joined its invite and passed the code check, which only the phone app does. A custom client that joins the invite is accepted as a phone; residual risk accepted until `v: 2` signs the kind |
-| Device IDs gamed for priority | | A server picks a low ID to be asked first | Detectors are ordered by when Rahul granted them, not by ID |
+| Device IDs gamed for priority | | A server picks a low ID to be asked first | Detectors are ordered by when they were granted, not by ID |
 | A Mac switches Detect codes on | | | Refused on the phone; read-only on the Mac |
 | The model file | | | The Mac and `bridgey` use only a manifest pinned in the build (file, size, SHA-256, name, terms), so release write access alone cannot swap the model or the terms; `bridgey` fetches no manifest at all; the Mac offers an online manifest only if it is pinned; `curl -q` ignores `~/.curlrc`; a refused resume starts again; SHA-256 checked before use |
 | A message steers the model | | Text with `<end_of_turn>` or `<start_of_turn>` | The reader tokenizes the message without parsing special tokens (the template's own parts only); on the 3,646 eval prompts the tokens are identical to before. The Mac's Swift runner still parses them until it calls the crate (phase 2) |
@@ -331,55 +328,31 @@ fragment hash and the signed `platform` in the transcript, `pairedBy`); `updates
 
 | Phase | Contents |
 | --- | --- |
-| **1 (built here)** | `rust/codes` as the single source of truth, its vectors, the accuracy guard; the server detects codes (`codes.candidate`, `codes.detected`, Detect codes, model download, audit); the phone forwards text messages to one server when no Mac reads; Android and Mac checked against the Rust vectors; phone feasibility measured |
-| 2 | The phone reads codes itself (JNI to the crate, model download on Wi-Fi, a setting); the Mac calls the crate through `bridgey_codes_call` and drops its Swift copies; invites on every device (Mac shows and joins invites; `mesh_draft1`); a Mac grants servers |
+| **1 (released)** | `rust/codes` as the single source of truth, its vectors, the accuracy guard; the server detects codes (`codes.candidate`, `codes.detected`, Detect codes, model download, audit); the phone forwards text messages to one server when no Mac reads; Android and Mac checked against the Rust vectors; phone feasibility measured |
+| 2 (as first planned; [what shipped](#phase-2-2026-11-04)) | The phone reads codes itself (JNI to the crate, model download on Wi-Fi, a setting); the Mac calls the crate through `bridgey_codes_call` and drops its Swift copies; invites on every device (Mac shows and joins invites; `mesh_draft1`); a Mac grants servers |
 | 3 | Mac and Mac features in full (settings flood, Update all `runId`, code cards across devices); Devices and permissions in three groups; Windows and Linux apps on the same core |
-
-## 9. Open questions for Rahul
-
-Answered 2026-11-04 (see [Phase 2](#phase-2-2026-11-04)): 1 the fixed order, now Mac, then a server, then the phone over
-cloud; 2 no email for servers yet (deferred); 3 the phone reads over cloud instead of an on-device model; 4 Macs pair
-over the tailnet now, invites later; 5 one-hop Update all deferred; 6 Until I turn it off by default.
-
-1. **Who detects when several devices could?**
-   (a) Fixed order, one device: phone, then an awake Mac, then one server. (b) The first that answers. (c) All of
-   them, with duplicates folded. **Recommended: (a)**, built in phase 1: a code text goes to the fewest devices.
-2. **Should servers read codes in email too?**
-   (a) No, text messages only. (b) Yes, under the same Detect codes switch. (c) Yes, behind a second switch "Also
-   mail", off by default. **Recommended: (c)**; phase 1 sends text messages only.
-3. **Should the phone read codes itself (phase 2)?** It needs a 253 MB download and about 300 MB of memory while
-   loaded, and costs well under 1% of battery a day.
-   (a) Yes, offered in setup, on Wi-Fi, on by default for phones with 8 GB or more. (b) Yes, off until switched on.
-   (c) No, keep servers and Macs. **Recommended: (a)**, after the OnePlus 11 measurements confirm the estimate.
-4. **Remote pairing for Macs.** (a) Macs show and join invites (QR and link), like servers. (b) Macs pair with each
-   other on the local network only; servers pair with Macs by invite. **Recommended: (a)**: Macs at home and at work
-   then pair without being on the same network.
-5. **Update all across the mesh.** (a) Every device reachable through connected devices (`runId`). (b) Only devices
-   connected to the one you tap. **Recommended: (a)**.
-6. **Detect codes window.** (a) Ask each time, like other grants. (b) Default to 7 days. (c) Only "for 1 hour" or
-   "today". **Recommended: (a)** with "7 days" first in the list: it is a standing job, but it should expire.
 
 ## Phase 2 (2026-11-04)
 
-Rahul's answers (2026-11-04): the phone reads codes **over cloud**, not with an on-device model; devices on the
+The phone reads codes **over cloud**, not with an on-device model; devices on the same
 tailnet **pair with each other directly**; Detect codes defaults to **Until I turn it off**. One-hop Update all, Mac
-invites (`v: 2`) and email for servers stay deferred.
+invites (`v: 2`) and email for servers are deferred.
 
 ### Codes over cloud on the phone
 
 When no Mac reads codes and no server with Detect codes is connected, the phone asks the existing Cloud engine itself:
-Round Robin's relay `https://bridgey-otp-proxy.cs-share.workers.dev` (services/otp-proxy, Cloudflare Workers AI, Llama
+Round Robin's relay ([services/otp-proxy](../services/otp-proxy/README.md), Cloudflare Workers AI, Llama
 3.2 3B), the same request the Mac's Cloud engine sends.
 
 - **The order: a Mac, then a server, then the cloud.** A Mac with Codes from messages reads on its own model and sees
-  the text anyway. A server with Detect codes is one of Rahul's own machines, chosen by him for this job. The cloud is a
+  the text anyway. A server with Detect codes is one of the person's own machines, chosen for this job. The cloud is a
   third party (Cloudflare), so it comes last: the phone uses it only when no server is connected at all, and only
   while some server has Read codes on (the codes are for servers; the phone shows the text message itself).
 - **Its own opt-in.** Settings > Notifications and calls > Codes from messages > "Use cloud when no device is reading", off until chosen, never synced. Turning it
   on shows the same consent as the Mac's Cloud engine: the message text, code included, goes through Round Robin's relay
   to Cloudflare Workers AI; nothing is stored there; email previews never go to the cloud.
 - **Text messages only.** Only the text-message path (`AgentHub.smsCandidate`) calls the cloud; mail previews never do
-  (Rahul's earlier rule; a test pins the single caller).
+  (a test pins the single caller).
 - **The guard.** The relay's answer counts only if the strict guard finds the code verbatim in the text the phone sent
   (links and copyright years blanked). The phone names the service itself.
 - **Limits and failures.** At most 20 cloud reads an hour from the phone, a 3 second timeout, no redirects. A failure,
@@ -394,7 +367,7 @@ Round Robin's relay `https://bridgey-otp-proxy.cs-share.workers.dev` (services/o
 
 ### Pairing over the tailnet
 
-Devices on Rahul's tailnet find and pair with each other without sharing a local network: Mac and Mac, server and Mac,
+Devices on the same tailnet find and pair with each other without sharing a local network: Mac and Mac, server and Mac,
 server and server, and the phone with Tailscale on.
 
 The apps now guide setup through the separately installed official Tailscale app:
@@ -458,17 +431,15 @@ Phase 1 answers "what if all Macs are offline" with a server that detects codes.
 | Detect codes on a server | `rust/cli/src/detect.rs`, `daemon.rs` (`on_candidate`), `bridgey codes model status|download|remove`, a `bridgey doctor` line, feature `detect` |
 | Contract | `messages.json`, contract tables, `agent-v1.json` (`codesCandidate`, `codesDetected`), `protocol-v1.json` (draft list), wording table, en and ru strings |
 
-**Live test** (bridgey-api36 emulator with the signed release APK of this branch, installed over the agent-CLI build
-with `adb install -r`; a separate `meshtest` profile of this branch's `bridgey` on contabo-europe, paired by invite and
-given Read codes and Detect codes for today; the installed `bridgey` service and its pairing untouched):
+**Live test** (an Android 16 emulator with a signed release APK; a separate `meshtest` profile of `bridgey` on a Linux
+server, paired by invite and given Read codes and Detect codes for today):
 
 1. **No Mac running.** `bridgey --profile meshtest codes --wait 2m --json` was waiting; `adb emu sms send 57575 "Your HDFC
-   Bank OTP is 739204 ..."` posted at 00:30:28; the server read it at 00:30:30 (2 s, with the first model load) and the
+   Bank OTP is 739204 ..."` was posted; the server read it 2 s later (with the first model load) and the
    wait returned `739204`, `readers: 1`. A second code, `G-551093`, came back as `551093` in about a second. A text
    without a code never left the phone. The phone's Activity for the server shows "Read a code message · Messages" and
    "Read the code from 57575"; the server's `bridgey audit` shows `codes.detect found` for each.
-2. **A Mac too.** A throwaway Mac instance of this branch (`make-test-instance.sh mesh 42611 --model`, own bundle ID,
-   folder and port) paired with the emulator, Codes from messages on, the model warmed up. The next code (`640318`)
+2. **A Mac too.** A throwaway Mac instance (own bundle ID, folder and port) paired with the emulator, Codes from messages on, the model warmed up. The next code (`640318`)
    was found by the Mac (`codes.found` sent once), the server received no candidate, and `bridgey codes` listed it once
    (`via ["sms"]`, `readers: 2`). No duplicate.
 
@@ -478,11 +449,11 @@ no server reads it either. The app warms the model up after its own download, so
 
 **Not built in phase 1, and why:**
 
-- The phone does not read codes itself yet: it was measured (section 3.4), not shipped, because the arm64 run gave one
-  wrong code on hard2 and the phone UI for the download needs Rahul's answer to question 3.
+- The phone does not read codes itself: it was measured (section 3.4), not shipped, because the arm64 run gave one
+  wrong code on hard2.
 - No new pairing kinds: Mac and Mac pairing on the local network already works; remote pairing for Macs, Mac grants
   for servers and the mesh relays are phase 2 and 3 (sections 4 and 8). Phase 1's question needs none of them.
 - The Mac and the phone do not call the Rust reader yet; their copies are held to it by the shared vectors.
-- Servers get text messages only, not mail previews (question 2).
+- Servers get text messages only, not mail previews.
 - The release tarballs (`scripts/rr/cli/build-cli.sh`, musl with zig) do not carry the detector; a server builds it
   with `--features detect` (agent-cli-setup.md section 6).

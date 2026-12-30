@@ -1,16 +1,16 @@
-# Codes from email: plan
+# Codes from email
 
-Status: **Phase 1 built** (branch `rr/codes-email`); Phase 2 not built. Bridgey by Round Robin edition. Written 2026-10-31 after Rahul
-asked: "I also want to plan support for adding OTP detection through email."
+Design record from 31 October 2026. **Phase 1 is released**: the Mac reads one-time codes from the mail notifications
+the phone already mirrors. Phase 2, reading Gmail directly, is not built.
 
-**Rahul's decisions (2026-10-31)**, which win over the recommendations below:
+**Decisions**, which win over the recommendations below:
 
-1. Inboxes: Gmail, Outlook, Proton Mail and Spark (Rahul reads all his mail in Spark), all from the
+1. Inboxes: Gmail, Outlook, Proton Mail and Spark, all from the
    phone's mirrored notifications (`com.google.android.gm`, `com.microsoft.office.outlook`,
    `ch.protonmail.android`, `com.readdle.spark`; checked on Google Play: the rewritten Proton Mail
    app kept its package, and no other Proton Mail or Spark package is published).
 2. Gmail's Updates tab: handled outside the app, by a Gmail filter that puts code emails in Primary.
-3. Phase 2: decided after Phase 1; not built.
+3. Phase 2: not built.
 4. Engine: always the model on this Mac, even when Cloud reads text messages. With no model
    downloaded, email codes wait: a one-time prompt to download it, never the cloud.
 5. Same code by SMS and email within 10 minutes: one banner, the card says "also by email". Also
@@ -22,17 +22,16 @@ asked: "I also want to plan support for adding OTP detection through email."
    ones "Older, replaced", dimmed; the floating Copy panel shows the newest code and, when an older
    one from that service is still up, "Replaces the code from 1 min ago".
 
-Today "Codes from messages" (draft `sms_codes_draft1`, [protocol.md](protocol.md#codes-from-messages-sms_codes_draft1))
-shows "Code 482913 from HDFC Bank" with Copy code on the Mac, but only for text messages. This plan
+"Codes from messages" (draft `sms_codes_draft1`, [protocol.md](protocol.md#codes-from-messages-sms_codes_draft1))
+shows "Code 482913 from HDFC Bank" with Copy code on the Mac, at first only for text messages. This design
 adds one-time codes that arrive by email, reusing the same engines (the fine-tuned Gemma 3 270M on
 the Mac, or the opt-in Cloudflare relay), the same verbatim guard (`CodeGuard`) and the same Copy
-code card, including the floating 60 s copy panel being built on `rr/code-copy-float`.
+code card, including the floating 60 s copy panel.
 
 ## Phase 0 eval (2026-10-31)
 
-The shipped model (Gemma 3 270M v3, Q4_K_M, llama.cpp on the personal Mac) was run through the whole
-email path on synthetic Gmail, Outlook, Proton Mail and Spark previews (no real mail; details and
-reruns in `outputs/bridgey/research/otp-tiny-model/email/` in PA). Bar: at least 97% of codes exact,
+The shipped model (Gemma 3 270M v3, Q4_K_M, llama.cpp on an M4 Mac) was run through the whole
+email path on synthetic Gmail, Outlook, Proton Mail and Spark previews (no real mail). Bar: at least 97% of codes exact,
 no wrong code, at most 1% codes shown on mail without one.
 
 | Rule | Set | Codes exact | Wrong | Codes on no-code mail |
@@ -42,11 +41,11 @@ no wrong code, at most 1% codes shown on mail without one.
 | Final rule | own held-out templates | 182 of 184 (98.9%) | 0 | 0 of 96 |
 
 The model weights and its prompt are unchanged, and mail goes through the same reader, guard, card,
-duplicates and order as text messages (Rahul: "Same model that works for SMS OTP"). The rules the eval
+duplicates and order as text messages. The rules the eval
 added that are not about mail now run for text messages too (`macos/Sources/BridgeyMac/CodeText.swift`):
 the digit-box join, the gate that also takes split codes such as "7Q3-9XT", and a guard that ignores links
 and copyright years. On the SMS sets they changed no outcome (synth 1,127 of 1,130, hard2 106 of 110,
-hard3 118 of 120, hard4 103 of 120, bench 30 of 30, before and after; `email/sms_shared_rescore.py`).
+hard3 118 of 120, hard4 103 of 120, bench 30 of 30, before and after).
 Refusing a code whose sentence says "expired" was measured for SMS too and left out: it lost 17 codes
 ("Use 683392 (NOT 679014, that one has EXPIRED)"). Only the email pre-check
 (`macos/Sources/BridgeyMac/EmailCodeRules.swift`, checked against the eval's answers in
@@ -61,40 +60,36 @@ cap refuses.
 
 ## 1. Summary
 
-- **Email codes are not caught today.** The Mac only reads notifications from the phone's SMS app
-  (`isCodeCandidate` in `macos/Sources/BridgeyMac/CodeReader.swift` returns false unless
-  `smsDefaultApp` is true or the package is a known SMS app). A Gmail or Outlook notification with a
-  code shows as a plain mirrored notification. The phone also forwards only `EXTRA_TEXT`, which for
-  a mail app is usually the subject alone (assumption, to check on the phone in Phase 0).
+- **Email codes were not caught before Phase 1.** The Mac only read notifications from the phone's SMS app
+  (`isCodeCandidate` in `macos/Sources/BridgeyMac/CodeReader.swift`). A Gmail or Outlook notification with a
+  code showed as a plain mirrored notification. The phone also forwarded only `EXTRA_TEXT`, which for
+  a mail app is usually the subject alone.
 - **The cheapest private source is the notification the phone already mirrors.** It needs no new
   permission, no account, no server and no Google review. Its limits are what the preview holds and
   which emails notify at all: Gmail notifies only for Primary by default, and most code emails land in
   Updates (see 2.1).
 - **Direct mailbox access works but costs more.** The Gmail API needs a restricted scope
-  (`gmail.readonly`, and even `gmail.metadata` is restricted). For Rahul's own accounts an unverified
+  (`gmail.readonly`, and even `gmail.metadata` is restricted). For a developer's own accounts an unverified
   "personal use" client is allowed (under 100 users, with a warning screen). Shipping it to everyone
   means restricted-scope verification plus a yearly CASA security assessment (about $540 to
   $4,500 a year from the cheapest lab, several weeks).
-- **Mail.app on the Mac is the weakest fit for Rahul.** macOS already fills codes from Mail into
+- **Mail.app on the Mac is the weakest fit.** macOS already fills codes from Mail into
   Safari (and, since macOS 26, other browsers) and can delete them after use, so Bridgey adds little
-  for a Mail.app user. On 2026-10-31 the personal Mac had no Mail data at all and the work Mac had a
-  Mail folder but Mail was not running.
+  for a Mail.app user.
 
 **Recommendation:** Phase 0 measures (one week of count-only numbers on the phone plus a synthetic
 email eval of the model). Phase 1 reads codes from mirrored email notifications, with no new
-permissions. Phase 2 (only if Phase 1 misses codes Rahul cares about) reads Gmail directly from the
-Mac through the Gmail API with a personal-use client, for Rahul's own accounts. Mail.app, IMAP,
+permissions. Phase 2 (only if Phase 1 misses too many codes) reads Gmail directly from the
+Mac through the Gmail API with a personal-use client. Mail.app, IMAP,
 browser extensions and forwarding stay out.
 
 ## 2. What was checked
 
-### 2.1 Rahul's own code emails (count only)
+### 2.1 Where code emails land (count only)
 
-On 2026-10-31 a read-only, count-only script ran over the last 365 days of two of Rahul's mailboxes
-(`info@roundrobin.in` and the job-mail Gmail, through `gog --readonly`). It searched subjects with
-code words, looked for a code-like token with a code word nearby, and printed totals only. No code,
-subject or body was printed or kept; the fetched data was deleted afterwards. The personal Gmail had
-only one matching message, so it is left out.
+A read-only, count-only script ran over a year of mail in two real mailboxes, with their owner's
+consent. It searched subjects with code words, looked for a code-like token with a code word nearby, and
+printed totals only. No code, subject or body was printed or kept.
 
 | | Count |
 | --- | --- |
@@ -161,13 +156,13 @@ message" in the notification.
 
 ### 3.2 Mail.app on the Mac
 
-| Way in | What macOS allows | Setup for Rahul | Reliability |
+| Way in | What macOS allows | Setup | Reliability |
 | --- | --- | --- | --- |
 | Read Mail's files: `~/Library/Mail/V10/MailData/Envelope Index` (SQLite) and `.emlx` bodies | Needs Full Disk Access for Bridgey ([amail](https://github.com/KorigamiK/amail), [Apple Mail on-disk format](https://github.com/ErnestoCobos/cobos-apple-mail-mcp/wiki/Apple-Mail-on-disk-format)). Full Disk Access also opens Messages, Safari history and every other protected folder | Add Bridgey to Full Disk Access; Mail set to download whole messages | Undocumented schema that changes between macOS releases; only after Mail syncs; Mail must run |
 | Mail rule with "Run AppleScript" | Scripts live in `~/Library/Application Scripts/com.apple.mail`; adding the rule by script needs Automation consent for Mail | Create a rule, or allow Bridgey to control Mail | Rules run only while Mail runs and only on mail Mail itself receives; handing the text to Bridgey needs a local channel |
 | Mail extension (MailKit, macOS 12+) | `MEMessageActionHandler.decideAction(for:)` is called "as MailKit downloads messages"; it can ask again with the body, and `MEMessage.rawData` holds the full RFC 2822 message ([MEMessageActionHandler](https://developer.apple.com/documentation/mailkit/memessageactionhandler), [rawData](https://developer.apple.com/documentation/mailkit/memessage/rawdata)). `MEMessageDecoder` is for encrypted mail, not this | Turn the extension on in Mail > Settings > Extensions | Clean API, no Full Disk Access. Mail must run. Unknown: whether Mail loads an extension from our self-signed build, and how a sandboxed extension hands a code to the app (the Share extension uses a named pasteboard and a URL, which is wrong for codes) |
 
-All three need Mail.app set up and running, which Rahul does not do today, and duplicate Apple's own
+All three need Mail.app set up and running, and duplicate Apple's own
 autofill from Mail.
 
 ### 3.3 Direct mailbox access
@@ -219,7 +214,7 @@ so it would need OAuth there anyway. A held IDLE connection is fine on a Mac and
 - **The Mac (recommended for Phase 2):** the reader and model already live there, it is mains-powered,
   and mail never leaves it. The catch: this edition has no usable Keychain (self-signed builds, see
   [rr-mac-signing.md](rr-mac-signing.md)), so the refresh token would sit in a 0600 file like
-  `trust-v3.json`, readable by any process running as Rahul.
+  `trust-v3.json`, readable by any process running as the user.
 - **The phone:** it already has the Gmail app's notifications (3.1); a second background sync of the
   mailbox costs battery and adds Android background limits for little gain.
 - **A server: never.** It would put every email through Round Robin's infrastructure, break the
@@ -250,7 +245,7 @@ the phone is an assumption measured in Phase 0. Effort is rough engineering days
 | B1. Mail.app files | Whole mailbox readable by Bridgey | Full Disk Access (opens every protected folder) | Mail's sync + poll | Low: undocumented, Mail must run | None | 4 | Yes, after MIME parsing |
 | B2. Mail rule + AppleScript | Mail text through a local script | Rule in Mail, Automation consent | Mail's sync | Low to medium | None | 3 | Yes |
 | B3. MailKit extension | Message bodies seen by Bridgey's extension | Enable in Mail settings | Mail's sync | Medium; signing and IPC unknown | None | 5 to 7, plus a spike | Yes, after MIME parsing |
-| **C1. Gmail API on the Mac** | Mailbox read on the Mac only; refresh token in a 0600 file | Google sign-in, unverified-app warning | Up to 10 s polling + 1 s | High for Gmail | Free for Rahul's accounts; verification + CASA (about $540 to $4,500 a year) for everyone | 5 to 7 | Yes, after MIME parsing |
+| **C1. Gmail API on the Mac** | Mailbox read on the Mac only; refresh token in a 0600 file | Google sign-in, unverified-app warning | Up to 10 s polling + 1 s | High for Gmail | Free for a developer's own accounts; verification + CASA (about $540 to $4,500 a year) for everyone | 5 to 7 | Yes, after MIME parsing |
 | C2. Graph on the Mac | As C1 | Microsoft sign-in | Polling interval | High for Outlook | None for personal accounts | 4 to 5 | Yes |
 | C3. IMAP IDLE, app password | App password = full mailbox, on disk | Create app password | Seconds | Medium (revoked on password change, blocked on some accounts) | None | 4 to 5 | Yes |
 | D1. Browser extension | Gmail page content | Unpacked or unsigned extension, native host | Seconds while the tab is open | Low | Store review if published | 5 | Yes |
@@ -264,15 +259,15 @@ the phone is an assumption measured in Phase 0. Effort is rough engineering days
    For each mail-app notification over a week it counts, never logging text: notifications seen,
    group summaries, `EXTRA_TEXT` vs `EXTRA_BIG_TEXT` length, whether a code-like token with a code
    word is in the title, text or big text, and whether Android's placeholder replaced the text.
-   Run on Rahul's OnePlus 11 (Android 16) and on the API 36 emulator with a test Google account.
-2. **Model eval:** add synthetic email-preview sets to `outputs/bridgey/research/otp-tiny-model`
+   Run on a OnePlus 11 (Android 16) and on the API 36 emulator with a test Google account.
+2. **Model eval:** add synthetic email-preview sets
    (subject plus about 200 characters of body; global services, Indian banks and government, GitHub,
    Microsoft, Apple, Slack-style codes, plus look-alikes: order and invoice numbers, tracking, promo
-   codes, newsletters, "your code expired", sign-in links without a code), and a blind set written by
-   a separate agent. Run v3 on the personal Mac and the cloud relay.
+   codes, newsletters, "your code expired", sign-in links without a code), and a blind set written
+   separately. Run v3 on a Mac and the cloud relay.
    Gate: at least 97% exact on code messages, no wrong code on any code message, at most 1% codes
    shown on no-code messages. If v3 misses the gate, a round-5 fine-tune mixes email templates in,
-   and must not regress the SMS sets (the v4 lesson in the model README).
+   and must not regress the SMS sets.
 
 ### Phase 1: codes from mail notifications (about 5 days)
 
@@ -285,17 +280,16 @@ the phone is an assumption measured in Phase 0. Effort is rough engineering days
   stricter mail pre-check. Same reader, same 2 s budget, same guard, same `postCodeNotification`,
   so the banner, the Copy code button, the panel card, auto-copy and the floating 60 s copy panel all
   work unchanged. The card says where the code came from ("by email").
-- **Engine:** see question 4. The plan assumes email follows the chosen engine only if Rahul says so;
-  otherwise email codes are read on this Mac only.
+- **Engine:** email codes are read on this Mac only (decision 4).
 - **Dedup and filtering** as in section 6.
 - **Help for Gmail:** the setup copy explains Gmail's Primary-only default and offers the filter
   (section 8).
 
-### Phase 2: Gmail directly on the Mac (only if Phase 1 misses codes Rahul needs; about 6 days)
+### Phase 2: Gmail directly on the Mac (not built)
 
 - A Round Robin Google Cloud project, External, "In production", unverified, `gmail.readonly` only,
-  used only by Rahul's own accounts (stays under the 100-user personal-use cap; never "Testing", whose
-  tokens die after 7 days). Workspace accounts on roundrobin.in can use an Internal client instead.
+  used only by the developer's own accounts (stays under the 100-user personal-use cap; never "Testing", whose
+  tokens die after 7 days). Workspace accounts can use an Internal client instead.
 - The Mac signs in with the system browser (PKCE, loopback redirect), stores the refresh token in a
   0600 file under Application Support (same handling as `trust-v3.json`, excluded from backups),
   polls `users.history.list` every 10 s while the Mac is awake and Bridgey runs, fetches only new
@@ -303,13 +297,11 @@ the phone is an assumption measured in Phase 0. Effort is rough engineering days
   plain-text body through the same reader and guard. Nothing is stored except the last `historyId`.
 - Disconnect revokes the token at Google and deletes the file. Codes found here dedup against the
   phone's (section 6).
-- If it ever ships to other users: restricted-scope verification and yearly CASA, a product and
-  spend decision for Rahul.
+- If it ever ships to other users: restricted-scope verification and yearly CASA.
 
 ### Not planned
 
-Mail.app (any of the three ways), IMAP with app passwords, Microsoft Graph (until Rahul names an
-Outlook account), browser extensions, forwarding.
+Mail.app (any of the three ways), IMAP with app passwords, Microsoft Graph, browser extensions, forwarding.
 
 ## 6. Matching, dedup and filtering
 
@@ -368,9 +360,8 @@ local to the Mac and changes no protocol. `preview` and codes are never logged, 
 
 - Switch: **Also read codes in email**
   Subtitle: "Gmail, Outlook and other mail apps on your phone. Bridgey reads the preview your phone
-  already shows, on this Mac. Off by default."
-- When on and the engine is Cloud: "Email previews are read on this Mac, not in the cloud." (or, if
-  Rahul chooses so in question 4, the cloud confirmation says "text messages and email previews").
+  already shows, on this Mac."
+- When on and the engine is Cloud: "Email previews are read on this Mac, not in the cloud."
 - Help row: **Not seeing codes from Gmail?**
   "Gmail on your phone only notifies for Primary unless you change it, and most code emails land in
   Updates. Either add a Gmail filter that puts code emails in Primary, or turn on notifications for
@@ -397,8 +388,7 @@ email notifications your phone already sends. Nothing else is read."
 
 ## 9. Test plan
 
-Builds and suites run on the RR CI runners. Tests never use Rahul's real mailboxes or phone number for
-sending; device tests use a dedicated test Google account.
+Tests never use real mailboxes or phone numbers for sending; device tests use a dedicated test Google account.
 
 **Unit (Android):** mail-app classification (category, package list, not calls, not Bridgey);
 preview from BigText, Inbox and Messaging styles; group summaries skipped; 600-character limit with no
@@ -408,7 +398,7 @@ key; nothing logged (log capture assertion).
 **Unit (Mac):** `isCodeCandidate` mail branch (switch off, redacted, too long, no code word); dedup
 (SMS then email, email then SMS, two phones, different codes, outside 10 minutes); one banner, one
 auto-copy, one floating panel per code; card source text; history text; `codes.email` settings sync;
-the email engine choice from question 4.
+email read on this Mac whichever engine is chosen.
 
 **Contract:** `email_codes_draft1` and the three fields in `protocol-contract.md` and
 `ProtocolContractTest.kt`; an old Mac ignores the fields; an old phone never sends them.
@@ -421,7 +411,7 @@ re-run unchanged if the model changes.
 - API 36 emulator with the test Google account in Gmail: real code emails (GitHub, Microsoft and
   Google sign-in codes to the test account) and look-alikes; check the preview fields, the Mac banner,
   Copy code and the floating panel.
-- Rahul's OnePlus 11, Android 16, with the test account added to Gmail: the same, plus with and
+- A OnePlus 11, Android 16, with the test account added to Gmail: the same, plus with and
   without the companion link, to see whether OxygenOS hides email codes.
 - Latency, 20 emails: the message's `Date` header to the Mac banner. Target: Bridgey's part under
   1 s; report Gmail's part as measured.
@@ -431,39 +421,6 @@ re-run unchanged if the model changes.
 **Phase 2:** sign-in and refresh with the test account; token file is 0600 and excluded from backups;
 revoked token shows "Reconnect"; `historyId` too old falls back to the last 15 minutes; sleep and wake;
 offline; quota stays far below limits at a 10 s interval.
-
-## 10. Questions for Rahul
-
-1. **Which inboxes matter?**
-   (a) Gmail on the phone (personal, job and Round Robin accounts); (b) also an Outlook account;
-   (c) also Mail.app on a Mac.
-   Recommendation: (a). Mail.app is not running on either Mac, and macOS already fills codes from it.
-
-2. **Gmail only notifies for Primary, and 79 of 104 code-like emails were in Updates. How should
-   they reach the phone's notifications?**
-   (a) A Gmail filter per account that puts code emails in Primary (I can add it to your accounts);
-   (b) turn on Updates notifications in Gmail (noisy); (c) leave it, and rely on Phase 2.
-   Recommendation: (a).
-
-3. **Build Phase 2 (read Gmail directly on the Mac)?**
-   (a) Not now: ship Phase 1, look at two weeks of misses, then decide; (b) yes, for your own accounts
-   only, with Google's "unverified app" warning; (c) yes, for every user, which needs Google
-   verification and a yearly security assessment (about $540 to $4,500 a year, several weeks).
-   Recommendation: (a).
-
-4. **Which engine reads email codes?**
-   (a) Always on this Mac, even when Cloud is chosen for text messages; (b) whatever engine is chosen
-   for text messages, with the cloud consent text mentioning email.
-   Recommendation: (a). Email previews carry more personal detail than an SMS, and the on-Mac model
-   is the default anyway.
-
-5. **The same code by SMS and email?**
-   (a) One banner; the card says "also by email"; (b) show both.
-   Recommendation: (a).
-
-6. **Default for "Also read codes in email"?**
-   (a) Off until chosen, offered in setup and Settings; (b) on whenever Codes from messages is on.
-   Recommendation: (a), matching the edition's "off until chosen".
 
 ## Sources
 

@@ -1,10 +1,10 @@
 # Transfer speed: fast transfers (`files_fast_draft1`)
 
-Status: built on `rr/fast-transfers` (October 2026), behind the draft key `files_fast_draft1`. Measured on the
-personal Mac (M4), on `rr-dev-1` and with both apps on the bridgey-api36 emulator (Android 16, 4 cores, 2 GB) over
-`adb forward`. **Not yet measured on real Wi-Fi or on the OnePlus 11** (section 7).
+Design record from October 2026, with later additions. Fast transfers are released, and the key `files_fast_draft1` is a
+core part of protocol v1. Measured on an M4 Mac, on an x86 Linux server and with both apps on an Android 16 emulator
+(arm64, 4 cores, 2 GB) over `adb forward`. **Not yet measured on real Wi-Fi between a phone and a computer** (section 7).
 
-Rahul, 2026-10-29: Phone files downloads ran at about 1 to 3.5 MB/s; he expected 80 to 100 MB/s. This page explains
+Phone files downloads used to run at about 1 to 3.5 MB/s. This page explains
 why the old path was slow, what changed, what was measured, and what is still an estimate.
 
 Every number below is marked **measured** (with where and how) or **estimate** (with its source).
@@ -49,29 +49,29 @@ app's threads (frames decrypted on a receive queue, file writes and acks on the 
 
 | Layer | Where | Old path (24 KiB JSON) | Fast path (256 KiB binary) |
 | --- | --- | --- | --- |
-| Mac code, loopback, acks, disk, SHA-256 | personal Mac (M4), release build | **19 MB/s** | **574 MB/s** |
-| Android code on the JVM, loopback, acks, disk, SHA-256 | rr-dev-1 (x86, busy with other builds) | **13 MB/s** | **133 MB/s** (211 MB/s without disk) |
-| Android code on ART (Android's runtime), loopback inside the emulator, acks, no disk | bridgey-api36 (API 36, arm64) on the personal Mac | | **245 MB/s** |
-| Android code on ART in the emulator, acks, file written to app storage (`/data`) | bridgey-api36 | **18 MB/s** | **145 MB/s** |
-| Android code on ART in the emulator, acks, file written through Android's shared storage (`/sdcard/Download`, as received files are) | bridgey-api36 | **14 MB/s** | **116 MB/s** |
-| TCP alone, loopback | Mac (NWConnection) / rr-dev-1 JVM | 2,929 MB/s / 883 MB/s | |
-| TCP alone, Mac to emulator through `adb forward` | personal Mac, bridgey-api36 | 1,073 MB/s | |
-| TCP alone, emulator to Mac through `adb forward` (Android's own `nc`, which turned out to be the limit: the apps moved 133 MB/s this way) | personal Mac, bridgey-api36 | at least 71 MB/s | |
-| TCP alone, emulator dials the Mac at 10.0.2.2 (the emulator's own network) | personal Mac, bridgey-api36 | 4.3 MB/s out, 6.7 MB/s in | |
-| TCP alone, loopback inside the emulator | bridgey-api36 | 1,439 MB/s | |
+| Mac code, loopback, acks, disk, SHA-256 | M4 Mac, release build | **19 MB/s** | **574 MB/s** |
+| Android code on the JVM, loopback, acks, disk, SHA-256 | x86 Linux server, busy with other builds | **13 MB/s** | **133 MB/s** (211 MB/s without disk) |
+| Android code on ART (Android's runtime), loopback inside the emulator, acks, no disk | Android 16 emulator on the M4 Mac | | **245 MB/s** |
+| Android code on ART in the emulator, acks, file written to app storage (`/data`) | the emulator | **18 MB/s** | **145 MB/s** |
+| Android code on ART in the emulator, acks, file written through Android's shared storage (`/sdcard/Download`, as received files are) | the emulator | **14 MB/s** | **116 MB/s** |
+| TCP alone, loopback | Mac (NWConnection) / the server's JVM | 2,929 MB/s / 883 MB/s | |
+| TCP alone, Mac to emulator through `adb forward` | M4 Mac, the emulator | 1,073 MB/s | |
+| TCP alone, emulator to Mac through `adb forward` (Android's own `nc`, which turned out to be the limit: the apps moved 133 MB/s this way) | M4 Mac, the emulator | at least 71 MB/s | |
+| TCP alone, emulator dials the Mac at 10.0.2.2 (the emulator's own network) | M4 Mac, the emulator | 4.3 MB/s out, 6.7 MB/s in | |
+| TCP alone, loopback inside the emulator | the emulator | 1,439 MB/s | |
 
 Crypto alone, one core (measured): on the Mac AES-GCM seal 3,087 MB/s, open 3,158 MB/s, SHA-256 1,610 MB/s; on ART in the
 emulator seal 560 MB/s, open 514 MB/s, SHA-256 1,378 MB/s; the old JSON chunk on ART 50 MB/s to build and 51 MB/s to
 read, before any network.
 
-All rows are single runs (the emulator disk rows used a 300 MB file, the rest 1,000 MB); rr-dev-1 had a load average
-of 9 to 17 from other agents' builds, so its numbers are lower bounds. The ART rows run the app's own classes from the
+All rows are single runs (the emulator disk rows used a 300 MB file, the rest 1,000 MB); the server had a load average
+of 9 to 17 from other builds, so its numbers are lower bounds. The ART rows run the app's own classes from the
 debug APK with `app_process`, outside the app, so they include no UI, no Bridgey session and no MediaStore bookkeeping.
 
 ### Both apps on the emulator (measured, 2026-10-30)
 
 The signed release APK (versionCode above every published beta, so it is never replaced from GitHub) on
-bridgey-api36, and a throwaway Mac build (own bundle ID, support folder and port) on the personal Mac, connected by
+the emulator, and a throwaway Mac build (own bundle ID, support folder and port) on the M4 Mac, connected by
 `adb forward`, never through the emulator's own NAT. Files: 1,000 MB of random bytes; 200 files of 5 MB; for Phone
 files downloads a 1,000 MB video and 200 photos of 5 MB in the phone's gallery. Time runs from the request on the Mac
 to the last file verified (both apps hash every file), so it includes the sender's hashing pass. Every received file
@@ -98,7 +98,7 @@ disconnected and did not continue it." and Retry in the Phone files window (`Pho
 
 | Build | Runs | Of which: preparing 100 files (hashing) |
 | --- | --- | --- |
-| Before this session's fixes (`fc56cb7`) | 47.3, 47.7, 48.4 MB/s | 2.0 to 2.4 s |
+| Before the fixes below (`fc56cb7`) | 47.3, 47.7, 48.4 MB/s | 2.0 to 2.4 s |
 | After (hashing four files at a time) | 59.7, 59.9, 67.0 MB/s | 0.5 to 0.9 s |
 
 **The app on screen costs half the speed on the emulator.** 200 × 5 MB Mac to phone ran at 25 to 26 MB/s with the
@@ -106,8 +106,8 @@ phone app in front (three runs, steady) against 46 MB/s with it in the backgroun
 to 50% of the samples, all of it in the emulator's software graphics pipe. A phone with a real GPU will pay much less;
 not measured.
 
-The earlier session's 11 to 13 MB/s for 1 GB was not reproduced: the same kind of run measured 109 to 283 MB/s here.
-Its numbers are left out of the tables.
+An earlier set of runs gave 11 to 13 MB/s for 1 GB. That was not reproduced: the same kind of run measured 109 to
+283 MB/s here, so those numbers are left out of the tables.
 
 ## 3. Root causes, by impact
 
@@ -142,9 +142,9 @@ Its numbers are left out of the tables.
 4. **Not the emulator's network, as long as the Mac dials the phone through `adb forward`** (measured): the apps
    themselves moved 283 MB/s to the phone and 133 MB/s from it that way. The emulator's own NAT (the phone dialling the
    Mac at 10.0.2.2) carries only 4 to 7 MB/s, so a live test where the phone dialled the Mac would be capped there.
-5. **The earlier session's 11 to 13 MB/s for both apps was not reproduced** (measured): the same 1 GB runs gave 109 to
+5. **The earlier 11 to 13 MB/s for both apps was not reproduced** (measured): the same 1 GB runs gave 109 to
    283 MB/s here. Its runs used the same kind of builds, so the most likely explanation is a measurement problem or an
-   emulator in a bad state; one emulator boot in this session also ran up to 2x slower than another with the same
+   emulator in a bad state; one emulator boot also ran up to 2x slower than another with the same
    builds.
 6. **Phone Wi-Fi power saving** (estimate, not measured here): with the screen off Android may still save Wi-Fi power;
    Android applies the low-latency lock only while the screen is on and Bridgey is in front. The speed test reports
@@ -159,7 +159,7 @@ TCP loopback. The Mac bench does every file write and ack on the main thread, as
 A Connect anywhere tunnel carries the normal session: the core copies the bytes of QUIC stream 0 to and from a
 loopback socket without reading them, and both apps run the same session code on it (and a tunnel session is always
 protocol 2). So binary frames travel through tunnels unchanged. Checked with the core's own probe (`rust/core/examples/
-probe.rs --binary-mb N`): two cores on rr-dev-1, joined through the local control service, exchanged 256 KiB frames
+probe.rs --binary-mb N`): two cores on the Linux server, joined through the local control service, exchanged 256 KiB frames
 that start with the `0xB1` marker and hold every byte value. **Measured:** every echo came back identical (SHA-256);
 64 MiB each way over a direct tunnel ran at 6.3 to 8.3 MB/s each way (3 runs), 16 MiB each way through the local
 relay at 2.3 to 3.9 MB/s (6 runs). These tunnels are far slower than the local network on the same host, so away from
@@ -178,19 +178,19 @@ stall at a 100 ms round trip, in a test).
 
 | Path | Before | After |
 | --- | --- | --- |
-| Direct dial, rr-dev-1 (Linux), load average 30 to 65 | 5.6 to 10.4 MB/s, median 8.0 (7 runs) | 16.3 to 39.6 MB/s, median 22.8 (7 runs) |
+| Direct dial, the Linux server, load average 30 to 65 | 5.6 to 10.4 MB/s, median 8.0 (7 runs) | 16.3 to 39.6 MB/s, median 22.8 (7 runs) |
 | Direct dial, MacBook Pro M1, LAN address | 66.2 to 69.2 MB/s (3 runs) | 82.9 to 85.7 MB/s (3 runs) |
 | Relay only, local coturn limited to one CPU (16 MiB) | 2.9 to 4.6 MB/s (3 runs) | 1.8 to 3.3 MB/s (3 runs) |
 
 The relay rows are set by the relay, not the core (a build between the two, with the same relay code, gave 4.1 to 4.9
 MB/s): coturn sat at 85 to 92% of its CPU while the probes stayed mostly idle (both nodes' allocations are on it, so
-every byte crosses it twice). On rr-dev-1 the two probes used 64 to 87 CPU-seconds per GiB before and 21 to 42 after
+every byte crosses it twice). On the server the two probes used 64 to 87 CPU-seconds per GiB before and 21 to 42 after
 (the probe's own hashing included). The apps' own AES-GCM on each frame costs about 0.7 CPU-seconds per GiB (seal and
-open on the personal Mac, section 2); the tunnel used about 20 per GiB on the M1, so the second layer of encryption is
+open on the M4 Mac, section 2); the tunnel used about 20 per GiB on the M1, so the second layer of encryption is
 not what limits it.
 
 **BBR for the command line (28 Dec 2026, CLI 0.4.2).** quinn sends with cubic, which slows down at every lost packet.
-Between a busy server in Mumbai and one in Singapore (round trip about 75 ms, a little loss) `bridgey` now sends with
+Between two servers in different countries (round trip about 75 ms, a little loss) `bridgey` now sends with
 quinn's BBR on direct dials (`transfers.bbr`). ICE tunnels and the apps keep cubic: quinn calls its BBR experimental.
 **Measured**, 100 MB, seconds for a whole copy with its check, runs in turn:
 
@@ -202,7 +202,7 @@ quinn's BBR on direct dials (`transfers.bbr`). ICE tunnels and the apps keep cub
 
 ## 5. Security of the binary path
 
-A fresh reviewer checked the binary frame path on 2026-10-30, including what is parsed before authentication.
+What a review of the binary frame path found on 2026-10-30, including what is parsed before authentication.
 
 - **Before authentication** binary frames are not read at all: the marker byte is an invalid JSON frame, as it always
   was, and the pairing ends (`FastFrameSessionTest.aBinaryFrameBeforeAuthenticationEndsThePairing`). They are allowed
@@ -235,7 +235,7 @@ shows both directions, the round trip idle and under load, each side's link, and
   - otherwise typical Wi-Fi 6 values: 30 to 45 MB/s through one router, 50 to 75 MB/s with the Mac on Ethernet, 50 to
     90 MB/s on the phone's hotspot.
   - Source: phones on Wi-Fi 6 (2x2, 80 MHz, a 1,201 Mbit/s link) measured 900 Mbit/s down and 540 to 600 Mbit/s up
-    (Aggarwal et al., INFOCOM 2021), collected in `docs/transfer-engine/research.md` on `rr/transfer-engine-research`;
+    (Aggarwal et al., INFOCOM 2021), and
     through one access point every byte crosses the air twice, so the two hops share the airtime (an inference).
 - **No estimate** when the route is not Wi-Fi or Ethernet on both sides: the emulator's loopback, a cable or a VPN
   says so and gives no "slower than expected" verdict and no advice about routers.
@@ -251,7 +251,7 @@ example a cable, a VPN or an emulator), so there is no estimate to compare with.
 
 ## 7. Not measured yet
 
-- **Real Wi-Fi with the OnePlus 11** and either Mac. The estimates above are not measurements, and the emulator's
+- **Real Wi-Fi between a phone and a Mac.** The estimates above are not measurements, and the emulator's
   links are loopback, so its numbers are a ceiling for the apps, not a forecast for Wi-Fi.
 - **Window behaviour on Wi-Fi with power-save jitter.** The window shrinks when the round trip climbs more than 40 ms
   over the lowest seen; whether Wi-Fi power saving triggers that needs a real device.
@@ -261,9 +261,9 @@ example a cable, a VPN or an emulator), so there is no estimate to compare with.
 ## 8. Running the benches again
 
 ```sh
-# Mac (on the personal Mac, holding /tmp/app-build-mac.lock)
+# Mac
 cd macos && BRIDGEY_PERF=1 swift test -c release --filter FastTransferCeilingBench
-# Android code on the JVM (rr-dev-1 through iieon-slot)
+# Android code on the JVM
 cd android && ./gradlew :app:testDebugUnitTest -Pbench=1 --tests '*FastTransferCeilingBench'
 # Android code on ART: dex the compiled bench class (with JUnit) and run it beside the debug APK
 adb push app-debug.apk bench.dex /data/local/tmp/
@@ -278,7 +278,7 @@ The tunnel (section 4): two probes on one host, from `rust/` after `cargo build 
 out `--control` for a direct dial only; add `--control ws://<host>:18450/v1/ws --relay-only` on both for the relay.
 
 ```sh
-P=target/release/examples/probe; S=$(head -c32 /dev/urandom | base64); IP=100.121.85.33
+P=target/release/examples/probe; S=$(head -c32 /dev/urandom | base64); IP=192.0.2.10   # this host's own address
 $P --id aa --peer bb --side 0 --secret "$S" --port 42600 --address $IP:42601 --binary-mb 64 --binary-once --settle-ms 500 &
 $P --id bb --peer aa --side 1 --secret "$S" --port 42601 --address $IP:42600 --binary-mb 64 --binary-once
 ```

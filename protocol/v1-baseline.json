@@ -5,7 +5,7 @@
  "amendments": [
   {
    "date": "2026-11-26",
-   "reason": "Rahul, 26 Nov 2026, approving the split: fast transfers (files_fast_draft1) are core for every v1 build; maps may omit the key (upstream and pre-v1 peers), missing means false",
+   "reason": "Maintainer decision, 26 November 2026: fast transfers (files_fast_draft1) are core for every v1 build; maps may omit the key (upstream and pre-v1 peers), missing means false",
    "changes": [
     "feature files_fast_draft1: v1 extension became core"
    ]
@@ -359,7 +359,7 @@
     "key": "agent_draft1",
     "requiredInMap": false,
     "missingMeans": "false",
-    "note": "Agent devices (docs/protocol.md, agent devices): the agent sets it always; the phone sets it for each agent device. Gates agent.*. An agent's map lists what it can do; the phone's map to an agent lists what Rahul granted, and the phone never pushes its own clipboard, notifications, files, texts or settings to an agent"
+    "note": "Agent devices (docs/protocol.md, agent devices): the agent sets it always; the phone sets it for each agent device. Gates agent.*. An agent's map lists what it can do; the phone's map to an agent lists what the user granted, and the phone never pushes its own clipboard, notifications, files, texts or settings to an agent"
    }
   },
   "notify_draft1": {
@@ -3610,7 +3610,7 @@
     "reply": [
      "agent.request_result"
     ],
-    "notes": "The phone posts a notification that opens the device's permissions and marks the grants waiting for 24 hours or until Rahul decides. 3 an hour."
+    "notes": "The phone posts a notification that opens the device's permissions and marks the grants waiting for 24 hours or until the user decides. 3 an hour."
    }
   },
   "agent.request_result": {

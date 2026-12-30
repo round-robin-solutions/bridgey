@@ -1,8 +1,9 @@
 # Connect anywhere: connecting in under a second
 
-Status: built on branch `rr/connect-fast` (2026-10-30). Rahul's goal: a phone and a Mac reach a working,
+Design record from 30 October 2026; everything here is released. The goal: a phone and a Mac reach a working,
 authenticated session through the relay in under 1 s from the moment it is needed, instead of about 4 s.
-Design: [connect-anywhere.md](connect-anywhere.md). Measured results: [Results](#results).
+Design: [connect-anywhere.md](connect-anywhere.md). Measured results: [Results](#results). The relays measured here, in
+Singapore and Strasbourg, have since been replaced ([Cloudflare first](connect-anywhere.md#cloudflare-first-2026-11-24)).
 
 ## The three measures
 
@@ -12,16 +13,16 @@ Design: [connect-anywhere.md](connect-anywhere.md). Measured results: [Results](
 | **B. Failover** | The LAN goes away (the Mac test instance drops its LAN sessions and turns relay only) | The session on the relay is authenticated on both devices |
 | **C. Warm reconnect** | The app comes to the foreground after its session died in the background | The session is authenticated again |
 
-Each is measured 20 times on the bridgey-api36 emulator and a throwaway Mac test instance, both on the personal
-Mac in India, through the public control service (`connect.roundrobin.in`) and relay (`relay-sg`, Singapore).
+Each is measured 20 times on an Android 16 emulator and a throwaway Mac test instance, both on one
+Mac in India, through the public control service (`connect.roundrobin.in`) and a relay in Singapore (`relay-sg`).
 
 ## The floor
 
-From India, measured from the personal Mac:
+From India, measured from that Mac:
 
 | Hop | Round trip |
 | --- | --- |
-| Control service (rr-web) | about 38 ms (TCP connect 36 to 46 ms) |
+| Control service | about 38 ms (TCP connect 36 to 46 ms) |
 | relay-sg | 75 ms |
 | relay-eu | 170 ms |
 | Phone to Mac through relay-sg (R) | about 150 ms (two device-to-relay legs) |
@@ -113,13 +114,12 @@ older clients never send it.
 ICE runs direct and relayed checks side by side, gives direct pairs 50 ms, and selects the first pair that
 answers. QUIC rides a virtual address, so a better pair found a second later takes over without a new
 connection. The race starts as soon as a peer is not connected; only when one of the peer's LAN addresses is on
-this device's own subnet does the app's LAN TCP connection get 300 ms first, because LAN sessions stay on TCP
-(Rahul, 2026-10-27).
+this device's own subnet does the app's LAN TCP connection get 300 ms first, because LAN sessions stay on TCP.
 
 ## Tunnel throughput
 
 Measured with the fast-transfers probe (`--binary-mb 64`: 64 MiB in 256 KiB binary frames each way at once, the
-other side echoing every byte, SHA-256 checked), two headless nodes on rr-dev-1 through the local control service
+other side echoing every byte, SHA-256 checked), two headless nodes on one Linux server through a local control service
 and coturn, 3 runs each, the first transfer of each run:
 
 | Path | Before | After |
@@ -133,7 +133,7 @@ instead of dropping past 2,048; QUIC takes every waiting datagram in one call in
 loopback bridge copies through 256 KiB buffers instead of tokio's 8 KiB. QUIC's flow-control windows (4 MiB per
 stream, 16 MiB per connection) were already larger than the bandwidth-delay product of these paths, and files
 belong on a stream, not QUIC datagrams (they need ordering and retransmission). BBR was tried in place of Cubic
-and was worse on both paths (3 to 9 MB/s direct, 2.5 to 3.3 relayed), so Cubic stays.
+and was worse on both paths (3 to 9 MB/s direct, 2.5 to 3.3 relayed), so Cubic stayed. (Since CLI 0.4.2 the `bridgey` command sends with BBR on direct connections.)
 
 The relay path is held by the relay itself: coturn's `max-bps=6250000` (50 Mbit/s per allocation, section 9.7 of
 the spec) drops what goes over, and QUIC then backs off. Raising it is a cost decision (relay bandwidth
@@ -159,24 +159,17 @@ onto a relayed path at any moment, and larger packets would black-hole there).
 - **LAN on TCP.** Without the 1.5 s grace, a peer that drops is raced at once; the app's LAN TCP connection gets a
   300 ms head start only when the peer's LAN address is on this device's subnet. If the race finds the LAN first
   (seen live: the emulator reaches the Mac's LAN address through its own NAT, not on its subnet), the session runs
-  on a QUIC tunnel over the LAN and replaces the TCP one under the duplicate rule. Rahul decided on 2026-10-27 that
-  LAN stays on TCP for now: either keep this (it is also fast and encrypted end to end), or give TCP a longer head
+  on a QUIC tunnel over the LAN and replaces the TCP one under the duplicate rule. LAN
+  stays on TCP for now: either keep this (it is also fast and encrypted end to end), or give TCP a longer head
   start whenever the peer has any LAN address (costing that much on every failover from a LAN).
 - **Earlier stalls.** Two after-B sets on intermediate builds, and one after-C set, had clusters of runs where the
   pair was selected quickly and then QUIC waited out retransmit timers. They did not recur on the final head
   (B: 20 of 20 between 0.57 and 0.62 s, C: none above 2 s), but the cause was not proven. If they come back, the
   next step is a capture at relay-sg during one.
 
-## Deployment
-
-The control service (Dokploy app `bridgey-rendezvous`, rr-web) follows branch `rr/connect-fast` with auto-deploy
-since 2026-10-30, so the live service runs this branch (backward compatible with beta 13 both ways, tested). When
-the branch merges, point it back at `rr/main` (`server/deploy/switch-branch.sh rr/main`). The relays did not
-change.
-
 ## Security review
 
-Two rounds by separate Claude reviewers, each given the code and the invariants. Round one (no high findings)
+Two rounds of review by AI models, each given the code and the invariants; neither was an independent audit. Round one (no high findings)
 led to: a replay-proof controlled side (it selects only pairs its own check proved), trimmed relay permissions,
 warm credentials asked once, reclaims only to the grant's relay, a bounded sweep of the sign-in replay memory, a
 per-address slot given back on a failed upgrade, and the pin set before the answer. Round two found that two of
@@ -221,9 +214,9 @@ mapping turns the warm allocation into a cold one.
 
 ## Results
 
-Emulator bridgey-api36 and the Mac test instance, both on the personal Mac in India; public control service and
-relay-sg; 20 runs each unless noted. "Before" is beta 13 (rr/main 0aed845) plus the timing marks only; "after" is
-this branch. The personal Mac was busy throughout (load average 8 to 11, another app using about 5 cores).
+The Android 16 emulator and the Mac test instance, both on one Mac in India; public control service and
+relay-sg; 20 runs each unless noted. "Before" is beta 13 plus the timing marks only; "after" is
+this work. The Mac was busy throughout (load average 8 to 11, another app using about 5 cores).
 
 | Measure | Before: median / p95 | After (final head): median / p95 | After, without the emulator's control-service TCP and TLS |
 | --- | --- | --- | --- |
@@ -234,13 +227,13 @@ this branch. The personal Mac was busy throughout (load average 8 to 11, another
 Where A and C lose their second: the emulator's TCP and TLS to the control service. In the final sets TLS took
 about 0.5 s on a cold start (A) and TCP plus TLS about 0.95 s right after the network came back (C); the same core
 on the Mac does TCP in 35 ms and TLS in 39 ms, and one earlier emulator set did TLS in about 100 ms (A then had a
-median of 0.87 s and a p95 of 0.97 s, on the build before the rr/main merge and the throughput change). With the
+median of 0.87 s and a p95 of 0.97 s, on the build before the throughput change). With the
 Mac's numbers, A would be about 0.25 s (app start) + 0.15 s + 0.67 s and C about 0.15 s + 0.51 s: under a second
 for C, at about a second for A. That is an inference from the Mac's timings, not a measurement on a phone; the
-next step is the same harness on a real phone (Rahul's OnePlus 11, mobile data).
+next step is the same harness on a real phone on mobile data.
 
-Also measured on the way: after the rr/main merge the phone starts its core about 250 ms after its process starts
-(about 90 ms before the merge), because the core starts only once the rest of the app has set itself up.
+Also measured on the way: in the final build the phone starts its core about 250 ms after its process starts
+(about 90 ms in an earlier one), because the core starts only once the rest of the app has set itself up.
 
 How the harness differs from the 2026-10-30 beta measurements (3.4 s for B, about 4 s for A): the LAN drop is
 seen at once (the Mac test instance closes the LAN session, so the phone gets the close immediately), and turning
@@ -279,7 +272,7 @@ after runs above 1.5 s are that, plus one run whose QUIC handshake lost a packet
 | Session authenticated | 1,430 (Mac) / **1,492** (phone) | 550 / **612** |
 
 The final B set (20 of 20 between 0.59 and 0.76 s) ran on the last build. Two earlier sets on intermediate builds
-had clusters of three or four runs at 2.4 to 13 s while the personal Mac's load average was 16 to 24: the pair
+had clusters of three or four runs at 2.4 to 13 s while the Mac's load average was 16 to 24: the pair
 was selected in about 0.3 s as usual, then QUIC and the session waited out retransmit timers, which points at lost
 packets on the way (the emulator's user-mode network under load is the likely place, but that was not proven);
 a third set on the same code at load 8.8 had none, as did the final one.

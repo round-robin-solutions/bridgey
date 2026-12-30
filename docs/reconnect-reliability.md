@@ -1,8 +1,8 @@
 # Reconnect reliability: what each mechanism costs and buys
 
 Bridgey used to reconnect only through Bonjour/NSD (local network discovery) and only from the
-side with the lower device id. On 26 October the phone's link to the work Mac reset at 02:56 and
-nothing redialled until Bridgey on the Mac was restarted at 09:33. These mechanisms fix that.
+side with the lower device id. In one case a phone's link to a Mac reset during the night and
+nothing redialled for over six hours, until Bridgey on the Mac was restarted. These mechanisms fix that.
 Every value below is a named constant: `ReconnectPolicy` in
 `macos/Sources/BridgeyMac/Reconnect.swift` and `android/app/src/main/java/dev/bridgey/android/Reconnect.kt`.
 
@@ -19,11 +19,11 @@ addresses while the device is away, whichever side dialled before.
 
 | | |
 |---|---|
-| Benefit | Recovery no longer needs discovery to work. After a drop: tries at 2 s, 5 s, 15 s, 30 s, then every 60 s for an hour, then every 10 minutes. The 02:56 case would have reconnected as soon as the phone could take a connection, within a minute at worst. |
+| Benefit | Recovery no longer needs discovery to work. After a drop: tries at 2 s, 5 s, 15 s, 30 s, then every 60 s for an hour, then every 10 minutes. That night's case would have reconnected as soon as the phone could take a connection, within a minute at worst. |
 | Phone battery | Timers hold no wake lock, so they do not wake a sleeping phone; attempts ride on wake-ups that happen anyway. One attempt is one TCP SYN plus, if the Mac is gone, up to three ARP broadcasts: about 1 ms of CPU. The real cost is the Mac dialling a phone whose Bridgey cannot answer (frozen by the phone's battery manager): each SYN can wake it. First hour: about 64 wake-ups, 0.3 to 0.6 mAh. After that 6 an hour: about 1 to 1.5 mAh a day (0.03%). |
 | Data | About 100 bytes per attempt. Under 50 KB a day per device, local network only. |
 | Network chatter | While the peer is away: 60 SYNs an hour in the first hour, then 6 an hour, per device and per side. |
-| Risks | A stale address may now belong to another device. The handshake fails safely because identities are pinned; a reconnect also names the device it wants (`targetDeviceId`), so another Bridgey declines quietly instead of showing a pairing code, and a dial answered by the wrong device closes at once. Both sides dial at once: the session registry keeps the socket dialled by the lower id on both ends, in any order, and closing the loser never reports a disconnect (unit tested). Exception (1 November, beta.19): a live session that has heard nothing for 15 s (40 s on a tunnel, one and a half heartbeat intervals) loses to a new session for the same device whoever dialled it; the Work Mac had refused 20 redials from the phone in 56 s while it kept a dead tunnel the lower-id rule preferred (`duplicate_replaced` detail `stale`). Off the home network the old address is not dialled at all: only addresses on a network the device is on now (no mobile data wake-ups). |
+| Risks | A stale address may now belong to another device. The handshake fails safely because identities are pinned; a reconnect also names the device it wants (`targetDeviceId`), so another Bridgey declines quietly instead of showing a pairing code, and a dial answered by the wrong device closes at once. Both sides dial at once: the session registry keeps the socket dialled by the lower id on both ends, in any order, and closing the loser never reports a disconnect (unit tested). Exception (1 November, beta.19): a live session that has heard nothing for 15 s (40 s on a tunnel, one and a half heartbeat intervals) loses to a new session for the same device whoever dialled it; one Mac had refused 20 redials from the phone in 56 s while it kept a dead tunnel the lower-id rule preferred (`duplicate_replaced` detail `stale`). Off the home network the old address is not dialled at all: only addresses on a network the device is on now (no mobile data wake-ups). |
 | Default | On, as above. Knobs: `fastDelays`, `fastPhase` (1 h), `slowDelay` (10 min). |
 
 A device disconnected by hand on the Mac (**Disconnect** in the panel or Settings) is the exception: until **Connect**

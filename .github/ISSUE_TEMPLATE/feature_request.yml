@@ -1,0 +1,44 @@
+name: Feature request
+description: Suggest something new or a change to how Bridgey works.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Do not paste clipboard text, messages, notifications or codes.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the situation and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Bridgey to do?
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Which platforms?
+      multiple: true
+      options:
+        - Android
+        - Mac
+        - Windows
+        - Linux
+        - iPhone or iPad
+        - The bridgey command
+        - Browser extension
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bridgey version
+      description: The version you use now, from Settings, under About.
+      placeholder: 1.1.0
+    validations:
+      required: true

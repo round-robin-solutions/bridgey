@@ -1,7 +1,10 @@
 # Bridgey by Round Robin for iPhone and iPad
 
-The iOS and iPadOS app. It pairs with the Mac, Android and Windows apps (protocol 2), shows your devices in the
-Stream style, and sends clipboard text, links and files both ways. A Share extension sends from any app. Since I2 it
+**This app is not published.** It is not on the App Store or TestFlight; you can build it from this folder and run it
+in the simulator, or on your own device with your own signing team.
+
+The iOS and iPadOS app pairs with the Mac, Android and Windows apps (protocol 2), shows your devices in the
+Stream style, and sends clipboard text, links and files both ways. A Share extension sends from any app. It
 also shows and controls an Android phone's or a Mac's screen, and shows the phone's messages, files, notifications
 and calls while it is open. What iOS allows and doesn't is in [docs/ios.md](../docs/ios.md).
 
@@ -55,7 +58,7 @@ an Android phone (`--phone`: conversations, files, a screen clip, notifications)
 clip and control). A test sends a peer commands by appending lines to its commands file (`BridgeyUITests/
 ScriptedPeer.swift`). Output goes to `ios/out`: `screenshots/`, `test-results/` (zipped result bundles) and `logs/`.
 
-RR CI runs the same script as the `ios` lane for pull requests that touch `ios/` or `rust/`
+CI runs the same script as the `ios` task for pull requests that touch `ios/` or `rust/`
 ([`ci/rr-ci-ios-task.json`](../ci/rr-ci-ios-task.json)).
 
 Debug builds read these when a test starts them: `BRIDGEY_DATA=memory` (pairing data in memory, settings in a
@@ -95,8 +98,7 @@ messages for a phone, Screen for a phone or a Mac, a ping, Ring and Forget.
 
 ## TestFlight
 
-Not set up yet. The Apple Developer membership was bought on 8 November; enrolment had an ID region query on
-11 November, so nothing has been registered with Apple. Once enrolment is confirmed:
+Not set up. With an Apple Developer team:
 
 1. Put the team ID in `Config/Signing.local.xcconfig` (see the `.example`), or pass `DEVELOPMENT_TEAM`.
 2. Register the App IDs `in.roundrobin.bridgey` and `in.roundrobin.bridgey.share`, the App Group

@@ -1,6 +1,6 @@
 # Send to device
 
-Owner: Rahul. Base: `rr/main`. This change replaces Android's two share targets with **Send to device**. The launcher name is **Bridgey** in English and Russian.
+**Send to device** replaced Android's two share targets in 0.10 Beta 27. The launcher name is **Bridgey** in English and Russian.
 
 A link previously went to the selected device, could sit silently in its menu bar, and could be declined if another link was already there. Shares now own a named destination and show the outcome.
 
@@ -47,7 +47,7 @@ If the connection drops and the files resume by themselves, the sheet says so in
 
 ## Presence and privacy
 
-Only the presence portion of PR #7 is ported: `device_presence_draft1`, strict shared vectors, the Mac sampler/publisher and Android's in-memory store. PR #7 should rebase onto this change. Notification routing, call/media work from #5, Attach drafts and Mac send/menu-bar choosers are outside this change.
+Presence is `device_presence_draft1`: a Mac sampler and publisher, an in-memory store on Android and shared vectors. [Smart device routing](smart-device-routing.md) reads the same state.
 
 **Mac Settings > Phone > Notifications > Share when I'm using this Mac** starts on and can be turned off. Sampling runs only while a trusted, compatible protocol-2 phone subscribes. Agent devices and Mac peers cannot subscribe. The Mac reads aggregate idle time, without keys, foreground app names, screenshots or browsing history. Lock and sleep report unavailable immediately.
 
@@ -61,21 +61,13 @@ Any foreground app can explicitly launch Android's exported share activity. Andr
 
 ## Validation
 
-The 11 November device wording follow-up is text only. Builds, tests, lint, Mac compilation and fixture rendering were skipped at Rahul's request. The PNGs below predate the wording changes and still show the previous copy.
+Test builds use their own app and bundle IDs, support folders, ports and Handoff preference domain, so an acceptance run never touches an installed Bridgey, a real phone setting or a real pairing. Release signing identities are not used.
 
-Results and screenshots are recorded here after live checks. No installed Bridgey app, real phone setting or real Mac pairing may be changed for this acceptance run. Test builds use their own app/bundle IDs, support folders, ports and Handoff preference domain. Release signing identities are not used.
+The throwaway Mac's debug controls add `share-presence` (active/idle/locked/system), `share-links-now` (on/off) and `share-browser` (an absolute executable path). They run only with `BridgeyTestInstance`; the browser hook opens links in a test browser. Forced presence tests exercise the real publisher, encrypted session, phone store and routing. They do not prove transitions across three physical Macs.
 
-The throwaway Mac's debug controls add `share-presence` (active/idle/locked/system), `share-links-now` (on/off) and `share-browser` (an absolute executable path). They run only with `BridgeyTestInstance`; the browser hook lets acceptance open an owned agent-browser tab without touching an everyday browser. Forced presence tests exercise the real publisher, encrypted session, phone store and routing. They do not prove transitions across three physical Macs.
+Unit, contract, vector and screenshot tests pass. Not checked live: opening a link on the active Mac, Always ask, the lock and idle fallback, offline rows, and performance.
 
-### Check results, 11 November 2026
-
-- Android: debug and unsigned minified release builds, lint, and 68 scoped unit/contract/vector/search/screenshot checks passed on the backup Mac. The personal Mac also built both variants with the Rust core.
-- Mac: 23 focused tests passed on the personal Mac against the first implementation snapshot (`af72ece`). Later setup-default, search/copy and parked-sender changes need the queued current-revision Mac test run. The normal app and isolated test bundles built on the backup Mac with SDK 26.5. Its default SDK 27.2 has a missing SwiftUI macro plugin; the CLT installation also lacks XCTest, so full Mac tests remain for RR CI.
-- Python: all 103 checks passed on contabo, including protocol coverage and generated tables.
-- Live: the test-signed minified APK launched and completed setup on `bridgey-api36`, under the separate `in.roundrobin.bridgey.shareqa` ID.
-- Blocked: the device tool twice returned `android-app-close-timeout` while stopping the emulator's existing Bridgey process, including its prescribed debug retry. Device driving stopped. Link opening on the active Mac, Always ask, lock/idle fallback, offline rows, actual light/dark share captures and performance acceptance remain open. No adb/SSH UI workaround was used. RR CI is queued.
-
-The PNGs below are **rendered Robolectric fixtures**, not live emulator evidence. They show the actual Compose sheet at 390 × 844 dp. Both palettes, active/preselected and offline rows, grace, failure, success and long names were inspected. No visible text or button clipping was found. Timing and performance are not certified from these images.
+The PNGs below are **rendered Robolectric fixtures** of the first version, not live emulator evidence. They predate later wording changes. They show the actual Compose sheet at 390 × 844 dp. Both palettes, active/preselected and offline rows, grace, failure, success and long names were inspected. No visible text or button clipping was found. Timing and performance are not certified from these images.
 
 | Light | Dark |
 | --- | --- |

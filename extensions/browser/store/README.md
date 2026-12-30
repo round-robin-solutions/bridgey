@@ -1,7 +1,7 @@
 # Store listings (drafts, not submitted)
 
-Drafts for the Chrome Web Store, Microsoft Edge Add-ons and Firefox Add-ons. Nothing is submitted until Rahul
-approves. What each store needs (accounts, fees, IDs) is in
+Drafts for the Chrome Web Store, Microsoft Edge Add-ons and Firefox Add-ons. The extensions are not in any store.
+What each store needs (accounts, fees, IDs) is in
 [docs/browser-extensions.md](../../../docs/browser-extensions.md#store-submission).
 
 ## Name
@@ -65,12 +65,11 @@ No host permissions, no content scripts, no remote code.
 **Data (Chrome's and Edge's forms):** no user data collected. Recommended answers: none of the data types; not sold;
 not used or transferred for purposes unrelated to the single purpose; not used for creditworthiness or lending.
 The address you choose to send goes from the browser to the Bridgey app on the same computer and from there,
-encrypted, to your own device. It never reaches Round Robin. Rahul to confirm this reading of "collect" before
-submitting.
+encrypted, to your own device. It never reaches Round Robin. Check this reading of "collect" against each store's current form before submitting.
 
 **Firefox:** the manifest declares `data_collection_permissions: { required: ["none"] }`.
 
-**Privacy policy URL:** https://roundrobin.in/bridgey/privacy-security, once it has this paragraph:
+**Privacy policy URL:** https://roundrobin.in/bridgey/privacy, once it has this paragraph:
 
 > The Bridgey browser extension sends the page or link you choose to the Bridgey app on the same computer, which
 > sends it, encrypted, to a device you paired. The extension keeps the last device you used and your last five

@@ -1,10 +1,20 @@
 # Move files between your own machines
 
-The `bridgey` command copies files and folders between your Macs and Linux machines, to and from any folder you allow.
-It needs no SSH keys, no open ports and no account. It resumes after a dropped connection and checks every file. The
-Bridgey app takes no part: nothing shows in it, and it need not be installed.
+`bridgey` copies files and folders between your Macs and Linux machines from the command line, to and from any folder you
+allow. It resumes after a dropped connection and checks every file. You need no SSH keys, no open ports and no account.
 
-You need `bridgey` 0.4.0 or newer on both machines. For the phone commands see [agent-cli-setup.md](agent-cli-setup.md).
+```sh
+bridgey send report.pdf laptop:Documents      # put a file on the machine called laptop
+bridgey get server:logs/today.log .           # fetch one from the machine called server
+```
+
+It runs on Linux (x86_64 and aarch64) and on macOS (Apple silicon and Intel), not on Windows. The Bridgey app takes no part:
+nothing shows in it, and it need not be installed. This guide is for version 0.4. To reach your phone from a server, see
+[Set up bridgey on a server](https://github.com/round-robin-solutions/bridgey/blob/rr/main/docs/agent-cli-setup.md) (`SETUP.md` in the download).
+
+1. [Install](#install) it and run [`bridgey setup`](#setup) on both machines.
+2. [Trust](#trust) each machine from the other, with a code or through Tailscale. You do this once.
+3. [Send and get files](#commands).
 
 ## Install
 
@@ -14,7 +24,12 @@ On each machine:
 curl -fsSL https://github.com/round-robin-solutions/bridgey/releases/download/cli-v0.4.2/install.sh | sh
 ```
 
-This puts `bridgey` in `~/.local/bin`. It does not need root.
+This checks the download against its published SHA-256 and puts `bridgey` in `~/.local/bin`. It does not need root. If your
+shell cannot find `bridgey`, add that folder to your `PATH`; the installer prints the line.
+
+To update, run the installer of the
+[newest release tagged cli-v](https://github.com/round-robin-solutions/bridgey/releases?q=cli-v&expanded=true), then
+`bridgey service install` to restart the service. Do this on all your machines.
 
 ## Setup
 
@@ -28,11 +43,12 @@ It asks up to three things:
 
 1. Whether the machines you trust may put files here and fetch them.
 2. The name of this machine. Press Enter to keep the one shown.
-3. Whether machines of your Tailscale account may ask to be trusted without a code. It asks only where Tailscale runs,
-   and Enter means no.
+3. Whether machines of your Tailscale account may ask to be trusted without a code. It asks only where Tailscale runs, and
+   Enter means no.
 
-Then it installs a service that keeps `bridgey` running and lists the machines it can see. Run setup as yourself, not as
-root. Running it again asks nothing it already knows and changes only what you give as an option.
+Then it installs a service that keeps `bridgey` running, and asks about each machine it can see that runs Bridgey and that you
+do not trust yet. Run setup as yourself, not as root. Running it again asks nothing it already knows and changes only what you
+give as an option.
 
 In a script, or over `ssh` without a terminal, give the answers as options:
 
@@ -48,23 +64,23 @@ On a Linux server the service stops when you log out unless lingering is on. Tur
 loginctl enable-linger $USER
 ```
 
-If you have no login session at all, for example after `su`, setup tells you to run this with `sudo` and then to run
-setup again.
+If you have no login session at all, for example after `su`, setup tells you to run this with `sudo` and then to run setup
+again.
 
-On a Mac the service starts when you log in at the screen. If you set a Mac up over `ssh` while nobody is logged in
-there, setup says so. The service then starts at the next login.
+On a Mac the service starts when you log in at the screen. If you set a Mac up over `ssh` while nobody is logged in there,
+setup says so. The service then starts at the next login.
 
 ## Trust
 
 Files move only between machines that trust each other. Each machine decides for itself who may reach its files, so you
-say yes on both. A phone, the Bridgey app or a server that is only paired is not a trusted machine.
+say yes on both. Pairing alone is not trust.
 
 ```sh
 bridgey machines                       # your machines, and those that ask or that you can trust
-bridgey trust "MacBook Pro"            # it may put files here and fetch them
-bridgey trust "MacBook Pro" --read-only    # it may only fetch files from here
-bridgey trust "MacBook Pro" --write-only   # it may only put files here
-bridgey forget "MacBook Pro"           # end it, or refuse a machine that asks
+bridgey trust "My laptop"              # it may put files here and fetch them
+bridgey trust "My laptop" --read-only      # it may only fetch files from here
+bridgey trust "My laptop" --write-only     # it may only put files here
+bridgey forget "My laptop"             # end it, or refuse a machine that asks
 ```
 
 `--read-only` and `--write-only` limit what the other machine may do here. They never change what this machine may do
@@ -76,9 +92,34 @@ machine and wins over such a name. If a name could mean two machines, `bridgey` 
 Forgetting sticks. A machine you forgot cannot come back or ask again by itself, even with trust by Tailscale on. To let
 it back, run `bridgey trust` on the machine that forgot it. If you had paired the two with a code, pair them again first.
 
+### With a code
+
+This works for any two machines:
+
+```sh
+bridgey pair                           # on the first machine; it shows a link
+bridgey pair --join "LINK"             # on the second, with that link
+```
+
+The link works once, for 10 minutes. Both terminals show a six-digit code. Compare them and type `y` on both. Then allow the
+other machine to use files, on each side:
+
+```sh
+bridgey trust NAME                     # with the name of the other machine
+```
+
+If Bridgey cannot tell which device you mean by that name, it shows the ID to use.
+
+If both machines are on your Tailscale network, you can skip the link:
+
+```sh
+bridgey pair --allow                   # on the first machine
+bridgey pair --to first-machine        # on the second, with the Tailscale name of the first
+```
+
 ### With Tailscale
 
-There is no code to compare, but you still say yes on both machines:
+Machines of the same Tailscale account can trust each other without a code. You still say yes on both:
 
 1. Run `bridgey setup --trust-tailscale yes` on both, or say yes to that question in setup.
 2. Run `bridgey trust NAME` on one of them. It tells you what to run on the other and waits up to 5 minutes for it.
@@ -105,7 +146,7 @@ that machine and asks whether the call was its own:
   yes, make sure that Bridgey runs on that machine and that you just used it to ask.
 - Once you trust a machine, another program on it cannot take its place, because the key would be a new one.
 
-Leave this off if you share the account. Think twice on a server where other people can log in, and pair it with a code.
+Leave this off if you share the account. Think twice on a server where other people can log in, and pair it [with a code](#with-a-code) instead.
 
 Bridgey asks the Tailscale on each machine who the other one is and checks the account and the machine's own ID. A name
 or an address is never enough. Each Tailscale machine counts as one Bridgey, so a second one on the same machine is
@@ -134,32 +175,13 @@ A tagged machine has no account in Tailscale. Pair it once with a code, or add a
 The rule must hold in both directions, because each machine checks the other. Here both names are in `src` and in `dst`.
 Both machines still need `--trust-tailscale yes`, and `bridgey trust` on each.
 
-### With a code
-
-This works with or without Tailscale. When both machines are on your tailnet:
-
-```sh
-bridgey pair --allow                   # on the first machine
-bridgey pair --to first-machine        # on the second
-```
-
-Without Tailscale:
-
-```sh
-bridgey pair                           # on the first machine; it shows a link
-bridgey pair --join "LINK"             # on the second
-```
-
-Both terminals show a six-digit code. Compare them and type `y` on both. Then run `bridgey trust NAME` on each machine,
-with the name of the other one. If Bridgey cannot tell which device you mean by that name, it shows the ID to use.
-
 ## Commands
 
 Write the other machine and the path there as `MACHINE:PATH`. `MACHINE` is a name from `bridgey machines`, a Tailscale
 name or an ID. A path without a slash in front is inside the home folder there.
 
 ```sh
-bridgey send report.pdf "MacBook Pro:Documents"       # into Documents in the home folder there
+bridgey send report.pdf "My laptop:Documents"         # into Documents in the home folder there
 bridgey send photos notes.txt server:/srv/backup/     # a folder and a file
 bridgey send build.zip --to server:releases/new.zip   # the same with --to, under a new name
 bridgey get server:logs/today.log .                   # into this folder
@@ -174,7 +196,7 @@ ends in a slash. Otherwise the target is its new name. Missing folders are made.
 Quote names that have spaces. Write `server:~/x` and not `server:$HOME/x`, because your shell would fill in the home
 folder of this machine. A pattern such as `server:*.log` does not work: name the folder and use `--exclude`.
 
-`bridgey send` without a machine sends to your phone, as before.
+`bridgey send` without a machine sends to your phone, if you have paired one.
 
 | Option for `send` and `get` | What it does |
 | --- | --- |
@@ -280,12 +302,26 @@ Run `bridgey doctor`. It checks the service, the port, the allowed folders, Tail
 says when Tailscale uses a relay, which is slower, and what usually causes that.
 
 Bridgey uses the best way it finds: the same network, a private network such as Tailscale, a direct connection, or a
-relay. Opening these ports is optional. After you change one run `bridgey service install`, which restarts the service.
+relay. Opening these ports in a firewall is optional. After you change one run `bridgey service install`, which restarts the service.
 
 | Port | What for |
 | --- | --- |
 | UDP 42460 | Direct connections through a firewall. `bridgey config set udp_port` changes it |
 | TCP 42461 | Asking to be trusted by Tailscale. It is open only on the machine's Tailscale addresses. `bridgey config set machines.port` changes it, and it must be the same on every machine, because each one calls the other back on it |
+
+- **A transfer to or from a Mac hangs without a message.** macOS may be asking on that Mac's screen whether `bridgey` may use
+  a folder such as Documents, Desktop or Downloads. Allow it there.
+- **A direct connection is slow or uneven.** On the machine that sends, run `bridgey config set transfers.bbr off` and then
+  `bridgey service install`. This goes back to a more careful way of choosing the speed.
+- **The other machine is asleep or off.** `bridgey` cannot wake it.
+
+## What it contacts
+
+While it runs, `bridgey` keeps a connection to `connect.roundrobin.in`, Round Robin's service that helps your machines find
+each other. When they cannot connect directly, the traffic goes through a relay, run by Cloudflare or by Round Robin.
+Everything is encrypted between your machines. These servers see a random key for each machine, its public IP address, and the
+timing and size of the traffic, but no file names and no content. More in the
+[privacy policy](https://roundrobin.in/bridgey/privacy).
 
 ## Exit codes
 
@@ -359,4 +395,5 @@ bridgey service uninstall
 rm -rf ~/.config/bridgey ~/.local/bin/bridgey
 ```
 
-Then run `bridgey forget NAME` on your other machines. If this machine was also paired with a phone, forget it there too.
+Then run `bridgey forget NAME` on your other machines. If this machine was also paired with a phone, forget it there too. Files you
+received stay where they are.

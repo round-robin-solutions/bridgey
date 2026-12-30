@@ -8,10 +8,8 @@ protocol 2 on both peers. See [pairing compatibility](compatibility.md#pairing-w
 
 ## What differs from upstream
 
-The [edition roadmap](../README.md#roadmap) records implemented features and remaining work.
-Settings search shipped in Beta 23 (2026-11-04); its live keyboard, scroll and jump checks on both apps were
-done on 2026-11-26 ([Settings search](#settings-search)).
-v0.10 is still stabilisation, before the v1.0 protocol freeze and wider device acceptance.
+Version 1.1.0 is the current Stable release. [CHANGELOG.md](../CHANGELOG.md) says what each release added.
+The upstream column is upstream Bridgey 0.6, the version this edition was built on.
 
 | Area | Upstream | This edition |
 | --- | --- | --- |
@@ -25,13 +23,13 @@ v0.10 is still stabilisation, before the v1.0 protocol freeze and wider device a
 | URL handler name, Services item | `dev.bridgey.mac.phone`, "Call with Bridgey" | `in.roundrobin.bridgey.phone`, "Call with Bridgey RR" |
 | Android clipboard task affinity | `dev.bridgey.android.clipboard_action` | `${applicationId}.clipboard_action` |
 | Updates | none (manual downloads) | Stable, Beta and Nightly channels, in-app updates, **Update all** for every connected device, and **Update all devices automatically** (draft `updates_draft1`, see [Update all](#update-all)) |
-| Releases | GitHub Actions on `v*` tags | `scripts/rr/release.sh` on our own machines; `release.yml` is manual-only |
+| Releases | GitHub Actions on `v*` tags | `scripts/rr/release.sh`, run by a maintainer ([Releasing](#releasing)) |
 | Android design | Material defaults | Direction B "Stream": device rings, activity stream, send bar (Round Robin theme) |
 | Android activity stream | none | Local, private history of what moved between devices (see below) |
 | macOS design | SwiftUI defaults | Direction B "Stream": 360 pt menu-bar panel with device chips, live cards, activity stream, media card, dock and send bar; Settings window with a sidebar (Round Robin theme, bundled Space Grotesk and Inter) |
 | macOS activity stream | none | The same private, local history on the Mac (see below) |
 | Remote control | planned for 0.7 | Phone as touchpad, keyboard and presentation remote for the Mac, through the draft `remote_input_draft1` (see below) |
-| Phone screen on the Mac | planned for 0.9 | View-only prototype: the Mac shows the phone's screen in a window, H.264 from MediaProjection to VideoToolbox over the session, off by default on both sides (draft `screen_draft1`, see below and [screen-sharing.md](screen-sharing.md)) |
+| Phone screen on the Mac | planned for 0.9 | The Mac shows the phone's screen in a window, H.264 from MediaProjection to VideoToolbox over the session, off by default on both sides (draft `screen_draft1`, see below and [screen-sharing.md](screen-sharing.md)) |
 | Mac controls the phone | none | Unattended access, on by default on the phone: your Macs control it without asking, never agents or servers; each Mac can be Default, Off, Ask each time or Allow without asking, and Android's accessibility service (Bridgey control) must be on. Taps, drags, scrolling, Back, Home, Recents and, on Android 13 and later, typing, from the phone screen window (draft `phone_control_draft1`, see below) |
 | Mac screen on the phone | none | Unattended access, on by default on the Mac: your phones see it without asking, never servers; each phone can be Default, Off, Ask each time or Allow without asking. The phone shows the chosen Mac display and, when that phone also has remote control, taps and types on it; H.264 from ScreenCaptureKit and VideoToolbox over the session (draft `screen_control_draft1`, see below and [screen-sharing.md](screen-sharing.md)) |
 | Files 2.0 | planned for 0.8 | Folders both ways; Mac "Phone files" window (photos and videos, recent documents, granted folders) with instant thumbnails, Quick Look, drag out and in; Android attach sheet; Mac send sheet, Tray, menu-bar drops and send optimisation; Finder metadata and transfer history (drafts `folders_draft1`, `places_draft1`, `files_browse_draft1`, `folders_receive_draft1`; see [files-browse.md](files-browse.md)) |
@@ -43,7 +41,7 @@ v0.10 is still stabilisation, before the v1.0 protocol freeze and wider device a
 | Agent commands | none | Released `bridgey` CLI for Linux and macOS: pairing, files, clipboard, notifications, questions, device status and codes, gated by per-server permissions and audited on the phone ([setup](agent-cli-setup.md)) |
 | Codes without a Mac | none | Shared Rust reader on a server with Detect codes enabled, or separately enabled SMS-only cloud detection on the phone; the default CLI package omits local detection ([mesh-and-codes.md](mesh-and-codes.md#phase-2-2026-11-04)) |
 | Pairing over the tailnet | none | Mac–Mac, server–Mac and server–server by Tailscale address; new peers start restricted until explicitly trusted. Full mesh invites remain deferred ([mesh-and-codes.md](mesh-and-codes.md#pairing-over-the-tailnet)) |
-| Settings search | none | Mac and Android since Beta 23: names, descriptions, synonyms, typo tolerance, grouped results, and jump/highlight. Live checks done 2026-11-26 ([Settings search](#settings-search)) |
+| Settings search | none | Mac and Android: names, descriptions, synonyms, typo tolerance, grouped results, and jump/highlight ([Settings search](#settings-search)) |
 
 Unchanged on purpose: the Bonjour service type `_bridgey._tcp`, the default
 port 42458, and the Kotlin and Swift package names. Because the port is the
@@ -116,7 +114,7 @@ one-line clipboard previews of at most 80 characters, alert app names grouped pe
 within 15 minutes, callers from forwarded call notifications, file names, and nothing else. It is
 kept in `~/Library/Application Support/in.roundrobin.bridgey/activity-stream.json`, owner-only
 (`0600`), and cleared from Settings > Privacy. Clipboard content that a password
-manager marks as concealed (`org.nspasteboard.ConcealedType`, 1Password's marker) is stored as
+manager marks as concealed (`org.nspasteboard.ConcealedType`, or its own marker) is stored as
 "Hidden". Settings > Privacy > "Show previews in activity" (on by default) works as on Android.
 Nothing from the stream is logged or exported with diagnostics.
 
@@ -159,7 +157,7 @@ off on either side, only text up to 32 KiB moves, as before.
   from 1 MB. Text up to 256 KiB is set as text, longer text as a `.txt` file.
 - Both: the cache keeps superseded items only if an app already opened them, nothing past 24 hours,
   at most 2 GB, and is deleted by Clear activity and Forget device. Never logged or in diagnostics.
-- The stream shows "Copied image from Personal Mac (2.1 MB)", "Pasted video.mp4 from OnePlus 11
+- The stream shows "Copied image from Home Mac (2.1 MB)", "Pasted video.mp4 from OnePlus 11
   (340 MB)", "Copied 3 files"; with previews off, no file names.
 
 The Mac's optional notification history (Settings > Phone > Notifications, off by default) is a different
@@ -216,7 +214,7 @@ sides until turned on, and only works between two edition devices.
   slide actions there were. Never typed text, key names or positions.
 - **Android:** Settings > Control > Remote control turns it on for this phone (pointer speed, and volume
   keys for slides, off by default). A Mac that allows it gets "Remote control" on its device page
-  and a launcher quick action ("Control Personal Mac"). The screen has a touchpad (one finger moves,
+  and a launcher quick action ("Control Home Mac"). The screen has a touchpad (one finger moves,
   tap clicks, two-finger tap right-clicks, two fingers scroll, touch and hold then move drags), a
   keyboard with the allowed special keys and a text field, and a slides remote (Previous, Next,
   Start, Black screen, End, and a laser pad). The screen stays on while it is open; leaving it,
@@ -234,7 +232,7 @@ sides until turned on, and only works between two edition devices.
   `permission_required`, the pane shows the grant as needed with Open System Settings, and
   Bridgey has to be switched off and on again in that list.
 
-### Phone screen on the Mac (draft protocol, prototype)
+### Phone screen on the Mac (draft protocol)
 
 The Mac can show the phone's screen in a window, view only, through the draft `screen_draft1`
 (protocol and security review in `docs/protocol.md`; transport, pacing and measurements in
@@ -317,7 +315,7 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
     per message (median, M4); the model loads on the first code message and unloads after 15 idle
     minutes. It is downloaded once, on first use (see "On-device code model" below).
   - **Cloud (Cloudflare)**, opt-in with its own warning: the text goes to the relay
-    `services/otp-proxy` (a Cloudflare Worker on the Round Robin account, address in
+    `services/otp-proxy` (a Cloudflare Worker, address in
     `rr-edition.properties` `OTP_PROXY_URL`), which asks Cloudflare Workers AI (Llama 3.2 3B). No
     API key ships in either app; the relay keeps no copy, logs nothing and rate-limits per install
     (a random id), per address and in total. A Mac that had turned codes on before the choice
@@ -333,7 +331,7 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
   something else was copied since; Bridgey compares change counts and never reads the clipboard.
   "Copy automatically" (off by default) copies a new code only when the Mac is unlocked and was
   used in the last two minutes.
-- **Floating Copy code card (Mac, 2026-10-31):** the banner is gone after a few seconds, so a new code
+- **Floating Copy code card (Mac):** the banner is gone after a few seconds, so a new code
   also shows on a small card at the top right with the code, where it came from and a large Copy code
   button. It stays 60 seconds, or until the code is copied (it shows "Copied" for a moment) or the card
   is closed; a newer code replaces it and starts the 60 seconds again. It never takes focus (a
@@ -374,8 +372,7 @@ When a one-time code arrives by SMS, the Mac can show it as "Code 482913 from HD
 
 ### Text messages (draft protocol)
 
-Rahul, 2026-10-27, on the v0.9 "SMS conversations evaluation": "Worth it. I want to be able to
-reply directly from notifications. And then something pushbullet here maybe?" The wire format is
+The phone's text messages on the Mac, with replies from the notification. The wire format is
 the draft `sms_draft1` in `docs/protocol.md`; the permission and Play position is in
 [sms-call-policy.md](sms-call-policy.md).
 
@@ -386,7 +383,7 @@ the draft `sms_draft1` in `docs/protocol.md`; the permission and Play position i
   Android 15 and later, with notifications on too, the same page asks for the phone-to-Mac link that
   Codes from messages uses ("Lets Bridgey see who sent a text, so replies go to the right
   conversation"); one link serves both, and a phone that already has it is not asked again.
-  "Send replies as SMS" is off for everyone (Rahul, 2026-10-27).
+  "Send replies as SMS" is off by default.
 - **Reply from the notification.** Every text message notification on the Mac gets one Reply field.
   The phone sends the reply through the messaging app's own reply when it has one (RCS and chat
   features keep working), otherwise as an SMS from the SIM the conversation last used. "Send replies
@@ -408,7 +405,7 @@ the draft `sms_draft1` in `docs/protocol.md`; the permission and Play position i
 
 ### Calls window (draft protocol)
 
-Rahul, 2026-10-27: a Mac Calls window with a dialer keypad, contact search synced from the phone,
+A Mac window with a dialer keypad, contact search on the phone,
 recent calls and SIM choice; each contact gets Call plus WhatsApp voice and video; opt-in; call audio
 stays on the phone. Wire format: `dialer_draft1` in `docs/protocol.md`; permissions and Play position
 in [sms-call-policy.md](sms-call-policy.md).
@@ -438,28 +435,9 @@ opens the page scrolled to the row, which pulses (a steady tint when motion is r
 entry is not drawn, a page draws one title twice, or a row hidden while its feature is off names no switch to
 show instead (`revealedBy`).
 
-Live check, 2026-11-26: the release-minified stress APK on the bridgey-api36 emulator, paired with a throwaway Mac
-test instance on the personal Mac. The Mac window was driven by the instance's own test hooks
-(`SettingsTestHooks.swift`: keys posted to the app's event queue, the window drawn to a PNG); the screen was locked,
-so no real keyboard or mouse was used. Screenshots are in PA `outputs/bridgey/settings-search/`.
-
-- **Queries.** Typos (clipbaord, notifcations, interupted, relya, contrl), synonyms (otp, 2fa, relay, hotspot,
-  dnd, vnc, remote desktop), Russian (одноразовый код, буфер обмена, экран, управление телефоном, продолжать,
-  расширение, сброс) and every row added since 4 November (resume, browser extensions, screen viewing and
-  control, the Calls window) found their rows. LAN first, the Transfers window and Cloudflare have no settings
-  of their own; Cloudflare finds the cloud code reader.
-- **Fixed.** Android: the page did not scroll to a row inside a partly visible group (Privacy > Clear logs);
-  back from a result lost the query; a hidden row's result landed on nothing (now its switch pulses); each
-  Mac's rows on Calls and Remote control had no entries, and its phone control rows all pulsed together. Mac:
-  rows below the fold stayed out of view when the scroll animation could not run; the Calls window switch
-  pulsed twice. Both: day and result headings were tracked capitals.
-- **Keyboard on the Mac.** Command-F takes the field back from anywhere in the window; Up and Down move
-  through results (clamped, the list follows on a 139-row result); Return opens the row centred in the pane, or
-  as far as the pane scrolls; Escape clears and keeps the field focused. With macOS keyboard navigation off,
-  Tab stays in the field, as no other text field is on the panes.
-- **Not checked.** TalkBack speech itself (the accessibility tree has the labels: the field, Back, Clear search,
-  and each result read as title and path); full keyboard access on the Mac; the animated scroll on an unlocked
-  Mac screen; a real phone.
+Checked live on an Android 16 emulator and a throwaway Mac test instance (26 November 2026): typos, synonyms, Russian
+words and moving through results with the keyboard. Not checked: TalkBack speech, full keyboard access on the Mac and
+a real phone.
 
 ### On-device code model
 
@@ -504,12 +482,11 @@ so no real keyboard or mouse was used. Screenshots are in PA `outputs/bridgey/se
   research model v3 unchanged.
 - **Publishing a new model:** stamp the modification notice into the GGUF metadata, upload `bridgey-otp-v<N>.gguf` to the `models` release, then replace
   `otp-model.json` with the new version, size and SHA-256, and update `macos/Resources/otp-model.json`
-  for the next app build. Training data, evals and the decision rule are in Round Robin's research
-  notes (`outputs/bridgey/research/otp-tiny-model/`).
+  for the next app build.
 
 ## Versions
 
-The edition has its own semver from 1.0 (Rahul, 15 November 2026). It no longer carries the upstream
+The edition has its own semver from 1.0. It no longer carries the upstream
 version; the upstream base is in `EDITION_UPSTREAM_BASE` and shows in About and the README.
 
 - **Version name**: `1.0.0` for Stable, `1.0.0-beta.2` for Beta, `1.0.0-nightly.20261116` for Nightly.
@@ -665,8 +642,9 @@ installed app's `SUPublicEDKey`, or when the Apple code signature matches. Ad-ho
 as code signed, so every update must stay at least ad-hoc signed, and the EdDSA key is the
 real trust anchor. Losing the private key means users must reinstall by hand. Sparkle removes
 the quarantine flag from the update it installs, so Gatekeeper does not stop the updated app.
-The first install from the DMG still needs right-click → Open (or System Settings → Privacy &
-Security → Open Anyway).
+The first install from the DMG is stopped by Gatekeeper. On macOS 15 and later open the app once, then choose System
+Settings → Privacy & Security → Open Anyway; right-click → Open does not work there. On macOS 13 and 14, right-click →
+Open works ([install.md](install.md#with-the-dmg)). The published Mac app is for Apple silicon only.
 
 ### Update all
 
@@ -696,11 +674,10 @@ connected Macs"); from a Mac, every connected phone and every connected Mac it i
   that row) or updating on the device itself tries again.
 - **Setting.** "Let paired devices start updates on this device" (Settings > App > Updates, on by
   default). Off: the device refuses and shows as skipped. Why it is on by default is in
-  [SECURITY.md](../SECURITY.md#bridgey-by-round-robin-edition-update-all).
+  [SECURITY.md](../SECURITY.md#update-all).
 
 ### Update all devices automatically
 
-Rahul, 2026-10-29: "from now on, whenever you publish, also trigger update for all automatically."
 **Update all devices automatically** (Settings > App > Updates on both apps, and setup's Updates answer)
 runs Update all by itself when this device's own check finds a newer build on its channel: connected
 devices first, this device last. Each device still updates from its own channel with its own
@@ -726,7 +703,7 @@ signature checks, and a device whose "Let paired devices start updates" is off i
   device restarts after a 60-second countdown with **Later** and **Restart now**. Later puts this
   device's restart off for an hour; after three Laters for one build it waits until the Mac is idle
   (5 minutes without input), locked or its display sleeps, or the phone's screen is off while it
-  charges. A device updated by another one's automatic run says "Started automatically by Work Mac".
+  charges. A device updated by another one's automatic run says "Started automatically by Office Mac".
 - **One device starts.** When several devices find the same build, the one with the lowest device ID
   among the connected devices with the setting on starts the run; the others wait for its request and
   start their own after 15 minutes if it never came. That device also runs for a connected device
@@ -734,8 +711,8 @@ signature checks, and a device whose "Let paired devices start updates" is off i
   it updates because another device asked. An automatic run asks devices that said "up to date" before
   the build was found to check again.
 - **Honest.** The activity stream gets "Updated automatically to 1.0 Beta 2", "Waiting: call
-  in progress", "Skipped Work Mac: updates from other devices are off", "Update started automatically
-  by Work Mac" and "Automatic update didn't finish on ...". Settings > App > Updates shows what the setting is
+  in progress", "Skipped Office Mac: updates from other devices are off", "Update started automatically
+  by Office Mac" and "Automatic update didn't finish on ...". Settings > App > Updates shows what the setting is
   doing now (checking every 30 minutes, waiting, put off until, which device starts) and the last
   automatic run with its result.
 - **Command line (Mac).** `"/Applications/Bridgey by Round Robin.app/Contents/MacOS/BridgeyMac" --update-all`
@@ -763,48 +740,36 @@ reports "needs you", so the Mac shows "Waiting for you on OnePlus 11".
 
 | What | Where | Notes |
 | --- | --- | --- |
-| Android release keystore | rr-dev-1 `~/.config/bridgey-rr/rr-bridgey.jks`; vault note `Keychain/Bridgey by Round Robin` | Every APK must be signed with it, or updates fail the certificate check |
-| Android passwords and alias | rr-dev-1 `~/.config/bridgey-rr/android-signing.env` (`ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`); vault note | Gradle reads them from the environment of the build only |
-| Sparkle EdDSA private key | rr-dev-1 `~/.config/bridgey-rr/sparkle_ed25519_private.key` (chmod 600); vault note | Base64 32-byte seed. Not in any Mac Keychain |
-| macOS code signing identity (self-signed) | rr-dev-1 `~/.config/bridgey-rr/macos-codesign.p12` and `.p12.password` (chmod 600); vault note | Used only with `--mac-sign`. Piped to the Mac per build, imported into a throwaway keychain, then deleted |
+| Android release key | Held by the maintainers, never in the repository | Every APK must be signed with it, or updates fail the certificate check |
+| Sparkle EdDSA private key | Held by the maintainers, never on a Mac | Signs the Mac, Windows and Linux updates |
+| macOS code signing identity (self-signed, optional) | Held by the maintainers | Used only with `--mac-sign` |
 | Sparkle EdDSA public key | `macos/Resources/Info.plist` `SUPublicEDKey` | Public |
 | Android certificate SHA-256 | `rr-edition.properties` `ANDROID_CERT_SHA256` | Public; the build script checks it |
 
-Never commit any of these, and never print them. `.gitignore` already blocks `*.jks`.
+An edition of your own needs its own keys. The scripts read them from `~/.config/bridgey-rr/`, or from the paths in
+`BRIDGEY_RR_KEYSTORE`, `BRIDGEY_RR_SIGNING_ENV` and `BRIDGEY_RR_SPARKLE_KEY`. Never commit a key; `.gitignore` already
+blocks `*.jks`.
 
 ## Releasing
 
-Releases build on our machines, not GitHub Actions: Android on rr-dev-1 (inside the shared
-`iieon-slot` build queue) and the Mac app on an RR CI Mac (the work Mac; the personal Mac only as
-a fallback). The Sparkle key stays on rr-dev-1, so signing happens there. RR CI runs them (see
-below); by hand, `release.sh --mac-host` builds the Mac app over SSH instead (under
-`/tmp/app-build-mac.lock`).
+A maintainer releases with the scripts below ([releasing.md](releasing.md) has the per-platform detail). The signing
+keys stay on one release machine; CI builds that machine's inputs without them.
 
 ### With RR CI
 
-The RR CI project `bridgey` (policy in `rbansal42/rr-ci` `examples/app_policies.py`) does this:
+RR CI is Round Robin's own CI service. It starts jobs on GitHub's hosted runners through
+`.github/workflows/rr-ci-hosted.yml`, and its results show on a pull request as `rr-ci/<task>` statuses.
 
-- **Checks** on pushes to `rr/main`, `main` and `fix/*` and on pull requests into them, forks
-  included: `android` (lint, unit tests, debug APK on GitHub's Ubuntu runners), `macos`
-  (`swift test -Xswiftc -warnings-as-errors` and `./build-app.sh` on macOS 15 runners) and
-  `python` (`scripts/rr/tests`, where present). They run on GitHub-hosted runners without any
-  secret and post `rr-ci/<task>` statuses.
-- **Nightly** on every push to `rr/main`, once that revision's checks have passed. RR CI's
-  `nightly-macos` job builds the Mac app on a Mac (`scripts/rr/ci-release-macos.sh nightly`) and
-  hands it to `nightly` on rr-dev-1 (`scripts/rr/ci-release.sh nightly`), which builds Android,
-  signs the appcast and publishes. Notes are the commit subjects since
-  the previous nightly, beta or stable release (`scripts/rr/release-notes.sh`). RR CI builds one nightly at a time
-  and only the newest revision: a queued nightly for an older revision is dropped when a newer
-  push passes, and a revision that already has a beta or stable tag gets no nightly.
-  `.github/workflows/rr-ci-nightly.yml` (GitHub-hosted, secrets in the `rr-ci-release`
-  environment) is not in use: its last runs, on 26 Oct, failed to sign the APK.
-- **Releases** from annotated tags on `rr/main`: `v1.0.0-beta.2` for Beta, `v1.0.0` for Stable (betas lead to
-  `EDITION_NEXT_VERSION`); the tag message is the release notes. RR CI checks the tag is on `rr/main`
-  before starting. `scripts/rr/ci-release.sh tag` checks the tag (annotated, on `rr/main`, pointing at the
-  build) and runs `release.sh` with that version; `publish.sh` uses the existing tag. The Mac app
-  comes from the `release-macos` job, as for nightlies; `ci-release.sh` refuses it unless it was built
-  from the same revision with the same version and build number. RR CI starts the
-  release task for tags matching the project's `release_tags` in rr-ci (`examples/app_policies.py`).
+- **Checks** run on pull requests into `rr/main`, forks included, and on pushes to it, without any secret: `android`
+  (lint, unit tests, debug APK), `macos` (`swift test -Xswiftc -warnings-as-errors` and `./build-app.sh`), `python`
+  (`scripts/rr/tests`), and `windows`, `linux` and `ios` when their files or `rust/` change.
+- **Nightly** builds follow pushes to `rr/main` once that revision's checks have passed. Notes are the commit subjects
+  since the previous nightly, beta or stable release (`scripts/rr/release-notes.sh`). Only the newest revision is built,
+  and a revision that already has a beta or stable tag gets no nightly.
+- **Releases** come from annotated tags on `rr/main`: `v1.0.0-beta.2` for Beta, `v1.0.0` for Stable (betas lead to
+  `EDITION_NEXT_VERSION`); the tag message is the release notes. `scripts/rr/ci-release.sh tag` checks the tag
+  (annotated, on `rr/main`, pointing at the build) and runs `release.sh` with that version. It refuses a Mac, Windows or
+  Linux build that was not made from the same revision with the same version.
 
 Make the tags with `scripts/rr/cut-release.py`. Without `--push` it only prints the plan, the tag message
 and the changelog entry.
@@ -813,13 +778,13 @@ and the changelog entry.
 # A beta: the next number of EDITION_NEXT_VERSION (v1.0.0-beta.N) on the head of rr/main.
 python3 scripts/rr/cut-release.py beta --notes-file notes.md --push
 
-# Stable, only when Rahul says so: the newest published beta becomes v1.0.0, then
+# Stable: the newest published beta becomes v1.0.0, then
 # EDITION_NEXT_VERSION moves to 1.1.0 (--next patch gives 1.0.1).
 python3 scripts/rr/cut-release.py promote --push
 ```
 
 **Promotion rebuilds the beta's commit as 1.0.0.** The tag goes on the exact commit of the beta (work merged
-since then is not in it), and RR CI builds it with a new build number. Relabelling the beta's own files
+since then is not in it) and is built with a new build number. Relabelling the beta's own files
 would not work: a build carries its version inside it (the Android app's lab-only parts are switched off at
 compile time in a stable build, and About, What's new and the Mac's CFBundleShortVersionString come from the
 build), so the beta's APK and DMG on Stable would keep saying "1.0 Beta 3". Because the rebuild's build number
@@ -829,33 +794,27 @@ beta's notes, introduced as "The same code as 1.0 Beta 3, now on Stable").
 
 **CHANGELOG.md** at the repository root lists every beta and stable release, newest first. `cut-release.py`
 adds the entry (the notes, under "## 1.0 Beta 2 (1.0.0-beta.2), 16 November 2026") in a commit on `rr/main`.
-A beta commits the entry and tags that commit, so RR CI verifies it once and, because it is tagged, builds
-no nightly for it. A promotion tags the beta's own commit and then commits the entry with the next
+A beta commits the entry and tags that commit, so it is verified once and, because it is tagged, gets
+no nightly. A promotion tags the beta's own commit and then commits the entry with the next
 `EDITION_NEXT_VERSION`; that commit is verified and becomes the first nightly of the next version. If a
 release is abandoned, remove its entry by hand. Nightlies are not listed.
 
 Write the notes for people: short, plain British English, what changed and where to find it.
 
-The Releases page holds only published releases and the fixed `channels`, `models` and `cli-*` releases.
-Test and QA builds stay where RR CI keeps them (`rrci artifact --attempt <id> --name <file>`) or in the task's
-output folder; do not upload them as draft releases. (Twenty `ci-*` drafts from QA runs on 5 to 8 November
-2026 were made that way by hand; the ones for merged work were deleted on 15 November.)
-
-Failures of the nightly or a release reach Rahul on Telegram. Beta and stable releases run only on
-rr-dev-1, where the keys are, and need `~/.config/bridgey-rr/github-token` there (a token with
-write access to the fork's releases).
+The Releases page holds only published releases and the fixed `channels`, `models` and `cli-*` releases. Do not upload
+test builds there as draft releases.
 
 ```sh
 # Dry run into dist/<tag>/ (builds both apps, checksums, feeds, signed appcast; publishes nothing)
-scripts/rr/release.sh nightly --mac-host personal
-scripts/rr/release.sh beta --version 1.0.0-beta.1 --mac-host personal --notes-file notes.md
-scripts/rr/release.sh stable --mac-host personal --notes-file notes.md
+scripts/rr/release.sh nightly --mac-host <ssh host>
+scripts/rr/release.sh beta --version 1.0.0-beta.1 --mac-host <ssh host> --notes-file notes.md
+scripts/rr/release.sh stable --mac-host <ssh host> --notes-file notes.md
 
 # Publish what the dry run produced (needs gh with write access; HEAD must be pushed)
 scripts/rr/publish.sh dist/v1.0.0
 
 # Or build and publish in one go
-scripts/rr/release.sh stable --mac-host personal --notes-file notes.md --publish
+scripts/rr/release.sh stable --mac-host <ssh host> --notes-file notes.md --publish
 ```
 
 Other options: `--skip-macos` / `--skip-android` (that platform's feed entry stays as it was),
@@ -890,8 +849,7 @@ nightly goes out without the Android SBOM and a warning. Run one piece by hand w
 
 1. verifies the directory again (`rrrelease.py verify`),
 2. takes the channels lock (`scripts/rr/channels-lock.sh`), the git ref `refs/rr-ci/channels-lock` (creating a ref is atomic on
-   GitHub; a lock older than 30 minutes is taken over), because nightlies publish from GitHub
-   Actions and betas and stable from rr-dev-1, and every channel shares `appcast.xml`,
+   GitHub; a lock older than 30 minutes is taken over), because every channel shares `appcast.xml`,
 3. downloads the feeds as published now and re-merges this release into them
    (`rrrelease.py rebase`); if the channel already has a newer build it stops without publishing,
 4. creates the GitHub release: Stable `v<version>` as a normal release marked latest; Beta
@@ -915,8 +873,7 @@ releases are built.
   never for Nightly. A failure prints a warning and leaves the release published; run it again with
   `python3 scripts/rr/bump-cask.py --tag v<version> --push`. It refuses to move the cask to an older
   version unless `--force` is given; the order runs across the 1.0 change (0.11.0-rr.1-beta.3 < 1.0.0-beta.1
-  < 1.0.0). It also widens the cask's livecheck regex to the 1.0 tags the first time it runs. Until the
-  first Stable release, the cask points at a Beta.
+  < 1.0.0). It also widens the cask's livecheck regex to the 1.0 tags the first time it runs.
 - **Obtainium** links, built by `scripts/rr/obtainium.py` as `obtainium://app/<URL-encoded JSON>` and,
   for README and website, through the redirect page
   `https://apps.obtainium.imranr.dev/redirect?r=...` (GitHub does not link custom schemes). The JSON is
@@ -927,7 +884,7 @@ releases are built.
   `cli-*` releases out. Beta and Nightly entries added to Obtainium before 1.0 only know the `-rr.N` titles;
   re-adding from Settings > App > About fixes them, and Bridgey's own updater keeps those phones up to date anyway. The Android app builds the
   same links and must match this builder. Regenerate the links in `README.md`, `docs/user-guide.md`
-  and `website/index.html` with `python3 scripts/rr/obtainium.py update README.md docs/user-guide.md website/index.html`;
+  and `website/index.html` with `python3 scripts/rr/obtainium.py update README.md docs/install.md docs/user-guide.md website/index.html`;
   a test fails when they are out of date.
 
 `cut-release.py promote` moves `EDITION_NEXT_VERSION` on after a Stable release (to the next minor version by
@@ -978,8 +935,3 @@ After a merge: search for new hardcoded `dev.bridgey` identifiers that store sta
 services, support folders, task affinities, suites) and move them to the edition namespace;
 then set `EDITION_UPSTREAM_BASE` to the upstream release the merge brings in (for example `0.7.0`).
 `EDITION_NEXT_VERSION` stays the edition's own number.
-
-
-### In development: smart device routing
-
-The unreleased `rr/smart-device-routing` branch adds a phone-owned active-Mac notification choice, an explicit preferred fallback, quiet handling on other compatible Macs and visible destination lists for Attach and screen sharing, built on the share flow's device presence. The system share sheet stays the share flow's Send to device. Full behavior, compatibility limits and outstanding acceptance are in [smart device routing](smart-device-routing.md). This is not a released-feature or completed-roadmap claim.

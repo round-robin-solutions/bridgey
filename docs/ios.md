@@ -1,7 +1,7 @@
 # Bridgey on iPhone and iPad
 
-What the iOS app does and what iOS doesn't let it do. The app's build and layout are in
-[ios/README.md](../ios/README.md).
+What the iOS app does and what iOS doesn't let it do. **The app is not published**: it is not on the App Store or
+TestFlight, and you can only build it yourself ([ios/README.md](../ios/README.md)).
 
 ## First slice (I1)
 
@@ -80,7 +80,7 @@ screen or input.
 
 ## How I2 is checked
 
-On a Mac, by `scripts/rr/build-ios.sh` (the RR CI ios lane):
+On a Mac, by `scripts/rr/build-ios.sh`:
 
 - Unit tests of each feature's model against a fake client.
 - Real bridgey_core sessions through the Swift wrapper in the simulator, against a client that answers as a phone
@@ -98,8 +98,7 @@ On a Mac, by `scripts/rr/build-ios.sh` (the RR CI ios lane):
 
 ## Not covered yet
 
-- A run on a real iPhone or iPad: the tests run on the simulator, and the app isn't signed until the Apple
-  Developer enrolment is confirmed. Hardware decoding speed, Bluetooth advertising and the battery reading are
+- A run on a real iPhone or iPad: the tests run on the simulator, and the app isn't signed. Hardware decoding speed, Bluetooth advertising and the battery reading are
   therefore unmeasured.
 - Pairing with the shipping Mac, Android and Windows apps: the UI tests pair with scripted peers that speak the
   same protocol through the same shared client, and the shared client has paired with the Android app before
