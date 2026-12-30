@@ -6,7 +6,7 @@ no account.
 | Device | What you need | File |
 | --- | --- | --- |
 | Android phone or tablet | Android 8.0 or later, 64-bit | name ends in `-Android.apk` |
-| Mac | macOS 13 or later, Apple silicon | name ends in `-macOS.dmg` |
+| Mac | macOS 13.3 or later, Apple silicon | name ends in `-macOS.dmg` |
 | Windows PC | Windows 10 version 2004 or later, or Windows 11 | `-windows-x64-setup.exe`, or `-windows-arm64-setup.exe` for an Arm PC |
 | Linux computer | Ubuntu 24.04, Debian 13, Fedora 40 or anything newer | `-linux-x86_64` or `-linux-aarch64`, as `.deb` or `.rpm` |
 | Server or terminal | Linux or macOS | the [`bridgey` command](#the-bridgey-command) |

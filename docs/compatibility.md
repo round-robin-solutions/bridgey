@@ -33,7 +33,7 @@ Android would and opens it again. All seven versions passed, with no crash and n
 
 ### Macs
 
-The app needs macOS 13 or later and Apple silicon (M1 or later).
+The app needs macOS 13.3 or later and Apple silicon (M1 or later).
 
 | Mac | Status | Details |
 | --- | --- | --- |

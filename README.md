@@ -59,7 +59,7 @@ in the [install guide](docs/install.md).
 | Device | Needs | Install |
 | --- | --- | --- |
 | Android | Android 8 or later, 64-bit | Download the `.apk` and open it, or use Obtainium (below) |
-| Mac | macOS 13 or later, Apple silicon | `brew install --cask round-robin-solutions/tap/bridgey-rr`, or the `.dmg` |
+| Mac | macOS 13.3 or later, Apple silicon | `brew install --cask round-robin-solutions/tap/bridgey-rr`, or the `.dmg` |
 | Windows | Windows 10 version 2004 or later, x64 or Arm64 | Run the `-setup.exe` for your processor |
 | Linux | Ubuntu 24.04, Debian 13, Fedora 40 or newer, x86_64 or aarch64 | Install the `.deb` or `.rpm` |
 | `bridgey` command | macOS or Linux | See [install the command](docs/cli-machines.md#install) |

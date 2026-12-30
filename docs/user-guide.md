@@ -59,7 +59,7 @@ the phone:
 ### Mac
 
 Run `brew install --cask round-robin-solutions/tap/bridgey-rr`, or use the file ending in `-macOS.dmg`. The DMG needs
-[an extra step the first time](install.md#with-the-dmg), because the app is not notarised by Apple. Bridgey needs macOS 13
+[an extra step the first time](install.md#with-the-dmg), because the app is not notarised by Apple. Bridgey needs macOS 13.3
 or later and a Mac with Apple silicon.
 
 ### Windows and Linux
