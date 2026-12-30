@@ -91,6 +91,17 @@ final class PanelTests: XCTestCase {
         XCTAssertEqual(height(3_000), natural, accuracy: 1, "with room for everything it is as tall as before")
     }
 
+    /// The bug: a guest's file or text on its own opened no cards, so nobody could accept it.
+    func testAGuestsFileOrTextShowsWithNothingElseGoingOn() {
+        var model = PanelModel()
+        XCTAssertFalse(model.hasLiveCards)
+        model.guestAsks = [GuestAsk(id: "1", deviceID: "g", deviceName: "Guest", name: "a.txt", size: 1)]
+        XCTAssertTrue(model.hasLiveCards)
+        model.guestAsks = []
+        model.guestText = GuestText(id: "2", deviceID: "g", deviceName: "Guest", text: "Hello")
+        XCTAssertTrue(model.hasLiveCards)
+    }
+
     // MARK: Layout
 
     func testTheDockHasOnlyWhatCanBeUsed() {
