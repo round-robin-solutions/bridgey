@@ -25,8 +25,8 @@ const DELETION_MARGIN_S: i64 = 5;
 const JUST_SIGNED_IN_S: i64 = 600;
 /// To ask for approval, or to make a first box: within the hour, because a request that expired is asked again.
 const NEWLY_SIGNED_IN_S: i64 = 3_600;
-/// Deleted boxes kept for one person. The ones that were in use longest stay, so making and deleting boxes cannot push
-/// out the real one.
+/// Deleted boxes kept for one person: the first one, and of all of them those that were in use longest. So making and
+/// deleting boxes cannot push out the real one, however young it was.
 const DELETED_KEPT: i64 = 3;
 
 const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("../migrations/0001_boxes.sql")), (2, include_str!("../migrations/0002_deleted_boxes.sql"))];
@@ -477,7 +477,8 @@ async fn set_aside(tx: &Transaction<'_>, subject: &str) -> Result<(), Refusal> {
     tx.execute("delete from account where subject = $1", &[&subject]).await?;
     tx.execute(
         "delete from deleted_box where subject = $1 and id not in (
-             select id from deleted_box where subject = $1 order by deleted_at - created_at desc, id limit $2)",
+             (select id from deleted_box where subject = $1 and deleted_at > now() - interval '7 days' order by id limit 1)
+             union (select id from deleted_box where subject = $1 order by deleted_at - created_at desc, id limit $2))",
         &[&subject, &DELETED_KEPT],
     )
     .await?;

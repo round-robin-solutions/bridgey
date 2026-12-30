@@ -2592,6 +2592,7 @@ Only on a guest link, for a files.offer: the receiver is asking its person, who 
 - `version`: integer, 1
 - `via`: account | tailscale
 - `again`: optional boolean: the sender has started a new list and asks a device of the old one. Taken by a listed device only from one on the same list
+- `list`: with again: base64url ID of the new list. After a no the receiver ignores the same one for good and any other by this device for a day
 
 A listed device asks a device it is already paired with to join its list. The one kind here that is sent to, and taken by, a device that does not show the key: older versions ignore it. The device shows a question and answers with account.join after a yes; nothing is signed before that.
 
@@ -2621,6 +2622,7 @@ Read only from the device the receiver joins through, or one it named as a helpe
 - `version`: integer, 1
 - `list`: base64url, 32 bytes: the list's ID
 - `state`: base64url digest of every entry: two lists are the same exactly when these are
+- `me`: base64url, the sender's own membership: a stolen device can name another one under the same device ID and key
 - `lock`: optional {by, key, sig}: which box key is in force, signed by a listed device for the devices that are off now, or null
 - `key`: base64url ID of the box key the sender holds, or null
 - `data`: base64url digest of the settings and own data the sender holds
@@ -2633,7 +2635,7 @@ Read only from the device the receiver joins through, or one it named as a helpe
 
 Answered by `account.list`, `account.key`.
 
-Only between listed devices, and to a device that joins. The receiver checks every entry and record itself and drops what does not count. Sent without entries when two listed devices connect, before other features start. A device that is off the list gets one with who is off and who signed that, and nothing it sends is read.
+Only between listed devices, and to a device that joins. The receiver checks every entry and record itself and drops what does not count. Sent without entries when two listed devices connect, before other features start. A device that is off the list gets one with its own removal and who signed that, and nothing it sends is read.
 
 `account.key`
 

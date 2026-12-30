@@ -754,6 +754,29 @@ async fn a_deleted_box_comes_back_for_seven_days() {
     assert_eq!(s.count("select (select count(*) from deleted_box) + (select count(*) from deleted_version) + (select count(*) from deleted_writer)").await, 0);
 }
 
+/// The box is an hour old. A stolen, listed device with an old sign-in deletes it, and then boxes of its own that each stayed
+/// for a day.
+#[tokio::test]
+async fn a_young_box_is_not_pushed_out() {
+    let s = Service::start().await;
+    let (anna, old) = (s.realm.token("anna"), s.realm.signed_in("anna", 600));
+    let (mac, thief) = (Device::new(), Device::new());
+    let real = s.first_box(&anna, &[&mac, &thief]).await;
+    s.sql("update account set created_at = now() - interval '1 hour'").await;
+    let mut revision = real.clone();
+    for n in 0..5u8 {
+        assert_eq!(s.signed("DELETE", "/v1/account", &old, &thief, Some(json!({ "revision": revision }))).await.0, 204);
+        s.sql("update deletion set deleted_at = deleted_at - interval '2 minutes'").await;
+        let (status, made) = s.write(&old, &thief, &content(None, &[n], &[&thief])).await;
+        assert_eq!(status, 200, "{made}");
+        revision = made["revision"].as_str().unwrap().into();
+        s.sql("update account set created_at = created_at - interval '1 day'; update deleted_box set created_at = created_at - interval '1 day', deleted_at = deleted_at - interval '1 day'").await;
+    }
+    let kept = s.call("GET", "/v1/box/deleted", &anna, None).await.1;
+    assert!(kept.to_string().contains(&real) && kept["boxes"].as_array().unwrap().len() <= 4);
+    assert_eq!(s.signed("POST", &format!("/v1/box/deleted/{real}/restore"), &anna, &mac, None).await.0, 200);
+}
+
 #[tokio::test]
 async fn a_token_that_does_not_say_when_is_never_recent() {
     let s = Service::start().await;

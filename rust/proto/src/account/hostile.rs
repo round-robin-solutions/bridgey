@@ -90,6 +90,13 @@ fn offer(list: &mut List, some: &[Entry]) -> Result<Relation, Fault> {
     list.merge(&blob)
 }
 
+/// The last root alone.
+fn list_root(list: &List) -> Vec<u8> {
+    let mut out = vec![];
+    list.root().encode(&mut out);
+    out
+}
+
 /// How many bytes the entries after the roots take.
 fn entries_of(list: &List) -> usize {
     let all = list.encode();
@@ -162,7 +169,12 @@ struct Cast {
 fn cast() -> &'static Cast {
     static CAST: OnceLock<Cast> = OnceLock::new();
     CAST.get_or_init(|| {
-        let all: Vec<Who> = (1..=12).map(|n| Who::new(n, Platform::ALL[usize::from(n) % 5])).collect();
+        let mut all: Vec<Who> = (1..=12).map(|n| Who::new(n, Platform::ALL[usize::from(n) % 5])).collect();
+        // The last ones claim the ID of a device that is there from early on, one of them with that device's identity key too.
+        for (twin, of) in [(9, 0), (10, 1), (11, 1)] {
+            all[twin].device.id = all[of].device.id;
+            all[twin].id = all[twin].device.member();
+        }
         let computers = all.iter().filter(|w| w.device.platform.computer()).map(|w| w.id).collect();
         Cast { all, computers, keys: [RecoveryKey::from_bytes([1; 16]), RecoveryKey::from_bytes([2; 16])] }
     })
@@ -393,6 +405,12 @@ fn history(seed: u64) -> Result<(), String> {
     restarts(&mut taken, &c.keys[1], &c.keys[1], thief, &[]);
     if one.clone().merge(&taken.encode()) != Err(Fault::Invalid) && one.clone().merge(&taken.encode()) != Err(Fault::OtherList) {
         return Err("a list was started again without its recovery key".into());
+    }
+    // The same with nothing but the new root, so that no root before it speaks against it.
+    let lone = |taken: &List| [&one.first[..], &list_root(taken)].concat();
+    let mut hears = one.clone();
+    if hears.merge(&lone(&taken)).is_ok() || hears.digest() != one.digest() {
+        return Err("a list was started again by a root that came alone".into());
     }
     let keep: Vec<&Who> = who.iter().filter(|_| dice.one_in(3)).collect();
     let mut clean = copies[&honest[0]].clone();
@@ -805,7 +823,7 @@ fn the_notice_for_a_removed_device_says_only_who_is_off() {
     let mut theirs = list.clone();
     list.put(a.removes(&root, &b, &[]));
     list.put(a.adds(&root, &Who::new(7, Platform::Windows), false));
-    let notice = list.notice();
+    let notice = list.notice(None);
     assert!(!notice.windows(8).any(|w| w == b"Device 7"));
     theirs.merge(&notice).unwrap();
     assert!(!on(&theirs).contains(&b.id));

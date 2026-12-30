@@ -326,23 +326,23 @@ the calls to the service that keeps the box, and the screens.
 | `restore.cancel` | | Forgets a restore whose box was not written |
 | `invite.paired` **lock** | `device`, `restricted` | `send` |
 | `invite.answer` | `device`, `yes` | `send` |
-| `remove` **lock** | `deviceId`, `keep?`: IDs | `send`, `trust`. Without `keep`, when it brought others: `ok: false`, `error: "brought"`, `devices: [{deviceId, name, platform, addedAt, needed?}]`, and nothing has happened. Ask, then send the ones that stay as `keep`, or `[]`. `needed` ones stay anyway |
+| `remove` **lock** | `deviceId`, or `entry` for one of `trust.doubles`; `keep?`: device IDs | `send`, `trust`. Without `keep`, when it brought others: `ok: false`, `error: "brought"`, `devices: [{deviceId, name, platform, addedAt, needed?}]`, and nothing has happened. Ask, then send the ones that stay as `keep`, or `[]`. `needed` ones stay anyway |
 | `request.make` | `link` | `offer` for the service's `POST /v1/approvals`. Refuses a link that carries a name |
 | `request.read` | `offer` | `link`, `platform`, `expiresAt`, or `invalid`, `expired` |
 | `leave` | | `send` |
-| `restore` **lock** with `accept` | `recoveryKey`, `box?`, `revision?`, `keep?`: IDs, `clean?`, `accept?` | `devices`, `removed`, `lastChange`; with `accept`: `write`, `trust`. `keep` or `clean` starts the list again with those devices or none, also ones from `removed`, and answers a new `recoveryKey`. They need no `box` on a device that is on the list or came off it in the last 30 days |
+| `restore` **lock** with `accept` | `recoveryKey`, `box?`, `revision?`, `keep?`: `entry` values, `clean?`, `accept?` | `devices`, `removed`, `doubles`, `lastChange`; with `accept`: `write`, `trust`. `keep` or `clean` starts the list again with those devices or none, also ones from `removed`, and answers a new `recoveryKey`. They need no `box` on a device that is on the list or came off it in the last 30 days |
 | `settings.put` | `values`: `{key: value}`, changed by the person here | `send`. The core sets time and version and signs |
 | `settings.check` | `key`, `record` | `counts`, and `deviceId` and `name` of the signer |
 | `pair.secret` | `deviceId` | `pairSecret` (standard base64) for a listed device: use it for Connect anywhere with a device that has no pair secret yet, so two listed devices that never met can find each other. Never log it |
 | `signer` | `entry` | `listed`; with `true` also `deviceId`, `name`: that membership is on the list now |
 | `own.put` | `data` | `send` |
 | `data` | | `settings` (records that count, with `deviceId`), `own` by device ID; `pending: true` on a device that has just joined, until the others' settings have come: settings sync waits for them |
-| `box.read` | the service's whole answer: `box`, `revision`, `writers`, `recoveryWriter` | `relation`, `rolledBack`, `write`, `trust`, `news` |
+| `box.read` | the service's whole answer: `box`, `revision`, `writers`, `recoveryWriter` | `relation`, `rolledBack`, `write`, `trust`, `news`; or `earlier: true` and `call` for the box of the list this device left by starting again (`status.startedAgain`): send `call` to delete it |
 | `box.write` | | `write`: `{body, writer, signature}` for the service's `PUT`, exactly as given |
 | `box.wrote` | `revision` | |
 | `box.call` | `method`, `path` (starts `/v1/`), `body?`, `recoveryKey?` | `writer`, `signature` (base64url) for a call only listed devices may make. `body` exactly as sent |
 | `box.none` | | The service answered `no_box`: `lost: true` if there was one before, with `box_lost` |
-| `box.deleted` | `boxes`: as `GET /v1/box/deleted` answers, `recoveryKey?`; or `no`: a revision | `found`: null, or `{revision, writtenAt, deletedAt, keptUntil, devices: [names], call: {method, path, body, writer, signature}}`, the newest that was this list's. Ask the person, then send `call` as it is. `no` remembers that they said no |
+| `box.deleted` | `boxes`: as `GET /v1/box/deleted` answers, `recoveryKey?`; or `no`: a revision | `found`: null, or `{revision, writtenAt, deletedAt, keptUntil, devices: [names], call: {method, path, body, writer, signature}}`, the newest that was this list's. With `asked` `{deviceId, name}` while a "Join?" is open. Ask the person, then send `call` as it is. `no` remembers that they said no |
 | `box.gone` | | Only after the person said to make a new box where the service answers `no_box`: the next `box.write` has `previous: null` |
 | `export` | | `copy`: readable JSON for Save a copy. No keys |
 
@@ -353,7 +353,7 @@ person's other devices on this computer's Tailscale and answers with the event o
 
 **When the box is gone or somebody else's.** Whoever steals a listed device can delete the box and make another. So on `box_lost` (`no_box` comes from the app: op `box.none`), and each time the app opens while that has not been settled: `GET /v1/box/deleted`, then `box.deleted` with the answer.
 With `found`, ask: "Your Bridgey box was deleted on 3 January. Put it back?" with the devices in it. **Never by itself, and never make a new box instead.** Yes: ask for the sign-in again if the service says `sign_in_again`, send `call`, read the box, and show the device list so that the person can remove the
-one that did it. No: `box.deleted` with `no`. Without `found`: after `no_box` offer to make a new one (`box.gone`), after the others say nothing. While a listed device is asking this one to a new list (`invited` with `again`), nothing is found: that is why the box went, and that question comes first.
+one that did it. No: `box.deleted` with `no`. Without `found`: after `no_box` offer to make a new one (`box.gone`), after the others say nothing. While a listed device is asking this one to a new list (`invited` with `again`), that may be why the box went: the answer then has `asked` `{deviceId, name}`. Show the question first and the offer under it. A stolen device can ask too, so the question never hides the offer.
 
 Signing out of the account keeps the list: stop reading and writing the box, and call nothing here. `remove` takes another device
 off and `leave` this one. A device that was removed can be paired again by code; that pairing stays, for this device alone.
@@ -369,11 +369,12 @@ Events have the kind `Account` (55): `name` is the change, `text` its JSON.
 | `join_request` | A device asks to join after pairing: `{deviceId, name, platform, via}`. Answer with `approve` |
 | `invited` | An already paired device offers its list. Answer with `invite.answer`. With `again: true` a device of the present list started a new one: a yes leaves this list for it |
 | `joined` | This device got its answer: `{scope, waiting, deviceId?}`, with the approver's ID for `device`. With `again: true` it had come off, and a list started again with the recovery key names it |
-| `added`, `removed` | Any change of who is listed, made here or elsewhere: `{deviceId, name, entry, by, here}`. `removed` comes after the records it signs again are ready |
+| `added`, `removed` | Any change of who is listed, made here or elsewhere: `{deviceId, name, entry, by, here}`. `removed` comes after the records it signs again are ready. `removed` has `left: true` and `brought: [{deviceId, name}]` when a device took itself off |
 | `approved` | A queued `approve` ran: `{deviceId, scope, waiting, error?}` |
 | `declined`, `expired` | Not me on the other device, or no answer in 10 minutes. The state is `off` again |
 | `restarted` | A listed device started the list again with the recovery key, and this one is still on it: `{by}`. The recovery key is another one now |
 | `reset`, `conflict` | See protocol.md |
+| `same_id` | A second device claims the ID of one on the list: `{deviceId, name, entry, by, byName}`, once each. It is not trusted, and is in `trust.doubles` |
 | `box_lost` | The box at the service is not this list's any more: `{why}`, one of `no_box`, `recovery_writer`, `writers` (somebody deleted it and made another), `not_listed`, `other_list`, `cannot_open` (that, or this device came off). Look for deleted boxes, see below |
 | `write` | The box is out of date: `box.write`, then `PUT` |
 | `not_checked` | This computer's Tailscale did not confirm a waiting device: `{deviceId, error}`. Shown only if the person is looking at that device |

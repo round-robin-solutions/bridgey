@@ -39,10 +39,36 @@
     "dropped": [],
     "repaired": [],
     "seats": {
-      "01010101-0101-4101-8101-010101010101": "uaIeYvEq53b_NKy6SldnMZeBIWco25Mg2TWaSpjL7t4",
-      "02020202-0202-4202-8202-020202020202": "vzH1NFQAD5ZX5RQ145rCNysZe1FAftm59K_ZJunY2FY",
-      "03030303-0303-4303-8303-030303030303": "hqTrR5UkBu6rrTHda51aQj6PSTzwuMHpff_JzmP3GsA"
+      "01010101-0101-4101-8101-010101010101": {
+        "key": "BF0IH/BgcwGA1lIRiG2zYaoyVCmVMVLRkl0iNuG1OYe7B44IlWHCvJ26scPTgOfkNhDAYptGdXvVv+kA3O2ddsc=",
+        "member": "uaIeYvEq53b_NKy6SldnMZeBIWco25Mg2TWaSpjL7t4",
+        "name": "Office Mac",
+        "at": 1800000000000,
+        "by": null,
+        "byName": null,
+        "via": "start"
+      },
+      "02020202-0202-4202-8202-020202020202": {
+        "key": "BBCSiEXNrQ2v+9AP6W6SwSbA4WLnoQkelLB1squj7SJzhwR6XfCLpOB358GUoNFyzperHGtgdHDuW53Bx1DrlLY=",
+        "member": "vzH1NFQAD5ZX5RQ145rCNysZe1FAftm59K_ZJunY2FY",
+        "name": "Phone",
+        "at": 1800000000000,
+        "by": "uaIeYvEq53b_NKy6SldnMZeBIWco25Mg2TWaSpjL7t4",
+        "byName": "Office Mac",
+        "via": "account"
+      },
+      "03030303-0303-4303-8303-030303030303": {
+        "key": "BPhpUrQ6nvuJgmA/ORL7VoabfX1XrhtRQo2D4LQGDoSJUDvIQBVMH/a3ghWZPQuF6tLxAWQQLMXW3hwH63gwIq4=",
+        "member": "hqTrR5UkBu6rrTHda51aQj6PSTzwuMHpff_JzmP3GsA",
+        "name": "Study PC",
+        "at": 1800000000000,
+        "by": "uaIeYvEq53b_NKy6SldnMZeBIWco25Mg2TWaSpjL7t4",
+        "byName": "Office Mac",
+        "via": "account"
+      }
     },
+    "doubles": [],
+    "refused": {},
     "last": null,
     "pieces": null,
     "writer": null,

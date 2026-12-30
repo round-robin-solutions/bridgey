@@ -21,6 +21,10 @@ pub const KEEP_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 pub const TOLD_MS: u64 = 60 * 60 * 1000;
 /// A device that asked to join gives up after this long without an answer, as an invite does.
 pub const JOIN_MS: u64 = 10 * 60 * 1000;
+/// Device IDs remembered with their keys. Full, it learns no more, so that a flood cannot push out the ones it knows.
+const MAX_SEATS: usize = 256;
+/// After a No to a list started again, the same device can ask about another one after this long.
+pub const ASK_MS: u64 = 24 * 60 * 60 * 1000;
 /// Devices to drop that are remembered.
 const MAX_DROPPED: usize = 128;
 /// Settings and own data go out in messages of about this size.
@@ -101,6 +105,9 @@ struct Invited {
     via: String,
     #[serde(default)]
     again: bool,
+    /// With `again`, on the device that is asked: which list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    list: Option<String>,
 }
 
 /// What the box at the service held when this device last read or wrote it.
@@ -124,10 +131,33 @@ struct Server {
 struct Dropped {
     peer: Peer,
     removal: String,
+    /// The membership whose removal took it off: its own or that of the one that brought it. And on which root.
+    #[serde(default)]
+    cause: Option<String>,
+    #[serde(default)]
+    root: String,
     at: u64,
     /// When it was last told. It is let in for that and nothing else, so not again for an hour.
     #[serde(default)]
     told: u64,
+}
+
+/// Whom this device knows by an ID. An ID and its key are made together and never part, so another key under the same ID is
+/// somebody else, whatever a list says.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Seat {
+    key: String,
+    member: String,
+    /// A person compared its code here, or it has been connected with this key. Only seen on a list, it is whoever came first,
+    /// and that can be a stolen device's word that was faster.
+    sure: bool,
+    /// As first seen here. Nobody but the device itself changes what is shown of it.
+    name: String,
+    at: u64,
+    by: Option<String>,
+    by_name: Option<String>,
+    via: String,
 }
 
 /// What this device had when it came off the list, for a while: the recovery key can start again from it, and so can a
@@ -142,6 +172,14 @@ struct Last {
     tailscale: bool,
     settings: Settings,
     own: Owns,
+}
+
+/// The list this device left behind when it started again without the recovery key, for as long as the service has its box.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Earlier {
+    list: String,
+    seed: String,
+    keys: Vec<String>,
 }
 
 /// The pieces of a list that have come so far.
@@ -186,9 +224,14 @@ struct State {
     dropped: Vec<Dropped>,
     /// Memberships whose removal a person here answered by pairing the device again.
     repaired: Vec<String>,
-    /// Which membership holds each device ID here. Another one with the same ID does not take its place.
-    seats: BTreeMap<String, String>,
+    /// By device ID.
+    seats: BTreeMap<String, Seat>,
+    /// Second claims to an ID that the person has been told of.
+    doubles: Vec<String>,
+    /// Lists started again that the person said no to, by the device that asked: which, and when.
+    refused: BTreeMap<String, (String, u64)>,
     last: Option<Last>,
+    earlier: Option<Earlier>,
     pieces: Option<Pieces>,
     /// The write key of the recovery key before this one, until the service has a box that names the new one.
     writer: Option<String>,
@@ -220,6 +263,7 @@ struct Engine<'a> {
     from: Option<Peer>,
     /// Taken off by starting again, before anything of it is on the list here.
     struck: Vec<(Id, Device)>,
+    own_member: std::cell::RefCell<Option<(String, Id)>>,
 }
 
 fn id_text(id: &Id) -> String {
@@ -288,6 +332,7 @@ impl<'a> Engine<'a> {
             own_changed: vec![],
             from: None,
             struck: vec![],
+            own_member: Default::default(),
         })
     }
 
@@ -385,29 +430,114 @@ impl<'a> Engine<'a> {
 
     // MARK: what everything uses
 
-    /// The list as this device goes by it. A device ID has one place: whoever had it first here keeps it.
+    /// The list as this device goes by it: one device for each ID.
     fn view(&self) -> View {
-        let Some(list) = self.list.as_ref().filter(|_| self.st.mode == Mode::On) else { return View::default() };
+        self.sorted().0
+    }
+
+    /// The list, and the memberships that only claim an ID. An ID belongs to the key this device knows it with; where it knows
+    /// none, to the first device of the list, then to the only one there is. Where two are left, to neither.
+    fn sorted(&self) -> (View, Vec<Member>) {
+        let Some(list) = self.list.as_ref().filter(|_| self.st.mode == Mode::On) else { return Default::default() };
         let mut view = list.view();
-        let me = self.mine();
-        let mut seats: BTreeMap<[u8; 16], Id> = BTreeMap::new();
+        let (me, root) = (self.mine(), list.root().fields.device().map(Device::member));
+        let mut holders: BTreeMap<[u8; 16], Option<Id>> = BTreeMap::new();
         for m in &view.members {
-            let held = Some(m.id) == me || self.st.seats.get(&uuid_text(&m.device.id)) == Some(&id_text(&m.id));
-            if held || !seats.contains_key(&m.device.id) {
-                seats.insert(m.device.id, m.id);
-            }
+            let all: Vec<&Member> = view.members.iter().filter(|o| o.device.id == m.device.id).collect();
+            holders.entry(m.device.id).or_insert_with(|| self.holder(&all, me, root));
         }
-        if let Some(me) = me.filter(|me| view.member(me).is_some()) {
-            seats.insert(self.me.parts().expect("checked when opened").0, me);
+        let mut doubles: Vec<Member> = vec![];
+        let mut only = |list: &mut Vec<Member>, holds: &dyn Fn(&Member) -> bool| {
+            let (stay, other) = std::mem::take(list).into_iter().partition(|m| holds(m));
+            *list = stay;
+            doubles.extend::<Vec<Member>>(other);
+        };
+        only(&mut view.members, &|m| holders.get(&m.device.id) == Some(&Some(m.id)));
+        let waiting = view.waiting.clone();
+        only(&mut view.waiting, &|m| {
+            let all: Vec<&Member> = waiting.iter().filter(|o| o.device.id == m.device.id).collect();
+            !holders.contains_key(&m.device.id) && self.holder(&all, me, root) == Some(m.id)
+        });
+        for m in view.members.iter_mut().chain(&mut view.waiting).chain(&mut doubles) {
+            self.known(m, &self.st.own);
         }
-        view.members.retain(|m| seats.get(&m.device.id) == Some(&m.id));
-        view.waiting.retain(|m| !seats.contains_key(&m.device.id));
-        view
+        (view, doubles)
+    }
+
+    fn holder(&self, all: &[&Member], me: Option<Id>, root: Option<Id>) -> Option<Id> {
+        let has = |id: Option<Id>| id.filter(|id| all.iter().any(|m| m.id == *id));
+        let first = all.first()?;
+        if has(me).is_some() {
+            return me;
+        }
+        let only = |all: Vec<&&Member>| if all.len() == 1 { Some(all[0].id) } else { None };
+        let Some(seat) = self.st.seats.get(&uuid_text(&first.device.id)) else { return has(root).or_else(|| only(all.iter().collect())) };
+        let held = has(id_read(&seat.member));
+        if seat.sure {
+            return held.or_else(|| only(all.iter().filter(|m| b64::std_encode(&m.device.key) == seat.key).collect()));
+        }
+        has(root).or(held).or_else(|| only(all.iter().collect()))
+    }
+
+    /// What is shown of a device: the name it signed itself, else what this device first saw. An `add` is somebody else's word.
+    fn known(&self, m: &mut Member, own: &Owns) {
+        if let Some(seat) = self.st.seats.get(&uuid_text(&m.device.id)).filter(|s| s.member == id_text(&m.id) && !s.via.is_empty()) {
+            m.device.name = seat.name.clone();
+            m.at = seat.at;
+            m.by = seat.by.as_deref().and_then(id_read);
+            m.via = match seat.via.as_str() {
+                "start" => Via::Start,
+                "tailscale" => Via::Tailscale,
+                "recovery" => Via::Recovery,
+                _ => Via::Account,
+            };
+        }
+        if let Some(name) = own_name(own, &m.id) {
+            m.device.name = name;
+        }
+    }
+
+    /// A person compared this device's code: the ID is its.
+    fn seat(&mut self, peer: &Peer) {
+        let seat = self.st.seats.entry(peer.device_id.clone()).or_default();
+        if seat.key != peer.key {
+            *seat = Seat { key: peer.key.clone(), ..Seat::default() };
+        }
+        seat.sure = true;
+    }
+
+    /// A listed device is on a connection, which proves its key. `me`: which of its memberships it says is its own.
+    fn met(&mut self, peer: &Peer, me: Option<Id>) {
+        let view = self.view();
+        let Some(m) = self.listed(&view, peer) else { return };
+        self.learn(&view);
+        let real = me.filter(|me| self.list.as_ref().is_some_and(|l| l.view().member(me).is_some_and(|r| r.device.is(&m.device.id, &m.device.key))));
+        let Some(seat) = self.st.seats.get_mut(&peer.device_id).filter(|s| s.key == peer.key) else { return };
+        seat.sure = true;
+        if let Some(real) = real.map(|r| id_text(&r)).filter(|r| *r != seat.member) {
+            *seat = Seat { key: peer.key.clone(), member: real, sure: true, ..Seat::default() };
+        }
+    }
+
+    /// Every ID on the list is somebody's, as far as this device can tell.
+    fn settled(&self) -> bool {
+        let (view, doubles) = self.sorted();
+        doubles.iter().all(|d| view.members.iter().chain(&view.waiting).any(|m| m.device.id == d.device.id) || self.stranger(&Peer::of(&d.device)))
+    }
+
+    /// Somebody else holds this ID here.
+    fn stranger(&self, peer: &Peer) -> bool {
+        self.st.seats.get(&peer.device_id).is_some_and(|s| s.sure && s.key != peer.key)
     }
 
     /// This device's membership, once it has made its keys.
     fn mine(&self) -> Option<Id> {
-        Some(self.my_device(&self.keys().ok()?).ok()?.member())
+        // Worked out once for each seed: it takes three key pairs, and every step asks.
+        let mut own = self.own_member.borrow_mut();
+        if own.as_ref().is_none_or(|(seed, _)| *seed != self.st.seed) {
+            *own = Some((self.st.seed.clone(), self.my_device(&self.keys().ok()?).ok()?.member()));
+        }
+        own.as_ref().map(|(_, id)| *id)
     }
 
     /// This device's own place on the list.
@@ -504,6 +634,7 @@ impl<'a> Engine<'a> {
             "version": 1,
             "list": id_text(&list.first),
             "state": id_text(&list.digest()),
+            "me": self.mine().map(|m| id_text(&m)),
             "lock": self.lock(view),
             "key": self.box_key(view).map(|k| id_text(&key_id(&k))),
             "data": data::digest(&self.st.settings, &self.st.own),
@@ -534,9 +665,14 @@ impl<'a> Engine<'a> {
     fn send_notice(&mut self, to: &str) {
         let now = self.now;
         self.st.dropped.iter_mut().filter(|d| d.peer.device_id == to).for_each(|d| d.told = now);
+        let Some(d) = self.st.dropped.iter().rev().find(|d| d.peer.device_id == to).cloned() else { return };
         let list = self.list.as_ref().expect("on");
         let body = json!({"version": 1, "list": id_text(&list.first), "state": id_text(&list.digest()), "answer": true});
-        let blob = list.notice();
+        let cause = d.cause.as_deref().and_then(id_read);
+        // Started again since: the new root says it. Else what took it off, if that is still there to show.
+        let off = list.view().removed;
+        let shows = d.root != id_text(&list.root().id) || cause.is_some_and(|c| off.iter().any(|(m, _)| *m == c));
+        let blob = list.notice(if shows { Some(cause.as_ref().unwrap_or(&[0; 32])) } else { None });
         self.send_pieces(to, body, &blob);
     }
 
@@ -597,7 +733,9 @@ impl<'a> Engine<'a> {
             (Mode::Removed | Mode::Reset, Some(list)) => Some(Last { at: self.now, seed: was.seed, list, keys: was.keys, tailscale: was.tailscale, settings: was.settings, own: was.own }),
             _ => None,
         };
-        self.st = State { version: STATE_VERSION, mode, dropped: was.dropped, repaired: was.repaired, last, ..State::default() };
+        // Whose an ID is stays true whatever list this device is on. A device that joins learns it afresh.
+        let seats = if matches!(mode, Mode::Off | Mode::Joining) { BTreeMap::new() } else { was.seats };
+        self.st = State { version: STATE_VERSION, mode, dropped: was.dropped, repaired: was.repaired, last, seats, ..State::default() };
     }
 
     fn via(&mut self, cmd: &Value) -> Result<(), Fault> {
@@ -668,9 +806,12 @@ impl<'a> Engine<'a> {
             return Ok(());
         }
         let me = self.on()?.id;
+        // From the second time on, the box is still that of the list before all of them.
+        let first = id_text(&self.list()?.first);
+        let earlier = self.st.earlier.take().or_else(|| self.st.account.then(|| Earlier { list: first, seed: self.st.seed.clone(), keys: self.st.keys.clone() }));
         let (settings, own, tailscale) = (std::mem::take(&mut self.st.settings), self.st.own.get(&id_text(&me)).cloned(), self.st.tailscale);
         self.wipe(Mode::On);
-        self.st.tailscale = tailscale;
+        (self.st.tailscale, self.st.earlier) = (tailscale, earlier);
         let new = RecoveryKey::new(self.io);
         self.first_root(Some(new))?;
         self.st.settings = settings;
@@ -734,6 +875,7 @@ impl<'a> Engine<'a> {
 
     /// A person just compared the code with a device: an earlier removal is not applied to it any more. The next one is.
     fn paired(&mut self, peer: Peer) -> Result<(), Fault> {
+        self.seat(&peer);
         let (id, key) = peer.parts()?;
         let off = self.view().removed.into_iter().filter(|(_, d)| d.is(&id, &key)).map(|(m, _)| id_text(&m));
         let mut again: Vec<String> = self.st.dropped.iter().filter(|d| d.peer == peer).map(|d| d.removal.clone()).chain(off).collect();
@@ -762,6 +904,7 @@ impl<'a> Engine<'a> {
             "account.join",
             json!({"version": 1, "via": via, "platform": self.platform.as_str(), "seal": b64::url_encode(&keys.seal), "write": b64::url_encode(&keys.write_public())}),
         );
+        self.seat(&peer);
         self.st.expect = Some(peer);
         Ok(())
     }
@@ -770,6 +913,9 @@ impl<'a> Engine<'a> {
         let peer = Peer::read(&cmd["device"])?;
         let invited = self.st.invited.remove(&peer.device_id).filter(|i| i.peer == peer).ok_or(Fault::UnknownDevice)?;
         if cmd["yes"] != true {
+            if let Some(list) = invited.list.filter(|_| invited.again) {
+                self.st.refused.insert(peer.device_id.clone(), (list, self.now));
+            }
             // So that it does not ask again every time the two meet.
             self.message(&peer.device_id, "account.joined", json!({"version": 1, "scope": "none"}));
             return Ok(());
@@ -831,16 +977,26 @@ impl<'a> Engine<'a> {
             // A device that joins again makes new keys. These are off for good.
             return Err(Fault::Invalid);
         }
-        let there: Vec<Id> = view.members.iter().chain(&view.waiting).filter(|m| m.device.id == id).map(|m| m.id).collect();
-        if !there.contains(&member) {
-            // The same device came back with new keys, or its ID with another identity: the old one goes first.
-            for old in there {
-                self.take_off(old, |_| true)?;
+        let there: Vec<Member> = view.members.iter().chain(&view.waiting).filter(|m| m.device.id == id).cloned().collect();
+        // One ID, one key. The old one is not taken off without a word, unless this device knows the new one as its owner.
+        if there.iter().any(|m| m.device.key != key) && self.st.seats.get(&join.peer.device_id).is_none_or(|s| !s.sure || s.key != join.peer.key) {
+            return Err(Fault::RemoveFirst);
+        }
+        let there: Vec<(Id, bool)> = there.iter().map(|m| (m.id, m.device.key == key)).collect();
+        self.seat(&join.peer);
+        if !there.iter().any(|(m, _)| *m == member) {
+            // The same device came back with new keys: the old one goes first, and what it brought stays.
+            for (old, same) in there {
+                self.take_off(old, |_| same)?;
             }
             self.list()?.room(Some(&me))?;
             // Without a recovery key there is no account, whatever the new device says, so nobody skips the check that way.
             let check = join.via != "account" || view.recovery.is_none();
             self.entry(Fields::Add { by: Some(me), device, check })?;
+        }
+        // Its keys came over the connection whose code was compared.
+        if let Some(seat) = self.st.seats.get_mut(&join.peer.device_id).filter(|s| s.member != id_text(&member)) {
+            *seat = Seat { key: seat.key.clone(), member: id_text(&member), sure: true, ..Seat::default() };
         }
         self.st.forgotten.retain(|t| *t != id_text(&member));
         self.st.joins.remove(&join.peer.device_id);
@@ -908,15 +1064,16 @@ impl<'a> Engine<'a> {
     fn invite(&mut self, peer: Peer, via: &str, name: &str, again: bool) {
         // Its name, as the person saw it when choosing it.
         self.st.joins.insert(peer.device_id.clone(), Join { peer: peer.clone(), platform: String::new(), seal: String::new(), write: String::new(), via: via.into(), name: Some(entry_name(name)) });
-        self.st.invited.insert(peer.device_id.clone(), Invited { peer: peer.clone(), via: via.into(), again });
+        self.st.invited.insert(peer.device_id.clone(), Invited { peer: peer.clone(), via: via.into(), again, list: None });
         self.send_invite(&peer);
     }
 
     fn send_invite(&mut self, peer: &Peer) {
         let Some(i) = self.st.invited.get(&peer.device_id).filter(|i| !(i.again && self.st.recovery_unsaved)) else { return };
         let mut body = json!({"version": 1, "via": i.via});
-        if i.again {
+        if let Some(list) = self.list.as_ref().filter(|_| i.again) {
             body["again"] = json!(true);
+            body["list"] = json!(id_text(&list.first));
         }
         self.message(&peer.device_id, "account.invite", body);
     }
@@ -955,18 +1112,26 @@ impl<'a> Engine<'a> {
     /// there, nothing is done and the answer lists them for the person.
     fn remove(&mut self, cmd: &Value) -> Result<Option<Value>, Fault> {
         let me = self.on()?.id;
-        let device_id = text(cmd, "deviceId");
-        let id = uuid_bytes(device_id).ok_or(Fault::Invalid)?;
-        if device_id.eq_ignore_ascii_case(&self.me.device_id) {
+        let view = self.list()?.view();
+        let all = || view.members.iter().chain(&view.waiting);
+        // One membership, for a second claim to an ID; or everything under an ID.
+        let there: Vec<Id> = if cmd["entry"].is_string() {
+            let entry = id_read(text(cmd, "entry")).ok_or(Fault::Invalid)?;
+            all().filter(|m| m.id == entry).map(|m| m.id).collect()
+        } else {
+            let id = uuid_bytes(text(cmd, "deviceId")).ok_or(Fault::Invalid)?;
+            if id == self.me.parts()?.0 {
+                return Err(Fault::Invalid);
+            }
+            all().filter(|m| m.device.id == id).map(|m| m.id).collect()
+        };
+        if there.contains(&me) {
             return Err(Fault::Invalid);
         }
         let ids: Option<Vec<[u8; 16]>> = match &cmd["keep"] {
             Value::Null => None,
             keep => Some(keep.as_array().ok_or(Fault::Invalid)?.iter().map(|k| k.as_str().and_then(uuid_bytes).ok_or(Fault::Invalid)).collect::<Result<_, _>>()?),
         };
-        // Everything with this ID, a second one that does not count here too.
-        let view = self.list()?.view();
-        let there: Vec<Id> = view.members.iter().chain(&view.waiting).filter(|m| m.device.id == id).map(|m| m.id).collect();
         if there.is_empty() {
             return Err(Fault::UnknownDevice);
         }
@@ -985,12 +1150,13 @@ impl<'a> Engine<'a> {
             falls.extend(rest);
             path.extend(own);
         }
-        falls.retain(|m| m.id != me && m.device.id != id);
+        falls.retain(|m| m.id != me && !there.contains(&m.id));
         // What the person knows of: a device that only took another one's ID goes without a question.
-        let known = self.view();
+        let (known, _) = self.sorted();
         needed.retain(|m| known.member(&m.id).is_some());
         let Some(ids) = ids.or_else(|| (!falls.iter().any(|m| known.member(&m.id).is_some())).then(Vec::new)) else {
             let show = |m: &Member, needed: bool| {
+                let m = known.member(&m.id).unwrap_or(m);
                 let mut v = json!({"deviceId": uuid_text(&m.device.id), "name": m.device.name, "platform": m.device.platform.as_str(), "addedAt": m.at});
                 if needed {
                     v["needed"] = json!(true);
@@ -1003,6 +1169,7 @@ impl<'a> Engine<'a> {
         let named = |m: &Member| ids.contains(&m.device.id) && known.members.iter().chain(&known.waiting).any(|k| k.id == m.id);
         let stays: Vec<Member> = falls.iter().filter(|m| named(m)).cloned().collect();
         path.extend(stays.iter().map(|m| m.id));
+        let gone: Vec<Peer> = all().filter(|m| there.contains(&m.id)).map(|m| Peer::of(&m.device)).collect();
         let mut off = there;
         off.extend(falls.iter().filter(|m| !named(m)).map(|m| m.id));
         for member in off {
@@ -1019,7 +1186,7 @@ impl<'a> Engine<'a> {
                 self.entry(Fields::Add { by: Some(me), device: m.device, check })?;
             }
         }
-        self.st.joins.remove(&device_id.to_ascii_lowercase());
+        self.st.joins.retain(|_, j| !gone.contains(&j.peer));
         Ok(None)
     }
 
@@ -1063,7 +1230,8 @@ impl<'a> Engine<'a> {
         let old = RecoveryKey::read(text(cmd, "recoveryKey"))?.keys();
         let accept = cmd["accept"] == true;
         // Who comes along to a clean list, this device apart. A device that was taken off can be one of them.
-        let keep: Vec<[u8; 16]> = cmd["keep"].as_array().into_iter().flatten().map(|k| k.as_str().and_then(uuid_bytes).ok_or(Fault::Invalid)).collect::<Result<_, _>>()?;
+        // By membership: a stolen device can put its own key under another one's ID.
+        let keep: Vec<Id> = cmd["keep"].as_array().into_iter().flatten().map(|k| k.as_str().and_then(id_read).ok_or(Fault::Invalid)).collect::<Result<_, _>>()?;
         let clean = cmd["clean"] == true || cmd["keep"].is_array();
         let contents = match cmd["box"].as_str() {
             Some(b) => Some(locked::open(&b64::url_decode(b).ok_or(Fault::Invalid)?, &old, &[]).map_err(|e| if e == Fault::NotListed { Fault::WrongKey } else { e })?),
@@ -1096,21 +1264,49 @@ impl<'a> Engine<'a> {
         if view.recovery.is_none_or(|r| r.sign != old.sign_public()) {
             return Err(Fault::WrongKey);
         }
-        let all: Vec<Value> = view.members.iter().map(|m| member_json(m, &view)).collect();
-        let off: Vec<Value> = view.removed.iter().filter(|(_, d)| !view.members.iter().any(|m| m.device.id == d.id)).map(|(_, d)| json!({"deviceId": uuid_text(&d.id), "name": d.name, "platform": d.platform.as_str()})).collect();
-        self.reply.insert("devices".into(), json!(all));
+        // Judged by the list as it was: a clean one may list none of the devices that signed these.
+        if let Some(c) = &contents {
+            data::merge_settings(&mut settings, &c.settings, &list.first, &view, self.now);
+            merge_own(&mut own, &c.own, &view, self.now);
+        }
+        // Everybody there is and was. What claims an ID this device knows with another key is shown apart.
+        let mine = self.me.clone();
+        let listed = view.members.iter().cloned().map(|m| (m, true));
+        let off = view.removed.iter().filter_map(|(id, _)| list.about(id)).map(|m| (m, false));
+        let mut rows: Vec<(Member, bool)> = listed.chain(off).filter(|(m, _)| Peer::of(&m.device) != mine).collect();
+        rows.iter_mut().for_each(|(m, _)| self.known(m, &own));
+        rows.sort_by_key(|(m, _)| (m.device.id, m.id));
+        let held = |m: &Member| self.st.seats.get(&uuid_text(&m.device.id)).is_some_and(|s| s.member == id_text(&m.id));
+        // Of the memberships one device had here, the one this device knows.
+        let earlier: Vec<Id> = rows.iter().filter(|(m, _)| !held(m) && rows.iter().any(|(o, _)| held(o) && o.device.is(&m.device.id, &m.device.key))).map(|(m, _)| m.id).collect();
+        rows.retain(|(m, _)| !earlier.contains(&m.id));
+        let (doubles, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(m, _)| self.stranger(&Peer::of(&m.device)) || uuid_text(&m.device.id) == mine.device_id);
+        let names = |t: &Id| rows.iter().chain(&doubles).find(|(m, _)| m.id == *t).map(|(m, _)| m.device.name.clone());
+        let show = |on: bool, of: &[(Member, bool)]| -> Vec<Value> {
+            of.iter()
+                .filter(|(_, listed)| *listed == on)
+                .map(|(m, _)| {
+                    let mut v = member_json(m, &view);
+                    v["addedByName"] = json!(m.by.as_ref().and_then(names));
+                    if rows.iter().any(|(o, _)| o.device.id == m.device.id && o.id != m.id) {
+                        v["same"] = json!(true);
+                    }
+                    v
+                })
+                .collect()
+        };
+        let (on, off) = (show(true, &rows), show(false, &rows));
+        let mut claims = show(true, &doubles);
+        claims.extend(show(false, &doubles));
+        self.reply.insert("devices".into(), json!(on));
         self.reply.insert("removed".into(), json!(off));
+        self.reply.insert("doubles".into(), json!(claims));
         self.reply.insert("lastChange".into(), json!(view.last_change));
         if !accept {
             return Ok(());
         }
         if !clean {
             self.free()?;
-        }
-        // Judged by the list as it was: a clean one may list none of the devices that signed these.
-        if let Some(c) = &contents {
-            data::merge_settings(&mut settings, &c.settings, &list.first, &view, self.now);
-            merge_own(&mut own, &c.own, &view, self.now);
         }
         let mut held = self.held();
         held.extend(self.st.last.iter().flat_map(|l| &l.keys).filter_map(|k| array32(k).ok()));
@@ -1125,10 +1321,12 @@ impl<'a> Engine<'a> {
         }
         if clean {
             let mut stay: Vec<(Device, bool)> = vec![];
-            for id in keep.iter().filter(|id| **id != device.id) {
-                let listed = view.members.iter().map(|m| &m.device).find(|d| d.id == *id);
-                let device = listed.or(view.removed.iter().map(|(_, d)| d).find(|d| d.id == *id)).ok_or(Fault::UnknownDevice)?;
-                stay.push((device.clone(), false));
+            for id in &keep {
+                let (m, _) = rows.iter().find(|(m, _)| m.id == *id).ok_or(Fault::UnknownDevice)?;
+                if stay.iter().any(|(d, _)| d.id == m.device.id) {
+                    return Err(Fault::Invalid);
+                }
+                stay.push((m.device.clone(), false));
             }
             let gone = view.members.iter().chain(&view.waiting).map(|m| (m.id, m.device.clone())).chain(view.removed.clone());
             self.struck.extend(gone.filter(|(_, d)| !d.is(&device.id, &device.key)));
@@ -1138,7 +1336,7 @@ impl<'a> Engine<'a> {
                 // This device is still on it under its old keys. Only a listed device takes one off.
                 return Err(Fault::RemoveFirst);
             }
-            let mut list = list;
+            let mut list = list.clone();
             list.room(None)?;
             let root = list.root().id;
             list.put(Entry::new(&root, self.now, Fields::Add { by: None, device, check: false }, |d| old.sign.sign(d).as_ref().to_vec()));
@@ -1169,6 +1367,10 @@ impl<'a> Engine<'a> {
         use ring::signature::KeyPair;
         self.on()?;
         let view = self.view();
+        // A box without one of the two that claim an ID would shut out the real one.
+        if !self.settled() {
+            return Err(Fault::RemoveFirst);
+        }
         // Only a list with an account has a box, and every box names the recovery key that can always write it.
         let recovery = b64::url_encode(&view.recovery.ok_or(Fault::Off)?.write);
         let key = self.box_key(&view).ok_or(Fault::NoKey)?;
@@ -1209,7 +1411,6 @@ impl<'a> Engine<'a> {
 
     /// Signs a call to the service that is for listed devices only.
     fn box_call(&mut self, cmd: &Value) -> Result<(), Fault> {
-        use ring::signature::KeyPair;
         let (method, path, body) = (text(cmd, "method"), text(cmd, "path"), text(cmd, "body"));
         if !matches!(method, "GET" | "POST" | "PUT" | "DELETE") || !path.starts_with("/v1/") || path.bytes().any(|b| !(b'!'..=b'~').contains(&b) || matches!(b, b'?' | b'#')) {
             return Err(Fault::Invalid);
@@ -1221,9 +1422,9 @@ impl<'a> Engine<'a> {
                 self.keys()?
             }
         };
-        let signature = keys.write.sign(call_text(method, path, body).as_bytes());
-        self.reply.insert("writer".into(), json!(b64::url_encode(keys.write.public_key().as_ref())));
-        self.reply.insert("signature".into(), json!(b64::url_encode(signature.as_ref())));
+        let call = signed_call(&keys, method, path, body);
+        self.reply.insert("writer".into(), call["writer"].clone());
+        self.reply.insert("signature".into(), call["signature"].clone());
         Ok(())
     }
 
@@ -1241,7 +1442,7 @@ impl<'a> Engine<'a> {
         let revision = text(cmd, "revision");
         let writing = self.st.writing.take().filter(|_| !revision.is_empty()).ok_or(Fault::Invalid)?;
         self.st.server = Some(Server { revision: revision.into(), ..writing });
-        self.st.writer = None;
+        (self.st.writer, self.st.earlier) = (None, None);
         Ok(())
     }
 
@@ -1254,6 +1455,9 @@ impl<'a> Engine<'a> {
             self.revive(&b64::url_encode(&c.list))?;
         }
         self.on()?;
+        if self.earlier(&bytes, revision)? {
+            return Ok(());
+        }
         let c: Contents = locked::open(&bytes, &self.keys()?, &self.held())?;
         let theirs = List::anchor(&c.list).map_err(|e| if e == Fault::Newer { e } else { Fault::CannotOpen })?;
         // A key somebody wrapped is only a box key if a device listed inside says so.
@@ -1307,6 +1511,22 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    /// The box of the list this device left by starting again: nothing is taken from it, and the call that deletes it is
+    /// signed as the device it was there.
+    fn earlier(&mut self, bytes: &[u8], revision: &str) -> Result<bool, Fault> {
+        let Some(e) = self.st.earlier.clone() else { return Ok(false) };
+        let keys = Keys::device(&array32(&e.seed).map_err(|_| Fault::State)?);
+        let held: Vec<[u8; 32]> = e.keys.iter().filter_map(|k| array32(k).ok()).collect();
+        let theirs = locked::open(bytes, &keys, &held).ok().and_then(|c| List::anchor(&c.list).ok());
+        if theirs.is_none_or(|l| id_text(&l.first) != e.list) {
+            return Ok(false);
+        }
+        let body = json!({"revision": revision}).to_string();
+        self.reply.insert("earlier".into(), json!(true));
+        self.reply.insert("call".into(), signed_call(&keys, "DELETE", "/v1/account", &body));
+        Ok(true)
+    }
+
     /// Of the boxes the service still has after somebody deleted them, the newest that was this list's, with the signed call
     /// that puts it back. Only after the person says so. `no`: the one they said to leave.
     fn box_deleted(&mut self, cmd: &Value) -> Result<(), Fault> {
@@ -1327,9 +1547,11 @@ impl<'a> Engine<'a> {
             }
         };
         self.reply.insert("found".into(), Value::Null);
-        // A listed device started again and asks: that is why the box is gone. Its question comes first.
-        if first.is_some() && self.st.invited.values().any(|i| i.again) {
-            return Ok(());
+        // A listed device started again and asks: that may be why the box is gone. Or a thief asks so that this is not seen.
+        let view = self.view();
+        let asked = self.st.invited.values().filter(|i| i.again && first.is_some()).find_map(|i| self.listed(&view, &i.peer));
+        if let Some(m) = asked {
+            self.reply.insert("asked".into(), json!({"deviceId": uuid_text(&m.device.id), "name": m.device.name}));
         }
         let writer = b64::url_encode(&keys.write_public());
         let mut best: Option<(u64, Value)> = None;
@@ -1349,9 +1571,11 @@ impl<'a> Engine<'a> {
                 continue;
             }
             let path = format!("/v1/box/deleted/{revision}/restore");
-            let signature = keys.write.sign(call_text("POST", &path, "").as_bytes());
-            let call = json!({"method": "POST", "path": path, "body": "", "writer": writer, "signature": b64::url_encode(signature.as_ref())});
-            let names: Vec<&str> = view.members.iter().map(|m| m.device.name.as_str()).collect();
+            let call = signed_call(&keys, "POST", &path, "");
+            let own: Owns = serde_json::from_value(c.own.clone()).unwrap_or_default();
+            let mut signed = Owns::new();
+            merge_own(&mut signed, &json!(own), &view, self.now);
+            let names: Vec<String> = view.members.iter().map(|m| own_name(&signed, &m.id).unwrap_or(m.device.name.clone())).collect();
             best = Some((at, json!({"revision": revision, "writtenAt": at, "deletedAt": b["deletedAt"], "keptUntil": b["keptUntil"], "devices": names, "call": call})));
         }
         if let Some((_, found)) = best {
@@ -1391,6 +1615,7 @@ impl<'a> Engine<'a> {
         if self.st.mode == Mode::On {
             let view = self.view();
             if self.listed(&view, &peer).is_some() {
+                self.met(&peer, None);
                 let body = self.list_message(&view);
                 self.message(&peer.device_id, "account.list", body);
             } else if self.st.invited.get(&peer.device_id).is_some_and(|i| i.peer == peer) {
@@ -1496,8 +1721,13 @@ impl<'a> Engine<'a> {
         }
         // From a device on this very list: it started again, and asks whether this one comes along.
         let again = m["again"] == true && self.st.mode == Mode::On && self.listed(&self.view(), &peer).is_some();
+        let list = m["list"].as_str().unwrap_or_default().chars().take(64).collect::<String>();
+        if again && self.st.refused.get(&peer.device_id).is_some_and(|(l, at)| *l == list || self.now.saturating_sub(*at) < ASK_MS) {
+            // The person said no. A stolen device could ask until somebody taps the wrong button.
+            return Ok(());
+        }
         if again || self.free().is_ok() && self.st.mode != Mode::Joining {
-            self.st.invited.insert(peer.device_id.clone(), Invited { peer: peer.clone(), via: via.into(), again });
+            self.st.invited.insert(peer.device_id.clone(), Invited { peer: peer.clone(), via: via.into(), again, list: again.then_some(list) });
             let mut news = json!({"what": "invited", "deviceId": peer.device_id, "via": via});
             if again {
                 news["again"] = json!(true);
@@ -1563,6 +1793,7 @@ impl<'a> Engine<'a> {
             return Err(Fault::OtherList);
         }
         self.st.unconfirmed = false;
+        self.met(&peer, id_read(text(m, "me")));
         let answer = m["answer"] == true;
         if let Some(blob) = &entries {
             let relation = self.list()?.merge(&b64::url_decode(blob).ok_or(Fault::Invalid)?)?;
@@ -1574,6 +1805,7 @@ impl<'a> Engine<'a> {
         if self.on().is_err() {
             return Ok(());
         }
+        self.met(&peer, id_read(text(m, "me")));
         let view = self.view();
         let list_here = self.listed(&view, &peer).is_some();
         if list_here {
@@ -1716,7 +1948,12 @@ impl<'a> Engine<'a> {
 
     fn own_put(&mut self, cmd: &Value) -> Result<(), Fault> {
         let target = self.on()?.id;
-        let json = data::own_json(&cmd["data"])?;
+        let mut data = cmd["data"].clone();
+        data::own_json(&data)?;
+        if data["name"].is_null() {
+            data["name"] = json!(self.name);
+        }
+        let json = data::own_json(&data).or_else(|_| data::own_json(&cmd["data"]))?;
         let name = id_text(&target);
         let changed_at = self.now.max(self.st.own.get(&name).map(|o| o.changed_at + 1).unwrap_or(0));
         let signature = b64::std_encode(&self.io.sign(&data::own_signed(&target, changed_at, &json)));
@@ -1789,9 +2026,25 @@ impl<'a> Engine<'a> {
     /// settings of whoever is gone signed again. True when it did.
     fn tidy(&mut self) -> Result<bool, Fault> {
         let Ok(me) = self.on() else { return Ok(false) };
+        // Nobody else can know as surely who claims this device's ID. Under its own identity key that is itself from before,
+        // or keys a stolen device made up for it: what it signed itself stays.
+        let raw = self.list()?.view();
+        let claims: Vec<(Id, bool)> = raw.members.iter().chain(&raw.waiting).filter(|m| m.device.id == me.device.id && m.id != me.id).map(|m| (m.id, m.device.key == me.device.key)).collect();
+        for (claim, same) in &claims {
+            self.take_off(*claim, |_| *same)?;
+        }
+        // A device names itself, so that nobody else has to.
+        if own_name(&self.st.own, &me.id).is_none() {
+            let mut data: Value = self.st.own.get(&id_text(&me.id)).and_then(|o| serde_json::from_str(&o.json).ok()).unwrap_or_else(|| json!({}));
+            data["name"] = json!(self.name);
+            // Full of other things: then it keeps the name it was given.
+            if data::own_json(&data).is_ok() {
+                self.own_put(&json!({"data": data}))?;
+            }
+        }
         let view = self.view();
         if self.lock(&view).is_some() {
-            return Ok(false);
+            return Ok(!claims.is_empty());
         }
         let key = self.new_box_key();
         let io = &mut *self.io;
@@ -1819,7 +2072,7 @@ impl<'a> Engine<'a> {
         let view = self.view();
         // Whoever has the account: the list has a recovery key, so it goes into a box. Being signed in is the app's matter.
         self.st.account |= view.recovery.is_some();
-        self.st.seats = view.members.iter().map(|m| (uuid_text(&m.device.id), id_text(&m.id))).collect();
+        self.learn(&view);
         self.drop_gone(was, &view);
         let first = self.list()?.first;
         // What a device that is gone signed stops counting, here as everywhere.
@@ -1857,17 +2110,46 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
+    /// Remembers whom an ID belongs to, and what was shown of that device first.
+    fn learn(&mut self, view: &View) {
+        for m in &view.members {
+            let (id, key) = (uuid_text(&m.device.id), b64::std_encode(&m.device.key));
+            let there = self.st.seats.get(&id);
+            let sure = there.is_some_and(|s| s.sure && s.key == key);
+            // Known, or known only as the one a person or a connection named.
+            if there.is_some_and(|s| s.member == id_text(&m.id) && !s.via.is_empty()) || there.is_none() && self.st.seats.len() >= MAX_SEATS {
+                continue;
+            }
+            let by_name = m.by.and_then(|by| name_in(view, &by));
+            self.st.seats.insert(id, Seat { key, member: id_text(&m.id), sure, name: m.device.name.clone(), at: m.at, by: m.by.map(|b| id_text(&b)), by_name, via: via_text(m.via).into() });
+        }
+    }
+
     /// Writes down who came off, for the host: a list started again, or one that forgot them, does not say it.
     fn drop_gone(&mut self, was: &View, view: &View) {
         let here = |id: &Id, d: &Device| view.members.iter().chain(&view.waiting).any(|m| m.id == *id || m.device.is(&d.id, &d.key));
         let left = was.members.iter().chain(&was.waiting).map(|m| (m.id, m.device.clone()));
         let (id, key) = self.me.parts().expect("checked when opened");
+        // One that fell with another: whose removal that was.
+        let cause = |member: &Id| {
+            let mut at = *member;
+            for _ in 0..64 {
+                if view.removed.iter().any(|(m, _)| *m == at) {
+                    return Some(id_text(&at));
+                }
+                at = was.members.iter().chain(&was.waiting).find(|m| m.id == at)?.by?;
+            }
+            None
+        };
+        let root = id_text(&view.root);
         for (member, device) in view.removed.iter().cloned().chain(left).chain(std::mem::take(&mut self.struck)) {
             let (peer, removal) = (Peer::of(&device), id_text(&member));
             let known = self.st.repaired.contains(&removal) || self.st.dropped.iter().any(|d| d.removal == removal);
             let asked = self.st.invited.get(&peer.device_id).is_some_and(|i| i.peer == peer);
-            if !known && !asked && !here(&member, &device) && !device.is(&id, &key) {
-                self.st.dropped.push(Dropped { peer, removal, at: self.now, told: 0 });
+            // Who only claimed an ID was never trusted here, and the host knows another device by it.
+            if !known && !asked && !here(&member, &device) && !device.is(&id, &key) && !self.stranger(&peer) {
+                let at_root = if was.root == view.root { root.clone() } else { id_text(&was.root) };
+                self.st.dropped.push(Dropped { peer, removal, cause: cause(&member), root: at_root, at: self.now, told: 0 });
             }
         }
         self.st.dropped.retain(|d| d.peer.parts().is_ok_and(|(id, key)| !view.members.iter().chain(&view.waiting).any(|m| m.device.is(&id, &key))));
@@ -1882,7 +2164,22 @@ impl<'a> Engine<'a> {
             self.news.push(json!({"what": "added", "deviceId": uuid_text(&m.device.id), "name": m.device.name, "entry": id_text(&m.id), "by": by(&m.by), "here": here}));
         }
         for m in was.members.iter().filter(|m| view.member(&m.id).is_none()) {
-            self.news.push(json!({"what": "removed", "deviceId": uuid_text(&m.device.id), "name": m.device.name, "entry": id_text(&m.id), "here": here}));
+            let mut news = json!({"what": "removed", "deviceId": uuid_text(&m.device.id), "name": m.device.name, "entry": id_text(&m.id), "here": here});
+            if view.left.contains(&m.id) {
+                // It went by itself and said what stays. The person may see that otherwise.
+                news["left"] = json!(true);
+                news["brought"] = view.members.iter().filter(|o| o.by == Some(m.id)).map(|o| json!({"deviceId": uuid_text(&o.device.id), "name": o.device.name})).collect();
+            }
+            self.news.push(news);
+        }
+        let doubles = self.sorted().1;
+        self.st.doubles.retain(|d| doubles.iter().any(|m| id_text(&m.id) == *d));
+        for m in &doubles {
+            if !self.st.doubles.contains(&id_text(&m.id)) {
+                self.st.doubles.push(id_text(&m.id));
+                let name = m.by.and_then(|t| view.member(&t)).map(|m| m.device.name.clone());
+                self.news.push(json!({"what": "same_id", "deviceId": uuid_text(&m.device.id), "name": m.device.name, "entry": id_text(&m.id), "by": by(&m.by), "byName": name}));
+            }
         }
         if view.root != was.root && !here {
             // Somebody typed in the recovery key, and it is another one now.
@@ -1901,7 +2198,7 @@ impl<'a> Engine<'a> {
             via.push("tailscale");
         }
         let full = list.is_some_and(|l| l.encode().len() > BOX_LIST);
-        let write = self.st.account && !full && list.and_then(|_| self.now_at(view, String::new())).is_some_and(|now| {
+        let write = self.st.account && !full && self.settled() && list.and_then(|_| self.now_at(view, String::new())).is_some_and(|now| {
             self.st.server.as_ref().is_none_or(|s| {
                 // After a new recovery key the service takes the next box only from the device that has the one before, and a
                 // device that just joined waits for the one that let it in to say so there.
@@ -1921,6 +2218,7 @@ impl<'a> Engine<'a> {
             "unconfirmed": self.st.unconfirmed,
             "keyMissing": list.is_some() && self.box_key(view).is_none(),
             "full": full,
+            "startedAgain": self.st.earlier.is_some(),
             "write": write,
         })
     }
@@ -1970,7 +2268,14 @@ impl<'a> Engine<'a> {
             }
         }
         let removed: Vec<Value> = self.st.dropped.iter().map(|d| json!({"deviceId": d.peer.device_id, "key": d.peer.key, "removal": d.removal})).collect();
-        json!({"members": members, "waiting": waiting, "removed": removed})
+        let doubles: Vec<Value> = if self.st.mode == Mode::On { self.sorted().1.iter().map(|m| member_json(m, view)).collect() } else { vec![] };
+        let mut trust = json!({"members": members, "waiting": waiting, "removed": removed, "doubles": doubles});
+        // One that has gone has no name on the list any more.
+        for m in trust["members"].as_array_mut().into_iter().flatten().filter(|m| m["addedByName"].is_null()) {
+            let seat = m["deviceId"].as_str().and_then(|id| self.st.seats.get(id));
+            m["addedByName"] = json!(seat.and_then(|s| s.by_name.clone()));
+        }
+        trust
     }
 }
 
@@ -1986,9 +2291,10 @@ fn dedup(keys: &[String]) -> Vec<String> {
     keys
 }
 
-/// What a signature on a call to the service covers.
-fn call_text(method: &str, path: &str, body: &str) -> String {
-    format!("bridgey-accounts-call-v1\n{method} {path}\n{body}")
+/// A call to the service that is for listed devices only.
+fn signed_call(keys: &Keys, method: &str, path: &str, body: &str) -> Value {
+    let signature = keys.write.sign(format!("bridgey-accounts-call-v1\n{method} {path}\n{body}").as_bytes());
+    json!({"method": method, "path": path, "body": body, "writer": b64::url_encode(&keys.write_public()), "signature": b64::url_encode(signature.as_ref())})
 }
 
 /// The key a box was locked with is the one a device listed inside vouches for.
@@ -2004,14 +2310,32 @@ fn merge_own(ours: &mut Owns, theirs: &Value, view: &View, now: u64) -> Vec<Stri
 
 fn member_json(m: &Member, view: &View) -> Value {
     let by = m.by.and_then(|t| view.members.iter().map(|m| (m.id, &m.device)).chain(view.removed.iter().map(|(id, d)| (*id, d))).find(|(id, _)| *id == t)).map(|(_, d)| uuid_text(&d.id));
-    let via = match m.via {
+    let by_name = m.by.and_then(|t| name_in(view, &t));
+    let mut v =     json!({
+        "deviceId": uuid_text(&m.device.id), "key": b64::std_encode(&m.device.key), "platform": m.device.platform.as_str(), "name": m.device.name,
+        "entry": id_text(&m.id), "addedAt": m.at, "addedBy": by, "addedByName": by_name, "via": via_text(m.via),
+    });
+    if m.by.is_some_and(|by| view.left.contains(&by)) {
+        v["adderLeft"] = json!(true);
+    }
+    v
+}
+
+fn via_text(via: Via) -> &'static str {
+    match via {
         Via::Start => "start",
         Via::Account => "account",
         Via::Tailscale => "tailscale",
         Via::Recovery => "recovery",
-    };
-    json!({
-        "deviceId": uuid_text(&m.device.id), "key": b64::std_encode(&m.device.key), "platform": m.device.platform.as_str(), "name": m.device.name,
-        "entry": id_text(&m.id), "addedAt": m.at, "addedBy": by, "via": via,
-    })
+    }
+}
+
+fn name_in(view: &View, id: &Id) -> Option<String> {
+    view.member(id).map(|m| &m.device).or(view.removed.iter().find(|(m, _)| m == id).map(|(_, d)| d)).map(|d| d.name.clone())
+}
+
+/// The name a device gave itself, from data it signed.
+fn own_name(own: &Owns, member: &Id) -> Option<String> {
+    let data: Value = serde_json::from_str(&own.get(&id_text(member))?.json).ok()?;
+    data["name"].as_str().map(str::to_string)
 }
