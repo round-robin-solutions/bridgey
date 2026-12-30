@@ -41,6 +41,7 @@ impl Image {
 
 /// Draws a picture's button: the picture, that it loads, or why it does not. None: the phone is away.
 pub fn paint(button: &gtk::Button, image: Option<&Image>) {
+    button.set_tooltip_text(None);
     let note = |text: &str| {
         button.set_child(Some(&label(text, &["brand-dim"])));
         button.set_sensitive(false);
@@ -61,6 +62,7 @@ pub fn paint(button: &gtk::Button, image: Option<&Image>) {
             let spinner = gtk::Spinner::builder().spinning(true).width_request(24).height_request(24).margin_top(24).margin_bottom(24).margin_start(48).margin_end(48).build();
             button.set_child(Some(&spinner));
             button.set_sensitive(false);
+            button.set_tooltip_text(Some(t("messages.picture.loading")));
             button.update_property(&[gtk::accessible::Property::Label(t("messages.picture.loading"))]);
         }
         Some(Image::Failed) => note(t("messages.picture.failed")),

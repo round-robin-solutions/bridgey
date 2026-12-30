@@ -46,6 +46,8 @@ pub(crate) struct State {
     fresh: Mutex<HashSet<String>>,
     /// The session each device was last greeted on.
     greeted: Mutex<HashMap<String, u64>>,
+    /// The session each device had when it was dropped. It is ending, so nothing can be answered on it.
+    ending: Mutex<HashMap<String, u64>>,
     yes: Mutex<HashMap<String, (Value, Instant)>>,
     checking: Mutex<HashSet<String>>,
     /// Devices this computer could check, and the kind the list says each is.
@@ -213,12 +215,12 @@ impl Inner {
                 tokio::time::sleep(TICK).await;
                 let Some(inner) = me.upgrade() else { return };
                 ticks = ticks.wrapping_add(1);
-                if ticks % LOOK_EVERY == 0 {
+                if ticks.is_multiple_of(LOOK_EVERY) {
                     inner.account_ask_host_to_look();
                 }
                 // Once an hour: what is kept for a month ends here. Every minute while joining, which ends after ten.
                 let joining = *inner.account.mode.lock().unwrap() == "joining";
-                if (joining || ticks % 60 == 0) && inner.account_shows() {
+                if (joining || ticks.is_multiple_of(60)) && inner.account_shows() {
                     inner.account_run(&json!({"op": "status"}));
                 }
                 inner.account_look(false);
@@ -287,6 +289,10 @@ impl Inner {
     /// The same, on `other` instead of the stored state.
     fn account_run_on(&self, op: &Value, other: Option<String>) -> Value {
         let turn = self.account.turn.lock().unwrap();
+        // Asked under the lock: the device may have been dropped while this waited for it.
+        if matches!(op["op"].as_str(), Some("receive" | "connected")) && !op["device"]["deviceId"].as_str().is_some_and(|id| self.account_hears(id)) {
+            return phone::error("not_connected");
+        }
         let before = other.or_else(|| self.account.stored.lock().unwrap().clone());
         let mut reply = self.account_rules(before.as_deref(), op);
         if reply["ok"] != true {
@@ -335,6 +341,18 @@ impl Inner {
             self.account_shown();
         }
         reply
+    }
+
+    pub(crate) fn account_ending(&self, id: &str) {
+        if let Some(handle) = self.connected_handle(id) {
+            self.account.ending.lock().unwrap().insert(id.into(), handle.session);
+        }
+    }
+
+    /// Whether an answer can still reach the device on the session it has. One that was dropped may have a last message under
+    /// way: answering that would count as having told it that it is off the list, and it would not be let in again for an hour.
+    fn account_hears(&self, id: &str) -> bool {
+        self.connected_handle(id).is_some_and(|h| self.account.ending.lock().unwrap().get(id) != Some(&h.session))
     }
 
     /// What the list says about settings, when that is something else than settings sync was told before.

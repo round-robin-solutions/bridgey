@@ -42,6 +42,10 @@ pub fn row(app: &Rc<App>, key: &'static str, row: adw::SwitchRow, get: fn(&AppSe
     let mark = icon_button("emblem-synchronizing-symbolic", t("sync.mark"));
     mark.set_visible(false);
     row.add_prefix(&mark);
+    // The row keeps a gap for whatever is in front of its title, shown or not: it goes with the mark.
+    if let Some(front) = mark.parent() {
+        mark.bind_property("visible", &front, "visible").sync_create().build();
+    }
     let (me, r) = (app.clone(), row.clone());
     mark.connect_clicked(move |_| choices(&me, key, &r));
     let right = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();

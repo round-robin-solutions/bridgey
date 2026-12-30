@@ -280,6 +280,8 @@ impl View {
         let status_button = text_button("");
         status_button.set_halign(gtk::Align::Center);
         status_button.add_css_class("pill");
+        // It has no words, and no use, until the page knows what is missing.
+        status_button.set_visible(false);
         let status = adw::StatusPage::builder().child(&status_button).vexpand(true).build();
         status.add_css_class("compact");
         let loading = gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build();

@@ -8,7 +8,7 @@ public sealed class FilesViewModelTests
 {
     private const string Phone = "11111111-1111-4111-8111-111111111111";
     private const string Mac = "22222222-2222-4222-8222-222222222222";
-    private const string AllOn = """{"clipboard":true,"files":true,"battery":true,"find_device":true,"ping":true,"notifications":true,"links":true,"media":true}""";
+    private const string AllOn = """{"clipboard":true,"files":true,"battery":true,"find_device":true,"ping":true,"notifications":true,"links":true,"media":true,"settings_sync_draft1":true}""";
 
     private readonly FakeClient _client = new();
     private readonly FakeAlerts _alerts = new();
@@ -16,7 +16,7 @@ public sealed class FilesViewModelTests
 
     private MainViewModel Model(bool twoDevices = false)
     {
-        var local = new Dictionary<string, bool> { ["clipboard"] = true, ["files"] = true, ["battery"] = true, ["find_device"] = true, ["ping"] = true, ["notifications"] = true, ["links"] = true, ["media"] = true };
+        var local = new Dictionary<string, bool> { ["clipboard"] = true, ["files"] = true, ["battery"] = true, ["find_device"] = true, ["ping"] = true, ["notifications"] = true, ["links"] = true, ["media"] = true, ["settings_sync_draft1"] = true };
         _client.State.Devices.Add(new SnapshotDevice { DeviceId = Phone, Name = "Pixel 9", Platform = "android", Local = new(local) });
         if (twoDevices) _client.State.Devices.Add(new SnapshotDevice { DeviceId = Mac, Name = "MacBook", Platform = "macos", Local = new(local) });
         var settings = new SettingsViewModel(new AppSettings(), _ => { }, "Test PC") { DefaultReceiveFolder = @"C:\Users\test\Downloads\Bridgey" };
@@ -210,7 +210,7 @@ public sealed class FilesViewModelTests
     {
         var model = Connected();
         var phone = model.Devices.Single();
-        Assert.Equal(["Clipboard", "Files", "Battery", "Find device", "Ping", "Notifications", "Links", "Media controls", "Text messages", "Calls window", "Contacts", "Call history", "Phone screen"], phone.Switches.Select(s => s.Title));
+        Assert.Equal(["Clipboard", "Files", "Battery", "Find device", "Ping", "Notifications", "Links", "Media controls", "Sync settings", "Text messages", "Calls window", "Contacts", "Call history", "Phone screen"], phone.Switches.Select(s => s.Title));
         // Text messages, the Calls window and Phone screen are off until chosen.
         Assert.All(phone.Switches.Where(s => s.Key is not ("sms_draft1" or "dialer_draft1" or "screen_draft1" or SettingsViewModel.ContactsKey or SettingsViewModel.CallHistoryKey)), s => Assert.True(s.IsOn));
         Assert.False(phone.Switches.Single(s => s.Key == "screen_draft1").IsOn);
