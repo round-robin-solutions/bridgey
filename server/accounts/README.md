@@ -13,7 +13,7 @@ Code: `rust/accounts`. It needs Postgres 18 and a sign-in service that issues Op
 | The person's ID at the sign-in service, the day of last use, when the box was first made | Until deleted |
 | The box, at most 64 KB, and the public keys that may replace it (20 devices and a recovery key) | Until deleted |
 | The four boxes before it, and the newest box of each day, oldest dropped first above 1 MB in all | 30 days after each was replaced |
-| A box deleted on its own, with its versions and keys; the 3 that were in use longest | 7 days, or until the account is deleted |
+| A box deleted on its own, with its versions and keys; the first one, and the 3 that were in use longest | 7 days, or until the account is deleted |
 | A new device's request, the answer to it, and a SHA-256 of the sign-in that asked | 15 minutes |
 | "Not me": no new requests until a time | Until deleted. It has no effect after a day |
 | Times of the last hour's writes and requests | 1 hour |

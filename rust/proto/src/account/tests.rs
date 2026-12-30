@@ -271,6 +271,17 @@ fn started(names: &[&str]) -> (Vec<Sim>, String, Option<(String, Value)>) {
     (sims, key, server)
 }
 
+/// Its own membership, now or until it came off, from the keys it made.
+fn entry(s: &Sim) -> String {
+    let stored = s.stored();
+    let seed = stored["last"]["seed"].as_str().unwrap_or(stored["seed"].as_str().unwrap());
+    // On no list, now or lately.
+    let Ok(seed) = b64::url_decode(seed).unwrap().try_into() else { return String::new() };
+    let k = Keys::device(&seed);
+    let device = Device { id: s.who.id, key: s.who.key(), seal: k.seal, write: k.write_public(), platform: Platform::read(&s.me.platform).unwrap(), name: "x".into() };
+    b64::url_encode(&device.member())
+}
+
 fn refs(sims: &mut [Sim]) -> Vec<&mut Sim> {
     sims.iter_mut().collect()
 }
@@ -540,7 +551,7 @@ fn an_account_added_later_or_a_lost_recovery_key_starts_the_list_again() {
     (reply["asked"], reply["recoveryKey"]) = (made["asked"].clone(), made["recoveryKey"].clone());
     assert_eq!(reply["asked"], json!([mac.me.device_id, pc.me.device_id]));
     assert!(reply["recoveryKey"].is_string() && phone.status["via"] == json!(["account", "tailscale"]) && phone.status["list"] != old);
-    assert_eq!(phone.members(), ["Device 2"]);
+    assert_eq!(phone.members(), ["Phone"]);
     assert!(phone.trust["removed"].as_array().unwrap().is_empty(), "nobody is dropped; they are asked");
     assert_eq!(phone.trust["waiting"].as_array().unwrap().iter().map(|w| w["why"].clone()).collect::<Vec<_>>(), ["again", "again"]);
     let kept = phone.ok(json!({"op": "data"}));
@@ -553,7 +564,7 @@ fn an_account_added_later_or_a_lost_recovery_key_starts_the_list_again() {
     let yes = pc.ok(json!({"op": "invite.answer", "device": phone.peer(), "yes": true}));
     assert_eq!(pc.trust["waiting"][0]["deviceId"], json!(phone.me.device_id), "the only one it listens to now");
     carry(&mut [&mut mac, &mut phone, &mut pc], 2, &yes, &[]);
-    assert_eq!((pc.members(), pc.status["list"].clone()), (vec!["Device 2".into(), "Device 3".into()], phone.status["list"].clone()));
+    assert_eq!((pc.members(), pc.status["list"].clone()), (vec!["Phone".into(), "Device 3".into()], phone.status["list"].clone()));
     assert_eq!(pc.ok(json!({"op": "data"}))["settings"]["files.folder_conflict"]["value"], "merge");
     // The Mac hears of it the next time the two meet, and says no. It keeps the list it had.
     meet(&mut [&mut mac, &mut phone], 0, 1);
@@ -752,7 +763,9 @@ fn a_stolen_phone_cannot_touch_the_recovery_key() {
     let forged = locked::lock(&view, &[7; 32], &lock, &planted.encode(), &BTreeMap::new(), &BTreeMap::new(), &[], &mut &me).unwrap();
     assert_eq!(Sim::new(7, "ios").error(json!({"op": "restore", "recoveryKey": key, "box": b64::url_encode(&forged)})), "cannot_open");
     // The owner's key does what it always did.
-    let pc = s[2].me.device_id.clone();
+    let id = s[2].me.device_id.clone();
+    assert_eq!(s[0].error(json!({"op": "restore", "recoveryKey": key, "keep": [id], "accept": true, "unlocked": true})), "invalid", "by membership only");
+    let pc = entry(&s[2]);
     let clean = s[0].ok(json!({"op": "restore", "recoveryKey": key, "keep": [pc], "accept": true, "unlocked": true}));
     assert!(clean["recoveryKey"].is_string());
     s[0].ok(read(&server));
@@ -783,8 +796,10 @@ fn a_thief_that_takes_everybody_off_is_undone_with_the_recovery_key() {
     }
     // From what the Mac still has, with no box and no server: whom it names is on again, struck or not.
     let shown = s[0].ok(json!({"op": "restore", "recoveryKey": key, "clean": true}));
-    assert_eq!((shown["devices"].as_array().unwrap().len(), shown["removed"].as_array().unwrap().len()), (1, 3));
-    let keep = json!([s[2].me.device_id, s[3].me.device_id]);
+    // This device itself is not among them: it always comes along.
+    assert_eq!((shown["devices"].as_array().unwrap().len(), shown["removed"].as_array().unwrap().len()), (1, 2));
+    assert_eq!((shown["removed"][0]["name"].clone(), shown["removed"][0]["addedByName"].clone()), (json!("Device 3"), Value::Null));
+    let keep = json!([entry(&s[2]), shown["removed"][1]["entry"]]);
     s[0].ok(json!({"op": "restore", "recoveryKey": key, "keep": keep, "accept": true, "unlocked": true}));
     assert_eq!(s[0].members(), ["Device 1", "Device 3", "Device 4"]);
     assert_eq!(s[0].trust["removed"][0]["deviceId"], json!(s[1].me.device_id));
@@ -905,29 +920,288 @@ fn removing_a_device_asks_about_what_it_brought() {
     assert_eq!(mac.members(), ["Device 1", "Device 3", "Device 4", "Device 5"]);
 }
 
-/// A second device with a listed one's ID does not take its place among the pairings.
+// One ID, one key: what a stolen device tries with the names and IDs of others.
+
+/// Something a stolen device signs, and its list with it.
+fn forge(t: &Sim, fields: Fields) -> Entry {
+    Entry::new(&t.list().root().id, 5, fields, |d| t.who.sign(d))
+}
+
+fn with(t: &Sim, some: &[&Entry]) -> Value {
+    let mut blob = t.list().encode();
+    some.iter().for_each(|e| e.encode(&mut blob));
+    t.says(&blob)
+}
+
+fn member(s: &Sim) -> Device {
+    s.list().view().device(&s.who.id, &s.who.key()).unwrap().device.clone()
+}
+
+/// A device under `victim`'s ID and name with another identity key, or with keys of its own beside the victim's, whose
+/// membership sorts first.
+fn twin_of(key: [u8; 65], victim: &Device) -> Device {
+    loop {
+        let mut seed = [0; 32];
+        SystemRandom::new().fill(&mut seed).unwrap();
+        let k = Keys::device(&seed);
+        let d = Device { key, seal: k.seal, write: k.write_public(), ..victim.clone() };
+        if d.member() < victim.member() {
+            return d;
+        }
+    }
+}
+
+/// The keys a device trusts under an ID.
+fn keys_at(s: &Sim, of: &Sim) -> Vec<String> {
+    s.trust["members"].as_array().unwrap().iter().filter(|m| m["deviceId"] == of.me.device_id.as_str()).map(|m| m["key"].as_str().unwrap().to_string()).collect()
+}
+
+fn adds(t: &Sim, device: &Device) -> Entry {
+    forge(t, Fields::Add { by: Some(member(t).member()), device: device.clone(), check: false })
+}
+
 #[test]
-fn a_device_id_has_one_place() {
-    let (mut s, _, _) = started(&["macos", "android", "linux"]);
-    let evil = Identity::new(3);
-    let mut list = s[1].list();
-    let root = list.root().id;
-    let phone = list.view().device(&s[1].who.id, &s[1].who.key()).unwrap().id;
-    list.put(Entry::new(&root, 0, Fields::Add { by: Some(phone), device: evil.device(Platform::Linux), check: false }, |d| s[1].who.sign(d)));
-    let m = s[1].says(&list.encode());
-    assert_eq!(pass(&mut s, 1, 0, m)["ok"], true);
-    let pc = s[0].trust["members"].as_array().unwrap().iter().filter(|m| m["deviceId"] == json!(s[2].me.device_id)).cloned().collect::<Vec<_>>();
-    assert_eq!((pc.len(), pc[0]["key"].clone()), (1, json!(s[2].me.key)));
-    // It is not one of the devices as far as this one goes: no message of it counts and no box is locked for it.
-    let second = json!({"deviceId": s[2].me.device_id, "key": b64::std_encode(&evil.key())});
-    assert_eq!(tell(&mut s[0], &second, "account.key", json!({"version": 1, "key": ""}))["error"], "unknown_device");
-    let reply = s[0].ok(json!({"op": "box.write"}));
-    let body: Value = serde_json::from_str(reply["write"]["body"].as_str().unwrap()).unwrap();
-    assert_eq!(body["writers"].as_array().unwrap().len(), 3);
-    // Taking the phone off takes it away.
+fn a_second_claim_to_an_id_never_takes_its_place_and_is_told() {
+    for own_key in [true, false] {
+        let (mut s, _, _) = started(&["macos", "android", "windows", "linux"]);
+        let pc = member(&s[2]);
+        let twin = twin_of(if own_key { s[1].who.key() } else { pc.key }, &pc);
+        let m = with(&s[1], &[&adds(&s[1], &twin)]);
+        s[0].news.clear();
+        assert_eq!(pass(&mut s, 1, 0, m.clone())["ok"], true);
+        // The Mac knows the PC. The second one is told, once, and is shown apart.
+        assert_eq!(keys_at(&s[0], &s[2]), [s[2].me.key.clone()]);
+        let told = s[0].heard("same_id").unwrap().clone();
+        assert_eq!((told["name"].clone(), told["byName"].clone(), told["entry"].clone()), (json!("Device 3"), json!("Device 2"), json!(b64::url_encode(&twin.member()))));
+        assert_eq!((s[0].trust["doubles"].as_array().unwrap().len(), s[0].trust["doubles"][0]["addedByName"].clone()), (1, json!("Device 2")));
+        s[0].news.clear();
+        s[0].ok(json!({"op": "status"}));
+        assert!(s[0].heard("same_id").is_none());
+        // No message of it counts and no box is locked for it.
+        let peer = json!({"deviceId": s[2].me.device_id, "key": b64::std_encode(&twin.key)});
+        if own_key {
+            assert_eq!(tell(&mut s[0], &peer, "account.key", json!({"version": 1, "key": ""}))["error"], "unknown_device");
+        }
+        let body: Value = serde_json::from_str(s[0].ok(json!({"op": "box.write"}))["write"]["body"].as_str().unwrap()).unwrap();
+        assert!(!body["writers"].as_array().unwrap().contains(&json!(b64::url_encode(&twin.write))) && body["writers"].as_array().unwrap().len() == 4);
+        // A new laptop that joins through the Mac knows neither, and trusts neither. It leaves the box alone meanwhile.
+        let mut new = Sim::new(9, "linux");
+        join(&mut [&mut s[0], &mut new], 1, 0, "account", "all", false);
+        assert_eq!((keys_at(&new, &s[2]).len(), new.trust["doubles"].as_array().unwrap().len(), new.status["write"].clone()), (0, 2, json!(false)));
+        assert_eq!(keys_at(&new, &s[0]), [s[0].me.key.clone()]);
+        // The PC hears of it, and nobody knows better than the PC whose ID that is.
+        meet(&mut refs(&mut s), 0, 2);
+        meet(&mut [&mut s[0], &mut new], 0, 1);
+        for d in [&s[0], &s[2], &new] {
+            assert!(d.trust["doubles"].as_array().unwrap().is_empty());
+            assert_eq!(keys_at(d, &s[2]), [s[2].me.key.clone()]);
+        }
+        assert_eq!(new.status["write"], true);
+        // Brought again it is off for good.
+        pass(&mut s, 1, 0, m);
+        assert!(s[0].trust["doubles"].as_array().unwrap().is_empty());
+    }
+}
+
+/// The first device's ID is its own on every device, also on one that has just joined.
+#[test]
+fn nobody_takes_the_id_of_the_first_device() {
+    let (mut s, _, _) = started(&["macos", "android", "windows"]);
+    let mac = member(&s[0]);
+    let m = with(&s[1], &[&adds(&s[1], &twin_of(s[1].who.key(), &mac))]);
+    pass(&mut s, 1, 2, m);
+    let mut new = Sim::new(4, "linux");
+    join(&mut [&mut s[2], &mut new], 1, 0, "account", "all", false);
+    assert_eq!((keys_at(&new, &s[0]), keys_at(&s[2], &s[0])), (vec![s[0].me.key.clone()], vec![s[0].me.key.clone()]));
+    assert_eq!(new.heard("same_id").is_some() || new.trust["doubles"].as_array().unwrap().len() == 1, true);
+    let body: Value = serde_json::from_str(new.ok(json!({"op": "box.write"}))["write"]["body"].as_str().unwrap()).unwrap();
+    assert!(body["writers"].as_array().unwrap().contains(&json!(b64::url_encode(&mac.write))));
+}
+
+/// The stolen phone hides its key under the Mac's ID, may take the Mac off too, and leaves. Then the owner starts clean.
+#[test]
+fn a_clean_start_never_keeps_a_hidden_key() {
+    for strike in [false, true] {
+        let (mut s, key, server) = started(&["macos", "android", "windows"]);
+        let (mac, me) = (member(&s[0]), member(&s[1]).member());
+        let twin = twin_of(s[1].who.key(), &mac);
+        let hidden = adds(&s[1], &twin);
+        let hit = forge(&s[1], Fields::Remove { by: me, member: mac.member(), keep: s[1].list().signed_by(&mac.member()).into_iter().map(|(e, _)| e).collect() });
+        let bye = forge(&s[1], Fields::Remove { by: me, member: me, keep: vec![hidden.id] });
+        let some: Vec<&Entry> = if strike { vec![&hidden, &hit, &bye] } else { vec![&hidden, &bye] };
+        let m = with(&s[1], &some);
+        s[2].news.clear();
+        pass(&mut s, 1, 2, m);
+        assert!(!keys_at(&s[2], &s[0]).contains(&s[1].me.key));
+        assert!(s[2].heard("same_id").is_some() && s[2].heard("removed").is_some());
+        // On the PC, which knows the Mac: one Mac to tick, and it is the Mac.
+        let look = s[2].ok(json!({"op": "restore", "recoveryKey": key, "clean": true}));
+        let rows: Vec<Value> = [&look["devices"], &look["removed"]].iter().flat_map(|l| l.as_array().unwrap().clone()).filter(|r| r["deviceId"] == s[0].me.device_id.as_str()).collect();
+        assert_eq!((rows.len(), rows[0]["key"].clone(), rows[0]["same"].clone()), (1, json!(s[0].me.key), Value::Null));
+        assert_eq!(look["doubles"][0]["entry"], json!(b64::url_encode(&twin.member())));
+        assert_eq!(s[2].error(json!({"op": "restore", "recoveryKey": key, "keep": [look["doubles"][0]["entry"]], "accept": true, "unlocked": true})), "unknown_device");
+        // On a new phone with nothing but the key, what is in the box: both, marked, and no more than one of them.
+        let mut there = s[2].twin();
+        let mut server = server.clone();
+        there.ok(read(&server));
+        write(&mut there, &mut server);
+        let (revision, body) = server.unwrap();
+        let mut new = Sim::new(8, "ios");
+        let cmd = |keep: Value| json!({"op": "restore", "recoveryKey": key, "box": body["box"], "revision": revision, "keep": keep, "accept": true, "unlocked": true});
+        let look = new.ok(json!({"op": "restore", "recoveryKey": key, "box": body["box"], "revision": revision}));
+        let rows: Vec<Value> = [&look["devices"], &look["removed"]].iter().flat_map(|l| l.as_array().unwrap().clone()).filter(|r| r["deviceId"] == s[0].me.device_id.as_str()).collect();
+        assert!(rows.len() == 2 && rows.iter().all(|r| r["same"] == true));
+        assert!(rows.iter().any(|r| r["addedByName"] == "Device 2" && r["key"] == s[1].me.key.as_str()));
+        assert_eq!(new.error(cmd(json!([rows[0]["entry"], rows[1]["entry"]]))), "invalid");
+        // The clean list from the PC, with the Mac on it. The Mac takes it, however it stood before.
+        s[2].ok(json!({"op": "restore", "recoveryKey": key, "keep": [b64::url_encode(&mac.member())], "accept": true, "unlocked": true}));
+        assert_eq!(keys_at(&s[2], &s[0]), [s[0].me.key.clone()]);
+        meet(&mut refs(&mut s), 0, 2);
+        assert_eq!((s[0].members(), keys_at(&s[0], &s[2])), (vec!["Device 1".to_string(), "Device 3".into()], vec![s[2].me.key.clone()]));
+        assert!(s[2].trust["doubles"].as_array().unwrap().is_empty());
+    }
+}
+
+/// Somebody else's `add` changes nothing that is shown of a device: not its name, nor who added it and when.
+#[test]
+fn a_listed_device_names_itself_only() {
+    let (mut s, _, _) = started(&["macos", "android", "windows"]);
+    let before: Vec<Value> = s.iter().map(|d| d.trust["members"].clone()).collect();
+    for victim in [0usize, 2] {
+        let mut d = member(&s[victim]);
+        d.name = "Old laptop".into();
+        let first = s[0].list().signed_by(&member(&s[0]).member()).into_iter().find(|(_, to)| *to == d.member()).map_or([255; 32], |(e, _)| e);
+        let root = s[1].list().root().id;
+        let me = member(&s[1]).member();
+        let e = (0..).map(|at| Entry::new(&root, at, Fields::Add { by: Some(me), device: d.clone(), check: false }, |x| s[1].who.sign(x))).find(|e| e.id < first).unwrap();
+        let m = with(&s[1], &[&e]);
+        for to in [0, 2] {
+            pass(&mut s, 1, to, m.clone());
+            assert_eq!(s[to].trust["members"].as_array().unwrap().iter().map(|m| (&m["name"], &m["addedBy"], &m["addedAt"])).collect::<Vec<_>>(), before[to].as_array().unwrap().iter().map(|m| (&m["name"], &m["addedBy"], &m["addedAt"])).collect::<Vec<_>>());
+        }
+    }
+    // A device that joins now, with both adds before it, hears the names from the devices themselves.
+    let mut new = Sim::new(4, "linux");
+    join(&mut [&mut s[0], &mut new], 1, 0, "account", "all", false);
+    assert_eq!(new.members(), ["Device 1", "Device 2", "Device 3", "Device 4"]);
+    // The device itself does change it.
+    let reply = s[2].ok(json!({"op": "own.put", "data": {"name": "Study PC"}}));
+    carry(&mut refs(&mut s), 2, &reply, &[]);
+    s[0].ok(json!({"op": "status"}));
+    assert_eq!(s[0].members(), ["Device 1", "Device 2", "Study PC", "Device 4"]);
+}
+
+/// An approval never puts a second key under an ID, and takes nobody off to do so.
+#[test]
+fn an_id_on_the_list_is_not_approved_for_another_key() {
+    let (mut s, _, _) = started(&["macos", "android"]);
+    let mut other = Sim::new(2, "android");
+    other.ok(json!({"op": "join.start", "via": "account"}));
+    let mac = s[0].peer();
+    let asks = other.ok(json!({"op": "join.paired", "device": mac}));
+    let from = other.peer();
+    tell(&mut s[0], &from, "account.join", serde_json::from_str(asks["send"][0]["plaintext"].as_str().unwrap()).unwrap());
+    let yes = json!({"op": "approve", "device": from, "name": "x", "platform": "android", "scope": "all", "restricted": false, "unlocked": true});
+    assert_eq!(s[0].error(yes.clone()), "remove_first");
     let id = s[1].me.device_id.clone();
     s[0].ok(json!({"op": "remove", "deviceId": id, "unlocked": true}));
-    assert_eq!(s[0].members(), ["Device 1", "Device 3"]);
+    s[0].ok(yes);
+    assert_eq!(keys_at(&s[0], &other), [other.me.key.clone()]);
+}
+
+/// A new start sent alone, without the one before it: only the recovery key of the list that is here is asked.
+#[test]
+fn a_new_start_needs_the_old_key_however_it_comes() {
+    let (mut s, _, _) = started(&["macos", "android", "windows"]);
+    let own = RecoveryKey::from_bytes([9; 16]);
+    let list = s[0].list();
+    let root = Entry::new(&[0; 32], 5, Fields::Reset { before: list.root().id, device: member(&s[1]), recovery: recovery::public(&own.keys()), random: [1; 16] }, |x| own.keys().sign.sign(x).as_ref().to_vec()).cosigned(|x| own.keys().sign.sign(x).as_ref().to_vec());
+    let mut alone = list.first.to_vec();
+    root.encode(&mut alone);
+    let m = s[1].says(&alone);
+    assert_eq!((pass(&mut s, 1, 0, m)["error"].clone(), s[0].members().len()), (json!("other_list"), 3));
+}
+
+/// What a device added stays when it leaves by itself, and the others are told so and by whom it came.
+#[test]
+fn a_device_that_leaves_says_what_it_brought() {
+    let (mut s, _, _) = started(&["macos", "android", "windows"]);
+    let mut tablet = Sim::new(9, "ios");
+    join(&mut [&mut s[1], &mut tablet], 1, 0, "account", "all", false);
+    s[0].news.clear();
+    let bye = s[1].ok(json!({"op": "leave"}));
+    carry(&mut refs(&mut s), 1, &bye, &[]);
+    let gone = s[0].heard("removed").unwrap();
+    assert_eq!((gone["left"].clone(), gone["brought"].clone()), (json!(true), json!([{"deviceId": tablet.me.device_id, "name": "Device 9"}])));
+    let row = s[0].trust["members"].as_array().unwrap().iter().find(|m| m["name"] == "Device 9").unwrap().clone();
+    assert_eq!((row["adderLeft"].clone(), row["addedByName"].clone()), (json!(true), json!("Device 2")));
+    assert!(s[0].trust["members"].as_array().unwrap().iter().filter(|m| m["name"] != "Device 9").all(|m| m["adderLeft"].is_null()));
+}
+
+/// A removed device hears of its own removal and of nobody who came later.
+#[test]
+fn a_notice_names_nobody_but_who_it_is_for() {
+    let (mut s, _, _) = started(&["macos", "android", "windows"]);
+    // The phone brought a tablet, which goes with it.
+    let mut tablet = Sim::new(5, "ios");
+    join(&mut [&mut s[1], &mut tablet], 1, 0, "account", "all", false);
+    meet(&mut refs(&mut s), 0, 1);
+    let id = s[1].me.device_id.clone();
+    s[0].ok(json!({"op": "remove", "deviceId": id, "keep": [], "unlocked": true}));
+    let mut new = Sim::new(7, "linux");
+    join(&mut [&mut s[0], &mut new], 1, 0, "account", "all", false);
+    let pc = s[2].me.device_id.clone();
+    new.ok(json!({"op": "remove", "deviceId": pc, "unlocked": true}));
+    meet(&mut [&mut s[0], &mut new], 0, 1);
+    for d in [&mut s[1].twin(), &mut tablet] {
+        let told = s[0].twin().ok(json!({"op": "connected", "device": d.peer()}));
+        let m: Value = serde_json::from_str(told["send"][0]["plaintext"].as_str().unwrap()).unwrap();
+        let blob = b64::url_decode(m["entries"].as_str().unwrap()).unwrap();
+        assert!(!blob.windows(8).any(|w| w == b"Device 7"));
+        let from = s[0].peer();
+        tell(d, &from, "account.list", m);
+        assert_eq!((d.status["state"].clone(), d.members().len()), (json!("removed"), 0));
+    }
+}
+
+/// Started again without the old key, and closed before the new box was written: the device still knows whose box that is.
+#[test]
+fn the_box_of_the_earlier_list_is_known_as_that() {
+    let (mut s, _, server) = started(&["macos", "android"]);
+    s[0].ok(read(&server));
+    let writer = s[0].ok(json!({"op": "box.call", "method": "GET", "path": "/v1/box"}))["writer"].clone();
+    s[0].ok(json!({"op": "recovery.new", "unlocked": true}));
+    s[0].ok(json!({"op": "recovery.new", "unlocked": true}));
+    assert_eq!(s[0].status["startedAgain"], true);
+    let state = s[0].stored()["list"].clone();
+    let old = s[0].ok(read(&server));
+    assert_eq!((old["earlier"].clone(), old["call"]["method"].clone(), old["call"]["writer"].clone()), (json!(true), json!("DELETE"), writer));
+    assert_eq!(serde_json::from_str::<Value>(old["call"]["body"].as_str().unwrap()).unwrap()["revision"], json!(server.as_ref().unwrap().0));
+    assert_eq!(s[0].stored()["list"], state);
+    // Another person's box is not that.
+    let (_, _, other) = started(&["macos"]);
+    assert_eq!(s[0].error(read(&other)), "not_listed");
+    let mut new = None;
+    write(&mut s[0], &mut new);
+    assert_eq!((s[0].status["startedAgain"].clone(), s[0].error(read(&server))), (json!(false), "not_listed".into()));
+}
+
+/// A stolen device can ask "Join?". It cannot go on asking, and a new list from it does not help within a day.
+#[test]
+fn a_no_to_a_list_started_again_lasts() {
+    let (mut s, _, _) = started(&["macos", "android"]);
+    let phone = s[1].peer();
+    let ask = |s: &mut [Sim], list: &str| {
+        s[0].news.clear();
+        tell(&mut s[0], &phone, "account.invite", json!({"version": 1, "via": "account", "again": true, "list": list}));
+        s[0].heard("invited").is_some()
+    };
+    assert!(ask(&mut s, "one"));
+    s[0].ok(json!({"op": "invite.answer", "device": phone, "yes": false}));
+    assert!(!ask(&mut s, "one") && !ask(&mut s, "two"));
+    s[0].now += engine::ASK_MS;
+    assert!(!ask(&mut s, "one"), "that one never again");
+    assert!(ask(&mut s, "two"));
 }
 
 /// A listed device makes the list as large as it can. It goes in pieces, the box waits, and one removal ends it.
@@ -1066,13 +1340,14 @@ fn a_deleted_box_is_noticed_and_can_be_put_back_after_a_yes() {
     // A no is remembered for that box.
     s[0].ok(json!({"op": "box.deleted", "no": revision}));
     assert_eq!(s[0].ok(json!({"op": "box.deleted", "boxes": boxes}))["found"]["revision"], "b2xk");
-    // While a listed device asks this one to a new list, that is the reason, and that question comes first.
+    // While a listed device asks this one to a new list, that may be the reason, and it says so. It does not hide the box.
     let ask = thief.ok(json!({"op": "recovery.saved"}))["send"][0]["plaintext"].clone();
     let from = s[1].peer();
     tell(&mut s[0], &from, "account.invite", serde_json::from_str(ask.as_str().unwrap()).unwrap());
-    assert!(s[0].ok(json!({"op": "box.deleted", "boxes": boxes}))["found"].is_null());
+    let both = s[0].ok(json!({"op": "box.deleted", "boxes": boxes}));
+    assert_eq!((both["found"].is_object(), both["asked"].clone()), (true, json!({"deviceId": from["deviceId"], "name": "Device 2"})));
     s[0].ok(json!({"op": "invite.answer", "device": from, "yes": false}));
-    assert!(s[0].ok(json!({"op": "box.deleted", "boxes": boxes}))["found"].is_object());
+    assert!(s[0].ok(json!({"op": "box.deleted", "boxes": boxes}))["asked"].is_null());
 }
 
 /// Settings of a newer version cannot be checked here, so they are few and go with the device they name.
@@ -1400,7 +1675,7 @@ fn a_host_signs_with_its_own_key_in_two_steps() {
     let call = json!({"c": "account", "state": null, "me": me, "now": 5, "cmd": {"op": "start", "via": "account"}});
     let ask = call::command(&call).unwrap();
     let to_sign: Vec<Vec<u8>> = ask["sign"].as_array().unwrap().iter().map(|s| b64::std_decode(s.as_str().unwrap()).unwrap()).collect();
-    assert_eq!(to_sign.len(), 2, "the start and the box key");
+    assert_eq!(to_sign.len(), 3, "the start, the name and the box key");
     assert!(ask["state"].is_null() && ask["recoveryKey"].is_null(), "nothing has happened yet");
     let finish = |signatures: Vec<String>| call::command(&json!({"c": "account.signed", "resume": ask["resume"], "signatures": signatures})).unwrap();
     let good: Vec<String> = to_sign.iter().map(|d| b64::std_encode(&who.sign(d))).collect();
@@ -1410,7 +1685,7 @@ fn a_host_signs_with_its_own_key_in_two_steps() {
     let list = List::anchor(&b64::url_decode(serde_json::from_str::<Value>(done["state"].as_str().unwrap()).unwrap()["list"].as_str().unwrap()).unwrap()).unwrap();
     assert_eq!(list.view().members.len(), 1, "the signatures hold");
     let other = Identity::new(2);
-    for bad in [vec![], vec![good[0].clone()], vec![good[1].clone(), good[0].clone()], to_sign.iter().map(|d| b64::std_encode(&other.sign(d))).collect()] {
+    for bad in [vec![], vec![good[0].clone()], vec![good[1].clone(), good[0].clone(), good[2].clone()], to_sign.iter().map(|d| b64::std_encode(&other.sign(d))).collect()] {
         assert_eq!(finish(bad)["error"], "invalid");
     }
     let status = call::command(&json!({"c": "account", "state": done["state"], "me": me, "now": 6, "cmd": {"op": "status"}})).unwrap();
@@ -1509,3 +1784,5 @@ fn migration_state_v1_is_read_whole() {
     assert_eq!(json!(status["trust"]["members"].as_array().unwrap().iter().map(|m| m["name"].clone()).collect::<Vec<_>>()), f["members"]);
     assert_eq!(run(json!({"op": "data"}))["settings"]["files.folder_conflict"]["value"], "merge");
 }
+
+mod whole;
