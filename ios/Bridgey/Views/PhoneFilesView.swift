@@ -74,7 +74,10 @@ struct PhoneLocationView: View {
                 Text("It goes to On My \(UIDevice.current.localizedModel) › Bridgey in the Files app.")
             }
             .overlay(alignment: .top) { FeatureNotice(text: $files.notice) }
-            .refreshable { await files.load(location) }
+            .refreshable {
+                files.load(location)
+                await files.wait { files.listings[location]?.loading == true }
+            }
             .onAppear { if listing == nil || listing?.error != nil { files.load(location) } }
             .animation(BrandMotion.animation(BrandMotion.effects, reduce: reduce), value: files.transfers)
     }

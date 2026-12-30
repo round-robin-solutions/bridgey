@@ -15,6 +15,20 @@ final class ShareEncodingTests: XCTestCase {
         XCTAssertEqual(ShareSize.fit(width: 10, height: 4_000, longSide: 1_600).width, 16)
     }
 
+    /// The bug: pictures iOS dropped with the old encoder as the screen turned counted for ever, and the picture stood still.
+    func testANewEncoderStartsWithNoPicturesInFlight() throws {
+        var pictures = PicturesInFlight(limit: 2)
+        let old = try XCTUnwrap(pictures.add())
+        XCTAssertNotNil(pictures.add())
+        XCTAssertNil(pictures.add())
+        pictures.startOver()
+        let new = try XCTUnwrap(pictures.add())
+        XCTAssertFalse(pictures.done(old), "one of the old encoder's comes late")
+        XCTAssertEqual(pictures.count, 1)
+        XCTAssertTrue(pictures.done(new))
+        XCTAssertEqual(pictures.count, 0)
+    }
+
     func testLengthsBecomeStartCodesInPlace() {
         var data = Data([9, 9, 0, 0, 0, 2, 0x65, 1, 0, 0, 0, 3, 0x41, 2, 3])
         XCTAssertTrue(AnnexB.replaceLengths(in: &data, from: 2))

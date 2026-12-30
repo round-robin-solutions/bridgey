@@ -822,6 +822,7 @@
 "codes.model.failed" = "Загрузка остановлена";
 "codes.model.ready" = "Модель для кодов готова";
 "codes.model.title" = "Модель для кодов";
+"codes.model.needsMacOS" = "Нужна macOS 13.3 или новее";
 "codes.model.unavailable" = "Недоступно в этой сборке или в этой версии macOS";
 "codes.model.paused.detail" = "Остановлено на %@. «Продолжить» начнёт с этого места.";
 "codes.model.verifying.detail" = "Убеждаемся, что файл пришёл целиком и без изменений";

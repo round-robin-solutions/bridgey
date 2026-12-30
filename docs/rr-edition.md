@@ -490,8 +490,8 @@ a real phone.
   (Settings > App > About > Licences) and on the `models` release, and Bridgey's model terms
   (`licences/BRIDGEY-MODEL-TERMS.txt`) pass on Google's use restrictions as a condition of use.
   llama.cpp (b11899, MIT) is a SwiftPM binary target; `build-app.sh` embeds it, thins it to the
-  app's architectures and signs it. It is built for macOS 13.3 and later; on older systems On this
-  Mac shows as not available.
+  app's architectures and signs it. It is built for macOS 13.3 and later, so the app loads it on first use
+  instead of linking it (`LlamaLibrary.swift`); on older systems On this Mac says it needs macOS 13.3.
 - **Published:** model version 1 is `bridgey-otp-v1.gguf` (253,115,744 bytes, SHA-256
   `69fe14b205ecaebbd1fa5d167f48a25c687b493341ff92476ca163a2ea12390f`) at
   https://github.com/round-robin-solutions/bridgey/releases/tag/models. Its GGUF metadata

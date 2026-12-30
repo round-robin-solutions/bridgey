@@ -250,6 +250,8 @@ protocol LocalModelRunner: AnyObject {
 }
 
 enum LocalModelError: Error, Equatable {
+    /// This macOS cannot run llama.cpp.
+    case unsupported
     case loadFailed
     case contextFailed
     case promptTooLong
