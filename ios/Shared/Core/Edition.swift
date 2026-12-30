@@ -41,10 +41,37 @@ enum Edition {
     /// Connect anywhere's control service (rr-edition.properties CONNECT_CONTROL_URL); nil: learned addresses only.
     static var connectControlURL: String? { info("BridgeyConnectControlURL") }
 
+    /// The app's own Keychain group, which its extensions can't read: the signed list, its keys and the sign-in.
+    static var privateKeychainGroup: String? { info("BridgeyPrivateKeychainGroup") }
+
+    /// Optional accounts (rr-edition.properties ACCOUNTS_SIGN_IN_URL and ACCOUNTS_BOX_URL). Either one missing: no Google
+    /// and no email, only Continue with Tailscale, which needs no service.
+    static var accountServices: AccountServices? {
+        AccountServices(signIn: info("BridgeyAccountsSignInURL"), box: info("BridgeyAccountsBoxURL"))
+    }
+
     /// About's credit line.
     static var credit: String {
         guard let upstreamBase else { return String(localized: "Built on Bridgey by Semyon Mikhailov (MIT)") }
         return String(localized: "Built on Bridgey \(upstreamBase) by Semyon Mikhailov (MIT)")
+    }
+}
+
+/// Where accounts live. Only https, and without a trailing slash: `box` is also the name the tokens are for.
+struct AccountServices: Equatable {
+    let signIn: String
+    let box: String
+
+    init?(signIn: String?, box: String?) {
+        guard let signIn = Self.base(signIn), let box = Self.base(box) else { return nil }
+        self.signIn = signIn
+        self.box = box
+    }
+
+    private static func base(_ text: String?) -> String? {
+        guard var text, let url = URL(string: text), url.scheme == "https", url.host?.isEmpty == false else { return nil }
+        while text.hasSuffix("/") { text.removeLast() }
+        return text
     }
 }
 

@@ -8,6 +8,11 @@ edition_value() {
   printf '%s' "$value"
 }
 
+# The same for a setting that may be empty, such as a service that is not running yet.
+edition_optional() {
+  sed -n "s/^$1=//p" "$RR_PROPERTIES" | tail -n 1
+}
+
 die() { echo "error: $*" >&2; exit 1; }
 
 # KEY's value in a KEY=value file such as a job's release.env, without a carriage return: files written on Windows

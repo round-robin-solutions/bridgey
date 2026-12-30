@@ -656,6 +656,27 @@ Adding, removing, restoring and making a recovery key ask for Touch ID or your M
 
 **Sign Out** keeps this Mac on the list. To take it off, click **Remove** next to **This Mac**. Devices you paired with a code stay paired.
 
+### On iPhone and iPad
+
+Open **Settings > Account**.
+
+- **With an account:** continue with Google, or with an email and a password. Bridgey then shows your **recovery key** once. Save it:
+  nobody can recover it for you, and it brings your devices back when you have none of them left.
+- **With Tailscale:** nothing is stored with us. Connect Tailscale first. There is no recovery key, so keep more than one device on the list.
+- **Add devices you have paired already** under **Paired, not on your list**, then answer on the other device.
+- **A new iPhone or iPad:** choose **Restore my devices** on the first screen, then open Bridgey on a device you have, on the same Wi-Fi or
+  over Tailscale. Compare the code on both and answer on the other device. With an account you can use the recovery key instead.
+- **When a new device asks,** Bridgey shows it while it is open. Compare the code and choose **All my devices** or **Only this
+  iPhone**. **Not me** refuses it, and for a request through your account also stops new ones for a day.
+- **Remove** takes a device off for all of them. One that is switched off trusts it until it next connects, and the removed device keeps
+  what it has received.
+- **New recovery key:** the old one works for 7 more days, or stops at once if you type it. When another of your devices makes one,
+  every device shows it. If that was not you, remove that device.
+- **Sign out** keeps the list and your pairings. **Delete account** removes the account and its saved copy, and your devices stay paired.
+
+Adding, removing, restoring and a new recovery key ask for Face ID, Touch ID or your passcode. Seeing a device's screen, and showing it
+yours, stay off for a device that came through the list until you turn them on for it.
+
 ## Update channels and updates
 
 Bridgey updates itself. Open **Settings > App > Updates** on the phone, the Mac or Linux, or **Settings > Updates** on Windows.

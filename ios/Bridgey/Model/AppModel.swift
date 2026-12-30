@@ -104,15 +104,21 @@ final class AppModel: ObservableObject {
     let share: ShareScreenModel
     let media = MediaModel()
     let calls = CallsModel()
+    let account: AccountModel
     let clips: ClipboardHistoryModel
     let alertHistory: AlertHistoryModel
-    private var features: [SessionFeature] { [screen, messages, phoneFiles, alerts, share, media, calls] }
+    private var features: [SessionFeature] { [screen, messages, phoneFiles, alerts, share, media, calls, account] }
     /// Devices the client keeps off now.
     private var held: Set<String> = []
+    /// Devices whose code was compared here, this time Bridgey runs. Their screens follow Settings; those of any other new device
+    /// start off.
+    private var comparedHere: Set<String> = []
+    /// The device the code on the screen is for.
+    private var codeDevice: String?
     /// Which way each device sees this one's screen, as the client was told.
     private var lanes: [String: String] = [:]
 
-    init(settings: AppSettings, options: LaunchOptions = .current, system: SystemServices = LiveSystemServices(), activityFile: URL? = AppModel.defaultActivityFile, broadcast: BroadcastLink = BroadcastLink(), makeClient: @escaping ClientFactory) {
+    init(settings: AppSettings, options: LaunchOptions = .current, system: SystemServices = LiveSystemServices(), activityFile: URL? = AppModel.defaultActivityFile, broadcast: BroadcastLink = BroadcastLink(), account: AccountModel? = nil, makeClient: @escaping ClientFactory) {
         self.settings = settings
         self.options = options
         self.system = system
@@ -120,6 +126,7 @@ final class AppModel: ObservableObject {
         self.makeClient = makeClient
         let keeps = !options.ephemeral && options.demo == nil
         share = ShareScreenModel(link: broadcast)
+        self.account = account ?? .live(keeps: keeps)
         clips = ClipboardHistoryModel(settings: settings, file: keeps ? .named("clipboard.json") : HistoryFile(url: nil))
         alertHistory = AlertHistoryModel(settings: settings, file: keeps ? .named("alerts.json") : HistoryFile(url: nil))
         targetID = settings.lastDeviceID
@@ -333,12 +340,28 @@ final class AppModel: ObservableObject {
         let batteries = Dictionary(devices.map { ($0.id, $0.battery) }, uniquingKeysWith: { a, _ in a })
         devices = snapshot.devices.map { d in
             var item = DeviceItem(id: d.deviceId, name: d.name, platform: d.platform, connected: d.connected, local: d.local, remote: d.remote)
+            item.limited = d.guest != nil || (d.pairedBy == "invite" && d.usualFeatures != true)
             if d.connected { item.battery = batteries[d.deviceId] ?? nil }
             return item
         }
         refreshNearby(snapshot)
         fixTarget()
+        decideScreens()
         applyDeviceKeys()
+    }
+
+    /// A device this one trusts through the person's list never starts with its screen, or this one's, switched on.
+    private func decideScreens() {
+        let ids = Set(devices.map(\.id))
+        if let decided = settings.decidedDevices {
+            let held = ids.subtracting(decided).subtracting(comparedHere)
+            if !held.isEmpty {
+                settings.screensOff.formUnion(held)
+                settings.shareScreenOff.formUnion(held)
+            }
+        }
+        let all = ids.union(settings.decidedDevices ?? [])
+        if settings.decidedDevices != all { settings.decidedDevices = all }
     }
 
     private func refreshNearby(_ given: CoreSnapshot? = nil) {
@@ -391,6 +414,7 @@ final class AppModel: ObservableObject {
             if pairing.pairing == e.id { pairing = .waiting(pairing: e.id, name: e.name ?? pairingName) }
         case .pairingCode:
             pairingRequest = nil
+            codeDevice = e.deviceID
             pairing = .code(pairing: e.id, name: e.name ?? pairingName, code: e.text ?? "")
         case .pairingFinished:
             guard pairing.pairing == e.id || !pairing.isActive else { break }
@@ -438,6 +462,11 @@ final class AppModel: ObservableObject {
         case .pingResult:
             if SendStatus(rawValue: e.status) != .delivered { notice = String(localized: "The ping wasn’t answered.") }
         case .trustChanged, .eventsDropped:
+            // No longer trusted, perhaps by a removal on another device. Back later without a code, it is new again.
+            if e.kind == .trustChanged, e.status == 0, let id = e.deviceID {
+                comparedHere.remove(id)
+                settings.decidedDevices?.remove(id)
+            }
             refresh()
         case .error:
             if let text = e.text { notice = text }
@@ -481,8 +510,8 @@ final class AppModel: ObservableObject {
             // A folder from here (send_folder). The rest is PhoneFilesModel's.
             if e.name == "upload" { folderChanged(e.json, from: e.deviceID) }
         case .findRequested, .findState, .notification, .notificationRemoved, .codesStatus, .codesAdvertise, .mediaCommand,
-             .connectState, .sms, .calls, .screen, .display, .share, .media:
-            // The features handle these (AlertsModel, MessagesModel, CallsModel, ScreenModel, ShareScreenModel, MediaModel).
+             .connectState, .sms, .calls, .screen, .display, .share, .media, .account:
+            // The features handle these (AlertsModel, MessagesModel, CallsModel, ScreenModel, ShareScreenModel, MediaModel, AccountModel).
             break
         case .link:
             guard let text = e.text, let url = URL(string: text) else { break }
@@ -970,10 +999,21 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func confirmCode(_ matches: Bool) {
+    /// `holdScreens`: a device added through the person's list starts with its screen switches off.
+    func confirmCode(_ matches: Bool, holdScreens: Bool = false) {
         guard case let .code(p, name, code) = pairing else { return }
+        if matches, let codeDevice {
+            if holdScreens { comparedHere.remove(codeDevice) } else { comparedHere.insert(codeDevice) }
+        }
         try? client?.confirmPairing(p, accept: matches)
         pairing = matches ? .confirming(pairing: p, name: name, code: code) : .failed(name: name, reason: "code_rejected")
+    }
+
+    /// Seeing a device's screen, and showing it this one, start off for a device added through the person's list.
+    func holdScreens(_ id: String) {
+        settings.screensOff.insert(id)
+        settings.shareScreenOff.insert(id)
+        applyDeviceKeys()
     }
 
     func cancelPairing() {
@@ -1033,6 +1073,8 @@ final class AppModel: ObservableObject {
         settings.disconnected.remove(device.id)
         held.remove(device.id)
         lanes[device.id] = nil
+        comparedHere.remove(device.id)
+        settings.decidedDevices?.remove(device.id)
         try? client?.forget(device.id)
         devices.removeAll { $0.id == device.id }
         for item in Outbox.items() where item.deviceID == device.id { Outbox.remove(item) }

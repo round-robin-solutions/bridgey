@@ -6,6 +6,10 @@ struct DeviceItem: Identifiable, Equatable {
     var name: String
     var platform: String?
     var connected = false
+    /// A server, a guest, or a device paired by a link that has not been given the usual features. It never joins the person's
+    /// list of devices.
+    var limited = false
+    var restricted: Bool { limited || !["android", "ios", "macos", "windows", "linux"].contains(platform) }
     /// This device's switches for it, and its own (nil until it has sent them).
     var local: [String: Bool] = [:]
     var remote: [String: Bool]?

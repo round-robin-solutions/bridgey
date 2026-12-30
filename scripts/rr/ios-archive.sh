@@ -32,7 +32,8 @@ xcodebuild archive -project "$IOS/Bridgey.xcodeproj" -scheme Bridgey -configurat
   -destination 'generic/platform=iOS' -archivePath "$OUT/Bridgey.xcarchive" $AUTH \
   DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BRIDGEY_BUILD_NUMBER" \
   BRIDGEY_VERSION_NAME="$BRIDGEY_VERSION_NAME" BRIDGEY_UPSTREAM_BASE="$(edition_value EDITION_UPSTREAM_BASE)" \
-  BRIDGEY_BUNDLE_ID="$(edition_value EDITION_APP_ID)"
+  BRIDGEY_BUNDLE_ID="$(edition_value EDITION_APP_ID)" \
+  BRIDGEY_ACCOUNTS_SIGN_IN_URL="$(edition_optional ACCOUNTS_SIGN_IN_URL)" BRIDGEY_ACCOUNTS_BOX_URL="$(edition_optional ACCOUNTS_BOX_URL)"
 
 OPTIONS="$OUT/ExportOptions.plist"
 cp "$IOS/Config/ExportOptions.plist" "$OPTIONS"
