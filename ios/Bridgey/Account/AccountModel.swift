@@ -84,13 +84,13 @@ final class AccountModel: ObservableObject, SessionFeature {
     private var pushSoon: Task<Void, Never>?
     private var addingTimeout: Task<Void, Never>?
 
-    init(enabled: Bool = Edition.accountsEnabled, service: AccountServing?, vault: SecretStore, lock: DeviceLock = SystemDeviceLock(),
+    init(enabled: Bool = Edition.accountsEnabled, service: AccountServing?, vault: SecretStore, lock: DeviceLock? = nil,
          tailscale: @escaping () -> Bool = TailscaleLink.connected) {
         self.enabled = enabled
         let service = enabled ? service : nil
         self.service = service
         self.vault = vault
-        self.lock = lock
+        self.lock = lock ?? SystemDeviceLock()
         self.tailscale = tailscale
         session = service?.session
         memory = (try? vault.load(Self.memoryKey)).flatMap { try? JSONDecoder().decode(AccountMemory.self, from: $0) } ?? AccountMemory()

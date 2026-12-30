@@ -204,11 +204,11 @@ final class AccountService: AccountServing {
     private var access: (token: String, until: Date)?
     private var refreshing: Task<String, Error>?
 
-    init(services: AccountServices, store: SecretStore, transport: AccountTransport = LiveAccountTransport(), web: WebSignIn = SystemWebSignIn(), settle: Duration = .seconds(6)) {
+    init(services: AccountServices, store: SecretStore, transport: AccountTransport = LiveAccountTransport(), web: WebSignIn? = nil, settle: Duration = .seconds(6)) {
         self.services = services
         self.store = store
         self.transport = transport
-        self.web = web
+        self.web = web ?? SystemWebSignIn()
         self.settle = settle
         session = (try? store.load(Self.sessionKey)).flatMap { try? JSONDecoder().decode(AccountSession.self, from: $0) }
     }
