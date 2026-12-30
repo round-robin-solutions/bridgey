@@ -32,6 +32,8 @@ const INTERNAL: [&str; 6] = ["paired", "join.paired", "vouched", "connected", "r
 
 #[derive(Default)]
 pub(crate) struct State {
+    /// This build has accounts (`ACCOUNTS_ENABLED`). Without them nothing here is read, stored, timed, sent or answered.
+    on: bool,
     /// Held through one whole command, from reading the state to applying what it says, so two never cross. Taken before
     /// the client's other locks and never while holding one.
     turn: Mutex<()>,
@@ -60,6 +62,12 @@ pub(crate) struct State {
     settings: Mutex<Option<Option<crate::settings_sync::ListData>>>,
     /// A restore whose box the service has not taken yet. Nothing of it is kept until it has.
     restoring: Mutex<Option<String>>,
+}
+
+impl State {
+    pub(crate) fn new(on: bool) -> State {
+        State { on, ..State::default() }
+    }
 }
 
 fn now_ms() -> u64 {
@@ -95,6 +103,9 @@ impl Client {
 }
 
 pub(crate) fn command(inner: &Inner, op: &Value) -> Value {
+    if !inner.account.on {
+        return phone::error("unavailable");
+    }
     let name = phone::op(op).unwrap_or_default();
     if INTERNAL.contains(&name) {
         return phone::error("invalid");
@@ -158,6 +169,9 @@ pub(crate) fn command(inner: &Inner, op: &Value) -> Value {
 
 /// An `account.*` message, opened by the session.
 pub(crate) fn receive(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) {
+    if !inner.account.on {
+        return;
+    }
     let Some(d) = inner.account_device(device_id) else { return };
     let Ok(text) = std::str::from_utf8(plain) else { return };
     // A server, or a device paired by a link that the person has given nothing, does not get to ask.
@@ -173,6 +187,9 @@ pub(crate) fn receive(inner: &Inner, device_id: &str, kind: &str, plain: &[u8]) 
 
 impl Inner {
     pub(crate) fn account_start(&self) {
+        if !self.account.on {
+            return;
+        }
         match self.storage.load(STORAGE_KEY) {
             Ok(bytes) => *self.account.stored.lock().unwrap() = bytes.and_then(|b| String::from_utf8(b).ok()),
             Err(e) => return self.emit(Event::Error { text: format!("account: {e}") }),

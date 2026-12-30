@@ -43,6 +43,40 @@ fn state(p: &Peer) -> Value {
     p.client.snapshot()["account"]["state"].clone()
 }
 
+fn on(name: &str) -> Peer {
+    Peer::with_accounts(name, Arc::new(MemoryStorage::default()))
+}
+
+/// `ACCOUNTS_ENABLED=0`: nothing of accounts is shown to another device, stored, answered or told to the app, also when that
+/// device has them and asks.
+#[test]
+fn without_the_switch_nothing_of_accounts_exists() {
+    let storage = Arc::new(MemoryStorage::default());
+    let mut config = bridgey_core::Config::new("Off", "linux");
+    (config.port, config.discovery, config.accounts) = (0, false, false);
+    let (off, asks) = (Peer::with(config, storage.clone(), Codes::Accept), on("On"));
+    for op in ["status", "start", "join.start", "tailscale", "data", "own.put"] {
+        assert_eq!(off.client.account(&json!({"op": op, "via": "account"}))["error"], "unavailable", "{op}");
+        assert_eq!(off.client.phone(Area::Account, "", &json!({"op": op, "via": "account"}))["error"], "unavailable", "{op}");
+    }
+    ok(&asks, json!({"op": "start", "via": "account"}));
+    off.client.allow_pairing(Duration::from_secs(60));
+    asks.client.pair(None, Some("127.0.0.1"), off.client.port()).unwrap();
+    asks.wait("connected", connected(&off.id()));
+    ok(&asks, json!({"op": "invite.paired", "deviceId": off.id(), "unlocked": true}));
+    for kind in ["account.invite", "account.join", "account.list"] {
+        asks.client.send_raw_for_tests(&off.id(), kind, r#"{"version":1,"via":"account"}"#).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    // Not even as off: the key is not in what it sends.
+    assert!(device(&asks, &off.id()).unwrap()["remote"].as_object().unwrap().keys().all(|k| k != "account_draft1"));
+    assert!(state(&off).is_null() && storage.load("account").unwrap().is_none());
+    assert!(!off.saw(|e| matches!(e, Event::Phone { area: Area::Account | Area::Settings, .. })));
+    assert_eq!(ok(&asks, json!({"op": "status"}))["trust"]["members"].as_array().unwrap().len(), 1);
+    asks.stop();
+    off.stop();
+}
+
 /// `b` joins through `a`, which gives its yes together with the code, before the request can have come.
 fn join(a: &Peer, b: &Peer, scope: &str) {
     ok(b, json!({"op": "join.start", "via": "account"}));
@@ -55,7 +89,7 @@ fn join(a: &Peer, b: &Peer, scope: &str) {
 
 #[test]
 fn a_yes_on_one_device_reaches_the_others_and_so_does_a_removal() {
-    let (a, b, c) = (Peer::new("First"), Peer::new("Second"), Peer::new("Third"));
+    let (a, b, c) = (on("First"), on("Second"), on("Third"));
     assert!(!a.client.snapshot()["account"]["state"].is_string(), "nothing before it is turned on");
     let started = ok(&a, json!({"op": "start", "via": "account"}));
     assert_eq!(started["recoveryKey"].as_str().unwrap().len(), 34);
@@ -95,7 +129,7 @@ fn a_yes_on_one_device_reaches_the_others_and_so_does_a_removal() {
 
 #[test]
 fn only_this_device_stays_there_and_the_host_cannot_speak_for_others() {
-    let (a, b, c) = (Peer::new("First"), Peer::new("Second"), Peer::new("Third"));
+    let (a, b, c) = (on("First"), on("Second"), on("Third"));
     ok(&a, json!({"op": "start", "via": "account"}));
     join(&a, &c, "all");
     until("C is on", || state(&c) == "on");
@@ -127,8 +161,8 @@ fn only_this_device_stays_there_and_the_host_cannot_speak_for_others() {
 #[test]
 fn the_list_survives_a_restart_and_an_unreadable_one_is_kept() {
     let storage = Arc::new(MemoryStorage::default());
-    let a = Peer::start("First", storage.clone(), 0, Codes::Accept);
-    let b = Peer::new("Second");
+    let a = Peer::with_accounts("First", storage.clone());
+    let b = on("Second");
     ok(&a, json!({"op": "start", "via": "tailscale"}));
     ok(&b, json!({"op": "join.start", "via": "tailscale"}));
     b.client.allow_pairing(Duration::from_secs(60));
@@ -140,11 +174,11 @@ fn the_list_survives_a_restart_and_an_unreadable_one_is_kept() {
     until("B waits", || state(&b) == "waiting");
     assert_eq!(reply["trust"]["members"].as_array().unwrap().len(), 1);
     a.stop();
-    let a = Peer::start("First", storage.clone(), 0, Codes::Accept);
+    let a = Peer::with_accounts("First", storage.clone());
     assert_eq!(state(&a), "on");
     a.stop();
     storage.store("account", br#"{"version":99}"#).unwrap();
-    let a = Peer::start("First", storage.clone(), 0, Codes::Accept);
+    let a = Peer::with_accounts("First", storage.clone());
     assert_eq!(a.client.account(&json!({"op": "start", "via": "account"}))["error"], "state");
     assert_eq!(storage.load("account").unwrap().unwrap(), br#"{"version":99}"#);
     a.stop();
@@ -154,7 +188,7 @@ fn the_list_survives_a_restart_and_an_unreadable_one_is_kept() {
 /// Through an account the link goes by the box service, which must not learn a name (`request.make` refuses one).
 #[test]
 fn an_invite_can_leave_the_name_out() {
-    let a = Peer::new("Ana's laptop");
+    let a = on("Ana's laptop");
     a.client.set_connect(true, Some("ws://127.0.0.1:9/v1/ws")).unwrap();
     ok(&a, json!({"op": "join.start", "via": "account"}));
     let named = a.client.invite(&json!({"op": "make"}));
@@ -169,7 +203,7 @@ fn an_invite_can_leave_the_name_out() {
 /// A person pairs a device again that the list took off: it stays, for this device alone.
 #[test]
 fn pairing_again_after_a_removal_holds() {
-    let (a, b) = (Peer::new("First"), Peer::new("Second"));
+    let (a, b) = (on("First"), on("Second"));
     ok(&a, json!({"op": "start", "via": "account"}));
     join(&a, &b, "all");
     until("B is on", || state(&b) == "on");
@@ -192,7 +226,7 @@ fn pairing_again_after_a_removal_holds() {
 /// A device with choices of its own joins: it is asked, and until then nothing of it reaches the others.
 #[test]
 fn joining_never_puts_old_choices_over_the_lists() {
-    let (a, b) = (Peer::new("First"), Peer::new("Second"));
+    let (a, b) = (on("First"), on("Second"));
     ok(&a, json!({"op": "start", "via": "account"}));
     let begin = |d: &Peer, value: &str| d.client.phone(Area::Settings, "", &json!({"op": "start", "values": {"files.folder_conflict": value}, "defaults": {"files.folder_conflict": "ask"}}));
     assert_eq!(begin(&a, "merge")["ok"], true);
@@ -211,7 +245,7 @@ fn joining_never_puts_old_choices_over_the_lists() {
 /// Settings sync over the list: B and C never pair with a code, and a setting changed on one reaches the other signed.
 #[test]
 fn a_setting_changed_on_one_device_reaches_all_on_the_list() {
-    let (a, b, c) = (Peer::new("First"), Peer::new("Second"), Peer::new("Third"));
+    let (a, b, c) = (on("First"), on("Second"), on("Third"));
     ok(&a, json!({"op": "start", "via": "account"}));
     for d in [&a, &b, &c] {
         let begun = d.client.phone(Area::Settings, "", &json!({"op": "start", "values": {"files.folder_conflict": "ask"}, "defaults": {"files.folder_conflict": "ask"}}));

@@ -81,6 +81,8 @@ pub struct Config {
     /// Files and folders a dropped connection or a restart interrupted go on by themselves when the device is back
     /// (sends.rs). Off, an interrupted file fails with `interrupted`, and an interrupted folder waits for a retry.
     pub auto_resume: bool,
+    /// Accounts and Continue with Tailscale, as the edition has them. Only the tests of accounts set it themselves.
+    pub accounts: bool,
 }
 
 impl Config {
@@ -103,6 +105,7 @@ impl Config {
             large_files: true,
             parallel_files: true,
             auto_resume: true,
+            accounts: bridgey_connect_proto::account::ENABLED,
         }
     }
 }
@@ -380,7 +383,7 @@ impl Client {
             guests: Mutex::new(HashMap::new()),
             guest_clock: Mutex::new(guest::Clock::new(now_ms(), guest::counter_ms(), seen)),
             state: Mutex::new(State::default()),
-            account: Default::default(),
+            account: crate::account::State::new(config.accounts),
             events: EventQueue::new(config.event_capacity),
             ids: AtomicU64::new(1),
             stopped: AtomicBool::new(false),

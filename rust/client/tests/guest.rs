@@ -21,6 +21,7 @@ impl Peer {
         let dir = std::env::temp_dir().join(format!("bridgey-guest-{}", bridgey_core::crypto::uuid4()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut config = Config::new(name, "linux");
+        config.accounts = true;
         config.port = 0;
         config.discovery = false;
         config.receive_dir = Some(dir.join("received"));

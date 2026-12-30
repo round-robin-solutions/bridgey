@@ -67,6 +67,9 @@ pub fn command(id: u64, json_text: &str) -> String {
     guarded(|| {
         let Ok(cmd) = serde_json::from_str::<Value>(json_text) else { return error("not JSON") };
         // Invites, accounts and the Tailscale check need no running node, so any handle (0) does.
+        if !bridgey_connect_proto::account::ENABLED && matches!(cmd["c"].as_str(), Some("account" | "account.signed" | "tailscale.check")) {
+            return error("unavailable");
+        }
         let reply = crate::invite::command(&cmd).or_else(|| bridgey_connect_proto::account::call::command(&cmd)).or_else(|| bridgey_connect_proto::tailnet::command(&cmd));
         if let Some(reply) = reply {
             return reply.to_string();
