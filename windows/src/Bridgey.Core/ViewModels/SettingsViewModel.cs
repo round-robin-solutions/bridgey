@@ -6,7 +6,7 @@ namespace Bridgey.ViewModels;
 /// </summary>
 public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSettings> save, string defaultDeviceName) : ObservableObject
 {
-    public static IReadOnlyList<SettingsSection> Sections { get; } =
+    public static IReadOnlyList<SettingsSection> Sections { get; } = ((SettingsSection[])
     [
         new("thisPc", "This PC", "\uE7F4", true),
         new("devices", "Devices", "\uE772", true),
@@ -23,7 +23,7 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         new("updates", "Updates", "\uE895", true),
         new("general", "General", "\uE713", true),
         new("about", "About", "\uE946", true),
-    ];
+    ]).Where(s => s.Key != "account" || Edition.AccountsEnabled).ToArray();
 
     public event Action? AppearanceChanged;
     public event Action<bool>? StartAtSignInChanged;

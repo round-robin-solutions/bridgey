@@ -67,7 +67,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public MainViewModel(IBridgeyClient client, SettingsViewModel settings, IUiDispatcher ui, IClipboardService clipboard, IAlertService alerts, IFileService? files = null,
         IPhoneNotifier? notifier = null, INotificationHistory? history = null, ICompanionAdvertiser? advertiser = null,
-        ILinkOpener? links = null, IMediaHost? media = null, Accounts.AccountService? accounts = null, Accounts.IAccountHost? accountHost = null)
+        ILinkOpener? links = null, IMediaHost? media = null, Accounts.AccountService? accounts = null, Accounts.IAccountHost? accountHost = null,
+        bool? accountsEnabled = null)
     {
         _client = client;
         _ui = ui;
@@ -83,7 +84,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Calls = new CallsViewModel(client, settings, ui, NameOf);
         PhoneFiles = new PhoneFilesViewModel(client, NameOf);
         Screen = new ScreenViewModel(client, NameOf);
-        Account = new AccountViewModel(this, client, settings, accounts, accountHost);
+        Account = new AccountViewModel(this, client, settings, accounts, accountHost, accountsEnabled);
         Notifications.SmsReply = Messages.ReplyToNotification;
         Devices.CollectionChanged += (_, _) => DevicesChanged();
         Activity.CollectionChanged += (_, _) =>

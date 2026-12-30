@@ -160,11 +160,11 @@ public sealed class AccountViewModelTests
     private readonly FakeAccountHost _host = new();
     private readonly MemorySecretStore _store = new();
 
-    private MainViewModel Open(string state, string url = "")
+    private MainViewModel Open(string state, string url = "", bool enabled = true)
     {
         _client.PhoneAnswers["status"] = $$$"""{"ok":true,"status":{"state":"{{{state}}}","via":["tailscale"],"recovery":"none"},"trust":{"members":[],"waiting":[],"removed":[]}}""";
         var model = new MainViewModel(_client, new SettingsViewModel(new AppSettings(), _ => { }, "Test PC"), new InlineDispatcher(), new FakeClipboard(), new FakeAlerts(), new FakeFiles(),
-            accounts: new AccountService(url, url, _store, _services), accountHost: _host);
+            accounts: new AccountService(url, url, _store, _services), accountHost: _host, accountsEnabled: enabled);
         model.Account.Start();
         return model;
     }
@@ -178,6 +178,22 @@ public sealed class AccountViewModelTests
     {
         _client.State.Devices.Add(new SnapshotDevice { DeviceId = Phone, Name = "Pixel 9", Platform = "android", Connected = true });
         _client.Emit(new BridgeyEvent(BridgeyEventKind.PairingFinished, 0, 9, Phone, "Pixel 9", "", null));
+    }
+
+    /// <summary>ACCOUNTS_ENABLED=0: the core is not asked anything, a code is an ordinary pairing, and nothing is stored.</summary>
+    [Fact]
+    public void WithoutTheSwitchNothingRuns()
+    {
+        var model = Open("on", enabled: false);
+        model.Account.Opened();
+        model.Account.Tick();
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Account, 0, 0, Phone, "request", """{"request":"r1"}""", null));
+        model.Account.AnswerFromNotice("r1", true);
+        Assert.DoesNotContain(_client.PhoneCommands, c => c.Area == PhoneArea.Account);
+        Assert.False(model.Account.HandlePairing(new BridgeyEvent(BridgeyEventKind.PairingCode, 0, 9, Phone, "Pixel 9", "482913", null)));
+        Assert.Null(_store.Load("signin"));
+        Assert.Equal(Edition.AccountsEnabled, SettingsViewModel.Sections.Any(s => s.Key == "account"));
+        model.Dispose();
     }
 
     [Fact]

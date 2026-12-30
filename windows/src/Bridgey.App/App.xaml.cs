@@ -261,7 +261,7 @@ public partial class App : Application, ITrayHost
             case "openConversation" when device is not null && arguments.TryGetValue("thread", out var thread) && long.TryParse(thread, out var threadId):
                 _window?.OpenConversation(device, threadId);
                 break;
-            case "account":
+            case "account" when Model.Account.Enabled:
                 _window?.OpenSettings("account");
                 break;
             case "accountYes" or "accountNo" when id is not null:
