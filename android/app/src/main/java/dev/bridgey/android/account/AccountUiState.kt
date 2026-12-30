@@ -49,7 +49,11 @@ sealed interface AccountPage {
     data object StartsAgain : AccountPage
 
     /** What else goes with [name]: the devices it added, all of them unless the person says otherwise. */
-    data class Brought(val deviceId: String, val name: String, val devices: List<AccountMember>, val stay: Set<String> = emptySet()) : AccountPage
+    data class Brought(
+        val target: RemoveTarget, val name: String, val devices: List<AccountMember>,
+        /** When the person unlocked the phone for this one removal. */
+        val unlockedAt: Long, val stay: Set<String> = emptySet(),
+    ) : AccountPage
 
     /** After Remove: other sign-ins of the account can end too. */
     data object SignOutOthers : AccountPage
@@ -80,6 +84,15 @@ sealed interface AccountPage {
     data object Empty : AccountPage
     data object Manage : AccountPage
 }
+
+/** What Remove takes off: a device, or only one membership of two that claim the same device. */
+sealed interface RemoveTarget {
+    data class Device(val deviceId: String) : RemoveTarget
+    data class Double(val entry: String) : RemoveTarget
+}
+
+/** A device took itself off, and what it had added is still on the list until the person says otherwise. */
+data class Departure(val deviceId: String, val name: String, val brought: List<AccountMember>)
 
 /** Which copy a recovery key opened: the present one, an older one, or what this phone holds itself. */
 enum class CopyFrom { NOW, OLDER, HERE }
@@ -116,7 +129,7 @@ class DeletedCopy(val revision: String, val deletedAt: Long, val devices: List<S
 enum class BoxProblem {
     GONE, OTHER_LIST, CANNOT_OPEN, WENT_BACK,
 
-    /** The copy from before the list started again is still there. */
+    /** The copy of the earlier list, or of the one a recovery key took the place of, is still there. */
     REPLACE,
 
     /** The first copy goes up only right after signing in. */
@@ -136,6 +149,9 @@ data class AccountUiState(
     val members: List<AccountMember> = emptyList(),
     /** Listed with another key than the one confirmed here. */
     val clashes: Set<String> = emptySet(),
+    /** Not trusted: they claim the ID of a listed device. */
+    val doubles: List<AccountMember> = emptyList(),
+    val departures: List<Departure> = emptyList(),
     val paired: List<AccountPaired> = emptyList(),
     /** Paired devices asked to join, and ones a computer still has to check. */
     val asked: Set<String> = emptySet(),

@@ -72,6 +72,8 @@ data class AccountStatus(
     val write: Boolean = false,
     /** Too large for the box, which only a listed device doing harm brings about: nothing goes up until it is off. */
     val full: Boolean = false,
+    /** Started again without the present key, and the new box is not at the service yet. */
+    val startedAgain: Boolean = false,
 ) {
     companion object {
         fun read(json: JSONObject): AccountStatus {
@@ -88,6 +90,7 @@ data class AccountStatus(
                 keyMissing = json.optBoolean("keyMissing"),
                 write = json.optBoolean("write"),
                 full = json.optBoolean("full"),
+                startedAgain = json.optBoolean("startedAgain"),
             )
         }
     }
@@ -123,8 +126,11 @@ data class AccountMember(
     val needed: Boolean = false,
     /** This membership. A device that was taken off and added once more has another one. */
     val entry: String = "",
-    /** Only in the answer to `restore`: who added it, and whether another row claims the same device ID. */
+    /** The name to show for [addedBy], which may be gone. */
     val addedByName: String? = null,
+    /** The device that added it took itself off. */
+    val adderLeft: Boolean = false,
+    /** Only in the answer to `restore`: another row claims the same device ID. */
     val same: Boolean = false,
 ) {
     val pin: AccountPin get() = AccountPin(deviceId, key)
@@ -136,7 +142,8 @@ data class AccountMember(
                 json.text("deviceId") ?: return null, json.optString("key"),
                 dev.bridgey.android.sanitizedPeerName(json.optString("name"), "Bridgey device"), json.optString("platform"),
                 json.optLong("addedAt"), json.text("addedBy"), json.optBoolean("self"), json.optBoolean("needed"), json.optString("entry"),
-                json.text("addedByName")?.let { dev.bridgey.android.sanitizedPeerName(it, "Bridgey device") }, json.optBoolean("same"),
+                json.text("addedByName")?.let { dev.bridgey.android.sanitizedPeerName(it, "Bridgey device") },
+                json.optBoolean("adderLeft"), json.optBoolean("same"),
             )
         }
     }
@@ -147,6 +154,8 @@ data class AccountTrust(
     val members: List<AccountMember> = emptyList(),
     val waiting: List<AccountWaiting> = emptyList(),
     val removed: List<AccountPin> = emptyList(),
+    /** They claim the ID of another device. Shown, and never trusted, paired or connected to because of it. */
+    val doubles: List<AccountMember> = emptyList(),
 ) {
     companion object {
         fun read(json: JSONObject) = AccountTrust(
@@ -157,6 +166,7 @@ data class AccountTrust(
                 pin(waiting)?.let { AccountWaiting(it, why) }
             },
             json.optJSONArray("removed").objects().mapNotNull(::pin),
+            json.optJSONArray("doubles").objects().mapNotNull(AccountMember::read),
         )
 
         private fun pin(json: JSONObject): AccountPin? = AccountPin(json.text("deviceId") ?: return null, json.text("key") ?: return null)

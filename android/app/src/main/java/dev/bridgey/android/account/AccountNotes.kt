@@ -11,7 +11,7 @@ class AccountNotes(private val store: AccountStore) {
         @Synchronized get() = notes.optLong("reminded")
         set(value) = put("reminded", value)
 
-    /** The box at the service is still the one of the list this phone started again from, and makes way for the new one. */
+    /** The box at the service belongs to another key, and the person said that this list takes its place. */
     var oldBox: Boolean
         @Synchronized get() = notes.optBoolean("oldBox")
         set(value) = put("oldBox", value)

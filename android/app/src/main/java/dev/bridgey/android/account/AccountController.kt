@@ -35,6 +35,12 @@ interface AccountNotices {
     fun invited(name: String)
     fun added(name: String, by: String?)
 
+    /** A second device claims to be [name]. */
+    fun sameId(name: String, by: String?)
+
+    /** [name] took itself off, and [brought] is still there. */
+    fun left(name: String, brought: List<String>)
+
     /** This phone is off the list. */
     fun removed()
 
@@ -134,9 +140,6 @@ class AccountController(
     /** Why the box is not this list's any more, until that is settled. */
     @Volatile private var lost: String? = null
 
-    /** The deletion of the box of the list this phone just left, signed while it could still sign it. Memory only. */
-    private var oldBox: SignedCall? = null
-
     /** Waits for the person to sign in once more. */
     @Volatile private var signingInAgain: CompletableDeferred<Unit>? = null
 
@@ -208,6 +211,7 @@ class AccountController(
             val listed = members.mapTo(HashSet()) { it.deviceId }
             old.copy(
                 status = status, members = members, clashes = applied?.clashes?.mapTo(HashSet()) { it.deviceId } ?: old.clashes,
+                doubles = trust?.doubles ?: old.doubles, departures = old.departures.still(listed),
                 asked = old.asked - listed, checking = old.checking - listed,
                 following = if (status.phase == AccountPhase.ON) old.following - listed else emptyMap(),
                 // Shown at once, and before anything else: see AccountUiState.keyFirst.
@@ -267,7 +271,8 @@ class AccountController(
             // It had come off, and the recovery key brought it back by itself: nothing to decide here.
             "joined" -> if (!news.optBoolean("again")) joined(news.optString("scope") == AccountScope.DEVICE.wire, news.optBoolean("waiting"))
             "added" -> if (!news.optBoolean("here")) notices.added(news.optString("name"), nameOf(news.text("by")))
-            "removed" -> if (id == host.self().deviceId) offTheList()
+            "removed" -> if (id == host.self().deviceId) offTheList() else if (news.optBoolean("left")) wentByItself(news)
+            "same_id" -> notices.sameId(news.optString("name"), news.text("byName"))
             // Not me there: to this phone's request, or to an invitation from here.
             "declined" -> if (joinStep() is JoinStep.Answer) stopJoin(AccountProblem.DECLINED) else ui.update { it.copy(asked = it.asked - id.orEmpty(), following = it.following - id.orEmpty()) }
             "expired" -> if (joinStep().let { it is JoinStep.Answer || it is JoinStep.Looking }) stopJoin(AccountProblem.NO_ANSWER)
@@ -284,8 +289,23 @@ class AccountController(
 
     private fun nameOf(deviceId: String?): String? = ui.value.members.firstOrNull { it.deviceId == deviceId }?.name
 
+    private fun wentByItself(news: JSONObject) {
+        val gone = Departure(news.optString("deviceId"), news.optString("name"), news.optJSONArray("brought").objects().mapNotNull(AccountMember::read))
+        ui.update { old ->
+            val now = old.departures.filterNot { it.deviceId == gone.deviceId } + gone
+            old.copy(departures = now.still(old.members.mapTo(HashSet()) { it.deviceId }))
+        }
+        ui.value.departures.firstOrNull { it.deviceId == gone.deviceId }?.let { left -> notices.left(left.name, left.brought.map { it.name }) }
+    }
+
+    /** Only what is still on the list is a question. */
+    private fun List<Departure>.still(listed: Set<String>) = map { it.copy(brought = it.brought.filter { device -> device.deviceId in listed }) }.filter { it.brought.isNotEmpty() }
+
+    /** What a device that left had added stays. */
+    fun keepBrought(deviceId: String) = ui.update { old -> old.copy(departures = old.departures.still(old.members.mapTo(HashSet()) { it.deviceId } - deviceId)) }
+
     private fun offTheList() {
-        ui.update { it.copy(pages = emptyList(), boxProblem = null, conflict = false) }
+        ui.update { it.copy(pages = emptyList(), boxProblem = null, conflict = false, departures = emptyList()) }
         notices.removed()
     }
 
@@ -615,7 +635,8 @@ class AccountController(
         op("recovery.saved").orFail()
         notices.keySaved()
         home()
-        if (notes.oldBox && signIn?.signedIn() != null) replaceBox() else writeNow()
+        // Whoever got this far was told that the list starts again, so the earlier copy goes without another question.
+        if ((notes.oldBox || status.startedAgain) && signIn?.signedIn() != null) replaceBox() else writeNow()
     }
 
     /** The key once more, for a phone where the page with it was closed. */
@@ -635,23 +656,12 @@ class AccountController(
 
     /**
      * Without it nobody can tell the owner from a thief, so this phone starts a list of its own and the others are asked.
-     * The box of the list it leaves can only be deleted by a device of that list: that is signed before, and sent once the
-     * new key is written down. Whoever stops at the key has lost nothing.
+     * The box of the list it leaves stays until the new key is written down: whoever stops at the key has lost nothing.
      */
     private suspend fun startAgain() {
         val others = ui.value.members.filterNot { it.self }.associate { it.deviceId to it.name }
-        val stored = if (status.recovery != RecoveryState.NONE && signIn?.signedIn() != null) box!!.read() else null
-        val deletion = stored?.let { signed("DELETE", "/v1/account", JSONObject().put("revision", it.revision).toString()) }
         unlock()
-        // Written down first: after it, only this says that the box there is the old one.
-        if (stored != null) notes.oldBox = true
-        val answer = try {
-            op("recovery.new") { put("unlocked", true) }.orFail()
-        } catch (error: AccountException) {
-            notes.oldBox = false
-            throw error
-        }
-        oldBox = deletion
+        val answer = op("recovery.new") { put("unlocked", true) }.orFail()
         val asked = answer.optJSONArray("asked").strings().toSet()
         ui.update { it.copy(following = others.filterKeys(asked::contains), boxProblem = null) }
     }
@@ -781,16 +791,23 @@ class AccountController(
         }?.over(now)
     }
 
-    /** The copy from before the list started again goes, and this list's own takes its place. */
+    /** The copy there goes, and this list's own takes its place. */
     fun replaceCopy() = task { replaceBox() }
 
     private suspend fun replaceBox() {
         val service = box ?: return
+        if (ui.value.keyFirst) return
         ui.update { it.copy(boxProblem = BoxProblem.REPLACE) }
-        val deletion = oldBox
-        oldBox = null
-        // Signed as a device of the old list. If that no longer does, the person signs in again and it goes on their word.
-        if (deletion == null || !service.deleteBox(deletion)) sure { service.deleteBox(null) }
+        service.read()?.let { stored ->
+            // The core knows the box of the earlier list, and signs its deletion as the device this phone was there.
+            val deletion = earlier(core(stored))
+            if (deletion == null && !notes.oldBox) return pull(stored, asked = true)
+            if (deletion == null || !sure { service.deleteBox(deletion) }) {
+                service.read()?.let { if (it.revision != stored.revision) return pull(it, asked = true) }
+                // That device may not any more: the person signs in again, and it goes on their word.
+                sure { service.deleteBox(null) }
+            }
+        }
         notes.oldBox = false
         op("box.gone").orFail()
         ui.update { it.copy(boxProblem = null) }
@@ -1142,16 +1159,26 @@ class AccountController(
     }
 
     /** Takes a device off for good. If it added others, nothing happens yet: the person says which of them go too. */
-    fun remove(deviceId: String) = task {
+    fun remove(target: RemoveTarget) = task {
         unlock()
-        val reply = op("remove") { put("deviceId", deviceId).put("unlocked", true) }
+        val unlockedAt = clock()
+        val reply = op("remove") { of(target).put("unlocked", true) }
         if (reply is AccountReply.Refused && reply.error == AccountCore.BROUGHT) {
+            val name = when (target) {
+                is RemoveTarget.Device -> nameOf(target.deviceId)
+                is RemoveTarget.Double -> ui.value.doubles.firstOrNull { it.entry == target.entry }?.name
+            }
             // This phone itself stands on the needed ones: they stay whatever is chosen, so there is nothing to ask.
-            open(AccountPage.Brought(deviceId, nameOf(deviceId).orEmpty(), reply.devices.filterNot { it.needed }))
+            open(AccountPage.Brought(target, name.orEmpty(), reply.devices.filterNot { it.needed }, unlockedAt))
             return@task
         }
         reply.orFail()
         afterRemoval()
+    }
+
+    private fun JSONObject.of(target: RemoveTarget): JSONObject = when (target) {
+        is RemoveTarget.Device -> put("deviceId", target.deviceId)
+        is RemoveTarget.Double -> put("entry", target.entry)
     }
 
     fun stayBrought(deviceId: String, stays: Boolean) = ui.update { old ->
@@ -1159,11 +1186,12 @@ class AccountController(
         old.copy(pages = old.pages.dropLast(1) + page.copy(stay = if (stays) page.stay + deviceId else page.stay - deviceId))
     }
 
+    /** The second half of the same Remove: one yes at the screen lock does for both, for a minute. */
     fun removeWithBrought() {
         val page = ui.value.page as? AccountPage.Brought ?: return
         task {
-            unlock()
-            op("remove") { put("deviceId", page.deviceId).put("keep", org.json.JSONArray(page.stay.toList())).put("unlocked", true) }.orFail()
+            if (clock() - page.unlockedAt !in 0..ONE_REMOVE_MILLIS) unlock()
+            op("remove") { of(page.target).put("keep", org.json.JSONArray(page.stay.toList())).put("unlocked", true) }.orFail()
             afterRemoval()
         }
     }
@@ -1283,6 +1311,7 @@ class AccountController(
             if (asked) ui.update { it.copy(boxProblem = if (reply.error == "other_list") BoxProblem.OTHER_LIST else BoxProblem.CANNOT_OPEN) }
             return boxLost(reply.error)
         }
+        if (earlier(reply) != null) return ui.update { it.copy(boxProblem = BoxProblem.REPLACE) }
         val back = (reply as AccountReply.Ok).json.optBoolean("rolledBack")
         // Once can be a restored backup. Twice within a day is worth saying.
         val again = back && clock() - wentBackAt < DAY_MILLIS
@@ -1291,6 +1320,10 @@ class AccountController(
     }
 
     private fun core(stored: StoredBox): AccountReply = op("box.read") { stored.into(this) }
+
+    /** The box is that of the list this phone left by starting again. Nothing was taken from it; this is the call that deletes it. */
+    private fun earlier(reply: AccountReply): SignedCall? =
+        (reply as? AccountReply.Ok)?.json?.takeIf { it.optBoolean("earlier") }?.optJSONObject("call")?.let(SignedCall::read)
 
     /** The service has no box. The core knows whether there was one, and says so with `box_lost`. */
     private fun noBox() {
@@ -1332,7 +1365,14 @@ class AccountController(
     /** The newest deleted copy that was this list's, or that [typed] opens. */
     private fun findDeleted(typed: String?): DeletedCopy? {
         val boxes = box!!.deleted()
-        val found = (op("box.deleted") { put("boxes", boxes); typed?.let { put("recoveryKey", it) } } as? AccountReply.Ok)?.json?.optJSONObject("found") ?: return null
+        val answer = (op("box.deleted") { put("boxes", boxes); typed?.let { put("recoveryKey", it) } } as? AccountReply.Ok)?.json ?: return null
+        // A device started the list again and still waits for an answer. After a restart of the app only the core knows.
+        answer.optJSONObject("asked")?.text("deviceId")?.let { id ->
+            host.accountPaired().firstOrNull { it.peer.deviceId == id && !it.restricted }?.let { from ->
+                ui.update { old -> if (old.again.any { it.deviceId == id }) old else old.copy(again = old.again + from.peer) }
+            }
+        }
+        val found = answer.optJSONObject("found") ?: return null
         return DeletedCopy(found.optString("revision"), found.optLong("deletedAt"), found.optJSONArray("devices").strings(), SignedCall.read(found.getJSONObject("call")))
     }
 
@@ -1461,6 +1501,7 @@ class AccountController(
     }
 
     private companion object {
+        const val ONE_REMOVE_MILLIS = 60_000L
         const val DAY_MILLIS = 24 * 3_600_000L
         const val LOOK_MILLIS = 5 * 60_000L
         const val LOOK_SPACING_MILLIS = 30_000L

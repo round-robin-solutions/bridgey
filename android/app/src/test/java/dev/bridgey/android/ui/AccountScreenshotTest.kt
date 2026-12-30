@@ -25,10 +25,13 @@ import dev.bridgey.android.account.AccountUiState
 import dev.bridgey.android.account.AccountWay
 import dev.bridgey.android.account.Approval
 import dev.bridgey.android.account.ApprovalStep
+import dev.bridgey.android.account.BoxProblem
 import dev.bridgey.android.account.CopyFrom
 import dev.bridgey.android.account.DeletedCopy
+import dev.bridgey.android.account.Departure
 import dev.bridgey.android.account.JoinStep
 import dev.bridgey.android.account.RecoveryState
+import dev.bridgey.android.account.RemoveTarget
 import dev.bridgey.android.account.SignedCall
 import dev.bridgey.android.account.SignedIn
 import dev.bridgey.android.ui.theme.BridgeyTheme
@@ -77,10 +80,14 @@ class AccountScreenshotTest {
         "key-present" to on.copy(pages = listOf(AccountPage.PresentKey)),
         "starts-again" to on.copy(pages = listOf(AccountPage.StartsAgain)),
         "start-clean" to off.copy(pages = listOf(AccountPage.StartClean(listOf(mac), listOf(tablet), CopyFrom.NOW, keep = setOf("e1")))),
-        "brought" to on.copy(pages = listOf(AccountPage.Brought("m", "Work MacBook", listOf(tablet)))),
+        "brought" to on.copy(pages = listOf(AccountPage.Brought(RemoveTarget.Device("m"), "Work MacBook", listOf(tablet), unlockedAt = 0L))),
         "sign-out-others" to on.copy(pages = listOf(AccountPage.SignOutOthers)),
         "sign-in-again" to on.copy(pages = listOf(AccountPage.SignInAgain(google = false))),
         "manage-questions" to on.copy(again = listOf(macPeer), deleted = deleted),
+        "manage-second-device" to on.copy(
+            boxProblem = BoxProblem.REPLACE, departures = listOf(Departure("o", "Old phone", listOf(tablet))),
+            doubles = listOf(mac.copy(key = "other", entry = "e9", addedBy = "m", addedByName = "Work MacBook")),
+        ),
         "started-again" to on.copy(pages = listOf(AccountPage.StartedAgain(macPeer))),
         "copy-deleted" to on.copy(pages = listOf(AccountPage.Deleted(deleted))),
     )

@@ -42,6 +42,11 @@ class AccountNotifier(private val context: Context) : AccountNotices {
         "added:$name".hashCode(), context.getString(R.string.account_added_title, name), by?.let { context.getString(R.string.account_added_by, it) },
     )
 
+    override fun sameId(name: String, by: String?) = post("same:$name".hashCode(), doubleTitle(context, name, by))
+
+    override fun left(name: String, brought: List<String>) =
+        post("left:$name".hashCode(), context.getString(R.string.account_left, name, brought.joinToString(", ")))
+
     override fun removed() = post(REMOVED, context.getString(R.string.account_removed_notice))
 
     override fun startedAgain(name: String) = post(INVITED, context.getString(R.string.account_again_title, name))
@@ -71,6 +76,10 @@ internal fun requestTitle(platform: String?): Int = when (platform) {
     "linux" -> R.string.account_request_linux
     else -> R.string.account_request_device
 }
+
+/** "A second Study Mac, added by Phone. Not trusted." */
+internal fun doubleTitle(context: Context, name: String, by: String?): String =
+    if (by == null) context.getString(R.string.account_double, name) else context.getString(R.string.account_double_by, name, by)
 
 internal fun restartedTitle(context: Context, by: String): String =
     if (by.isEmpty()) context.getString(R.string.account_restarted) else context.getString(R.string.account_restarted_by, by)

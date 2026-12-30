@@ -41,6 +41,7 @@ class AccountControllerTest {
     @Volatile private var core: (JSONObject) -> JSONObject = { ok() }
     @Volatile private var service: (String) -> HttpReply = { HttpReply(404, """{"error":"no_box"}""") }
     private lateinit var accounts: AccountController
+    @Volatile private var later = 0L
 
     private val host = object : AccountHost {
         override val pairingFlow = MutableStateFlow<PairingState>(PairingState.Idle)
@@ -66,6 +67,8 @@ class AccountControllerTest {
         override fun requestOver() = Unit
         override fun invited(name: String) = Unit
         override fun added(name: String, by: String?) = Unit
+        override fun sameId(name: String, by: String?) { log += "notice sameId $name $by" }
+        override fun left(name: String, brought: List<String>) { log += "notice left $name $brought" }
         override fun removed() = Unit
         override fun startedAgain(name: String) { log += "notice startedAgain" }
         override fun restarted(by: String) = Unit
@@ -97,7 +100,7 @@ class AccountControllerTest {
         }
         accounts = AccountController(
             host, runner, signIn, AccountBox("https://box.test", signIn, http) {}, AccountSettings(settings), emptyFlow(), sync, notices,
-            { TailscaleReach.MISSING }, { "" }, { false }, scope, AccountNotes(store),
+            { TailscaleReach.MISSING }, { "" }, { false }, scope, AccountNotes(store), { System.currentTimeMillis() + later },
         )
         accounts.start()
         eventually { "status" in log && accounts.state.value.available }
@@ -147,15 +150,15 @@ class AccountControllerTest {
             }
         }
         service = { call -> if (call.startsWith("PUT")) HttpReply(200, """{"revision":"2"}""") else HttpReply(200, "{}") }
-        accounts.remove("mac")
+        accounts.remove(RemoveTarget.Device("mac"))
         unlock()
         eventually { page() is AccountPage.Brought }
         // All go unless the person says otherwise, and what this phone itself needs is not a question.
         assertEquals(listOf("tab"), (page() as AccountPage.Brought).devices.map { it.deviceId })
         assertFalse(log.any { it.startsWith("PUT") })
         accounts.stayBrought("tab", true)
+        // The same Remove, a moment later: the phone is not unlocked twice for it.
         accounts.removeWithBrought()
-        unlock()
         eventually { page() == AccountPage.SignOutOthers }
         assertEquals("""["tab"]""", commands.last { it.getString("op") == "remove" }.getJSONArray("keep").toString())
         assertTrue(log.any { it.startsWith("PUT /v1/box") })
@@ -197,10 +200,13 @@ class AccountControllerTest {
     @Test fun aDeletedCopyIsAskedAboutAndNothingTakesItsPlace() {
         val found = JSONObject().put("revision", "9").put("deletedAt", 5).put("devices", JSONArray(listOf("Phone", "Study Mac")))
             .put("call", JSONObject().put("method", "POST").put("path", "/v1/box/deleted/9/restore").put("body", "").put("writer", "phone").put("signature", "s"))
-        core = { cmd -> if (cmd.getString("op") == "box.deleted" && !cmd.has("no")) ok().put("found", found) else ok() }
+        core = { cmd ->
+            if (cmd.getString("op") == "box.deleted" && !cmd.has("no")) ok().put("found", found).put("asked", JSONObject().put("deviceId", "mac").put("name", "Study Mac")) else ok()
+        }
         service = { HttpReply(200, """{"boxes":[]}""") }
-        // Somebody who deletes the copy can ask to be followed at the same time: neither question hides the other.
-        heard(on().put("news", JSONArray(listOf(news("invited").getJSONObject(0), JSONObject().put("what", "box_lost").put("why", "not_listed")))))
+        // Somebody who deletes the copy can ask to be followed at the same time: neither question hides the other, also when only
+        // the core still knows of the first.
+        heard(on().put("news", JSONArray(listOf(JSONObject().put("what", "box_lost").put("why", "not_listed")))))
         eventually { accounts.state.value.deleted != null && accounts.state.value.again.isNotEmpty() }
         assertEquals(AccountPage.Manage, page())
         assertTrue("notice copyDeleted" in log)
@@ -213,16 +219,57 @@ class AccountControllerTest {
         assertFalse(log.any { it.startsWith("PUT") || it.startsWith("POST") })
     }
 
-    @Test fun startingAgainDeletesTheOldCopyOnlyOnceTheNewKeyIsWrittenDown() {
+    @Test fun aRemovalLeftOpenForLongerThanAMinuteAsksForTheLockAgain() {
         heard(on())
         core = { cmd ->
-            when (cmd.getString("op")) {
-                "recovery.new" -> on("unsaved").put("recoveryKey", "AAAA-BBBB").put("asked", JSONArray(listOf("mac")))
-                "recovery.saved" -> on(write = true)
-                "box.write" -> ok().put("write", JSONObject().put("body", "{}"))
-                else -> ok()
-            }
+            if (cmd.getString("op") == "remove" && !cmd.has("keep")) JSONObject().put("ok", false).put("error", "brought").put("devices", JSONArray(listOf(member("tab", "Tablet")))) else ok()
         }
+        accounts.remove(RemoveTarget.Device("mac"))
+        unlock()
+        eventually { page() is AccountPage.Brought && !accounts.state.value.busy }
+        later = 61_000
+        accounts.removeWithBrought()
+        eventually { accounts.lockRequest.value != null }
+        assertFalse(commands.any { it.has("keep") })
+        accounts.lockAnswered(LockAnswer.REFUSED)
+        eventually { !accounts.state.value.busy }
+        assertFalse(commands.any { it.has("keep") })
+    }
+
+    @Test fun aSecondDeviceUnderOneIdIsShownAndRemovedByItsMembership() {
+        val twin = member("mac", "Study Mac").put("key", "key-other").put("entry", "e9").put("addedBy", "tab").put("addedByName", "Tablet")
+        val told = on().put("news", JSONArray(listOf(JSONObject().put("what", "same_id").put("deviceId", "mac").put("name", "Study Mac").put("entry", "e9").put("byName", "Tablet"))))
+        told.getJSONObject("trust").put("doubles", JSONArray(listOf(twin)))
+        heard(told)
+        eventually { "notice sameId Study Mac Tablet" in log }
+        assertEquals(listOf("e9"), accounts.state.value.doubles.map { it.entry })
+        // The one that is trusted is still the first.
+        assertEquals("key-mac", accounts.state.value.members.single { it.deviceId == "mac" }.key)
+        accounts.remove(RemoveTarget.Double("e9"))
+        unlock()
+        eventually { commands.any { it.getString("op") == "remove" } }
+        val sent = commands.last { it.getString("op") == "remove" }
+        assertEquals("e9", sent.getString("entry"))
+        assertFalse(sent.has("deviceId"))
+    }
+
+    @Test fun whatADeviceThatLeftHadAddedStaysUnlessThePersonRemovesIt() {
+        val left = JSONObject().put("what", "removed").put("deviceId", "old").put("name", "Old phone").put("left", true)
+            .put("brought", JSONArray(listOf(JSONObject().put("deviceId", "mac").put("name", "Study Mac"), JSONObject().put("deviceId", "gone").put("name", "Gone"))))
+        heard(on().put("news", JSONArray(listOf(left))))
+        eventually { "notice left Old phone [Study Mac]" in log }
+        assertEquals(listOf("mac"), accounts.state.value.departures.single().brought.map { it.deviceId })
+        accounts.keepBrought("mac")
+        assertTrue(accounts.state.value.departures.isEmpty())
+        assertFalse("remove" in log)
+    }
+
+    private fun earlier() = ok().put("earlier", true)
+        .put("call", JSONObject().put("method", "DELETE").put("path", "/v1/account").put("body", """{"revision":"4"}""").put("writer", "before").put("signature", "s"))
+
+    private fun startedAgain(recovery: String = "set") = on(recovery, write = true).apply { getJSONObject("status").put("startedAgain", true) }
+
+    private fun serviceWithAnEarlierCopy() {
         service = { call ->
             when {
                 call == "GET /v1/box" -> HttpReply(200, """{"box":"b","revision":"4"}""")
@@ -230,18 +277,47 @@ class AccountControllerTest {
                 else -> HttpReply(200, """{"revision":"5"}""")
             }
         }
+    }
+
+    @Test fun startingAgainDeletesTheEarlierCopyOnlyOnceTheNewKeyIsWrittenDown() {
+        heard(on())
+        core = { cmd ->
+            when (cmd.getString("op")) {
+                "recovery.new" -> startedAgain("unsaved").put("recoveryKey", "AAAA-BBBB").put("asked", JSONArray(listOf("mac")))
+                "recovery.saved" -> startedAgain()
+                "box.read" -> earlier()
+                "box.write" -> ok().put("write", JSONObject().put("body", "{}"))
+                else -> ok()
+            }
+        }
+        serviceWithAnEarlierCopy()
         accounts.startListAgain()
         unlock()
-        eventually { page() is AccountPage.NewKey }
-        // Signed while this phone could still sign it, and not sent.
-        assertTrue(log.indexOf("box.call") in 0 until log.indexOf("recovery.new"))
+        eventually { page() is AccountPage.NewKey && !accounts.state.value.busy }
         assertFalse(log.any { it.startsWith("DELETE") })
-        eventually { !accounts.state.value.busy }
         accounts.recoverySaved()
         eventually { log.any { it.startsWith("PUT") } }
         val order = listOf("recovery.saved", "DELETE /v1/account", "box.gone", "PUT /v1/box").map(log::indexOf)
         assertEquals(order.sorted(), order)
         assertTrue(order.first() >= 0)
+    }
+
+    @Test fun anEarlierCopyFoundLaterIsReplacedOnlyWhenThePersonSaysSo() {
+        heard(startedAgain())
+        core = { cmd ->
+            when (cmd.getString("op")) {
+                "box.read" -> earlier()
+                "box.write" -> ok().put("write", JSONObject().put("body", "{}"))
+                else -> ok()
+            }
+        }
+        serviceWithAnEarlierCopy()
+        accounts.checkCopy()
+        eventually { accounts.state.value.boxProblem == BoxProblem.REPLACE && !accounts.state.value.busy }
+        assertFalse(log.any { it.startsWith("DELETE") || it.startsWith("PUT") })
+        accounts.replaceCopy()
+        eventually { log.any { it.startsWith("PUT") } }
+        assertTrue(log.indexOf("DELETE /v1/account") in 0 until log.indexOf("PUT /v1/box"))
     }
 
     @Test fun startingCleanTicksNobodyAndTakesMembershipsNotDevices() {

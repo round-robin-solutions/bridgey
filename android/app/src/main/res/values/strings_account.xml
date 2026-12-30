@@ -106,8 +106,8 @@
     <string name="account_copy_other">This account holds other devices.</string>
     <string name="account_copy_unreadable">This phone cannot open the copy on your account.</string>
     <string name="account_copy_back">The copy on your account went back to an older one.</string>
-    <string name="account_copy_old">The old copy is still on your account.</string>
-    <string name="account_copy_replace">Replace it</string>
+    <string name="account_copy_old">This account still has your earlier list. Replace it?</string>
+    <string name="account_copy_replace">Replace</string>
     <string name="account_check_again">Check again</string>
     <string name="account_conflict">Your devices were started again in two places. Remove this phone, then add it again.</string>
     <string name="account_problem_offline">No connection. Check the internet and try again.</string>
@@ -176,4 +176,9 @@
     <string name="account_added_by_on">Added by %1$s, %2$s</string>
     <string name="account_same">Two devices claim to be this one. Tick only the one you know.</string>
     <string name="account_double">A second %1$s. Not trusted.</string>
+    <string name="account_double_by">A second %1$s, added by %2$s. Not trusted.</string>
+    <string name="account_adder_left">Added by %1$s, which left by itself</string>
+    <string name="account_left">%1$s left your devices. It had added %2$s.</string>
+    <string name="account_keep">Keep</string>
+    <string name="account_keep_named">Keep %1$s</string>
 </resources>

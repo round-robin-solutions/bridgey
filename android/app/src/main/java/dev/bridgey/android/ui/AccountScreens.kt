@@ -48,8 +48,10 @@ import dev.bridgey.android.account.DeletedCopy
 import dev.bridgey.android.account.Invitation
 import dev.bridgey.android.account.JoinStep
 import dev.bridgey.android.account.RecoveryState
+import dev.bridgey.android.account.RemoveTarget
 import dev.bridgey.android.account.accountDay
 import dev.bridgey.android.account.accountTime
+import dev.bridgey.android.account.doubleTitle
 import dev.bridgey.android.account.requestTitle
 import dev.bridgey.android.ui.motion.LocalMotion
 import dev.bridgey.android.ui.motion.tabContentTransform
@@ -105,7 +107,8 @@ class AccountActions(
     val answerAgain: (Boolean) -> Unit = {},
     val openDeleted: () -> Unit = {},
     val add: (String) -> Unit = {},
-    val remove: (String) -> Unit = {},
+    val remove: (RemoveTarget) -> Unit = {},
+    val keepBrought: (String) -> Unit = {},
     val stayBrought: (String, Boolean) -> Unit = { _, _ -> },
     val removeBrought: () -> Unit = {},
     val signOutOthers: () -> Unit = {},
@@ -442,7 +445,7 @@ private fun StartCleanPage(page: AccountPage.StartClean, state: AccountUiState, 
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             page.doubles.forEachIndexed { index, device ->
                 ListRow(
-                    groupShape(index, page.doubles.size), stringResource(R.string.account_double, device.name), addedLine(device), deviceIcon(device.platform), Tint.NEUTRAL, searchable = false,
+                    groupShape(index, page.doubles.size), doubleTitle(LocalContext.current, device.name, device.addedByName), null, deviceIcon(device.platform), Tint.NEUTRAL, searchable = false,
                 )
             }
         }
@@ -476,16 +479,17 @@ private fun QuestionCards(state: AccountUiState, actions: AccountActions, modifi
     val count = state.again.size + if (state.deleted != null) 1 else 0
     if (count == 0) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        state.deleted?.let { copy ->
-            ListRow(
-                groupShape(0, count), stringResource(R.string.account_deleted_title, accountDay(LocalContext.current, copy.deletedAt)), null, BridgeyIcons.Cloud, Tint.NEUTRAL,
-                onClick = actions.openDeleted, searchable = false,
-            ) { Chevron() }
-        }
+        // Why the copy went may be that somebody started again: that question comes first, and the offer stays under it.
         state.again.forEachIndexed { index, peer ->
             ListRow(
-                groupShape(count - state.again.size + index, count), stringResource(R.string.account_again_title, peer.name), null, deviceIcon(peer.platform), Tint.NEUTRAL,
+                groupShape(index, count), stringResource(R.string.account_again_title, peer.name), null, deviceIcon(peer.platform), Tint.NEUTRAL,
                 onClick = { actions.openAgain(peer) }, searchable = false,
+            ) { Chevron() }
+        }
+        state.deleted?.let { copy ->
+            ListRow(
+                groupShape(count - 1, count), stringResource(R.string.account_deleted_title, accountDay(LocalContext.current, copy.deletedAt)), null, BridgeyIcons.Cloud, Tint.NEUTRAL,
+                onClick = actions.openDeleted, searchable = false,
             ) { Chevron() }
         }
     }
@@ -723,6 +727,49 @@ private fun ManagePage(state: AccountUiState, actions: AccountActions) {
         item(key = "devices") {
             RowGroup { state.members.sortedByDescending { it.self }.forEach { member -> row { shape -> MemberRow(shape, member, state) { if (member.self) asking = Asking.LEAVE else removing = member } } } }
         }
+        state.doubles.forEach { double ->
+            item(key = "double.${double.entry}") {
+                RowGroup(Modifier.padding(top = 16.dp)) {
+                    row { shape ->
+                        ListRow(shape, doubleTitle(LocalContext.current, double.name, double.addedByName), null, deviceIcon(double.platform), Tint.NEUTRAL, searchable = false) {
+                            TonalPillButton(stringResource(R.string.account_remove), { actions.remove(RemoveTarget.Double(double.entry)) }, tint = Tint.NEUTRAL)
+                        }
+                    }
+                    // Whoever added it is the one to look at.
+                    state.members.firstOrNull { it.deviceId == double.addedBy && !it.self }?.let { adder ->
+                        row { shape ->
+                            ListRow(
+                                shape, stringResource(R.string.account_remove_named, adder.name), null, deviceIcon(adder.platform), Tint.NEUTRAL,
+                                onClick = { removing = adder }, searchable = false,
+                            ) { Chevron() }
+                        }
+                    }
+                }
+            }
+        }
+        state.departures.forEach { gone ->
+            item(key = "left.${gone.deviceId}") {
+                RowGroup(Modifier.padding(top = 16.dp)) {
+                    row { shape ->
+                        ListRow(
+                            shape, stringResource(R.string.account_left, gone.name, gone.brought.joinToString(", ") { it.name }), null, namedDeviceIcon(gone.name), Tint.NEUTRAL,
+                            searchable = false,
+                        )
+                    }
+                    gone.brought.forEach { device ->
+                        row { shape ->
+                            ListRow(shape, device.name, null, namedDeviceIcon(device.name), Tint.NEUTRAL, searchable = false) {
+                                TonalPillButton(stringResource(R.string.account_keep), { actions.keepBrought(device.deviceId) }, label = stringResource(R.string.account_keep_named, device.name))
+                                TonalPillButton(
+                                    stringResource(R.string.account_remove), { removing = device }, Modifier.padding(start = 8.dp), tint = Tint.NEUTRAL,
+                                    label = stringResource(R.string.account_remove_named, device.name),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         val others = state.unlisted.filter { it.peer.deviceId !in state.clashes }
         if (others.isNotEmpty()) {
             item(key = "unlisted.label") { SectionLabel(stringResource(R.string.account_unlisted), Modifier.padding(top = 20.dp, bottom = 8.dp)) }
@@ -754,7 +801,7 @@ private fun ManagePage(state: AccountUiState, actions: AccountActions) {
     removing?.let { member ->
         Question(
             stringResource(R.string.account_remove_title, member.name), stringResource(R.string.account_remove_body), stringResource(R.string.account_remove),
-            onYes = { actions.remove(member.deviceId) }, onClose = { removing = null },
+            onYes = { actions.remove(RemoveTarget.Device(member.deviceId)) }, onClose = { removing = null },
         )
     }
     when (asking) {
@@ -780,12 +827,13 @@ private fun copyLine(state: AccountUiState): Pair<Int, Int>? = when (state.boxPr
 @Composable
 private fun MemberRow(shape: androidx.compose.ui.graphics.Shape, member: AccountMember, state: AccountUiState, onRemove: () -> Unit) {
     val clash = member.deviceId in state.clashes
-    val by = state.members.firstOrNull { it.deviceId == member.addedBy && it.deviceId != member.deviceId }
+    val by = member.addedByName?.takeIf { member.addedBy != member.deviceId }
     val detail = when {
         clash -> stringResource(R.string.account_pair_again)
         member.self && state.status.unconfirmed -> stringResource(R.string.account_unconfirmed)
         member.self -> stringResource(R.string.account_this_phone)
-        by != null -> stringResource(R.string.account_added_by, by.name)
+        by != null && member.adderLeft -> stringResource(R.string.account_adder_left, by)
+        by != null -> stringResource(R.string.account_added_by, by)
         else -> null
     }
     ListRow(shape, member.name, detail, deviceIcon(member.platform), Tint.BLUE, detailWarning = clash, searchable = false) {

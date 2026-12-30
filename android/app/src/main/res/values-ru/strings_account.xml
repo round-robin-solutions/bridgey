@@ -109,7 +109,7 @@
     <string name="account_copy_other">В этом аккаунте другие устройства.</string>
     <string name="account_copy_unreadable">Телефон не может открыть копию в аккаунте.</string>
     <string name="account_copy_back">Копия в аккаунте вернулась к старой.</string>
-    <string name="account_copy_old">В аккаунте всё ещё старая копия.</string>
+    <string name="account_copy_old">В аккаунте всё ещё ваш прежний список. Заменить его?</string>
     <string name="account_copy_replace">Заменить</string>
     <string name="account_check_again">Проверить снова</string>
     <string name="account_conflict">Список устройств начат заново в двух местах. Уберите этот телефон и добавьте снова.</string>
@@ -179,4 +179,9 @@
     <string name="account_added_by_on">Добавлено с %1$s, %2$s</string>
     <string name="account_same">Два устройства выдают себя за это. Отметьте только то, которое знаете.</string>
     <string name="account_double">Второе устройство «%1$s». Ему не доверяют.</string>
+    <string name="account_double_by">Второе устройство «%1$s», добавлено с %2$s. Ему не доверяют.</string>
+    <string name="account_adder_left">Добавлено с %1$s, которое само вышло из списка</string>
+    <string name="account_left">%1$s больше не в списке: вышло само. С него добавлены: %2$s.</string>
+    <string name="account_keep">Оставить</string>
+    <string name="account_keep_named">Оставить %1$s</string>
 </resources>

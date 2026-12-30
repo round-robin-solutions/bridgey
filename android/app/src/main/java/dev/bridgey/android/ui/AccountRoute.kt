@@ -118,6 +118,7 @@ internal fun AccountRoute(controller: AccountController, nearby: List<AccountNea
             openDeleted = controller::openDeleted,
             add = controller::addPaired,
             remove = controller::remove,
+            keepBrought = controller::keepBrought,
             stayBrought = controller::stayBrought,
             removeBrought = controller::removeWithBrought,
             signOutOthers = controller::signOutOthers,

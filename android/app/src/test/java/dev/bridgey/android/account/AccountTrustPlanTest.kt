@@ -52,6 +52,12 @@ class AccountTrustPlanTest {
         assertTrue(plan.add.isEmpty())
     }
 
+    @Test fun aSecondDeviceUnderOneIdChangesNothing() {
+        val trust = AccountTrust(members = listOf(member("mac")), doubles = listOf(member("mac", key = "other"), member("new", key = "other")))
+        assertEquals(trustPlan(listOf(record("mac")), trust.copy(doubles = emptyList())), trustPlan(listOf(record("mac")), trust))
+        assertTrue(trustPlan(listOf(record("mac")), trust).let { it.add.isEmpty() && it.pins.isEmpty() && it.clashes.isEmpty() })
+    }
+
     @Test fun aReasonThisPhoneDoesNotKnowOpensNothing() {
         fun waiting(why: String) = JSONObject().put("deviceId", why).put("key", "k").put("why", why)
         val trust = AccountTrust.read(JSONObject().put("waiting", JSONArray(listOf("helper", "again", "removed", "check", "later").map(::waiting))))
