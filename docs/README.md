@@ -40,6 +40,7 @@ at the time. Where a record and the code differ, the code is right.
 - [Connect anywhere](connect-anywhere.md) (**record**): connecting away from home, and what each party sees.
 - [Connecting in under a second](connect-anywhere-latency.md) (**record**): where the time went.
 - [Running the connect servers](connect-anywhere-deploy.md): your own control service and relay.
+- [The accounts service](../server/accounts/README.md): what it keeps, and running your own.
 - [Mesh pairing and codes without a Mac](mesh-and-codes.md) (**record**): pairing any two devices, and codes on a server.
 
 ### Files and settings
