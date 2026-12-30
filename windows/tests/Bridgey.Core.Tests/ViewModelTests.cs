@@ -184,6 +184,25 @@ public sealed class ViewModelTests
         Assert.Equal("Not connected", device.Status);
     }
 
+    /// <summary>A screen's list hears of a device before anything selects it, also when the last device left and one comes back.</summary>
+    [Fact]
+    public void ADeviceIsInEveryListBeforeItIsTheTarget()
+    {
+        var model = Model();
+        var early = new List<string>();
+        model.Devices.CollectionChanged += (_, e) =>
+        {
+            if (e.NewItems?.Contains(model.Target) == true) early.Add("selected before it was announced");
+            if (e.OldItems is not null && !e.OldItems.Contains(model.Target)) early.Add("deselected before it was announced");
+        };
+        model.Devices[0].Forget();
+        Assert.Null(model.Target);
+        Assert.False(model.HasDevices);
+        _client.Emit(E(BridgeyEventKind.Connected, name: "Pixel 9"));
+        Assert.Same(Assert.Single(model.Devices), model.Target);
+        Assert.Empty(early);
+    }
+
     [Fact]
     public void ReceivedTextGoesOnTheClipboardAndIntoActivity()
     {

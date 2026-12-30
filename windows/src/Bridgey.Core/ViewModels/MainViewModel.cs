@@ -86,7 +86,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Screen = new ScreenViewModel(client, NameOf);
         Account = new AccountViewModel(this, client, settings, accounts, accountHost, accountsEnabled);
         Notifications.SmsReply = Messages.ReplyToNotification;
-        Devices.CollectionChanged += (_, _) => DevicesChanged();
         Activity.CollectionChanged += (_, _) =>
         {
             Raise(nameof(HasActivity));
@@ -431,6 +430,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         foreach (var key in SettingsViewModel.PhonebookKeys) Settings.SetPhonebookAllowed(key, deviceId, false);
     }
 
+    /// <summary>After devices came or went. Never from the list's own event: Home's Send to box would get a selection before
+    /// it has heard of the device.</summary>
     private void DevicesChanged()
     {
         Account.DevicesChanged();
@@ -1168,6 +1169,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         Try(() => _client.Forget(device.Id));
         Devices.Remove(device);
+        DevicesChanged();
         Messages.Forgotten(device.Id);
         Calls.Forgotten(device.Id);
         if (!device.IsGuest)
