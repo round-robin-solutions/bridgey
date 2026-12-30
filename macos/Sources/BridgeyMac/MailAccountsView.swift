@@ -12,6 +12,8 @@ struct MailAccountsDisplay: Equatable {
     var states: [String: MailAccountState] = [:]
     var providers: [MailProvider] = []
     var setup: MailSetupState = .idle
+    /// This Mac has no Secure Enclave: the sheet says that the password is saved unencrypted.
+    var savesPlainText = false
 
     func provider(_ account: MailAccount) -> MailProvider? { providers.first { $0.id == account.provider } }
 }
@@ -39,6 +41,7 @@ enum MailAccountsText {
     static var signIn: String { L10n.text("codes.mail.signIn", fallback: "Sign in") }
     static var accountOptions: String { L10n.text("codes.mail.options", fallback: "Options for %@") }
     static var access: String { L10n.text("codes.mail.access", fallback: "An app password can open your whole mailbox.") }
+    static var unencrypted: String { L10n.text("codes.mail.unencrypted", fallback: "This Mac saves the password unencrypted.") }
 }
 
 struct MailAccountsCard: View {
@@ -152,6 +155,12 @@ struct MailAccountSheet: View {
             if let draft {
                 if account == nil { providerRow(draft) }
                 if draft.provider.auth == .microsoft { microsoft } else { password(draft) }
+                if display.savesPlainText {
+                    Text(MailAccountsText.unencrypted)
+                        .font(BrandFont.body(12))
+                        .foregroundStyle(c.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 status
             }
             buttons

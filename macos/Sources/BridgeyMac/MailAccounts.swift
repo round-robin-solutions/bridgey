@@ -85,9 +85,12 @@ final class MailAccountStore {
     struct Keys {
         var create: () -> MailSealingKey?
         var restore: (Data) -> MailSealingKey?
+        /// This Mac has no Secure Enclave: passwords are kept as they are, and the sheet says so before one is saved.
+        /// With one, a key that cannot be made means the account is not saved.
+        var plain = false
 
-        static let enclave = Keys(create: { EnclaveMailKey() }, restore: { EnclaveMailKey(stored: $0) })
-        static let none = Keys(create: { nil }, restore: { _ in nil })
+        static let enclave = Keys(create: { EnclaveMailKey() }, restore: { EnclaveMailKey(stored: $0) }, plain: !SecureEnclave.isAvailable)
+        static let none = Keys(create: { nil }, restore: { _ in nil }, plain: true)
     }
 
     private struct Entry: Codable {
@@ -125,6 +128,8 @@ final class MailAccountStore {
 
     var fileURL: URL { directory.appendingPathComponent(Self.fileName) }
     var accounts: [MailAccount] { entries.map(\.account) }
+    /// Passwords are saved unencrypted here (`Keys.plain`).
+    var savesPlainText: Bool { keys.plain }
 
     init(directory: URL = MacPairingStore.defaultDirectory, keys: Keys = .enclave) {
         self.directory = directory
@@ -175,7 +180,7 @@ final class MailAccountStore {
 
     private func entry(_ account: MailAccount, secret: String) -> Entry? {
         if key == nil { key = keys.create() }
-        guard let key else { return Entry(account: account, sealed: nil, secret: secret) }
+        guard let key else { return keys.plain ? Entry(account: account, sealed: nil, secret: secret) : nil }
         guard let sealed = try? MailSeal.seal(secret, account: account.id, key: key) else { return nil }
         return Entry(account: account, sealed: sealed, secret: nil)
     }

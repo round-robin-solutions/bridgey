@@ -96,7 +96,8 @@ A Mac can watch a mailbox for one-time codes. It is off until you add an account
 - **Connections** always use TLS and always check the certificate. No setting turns that off.
 - **Passwords** are in `mail-accounts-v1.json`, next to the file above, with the same protection and not in the Keychain for the
   same reason. Each one is also encrypted with a key held by the Mac's Secure Enclave, so a copy of the file does not work on
-  another computer. A program running as you on this Mac can still get at them.
+  another computer. A program running as you on this Mac can still get at them. A Mac without a Secure Enclave keeps them
+  unencrypted in that file and says so before you add an account. If a Mac that has one cannot make the key, nothing is saved.
 - **Mail stays on the Mac.** It never goes to a Round Robin server, the cloud reader, a phone or an agent device. If you turned on
   **Let local agents read codes**, programs on this Mac can read the codes, except from the senders blocked there.
 

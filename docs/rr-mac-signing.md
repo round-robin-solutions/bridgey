@@ -84,7 +84,8 @@ password opens a whole mailbox, so it gets more than the pairing file does, with
 - What that stops: a copied file, from a disk image, a sync folder or a stolen backup, opens nothing on another computer. After
   moving to a new Mac the account shows **Enter the app password again**.
 - What it does not stop: a program running as this person can load the same blob and ask the Enclave. So can root.
-- Without a Secure Enclave (a virtual machine), the password is in the 0600 file as it is, like the pairing key.
+- Without a Secure Enclave (a virtual machine), the password is in the 0600 file as it is, like the pairing key, and the sheet says so
+  before it is saved. If a Mac that has one cannot make the key, the account is not saved.
 
 Considered and not used: the login Keychain (a login password prompt after every update, above), an Enclave key that needs Touch
 ID (a prompt whenever Bridgey starts), and asking for the password at every start.
