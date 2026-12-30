@@ -59,7 +59,7 @@
         <ItemsRepeater Grid.Row="2" ItemsSource="{x:Bind Model.Devices}" Visibility="{x:Bind Model.HasDevices, Mode=OneWay}"
                        AutomationProperties.AutomationId="Devices">
             <ItemsRepeater.Layout>
-                <UniformGridLayout MinItemWidth="320" MinItemHeight="136" MinRowSpacing="12" MinColumnSpacing="12" ItemsStretch="Fill" />
+                <UniformGridLayout MinItemWidth="320" MinItemHeight="176" MinRowSpacing="12" MinColumnSpacing="12" ItemsStretch="Fill" />
             </ItemsRepeater.Layout>
             <ItemsRepeater.ItemTemplate>
                 <DataTemplate x:DataType="vm:DeviceItem">
@@ -118,16 +118,25 @@
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
-                            <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8">
-                                <Button Content="Send clipboard" Style="{StaticResource AccentButtonStyle}" Click="{x:Bind SendClipboard}"
+                            <!-- Two by two: one row of four does not fit the narrowest card. -->
+                            <Grid Grid.Row="1" Grid.ColumnSpan="3" ColumnSpacing="8" RowSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MaxWidth="200" />
+                                    <ColumnDefinition Width="*" MaxWidth="200" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Button Content="Send clipboard" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" Click="{x:Bind SendClipboard}"
                                         IsEnabled="{x:Bind ClipboardReady, Mode=OneWay}" AutomationProperties.AutomationId="SendClipboard" />
-                                <Button Content="Send files" Click="{x:Bind SendFiles}" IsEnabled="{x:Bind FilesReady, Mode=OneWay}"
+                                <Button Grid.Column="1" Content="Send files" HorizontalAlignment="Stretch" Click="{x:Bind SendFiles}" IsEnabled="{x:Bind FilesReady, Mode=OneWay}"
                                         AutomationProperties.AutomationId="SendFiles" />
-                                <Button Content="Send folder" Click="{x:Bind SendFolder}" IsEnabled="{x:Bind FilesReady, Mode=OneWay}"
+                                <Button Grid.Row="1" Content="Send folder" HorizontalAlignment="Stretch" Click="{x:Bind SendFolder}" IsEnabled="{x:Bind FilesReady, Mode=OneWay}"
                                         AutomationProperties.AutomationId="SendFolder" />
-                                <Button Content="Show screen" Click="{x:Bind ShowScreen}" Visibility="{x:Bind ScreenReady, Mode=OneWay}"
+                                <Button Grid.Row="1" Grid.Column="1" Content="Show screen" HorizontalAlignment="Stretch" Click="{x:Bind ShowScreen}" Visibility="{x:Bind ScreenReady, Mode=OneWay}"
                                         AutomationProperties.AutomationId="ShowScreen" ToolTipService.ToolTip="See the phone's screen in a window" />
-                            </StackPanel>
+                            </Grid>
                         </Grid>
                     </Border>
                 </DataTemplate>
