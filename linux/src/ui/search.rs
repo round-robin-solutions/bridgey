@@ -36,7 +36,7 @@ const WORDS: &[(&str, &str)] = &[
     ("messages.forget", "sms delete clear смс очистить"),
     ("calls.settings.window", "phone dial keypad sim набор номера клавиатура"),
     ("calls.settings.show_whatsapp", "video видео"),
-    ("screen.settings_switch", "mirror screen sharing control mouse трансляция управление мышь"),
+    ("screen.settings_switch", "mirror cast control mouse трансляция управление мышь"),
     ("settings.media", "music player play pause volume spotify mpris музыка громкость пауза"),
     ("settings.previews", "privacy text приватность текст"),
     ("settings.presence", "active idle input alerts активность"),
@@ -75,6 +75,12 @@ fn find<T: glib::prelude::IsA<gtk::Widget>>(root: &gtk::Widget, wanted: impl Fn(
     found
 }
 
+/// On one of Settings' own pages, which have names. Adwaita shows what it found on a page of its own, without one.
+fn on_page(row: &adw::ActionRow) -> bool {
+    let page = row.ancestor(adw::PreferencesPage::static_type()).and_downcast::<adw::PreferencesPage>();
+    page.is_some_and(|p| p.name().is_some_and(|n| !n.is_empty()))
+}
+
 fn toggle(dialog: &adw::PreferencesDialog) -> Option<gtk::ToggleButton> {
     find(dialog.upcast_ref(), |b: &gtk::ToggleButton| b.icon_name().is_some_and(|i| i == "edit-find-symbolic"))
 }
@@ -92,7 +98,7 @@ pub fn attach(dialog: &adw::PreferencesDialog) {
         let Some(dialog) = weak.upgrade().filter(|_| b.is_active()) else { return };
         let mut rows = Vec::new();
         walk(dialog.upcast_ref(), &mut |w| {
-            let Some(row) = w.downcast_ref::<adw::ActionRow>().filter(|r| r.ancestor(adw::PreferencesPage::static_type()).is_some()) else { return };
+            let Some(row) = w.downcast_ref::<adw::ActionRow>().filter(|r| on_page(r)) else { return };
             let title = row.title();
             if let Some((_, words)) = WORDS.iter().find(|(key, _)| super::prefs::esc(t(key)) == title.as_str()) {
                 rows.push((row.clone(), row.subtitle(), *words));
@@ -107,7 +113,9 @@ pub fn attach(dialog: &adw::PreferencesDialog) {
 
 /// For the smoke test: types into the search, or closes it when `text` is empty.
 pub fn test_type(dialog: &adw::PreferencesDialog, text: &str) -> bool {
-    let (Some(button), Some(entry)) = (toggle(dialog), find(dialog.upcast_ref(), |_: &gtk::SearchEntry| true)) else { return false };
+    // A drop-down on a page has a search field of its own.
+    let field = |e: &gtk::SearchEntry| e.ancestor(adw::PreferencesPage::static_type()).is_none();
+    let (Some(button), Some(entry)) = (toggle(dialog), find(dialog.upcast_ref(), field)) else { return false };
     button.set_active(!text.is_empty());
     entry.set_text(text);
     true
@@ -117,7 +125,7 @@ pub fn test_type(dialog: &adw::PreferencesDialog, text: &str) -> bool {
 pub fn test_results(dialog: &adw::PreferencesDialog) -> Vec<String> {
     let mut out = Vec::new();
     walk(dialog.upcast_ref(), &mut |w| {
-        if let Some(row) = w.downcast_ref::<adw::ActionRow>().filter(|r| r.is_mapped() && r.ancestor(adw::PreferencesPage::static_type()).is_none()) {
+        if let Some(row) = w.downcast_ref::<adw::ActionRow>().filter(|r| r.is_mapped() && !on_page(r)) {
             out.push(row.title().to_string());
         }
     });

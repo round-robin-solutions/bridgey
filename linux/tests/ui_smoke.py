@@ -15,6 +15,7 @@ identity in memory and the app runs a separate profile in a temporary folder.
 
 import argparse
 import hashlib
+import html
 import http.server
 import json
 import os
@@ -63,6 +64,7 @@ Check when Bridgey opens|Version|Start at sign-in|Keep running when the window c
 
 def settings_check(rows, lang):
     """A setting is its name and a control: search finds each by name, and a line under one is short. Paths and states are longer."""
+    rows = [(page, html.unescape(title), line) for page, title, line in rows]
     if lang == "en":
         missing = set(SETTINGS) - {title for _, title, _ in rows}
         assert not missing, f"settings that search cannot find: {missing}"
@@ -509,7 +511,8 @@ def run(args, lang, theme, full):
             shot(f"06-settings-{page}")
         for word, title in (("ring", "Find device"), ("autostart", "Start at sign-in"), ("password", "Automatic clipboard")) if lang == "en" else (("позвонить", "Поиск устройства"), ("ring", "Поиск устройства")):
             app.ctl(f"settings-search {word}")
-            wait(f"{title} for {word!r}", lambda: title in app.ctl("settings-search")["found"], 10)
+            # A short list: before the search has run, every setting is in it.
+            wait(f"{title} for {word!r}", lambda: title in (found := app.ctl("settings-search")["found"]) and len(found) < 6, 10)
         app.ctl("settings-search -")
         # After the search, so its words must be out of the rows again.
         settings_check(app.ctl("settings-rows")["rows"], lang)

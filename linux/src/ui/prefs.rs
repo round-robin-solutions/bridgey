@@ -351,7 +351,6 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
         account_row,
     });
     OPEN.with(|o| *o.borrow_mut() = Some(p));
-    super::search::attach(&dialog);
     super::widgets::keep_after_close(&dialog);
     dialog.connect_closed(|_| {
         super::account::closed();
@@ -363,6 +362,8 @@ pub fn open(app: &Rc<App>, device: Option<String>) {
         dialog.set_visible_page_name("devices");
     }
     dialog.present(app.window().as_ref());
+    // Its parts are in place only now.
+    super::search::attach(&dialog);
 }
 
 /// The Account page, on top of Settings.
