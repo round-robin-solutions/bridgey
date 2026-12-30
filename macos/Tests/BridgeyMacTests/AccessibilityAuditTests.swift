@@ -157,6 +157,7 @@ final class AccessibilityAuditTests: XCTestCase {
             "CallsWindow.swift": 2, // recents rows: Up and Down move, Return calls (CallsWindow keyDown)
             "TransfersWindowView.swift": 1, // the backdrop tap is Escape's twin
             "SetupWindow.swift": 1, // the backdrop behind Leave setup?: its buttons and Escape do the same
+            "AccountViews.swift": 1, // a click beside a field's text goes into the field; Tab reaches the field itself
             "SettingsWindow.swift": 1, // the hidden developer-settings counter on the version line
         ]
         var found: [String: Int] = [:]

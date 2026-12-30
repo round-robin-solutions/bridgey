@@ -315,7 +315,7 @@ final class PairingRound3Tests: XCTestCase {
 
     func testEveryFailureNamesTheDeviceWithoutDashes() {
         let named: Set<PairingFailure> = [.cancelledRemote, .connectionLost, .busy, .mismatchRemote, .mismatchLocal, .timeoutRemote,
-                                         .oldVersion, .noAnswer, .notAllowed, .rateLimited, .identityChanged]
+                                         .oldVersion, .noAnswer, .notAllowed, .rateLimited, .identityChanged, .inviteUnreached, .alreadyPaired, .guestNetwork]
         for failure in PairingFailure.allCases {
             let message = failure.message(peerName: "Galaxy S24")
             XCTAssertFalse(message.isEmpty, failure.rawValue)
