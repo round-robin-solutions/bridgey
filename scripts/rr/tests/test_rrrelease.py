@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -119,15 +120,19 @@ class VersionTests(unittest.TestCase):
             rrrelease.resolve_version("beta", "0.11.0-rr.1", "0.11.0-rr.1-beta.4", now)
 
     def test_version_command_prints_store_and_display_versions(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(rrrelease.main(["version", "beta", "--version", f"{NEXT}-beta.3", "--now", "2026-11-16T12:00:00Z"]), 0)
-        env = dict(line.split("=", 1) for line in out.getvalue().splitlines())
-        self.assertEqual(env["VERSION_NAME"], f"{NEXT}-beta.3")
-        self.assertEqual(env["BUILD_NUMBER"], "263201200")
-        self.assertEqual(env["STORE_VERSION"], NEXT)
-        major, minor, _ = NEXT.split(".")
-        self.assertEqual(env["DISPLAY_VERSION"], f"'{major}.{minor} Beta 3'")
+        # A feature release leaves the zero patch number out of its label and a fix release shows it,
+        # whatever EDITION_NEXT_VERSION says today.
+        for base, shown in [("1.2.0", "1.2"), ("1.2.1", "1.2.1")]:
+            with self.subTest(base=base):
+                props = {**rrrelease.load_properties(), "EDITION_NEXT_VERSION": base}
+                out = io.StringIO()
+                with mock.patch.object(rrrelease, "load_properties", return_value=props), contextlib.redirect_stdout(out):
+                    self.assertEqual(rrrelease.main(["version", "beta", "--version", f"{base}-beta.3", "--now", "2026-11-16T12:00:00Z"]), 0)
+                env = dict(line.split("=", 1) for line in out.getvalue().splitlines())
+                self.assertEqual(env["VERSION_NAME"], f"{base}-beta.3")
+                self.assertEqual(env["BUILD_NUMBER"], "263201200")
+                self.assertEqual(env["STORE_VERSION"], base)
+                self.assertEqual(env["DISPLAY_VERSION"], f"'{shown} Beta 3'")
 
 
 class AssembleTests(unittest.TestCase):
