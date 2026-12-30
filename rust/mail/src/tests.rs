@@ -1,7 +1,7 @@
 //! Against a scripted IMAP server in this process, over real TLS with a certificate made for the test. Every address,
 //! password and mail here is made up; nothing connects anywhere else.
 
-use crate::imap::{login_failure, parse};
+use crate::imap::{login_failure, parse, Imap, Inbox};
 use crate::watch::{now_ms, Account, Timing, Watcher};
 use crate::{message, microsoft, tls, Failure};
 use base64::Engine;
@@ -10,7 +10,7 @@ use rustls::RootCertStore;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, Notify};
 use tokio::time::timeout;
@@ -88,7 +88,7 @@ impl Server {
     fn watcher(&self, roots: RootCertStore) -> (Arc<Watcher>, mpsc::UnboundedReceiver<Value>) {
         let (tx, rx) = mpsc::unbounded_channel();
         let ms = Duration::from_millis;
-        let timing = Timing { poll: ms(50), renew: ms(60_000), patience: ms(2_000), retry_first: ms(20), retry_most: ms(200), refused: ms(60_000), settled: ms(0) };
+        let timing = Timing { poll: ms(50), renew: ms(60_000), patience: ms(2_000), retry_first: ms(20), retry_most: ms(200), refused: ms(60_000), settled: ms(0), pause: ms(5) };
         (Watcher::with(tls::config_with(roots), "", timing, Arc::new(move |e| drop(tx.send(e)))), rx)
     }
 }
@@ -295,4 +295,26 @@ fn microsoft_sign_in_is_checked() {
     assert!(microsoft::SCOPE.contains("Mail.Read ") && !microsoft::SCOPE.contains("Write") && !microsoft::SCOPE.contains("IMAP"));
     let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"preferred_username":"sam@example.com"}"#);
     assert_eq!(microsoft::user_name(&format!("h.{claims}.s")).as_deref(), Some("sam@example.com"));
+}
+
+/// One command may bring 256 KiB in all, and the only literal taken is a mail's text (security review 1.2, E1: a hostile
+/// server reached 509 MB).
+#[tokio::test]
+async fn a_server_cannot_fill_the_memory() {
+    async fn examine(answer: String) -> Result<Inbox, Failure> {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        tokio::spawn(async move {
+            let mut asked = [0; 64];
+            let _ = server.write_all(b"* OK ready\r\n").await;
+            let _ = server.read(&mut asked).await;
+            let _ = server.write_all(answer.as_bytes()).await;
+            let _ = server.read(&mut asked).await;
+        });
+        Imap::open(client).await?.examine().await
+    }
+    let lines = |count: usize| format!("* OK {}\r\n", "x".repeat(8_000)).repeat(count) + "* OK [UIDVALIDITY 7] ok\r\n* OK [UIDNEXT 3] ok\r\nB1 OK done\r\n";
+    assert_eq!(examine(lines(20)).await, Ok(Inbox { validity: 7, next: 3 }));
+    assert_eq!(examine(lines(40)).await, Err(Failure::NotAMailServer));
+    assert!(parse(b"* 1 FETCH (ENVELOPE {5}\r\nhello)\r\n").is_err(), "not a mail's text");
+    assert!(parse(b"* 1 FETCH (BODY[] {5}\r\nhello BODY[] {5}\r\nhello)\r\n").is_err(), "one literal in an answer");
 }

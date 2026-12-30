@@ -3,7 +3,8 @@ import Foundation
 /*
  * Text messages: what this Mac keeps of one phone's conversations (docs/protocol.md, "The Mac's
  * cache"). At most 200 conversations and the newest 200 messages of each, plus the sync cursor, in one
- * file per phone under Application Support/<edition>/Messages, the file 0600 and the folder 0700.
+ * file per phone under Application Support/<edition>/Messages, the file 0600 and the folder 0700
+ * and out of Time Machine.
  * Deleted when Text messages is turned off here or on the phone, when the phone is forgotten, and from
  * Reset. With "Keep conversations on this Mac" off nothing is written and the files go.
  * MMS images are never kept here (TextMessages holds them in memory; one that is opened or dragged out is a
@@ -174,6 +175,8 @@ struct SmsStore {
 
     init(directory: URL = SmsStore.defaultDirectory()) {
         self.directory = directory
+        // A folder made before 1.2 is still in backups.
+        PairingFile.excludeFromBackup(directory)
     }
 
     static func defaultDirectory() -> URL {
@@ -208,7 +211,7 @@ struct SmsStore {
             return true
         }
         guard let data = try? JSONEncoder().encode(management) else { return false }
-        let ok = TrayStore.writeOwnerOnly(data, to: managementURL(phoneID))
+        let ok = TrayStore.writeOwnerOnly(data, to: managementURL(phoneID), backedUp: false)
         if !ok { BridgeyLog.notifications.error("text messages choices write failed") }
         return ok
     }
@@ -222,7 +225,7 @@ struct SmsStore {
     @discardableResult
     func save(_ cache: SmsCache, for phoneID: String) -> Bool {
         guard let data = try? JSONEncoder().encode(cache) else { return false }
-        let ok = TrayStore.writeOwnerOnly(data, to: fileURL(phoneID))
+        let ok = TrayStore.writeOwnerOnly(data, to: fileURL(phoneID), backedUp: false)
         if !ok { BridgeyLog.notifications.error("text messages cache write failed") }
         return ok
     }

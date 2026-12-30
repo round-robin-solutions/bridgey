@@ -157,7 +157,7 @@ enum ClipboardHistoryRules {
     }
 }
 
-/// The history's folder: owner-only, writes in order on one queue, the index replaced atomically.
+/// The history's folder: owner-only and out of Time Machine, writes in order on one queue, the index replaced atomically.
 final class ClipboardHistoryDisk {
     static let folderName = "ClipboardHistory"
     static let indexName = "index.json"
@@ -168,6 +168,8 @@ final class ClipboardHistoryDisk {
 
     init(folder: URL = ClipboardHistoryDisk.defaultFolder()) {
         self.folder = folder
+        // A folder made before 1.2 is still in backups.
+        PairingFile.excludeFromBackup(folder)
     }
 
     var indexURL: URL { folder.appendingPathComponent(Self.indexName) }
@@ -234,6 +236,7 @@ final class ClipboardHistoryDisk {
         let directory = target.deletingLastPathComponent()
         try? manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        PairingFile.excludeFromBackup(directory)
         let temporary = directory.appendingPathComponent(".\(target.lastPathComponent).\(UUID().uuidString).tmp")
         guard manager.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
         if rename(temporary.path, target.path) != 0 {

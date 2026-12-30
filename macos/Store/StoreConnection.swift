@@ -193,7 +193,7 @@ final class StoreConnection: NSObject, ObservableObject, @preconcurrency NetServ
         if message.kind == "pairing.confirm" {
             guard !current.authenticated, !current.remoteConfirmed, let key = current.key,
                   message.deviceId == current.remoteID, let publicText = message.identityKey,
-                  identity.trusted[current.remoteID].map({ $0 == publicText }) ?? true,
+                  SessionSecurity.identityAllowed(saved: identity.trusted[current.remoteID], received: publicText, showedCode: current.showedCode),
                   let proof = message.proof, verifyConfirmationProof(proof, key: key, sessionID: current.id, deviceID: current.remoteID, identityKey: publicText),
                   let publicData = Data(base64Encoded: publicText), let signatureData = message.signature.flatMap({ Data(base64Encoded: $0) }),
                   let publicKey = try? P256.Signing.PublicKey(x963Representation: publicData),
@@ -234,7 +234,9 @@ final class StoreConnection: NSObject, ObservableObject, @preconcurrency NetServ
     }
     private func complete(_ current: StoreSession) throws {
         guard current.localConfirmed, current.remoteConfirmed, let remoteIdentity = current.remoteIdentity else { return }
-        guard var value = identity else { throw PairingError.invalidMessage }
+        guard var value = identity,
+              SessionSecurity.identityAllowed(saved: value.trusted[current.remoteID], received: remoteIdentity, showedCode: current.showedCode)
+        else { throw PairingError.invalidMessage }
         value.trusted[current.remoteID] = remoteIdentity
         try value.save(); identity = value
         current.authenticated = true; verification = nil; armedUntil = nil; connected = true; status = "Phone connected."
@@ -341,6 +343,8 @@ private final class StoreSession {
     var remoteKey = ""
     var remoteIdentity: String?
     var commitment: String?
+    /// A pairing with a code: started here, or offered with a commitment. Any other session is a reconnect.
+    var showedCode: Bool { initiated || commitment != nil }
     var key: Data?
     var code = ""
     var localConfirmed = false

@@ -198,6 +198,7 @@ and restores every `settings.*` key there.
 | | | v0.9 automation: features `mac_actions_draft1` and `camera_draft1` in `global.*` and `device.*` (both on by default), `focus.share`, `focus.follow` | Merged after 0.8.0-rr.1-beta.1 (8c62f61, 08b2a15, bb5f5ca) | `shared_prefs/automation/` |
 | | | `screen.on_by_sync` (Boolean): Share screen with other devices was turned on by settings sync, not on the phone, so it allows no unattended viewing; missing reads as off (a choice made on the phone) | Unattended access (26 Nov) | (absent from every older snapshot; `ScreenSharingSettingsTest`) |
 | | | `codes.on_phone` (Boolean, off by default; missing reads as off): Show codes on this phone. `codes.cloud_when_no_mac` (Boolean, older) now follows it while missing; `codes.cloud_settled` marks that an install with codes already on and no choice got it stored as off | 1.2 | (absent from every older snapshot; `CloudCodesSettingTest`) |
+| Settings sync | SharedPreferences `bridgey.sync` | Adds `notes` (JSON `{since, origins, settled}`) and `list.seen` (JSON). Without `notes`, the first start writes `since` as now, so differences from before stay until someone settles them. `excluded` (key names) is unchanged and now means Only on this phone. The Mac's `settings.sync.notes`, `settings.sync.list.seen` and `settings.sync.excluded` are the same | 1.2 | (absent from every older version) |
 | Appearance and privacy | SharedPreferences `bridgey.ui` | `show_activity_previews`, `reduce_motion` (Beta 2, 6030623 and a992670); `qs_tile_added` (Beta 4, deac2c5); `battery_prompt_shown` (Beta 8, 129147d) | Beta 2 | `bridgey.ui.xml` |
 | Updates | SharedPreferences `bridgey.updates` | `channel`, `last_checked_at`, `snoozed_version_code`, `snoozed_until`, `notified_version_code` (Beta 1, 696a99d); `skipped_version_code` (Beta 11, 182a07b) | Beta 1 | `bridgey.updates.xml` |
 | Reconnect address book | SharedPreferences `bridgey.reconnect`, key `address_book_v1` | JSON `{id: {lastConnectedAt?, addresses: [{host, port, source, lastSeen}]}}`, dates in ms | Beta 8 (06e8914) | `beta.8/` on, `bridgey.reconnect.xml` |
@@ -223,6 +224,31 @@ and restores every `settings.*` key there.
 | | | Adds `unattended` (Unattended access, a Boolean; missing reads as on, any other value, null included, as off) and `off` entries (an explicit Off; written without `key` when it stands for an entry that did not decode); a Mac without an entry, or with one for another key, is Default. An entry that does not decode is Off for that Mac whatever its key; a file that cannot be read, or has another version, turns the switch off and keeps every device ID it still names as Off | Unattended access (26 Nov) | `phone-control/phone-control-grants.malformed.json` |
 | Other preferences | `bridgey.places` (Beta 10, 552f197), `bridgey.remote` (Beta 9, 24a55f7), `bridgey.screenshot` (Beta 11, 3ba3f65), `bridgey_codes` (Beta 13, 9e23012) | Owned by the Files, remote control and codes features; `bridgey.screenshot` is not read since 27 December 2026, only cleared by Reset | As listed | None yet (deferred) |
 
+## Reset > Everything and the stored keys
+
+Compared for 1.2: every key and file either app writes, against what Reset > Everything clears (`LocalDataReset` on both). On
+the Mac Everything removes the whole `in.roundrobin.bridgey` folders and the `settings.`, `media.`, `shortcuts.`,
+`setup.`, `send.` and `phoneFiles.` defaults; a new store on the phone, or a new key outside those prefixes on the Mac, has to
+be added to `LocalDataReset` and to this page. These have no row above:
+
+| Where | What it holds | Reset > Everything |
+| --- | --- | --- |
+| Mac defaults `agents.directDevices` (IDs), `agents.invitedDevices` (`{id: kind}`), `updates.mayForward` (IDs) | Servers and restricted devices; devices paired by link; devices that may pass updates on | Cleared with the pairings since 1.2. Reset > Settings keeps them: clearing them there would lift restrictions |
+| Mac defaults `protocolPin.<id>`, `lanFirstPeer.<id>`, `sync.answers`, `reconnect.heldDevices` | The protocol each device is held to, network habits, first-sync answers, devices disconnected by hand | Cleared |
+| Mac defaults `updates.remoteStart`, `updates.autoUpdateAll`, `updates.updateAllRun`, `updates.updateAllLater`, `updates.auto*`, `updates.pendingInstall`, `updates.notApplied`, `panel.layout`, `whatsNew.*`, `legacyPreferencesMigrated`, `reset.pending` | Update choices and records, the panel's layout, what was shown | Cleared |
+| Mac defaults `developer.menu`; phone `bridgey_developer` | The hidden developer menu is on | Cleared since 1.2 |
+| Mac defaults `install.defaultsGeneration`; phone `bridgey.install` | Which feature defaults this install started with | Kept on purpose: a reset goes back to this install's own defaults |
+| Mac defaults `handoff.prior`, `findMac.restoreVolume`; phone `noBackupFilesDir/call-media-mute.json` | A system setting, volume or sound to put back | Kept until it is put back |
+| Mac defaults `trust.defaultsMigrated` | The oldest trust keys were imported | Kept; names no device |
+| Mac `Messages/`, `Phonebook/`, `ClipboardHistory/`, `connect-v1.json`, `connect-core-state.json`, `agents-state.json`, `agents-codes-activity.json` | Text messages, contacts and calls, copied items, Connect away from home, servers' activity | Cleared. The first three, the clipboard cache and `notification-history.json` stay out of Time Machine since 1.2 |
+| Phone `bridgey.trust`: `peer.<id>.platform`, `tailnet`, `pairedBy`, `inviteRestricted`, `mayForward`, `protocol`, `lanFirst` | What each trusted device is and may do | Cleared with the file |
+| Phone `bridgey.agents`, `bridgey.agents.grants`, `noBackupFilesDir/agents/` | What each server may do, its questions and its log | Cleared |
+| Phone `bridgey.connect`; Keystore `bridgey.connect.wrap.v1`, `bridgey.connect.node.p256.v1`; `noBackupFilesDir/connect-core-state.json` | Connect away from home | Cleared |
+| Mac defaults `settings.sync.*`; phone `bridgey.sync` | Settings sync: records, switches, which device each record came from (`notes`), what stays only on this device (`excluded`), the device list's changes already dealt with (`list.seen`) | Cleared, by Reset > Settings too |
+| Phone `bridgey.sync.answers`, `bridgey.setup`, `bridgey.whats_new`, `bridgey.updates.run`, `bridgey.sms.asked` | First-sync answers, setup, what was shown, the last update run, permissions asked for | Cleared |
+| Phone `noBackupFilesDir/file-resume.json` | Single files that can go on: names, sizes and the device each came from | Cleared since 1.2 |
+| Phone `noBackupFilesDir/waiting-files.json`, `filesDir/shared-files/` | Files that wait for a device | Cleared |
+
 ## Known gaps (to close before 1.0)
 
 - On the Mac, notification history, the remote control audit and the reconnect address book are
@@ -243,6 +269,7 @@ The Linux app (from M1) writes these; it has no released build yet, so there is 
 | --- | --- | --- | --- | --- |
 | Pairing state | `~/.local/share/in.roundrobin.bridgey/core/*.json` (folder 0700, files 0600) | rust/client's `FileStorage`: the identity key, the trusted devices, Connect away from home's secrets and the resume records, as the agent CLI keeps them | Linux M1 | (rust/client's own tests) |
 | | `trust.json` there, and Windows' and iOS's `trust` value | `{version: 1, devices, guests}`: `guests` holds the devices paired for a while, as on the Mac | 1.2 | `core/trust.1.1.json`, `core/trust.guest.json` (`rust/client/src/trust.rs`) |
+| Settings sync (rust/client: Windows and Linux) | key `settings-sync` in the client's storage | `{version: 1, records, origins, settled, pinned, answers, seen}`; missing or unreadable: every setting starts as not chosen, or chosen where it is not the default, and nothing here changes | 1.2 | (absent from every older version) |
 | Interrupted transfers (rust/client, so Windows and iOS too, in their own storage) | keys `send-resume`, `send-confirming`, `folder-sends`, `folder-send-<id>`, `folder-receives`, `folder-receive-<id>`; `file-resume` records add `folder?` and `transfer?` | JSON: paths, names, sizes, change times, hashes and progress, never contents; 24 hours; a value this build cannot read is dropped | 1.2 | `migrations/client/send-resume.json`, `folder-journals.json` |
 | Settings | `~/.local/share/in.roundrobin.bridgey/settings.json` (0600) | camelCase JSON, one key per setting; a missing key reads as its default, a key of the wrong type falls back to its default on its own, unknown keys are ignored | Linux M1 | `settings.m1.json` (`linux/src/settings.rs`) |
 | Notification history (optional, off) | `notification-history.json` beside it (0600) | an array of notifications without codes or icons; 7 days, 200 items; a bad entry is dropped on its own | Linux M1 | (`linux/src/history.rs` tests) |

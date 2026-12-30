@@ -389,6 +389,18 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("update.open_releases", "Open releases", "Открыть выпуски"),
     ("update.ready", "Bridgey {0} is ready to install", "Bridgey {0} готов к установке"),
     ("update.up_to_date", "{0}, the latest", "{0}, последняя версия"),
+    ("settings.sync", "Sync settings with paired devices", "Синхронизировать настройки со связанными устройствами"),
+    ("settings.sync_device", "Sync settings", "Синхронизировать настройки"),
+    ("sync.apply_all", "Apply to all", "Применить везде"),
+    ("sync.device", "{0}: {1}", "{0}: {1}"),
+    ("sync.keep", "Keep mine", "Оставить мои"),
+    ("sync.mark", "On your devices", "На ваших устройствах"),
+    ("sync.off", "Off", "Выкл."),
+    ("sync.on", "On", "Вкл."),
+    ("sync.only_here", "Only on this computer", "Только на этом компьютере"),
+    ("sync.title", "Use the same settings as {0}?", "Использовать те же настройки, что на {0}?"),
+    ("sync.title_list", "Use the same settings as your other devices?", "Использовать те же настройки, что на других ваших устройствах?"),
+    ("sync.use", "Use these", "Использовать эти"),
 ];
 
 #[cfg(test)]

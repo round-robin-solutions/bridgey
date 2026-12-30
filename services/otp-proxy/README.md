@@ -1,6 +1,6 @@
 # Bridgey OTP proxy
 
-A tiny Cloudflare Worker for Bridgey by Round Robin. While cloud reading is on (chosen on the Mac; on the phone it comes on with codes and can be switched off), the app sends the text of one SMS that probably holds a one-time code. The phone leaves out the sender, links and long numbers. The Worker asks Cloudflare Workers AI which token is the code and returns JSON. The Workers AI binding lives on the server, so no API key ships in the app.
+A tiny Cloudflare Worker for Bridgey by Round Robin. While cloud reading is on (chosen on the Mac; on the phone it comes on with codes and can be switched off), the app sends the text of one SMS that probably holds a one-time code. Both leave out links and long numbers; the phone leaves out the sender too. The Worker asks Cloudflare Workers AI which token is the code and returns JSON. The Workers AI binding lives on the server, so no API key ships in the app.
 
 Plain JavaScript ES modules, no build step, no runtime dependencies.
 

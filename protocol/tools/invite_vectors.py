@@ -84,7 +84,7 @@ def updates():
         return {"name": name, "plaintext": {"version": 1, "requestId": request, **more}, "expect": {"runId": run_id, "forward": forward}}
 
     return {
-        "description": "Update all passed on once and settings that cross a hop (mesh_draft1; docs/protocol.md). Written by "
+        "description": "Update all passed on once (mesh_draft1; docs/protocol.md). Written by "
                        "protocol/tools/invite_vectors.py. start: updates.start plaintexts and what is read from runId and forward; a bad "
                        "value never drops the message. steps: starts that reach one device in order; mayForward is its own switch for the sender.",
         "start": [
@@ -105,8 +105,6 @@ def updates():
             {"name": "off by default", "steps": [
                 {"from": "a", "forward": True, "mayForward": False, "expect": "update_only"}]},
         ],
-        "relayedSettings": ["activity.previews", "display.reduce_motion", "files.folder_include_hidden", "files.folder_include_system"],
-        "settingsFutureLimitMs": 365 * 24 * 60 * 60 * 1000,
     }
 
 

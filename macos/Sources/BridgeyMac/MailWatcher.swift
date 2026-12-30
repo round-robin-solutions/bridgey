@@ -112,6 +112,8 @@ final class MailWatcher: ObservableObject {
     var onState: ((String) -> Void)?
 
     let providers: [MailProvider]
+    /// This Mac has no Secure Enclave, so a password is saved unencrypted.
+    var savesPlainText: Bool { store.savesPlainText }
     private let core: MailCore?
     private let store: MailAccountStore
     private let microsoftClientID: String

@@ -1,9 +1,11 @@
 package dev.bridgey.android.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +34,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -232,8 +237,8 @@ fun ListRow(
     onClickLabel: String? = null,
     role: Role? = null,
     leading: (@Composable () -> Unit)? = null,
-    /** Settings sync: a small mark after the title says the setting is the same on paired devices. */
-    synced: Boolean = false,
+    /** Settings sync: a mark while another device differs, and the choices behind it (also on a long press). */
+    sync: RowSync? = null,
     /** Settings search: false for status lines that are not settings (search never offers them). */
     searchable: Boolean = true,
     /** Settings search: the row's name when its [title] changes with state ("Link to Work Mac"). */
@@ -243,6 +248,8 @@ fun ListRow(
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = BridgeyTheme.colors
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing && sync != null) SyncChoicesDialog(title, sync) { choosing = false }
     Row(
         modifier
             .fillMaxWidth()
@@ -251,7 +258,12 @@ fun ListRow(
             .background(colors.surface1)
             .settingsSearchHighlight(searchTitle ?: title, shape, searchable)
             .then(
-                if (onClick != null) {
+                if (onClick != null && sync != null) {
+                    Modifier.combinedClickable(
+                        onClickLabel = onClickLabel, role = role, onLongClickLabel = stringResource(R.string.settings_sync_choices),
+                        onLongClick = { choosing = true }, onClick = onClick,
+                    )
+                } else if (onClick != null) {
                     Modifier.clickable(onClickLabel = onClickLabel, role = role, onClick = onClick)
                 } else {
                     Modifier
@@ -271,10 +283,10 @@ fun ListRow(
         }
         Column(Modifier.weight(1f)) {
             val style = titleStyle ?: if (compact) BridgeyType.itemTitle else BridgeyType.rowTitle
-            if (synced) {
+            if (sync?.differs == true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = style, color = colors.onSurface, modifier = Modifier.weight(1f, fill = false))
-                    SyncedMark()
+                    SyncMark { choosing = true }
                 }
             } else {
                 Text(title, style = style, color = colors.onSurface)
@@ -330,7 +342,7 @@ fun SwitchRow(
     enabled: Boolean = true,
     compact: Boolean = false,
     detailWarning: Boolean = false,
-    synced: Boolean = false,
+    sync: RowSync? = null,
 ) {
     ListRow(
         shape = shape,
@@ -340,7 +352,7 @@ fun SwitchRow(
         tint = tint,
         compact = compact,
         detailWarning = detailWarning,
-        synced = synced,
+        sync = sync,
         // The switch inside has no click of its own, so the row says whether it is on.
         modifier = Modifier.semantics(mergeDescendants = true) { toggleableState = ToggleableState(checked) },
         onClick = if (enabled) ({ onCheckedChange(!checked) }) else null,

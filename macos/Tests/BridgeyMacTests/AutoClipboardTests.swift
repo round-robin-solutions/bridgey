@@ -25,6 +25,12 @@ final class AutoClipboardTests: XCTestCase {
         }
     }
 
+    /// Copied from a chat, an invite's link has no mark of Bridgey's: it stays here all the same.
+    func testAnInviteLinkIsNeverSentOn() {
+        var filter = AutoClipboardFilter()
+        XCTAssertEqual(filter.decide(snapshot("Pair: bridgey://pair#eyJ2IjoyfQ")), .skip(.secret))
+    }
+
     func testSkipsClipsThatCameThroughUniversalClipboard() {
         var filter = AutoClipboardFilter()
         XCTAssertEqual(filter.decide(snapshot("From the other Mac", types: plain + ["com.apple.is-remote-clipboard"])), .skip(.universalClipboard))

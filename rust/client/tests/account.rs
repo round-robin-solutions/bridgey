@@ -188,3 +188,29 @@ fn pairing_again_after_a_removal_holds() {
     a.stop();
     b.stop();
 }
+
+/// Settings sync over the list: B and C never pair with a code, and a setting changed on one reaches the other signed.
+#[test]
+fn a_setting_changed_on_one_device_reaches_all_on_the_list() {
+    let (a, b, c) = (Peer::new("First"), Peer::new("Second"), Peer::new("Third"));
+    ok(&a, json!({"op": "start", "via": "account"}));
+    for d in [&a, &b, &c] {
+        let begun = d.client.phone(Area::Settings, "", &json!({"op": "start", "values": {"files.folder_conflict": "ask"}, "defaults": {"files.folder_conflict": "ask"}}));
+        assert_eq!(begun["ok"], true, "{begun}");
+    }
+    join(&a, &b, "all");
+    join(&a, &c, "all");
+    until("all three", || [&a, &b, &c].iter().all(|d| d.client.snapshot()["account"]["devices"] == 3));
+    let set = b.client.phone(Area::Settings, "", &json!({"op": "set", "values": {"files.folder_conflict": "merge"}}));
+    assert_eq!(set["ok"], true, "{set}");
+    let applied = c.wait("the setting at C", |e| match e {
+        Event::Phone { area: Area::Settings, what, json, .. } if what == "apply" => serde_json::from_str::<Value>(json).ok().filter(|j| j["values"]["files.folder_conflict"] == "merge"),
+        _ => None,
+    });
+    assert!(applied.is_object());
+    let signed = ok(&c, json!({"op": "data"}))["settings"]["files.folder_conflict"].clone();
+    assert_eq!((signed["value"].clone(), signed["deviceId"].clone()), (json!("merge"), json!(b.id())));
+    for d in [a, b, c] {
+        d.stop();
+    }
+}

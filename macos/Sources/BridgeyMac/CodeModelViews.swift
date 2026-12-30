@@ -10,6 +10,8 @@ import SwiftUI
 struct CodeModelDisplay: Equatable {
     /// This build has a manifest and this macOS can run llama.cpp.
     var available = true
+    /// It is this macOS that cannot.
+    var needsNewerMacOS = false
     var manifest: CodeModelManifest?
     var installed: InstalledCodeModel?
     var download: CodeModelDownload?
@@ -88,6 +90,7 @@ enum CodeModelText {
 
     /// The line under the title.
     static func detail(_ model: CodeModelDisplay) -> String {
+        if model.needsNewerMacOS { return L10n.text("codes.model.needsMacOS", fallback: "Needs macOS 13.3 or later") }
         if !model.available { return L10n.text("codes.model.unavailable", fallback: "Not available in this build or on this version of macOS") }
         if let download = model.download {
             switch download.state {
@@ -195,9 +198,9 @@ struct CodesCard: View {
 
     var body: some View {
         FeatureCard(card: .codes,
-                    detail: toggleAvailable ? nil : L10n.text("codes.toggle.unavailable", fallback: "Not available in this build"),
+                    detail: toggleAvailable || (local && display.needsNewerMacOS) ? nil : L10n.text("codes.toggle.unavailable", fallback: "Not available in this build"),
                     toggle: CardToggle(title: L10n.text("codes.toggle", fallback: "Show codes from text messages"),
-                                       isOn: model.codesEnabled || model.codesPendingSync, synced: model.syncs(.codesEnabled),
+                                       isOn: model.codesEnabled || model.codesPendingSync, sync: model.sync(.codesEnabled, actions),
                                        enabled: toggleAvailable || model.codesEnabled, set: setEnabled),
                     footnote: footnote) {
             // Turned on from another device: Allow runs this card's own consent step (cloud question or model download).
@@ -218,7 +221,7 @@ struct CodesCard: View {
             // Mail previews are always read by the model here, whichever engine reads text messages.
             SettingsToggle(title: L10n.text("codes.email", fallback: "Also read codes in email"),
                            subtitle: L10n.text("codes.email.detail", fallback: "Gmail, Outlook, Proton Mail and Spark on your phone. Read on this Mac only, even when Cloud reads texts."),
-                           synced: model.syncs(.codesEmail), isOn: model.codesEmail, set: actions.setCodesEmail)
+                           sync: model.sync(.codesEmail, actions), isOn: model.codesEmail, set: actions.setCodesEmail)
                 .disabled(!model.codesEnabled)
             SyncStatusLine(key: .codesEmail, model: model, actions: actions)
             MailAccountsCard(display: model.mailAccounts, enabled: model.codesEnabled && model.codesEmail, actions: actions.mailAccounts, openURL: actions.openURL)

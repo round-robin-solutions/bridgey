@@ -28,6 +28,9 @@ final class CodeReaderVectorsTests: XCTestCase {
         for v in try cases("guardText") {
             XCTAssertEqual(codeGuardText(try XCTUnwrap(v["text"] as? String)), v["expect"] as? String, "\(v)")
         }
+        for v in try cases("cloudText") {
+            XCTAssertEqual(codeCloudText(codeReadText(try XCTUnwrap(v["text"] as? String))), v["expect"] as? String, "\(v)")
+        }
         for v in try cases("gate") {
             XCTAssertEqual(looksLikeCodeText(codeReadText(try XCTUnwrap(v["text"] as? String))), v["expect"] as? Bool, "\(v)")
         }

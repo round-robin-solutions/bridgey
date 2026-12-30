@@ -198,11 +198,11 @@ struct FocusSyncCard: View {
                     footnote: L10n.text("focus.footnote", fallback: "To share, add Bridgey to a Focus in System Settings > Focus > Focus filters, or use the Share Focus with Devices action in a Shortcuts automation. To follow, pick Shortcuts that use the Set Focus action. macOS does not let apps read or change a Focus directly.")) {
             SettingsToggle(title: L10n.text("focus.share", fallback: "Share Focus with your devices"),
                            subtitle: L10n.text("focus.share.detail", fallback: "Devices that follow this Mac turn on Do Not Disturb with your Focus"),
-                           synced: model.syncs(.focusShare), isOn: focus.share, set: { value in actions.setFocusSync { $0.share = value } })
+                           sync: model.sync(.focusShare, actions), isOn: focus.share, set: { value in actions.setFocusSync { $0.share = value } })
             SyncStatusLine(key: .focusShare, model: model, actions: actions)
             SettingsToggle(title: L10n.text("focus.follow", fallback: "Follow another device\u{2019}s Do Not Disturb"),
                            subtitle: L10n.text("focus.follow.detail", fallback: "Runs your Shortcut when Do Not Disturb turns on or off on a device that shares it"),
-                           synced: model.syncs(.focusFollow), isOn: focus.follow, set: { value in actions.setFocusSync { $0.follow = value } })
+                           sync: model.sync(.focusFollow, actions), isOn: focus.follow, set: { value in actions.setFocusSync { $0.follow = value } })
             SyncStatusLine(key: .focusFollow, model: model, actions: actions)
             if focus.follow {
                 shortcutRow(L10n.text("focus.follow.on", fallback: "When it turns on, run"), focus.onShortcut) { name in actions.setFocusSync { $0.onShortcut = name } }

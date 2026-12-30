@@ -103,7 +103,7 @@ Beta 2). The iOS app runs the same client but its first slice enables only pairi
 | `updates_draft1` | extension | 0.10 Beta 4, 27 Oct | Android, Mac | 3 of 3 | Update all must keep working between any two v1 builds |
 | `files_fast_draft1` | core | 0.10 Beta 15, 30 Oct | Android, Mac, Windows, iOS (rust/client), CLI | 9 of 9 | Core by [decision 1](#decisions); missing in a map means a pre-v1 or upstream peer |
 | `sms_draft1` | extension | 0.10 Beta 6, 27 Oct | Android, Mac | 18 of 18 | No change since 28 Oct (Beta 9 added the last kinds) |
-| `settings_sync_draft1` | extension | 0.10 Beta 12, 29 Oct | Android, Mac | 4 of 4 | Last shape change 30 Oct; unknown settings keys are skipped, so new settings need no key |
+| `settings_sync_draft1` | extension | 0.10 Beta 12, 29 Oct | Android, Mac, Windows, Linux (rust/client) | 4 of 4 | Last shape change 30 Oct; unknown settings keys are skipped, so new settings need no key. What a device does with a record it did not make is not on the wire: `settings-sync-1.2.json` |
 | `connect_draft1` | extension | 0.10 Beta 13, 30 Oct | Android, Mac, Windows, CLI | 3 of 3 built kinds | Peer parts only ([decision 5](#decisions)) |
 | `agent_draft1` | extension | 0.10 Beta 21, 4 Nov | Android, CLI | 4 of 4 | CLI updates on its own schedule |
 | `notify_draft1` | extension | 0.10 Beta 21, 4 Nov | Android, CLI | 2 of 2 | |

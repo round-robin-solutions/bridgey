@@ -822,6 +822,7 @@
 "codes.model.failed" = "Загрузка остановлена";
 "codes.model.ready" = "Модель для кодов готова";
 "codes.model.title" = "Модель для кодов";
+"codes.model.needsMacOS" = "Нужна macOS 13.3 или новее";
 "codes.model.unavailable" = "Недоступно в этой сборке или в этой версии macOS";
 "codes.model.paused.detail" = "Остановлено на %@. «Продолжить» начнёт с этого места.";
 "codes.model.verifying.detail" = "Убеждаемся, что файл пришёл целиком и без изменений";
@@ -871,6 +872,7 @@
 "codes.mail.signIn" = "Войти";
 "codes.mail.options" = "Действия для %@";
 "codes.mail.access" = "Пароль приложения открывает весь ваш почтовый ящик.";
+"codes.mail.unencrypted" = "На этом Mac пароль хранится без шифрования.";
 "codes.mail.remove.title" = "Удалить %@?";
 "codes.mail.retry" = "Повторить";
 "codes.mail.resume" = "Возобновить";
@@ -1810,12 +1812,8 @@
 "settings.sync" = "Синхронизировать настройки со связанными устройствами";
 "settings.sync.detail" = "Настройки и функции одинаковы на всех ваших устройствах. Разрешения, связь и папки у каждого устройства свои.";
 "settings.sync.device" = "Синхронизировать настройки с этим устройством";
-"settings.sync.mark" = "Синхронизируется с вашими устройствами";
-"sync.choose.title" = "Что синхронизируется";
-"sync.choose" = "Выбрать, что синхронизировать…";
-"sync.choose.count" = "%1$d из %2$d настроек";
-"sync.choose.heading" = "Что синхронизировать";
-"sync.choose.detail" = "Отмеченные настройки одинаковы на всех ваших устройствах. Неотмеченная остаётся как есть на этом Mac и не отправляется.";
+"sync.mark" = "На ваших устройствах";
+"sync.onlyHere" = "Только на этом Mac";
 "sync.status.waiting" = "Включено, ждёт разрешения";
 "sync.status.allow" = "Разрешить";
 "sync.status.different" = "Иначе на %@";
@@ -1857,6 +1855,7 @@
 "stream.settings.conflict.replace" = "Существующие папки: заменять файлы";
 "stream.settings.conflict.newFolder" = "Существующие папки: сохранять как новую папку";
 "sync.question.title" = "Использовать те же настройки, что на %@?";
+"sync.question.titleList" = "Использовать те же настройки, что на других ваших устройствах?";
 "sync.question.body" = "«Использовать эти» переносит настройки и функции %1$@ на этот Mac. «Оставить мои» сохраняет настройки этого Mac и показывает, где они различаются.";
 "sync.question.keep" = "Оставить мои";
 "sync.question.use" = "Использовать эти";

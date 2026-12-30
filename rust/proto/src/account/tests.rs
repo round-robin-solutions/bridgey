@@ -995,7 +995,7 @@ fn a_device_paired_again_after_a_removal_stays_until_the_next_one() {
 fn not_me_and_no_answer_both_end_the_wait() {
     let (mut mac, mut phone) = (Sim::new(1, "macos"), Sim::new(2, "android"));
     mac.ok(json!({"op": "start", "via": "account"}));
-    let mut ask = |phone: &mut Sim, mac: &mut Sim| {
+    let ask = |phone: &mut Sim, mac: &mut Sim| {
         phone.ok(json!({"op": "join.start", "via": "account"}));
         let reply = phone.ok(json!({"op": "join.paired", "device": mac.peer()}));
         carry(&mut [mac, phone], 1, &reply, &[]);

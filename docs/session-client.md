@@ -35,7 +35,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 | A Mac's screen and control of it (`screen_control_draft1`, `display.*`: requests, the stream, frames, acknowledgements, control input on the shared contract) | viewer | source | `rust/proto` contract only | yes, the viewer and controller side (`display.rs`); frames go to the host through `bridgey_screen_frame`; this device says it is a viewer and controller, never a source or an input host |
 | This device's own screen on another device (`screen_draft1` to a computer, `screen_control_draft1` to an Android phone) | source to computers, viewer of Macs | source to phones, viewer of phones | `rust/proto` contract | yes, the source side, view only (`share.rs`); the host captures and encodes. iOS uses it; Windows and Linux do not capture yet ([below](#not-covered-yet)) |
 | What plays on a computer, shown and controlled from this device (`media`) | yes | yes | none | yes (`media.rs`), for a host with no player of its own to offer (`bridgey_set_media_viewer`); iOS uses it |
-| Everything else (sending folders with a root, settings sync, Update all) | yes | yes | none | not yet: each moves when a new platform needs it |
+| Everything else (sending folders with a root, Update all) | yes | yes | none | not yet: each moves when a new platform needs it |
 
 ## How it works
 
@@ -175,6 +175,10 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
   `cleared` says it is gone, `command` sends toggle, pause, next, previous, seek or volume and is answered by `result`. One
   command per computer is on its way at a time and four more wait. It needs `bridgey_set_media_viewer`: this device then
   never shows `media_peers_draft1`, sends no state and refuses commands.
+- Settings that stay the same on a person's devices (area 9, `settings_sync.rs`, event kind 45) are about all devices at once, so
+  the device ID is empty. The app calls `start` once with the settings it has and their defaults, `set` when the person changes some,
+  and writes what `apply` brings. `state` gives each row's other values and the open questions; `apply_to_all`, `pin` and `answer` are
+  the person's choices. The ops and events are at the top of the module. Rules: [folders-and-settings-sync.md 8.6](folders-and-settings-sync.md#86-between-all-of-a-persons-devices-12).
 - `bridgey_hold` keeps a trusted device off: its session closes, this end stops dialling it and refuses a session it starts,
   until it is let go or paired again. It is kept in memory, so a host that keeps it across starts calls it right after
   `bridgey_client_new`. `bridgey_set_features_only` limits what a client offers to the keys given, whatever the switches
@@ -269,7 +273,7 @@ behind a C ABI ([`rust/client/include/bridgey_core.h`](../rust/client/include/br
 - This device's own screen: `src/share/tests.rs` reads what it writes with the viewers' own decoders and checks the pacing and
   bit rate rules. `tests/share.rs` runs it against the shipped viewing side for both lanes: a request, frames, a turn, a
   refusal, Stop from either end and a disconnect, and also a device kept off, a limited session and a computer's player.
-- `protocol/messages.json` lists `client` for the 134 kinds it speaks; a test fails if the sources and the list
+- `protocol/messages.json` lists `client` for the 138 kinds it speaks; a test fails if the sources and the list
   differ.
 
 `include/bridgey_core.h` is generated: `BRIDGEY_WRITE_HEADER=1 cargo test -p bridgey-client --test header`. The
@@ -363,6 +367,9 @@ Events have the kind `Account` (55): `name` is the change, `text` its JSON.
 | `settings` | Records changed: `{keys}`. `data` has them |
 | `own` | A device's own data changed: `{deviceId}` |
 
+The library connects settings sync to the list by itself: the host sends `settings.put` for nothing, and `own.put` only for its
+`name`, `switches` and `apps`. What the device keeps different (`keeps`) stays as settings sync has it.
+
 In the snapshot each device has `accountScope`: `all`, `device` (trusted by this device alone) or null.
 
 Never log a recovery key, a box, an answer to `pair.secret`, or what `write` holds.
@@ -380,5 +387,5 @@ Never log a recovery key, a box, an answer to `pair.secret`, or what `write` hol
 - A live pairing with the shipping apps on real devices or an emulator; the checks above are on the wire format
   and shared code.
 - Tailnet discovery (Tailscale's own addresses are learned through `connect.addresses`).
-- Clipboard files and settings sync.
+- Clipboard files.
 - Link-local IPv6 addresses from DNS-SD are skipped (no scope ID is tracked).

@@ -71,8 +71,6 @@ final class MeshTests: XCTestCase {
                 XCTAssertEqual(got, expect, item["name"] as! String)
             }
         }
-        let relayed = try XCTUnwrap(vectors("mesh-updates-v1.json")["relayedSettings"] as? [String])
-        XCTAssertEqual(Set(relayed), Set(SyncKey.relayed.map(\.rawValue)))
     }
 
     /// 28 December: a Mac accepted, stayed connected and never finished, so the run never ended and blocked the next one.

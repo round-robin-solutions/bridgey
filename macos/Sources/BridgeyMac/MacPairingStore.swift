@@ -425,6 +425,7 @@ enum PairingFile {
         }
     }
 
+    /// A file, or a folder with all it holds. Nothing happens when it is not there.
     static func excludeFromBackup(_ url: URL) {
         var target = url
         var values = URLResourceValues()

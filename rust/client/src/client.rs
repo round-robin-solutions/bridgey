@@ -1285,7 +1285,8 @@ impl Client {
             return crate::account::command(&self.inner, command);
         }
         let id = device_id.to_ascii_lowercase();
-        if self.inner.trust.lock().unwrap().get(&id).is_none() {
+        // Settings are about every device at once.
+        if area != crate::phone::Area::Settings && self.inner.trust.lock().unwrap().get(&id).is_none() {
             return crate::phone::error("unknown_device");
         }
         crate::phone::command(&self.inner, area, &id, command)
@@ -1417,6 +1418,15 @@ impl Inner {
         &self.platform
     }
 
+    /// This device's ID, lowercase.
+    pub(crate) fn device_id(&self) -> &str {
+        &self.local.device_id
+    }
+
+    pub(crate) fn connected_ids(&self) -> Vec<String> {
+        self.state.lock().unwrap().connected.keys().cloned().collect()
+    }
+
     pub(crate) fn close_unauthenticated(&self, session: u64) {
         if let Some(l) = self.state.lock().unwrap().sessions.get(&session).filter(|l| !l.authenticated) {
             l.handle.close("cancelled");
@@ -1500,10 +1510,6 @@ impl Inner {
             self.emit(Event::Error { text: format!("could not save trusted devices: {e}") });
         }
         self.sync_peers();
-    }
-
-    pub(crate) fn connected_devices(&self) -> Vec<String> {
-        self.state.lock().unwrap().connected.keys().cloned().collect()
     }
 
     /// The two ends of a device's session: its address, and this device's on that connection.

@@ -11,6 +11,7 @@ import Foundation
  *   letters-and-digits code ("7Q3-9XT"). The phone's preview gate is the same rule (CodeCore.kt).
  * - `codeGuardText` blanks links and copyright years, so a code found only in a link ("/verify/482913") or
  *   "(c) 2026" is refused by the guard.
+ * - `codeCloudText` is what may go to the cloud reader: no links, phone, card or other long numbers.
  *
  * Refusing codes whose sentence says "expired" was measured too and is NOT shared: it lost 17 SMS codes ("Use
  * 683392 (NOT 679014, that one has EXPIRED)"). It stays in the email pre-check (EmailCodeRules.swift), with the
@@ -57,6 +58,17 @@ let codeAlnumSplitPattern = codeTextRegex(
     caseInsensitive: false
 )
 
+/// What may stand between two groups of one number: a space, a hyphen or a dot, or a bracket with one of those beside it.
+private let codeGroupSplit: String = {
+    let split = "[ .\\-\u{00A0}\u{202F}\u{2010}-\u{2013}]"
+    return "(?:\(split)?\\(|\\)\(split)?|\(split))"
+}()
+/// A number no code can be: nine digits or more, or seven with a country code, whole or in groups ("(555) 123-4567").
+private let codeLongNumber = codeTextRegex(
+    "\\+\\(?\\p{Nd}(?:\(codeGroupSplit)?\\p{Nd}){6,}|\\p{Nd}(?:\(codeGroupSplit)?\\p{Nd}){8,}", caseInsensitive: false
+)
+private let codeSpaces = codeTextRegex(" {2,}", caseInsensitive: false)
+
 /// Joins codes flattened from HTML digit boxes. The phone's preview gate does the same join.
 func codeReadText(_ text: String) -> String {
     let spaced = codeTextReplacing(codeSpacedDigits, in: text) { match in
@@ -70,6 +82,13 @@ func codeReadText(_ text: String) -> String {
 func codeGuardText(_ text: String) -> String {
     let blank: (String) -> String? = { String(repeating: " ", count: ($0 as NSString).length) }
     return codeTextReplacing(codeCopyrightPattern, in: codeTextReplacing(codeURLPattern, in: text, blank), blank)
+}
+
+/// What of a joined message may go to the cloud reader: links blanked, long numbers replaced by "#". The same rule as
+/// the shared reader (rust/codes `cloud_text`, protocol/test-vectors/codes-reader-v1.json).
+func codeCloudText(_ joined: String) -> String {
+    let hidden = codeTextReplacing(codeLongNumber, in: codeGuardText(joined)) { _ in "#" }
+    return codeTextReplacing(codeSpaces, in: hidden) { _ in " " }.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
 /// The gate before the model, for SMS and mail alike (on joined text).

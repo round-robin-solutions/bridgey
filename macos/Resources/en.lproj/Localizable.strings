@@ -822,6 +822,7 @@
 "codes.model.failed" = "Download stopped";
 "codes.model.ready" = "Code model ready";
 "codes.model.title" = "Code model";
+"codes.model.needsMacOS" = "Needs macOS 13.3 or later";
 "codes.model.unavailable" = "Not available in this build or on this version of macOS";
 "codes.model.paused.detail" = "Stopped at %@. Resume carries on from there.";
 "codes.model.verifying.detail" = "Making sure the file arrived complete and unchanged";
@@ -871,6 +872,7 @@
 "codes.mail.signIn" = "Sign in";
 "codes.mail.options" = "Options for %@";
 "codes.mail.access" = "An app password can open your whole mailbox.";
+"codes.mail.unencrypted" = "This Mac saves the password unencrypted.";
 "codes.mail.remove.title" = "Remove %@?";
 "codes.mail.retry" = "Try again";
 "codes.mail.resume" = "Resume";
@@ -1810,12 +1812,8 @@
 "settings.sync" = "Sync settings with paired devices";
 "settings.sync.detail" = "Keeps settings and features the same on your devices. Permissions, pairing and folders stay on each device.";
 "settings.sync.device" = "Sync settings with this device";
-"settings.sync.mark" = "Synced with your devices";
-"sync.choose.title" = "What syncs";
-"sync.choose" = "Choose what syncs…";
-"sync.choose.count" = "%1$d of %2$d settings";
-"sync.choose.heading" = "Choose what syncs";
-"sync.choose.detail" = "Checked settings stay the same on your devices. An unchecked one stays as it is on this Mac and is not sent.";
+"sync.mark" = "On your devices";
+"sync.onlyHere" = "Only on this Mac";
 "sync.status.waiting" = "On, waiting for permission";
 "sync.status.allow" = "Allow";
 "sync.status.different" = "Different on %@";
@@ -1857,6 +1855,7 @@
 "stream.settings.conflict.replace" = "Existing folders: replace files";
 "stream.settings.conflict.newFolder" = "Existing folders: save as new folder";
 "sync.question.title" = "Use the same settings as %@?";
+"sync.question.titleList" = "Use the same settings as your other devices?";
 "sync.question.body" = "Use these takes %1$@’s settings and features on this Mac. Keep mine keeps this Mac’s and shows where they differ.";
 "sync.question.keep" = "Keep mine";
 "sync.question.use" = "Use these";

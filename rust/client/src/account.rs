@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const STORAGE_KEY: &str = "account";
 /// The one kind a device takes that has not turned accounts on.
 pub const INVITE: &str = "account.invite";
-const KINDS: [&str; 5] = [INVITE, "account.join", "account.joined", "account.list", "account.key"];
+pub(crate) const KINDS: [&str; 5] = [INVITE, "account.join", "account.joined", "account.list", "account.key"];
 /// A yes given with the code waits this long for the new device's request.
 const YES_WAITS: Duration = Duration::from_secs(120);
 /// How often a computer looks for the person's devices on Tailscale, and the host for a request at the service.
@@ -56,6 +56,8 @@ pub(crate) struct State {
     refused: Mutex<HashMap<String, (u64, Instant, &'static str)>>,
     /// What the last look over Tailscale found, so the host hears of a change and not of every look.
     found: Mutex<Value>,
+    /// What settings sync was last told about the list: nothing yet, or that this device is on none.
+    settings: Mutex<Option<Option<crate::settings_sync::ListData>>>,
     /// A restore whose box the service has not taken yet. Nothing of it is kept until it has.
     restoring: Mutex<Option<String>>,
 }
@@ -127,6 +129,13 @@ pub(crate) fn command(inner: &Inner, op: &Value) -> Value {
             }
             inner.account_approved(&id, &op, &reply);
             return reply;
+        }
+    }
+    if name == "own.put" && op["data"].is_object() && op["data"]["keeps"].is_null() {
+        // The host's own part. What this device keeps different is settings sync's, and stays.
+        let keeps = inner.account_own()["keeps"].clone();
+        if keeps.is_object() {
+            op["data"]["keeps"] = keeps;
         }
     }
     match name {
@@ -278,8 +287,12 @@ impl Inner {
                 o.remove(inner);
             }
         }
+        let settings = self.account_settings(&reply["trust"]);
         drop(turn);
         self.account_news(news);
+        if let Some(settings) = settings {
+            crate::settings_sync::list_changed(self, settings);
+        }
         if status != was {
             phone::emit(self, Area::Account, "", "status", 0, status.clone());
             if status["write"] == true && was["write"] != true {
@@ -290,6 +303,46 @@ impl Inner {
             self.account_shown();
         }
         reply
+    }
+
+    /// What the list says about settings, when that is something else than settings sync was told before.
+    fn account_settings(&self, trust: &Value) -> Option<Option<crate::settings_sync::ListData>> {
+        let on = *self.account.mode.lock().unwrap() == "on";
+        let now = on.then(|| {
+            let state = self.account.stored.lock().unwrap().clone();
+            let others = trust["members"].as_array().into_iter().flatten().filter(|m| m["self"] != true).filter_map(|m| Some((m["deviceId"].as_str()?.to_string(), m["name"].as_str()?.to_string())));
+            crate::settings_sync::ListData::read(&self.account_rules(state.as_deref(), &json!({"op": "data"})), others.collect())
+        });
+        let mut told = self.account.settings.lock().unwrap();
+        if told.as_ref() == Some(&now) || (told.is_none() && now.is_none()) {
+            return None;
+        }
+        *told = Some(now.clone());
+        Some(now)
+    }
+
+    /// This device's own data as the list has it.
+    fn account_own(&self) -> Value {
+        let state = self.account.stored.lock().unwrap().clone();
+        self.account_rules(state.as_deref(), &json!({"op": "data"}))["own"][self.device_id()].clone()
+    }
+
+    /// Settings the person changed here: signed and sent on.
+    pub(crate) fn account_change(&self, values: serde_json::Map<String, Value>) {
+        self.account_run(&json!({"op": "settings.put", "values": values}));
+    }
+
+    /// The settings this device keeps different, for the others to show. The rest of its own data stays.
+    pub(crate) fn account_keeps(&self, keeps: serde_json::Map<String, Value>) {
+        let mut own = self.account_own();
+        if !own.is_object() {
+            own = json!({});
+        }
+        if own["keeps"].as_object().map_or(keeps.is_empty(), |old| *old == keeps) {
+            return;
+        }
+        own["keeps"] = Value::Object(keeps);
+        self.account_run(&json!({"op": "own.put", "data": own}));
     }
 
     fn account_send(&self, messages: &Value) {
@@ -499,7 +552,7 @@ impl Inner {
 
     /// This device began or stopped showing accounts: every connected device hears it, and those that already did are met.
     fn account_shown(&self) {
-        let connected = self.connected_devices();
+        let connected = self.connected_ids();
         for id in &connected {
             self.send_policy(id);
         }

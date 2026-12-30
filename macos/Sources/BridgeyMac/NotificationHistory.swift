@@ -67,6 +67,7 @@ final class NotificationHistoryStore {
             let data = try JSONEncoder().encode(items)
             try data.write(to: fileURL, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            PairingFile.excludeFromBackup(fileURL)
         } catch {
             BridgeyLog.notifications.error("notification history persistence failed error=\(String(describing: error), privacy: .private)")
         }

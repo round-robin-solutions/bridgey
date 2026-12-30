@@ -105,6 +105,9 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.sharing.WaitingFiles.FILE_NAME + ".tmp"),
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.LateCancels.FILE_NAME),
             ResetTarget.Path(ResetRoot.NO_BACKUP, dev.bridgey.android.LateCancels.FILE_NAME + ".tmp"),
+            // Single files that can go on: names, sizes and the device each came from.
+            ResetTarget.Path(ResetRoot.NO_BACKUP, "file-resume.json"),
+            ResetTarget.Path(ResetRoot.NO_BACKUP, "file-resume.json.tmp"),
             ResetTarget.Path(ResetRoot.FILES, dev.bridgey.android.sharing.SharedSources.DIRECTORY),
         ),
     ),
@@ -196,7 +199,11 @@ enum class ResetItem(val key: String, val targets: List<ResetTarget>) {
         ),
     ),
     CODES_LINK("codes", listOf(ResetTarget.Live(ResetHook.REMOVE_COMPANION_LINK), ResetTarget.Preferences("bridgey_codes"))),
-    WHATS_NEW("whats_new", listOf(ResetTarget.Preferences(SetupStore.WHATS_NEW_PREFERENCES))),
+    /** The developer menu is hidden again too. */
+    WHATS_NEW(
+        "whats_new",
+        listOf(ResetTarget.Preferences(SetupStore.WHATS_NEW_PREFERENCES), ResetTarget.Preferences(dev.bridgey.android.DeveloperMenu.PREFERENCES)),
+    ),
 }
 
 /** What a kept line in the dialog says. Copy: strings_setup.xml `reset_keep_<key>`. */

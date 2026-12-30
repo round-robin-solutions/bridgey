@@ -11,6 +11,15 @@ protocol SessionFeature: AnyObject {
     func handle(_ e: CoreEvent)
 }
 
+extension SessionFeature {
+    /// For Pull to refresh: comes back once `busy` is over. At most 20 seconds, because a device that goes away mid-way may
+    /// never answer.
+    func wait(while busy: () -> Bool) async {
+        let end = Date().addingTimeInterval(20)
+        while busy(), Date() < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+}
+
 /// Where the stream's navigation goes: pushed on iPhone, in the detail column on iPad.
 enum Route: Hashable {
     case messages(deviceID: String)

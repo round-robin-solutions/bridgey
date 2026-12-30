@@ -58,6 +58,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public PhoneFilesViewModel PhoneFiles { get; }
     /// <summary>Phones' screens in windows on this PC (Show phone screens).</summary>
     public ScreenViewModel Screen { get; }
+    /// <summary>Settings that stay the same on this person's devices.</summary>
+    public SettingsSyncViewModel Sync { get; }
     /// <summary>Self-update; set by the host before the window opens (none in tests that do not need it).</summary>
     public UpdatesViewModel? Updates { get; set; }
 
@@ -97,6 +99,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Settings.ReceiveFolderChanged += folder => Try(() => _client.SetReceiveDir(folder));
         client.EventReceived += e => _ui.Post(() => Handle(e));
         foreach (var (key, on) in Settings.FeatureDefaults) Try(() => _client.SetFeature(null, key, on));
+        Sync = new SettingsSyncViewModel(client, settings);
         if (Settings.ReceiveFolder.Length > 0) Try(() => _client.SetReceiveDir(Settings.ReceiveFolder));
         Settings.LinksChanged += () => Try(() => _client.SetLinksOpen(Settings.OpenLinksRightAway));
         Try(() => _client.SetLinksOpen(Settings.OpenLinksRightAway));
@@ -574,6 +577,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     Status = e.Status != 0 ? "Ended on the other device" : "",
                 });
                 Refresh();
+                break;
+            case BridgeyEventKind.Settings:
+                Sync.Handle(e);
                 break;
             case BridgeyEventKind.GuestChanged:
             case BridgeyEventKind.TrustChanged:
@@ -1143,6 +1149,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (!Settings.AutomaticClipboard || privateContent || string.IsNullOrEmpty(text)) return;
         if (text == _lastReceived || text == _lastAutomatic) return;
+        // An invite's link is its secret for ten minutes: never sent on, however it was copied.
+        if (text.Contains("bridgey://pair#", StringComparison.Ordinal)) return;
         if (System.Text.Encoding.UTF8.GetByteCount(text) > 32_768) return;
         _automatic?.Cancel();
         var cts = _automatic = new CancellationTokenSource();

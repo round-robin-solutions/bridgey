@@ -212,9 +212,7 @@ struct SettingsModel {
     var settingsSyncDevices: [String: Bool] = [:]
     /// Each connected phone's settings_sync_draft1, once its features arrived.
     var phoneSettingsSync: [String: Bool] = [:]
-    /// Choose what syncs: settings kept on this Mac.
-    var syncExcluded: Set<SyncKey> = []
-    /// What each synced row shows under it (waiting for permission, different on a phone).
+    /// What each synced row shows: waiting for permission under it, and behind its mark what each device has.
     var syncStatus: [SyncKey: SyncRowStatus] = [:]
     /// A paired device turned Codes from messages on; it waits for this Mac's own consent.
     var codesPendingSync = false
@@ -248,10 +246,16 @@ struct SettingsModel {
         settingsSyncEnabled && settingsSyncDevices[deviceID] != false
     }
 
-    /// The row's value is kept the same on paired devices (sync on, and the setting not kept on this Mac).
+    /// The setting takes part in sync: it can be kept on this Mac only, and shows a mark while a device differs.
     func syncs(_ key: SyncKey?) -> Bool {
         guard let key else { return false }
-        return settingsSyncEnabled && !syncExcluded.contains(key)
+        return settingsSyncEnabled && !SyncKey.localOnly.contains(key)
+    }
+
+    /// A row's part in settings sync; nil for one that takes none.
+    func sync(_ key: SyncKey?, _ actions: SettingsActions) -> RowSync? {
+        guard let key, syncs(key) else { return nil }
+        return RowSync(status: syncStatus[key] ?? SyncRowStatus(), key: key, applyToAll: { actions.applyToAll(key) }, setPinned: { actions.setPinned(key, $0) })
     }
 }
 
@@ -395,8 +399,8 @@ struct SettingsActions {
     var openCalls: () -> Void = {}
     var setSettingsSync: (Bool) -> Void = { _ in }
     var setSettingsSyncForDevice: (String, Bool) -> Void = { _, _ in }
-    /// Choose what syncs.
-    var setSyncs: (SyncKey, Bool) -> Void = { _, _ in }
+    /// Only on this Mac.
+    var setPinned: (SyncKey, Bool) -> Void = { _, _ in }
     /// "Different on <phone>": send this Mac's value to every phone.
     var applyToAll: (SyncKey) -> Void = { _ in }
     /// "On, waiting for permission": open where it is allowed.
@@ -810,15 +814,17 @@ struct SettingsRow<Trailing: View>: View {
     var subtitleIsWarning = false
     var divider = true
     /// Settings sync: this row changes the other devices too.
-    var synced = false
+    var sync: RowSync?
     @ViewBuilder let trailing: Trailing
     @Environment(\.brand) private var c
 
     var body: some View {
         HStack(spacing: 12) {
-            RowText(title: title, subtitle: subtitle, warning: subtitleIsWarning, synced: synced)
+            RowText(title: title, subtitle: subtitle, warning: subtitleIsWarning)
+            if let sync, sync.differs { SyncMark(sync: sync) }
             trailing
         }
+        .modifier(SyncMenu(sync: sync))
         .padding(.vertical, 8)
         .frame(minHeight: 44)
         .settingsSearchAnchor(title)
@@ -830,18 +836,13 @@ struct RowText: View {
     let title: String
     var subtitle: String?
     var warning = false
-    /// A small sync mark after the title: the row is kept the same on paired devices.
-    var synced = false
     @Environment(\.brand) private var c
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(BrandFont.body(13, .medium))
-                    .foregroundStyle(c.on)
-                if synced { SyncedMark() }
-            }
+            Text(title)
+                .font(BrandFont.body(13, .medium))
+                .foregroundStyle(c.on)
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(BrandFont.body(12))
@@ -859,33 +860,24 @@ struct SettingsToggle: View {
     var subtitle: String?
     var subtitleIsWarning = false
     var divider = true
-    var synced = false
+    var sync: RowSync?
     let isOn: Bool
     let set: (Bool) -> Void
     @Environment(\.brand) private var c
 
     var body: some View {
         Toggle(isOn: Binding(get: { isOn }, set: set)) {
-            RowText(title: title, subtitle: subtitle, warning: subtitleIsWarning, synced: synced)
+            HStack(spacing: 0) {
+                RowText(title: title, subtitle: subtitle, warning: subtitleIsWarning)
+                SyncMarkSpace(sync: sync)
+            }
         }
         .toggleStyle(BrandSwitchStyle())
+        .modifier(SyncMarkBesideSwitch(sync: sync))
         .padding(.vertical, 8)
         .frame(minHeight: 44)
         .settingsSearchAnchor(title)
         .overlay(alignment: .top) { if divider { Rectangle().fill(c.olv).frame(height: 1) } }
-    }
-}
-
-/// Settings sync's mark on a row whose value paired devices share.
-struct SyncedMark: View {
-    @Environment(\.brand) private var c
-
-    var body: some View {
-        Image(systemName: "arrow.triangle.2.circlepath")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(c.on2)
-            .help(L10n.text("settings.sync.mark", fallback: "Synced with your devices"))
-            .accessibilityLabel(L10n.text("settings.sync.mark", fallback: "Synced with your devices"))
     }
 }
 
@@ -935,13 +927,13 @@ struct AutoClipboardToggle: View {
     var subtitle: String?
     var subtitleIsWarning = false
     /// Only the global switch syncs; a device's own switch never does.
-    var synced = false
+    var sync: RowSync?
     let set: (Bool) -> Void
 
     var body: some View {
         SettingsToggle(title: L10n.text("settings.autoClipboard", fallback: "Automatic clipboard"),
                        subtitle: subtitle ?? L10n.text("settings.autoClipboard.detail", fallback: "Copy on one device, paste on the other."),
-                       subtitleIsWarning: subtitleIsWarning, synced: synced,
+                       subtitleIsWarning: subtitleIsWarning, sync: sync,
                        isOn: isOn, set: set)
     }
 }
@@ -1444,7 +1436,7 @@ struct TextMessagesCard: View {
     var body: some View {
         FeatureCard(card: .messages,
                     toggle: CardToggle(title: L10n.text("sms.toggle", fallback: "Your phone\u{2019}s texts on this Mac"), isOn: model.smsEnabled,
-                                       synced: model.syncs(.featureSms), set: actions.setSmsEnabled),
+                                       sync: model.sync(.featureSms, actions), set: actions.setSmsEnabled),
                     footnote: L10n.text("sms.toggle.detail", fallback: "Read and answer conversations in the Messages window, and reply from text notifications. Off by default. Messages travel only between your phone and this Mac, encrypted; Bridgey never becomes the phone\u{2019}s default SMS app.")) {
             SyncStatusLine(key: .featureSms, model: model, actions: actions)
             if model.smsEnabled {
@@ -1811,6 +1803,7 @@ struct LiveSettingsView: View {
     private var codeModelDisplay: CodeModelDisplay {
         var display = CodeModelDisplay()
         display.available = codeModel.isAvailable
+        display.needsNewerMacOS = !localCodeModelSupported()
         display.manifest = codeModel.manifest
         display.installed = codeModel.installed
         display.download = codeModel.download
@@ -1908,7 +1901,7 @@ struct LiveSettingsView: View {
         model.codesFloat = settings.codesFloat
         model.localAgentCodeOptions = localAgentCodes.options
         model.mailAccounts = MailAccountsDisplay(available: mail.available, accounts: mail.accounts, states: mail.states,
-                                                 providers: mail.providers, setup: mail.setup)
+                                                 providers: mail.providers, setup: mail.setup, savesPlainText: mail.savesPlainText)
         model.browserSupport = browserSupport.display
         model.localAgentCodesUnavailable = localAgentCodes.unavailable
         model.codesAvailable = CodeRelay.baseURL != nil
@@ -1985,7 +1978,6 @@ struct LiveSettingsView: View {
             .union(pairing.connectedPhones.filter { $0.state.remoteHandoffTakeover }.map(\.id))
         model.settingsSyncEnabled = settingsSync.enabled
         model.settingsSyncDevices = settingsSync.devices
-        model.syncExcluded = settingsSync.excluded
         model.codesPendingSync = pairing.codesSyncGate.pending
         model.syncStatus = Dictionary(uniqueKeysWithValues: SyncKey.allCases.map { ($0, settingsSync.status($0)) })
         model.phoneSettingsSync = Dictionary(pairing.connectedPhones.filter(\.state.featureStateReceived).map { ($0.id, $0.state.remoteSettingsSync) },
@@ -2065,7 +2057,7 @@ struct LiveSettingsView: View {
         actions.openCalls = { CallsWindowController.show(pairing: pairing) }
         actions.setSettingsSync = { settingsSync.setEnabled($0) }
         actions.setSettingsSyncForDevice = { id, on in settingsSync.setEnabled(on, for: id) }
-        actions.setSyncs = { key, on in settingsSync.setSyncs(key, on) }
+        actions.setPinned = { key, on in settingsSync.setPinned(key, on) }
         actions.applyToAll = { settingsSync.applyToAll($0) }
         // Codes waits for its own consent step on its card; the others for a system permission.
         actions.allowPermission = { key in show(key == .codesEnabled ? .codes : .permissions) }

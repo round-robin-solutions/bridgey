@@ -67,9 +67,14 @@ let package = storeEdition ? Package(
         ),
         .executableTarget(
             name: "BridgeyMac",
-            dependencies: [.product(name: "Sparkle", package: "Sparkle"), "CBlake3", "CWebP", "CCallMediaTap", "llama"]
+            dependencies: [.product(name: "Sparkle", package: "Sparkle"), "CBlake3", "CWebP", "CCallMediaTap", "llama"],
+            // The values of the App Intents, from which build-app.sh makes the metadata Shortcuts reads.
+            swiftSettings: [.unsafeFlags(["-emit-const-values", "-Xfrontend", "-const-gather-protocols-file",
+                                          "-Xfrontend", packageRoot.appendingPathComponent("app-intents-protocols.json").path])],
+            // llama is loaded on first use (LlamaLibrary.swift), so the app starts on a macOS too old for it.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-dead_strip_dylibs"])]
         ),
-        .testTarget(name: "BridgeyMacTests", dependencies: ["BridgeyMac", "CallMediaTapProbe"]),
+        .testTarget(name: "BridgeyMacTests", dependencies: ["BridgeyMac", "CallMediaTapProbe", "llama"]),
     ],
     swiftLanguageVersions: [.v5]
 )

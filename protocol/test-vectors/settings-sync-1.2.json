@@ -1,0 +1,211 @@
+{
+  "description": "Settings sync rules from 1.2 (docs/folders-and-settings-sync.md 8.6). Written by protocol/tools/settings_vectors.py. controlKeys never pass through a third device and never go in signed records. catchUp: whether a device that was away takes remote over the value chosen here; settled is the newest change already declined here. passOn: whether a record may go to a peer that is not on the same list.",
+  "controlKeys": [
+    "feature.remote_input",
+    "feature.mac_actions",
+    "feature.screen"
+  ],
+  "futureLimitMs": 31536000000,
+  "catchUp": [
+    {
+      "name": "the later change wins",
+      "local": {
+        "changedAt": 1798600000000,
+        "version": 2,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1798600000001,
+        "version": 2,
+        "changedBy": "b"
+      },
+      "settled": 0,
+      "expect": true
+    },
+    {
+      "name": "an earlier change does not",
+      "local": {
+        "changedAt": 1798600000001,
+        "version": 2,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1798600000000,
+        "version": 9,
+        "changedBy": "b"
+      },
+      "settled": 0,
+      "expect": false
+    },
+    {
+      "name": "at the same time the higher version wins",
+      "local": {
+        "changedAt": 1798600000000,
+        "version": 2,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1798600000000,
+        "version": 3,
+        "changedBy": "b"
+      },
+      "settled": 0,
+      "expect": true
+    },
+    {
+      "name": "then the larger device ID",
+      "local": {
+        "changedAt": 1798600000000,
+        "version": 2,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1798600000000,
+        "version": 2,
+        "changedBy": "b"
+      },
+      "settled": 0,
+      "expect": true
+    },
+    {
+      "name": "the same change is not taken twice",
+      "local": {
+        "changedAt": 1798600000000,
+        "version": 2,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1798600000000,
+        "version": 2,
+        "changedBy": "a"
+      },
+      "settled": 0,
+      "expect": false
+    },
+    {
+      "name": "a value nobody chose is never taken",
+      "local": {
+        "changedAt": 1798600000000,
+        "version": 2,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1798600000001,
+        "version": 0,
+        "changedBy": ""
+      },
+      "settled": 0,
+      "expect": false
+    },
+    {
+      "name": "the value Keep mine declined stays declined",
+      "local": {
+        "changedAt": 1,
+        "version": 1,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1798600000000,
+        "version": 2,
+        "changedBy": "b"
+      },
+      "settled": 1798600000000,
+      "expect": false
+    },
+    {
+      "name": "a later change than that is taken",
+      "local": {
+        "changedAt": 1,
+        "version": 1,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1798600000001,
+        "version": 3,
+        "changedBy": "b"
+      },
+      "settled": 1798600000000,
+      "expect": true
+    },
+    {
+      "name": "an upgrade stamp has no time of its own",
+      "local": {
+        "changedAt": 1,
+        "version": 1,
+        "changedBy": "a"
+      },
+      "remote": {
+        "changedAt": 1,
+        "version": 1,
+        "changedBy": "b"
+      },
+      "settled": 0,
+      "expect": false
+    }
+  ],
+  "passOn": [
+    {
+      "name": "a change made here goes to every device",
+      "key": "feature.calls",
+      "source": "here",
+      "relays": false,
+      "expect": true
+    },
+    {
+      "name": "a change made here to a control setting too, where those sync",
+      "key": "feature.screen",
+      "source": "here",
+      "relays": true,
+      "expect": true
+    },
+    {
+      "name": "back to the device it came from",
+      "key": "feature.calls",
+      "source": "that_peer",
+      "relays": false,
+      "expect": true
+    },
+    {
+      "name": "between two devices of one's own",
+      "key": "feature.calls",
+      "source": "own_device",
+      "relays": true,
+      "expect": true
+    },
+    {
+      "name": "not to a device paired by link, a guest or a server",
+      "key": "feature.calls",
+      "source": "own_device",
+      "relays": false,
+      "expect": false
+    },
+    {
+      "name": "not from one, whoever is asking",
+      "key": "feature.calls",
+      "source": "blocked",
+      "relays": true,
+      "expect": false
+    },
+    {
+      "name": "a control setting never crosses a third device",
+      "key": "feature.remote_input",
+      "source": "own_device",
+      "relays": true,
+      "expect": false
+    },
+    {
+      "name": "a control setting never crosses a third device",
+      "key": "feature.mac_actions",
+      "source": "own_device",
+      "relays": true,
+      "expect": false
+    },
+    {
+      "name": "a control setting never crosses a third device",
+      "key": "feature.screen",
+      "source": "own_device",
+      "relays": true,
+      "expect": false
+    }
+  ]
+}

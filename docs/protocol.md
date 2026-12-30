@@ -1302,7 +1302,8 @@ Annex B start code. Every key frame carries the current SPS and PPS at its start
 can be decoded on its own and a size change (rotation) needs no separate message. B-frames are not
 used, so frames are decoded and shown in the order they arrive. The Mac drops an unfinished frame when
 a part of a later frame arrives, and drops frames until the next key frame after a lost or undecodable
-one. Frames over 64 parts (2 MiB) are dropped.
+one. Frames over 64 parts (2 MiB) are dropped. Windows, Linux and the iPhone read the size in each SPS, before cropping, and
+end the stream with `failed` when a side is over the longer announced side (or 1,920 if that is more) by more than 64.
 
 **Pacing (phone).** The phone sends a frame only while at most 6 frames and at most
 max(64 KiB, 250 ms at the current bit rate) are sent and not yet acknowledged. A frame that does not
@@ -1974,20 +1975,31 @@ one; an unsupported schema is answered `settings.error` `{schema, code, maxSchem
 (`unsupported_schema`), and a payload that fails validation `invalid_message`.
 
 A record that arrives with a `changedAt` more than a year ahead of the receiver's clock is not stored or passed on, and is
-answered `invalid_message`; the other records in the message still count. A record goes on to a third device only for
-`activity.previews`, `display.reduce_motion`, `files.folder_include_hidden` and `files.folder_include_system`, and
-never to or from a server, a guest or a device paired by an invite; every other key goes between the two devices that
-share it. When both sides of a first connect are new, the phone asks; between two Macs, the one with the lower device ID.
+answered `invalid_message`; the other records in the message still count. When both sides of a first connect are new, the
+phone asks; between two computers, the one with the lower device ID.
+
+**Between more than two devices (1.2).** One rule holds for `settings.snapshot` and `settings.update` alike:
+
+- A record goes back to the device it came from, and on to a third device only when all three are the person's own: never to
+  or from a server, an agent, a guest or a device paired by an invite.
+- `feature.remote_input`, `feature.mac_actions` and `feature.screen` are each device's own. They are never sent, and
+  a record for them is skipped.
+- Each device stores which device a record arrived from, with the record. It never uses `changedBy` for this: that is
+  what the sender wrote.
+- A device that was away takes a chosen value over its own chosen one when it wins by the rule above, except a value its person
+  declined with Keep mine, or one from before it ran 1.2. A device on 1.1 keeps both until Apply to all.
+- Between two devices on one account list the messages carry no records: those settings travel signed, in `account.*`.
+
+Vectors: [`settings-sync-1.2.json`](../protocol/test-vectors/settings-sync-1.2.json). Design:
+[section 8.6](folders-and-settings-sync.md#86-between-all-of-a-persons-devices-12).
 
 As built in v0.10 ([section 8.4](folders-and-settings-sync.md#84-as-built-v010-2026-10-27)):
 28 keys sync, feature switches included (`feature.<key>`, `clipboard.automatic`,
 `clipboard.files`, `focus.share`, `focus.follow`, `codes.enabled`) next to the four preferences and
 the two folder switches `files.folder_include_hidden` and `files.folder_include_system`;
 per-device grants and overrides, permissions, pairing, paths and the file access guards never
-sync. Live updates apply when they win by the rule above, and the four relayed keys go on to the
-device's other peers. A snapshot never overwrites
-a chosen value: a setting the receiver never chose (`version` 0) takes the sender's, and two
-different chosen values stay as they are until Apply to all on either device. Snapshots and updates
+sync. Live updates apply when they win by the rule above. In a snapshot, a setting the receiver never chose
+(`version` 0) takes the sender's; two different chosen values follow the 1.2 rule above. Snapshots and updates
 may carry `waiting` (keys that are on but wait for a permission on the sender). More than 20
 `settings.*` messages from one peer in 10 seconds are dropped and answered `settings.error`
 `rate_limited`. Threat model: [section 8.5](folders-and-settings-sync.md#85-threat-model-settings-sync).
@@ -2429,7 +2441,8 @@ accept them. The links are made and read by one implementation, `rust/proto/src/
 6. **After pairing.** Each end stores the kind the other signed and, apart from it, that it was paired by an invite
    (`pairedBy`). Everything is off for it: on the phone and the Mac it is treated as a server with nothing granted, on Windows and
    Linux every switch for it reads off. The person turns on the usual features or chooses them one by one. A `cli` device
-   stays a server, with what a server can get on that device today.
+   stays a server, with what a server can get on that device today. The fact stays until the device is forgotten, also when
+   it pairs again on the local network; on Windows and Linux it then starts with everything off again.
 
 Builds before this refuse the link, since they check `v == 1`.
 

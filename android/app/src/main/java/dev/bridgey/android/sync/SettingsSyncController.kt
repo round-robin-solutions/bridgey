@@ -17,7 +17,7 @@ data class SyncSwitches(
     val enabled: Boolean = true,
     /** Each device page's "Sync settings with this device"; absent means on. */
     val devices: Map<String, Boolean> = emptyMap(),
-    /** Settings the person kept on this phone while they could choose each one; until they turn sync on again. */
+    /** Only on this phone: the value here is not sent, and others' changes do not reach it. */
     val excluded: Set<SyncKey> = emptySet(),
 ) {
     fun on(deviceId: String): Boolean = enabled && devices[deviceId] != false
@@ -28,10 +28,37 @@ data class SyncRowStatus(
     val waitingHere: Boolean = false,
     val differentOn: List<String> = emptyList(),
     val waitingOn: List<String> = emptyList(),
+    val pinned: Boolean = false,
+    /** While a value differs: what it is here, and on each device that said, by name. */
+    val here: Any? = null,
+    val there: List<Pair<String, Any>> = emptyList(),
 )
 
-/** A first-connect question waiting for the person: "Use the same settings as <device>?". */
-data class SyncQuestion(val deviceId: String, val deviceName: String)
+/** A first-connect question waiting for the person: "Use the same settings as <device>?", or as all devices on the list. */
+data class SyncQuestion(val deviceId: String, val deviceName: String) {
+    val forList: Boolean get() = deviceId == LIST
+
+    companion object { const val LIST = "list" }
+}
+
+/**
+ * The device list, as the accounts part runs it (accounts-contract.md A10). It calls [SettingsSyncController.listChanged]
+ * whenever `settings`, `own` or who is listed changes, and once at launch. Every call here may come on the main thread:
+ * [data] answers from what is already read, and [put] and [keep] return at once and do their work after.
+ */
+interface ListSettings {
+    /** This device is on a list. */
+    fun on(): Boolean
+    /** The other devices on it. */
+    fun others(): Collection<String>
+    fun name(deviceId: String): String?
+    /** The core's answer to `data`, or null when it cannot say now. */
+    fun data(): JSONObject?
+    /** `settings.put`: signs and sends these values. */
+    fun put(values: Map<String, Any>)
+    /** `own.put` with these `keeps`, beside the name, switches and apps the accounts part writes there. */
+    fun keep(values: Map<String, Any>)
+}
 
 /** What Settings and the device pages show about sync. */
 data class SyncUiState(
@@ -42,9 +69,9 @@ data class SyncUiState(
     /** Connected devices whose latest features.update shows sync off (or an older build): "Off on <device>". */
     val offOn: Set<String> = emptySet(),
 ) {
-    /** The sync mark shows on rows that sync. */
-    fun syncs(key: SyncKey): Boolean = switches.enabled && key !in switches.excluded
-    fun row(key: SyncKey): SyncRowStatus? = rows[key]?.takeIf { syncs(key) }
+    /** Whether the setting takes part in sync at all: it can be kept on this phone, and may show a mark. */
+    fun syncs(key: SyncKey): Boolean = switches.enabled && key !in LocalOnlySyncKeys
+    fun row(key: SyncKey): SyncRowStatus? = rows[key]?.takeIf { switches.enabled }
 }
 
 /**
@@ -80,6 +107,12 @@ class SettingsSyncController(
 
     @Volatile var transport: Transport? = null
 
+    /** The signed way between devices on one list; null without the accounts part. Set it once its stored state is read, then call [listChanged]. */
+    @Volatile var list: ListSettings? = null
+    @Volatile private var listed = ListedSettings(emptyMap(), emptyMap())
+    @Volatile private var listAsking = false
+    private var keepsSent: Map<SyncKey, Any>? = null
+
     /** A device's snapshot or update changed settings here: one activity item. */
     @Volatile var onSynced: (deviceId: String, deviceName: String, changes: List<SyncChange>) -> Unit = { _, _, _ -> }
 
@@ -110,7 +143,9 @@ class SettingsSyncController(
         this.settings = settings
         engine = SettingsSyncEngine(
             localDeviceId, clock, PreferencesStore(), settings, { mutableSwitches.value.excluded }, AnswerStore(), isPhone,
-            relaysWith = { transport?.relaysWith(it) ?: false },
+            // On a list, only signed changes are passed on, and the core does that.
+            relaysWith = { list?.on() != true && transport?.relaysWith(it) ?: false },
+            listed = { id -> list?.let { it.on() && id in it.others() } == true },
         )
         publish()
     }
@@ -121,10 +156,30 @@ class SettingsSyncController(
     fun advertised(deviceId: String): Boolean = engine != null && mutableSwitches.value.on(deviceId)
 
     fun setEnabled(enabled: Boolean) {
-        val afresh = enabled && !mutableSwitches.value.enabled
-        preferences.edit().putBoolean(KEY_ENABLED, enabled).apply { if (afresh) remove(KEY_EXCLUDED) }.apply()
-        mutableSwitches.value = mutableSwitches.value.copy(enabled = enabled, excluded = if (afresh) emptySet() else mutableSwitches.value.excluded)
+        preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
+        mutableSwitches.value = mutableSwitches.value.copy(enabled = enabled)
         switchesChanged()
+        listChanged()
+    }
+
+    /** Only on this phone: on, the value here stays here; off, this phone takes the others' value. */
+    fun setPinned(key: SyncKey, pinned: Boolean) {
+        val current = engine ?: return
+        val before = mutableSwitches.value.excluded
+        if (pinned == key in before) return
+        setExcluded(if (pinned) before + key else before - key)
+        if (!pinned) {
+            current.rejoin(key)
+            if (list?.on() == true) listed.records[key]?.let { current.takeAllListed(mapOf(key to it)) }
+        }
+        diagnostics(if (pinned) "kept_here" else "shared_again", key.token, null)
+        scheduleFlush(immediately = true)
+        listChanged()
+    }
+
+    private fun setExcluded(keys: Set<SyncKey>) {
+        preferences.edit().putStringSet(KEY_EXCLUDED, keys.mapTo(HashSet()) { it.key }).apply()
+        mutableSwitches.value = mutableSwitches.value.copy(excluded = keys)
     }
 
     fun setDeviceEnabled(deviceId: String, enabled: Boolean) {
@@ -143,6 +198,7 @@ class SettingsSyncController(
 
     /** The person answered "Use the same settings as <device>?" ([use]: Use these; else Keep mine). */
     fun answer(deviceId: String, use: Boolean) {
+        if (deviceId == SyncQuestion.LIST) return answerList(use)
         val current = engine ?: return
         val receipt = current.answer(deviceId, use) ?: return
         diagnostics("first_connect", if (use) SyncAnswers.USE else SyncAnswers.KEEP, deviceId)
@@ -154,8 +210,82 @@ class SettingsSyncController(
     /** A synced setting may have changed here (Settings, setup, shortcuts): stamp it and send it after 500 ms. */
     fun localChanged() {
         val current = engine ?: return
-        if (current.observeLocal()) scheduleFlush(immediately = false)
+        if (current.observeLocal()) {
+            scheduleFlush(immediately = false)
+            listChanged()
+        }
         publish()
+    }
+
+    /**
+     * The list's settings, what a device keeps, or who is listed changed; or something here did. Takes what is new, sends
+     * what the person chose here since, and says what this phone keeps different.
+     */
+    @Synchronized fun listChanged() {
+        val current = engine ?: return
+        // No accounts part, or not started yet: that says nothing about the list.
+        val link = list ?: return
+        if (!link.on()) {
+            // Off the list: every value stays. Joining one again asks again.
+            if (preferences.contains(KEY_LIST_SEEN)) preferences.edit().remove(KEY_LIST_SEEN).apply()
+            listed = ListedSettings(emptyMap(), emptyMap())
+            listAsking = false
+            keepsSent = null
+            publish()
+            return
+        }
+        listed = link.data()?.let { ListedSettings.read(it) } ?: return
+        if (!mutableSwitches.value.enabled) return publish()
+        val seen = seenOnList()
+        if (seen == null) {
+            // The first time on this list. Nothing that differs: no question.
+            listAsking = current.keeps(listed.records).keys.any { it !in mutableSwitches.value.excluded }
+            if (listAsking) return publish()
+        }
+        val fresh = listed.records.filter { (key, record) -> seen?.get(key.key) != stamp(record) }
+        val now = clock()
+        val changes = current.takeListed(fresh) { now - it.changedAt > SETTINGS_LATE_MILLIS }
+        saveSeen()
+        fresh.entries.filter { (key, _) -> changes.any { it.key == key } }.groupBy { it.value.deviceId }.forEach { (device, records) ->
+            reportChanges(current, device, changes.filter { change -> records.any { it.key == change.key } })
+        }
+        shareWithList(current, link)
+        publish()
+    }
+
+    private fun shareWithList(current: SettingsSyncEngine, link: ListSettings) {
+        current.unsentTo(listed.records).takeIf { it.isNotEmpty() }?.let { values -> link.put(values.mapKeys { it.key.key }) }
+        val keeps = current.keeps(listed.records)
+        if (keeps != keepsSent) {
+            keepsSent = keeps
+            link.keep(keeps.mapKeys { it.key.key })
+        }
+    }
+
+    /** "Use the same settings as your other devices?" */
+    @Synchronized private fun answerList(use: Boolean) {
+        val current = engine ?: return
+        val link = list?.takeIf { it.on() && listAsking } ?: return
+        listAsking = false
+        diagnostics("first_connect", if (use) SyncAnswers.USE else SyncAnswers.KEEP, null)
+        if (use) current.takeAllListed(listed.records) else current.keepAgainst(listed.records)
+        saveSeen()
+        shareWithList(current, link)
+        scheduleFlush(immediately = true)
+        publish()
+    }
+
+    private fun stamp(record: ListedRecord) = "${record.changedAt}.${record.version}.${record.deviceId}"
+
+    /** The signed records already dealt with here, or null before the first time on this list. */
+    private fun seenOnList(): Map<String, String>? = preferences.getString(KEY_LIST_SEEN, null)?.let { text ->
+        runCatching { JSONObject(text).let { json -> json.keys().asSequence().associateWith { json.optString(it) } } }.getOrNull()
+    }
+
+    private fun saveSeen() {
+        val json = JSONObject()
+        listed.records.forEach { (key, record) -> json.put(key.key, stamp(record)) }
+        preferences.edit().putString(KEY_LIST_SEEN, json.toString()).apply()
     }
 
     /** A permission may have changed: the waiting list goes to the Macs when it differs. */
@@ -167,9 +297,11 @@ class SettingsSyncController(
     /** Apply to all: this phone's value goes to every Mac that syncs. */
     fun applyToAll(key: SyncKey) {
         val current = engine ?: return
+        if (key in mutableSwitches.value.excluded) setExcluded(mutableSwitches.value.excluded - key)
         current.applyToAll(key)
         diagnostics("apply_to_all", key.token, null)
         scheduleFlush(immediately = true)
+        listChanged()
         publish()
     }
 
@@ -267,7 +399,7 @@ class SettingsSyncController(
     /** One activity item; a notification only for a feature turned on here that waits for a permission. */
     private fun reportChanges(current: SettingsSyncEngine, deviceId: String, changes: List<SyncChange>) {
         if (changes.isEmpty()) return
-        val name = transport?.peerName(deviceId).orEmpty()
+        val name = (transport?.peerName(deviceId) ?: list?.name(deviceId)).orEmpty()
         onSynced(deviceId, name, changes)
         val waiting = current.waitingHere().toSet()
         changes.filter { it.key.feature && it.value == true && it.key in waiting }.forEach { onNeedsPermission(deviceId, name, it.key) }
@@ -322,12 +454,17 @@ class SettingsSyncController(
 
     private fun publish() {
         val link = transport
-        val names = { id: String -> link?.peerName(id)?.takeIf(String::isNotBlank) ?: id.take(8) }
-        val status = engine?.status().orEmpty()
+        val names = { id: String -> (link?.peerName(id) ?: list?.name(id))?.takeIf(String::isNotBlank) ?: id.take(8) }
+        val values = listed.records.mapValues { it.value.value }
+        val onList = list?.takeIf { it.on() && !listAsking }?.others().orEmpty().associateWith { values + listed.keeps[it].orEmpty() }
+        val status = engine?.status(onList).orEmpty()
+        val questions = engine?.questions().orEmpty().map { SyncQuestion(it, names(it)) }
         mutableUi.value = SyncUiState(
             switches = mutableSwitches.value,
-            questions = engine?.questions().orEmpty().map { SyncQuestion(it, names(it)) },
-            rows = status.mapValues { (_, value) -> SyncRowStatus(value.waitingHere, value.differentOn.map(names), value.waitingOn.map(names)) },
+            questions = if (listAsking) questions + SyncQuestion(SyncQuestion.LIST, "") else questions,
+            rows = status.mapValues { (_, value) ->
+                SyncRowStatus(value.waitingHere, value.differentOn.map(names), value.waitingOn.map(names), value.pinned, value.here, value.there.map { names(it.first) to it.second })
+            },
             offOn = link?.connected()?.filterTo(HashSet()) { !link.remoteOn(it) }.orEmpty(),
         )
     }
@@ -359,6 +496,20 @@ class SettingsSyncController(
             records.forEach { (key, record) -> editor.putString(KEY_RECORD_PREFIX + key.key, record.toJson().toString()) }
             editor.putBoolean(KEY_STAMPED, true).apply()
         }
+
+        override fun loadNotes(): SyncNotes {
+            val json = preferences.getString(KEY_NOTES, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return SyncNotes()
+            fun <T> read(name: String, value: (Any?) -> T?): Map<SyncKey, T> = json.optJSONObject(name)?.let { map ->
+                map.keys().asSequence().mapNotNull { key -> SyncKey.from(key)?.let { known -> value(map.opt(key))?.let { known to it } } }.toMap()
+            }.orEmpty()
+            return SyncNotes(read("origins") { it as? String }, read("settled") { (it as? Number)?.toLong() }, (json.opt("since") as? Number)?.toLong())
+        }
+
+        override fun saveNotes(notes: SyncNotes) {
+            val json = JSONObject().put("since", notes.since)
+            json.put("origins", JSONObject(notes.origins.mapKeys { it.key.key })).put("settled", JSONObject(notes.settled.mapKeys { it.key.key }))
+            preferences.edit().putString(KEY_NOTES, json.toString()).apply()
+        }
     }
 
     private inner class AnswerStore : SyncAnswerStore {
@@ -380,5 +531,7 @@ class SettingsSyncController(
         const val KEY_EXCLUDED = "excluded"
         const val KEY_STAMPED = "stamped"
         const val KEY_RECORD_PREFIX = "record."
+        const val KEY_NOTES = "notes"
+        const val KEY_LIST_SEEN = "list.seen"
     }
 }

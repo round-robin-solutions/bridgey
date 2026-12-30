@@ -51,19 +51,12 @@ final class SettingsSyncScreenshots: XCTestCase {
             try renderPane(.general, model: model, scheme: scheme, name: "mac-settings-sync-general-\(suffix)")
             try renderPane(.devices, model: model, scheme: scheme, name: "mac-settings-sync-devices-\(suffix)")
             var different = model
-            different.syncStatus[.featureCalls] = SyncRowStatus(differentOn: ["OnePlus 11"])
+            different.syncStatus[.featureCalls] = SyncRowStatus(differentOn: ["OnePlus 11"], here: .bool(true), there: [SyncDeviceValue(name: "OnePlus 11", value: .bool(false))])
             try renderPane(.calls, model: different, scheme: scheme, name: "mac-settings-sync-different-\(suffix)")
             var waiting = model
             waiting.notificationsAuthorized = false
             waiting.syncStatus[.featureNotifications] = SyncRowStatus(localWaiting: true)
             try renderPane(.notifications, model: waiting, scheme: scheme, name: "mac-settings-sync-waiting-\(suffix)")
-            var choose = model
-            choose.syncExcluded = [.featureCamera, .codesEnabled]
-            let sheet = BrandRoot(reduceMotion: false) {
-                SyncChoicesView(model: choose, actions: SettingsActions(), done: {})
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            try write(sheet, scheme: scheme, name: "mac-settings-sync-choose-\(suffix)")
         }
     }
 

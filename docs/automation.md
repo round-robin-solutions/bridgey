@@ -124,10 +124,12 @@ so they appear without any setup. Their spoken phrases are English only for now 
 messages are translated).
 
 **SwiftPM and the metadata.** Shortcuts only sees actions listed in `Metadata.appintents` inside
-the app, which Xcode makes with `appintentsmetadataprocessor`. Swift 6.4's SwiftPM already writes
-the compiler's `.swiftconstvalues` files, so `build-app.sh` runs the processor itself with the
-flags Xcode uses, before signing. It is best effort: if a toolchain lacks the files or the tool,
-the build prints a warning and the app works without Shortcuts actions. macOS indexes the actions
+the app, which Xcode makes with `appintentsmetadataprocessor`. `Package.swift` has the compiler write
+the `.swiftconstvalues` files it reads, for the protocols in `app-intents-protocols.json` (the list
+Xcode uses), and `build-app.sh` runs the processor itself with the flags Xcode uses, before signing.
+`check-app-intents.py` then compares the result with the actions in the sources. A release or CI
+build fails without complete metadata, so it needs a full Xcode; a local debug build only prints a
+warning. macOS indexes the actions
 only for an app in a normal location such as /Applications, not under /tmp.
 
 ## Battery alerts on the Mac

@@ -8,10 +8,12 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
-/// The longest line and the longest literal taken from a server, and the most lines one command may answer with.
+/// The longest line and the longest literal taken from a server, and the most one command may answer with, in lines and in
+/// bytes: a mail's beginning is the most ever asked for. What a mailbox can make Bridgey hold is these together.
 const MAXIMUM_LINE: usize = 16 * 1024;
 const MAXIMUM_LITERAL: usize = 128 * 1024;
 const MAXIMUM_LINES: usize = 1_000;
+const MAXIMUM_ANSWER: usize = 256 * 1024;
 /// How much of a mail is read: headers, the plain text and the start of the HTML.
 pub const BODY_BYTES: usize = 64 * 1024;
 const REPLY: Duration = Duration::from_secs(30);
@@ -21,6 +23,13 @@ const REPLY: Duration = Duration::from_secs(30);
 pub struct Response {
     pub line: String,
     pub literals: Vec<Vec<u8>>,
+}
+
+/// What one command has answered so far.
+#[derive(Default)]
+struct Kept {
+    lines: Vec<Response>,
+    bytes: usize,
 }
 
 /// How a command ended.
@@ -193,7 +202,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Imap<S> {
             }
         }
         self.write(b"DONE\r\n").await?;
-        timeout(patience, self.finish(&tag)).await.map_err(|_| Failure::Offline)??;
+        timeout(patience, self.finish(&tag, Kept::default())).await.map_err(|_| Failure::Offline)??;
         Ok(true)
     }
 
@@ -206,7 +215,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Imap<S> {
     /// Sends a command, and each of `answers` when the server asks to continue.
     async fn with_continuations(&mut self, text: &str, answers: &[&str]) -> Result<Ended, Failure> {
         let tag = self.send(text).await?;
-        let mut lines = Vec::new();
+        let mut kept = Kept::default();
         for answer in answers {
             loop {
                 let response = timeout(REPLY, self.response()).await.map_err(|_| Failure::Offline)??;
@@ -216,34 +225,32 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Imap<S> {
                     break;
                 }
                 if let Some(ended) = self.ended(&tag, &response) {
-                    return Ok(Ended { lines, ..ended });
+                    return Ok(Ended { lines: kept.lines, ..ended });
                 }
-                self.keep(&mut lines, response)?;
+                self.keep(&mut kept, response)?;
             }
         }
-        let ended = timeout(REPLY, self.finish(&tag)).await.map_err(|_| Failure::Offline)??;
-        lines.extend(ended.lines);
-        Ok(Ended { lines, ..ended })
+        timeout(REPLY, self.finish(&tag, kept)).await.map_err(|_| Failure::Offline)?
     }
 
-    /// Reads up to the tagged answer.
-    async fn finish(&mut self, tag: &str) -> Result<Ended, Failure> {
-        let mut lines = Vec::new();
+    /// Reads up to the tagged answer, after what the command has answered already.
+    async fn finish(&mut self, tag: &str, mut kept: Kept) -> Result<Ended, Failure> {
         loop {
             let response = self.response().await?;
             if let Some(ended) = self.ended(tag, &response) {
-                return Ok(Ended { lines, ..ended });
+                return Ok(Ended { lines: kept.lines, ..ended });
             }
-            self.keep(&mut lines, response)?;
+            self.keep(&mut kept, response)?;
         }
     }
 
-    fn keep(&mut self, lines: &mut Vec<Response>, response: Response) -> Result<(), Failure> {
+    fn keep(&mut self, kept: &mut Kept, response: Response) -> Result<(), Failure> {
         self.note(&response);
-        if lines.len() >= MAXIMUM_LINES {
+        kept.bytes += response.line.len() + response.literals.iter().map(Vec::len).sum::<usize>();
+        if kept.lines.len() >= MAXIMUM_LINES || kept.bytes > MAXIMUM_ANSWER {
             return Err(Failure::NotAMailServer);
         }
-        lines.push(response);
+        kept.lines.push(response);
         Ok(())
     }
 
@@ -325,7 +332,8 @@ pub fn parse(buffer: &[u8]) -> Result<Option<(Response, usize)>, Failure> {
         let fetch = response.line.starts_with("* ") && response.line.to_ascii_uppercase().contains(" FETCH ");
         let literal = fetch.then(|| line.strip_suffix('}').and_then(|l| l.rsplit_once('{')).and_then(|(_, n)| n.parse::<usize>().ok())).flatten();
         let Some(length) = literal else { return Ok(Some((response, at))) };
-        if length > MAXIMUM_LITERAL || response.literals.len() >= 4 {
+        // The only one ever asked for is a mail's text, one in each answer.
+        if length > MAXIMUM_LITERAL || !response.literals.is_empty() || !response.line.to_ascii_uppercase().contains("BODY[]") {
             return Err(Failure::NotAMailServer);
         }
         if buffer.len() < at + length {

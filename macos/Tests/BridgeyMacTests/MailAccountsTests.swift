@@ -75,6 +75,20 @@ final class MailAccountsTests: XCTestCase {
         XCTAssertEqual(MailAccountStore(directory: directory, keys: software).secret("a"), "abcdefghijklmnop")
     }
 
+    /// A key that cannot be made on a Mac with a Secure Enclave: nothing is saved. Only a Mac without one keeps the
+    /// password as it is, and says so.
+    func testAPasswordIsNeverSavedUnencryptedInSilence() throws {
+        let broken = MailAccountStore(directory: directory, keys: .init(create: { nil }, restore: { _ in nil }))
+        XCTAssertFalse(broken.savesPlainText)
+        XCTAssertFalse(broken.save(account, secret: "abcdefghijklmnop"))
+        XCTAssertTrue(broken.accounts.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: broken.fileURL.path))
+
+        let without = MailAccountStore(directory: directory, keys: .none)
+        XCTAssertTrue(without.savesPlainText)
+        XCTAssertTrue(without.save(account, secret: "abcdefghijklmnop"))
+    }
+
     /// The first format (docs/upgrade-policy.md): a bad entry is dropped on its own.
     func testReadsTheFirstFormat() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
