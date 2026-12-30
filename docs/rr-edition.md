@@ -57,6 +57,8 @@ the GitHub repository, the feed base URL and the expected Android certificate fi
 Gradle, `macos/build-app.sh` and `scripts/rr/*` all read it. The Sparkle public key is in
 `macos/Resources/Info.plist` (`SUPublicEDKey`).
 
+`ACCOUNTS_ENABLED` in the same file is 0: the apps and the shared code are built without accounts and Continue with Tailscale.
+
 ### Android activity stream and privacy
 
 The Android home screen shows what moved between your devices, newest first. It is kept only on

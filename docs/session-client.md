@@ -303,6 +303,9 @@ Never log the link: it is the invite.
 
 ## Accounts
 
+**Not in any build yet:** `ACCOUNTS_ENABLED` in `rr-edition.properties` is 0, so the apps and the shared code are built without it.
+Every op then answers `unavailable`, and nothing is stored, asked or sent. `Config::accounts` turns it on for tests.
+
 `Client::account` (C: `bridgey_phone` with area 10 and an empty device ID, JSON in and out) keeps the person's own list of
 devices ([protocol.md](protocol.md#draft-accounts-and-continue-with-tailscale-account_draft1)). The library checks and signs the
 list, keeps it in storage under `account`, makes the trusted devices match it, sends and answers `account.*`, and asks this

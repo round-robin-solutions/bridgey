@@ -279,6 +279,8 @@ The Linux app (from M1) writes these; it has no released build yet, so there is 
 
 ### Accounts and Continue with Tailscale (every platform)
 
+A build with `ACCOUNTS_ENABLED=0` in `rr-edition.properties` writes none of these and none of the account files above.
+
 | Store | Where | Shape | Introduced | Fixture |
 | --- | --- | --- | --- | --- |
 | Account state (v1) | The session client's storage, `account`, beside `identity` (Windows, Linux, iPhone). The Mac and Android keep the same text where they keep the identity key's data | JSON text from `rust/proto/src/account/engine.rs`: `version` 1, the signed list as it travels, box keys, this device's seed, settings and own data. A missing field has its default, an unknown one is ignored | 1.2 | `protocol/test-vectors/migrations/client/account.v1.json`, read by `migration_state_v1_is_read_whole` in `rust/proto/src/account/tests.rs` |

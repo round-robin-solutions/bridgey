@@ -27,12 +27,6 @@ permissions.
 Bridgey opens Tailscale only when you choose the action. It does not sign you in,
 switch accounts, change VPN settings or disconnect another VPN for you.
 
-## Get your devices back through Tailscale
-
-**Settings > Devices > Account > Continue with Tailscale** keeps one signed list of your devices without a Round Robin account. A new device needs one
-yes, a code, and a computer of yours whose Tailscale says that the device is yours. See [the user guide](user-guide.md#account). Android can tell
-Bridgey only that Tailscale is installed and connected.
-
 ## Pair your devices
 
 On the Mac, **Pair a new device** lists reachable Bridgey devices on your
