@@ -1790,6 +1790,9 @@ impl Inner {
     }
 
     pub(crate) fn ensure_loop(&self, device_id: &str) {
+        if self.trust.lock().unwrap().get(device_id).is_some_and(|d| d.told_only()) {
+            return;
+        }
         let mut st = self.state.lock().unwrap();
         // A share extension keeps only the devices it was asked for connected.
         if (self.manual && !st.wanted.contains(device_id)) || st.held.contains(device_id) {

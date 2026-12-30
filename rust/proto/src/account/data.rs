@@ -56,6 +56,8 @@ pub fn setting_keys() -> impl Iterator<Item = &'static str> {
 
 const SETTING_DOMAIN: &[u8] = b"bridgey-account-setting-v1\0";
 const MAX_SETTINGS: usize = 64;
+/// Records of a newer version among them, which nobody here can check.
+const MAX_NEWER: usize = 16;
 const RECORD_VERSION: u64 = 1;
 
 /// One setting, signed by the device where the person changed it.
@@ -66,8 +68,8 @@ pub struct Record {
     pub value: Value,
     pub changed_at: u64,
     pub version: u64,
-    /// The entry that put the signer on the list, base64url. It counts only while that entry lists a device: one that was
-    /// taken off never does again, so a signer listed now was listed when it signed.
+    /// The signer's membership, base64url. It counts only while that is on the list: one that was taken off never is again,
+    /// so a signer listed now was listed when it signed.
     pub by: String,
     pub sig: String,
 }
@@ -123,7 +125,7 @@ impl Record {
     /// The device that signed it, if that device is on the list now and the record is what it signed.
     pub fn counts<'a>(&self, key: &str, list: &Id, view: &'a View, now: u64) -> Option<&'a Device> {
         let by = self.by()?;
-        let device = view.listed_by(&by)?;
+        let device = &view.member(&by)?.device;
         let sane = setting_ok(key, &self.value) && self.changed_at <= now.saturating_add(FUTURE_MS).min(MAX_SAFE) && self.version <= MAX_SAFE;
         let signed = setting_signed(list, &by, key, &self.value, self.changed_at, self.version);
         let sig = b64::url_decode(&self.sig)?;
@@ -141,6 +143,11 @@ fn newer(key: &str, value: &Value) -> bool {
     value["v"].as_u64().is_some_and(|v| v > RECORD_VERSION) && key.len() <= 64 && key.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_')) && value.to_string().len() <= 512
 }
 
+/// Whether the device a record names is on the list. All that can be said about one of a newer version.
+pub fn listed(value: &Value, view: &View) -> bool {
+    value["by"].as_str().and_then(b64::url_decode).and_then(|b| Id::try_from(b).ok()).is_some_and(|by| view.member(&by).is_some())
+}
+
 /// Takes the records that count and win. A bad one is skipped on its own. The keys that changed.
 pub fn merge_settings(ours: &mut Settings, theirs: &Value, list: &Id, view: &View, now: u64) -> Vec<String> {
     let mut changed = Vec::new();
@@ -148,7 +155,7 @@ pub fn merge_settings(ours: &mut Settings, theirs: &Value, list: &Id, view: &Vie
         let old = ours.get(key).and_then(record);
         let take = match record(value) {
             Some(new) => old.as_ref().is_none_or(|old| new.order(old) == Ordering::Greater) && new.counts(key, list, view, now).is_some(),
-            None => newer(key, value) && !ours.contains_key(key),
+            None => newer(key, value) && listed(value, view) && !ours.contains_key(key) && ours.values().filter(|v| record(v).is_none()).count() < MAX_NEWER,
         };
         if take && (ours.contains_key(key) || ours.len() < MAX_SETTINGS) {
             ours.insert(key.clone(), value.clone());

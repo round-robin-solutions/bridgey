@@ -315,27 +315,28 @@ the calls to the service that keeps the box, and the screens.
 | `start` | `via` | `recoveryKey` with `via: "account"` |
 | `recovery.check` | `recoveryKey` | `ok`, or `length`, `characters`, `check` |
 | `recovery.saved` | | |
-| `recovery.new` **lock** | `oldKey?` | `recoveryKey`. Also the step from Tailscale to an account. Without `oldKey` the old key works for 7 days more (rule 9) |
+| `recovery.new` **lock** | `oldKey?` | `recoveryKey`. With `oldKey` the list goes on and nobody is asked. Without it, also as the step from Tailscale to an account, this device starts a new list and each other one is asked: `asked` has their IDs |
 | `join.start`, `join.cancel` | `via` | |
 | `approve` **lock** | `device`, `scope`, `vouched?`, `restricted` | `send`, `trust`, `waiting` |
 | `decline` | `deviceId` | Not me |
 | `restore.cancel` | | Forgets a restore whose box was not written |
 | `invite.paired` **lock** | `device`, `restricted` | `send` |
 | `invite.answer` | `device`, `yes` | `send` |
-| `remove` **lock** | `deviceId` | `send`, `trust` |
+| `remove` **lock** | `deviceId`, `keep?`: IDs | `send`, `trust`. Without `keep`, when it brought others: `ok: false`, `error: "brought"`, `devices: [{deviceId, name, platform, addedAt, needed?}]`, and nothing has happened. Ask, then send the ones that stay as `keep`, or `[]`. `needed` ones stay anyway |
 | `request.make` | `link` | `offer` for the service's `POST /v1/approvals`. Refuses a link that carries a name |
 | `request.read` | `offer` | `link`, `platform`, `expiresAt`, or `invalid`, `expired` |
 | `leave` | | `send` |
-| `restore` **lock** with `accept` | `recoveryKey`, `box?`, `revision?`, `clean?`, `accept?` | `devices`, `lastChange`; with `accept`: `write`, `trust`, `recoveryKey` with `clean` |
+| `restore` **lock** with `accept` | `recoveryKey`, `box?`, `revision?`, `keep?`: IDs, `clean?`, `accept?` | `devices`, `removed`, `lastChange`; with `accept`: `write`, `trust`. `keep` or `clean` starts the list again with those devices or none, also ones from `removed`, and answers a new `recoveryKey`. They need no `box` on a device that is on the list or came off it in the last 30 days |
 | `settings.put` | `values`: `{key: value}`, changed by the person here | `send`. The core sets time and version and signs |
 | `settings.check` | `key`, `record` | `counts`, and `deviceId` and `name` of the signer |
 | `pair.secret` | `deviceId` | `pairSecret` (standard base64) for a listed device: use it for Connect anywhere with a device that has no pair secret yet, so two listed devices that never met can find each other. Never log it |
-| `signer` | `entry` | `listed`; with `true` also `deviceId`, `name`: on the list now, and since that entry (A6) |
+| `signer` | `entry` | `listed`; with `true` also `deviceId`, `name`: that membership is on the list now |
 | `own.put` | `data` | `send` |
 | `data` | | `settings` (records that count, with `deviceId`), `own` by device ID; `pending: true` on a device that has just joined, until the others' settings have come: settings sync waits for them |
 | `box.read` | `box`, `revision` | `relation`, `rolledBack`, `write`, `trust`, `news` |
 | `box.write` | | `write`: `{body, writer, signature}` for the service's `PUT`, exactly as given |
 | `box.wrote` | `revision` | |
+| `box.call` | `method`, `path` (starts `/v1/`), `body?`, `recoveryKey?` | `writer`, `signature` (base64url) for a call only listed devices may make. `body` exactly as sent |
 | `box.gone` | | Only after the person said to make a new box where the service answers `no_box`: the next `box.write` has `previous: null` |
 | `export` | | `copy`: readable JSON for Save a copy. No keys |
 
@@ -347,18 +348,22 @@ person's other devices on this computer's Tailscale and answers with the event o
 Signing out of the account keeps the list: stop reading and writing the box, and call nothing here. `remove` takes another device
 off and `leave` this one. A device that was removed can be paired again by code; that pairing stays, for this device alone.
 
+After `remove`: `box.write` and `PUT` at once, then offer "Sign out other devices" (`POST /native/v1/sign-out`). `status.full` means that a device on the list has filled it: `write` waits until it is removed.
+`status.recoveryNotice` is always null.
+
 Events have the kind `Account` (55): `name` is the change, `text` its JSON.
 
 | `name` | When |
 | --- | --- |
 | `status` | Any change; `text` is `status` |
 | `join_request` | A device asks to join after pairing: `{deviceId, name, platform, via}`. Answer with `approve` |
-| `invited` | An already paired device offers its list. Answer with `invite.answer` |
-| `joined` | This device got its answer: `{scope, waiting, deviceId?}`, with the approver's ID for `device` |
+| `invited` | An already paired device offers its list. Answer with `invite.answer`. With `again: true` a device of the present list started a new one: a yes leaves this list for it |
+| `joined` | This device got its answer: `{scope, waiting, deviceId?}`, with the approver's ID for `device`. With `again: true` it had come off, and a list started again with the recovery key names it |
 | `added`, `removed` | Any change of who is listed, made here or elsewhere: `{deviceId, name, entry, by, here}`. `removed` comes after the records it signs again are ready |
 | `approved` | A queued `approve` ran: `{deviceId, scope, waiting, error?}` |
 | `declined`, `expired` | Not me on the other device, or no answer in 10 minutes. The state is `off` again |
-| `reset`, `conflict`, `recovery_changed` | See protocol.md |
+| `restarted` | A listed device started the list again with the recovery key, and this one is still on it: `{by}`. The recovery key is another one now |
+| `reset`, `conflict` | See protocol.md |
 | `write` | The box is out of date: `box.write`, then `PUT` |
 | `not_checked` | This computer's Tailscale did not confirm a waiting device: `{deviceId, error}`. Shown only if the person is looking at that device |
 | `key_differs` | The list has another key for a paired device; it needs pairing again: `{deviceId, name}` |

@@ -1,7 +1,7 @@
 //! Locking the box key to one device or to the recovery key, so a device that was away can open the box after the key
 //! changed. HPKE (RFC 9180) in base mode with X25519, HKDF-SHA256 and AES-256-GCM, from the `hpke` crate: ring, which does
 //! the rest, has no Diffie-Hellman with a stored key. Base mode does not say who sealed, so nobody trusts a wrapped key
-//! until the signed list names it (list.rs).
+//! until a listed device has signed for it (lock.rs).
 
 use super::Io;
 use crate::derive::hkdf_sha256;
@@ -15,6 +15,8 @@ pub const SEALED: usize = 48;
 pub struct Keys {
     pub sign: Ed25519KeyPair,
     pub write: Ed25519KeyPair,
+    /// Behind `write`, for the one time it has to be kept (engine.rs, `writer`).
+    pub write_seed: [u8; 32],
     seal_private: <X25519HkdfSha256 as Kem>::PrivateKey,
     pub seal: [u8; 32],
 }
@@ -24,7 +26,7 @@ impl Keys {
         let part = |info: &[u8]| hkdf_sha256(secret, salt, info, 32);
         let ed = |info: &[u8]| Ed25519KeyPair::from_seed_unchecked(&part(info)).expect("32 bytes");
         let (seal_private, seal) = X25519HkdfSha256::derive_keypair(&part(b"seal"));
-        Keys { sign: ed(b"sign"), write: ed(b"write"), seal_private, seal: seal.to_bytes().into() }
+        Keys { sign: ed(b"sign"), write: ed(b"write"), write_seed: part(b"write").try_into().expect("32 bytes"), seal_private, seal: seal.to_bytes().into() }
     }
 
     pub fn device(seed: &[u8; 32]) -> Keys {

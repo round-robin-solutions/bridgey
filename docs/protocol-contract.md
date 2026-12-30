@@ -2591,6 +2591,7 @@ Only on a guest link, for a files.offer: the receiver is asking its person, who 
 
 - `version`: integer, 1
 - `via`: account | tailscale
+- `again`: optional boolean: the sender has started a new list and asks a device of the old one. Taken by a listed device only from one on the same list
 
 A listed device asks a device it is already paired with to join its list. The one kind here that is sent to, and taken by, a device that does not show the key: older versions ignore it. The device shows a question and answers with account.join after a yes; nothing is signed before that.
 
@@ -2619,25 +2620,26 @@ Read only from the device the receiver joins through, or one it named as a helpe
 
 - `version`: integer, 1
 - `list`: base64url, 32 bytes: the list's ID
-- `heads`: array of at most 16 base64url entry IDs, ascending: two lists are the same exactly when these are
+- `state`: base64url digest of every entry: two lists are the same exactly when these are
+- `lock`: optional {by, key, sig}: which box key is in force, signed by a listed device for the devices that are off now, or null
 - `key`: base64url ID of the box key the sender holds, or null
 - `data`: base64url digest of the settings and own data the sender holds
-- `entries`: optional base64url: the list ID and every entry
+- `entries`: optional base64url: the list ID, the roots and every entry, or a piece of them
+- `part`: with a piece: [n, of], n from 0. Pieces come in order and count only once all are there
 - `answer`: optional boolean: do not answer with entries again
 - `settings`: optional object, setting key to signed record
-- `own`: optional object, device target to that device's signed data
+- `own`: optional object, member to that device's signed data
 - `all`: optional boolean: with settings and own, the last message that brings all of them. A device that has just joined shares no settings of its own before it
 
 Answered by `account.list`, `account.key`.
 
-Only between listed devices, and to a device that joins. The receiver checks every entry and record itself and drops what does not count. Sent with heads only when two listed devices connect, before other features start.
+Only between listed devices, and to a device that joins. The receiver checks every entry and record itself and drops what does not count. Sent without entries when two listed devices connect, before other features start. A device that is off the list gets one with who is off and who signed that, and nothing it sends is read.
 
 `account.key`
 
 - `version`: integer, 1
-- `epoch`: integer, at least 1
 - `key`: base64url, 32 bytes: the box key
 
-Only to a listed device. The receiver keeps it only when the signed list names this key as the one in force.
+Only to a listed device. The receiver keeps it only when the lock in force names this key.
 
 <!-- END GENERATED -->

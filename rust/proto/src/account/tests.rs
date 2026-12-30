@@ -1,8 +1,9 @@
 //! The rules of docs/protocol.md "Accounts", each with the attack it is there for.
 
-use super::engine::{self, Me, NOTICE_MS};
+use super::engine::{self, Me};
 use super::entry::*;
-use super::list::{self, List, Relation};
+use super::list::{self, List};
+use super::lock::Lock;
 use super::recovery::{self, RecoveryKey};
 use super::sealing::Keys;
 use super::*;
@@ -12,27 +13,38 @@ use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-struct Identity {
-    id: [u8; 16],
-    pair: EcdsaKeyPair,
+pub struct Identity {
+    pub id: [u8; 16],
+    pub pair: EcdsaKeyPair,
+    pkcs8: Vec<u8>,
 }
 
 impl Identity {
-    fn new(n: u8) -> Identity {
+    pub fn new(n: u8) -> Identity {
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
-        Identity { id: [n; 16], pair: EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng).unwrap() }
+        Identity::from(pkcs8.as_ref().to_vec(), n)
+    }
+
+    fn from(pkcs8: Vec<u8>, n: u8) -> Identity {
+        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &pkcs8, &SystemRandom::new()).unwrap();
+        Identity { id: [n; 16], pair, pkcs8 }
+    }
+
+    /// The same key again.
+    pub fn copy(&self) -> Identity {
+        Identity::from(self.pkcs8.clone(), self.id[0])
     }
 
     fn key(&self) -> [u8; 65] {
         self.pair.public_key().as_ref().try_into().unwrap()
     }
 
-    fn sign(&self, data: &[u8]) -> Vec<u8> {
+    pub fn sign(&self, data: &[u8]) -> Vec<u8> {
         self.pair.sign(&SystemRandom::new(), data).unwrap().as_ref().to_vec()
     }
 
-    fn device(&self, platform: Platform) -> Device {
+    pub fn device(&self, platform: Platform) -> Device {
         let keys = Keys::device(&[self.id[0]; 32]);
         Device { id: self.id, key: self.key(), seal: keys.seal, write: keys.write_public(), platform, name: format!("Device {}", self.id[0]) }
     }
@@ -44,576 +56,6 @@ impl Io for &Identity {
     }
     fn sign(&mut self, data: &[u8]) -> Vec<u8> {
         Identity::sign(self, data)
-    }
-}
-
-// MARK: the list alone
-
-/// A device with its own copy of the list, that can also be made to lie about what it had seen.
-struct Copy {
-    who: Identity,
-    platform: Platform,
-    list: List,
-}
-
-fn first(n: u8, platform: Platform) -> Copy {
-    let who = Identity::new(n);
-    let body = Body { signer: Signer::Itself, at: 1, prev: vec![], fields: Fields::Start { device: who.device(platform), random: [n; 16], key: NewKey::new(1, &[n; 32]) } };
-    let list = List::start(Entry::new(body, |d| who.sign(d)));
-    Copy { who, platform, list }
-}
-
-impl Copy {
-    fn joins(who: Identity, platform: Platform, from: &Copy) -> Copy {
-        Copy { who, platform, list: List::anchor(&from.list.encode()).unwrap() }
-    }
-    fn target(&self) -> Id {
-        self.who.device(self.platform).target()
-    }
-    fn place(&self) -> Signer {
-        Signer::Device(self.list.view().member(&self.target()).expect("listed").entry)
-    }
-    fn put(&mut self, fields: Fields) -> Result<Id, Fault> {
-        let place = self.place();
-        let who = &self.who;
-        self.list.append(place, 2, fields, |d| who.sign(d))
-    }
-    fn add(&mut self, other: &Identity, platform: Platform, via: Via) -> Id {
-        self.put(Fields::Add { device: other.device(platform), via }).unwrap()
-    }
-    fn remove(&mut self, target: Id) -> Id {
-        let epoch = self.list.next_epoch();
-        let mut key = [0u8; 32];
-        SystemRandom::new().fill(&mut key).unwrap();
-        self.put(Fields::Remove { target, key: Some(NewKey::new(epoch, &key)) }).unwrap()
-    }
-    fn hears(&mut self, other: &Copy) -> Relation {
-        self.list.merge(&other.list.encode()).unwrap()
-    }
-    fn on(&self, n: u8) -> bool {
-        self.list.view().members.iter().any(|m| m.device.id == [n; 16])
-    }
-    fn names(&self) -> Vec<u8> {
-        self.list.view().members.iter().map(|m| m.device.id[0]).collect()
-    }
-}
-
-/// Offers entries to a list as another device's copy would.
-fn offer(list: &mut List, entries: &[Entry]) -> Result<Relation, Fault> {
-    let mut blob = list.encode();
-    entries.iter().for_each(|e| e.encode(&mut blob));
-    list.merge(&blob)
-}
-
-fn recovery_fields(key: &RecoveryKey) -> Fields {
-    Fields::Recovery { keys: recovery::public(&key.keys()) }
-}
-
-fn three() -> (Copy, Copy, Copy) {
-    let mut a = first(1, Platform::Macos);
-    let (b, c) = (Identity::new(2), Identity::new(3));
-    a.add(&b, Platform::Android, Via::Account);
-    a.add(&c, Platform::Linux, Via::Account);
-    let (b, c) = (Copy::joins(b, Platform::Android, &a), Copy::joins(c, Platform::Linux, &a));
-    (a, b, c)
-}
-
-#[test]
-fn two_changes_at_once_merge_the_same_way_everywhere() {
-    let (mut a, mut b, mut c) = three();
-    let (d, e) = (Identity::new(4), Identity::new(5));
-    a.add(&d, Platform::Windows, Via::Account);
-    b.add(&e, Platform::Ios, Via::Account);
-    assert_eq!(a.hears(&b), Relation::Both);
-    assert_eq!(b.hears(&a), Relation::Ahead);
-    assert_eq!(c.hears(&b), Relation::Ahead);
-    assert_eq!(a.hears(&c), Relation::Same);
-    assert_eq!(a.names(), [1, 2, 3, 4, 5]);
-    assert!(a.list.view() == b.list.view() && b.list.view() == c.list.view());
-    assert_eq!(a.list.heads(), c.list.heads());
-}
-
-#[test]
-fn nobody_who_is_not_listed_adds_anyone() {
-    let (mut a, _, _) = three();
-    let (stranger, friend) = (Identity::new(8), Identity::new(9));
-    let place = a.place();
-    let Signer::Device(entry) = place else { panic!() };
-    let prev = a.list.heads();
-    let before = a.list.encode();
-    let add = |signer, who: &Identity| Entry::new(Body { signer, at: 9, prev: prev.clone(), fields: Fields::Add { device: friend.device(Platform::Linux), via: Via::Account } }, |d| who.sign(d));
-    // In the name of a listed device, with the stranger's own key; standing on nothing; as the recovery key there is not.
-    for forged in [add(Signer::Device(entry), &stranger), add(Signer::Device([7; 32]), &stranger), add(Signer::Recovery(entry), &stranger), add(Signer::Recovery([0; 32]), &stranger)] {
-        assert_eq!(offer(&mut a.list, &[forged]), Ok(Relation::Same));
-    }
-    assert_eq!(a.list.encode(), before, "nothing of it is kept or passed on");
-    // Adding itself first does not help: that entry does not count either, and so nothing on it does.
-    let itself = Entry::new(Body { signer: Signer::Device(entry), at: 9, prev: prev.clone(), fields: Fields::Add { device: stranger.device(Platform::Linux), via: Via::Account } }, |d| stranger.sign(d));
-    let next = Entry::new(Body { signer: Signer::Device(itself.id), at: 9, prev: vec![itself.id], fields: Fields::Add { device: friend.device(Platform::Linux), via: Via::Account } }, |d| stranger.sign(d));
-    offer(&mut a.list, &[next, itself]).unwrap();
-    assert_eq!(a.list.encode(), before);
-}
-
-#[test]
-fn a_list_that_starts_elsewhere_is_refused_whole() {
-    let (mut a, _, _) = three();
-    let other = first(6, Platform::Linux);
-    assert_eq!(a.list.merge(&other.list.encode()), Err(Fault::OtherList));
-    // The same with this list's name on it.
-    let mut blob = other.list.encode();
-    blob[..32].copy_from_slice(&a.list.first);
-    let before = a.list.view();
-    a.list.merge(&blob).unwrap();
-    assert_eq!(a.list.view(), before);
-    assert!(List::anchor(&blob).is_err());
-}
-
-#[test]
-fn any_changed_byte_spoils_an_entry() {
-    let (a, _, _) = three();
-    let good = a.list.encode();
-    let (mut spoiled, step) = (0, 7);
-    for i in (32..good.len()).step_by(step) {
-        let mut blob = good.clone();
-        blob[i] ^= 1;
-        assert!(List::anchor(&blob).is_err(), "byte {i}");
-        spoiled += 1;
-    }
-    assert!(spoiled > 100);
-    for cut in [0, 31, 32, 33, good.len() - 1] {
-        assert!(List::anchor(&good[..cut]).is_err());
-    }
-}
-
-#[test]
-fn a_type_or_version_this_build_does_not_know_refuses_the_list() {
-    let (a, _, _) = three();
-    let blob = a.list.encode();
-    for at in [34, 35] {
-        let mut newer = blob.clone();
-        newer[at] = 99;
-        assert_eq!(list::read(&newer).unwrap_err(), Fault::Newer);
-        assert_eq!(a.list.clone().merge(&newer), Err(Fault::Newer));
-    }
-}
-
-#[test]
-fn a_removal_beats_an_add_it_did_not_know_about() {
-    let (mut a, mut b, mut c) = three();
-    // B is taken off while B, not knowing, adds a device of its own, and that one adds another.
-    let (d, e) = (Identity::new(4), Identity::new(5));
-    b.add(&d, Platform::Linux, Via::Account);
-    let mut d = Copy::joins(d, Platform::Linux, &b);
-    d.add(&e, Platform::Linux, Via::Account);
-    let target = b.target();
-    a.remove(target);
-    a.hears(&d);
-    assert_eq!(a.names(), [1, 3], "the device, what it added, and what that added");
-    // The other way round, and through a third.
-    c.hears(&d);
-    assert!(c.on(4) && c.on(5), "until it hears of the removal");
-    c.hears(&a);
-    assert_eq!(c.names(), [1, 3]);
-    assert_eq!(a.list.view(), c.list.view());
-}
-
-#[test]
-fn a_removal_beats_the_same_device_being_added_elsewhere_at_the_same_time() {
-    let mut a = first(1, Platform::Macos);
-    let (b, d) = (Identity::new(2), Identity::new(4));
-    a.add(&b, Platform::Android, Via::Account);
-    let mut b = Copy::joins(b, Platform::Android, &a);
-    // Both add D; A then takes it off, having seen only its own add.
-    a.add(&d, Platform::Linux, Via::Account);
-    b.add(&d, Platform::Linux, Via::Account);
-    a.remove(d.device(Platform::Linux).target());
-    a.hears(&b);
-    b.hears(&a);
-    assert!(!a.on(4) && !b.on(4));
-    // By somebody who knows of the removal it can come back.
-    b.add(&d, Platform::Linux, Via::Account);
-    a.hears(&b);
-    assert!(a.on(4));
-}
-
-#[test]
-fn a_removed_device_cannot_backdate_its_way_back() {
-    let (mut a, b, _) = three();
-    let (place, old_heads) = (b.place(), b.list.heads());
-    a.remove(b.target());
-    // B signs as if it had never heard of the removal: itself, a friend, a check, a new recovery key, a new box key.
-    let friend = Identity::new(9);
-    let as_before = |fields| Entry::new(Body { signer: place, at: 0, prev: old_heads.clone(), fields }, |d| b.who.sign(d));
-    let mine = RecoveryKey::from_bytes([9; 16]);
-    let recovery = as_before(recovery_fields(&mine));
-    let by_recovery = Entry::new(Body { signer: Signer::Recovery(recovery.id), at: 0, prev: vec![recovery.id], fields: Fields::Add { device: friend.device(Platform::Linux), via: Via::Recovery } }, |d| mine.keys().sign.sign(d).as_ref().to_vec());
-    let tricks = [
-        as_before(Fields::Add { device: b.who.device(Platform::Android), via: Via::Account }),
-        as_before(Fields::Add { device: friend.device(Platform::Linux), via: Via::Account }),
-        as_before(Fields::Key { key: NewKey::new(2, &[0; 32]) }),
-        recovery,
-        by_recovery,
-    ];
-    let key = a.list.view().key;
-    offer(&mut a.list, &tricks).unwrap();
-    let v = a.list.view();
-    assert_eq!(a.names(), [1, 3]);
-    assert!(v.recovery.is_empty());
-    assert_eq!(v.key, key, "nor does its key come into force");
-    // An epoch out of order is not an entry at all.
-    assert!(offer(&mut a.list, &[as_before(Fields::Key { key: NewKey::new(900, &[0; 32]) })]).is_ok());
-    assert_eq!(a.list.view().key, key);
-}
-
-#[test]
-fn a_stolen_device_can_take_others_off_once_and_never_again() {
-    let (mut a, mut b, mut c) = three();
-    let (place, old_heads) = (b.place(), b.list.heads());
-    a.remove(b.target());
-    let take_off = |n: u32, of: &Copy| {
-        let key = Some(NewKey::new(2, &[n as u8; 32]));
-        Entry::new(Body { signer: place, at: u64::from(n), prev: old_heads.clone(), fields: Fields::Remove { target: of.target(), key } }, |d| b.who.sign(d))
-    };
-    // B's own removals still count, so that a removal can never be argued away.
-    let once = take_off(1, &c);
-    offer(&mut a.list, &[once]).unwrap();
-    assert_eq!(a.names(), [1]);
-    // Added again by A, which knows about B, C is out of its reach.
-    a.add(&c.who, Platform::Linux, Via::Account);
-    for n in 2..5 {
-        offer(&mut a.list, &[take_off(n, &c)]).unwrap();
-        assert_eq!(a.names(), [1, 3]);
-    }
-    c.hears(&a);
-    b.hears(&a);
-    assert_eq!(c.names(), [1, 3]);
-    assert_eq!(b.names(), [1, 3], "even B reads the same");
-}
-
-#[test]
-fn two_devices_that_remove_each_other_are_both_off() {
-    let (mut a, mut b, mut c) = three();
-    let (ta, tb) = (a.target(), b.target());
-    a.remove(tb);
-    b.remove(ta);
-    c.hears(&a);
-    c.hears(&b);
-    a.hears(&b);
-    assert_eq!(c.names(), [3]);
-    assert_eq!(a.list.view(), c.list.view());
-}
-
-#[test]
-fn the_box_key_after_two_removals_at_once_is_known_to_neither_device() {
-    let mut a = first(1, Platform::Macos);
-    let ids: Vec<Identity> = (2..=4).map(Identity::new).collect();
-    ids.iter().for_each(|i| {
-        a.add(i, Platform::Linux, Via::Account);
-    });
-    let mut ids = ids.into_iter();
-    let mut b = Copy::joins(ids.next().unwrap(), Platform::Linux, &a);
-    let (c, d) = (ids.next().unwrap().device(Platform::Linux).target(), ids.next().unwrap().device(Platform::Linux).target());
-    a.remove(c);
-    b.remove(d);
-    let (ka, kb) = (a.list.view().key.unwrap(), b.list.view().key.unwrap());
-    assert!(a.list.view().key_clean && b.list.view().key_clean && ka.epoch == kb.epoch);
-    a.hears(&b);
-    b.hears(&a);
-    let v = a.list.view();
-    assert_eq!(v.key.unwrap(), if ka.id < kb.id { ka } else { kb }, "the lower ID, on both");
-    assert_eq!(v, b.list.view());
-    // A still gave its key to D, and B its own to C.
-    assert!(!v.key_clean);
-    a.put(Fields::Key { key: NewKey::new(a.list.next_epoch(), &[9; 32]) }).unwrap();
-    let v = a.list.view();
-    assert!(v.key_clean && v.key.unwrap().epoch == 3);
-}
-
-#[test]
-fn over_tailscale_a_listed_computer_has_to_check() {
-    let mut mac = first(1, Platform::Macos);
-    let (phone, new) = (Identity::new(2), Identity::new(3));
-    mac.add(&phone, Platform::Android, Via::Account);
-    let mut phone = Copy::joins(phone, Platform::Android, &mac);
-    let target = new.device(Platform::Linux).target();
-    phone.add(&new, Platform::Linux, Via::Tailscale);
-    let v = phone.list.view();
-    assert!(!phone.on(3) && v.waiting.len() == 1);
-    // Not by a phone, not by the new device itself, and the new device can sign nothing yet.
-    assert_eq!(phone.put(Fields::Check { target }), Err(Fault::NotListed));
-    let place = Signer::Device(v.waiting[0].entry);
-    let by_itself = Entry::new(Body { signer: place, at: 3, prev: phone.list.heads(), fields: Fields::Check { target } }, |d| new.sign(d));
-    offer(&mut phone.list, &[by_itself]).unwrap();
-    assert!(!phone.on(3));
-    mac.hears(&phone);
-    mac.put(Fields::Check { target }).unwrap();
-    phone.hears(&mac);
-    assert!(phone.on(3) && phone.list.view().waiting.is_empty());
-}
-
-#[test]
-fn without_another_computer_the_code_is_enough_and_a_wiped_one_counts_until_removed() {
-    let mut phone = first(1, Platform::Android);
-    let mac = Identity::new(2);
-    phone.add(&mac, Platform::Macos, Via::Tailscale);
-    assert!(phone.on(2), "the new computer is not another one");
-    let again = Identity::new(3);
-    phone.add(&again, Platform::Macos, Via::Tailscale);
-    assert!(!phone.on(3));
-    phone.remove(mac.device(Platform::Macos).target());
-    assert!(!phone.on(3), "what it had seen when it was added decides");
-    phone.remove(again.device(Platform::Macos).target());
-    phone.add(&again, Platform::Macos, Via::Tailscale);
-    assert!(phone.on(3));
-}
-
-#[test]
-fn a_check_goes_with_the_computer_that_made_it() {
-    let mut phone = first(1, Platform::Android);
-    let (mac, new) = (Identity::new(2), Identity::new(3));
-    phone.add(&mac, Platform::Macos, Via::Account);
-    let mut mac = Copy::joins(mac, Platform::Macos, &phone);
-    phone.add(&new, Platform::Linux, Via::Tailscale);
-    mac.hears(&phone);
-    mac.put(Fields::Check { target: new.device(Platform::Linux).target() }).unwrap();
-    // The phone had not seen that check when it took the computer off.
-    phone.remove(mac.target());
-    phone.hears(&mac);
-    assert_eq!(phone.names(), [1]);
-}
-
-#[test]
-fn one_device_id_with_two_keys_lists_neither() {
-    let (mut a, mut b, _) = three();
-    let (one, two) = (Identity::new(7), Identity::new(7));
-    a.add(&one, Platform::Linux, Via::Account);
-    b.add(&two, Platform::Linux, Via::Account);
-    a.hears(&b);
-    assert!(!a.on(7));
-    assert_eq!(a.list.view().clashing.len(), 2);
-    a.remove(two.device(Platform::Linux).target());
-    assert!(a.on(7));
-}
-
-#[test]
-fn a_new_recovery_key_from_one_device_does_not_end_the_old_one() {
-    let (mut owner, mut stolen, _) = three();
-    let (paper, thiefs) = (RecoveryKey::from_bytes([1; 16]), RecoveryKey::from_bytes([2; 16]));
-    owner.put(recovery_fields(&paper)).unwrap();
-    stolen.hears(&owner);
-    let new = stolen.put(recovery_fields(&thiefs)).unwrap();
-    let keys = |c: &Copy| {
-        let mut keys = c.list.view().recovery.iter().map(|r| (r.keys.sign == paper.keys().sign_public(), r.unsettled)).collect::<Vec<_>>();
-        // The paper's first: the list has them by their IDs, which are random.
-        keys.sort_unstable_by(|a, b| b.cmp(a));
-        keys
-    };
-    assert_eq!(keys(&stolen), [(true, false), (false, true)]);
-    assert_eq!(stolen.put(Fields::Settle { recovery: new }), Err(Fault::NotListed), "never by its maker");
-    // The owner removes the phone before anyone settled it: the paper still works, the thief's key does not.
-    let mut warned = Copy { who: Identity::new(0), platform: owner.platform, list: owner.list.clone() };
-    std::mem::swap(&mut warned.who, &mut owner.who);
-    warned.hears(&stolen);
-    warned.remove(stolen.target());
-    assert_eq!(keys(&warned), [(true, false)]);
-    // Even a device it added with that key, backdated.
-    let friend = Identity::new(9);
-    let by_new = Entry::new(Body { signer: Signer::Recovery(new), at: 0, prev: stolen.list.heads(), fields: Fields::Add { device: friend.device(Platform::Linux), via: Via::Recovery } }, |d| thiefs.keys().sign.sign(d).as_ref().to_vec());
-    offer(&mut warned.list, &[by_new]).unwrap();
-    assert!(!warned.on(9));
-}
-
-#[test]
-fn a_settled_recovery_key_ends_the_old_one_for_good() {
-    let (mut a, mut b, _) = three();
-    let (old, new) = (RecoveryKey::from_bytes([1; 16]), RecoveryKey::from_bytes([2; 16]));
-    let set = a.put(recovery_fields(&old)).unwrap();
-    let before = a.list.heads();
-    let made = a.put(recovery_fields(&new)).unwrap();
-    b.hears(&a);
-    b.put(Fields::Settle { recovery: made }).unwrap();
-    a.hears(&b);
-    let v = a.list.view();
-    assert!(v.recovery.len() == 1 && v.recovery[0].entry == made && !v.recovery[0].unsettled);
-    // Whoever finds the old paper: no add, backdated or not, and no clean start.
-    let friend = Identity::new(9);
-    let sign = |d: &[u8]| old.keys().sign.sign(d).as_ref().to_vec();
-    for prev in [before.clone(), a.list.heads()] {
-        let add = Entry::new(Body { signer: Signer::Recovery(set), at: 0, prev, fields: Fields::Add { device: friend.device(Platform::Linux), via: Via::Recovery } }, sign);
-        offer(&mut a.list, &[add]).unwrap();
-        assert!(!a.on(9));
-    }
-    let keys = recovery::public(&RecoveryKey::from_bytes([3; 16]).keys());
-    let reset = Entry::new(Body { signer: Signer::Recovery(set), at: 0, prev: before, fields: Fields::Reset { device: friend.device(Platform::Linux), random: [0; 16], key: NewKey::new(2, &[5; 32]), recovery: keys } }, sign);
-    assert!(offer(&mut a.list, &[reset]).is_err());
-    assert_eq!(a.names(), [1, 2, 3]);
-    // Taking the maker off later leaves a settled key alone.
-    b.hears(&a);
-    b.remove(a.target());
-    assert_eq!(b.list.view().recovery.len(), 1);
-}
-
-#[test]
-fn the_old_recovery_key_can_end_itself_at_once() {
-    let (mut a, _, _) = three();
-    let (old, new) = (RecoveryKey::from_bytes([1; 16]), RecoveryKey::from_bytes([2; 16]));
-    let set = a.put(recovery_fields(&old)).unwrap();
-    a.list.append(Signer::Recovery(set), 3, recovery_fields(&new), |d| old.keys().sign.sign(d).as_ref().to_vec()).unwrap();
-    let v = a.list.view();
-    assert!(v.recovery.len() == 1 && v.recovery[0].keys.sign == new.keys().sign_public() && !v.recovery[0].unsettled);
-}
-
-#[test]
-fn a_backdated_recovery_key_beside_the_owners_goes_with_its_maker() {
-    let (mut a, b, _) = three();
-    let (place, prev) = (b.place(), b.list.heads());
-    let paper = RecoveryKey::from_bytes([1; 16]);
-    a.put(recovery_fields(&paper)).unwrap();
-    let thiefs = Entry::new(Body { signer: place, at: 0, prev, fields: recovery_fields(&RecoveryKey::from_bytes([2; 16])) }, |d| b.who.sign(d));
-    offer(&mut a.list, &[thiefs]).unwrap();
-    assert_eq!(a.list.view().recovery.len(), 2);
-    a.remove(b.target());
-    let v = a.list.view();
-    assert!(v.recovery.len() == 1 && v.recovery[0].keys.sign == paper.keys().sign_public());
-}
-
-#[test]
-fn a_clean_list_leaves_every_old_device_and_entry_behind() {
-    let (mut a, mut b, mut c) = three();
-    let paper = RecoveryKey::from_bytes([1; 16]);
-    let set = a.put(recovery_fields(&paper)).unwrap();
-    b.hears(&a);
-    c.hears(&a);
-    let new = Identity::new(6);
-    let sign = |d: &[u8]| paper.keys().sign.sign(d).as_ref().to_vec();
-    let clean = |epoch| Fields::Reset { device: new.device(Platform::Android), random: [0; 16], key: NewKey::new(epoch, &[5; 32]), recovery: recovery::public(&RecoveryKey::from_bytes([3; 16]).keys()) };
-    let mut fresh = List::anchor(&a.list.encode()).unwrap();
-    fresh.reset(set, 9, clean(2), sign).unwrap();
-    assert_eq!(fresh.view().members.len(), 1);
-    assert_eq!(fresh.len(), 1, "the old entries are gone");
-    // Another device, with something new of its own.
-    b.add(&Identity::new(7), Platform::Linux, Via::Account);
-    assert_eq!(b.list.merge(&fresh.encode()), Ok(Relation::Ahead));
-    assert_eq!(b.names(), [6]);
-    // What the old list still says does not come back.
-    c.add(&Identity::new(8), Platform::Linux, Via::Account);
-    assert_eq!(b.hears(&c), Relation::Behind);
-    assert_eq!(b.names(), [6]);
-    // The same paper cannot start clean twice.
-    let mut second = List::anchor(&a.list.encode()).unwrap();
-    second.reset(set, 9, clean(2), sign).unwrap();
-    assert_eq!(b.list.merge(&second.encode()), if second.encode() == fresh.encode() { Ok(Relation::Same) } else { Err(Fault::Conflict) });
-    // And a copy with only the clean start in it can be read by a device that joins.
-    assert_eq!(List::anchor(&b.list.encode()).unwrap().view(), b.list.view());
-    // Nobody but the recovery key starts clean.
-    let place = a.place();
-    let Signer::Device(entry) = place else { panic!() };
-    for signer in [place, Signer::Recovery(entry), Signer::Recovery(set)] {
-        let forged = Entry::new(Body { signer, at: 0, prev: a.list.heads(), fields: clean(2) }, |d| a.who.sign(d));
-        let _ = offer(&mut a.list, &[forged]);
-        assert_eq!(a.names(), [1, 2, 3]);
-    }
-}
-
-#[test]
-fn a_full_list_still_takes_devices_off() {
-    let mut a = first(1, Platform::Macos);
-    let mut n = 0;
-    let refused = loop {
-        let who = Identity::new(2);
-        match a.put(Fields::Add { device: who.device(Platform::Linux), via: Via::Account }) {
-            Ok(_) => a.remove(who.device(Platform::Linux).target()),
-            Err(e) => break e,
-        };
-        n += 1;
-    };
-    assert_eq!(refused, Fault::Full);
-    assert!(n > 40, "{n} devices came and went");
-    assert!(a.list.encode().len() <= 32 + MAX_LIST);
-    a.put(Fields::Key { key: NewKey::new(a.list.next_epoch(), &[1; 32]) }).unwrap();
-    assert!(b64::url_encode(&[0; 32 + MAX_LIST]).len() + 1_000 < MAX_MESSAGE, "a whole list fits in one message");
-}
-
-#[test]
-fn at_most_twenty_devices() {
-    let mut a = first(1, Platform::Macos);
-    for n in 2..=20 {
-        a.add(&Identity::new(n), Platform::Linux, Via::Account);
-    }
-    assert_eq!(a.put(Fields::Add { device: Identity::new(21).device(Platform::Linux), via: Via::Account }), Err(Fault::TooMany));
-}
-
-/// Devices add, remove, check, make keys and settle, hear of each other or not, and at the end everyone has everything.
-/// Whatever the order, all of them must read the same list, and nobody may be on it whom only cancelled entries put there.
-#[test]
-fn every_order_of_merging_gives_the_same_answer() {
-    let mut dice = Dice(0x5eed);
-    for round in 0..16 {
-        let mut a = first(1, Platform::Macos);
-        let ids: Vec<Identity> = (2..=5).map(Identity::new).collect();
-        ids.iter().enumerate().for_each(|(i, d)| {
-            a.add(d, if i % 2 == 0 { Platform::Android } else { Platform::Linux }, Via::Account);
-        });
-        let mut all: Vec<Copy> = ids.into_iter().enumerate().map(|(i, d)| Copy::joins(d, if i % 2 == 0 { Platform::Android } else { Platform::Linux }, &a)).collect();
-        all.push(a);
-        for step in 0..14u8 {
-            let who = dice.under(all.len());
-            if !all[who].on(all[who].who.id[0]) {
-                continue;
-            }
-            let other = all[dice.under(all.len())].target();
-            let own = all[who].target();
-            let c = &mut all[who];
-            match dice.under(6) {
-                0 => drop(c.put(Fields::Add { device: Identity::new(20 + step).device(Platform::Linux), via: if step % 2 == 0 { Via::Account } else { Via::Tailscale } })),
-                1 if other != own => drop(c.remove(other)),
-                2 => drop(c.put(recovery_fields(&RecoveryKey::from_bytes([step; 16])))),
-                3 => {
-                    let v = c.list.view();
-                    if let Some(r) = v.recovery.iter().find(|r| r.unsettled && r.by != Some(own)) {
-                        c.put(Fields::Settle { recovery: r.entry }).unwrap();
-                    }
-                    if let Some(w) = v.waiting.first().filter(|_| c.platform.computer()) {
-                        c.put(Fields::Check { target: w.device.target() }).unwrap();
-                    }
-                }
-                _ => {
-                    let from = all[dice.under(all.len())].list.encode();
-                    all[who].list.merge(&from).unwrap();
-                }
-            }
-        }
-        // Everyone hears everyone, each in another order; twice, so that all of it has gone round.
-        let n = all.len();
-        for turn in 0..2 * n {
-            let to = turn % n;
-            let mut order: Vec<usize> = (0..n).collect();
-            for i in (1..n).rev() {
-                order.swap(i, dice.under(i + 1));
-            }
-            for from in order {
-                let blob = all[from].list.encode();
-                all[to].list.merge(&blob).unwrap();
-            }
-        }
-        let views: Vec<_> = all.iter().map(|c| { c.list.view() }).collect();
-        assert!(views.windows(2).all(|w| w[0] == w[1]), "round {round}");
-        assert!(all.windows(2).all(|w| w[0].list.heads() == w[1].list.heads()), "round {round}");
-        // Read afresh, and backwards.
-        let (id, mut entries) = list::read(&all[0].list.encode()).unwrap();
-        entries.reverse();
-        let mut blob = id.to_vec();
-        entries.iter().for_each(|e| e.encode(&mut blob));
-        assert_eq!(List::anchor(&blob).unwrap().view().members, views[0].members, "round {round}");
-    }
-}
-
-struct Dice(u64);
-
-impl Dice {
-    fn under(&mut self, n: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 33) as usize % n
     }
 }
 
@@ -682,20 +124,39 @@ impl Sim {
 
     fn ok(&mut self, cmd: Value) -> Value {
         let reply = self.run(cmd.clone());
-        assert_eq!(reply["ok"], true, "{cmd}: {reply}");
+        assert_eq!(reply["ok"], true, "{:.200}: {:.300}", cmd.to_string(), reply.to_string());
         reply
     }
 
     fn error(&mut self, cmd: Value) -> String {
         let before = self.state.clone();
         let reply = self.run(cmd);
-        assert_eq!(reply["ok"], false, "{reply}");
+        assert_eq!(reply["ok"], false, "{:.300}", reply.to_string());
         assert_eq!(self.state, before);
         reply["error"].as_str().unwrap().into()
     }
 
     fn members(&self) -> Vec<String> {
         self.trust["members"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    fn stored(&self) -> Value {
+        serde_json::from_str(self.state.as_ref().unwrap()).unwrap()
+    }
+
+    /// The list as this device keeps it.
+    fn list(&self) -> List {
+        List::load(&b64::url_decode(self.stored()["list"].as_str().unwrap()).unwrap()).unwrap()
+    }
+
+    /// Its list as a message, with nothing held back and nothing asked.
+    fn says(&self, blob: &[u8]) -> Value {
+        json!({"version": 1, "list": b64::url_encode(&self.list().first), "state": "", "lock": null, "key": null, "data": "", "answer": true, "entries": b64::url_encode(blob)})
+    }
+
+    /// The same device in a second place, to try something out.
+    fn twin(&self) -> Sim {
+        Sim { who: self.who.copy(), me: self.me.clone(), state: self.state.clone(), now: self.now, news: vec![], trust: self.trust.clone(), status: self.status.clone() }
     }
 
     fn heard(&self, what: &str) -> Option<&Value> {
@@ -758,6 +219,10 @@ fn put(sim: &mut Sim, server: &mut Option<(String, Value)>, reply: &Value) -> Re
     if !listed {
         return Err("not_a_writer");
     }
+    // A new recovery key is taken only from the one before it.
+    if server.is_some() && now["recoveryWriter"] != body["recoveryWriter"] && now["recoveryWriter"] != write["writer"] {
+        return Err("not_a_writer");
+    }
     if body["previous"].as_str() != server.as_ref().map(|s| s.0.as_str()) {
         return Err("changed");
     }
@@ -777,6 +242,37 @@ fn write(sim: &mut Sim, server: &mut Option<(String, Value)>) {
 fn read(server: &Option<(String, Value)>) -> Value {
     let (revision, body) = server.as_ref().unwrap();
     json!({"op": "box.read", "box": body["box"], "revision": revision})
+}
+
+/// Hands a message over as if it had come from `from`.
+fn tell(to: &mut Sim, from: &Value, kind: &str, body: Value) -> Value {
+    to.run(json!({"op": "receive", "device": from, "kind": kind, "plaintext": body.to_string()}))
+}
+
+/// The list as `from` would send it, or what it makes of one.
+fn pass(sims: &mut [Sim], from: usize, to: usize, body: Value) -> Value {
+    let peer = sims[from].peer();
+    tell(&mut sims[to], &peer, "account.list", body)
+}
+
+/// Everybody listed, all of them having met.
+fn started(names: &[&str]) -> (Vec<Sim>, String, Option<(String, Value)>) {
+    let mut sims: Vec<Sim> = names.iter().enumerate().map(|(i, p)| Sim::new(i as u8 + 1, p)).collect();
+    let key = sims[0].ok(json!({"op": "start", "via": "account"}))["recoveryKey"].as_str().unwrap().to_string();
+    let mut all: Vec<&mut Sim> = sims.iter_mut().collect();
+    for n in 1..all.len() {
+        join(&mut all, n, 0, "account", "all", false);
+    }
+    for n in 1..all.len() {
+        meet(&mut all, 0, n);
+    }
+    let mut server = None;
+    write(&mut sims[0], &mut server);
+    (sims, key, server)
+}
+
+fn refs(sims: &mut [Sim]) -> Vec<&mut Sim> {
+    sims.iter_mut().collect()
 }
 
 #[test]
@@ -846,13 +342,11 @@ fn a_device_that_was_away_for_months_catches_up_from_the_box_or_from_a_device() 
     }
     write(&mut mac, &mut server);
     pc.now += 200 * 24 * 3_600_000;
-    let mut by_box = Sim { who: Identity::new(3), me: pc.me.clone(), state: pc.state.clone(), now: pc.now, news: vec![], trust: Value::Null, status: Value::Null };
-    std::mem::swap(&mut by_box.who, &mut pc.who);
+    let mut by_box = pc.twin();
     let reply = by_box.ok(read(&server));
     assert_eq!(reply["relation"], "ahead");
     assert_eq!(by_box.members(), ["Device 1", "Device 3"]);
     assert_eq!(by_box.status["keyMissing"], false, "wrapped for it, though it was away");
-    std::mem::swap(&mut by_box.who, &mut pc.who);
     meet(&mut [&mut mac, &mut pc], 0, 1);
     assert_eq!(pc.members(), ["Device 1", "Device 3"]);
     assert_eq!(pc.status["keyMissing"], false);
@@ -924,7 +418,7 @@ fn a_new_device_listens_only_to_the_one_whose_code_was_compared() {
     // From the right device, a list the phone is not on.
     let empty = mac.ok(json!({"op": "status"}));
     assert_eq!(empty["status"]["devices"], 1);
-    let body = json!({"version": 1, "list": "", "heads": [], "key": null, "data": "", "entries": serde_json::from_str::<Value>(mac.state.as_ref().unwrap()).unwrap()["list"]});
+    let body = json!({"version": 1, "list": "", "key": null, "data": "", "entries": serde_json::from_str::<Value>(mac.state.as_ref().unwrap()).unwrap()["list"]});
     assert_eq!(phone.error(json!({"op": "receive", "device": mac.peer(), "kind": "account.list", "plaintext": body.to_string()})), "not_listed");
 }
 
@@ -940,21 +434,19 @@ fn a_phone_approves_over_tailscale_and_a_computer_checks() {
     let reply = join(&mut [&mut mac, &mut phone, &mut pc], 2, 1, "account", "all", true);
     assert_eq!(reply["waiting"], true, "a phone's word that Tailscale vouched counts for nothing");
     assert_eq!(pc.status["state"], "waiting");
-    assert_eq!(pc.trust["waiting"], json!([mac.peer()]));
+    assert_eq!(pc.trust["waiting"], json!([{"deviceId": mac.me.device_id, "key": mac.me.key, "why": "helper"}]));
     assert!(pc.members().is_empty());
     assert!(!pc.state.as_ref().unwrap().contains("Device 2"), "no names before the check");
     meet(&mut [&mut mac, &mut phone, &mut pc], 0, 1);
-    assert_eq!(mac.trust["waiting"], json!([{"deviceId": pc.me.device_id, "key": pc.me.key, "platform": "windows"}]));
+    assert_eq!(mac.trust["waiting"], json!([{"deviceId": pc.me.device_id, "key": pc.me.key, "platform": "windows", "why": "check"}]));
     assert_eq!(mac.members().len(), 2);
     // The computer checked it on a connection of its own, which is gone. The next time they meet the PC asks, and is told.
     let reply = mac.ok(json!({"op": "vouched", "device": pc.peer()}));
-    let mut by_phone = Sim { who: Identity::new(3), me: pc.me.clone(), state: pc.state.clone(), now: pc.now, news: vec![], trust: Value::Null, status: Value::Null };
-    std::mem::swap(&mut by_phone.who, &mut pc.who);
+    let mut by_phone = pc.twin();
     let (mac_was, phone_was) = (mac.state.clone(), phone.state.clone());
     // The phone that approved it hears of the check and passes the list on.
     carry(&mut [&mut mac, &mut phone, &mut by_phone], 0, &reply, &[(0, 2)]);
     assert_eq!((by_phone.members().len(), by_phone.status["keyMissing"].clone()), (3, json!(false)));
-    std::mem::swap(&mut by_phone.who, &mut pc.who);
     (mac.state, phone.state) = (mac_was, phone_was);
     // Without the phone, the computer that checked it tells it.
     carry(&mut [&mut mac, &mut phone, &mut pc], 0, &reply, &[(0, 2), (1, 2)]);
@@ -964,11 +456,6 @@ fn a_phone_approves_over_tailscale_and_a_computer_checks() {
         assert_eq!(d.members().len(), 3);
     }
     assert_eq!(pc.status["keyMissing"], false);
-    // An account later: a recovery key on the same list, and nobody joins again.
-    let key = phone.ok(json!({"op": "recovery.new", "unlocked": true}));
-    assert!(key["recoveryKey"].is_string() && key["status"]["via"] == json!(["account", "tailscale"]));
-    carry(&mut [&mut mac, &mut phone, &mut pc], 1, &key, &[]);
-    assert_eq!(mac.heard("recovery_changed").unwrap()["endsAt"], Value::Null, "the first one is in force at once");
 }
 
 #[test]
@@ -1030,16 +517,43 @@ fn not_me_and_no_answer_both_end_the_wait() {
     assert!(again["send"].as_array().unwrap().is_empty());
 }
 
+/// Without the old key nobody can tell the owner from a thief, so a new one makes a new list and every person is asked.
 #[test]
-fn an_account_added_by_another_device_is_this_ones_too() {
-    let (mut mac, mut phone) = (Sim::new(1, "macos"), Sim::new(2, "android"));
+fn an_account_added_later_or_a_lost_recovery_key_starts_the_list_again() {
+    let (mut mac, mut phone, mut pc) = (Sim::new(1, "macos"), Sim::new(2, "android"), Sim::new(3, "windows"));
     mac.ok(json!({"op": "start", "via": "tailscale"}));
     join(&mut [&mut mac, &mut phone], 1, 0, "tailscale", "all", true);
+    join(&mut [&mut mac, &mut phone, &mut pc], 2, 0, "tailscale", "all", true);
+    meet(&mut [&mut mac, &mut phone, &mut pc], 0, 1);
+    phone.ok(json!({"op": "settings.put", "values": {"files.folder_conflict": "merge"}}));
+    phone.ok(json!({"op": "own.put", "data": {"name": "Phone"}}));
     assert_eq!(mac.error(json!({"op": "box.write"})), "off");
+    let old = mac.status["list"].clone();
     let reply = phone.ok(json!({"op": "recovery.new", "unlocked": true}));
-    carry(&mut [&mut mac, &mut phone], 1, &reply, &[]);
-    assert_eq!((mac.status["via"].clone(), mac.status["write"].clone()), (json!(["account", "tailscale"]), json!(true)));
-    write(&mut mac, &mut None);
+    assert_eq!(reply["asked"], json!([mac.me.device_id, pc.me.device_id]));
+    assert!(reply["recoveryKey"].is_string() && phone.status["via"] == json!(["account", "tailscale"]) && phone.status["list"] != old);
+    assert_eq!(phone.members(), ["Device 2"]);
+    assert!(phone.trust["removed"].as_array().unwrap().is_empty(), "nobody is dropped; they are asked");
+    assert_eq!(phone.trust["waiting"].as_array().unwrap().iter().map(|w| w["why"].clone()).collect::<Vec<_>>(), ["again", "again"]);
+    let kept = phone.ok(json!({"op": "data"}));
+    assert_eq!((kept["settings"]["files.folder_conflict"]["value"].clone(), kept["own"][&phone.me.device_id]["name"].clone()), (json!("merge"), json!("Phone")));
+    let mut server = None;
+    write(&mut phone, &mut server);
+    // Only the PC is there, and says yes. The two that had the old list go on with it until then.
+    carry(&mut [&mut mac, &mut phone, &mut pc], 1, &reply, &[(0, 1)]);
+    assert_eq!((pc.heard("invited").unwrap()["again"].clone(), pc.members().len()), (json!(true), 3));
+    let yes = pc.ok(json!({"op": "invite.answer", "device": phone.peer(), "yes": true}));
+    assert_eq!(pc.trust["waiting"][0]["deviceId"], json!(phone.me.device_id), "the only one it listens to now");
+    carry(&mut [&mut mac, &mut phone, &mut pc], 2, &yes, &[]);
+    assert_eq!((pc.members(), pc.status["list"].clone()), (vec!["Device 2".into(), "Device 3".into()], phone.status["list"].clone()));
+    assert_eq!(pc.ok(json!({"op": "data"}))["settings"]["files.folder_conflict"]["value"], "merge");
+    // The Mac hears of it the next time the two meet, and says no. It keeps the list it had.
+    meet(&mut [&mut mac, &mut phone], 0, 1);
+    assert!(mac.heard("invited").is_some());
+    let no = mac.ok(json!({"op": "invite.answer", "device": phone.peer(), "yes": false}));
+    carry(&mut [&mut mac, &mut phone], 0, &no, &[]);
+    assert_eq!((mac.status["list"].clone(), phone.members().len()), (old, 2));
+    assert!(phone.trust["waiting"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -1139,12 +653,371 @@ fn starting_clean_after_a_theft() {
     // One that reads the new list goes to `reset`, trusts nobody on it, and can join again.
     let list = serde_json::from_str::<Value>(new.state.as_ref().unwrap()).unwrap()["list"].clone();
     let id = new.status["list"].clone();
-    let m = json!({"version": 1, "list": id, "heads": [], "key": null, "data": "", "entries": list});
+    let m = json!({"version": 1, "list": id, "key": null, "data": "", "entries": list});
     mac.ok(json!({"op": "receive", "device": stolen.peer(), "kind": "account.list", "plaintext": m.to_string()}));
     assert_eq!(mac.status["state"], "reset");
     assert!(mac.members().is_empty());
     join(&mut [&mut mac, &mut new], 0, 1, "account", "all", false);
     assert_eq!(mac.members(), ["Device 1", "Device 3"]);
+}
+
+#[test]
+fn with_the_recovery_key_typed_in_the_list_goes_on_under_a_new_one() {
+    let (mut s, old, mut server) = started(&["macos", "android", "windows"]);
+    let list = s[0].status["list"].clone();
+    s[1].ok(json!({"op": "settings.put", "values": {"files.folder_conflict": "merge"}}));
+    meet(&mut refs(&mut s), 0, 1);
+    write(&mut s[0], &mut server);
+    s[2].ok(read(&server));
+    s[1].news.clear();
+    let reply = s[0].ok(json!({"op": "recovery.new", "unlocked": true, "oldKey": old}));
+    let new = reply["recoveryKey"].as_str().unwrap().to_string();
+    assert!(new != old && reply["asked"].is_null() && s[0].members().len() == 3);
+    carry(&mut refs(&mut s), 0, &reply, &[(0, 2), (1, 2)]);
+    assert_eq!((s[1].members().len(), s[1].status["list"].clone(), s[1].status["keyMissing"].clone()), (3, list, json!(false)));
+    assert_eq!(s[1].heard("restarted").unwrap()["by"], json!(s[0].me.device_id));
+    assert!(s[1].heard("removed").is_none() && s[1].heard("added").is_none(), "nobody came or went");
+    // The service takes the new key only from the device that had the old one. The phone waits for that.
+    s[1].ok(read(&server));
+    assert_eq!(s[1].status["write"], false);
+    let early = s[1].ok(json!({"op": "box.write"}));
+    assert_eq!(put(&mut s[1], &mut server.clone(), &early), Err("not_a_writer"));
+    // Somebody else wrote in between: read, and write again. It still has what it needs for that.
+    write(&mut s[2], &mut server);
+    let lost = s[0].ok(json!({"op": "box.write"}));
+    assert_eq!(put(&mut s[0], &mut server.clone(), &lost), Err("changed"));
+    s[0].ok(read(&server));
+    write(&mut s[0], &mut server);
+    assert!(s[0].stored()["writer"].is_null(), "and forgets it after");
+    // The PC was away, and finds it in the box. Then it writes like any other.
+    s[2].ok(read(&server));
+    assert_eq!((s[2].members().len(), s[2].ok(json!({"op": "data"}))["settings"]["files.folder_conflict"]["value"].clone()), (3, json!("merge")));
+    write(&mut s[2], &mut server);
+    // The old key is spent, for the list and for the box.
+    let (revision, body) = server.clone().unwrap();
+    let with = |key: &str| json!({"op": "restore", "recoveryKey": key, "box": body["box"], "revision": revision, "accept": true, "unlocked": true});
+    assert_eq!(Sim::new(5, "linux").error(with(&old)), "wrong_key");
+    Sim::new(5, "linux").ok(with(&new));
+    assert_eq!(s[0].error(json!({"op": "recovery.new", "unlocked": true, "oldKey": old})), "wrong_key");
+}
+
+/// The recovery key through a stolen, unlocked phone: by the op, twice, with one of its own, and through the box.
+#[test]
+fn a_stolen_phone_cannot_touch_the_recovery_key() {
+    let (mut s, key, mut server) = started(&["macos", "android", "linux"]);
+    assert_eq!(s[1].error(json!({"op": "recovery.new", "unlocked": true, "oldKey": RecoveryKey::from_bytes([9; 16]).text()})), "wrong_key");
+    // All it can do is begin a list of its own and ask. Twice makes no difference.
+    let mut thief = s[1].twin();
+    for _ in 0..2 {
+        let own = thief.ok(json!({"op": "recovery.new", "unlocked": true}));
+        for m in own["send"].as_array().unwrap() {
+            tell(&mut s[0], &thief.peer(), m["kind"].as_str().unwrap(), serde_json::from_str(m["plaintext"].as_str().unwrap()).unwrap());
+        }
+        assert_eq!((s[0].members().len(), s[0].heard("invited").unwrap()["again"].clone()), (3, json!(true)));
+        assert_eq!(s[0].error(read(&{ let mut theirs = None; write(&mut thief, &mut theirs); theirs })), "not_listed");
+    }
+    // A list started again with a key of its own, in a box that opens and in a message.
+    let ours = s[1].list();
+    let (mine, me) = (RecoveryKey::from_bytes([9; 16]), s[1].who.copy());
+    let device = ours.view().device(&me.id, &me.key()).unwrap().device.clone();
+    let member = device.member();
+    let mut taken = ours.clone();
+    let reset = |by: &RecoveryKey, named: RecoveryKeys| Entry::new(&[0; 32], 9, Fields::Reset { before: ours.root().id, device: device.clone(), recovery: named, random: [0; 16] }, |d| by.keys().sign.sign(d).as_ref().to_vec()).cosigned(|d| by.keys().sign.sign(d).as_ref().to_vec());
+    taken.restart(reset(&mine, recovery::public(&mine.keys())));
+    let view = taken.view();
+    let lock = Lock::sign(&view, &member, &key_id(&[7; 32]), |d| me.sign(d));
+    // For the Mac to open it at all, the thief wraps the key for it too.
+    let mut wide = view.clone();
+    wide.members = ours.view().members;
+    let forged = locked::lock(&wide, &[7; 32], &lock, &taken.encode(), &BTreeMap::new(), &BTreeMap::new(), &[], &mut &me).unwrap();
+    let before = s[0].state.clone();
+    assert_eq!(s[0].error(json!({"op": "box.read", "box": b64::url_encode(&forged), "revision": "z"})), "cannot_open");
+    assert_eq!({ let m = s[1].says(&taken.encode()); pass(&mut s, 1, 0, m) }["ok"], false);
+    assert_eq!(s[0].state, before);
+    // A box planted for the owner to restore from: a list the thief started, in the name of the owner's recovery key.
+    let public = ours.view().recovery.unwrap();
+    let start = Entry::new(&[0; 32], 9, Fields::Start { device: device.clone(), recovery: Some(public), random: [0; 16] }, |d| me.sign(d)).cosigned(|d| mine.keys().sign.sign(d).as_ref().to_vec());
+    let planted = List::start(start);
+    let view = planted.view();
+    let lock = Lock::sign(&view, &member, &key_id(&[7; 32]), |d| me.sign(d));
+    let forged = locked::lock(&view, &[7; 32], &lock, &planted.encode(), &BTreeMap::new(), &BTreeMap::new(), &[], &mut &me).unwrap();
+    assert_eq!(Sim::new(7, "ios").error(json!({"op": "restore", "recoveryKey": key, "box": b64::url_encode(&forged)})), "cannot_open");
+    // The owner's key does what it always did.
+    let pc = s[2].me.device_id.clone();
+    let clean = s[0].ok(json!({"op": "restore", "recoveryKey": key, "keep": [pc], "accept": true, "unlocked": true}));
+    assert!(clean["recoveryKey"].is_string());
+    s[0].ok(read(&server));
+    write(&mut s[0], &mut server);
+    assert_eq!(s[0].members(), ["Device 1", "Device 3"]);
+}
+
+/// The thief is first: it takes off everybody. The recovery key brings them all back, with nobody asked for a code.
+#[test]
+fn a_thief_that_takes_everybody_off_is_undone_with_the_recovery_key() {
+    let (mut s, key, server) = started(&["macos", "android", "linux", "windows"]);
+    for n in [0, 2, 3] {
+        let id = s[n].me.device_id.clone();
+        let mut cmd = json!({"op": "remove", "deviceId": id, "unlocked": true});
+        let ask = s[1].run(cmd.clone());
+        if ask["error"] == "brought" {
+            cmd["keep"] = json!(ask["devices"].as_array().unwrap().iter().map(|d| d["deviceId"].clone()).collect::<Vec<_>>());
+            s[1].ok(cmd);
+        }
+    }
+    assert_eq!(s[1].members(), ["Device 2"]);
+    // It tells the Mac and the PC, and the Linux computer it does not get to.
+    let notice = s[1].list().encode();
+    for n in [0, 3] {
+        let m = s[1].says(&notice);
+        assert_eq!(pass(&mut s, 1, n, m)["ok"], true);
+        assert_eq!((s[n].status["state"].clone(), s[n].members().len()), (json!("removed"), 0));
+    }
+    // From what the Mac still has, with no box and no server: whom it names is on again, struck or not.
+    let shown = s[0].ok(json!({"op": "restore", "recoveryKey": key, "clean": true}));
+    assert_eq!((shown["devices"].as_array().unwrap().len(), shown["removed"].as_array().unwrap().len()), (1, 3));
+    let keep = json!([s[2].me.device_id, s[3].me.device_id]);
+    s[0].ok(json!({"op": "restore", "recoveryKey": key, "keep": keep, "accept": true, "unlocked": true}));
+    assert_eq!(s[0].members(), ["Device 1", "Device 3", "Device 4"]);
+    assert_eq!(s[0].trust["removed"][0]["deviceId"], json!(s[1].me.device_id));
+    // The Linux computer takes it like any change. The PC is off, still listens for this, and is on again: from the Mac
+    // itself, or from the box.
+    assert_eq!(s[3].trust["waiting"].as_array().unwrap().iter().filter(|w| w["why"] == "removed").count(), 3);
+    let mut by_box = s[3].twin();
+    let mut all = refs(&mut s);
+    meet(&mut all, 0, 2);
+    meet(&mut all, 0, 3);
+    let mut server = server;
+    s[0].ok(read(&server));
+    write(&mut s[0], &mut server);
+    by_box.ok(read(&server));
+    for d in [&s[2], &s[3], &by_box] {
+        assert_eq!((d.members(), d.status["keyMissing"].clone()), (vec!["Device 1".into(), "Device 3".into(), "Device 4".into()], json!(false)));
+    }
+    assert!([&s[3], &by_box].iter().all(|d| d.heard("joined").unwrap()["again"] == true));
+    // The thief has nothing left to say to any of them.
+    for n in [0, 2, 3] {
+        let m = s[1].says(&notice);
+        pass(&mut s, 1, n, m);
+        assert_eq!(s[n].members().len(), 3);
+    }
+    s[1].error(read(&server));
+}
+
+/// A device that was taken off keeps what the recovery key needs for a month, and then nothing.
+#[test]
+fn a_device_that_came_off_forgets_the_list_after_a_month() {
+    let (mut s, key, _) = started(&["macos", "android"]);
+    let id = s[0].me.device_id.clone();
+    s[1].ok(json!({"op": "remove", "deviceId": id, "keep": [], "unlocked": true}));
+    let m = s[1].says(&s[1].list().encode());
+    pass(&mut s, 1, 0, m);
+    assert_eq!(s[0].status["state"], "removed");
+    s[0].now += engine::KEEP_MS - 1;
+    s[0].ok(json!({"op": "restore", "recoveryKey": key, "clean": true}));
+    s[0].now += 1;
+    assert_eq!(s[0].error(json!({"op": "restore", "recoveryKey": key, "clean": true})), "off");
+    s[0].ok(json!({"op": "status"}));
+    assert!(s[0].stored()["last"].is_null() && s[0].trust["waiting"].as_array().unwrap().is_empty());
+}
+
+/// Taken off while it was away, it hears so from any device it meets, and not only from the one that did it.
+#[test]
+fn a_removed_device_is_told_that_it_is_off() {
+    let (mut s, _, _) = started(&["macos", "android", "linux"]);
+    let id = s[1].me.device_id.clone();
+    let reply = s[0].ok(json!({"op": "remove", "deviceId": id, "unlocked": true}));
+    assert_eq!(s[0].trust["waiting"], json!([{"deviceId": id, "key": s[1].me.key, "why": "removed"}]));
+    carry(&mut refs(&mut s), 0, &reply, &[(0, 1)]);
+    let phone = s[1].peer();
+    let told = s[2].ok(json!({"op": "connected", "device": phone}));
+    assert_eq!(told["send"].as_array().unwrap().len(), 1);
+    // The connection has done what it was for. It gets another in an hour.
+    assert!(told["trust"]["waiting"].as_array().unwrap().is_empty());
+    s[2].now += engine::TOLD_MS;
+    s[2].ok(json!({"op": "status"}));
+    assert_eq!(s[2].trust["waiting"][0]["why"], "removed");
+    // What it brings itself is not looked at.
+    let peer = s[2].peer();
+    let hello = s[1].ok(json!({"op": "connected", "device": peer}));
+    let before = s[2].list().digest();
+    carry(&mut refs(&mut s), 1, &hello, &[]);
+    assert_eq!(s[2].list().digest(), before);
+    assert_eq!((s[1].status["state"].clone(), s[1].members().len()), (json!("removed"), 0));
+    // After a month nobody waits for it any more.
+    s[2].now += engine::KEEP_MS;
+    s[2].ok(json!({"op": "status"}));
+    assert!(s[2].trust["waiting"].as_array().unwrap().is_empty() && s[2].trust["removed"].as_array().unwrap().len() == 1);
+}
+
+/// The Mac added the phone, which brought a tablet, which brought a watch-like second phone, and a computer.
+#[test]
+fn removing_a_device_asks_about_what_it_brought() {
+    let mut s: Vec<Sim> = [(1, "macos"), (2, "android"), (3, "ios"), (4, "android"), (5, "linux")].iter().map(|(n, p)| Sim::new(*n, p)).collect();
+    s[0].ok(json!({"op": "start", "via": "account"}));
+    for (n, l) in [(1, 0), (2, 1), (3, 2), (4, 1)] {
+        let mut all = refs(&mut s);
+        join(&mut all, n, l, "account", "all", false);
+        for _ in 0..2 {
+            for other in 1..=n { meet(&mut all, 0, other); }
+        }
+    }
+    assert_eq!(s[0].members().len(), 5);
+    let id: Vec<String> = s.iter().map(|d| d.me.device_id.clone()).collect();
+    let cmd = json!({"op": "remove", "deviceId": id[1], "unlocked": true});
+    let before = s[0].state.clone();
+    let ask = s[0].run(cmd.clone());
+    assert_eq!((ask["error"].clone(), s[0].state.clone()), (json!("brought"), before), "nothing has happened yet");
+    assert_eq!(ask["devices"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Device 3", "Device 4", "Device 5"]);
+    assert_eq!(ask["devices"][0]["needed"], Value::Null);
+    let with = |keep: Value| { let mut c = cmd.clone(); c["keep"] = keep; c };
+    for (keep, left) in [(json!([]), vec![1]), (json!([id[2], id[3], id[4]]), vec![1, 3, 4, 5]), (json!([id[2]]), vec![1, 3]), (json!([id[3]]), vec![1, 4]), (json!([id[4], id[3]]), vec![1, 4, 5])] {
+        let mut mac = s[0].twin();
+        let reply = mac.ok(with(keep.clone()));
+        assert_eq!(mac.members(), left.iter().map(|n| format!("Device {n}")).collect::<Vec<_>>(), "{keep}");
+        assert_eq!(reply["trust"]["removed"].as_array().unwrap().len(), 5 - left.len());
+        assert_eq!(mac.status["keyMissing"], false);
+        // One that stays hears it and says the same, even the thief being there first with what it wants.
+        if let Some(n) = left.iter().find(|n| **n > 1) {
+            let mut other = s[*n as usize - 1].twin();
+            carry(&mut [&mut mac, &mut other], 0, &reply, &[]);
+            assert_eq!(other.members(), mac.members());
+        }
+    }
+    // The tablet stands on the phone it takes off. It stays, and does not have to be asked about.
+    let gone = s[2].run(cmd.clone());
+    assert_eq!(gone["devices"].as_array().unwrap().iter().map(|d| (d["name"].as_str().unwrap(), d["needed"] == true)).collect::<Vec<_>>(), [("Device 5", false), ("Device 4", true)]);
+    s[2].ok(with(json!([])));
+    assert_eq!(s[2].members(), ["Device 1", "Device 3", "Device 4"]);
+    // The phone leaves by itself: what it brought stays.
+    let mut phone = s[1].twin();
+    let reply = phone.ok(json!({"op": "leave"}));
+    let mut mac = s[0].twin();
+    carry(&mut [&mut mac, &mut phone], 1, &reply, &[]);
+    assert_eq!(mac.members(), ["Device 1", "Device 3", "Device 4", "Device 5"]);
+}
+
+/// A second device with a listed one's ID does not take its place among the pairings.
+#[test]
+fn a_device_id_has_one_place() {
+    let (mut s, _, _) = started(&["macos", "android", "linux"]);
+    let evil = Identity::new(3);
+    let mut list = s[1].list();
+    let root = list.root().id;
+    let phone = list.view().device(&s[1].who.id, &s[1].who.key()).unwrap().id;
+    list.put(Entry::new(&root, 0, Fields::Add { by: Some(phone), device: evil.device(Platform::Linux), check: false }, |d| s[1].who.sign(d)));
+    let m = s[1].says(&list.encode());
+    assert_eq!(pass(&mut s, 1, 0, m)["ok"], true);
+    let pc = s[0].trust["members"].as_array().unwrap().iter().filter(|m| m["deviceId"] == json!(s[2].me.device_id)).cloned().collect::<Vec<_>>();
+    assert_eq!((pc.len(), pc[0]["key"].clone()), (1, json!(s[2].me.key)));
+    // It is not one of the devices as far as this one goes: no message of it counts and no box is locked for it.
+    let second = json!({"deviceId": s[2].me.device_id, "key": b64::std_encode(&evil.key())});
+    assert_eq!(tell(&mut s[0], &second, "account.key", json!({"version": 1, "key": ""}))["error"], "unknown_device");
+    let reply = s[0].ok(json!({"op": "box.write"}));
+    let body: Value = serde_json::from_str(reply["write"]["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["writers"].as_array().unwrap().len(), 3);
+    // Taking the phone off takes it away.
+    let id = s[1].me.device_id.clone();
+    s[0].ok(json!({"op": "remove", "deviceId": id, "unlocked": true}));
+    assert_eq!(s[0].members(), ["Device 1", "Device 3"]);
+}
+
+/// A listed device makes the list as large as it can. It goes in pieces, the box waits, and one removal ends it.
+#[test]
+fn a_flooded_list_travels_in_pieces_until_the_device_is_off() {
+    let (mut s, _, mut server) = started(&["macos", "android", "linux"]);
+    let mut list = s[1].list();
+    let root = list.root().id;
+    let phone = list.view().device(&s[1].who.id, &s[1].who.key()).unwrap().id;
+    let fakes: Vec<(Identity, Device)> = (50..85).map(|n| { let i = Identity::new(n); let d = i.device(Platform::Linux); (i, d) }).collect();
+    for (_, d) in &fakes {
+        list.put(Entry::new(&root, 0, Fields::Add { by: Some(phone), device: d.clone(), check: false }, |x| s[1].who.sign(x)));
+    }
+    let ids: Vec<Id> = fakes.iter().map(|(_, d)| d.member()).collect();
+    for (n, (i, d)) in fakes.iter().enumerate() {
+        for m in 1..3 {
+            let to = ids[(n + m) % ids.len()];
+            let keep = ids.iter().skip(m).take(MAX_KEEP).copied().collect();
+            list.put(Entry::new(&root, 0, Fields::Remove { by: d.member(), member: to, keep }, |x| i.sign(x)));
+        }
+    }
+    let blob = list.encode();
+    let pieces: Vec<&[u8]> = blob.chunks(30_000).collect();
+    assert!(pieces.len() > 2, "{}", blob.len());
+    let piece = |n: usize| { let mut m = s[1].says(pieces[n]); m["part"] = json!([n, pieces.len()]); m };
+    let from = s[1].peer();
+    let mut mac = s[0].twin();
+    // Out of order, or from the middle, they come to nothing.
+    tell(&mut mac, &from, "account.list", piece(1));
+    tell(&mut mac, &from, "account.list", piece(0));
+    tell(&mut mac, &from, "account.list", piece(2));
+    assert_eq!(mac.list().len(), s[0].list().len());
+    for n in 0..pieces.len() {
+        assert_eq!(tell(&mut mac, &from, "account.list", piece(n))["ok"], true);
+    }
+    assert!(mac.list().encode().len() > 60_000 && mac.members().contains(&"Device 3".to_string()));
+    assert_eq!((mac.status["full"].clone(), mac.status["write"].clone()), (json!(true), json!(false)));
+    assert_eq!(mac.error(json!({"op": "box.write"})), "full");
+    // It goes on to the PC in pieces, and so does the end of it.
+    s[0] = mac;
+    let mut all = refs(&mut s);
+    meet(&mut all, 0, 2);
+    assert_eq!(s[2].list().digest(), s[0].list().digest());
+    let id = s[1].me.device_id.clone();
+    let reply = s[0].ok(json!({"op": "remove", "deviceId": id, "keep": [], "unlocked": true}));
+    carry(&mut refs(&mut s), 0, &reply, &[(0, 1)]);
+    for n in [0, 2] {
+        assert_eq!(s[n].members(), ["Device 1", "Device 3"]);
+        assert!(s[n].list().encode().len() < 20_000 && s[n].status["full"] == false);
+    }
+    s[0].ok(read(&server));
+    write(&mut s[0], &mut server);
+}
+
+#[test]
+fn calls_to_the_service_are_signed_as_a_listed_device_or_with_the_recovery_key() {
+    use ring::signature::{UnparsedPublicKey, ED25519};
+    let (mut s, key, server) = started(&["macos"]);
+    let body = &server.as_ref().unwrap().1;
+    let mut cmd = json!({"op": "box.call", "method": "POST", "path": "/v1/approvals/abc/answer", "body": "{\"reply\":\"x\"}"});
+    let signed = b"bridgey-accounts-call-v1\nPOST /v1/approvals/abc/answer\n{\"reply\":\"x\"}";
+    for writer in [&body["writers"][0], &body["recoveryWriter"]] {
+        let reply = s[0].ok(cmd.clone());
+        assert_eq!(reply["writer"], *writer);
+        UnparsedPublicKey::new(&ED25519, b64::url_decode(writer.as_str().unwrap()).unwrap()).verify(signed, &b64::url_decode(reply["signature"].as_str().unwrap()).unwrap()).unwrap();
+        cmd["recoveryKey"] = json!(key);
+    }
+    // A device with nothing of its own yet can use the recovery key, and nothing else.
+    let mut new = Sim::new(4, "ios");
+    new.ok(cmd.clone());
+    cmd["recoveryKey"] = Value::Null;
+    assert_eq!(new.error(cmd.clone()), "off");
+    for (k, v) in [("path", "/native/v1/sign-out"), ("path", "/v1/box?x=1"), ("path", "/v1/box\nx"), ("method", "PATCH")] {
+        let mut bad = cmd.clone();
+        bad[k] = json!(v);
+        assert_eq!(s[0].error(bad), "invalid");
+    }
+}
+
+/// Settings of a newer version cannot be checked here, so they are few and go with the device they name.
+#[test]
+fn settings_nobody_can_check_do_not_fill_the_place_of_others() {
+    let (mut s, _, _) = started(&["macos", "android"]);
+    let by = |n: usize, s: &[Sim]| b64::url_encode(&s[n].list().view().device(&s[n].who.id, &s[n].who.key()).unwrap().id);
+    let (phone, own) = (by(1, &s), by(0, &s));
+    let later = |by: &str, from: usize| json!((from..from + 60).map(|i| (format!("later.k{i}"), json!({"v": 2, "by": by, "x": "y"}))).collect::<serde_json::Map<_, _>>());
+    let mut m = s[1].says(&[]);
+    m["entries"] = Value::Null;
+    m["settings"] = later(&b64::url_encode(&[5; 32]), 0);
+    pass(&mut s, 1, 0, m.clone());
+    assert_eq!(s[0].stored()["settings"], json!({}), "from nobody on the list");
+    m["settings"] = later(&phone, 0);
+    pass(&mut s, 1, 0, m);
+    assert_eq!(s[0].stored()["settings"].as_object().unwrap().len(), 16);
+    s[0].ok(json!({"op": "settings.put", "values": {"files.folder_conflict": "merge"}}));
+    let id = s[1].me.device_id.clone();
+    s[0].ok(json!({"op": "remove", "deviceId": id, "unlocked": true}));
+    let left = s[0].stored()["settings"].clone();
+    assert_eq!((left.as_object().unwrap().len(), left["files.folder_conflict"]["by"].clone()), (1, json!(own)));
 }
 
 #[test]
@@ -1205,15 +1078,26 @@ fn a_box_is_taken_only_whole_and_only_under_the_key_the_list_names() {
         let e = phone.run(json!({"op": "box.read", "box": b64::url_encode(&bad), "revision": "r"}));
         assert_eq!(e["ok"], false, "byte {i}");
     }
-    // A device that was removed knows the seal keys of the others and the list. It locks the list, and settings of its own,
-    // under a key of its own and wraps that for the Mac.
-    let state: Value = serde_json::from_str(phone.state.as_ref().unwrap()).unwrap();
-    let list = List::anchor(&b64::url_decode(state["list"].as_str().unwrap()).unwrap()).unwrap();
-    let mut view = list.view();
-    let (own_key, epoch) = ([7u8; 32], view.key.unwrap().epoch);
-    view.key = Some(NewKey::new(epoch, &own_key));
-    let forged = locked::lock(&view, &own_key, &list.encode(), &BTreeMap::new(), &BTreeMap::new(), &[], &mut &phone.who).unwrap();
-    assert_eq!(mac.error(json!({"op": "box.read", "box": b64::url_encode(&forged), "revision": "r"})), "cannot_open");
+    // A device that was removed knows the seal keys of the others and the list. It locks the list and settings of its own
+    // under a key of its own, and says for it what a listed device says.
+    let (list, me) = (phone.list(), phone.who.copy());
+    let view = list.view();
+    let by = view.device(&me.id, &me.key()).unwrap().id;
+    let forge = |lock: &Lock, with: &Value| {
+        let settings = with.as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        json!({"op": "box.read", "box": b64::url_encode(&locked::lock(&view, &[7; 32], lock, &list.encode(), &settings, &BTreeMap::new(), &[], &mut &me).unwrap()), "revision": "r"})
+    };
+    phone.now += 5;
+    phone.ok(json!({"op": "settings.put", "values": {"files.folder_conflict": "replace"}}));
+    let theirs = phone.stored()["settings"].clone();
+    mac.ok(json!({"op": "remove", "deviceId": phone.me.device_id, "unlocked": true}));
+    let before = mac.ok(json!({"op": "data"}));
+    let reply = mac.ok(forge(&Lock::sign(&view, &by, &key_id(&[7; 32]), |d| me.sign(d)), &theirs));
+    assert_eq!((reply["relation"].clone(), mac.ok(json!({"op": "data"}))["settings"].clone()), (json!("behind"), before["settings"].clone()));
+    assert_ne!(mac.stored()["keys"][0], json!(b64::url_encode(&[7; 32])));
+    // In the Mac's name, or for a key that is not the one it is locked with.
+    let first = view.members.iter().find(|m| m.id != by).unwrap().id;
+    assert_eq!(mac.error(forge(&Lock::sign(&view, &first, &key_id(&[7; 32]), |d| me.sign(d)), &theirs)), "cannot_open");
     // A box for a newer build says so.
     let mut newer = good;
     newer[4] = 2;
@@ -1237,56 +1121,6 @@ fn a_box_that_is_too_full_leaves_own_data_out_and_stops_there() {
     assert!(bytes.len() <= locked::MAX_BOX && bytes.len() > 60_000);
     assert_eq!(server.as_ref().unwrap().1["writers"].as_array().unwrap().len(), 20);
     assert_eq!(mac.ok(read(&server))["status"]["write"], false, "not written again and again");
-}
-
-#[test]
-fn the_notice_for_a_new_recovery_key_runs_seven_days_on_another_device() {
-    let (mut mac, mut phone) = (Sim::new(1, "macos"), Sim::new(2, "android"));
-    mac.ok(json!({"op": "start", "via": "account"}));
-    join(&mut [&mut mac, &mut phone], 1, 0, "account", "all", false);
-    let made = phone.ok(json!({"op": "recovery.new", "unlocked": true}));
-    // The phone's clock is moved on by the thief. That settles nothing.
-    phone.now += 30 * NOTICE_MS;
-    phone.ok(json!({"op": "status"}));
-    carry(&mut [&mut mac, &mut phone], 1, &made, &[]);
-    let notice = &mac.status["recoveryNotice"];
-    assert_eq!(notice["by"]["name"], "Device 2");
-    assert_eq!(notice["endsAt"], json!(mac.now + NOTICE_MS));
-    assert_eq!(phone.status["recoveryNotice"], Value::Null);
-    let recovery = |s: &Sim| {
-        let state: Value = serde_json::from_str(s.state.as_ref().unwrap()).unwrap();
-        List::anchor(&b64::url_decode(state["list"].as_str().unwrap()).unwrap()).unwrap().view().recovery.len()
-    };
-    mac.now += NOTICE_MS - 1;
-    mac.ok(json!({"op": "status"}));
-    assert_eq!(recovery(&mac), 2);
-    mac.now += 1;
-    let reply = mac.ok(json!({"op": "status"}));
-    assert_eq!(recovery(&mac), 1);
-    carry(&mut [&mut mac, &mut phone], 0, &reply, &[]);
-    assert_eq!(recovery(&phone), 1);
-}
-
-#[test]
-fn both_recovery_keys_open_the_box_while_the_notice_runs() {
-    let (mut mac, mut phone) = (Sim::new(1, "macos"), Sim::new(2, "android"));
-    let mut server = None;
-    let old = mac.ok(json!({"op": "start", "via": "account"}))["recoveryKey"].clone();
-    join(&mut [&mut mac, &mut phone], 1, 0, "account", "all", false);
-    let made = phone.ok(json!({"op": "recovery.new", "unlocked": true}));
-    let new = made["recoveryKey"].clone();
-    carry(&mut [&mut mac, &mut phone], 1, &made, &[]);
-    write(&mut mac, &mut server);
-    let (revision, body) = server.clone().unwrap();
-    for key in [&old, &new] {
-        let mut d = Sim::new(5, "linux");
-        let reply = d.ok(json!({"op": "restore", "recoveryKey": key, "box": body["box"], "revision": revision, "accept": true, "unlocked": true}));
-        put(&mut d, &mut server.clone(), &reply).expect("both may write");
-    }
-    // Typed, the old one ends itself.
-    let reply = mac.ok(json!({"op": "recovery.new", "unlocked": true, "oldKey": old}));
-    assert_eq!(mac.error(json!({"op": "recovery.new", "unlocked": true, "oldKey": old})), "wrong_key");
-    assert!(reply["recoveryKey"].is_string());
 }
 
 #[test]
@@ -1408,7 +1242,7 @@ fn a_box_key_from_anywhere_but_the_list_is_not_taken() {
     mac.ok(json!({"op": "start", "via": "account"}));
     join(&mut [&mut mac, &mut phone], 1, 0, "account", "all", false);
     let before = mac.state.clone();
-    let m = json!({"version": 1, "epoch": 9, "key": b64::url_encode(&[7; 32])}).to_string();
+    let m = json!({"version": 1, "key": b64::url_encode(&[7; 32])}).to_string();
     mac.ok(json!({"op": "receive", "device": phone.peer(), "kind": "account.key", "plaintext": m}));
     assert_eq!(mac.state, before);
     assert_eq!(mac.error(json!({"op": "receive", "device": Sim::new(8, "linux").peer(), "kind": "account.key", "plaintext": m})), "unknown_device");
@@ -1429,7 +1263,7 @@ fn clocks_change_nothing_about_trust() {
     // A removed device is not told: it is refused. If the list reaches it all the same, it takes itself off.
     assert!(reply["send"].as_array().unwrap().is_empty());
     let list = serde_json::from_str::<Value>(phone.state.as_ref().unwrap()).unwrap()["list"].clone();
-    let m = json!({"version": 1, "list": phone.status["list"], "heads": [], "key": null, "data": "", "entries": list});
+    let m = json!({"version": 1, "list": phone.status["list"], "key": null, "data": "", "entries": list});
     mac.ok(json!({"op": "receive", "device": phone.peer(), "kind": "account.list", "plaintext": m.to_string()}));
     assert_eq!(mac.status["state"], "removed");
     assert!(mac.members().is_empty());
@@ -1488,7 +1322,7 @@ fn a_host_signs_with_its_own_key_in_two_steps() {
     let call = json!({"c": "account", "state": null, "me": me, "now": 5, "cmd": {"op": "start", "via": "account"}});
     let ask = call::command(&call).unwrap();
     let to_sign: Vec<Vec<u8>> = ask["sign"].as_array().unwrap().iter().map(|s| b64::std_decode(s.as_str().unwrap()).unwrap()).collect();
-    assert_eq!(to_sign.len(), 2, "the start and the recovery key");
+    assert_eq!(to_sign.len(), 2, "the start and the box key");
     assert!(ask["state"].is_null() && ask["recoveryKey"].is_null(), "nothing has happened yet");
     let finish = |signatures: Vec<String>| call::command(&json!({"c": "account.signed", "resume": ask["resume"], "signatures": signatures})).unwrap();
     let good: Vec<String> = to_sign.iter().map(|d| b64::std_encode(&who.sign(d))).collect();
@@ -1532,8 +1366,10 @@ fn vectors_recovery_key_and_device_keys() {
     for d in v["devices"].as_array().unwrap() {
         let keys = Keys::device(&bytes(&d["seed"]).try_into().unwrap());
         assert_eq!((b64::url_encode(&keys.seal), b64::url_encode(&keys.write_public())), (d["seal"].as_str().unwrap().into(), d["write"].as_str().unwrap().into()));
-        let t = target(&uuid_bytes(d["deviceId"].as_str().unwrap()).unwrap(), &b64::std_decode(d["key"].as_str().unwrap()).unwrap().try_into().unwrap());
-        assert_eq!(b64::url_encode(&t), d["target"].as_str().unwrap());
+        let platform = Platform::read(d["platform"].as_str().unwrap()).unwrap();
+        let key = b64::std_decode(d["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let device = Device { id: uuid_bytes(d["deviceId"].as_str().unwrap()).unwrap(), key, seal: keys.seal, write: keys.write_public(), platform, name: "x".into() };
+        assert_eq!(b64::url_encode(&device.member()), d["member"].as_str().unwrap());
     }
 }
 
@@ -1546,17 +1382,17 @@ fn vectors_lists() {
             assert_eq!(List::anchor(&blob).map(|_| "read").unwrap_or_else(|f| f.as_str()), e, "{name}");
             continue;
         }
-        let (_, entries) = list::read(&blob).unwrap();
-        assert_eq!(json!(entries.iter().map(|e| b64::url_encode(&e.id)).collect::<Vec<_>>()), l["ids"], "{name}");
         let list = List::anchor(&blob).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(list.encode(), blob, "{name}: one encoding");
+        assert_eq!(b64::url_encode(&list.encode()), l["kept"].as_str().unwrap(), "{name}: one encoding, and nothing that says nothing");
         let v = list.view();
         let names = |m: &[list::Member]| json!(m.iter().map(|m| m.device.name.clone()).collect::<Vec<_>>());
         assert_eq!(names(&v.members), l["members"], "{name}");
         assert_eq!(names(&v.waiting), l["waiting"], "{name}");
-        assert_eq!(json!(v.recovery.len()), l["recoveryKeys"], "{name}");
-        let key = v.key.unwrap();
-        assert_eq!((json!(key.epoch), json!(b64::url_encode(&key.id)), json!(v.key_clean)), (l["epoch"].clone(), l["keyId"].clone(), l["keyClean"].clone()), "{name}");
+        let mut removed: Vec<String> = v.removed.iter().map(|(_, d)| d.name.clone()).collect();
+        removed.sort_unstable();
+        assert_eq!(json!(removed), l["removed"], "{name}");
+        assert_eq!(json!(v.recovery.map(|r| b64::url_encode(&r.sign))), l["recovery"], "{name}");
+        assert_eq!(json!(b64::url_encode(&v.out)), l["out"], "{name}");
     }
 }
 
@@ -1569,11 +1405,12 @@ fn vectors_box_and_signed_data() {
     for keys in [&device, &paper] {
         let c = locked::open(&bytes(&b["bytes"]), keys, &[]).unwrap();
         assert_eq!(b64::url_encode(&c.key), b["boxKey"].as_str().unwrap());
-        assert_eq!(b64::url_encode(&c.list), b["list"].as_str().unwrap());
+        assert_eq!((b64::url_encode(&c.list), json!(c.lock)), (b["list"].as_str().unwrap().into(), b["lock"].clone()));
         assert_eq!((c.settings, c.own), (b["settings"].clone(), b["own"].clone()));
         assert_eq!(c.extra, vec![(200, b"later".to_vec())], "a section of a newer build is kept");
         let list = List::anchor(&c.list).unwrap();
         let view = list.view();
+        assert!(c.lock.holds(&view) && c.lock.key_id() == Some(key_id(&c.key)));
         let (mut settings, mut own) = (BTreeMap::new(), BTreeMap::new());
         assert_eq!(data::merge_settings(&mut settings, &b["settings"], &list.first, &view, b["now"].as_u64().unwrap()).len(), b["settingsThatCount"].as_u64().unwrap() as usize);
         assert!(data::merge_own(&mut own, &b["own"], |t| view.member(t).map(|m| m.device.key), b["now"].as_u64().unwrap()));
@@ -1593,18 +1430,4 @@ fn migration_state_v1_is_read_whole() {
     assert_eq!(status["status"]["keyMissing"], false);
     assert_eq!(json!(status["trust"]["members"].as_array().unwrap().iter().map(|m| m["name"].clone()).collect::<Vec<_>>()), f["members"]);
     assert_eq!(run(json!({"op": "data"}))["settings"]["files.folder_conflict"]["value"], "merge");
-}
-
-/// The largest list a listed device could make others read: a phone must not hang on it.
-#[test]
-fn a_full_list_is_read_quickly() {
-    let mut a = first(1, Platform::Macos);
-    let who = Identity::new(2);
-    while a.put(Fields::Add { device: who.device(Platform::Linux), via: Via::Account }).is_ok() {
-        a.remove(who.device(Platform::Linux).target());
-    }
-    let blob = a.list.encode();
-    let began = std::time::Instant::now();
-    let list = List::anchor(&blob).unwrap();
-    println!("{} entries, {} bytes: {:?}", list.len(), blob.len(), began.elapsed());
 }

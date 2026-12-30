@@ -239,7 +239,12 @@ impl TrustedDevice {
     }
 
     pub fn waiting(&self) -> bool {
-        self.account.as_deref() == Some("waiting")
+        matches!(self.account.as_deref(), Some("waiting" | "removed"))
+    }
+
+    /// Off the list, and let in only to hear that it is. Nobody goes looking for it.
+    pub fn told_only(&self) -> bool {
+        self.account.as_deref() == Some("removed")
     }
 
     /// The local policy for this device: defaults overlaid with its own switches. A guest gets the guest list only,
