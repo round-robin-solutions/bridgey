@@ -93,6 +93,8 @@ public sealed class AppSettings
     public bool ShowPhoneScreens { get; set; }
     /// <summary>Connect away from home: paired devices reach this PC off the local network (on, as on the Mac).</summary>
     public bool ConnectAway { get; set; } = true;
+    /// <summary>Settings stay the same on paired devices.</summary>
+    public bool SyncSettings { get; set; } = true;
     /// <summary>stable, beta or nightly. Empty: the channel this build came from (a beta build follows Beta).</summary>
     public string UpdateChannel { get; set; } = "";
     /// <summary>Look for a new version when Bridgey opens, at most every six hours.</summary>

@@ -197,7 +197,7 @@ struct CodesCard: View {
         FeatureCard(card: .codes,
                     detail: toggleAvailable ? nil : L10n.text("codes.toggle.unavailable", fallback: "Not available in this build"),
                     toggle: CardToggle(title: L10n.text("codes.toggle", fallback: "Show codes from text messages"),
-                                       isOn: model.codesEnabled || model.codesPendingSync, synced: model.syncs(.codesEnabled),
+                                       isOn: model.codesEnabled || model.codesPendingSync, sync: model.sync(.codesEnabled, actions),
                                        enabled: toggleAvailable || model.codesEnabled, set: setEnabled),
                     footnote: footnote) {
             // Turned on from another device: Allow runs this card's own consent step (cloud question or model download).
@@ -218,7 +218,7 @@ struct CodesCard: View {
             // Mail previews are always read by the model here, whichever engine reads text messages.
             SettingsToggle(title: L10n.text("codes.email", fallback: "Also read codes in email"),
                            subtitle: L10n.text("codes.email.detail", fallback: "Gmail, Outlook, Proton Mail and Spark on your phone. Read on this Mac only, even when Cloud reads texts."),
-                           synced: model.syncs(.codesEmail), isOn: model.codesEmail, set: actions.setCodesEmail)
+                           sync: model.sync(.codesEmail, actions), isOn: model.codesEmail, set: actions.setCodesEmail)
                 .disabled(!model.codesEnabled)
             SyncStatusLine(key: .codesEmail, model: model, actions: actions)
             MailAccountsCard(display: model.mailAccounts, enabled: model.codesEnabled && model.codesEmail, actions: actions.mailAccounts, openURL: actions.openURL)

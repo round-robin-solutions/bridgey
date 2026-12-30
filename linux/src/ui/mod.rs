@@ -10,5 +10,6 @@ pub mod phone_files;
 pub mod phone_screen;
 pub mod prefs;
 pub mod style;
+pub mod sync;
 pub mod widgets;
 pub mod window;

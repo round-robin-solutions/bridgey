@@ -6458,7 +6458,7 @@ final class PairingCoordinator: ObservableObject {
         codesSyncGate.onChange = { [weak self] in self?.settingsSync.permissionsChanged() }
         settingsSync.onQuestionsChange = { [weak self] in
             guard let self else { return }
-            self.syncQuestionWindows.update(questions: self.settingsSync.questions, name: { [weak self] in self?.settingsSyncPeerName($0) ?? "" },
+            self.syncQuestionWindows.update(questions: self.settingsSync.questions, name: { [weak self] in $0 == SettingsSyncController.listQuestion ? nil : self?.settingsSyncPeerName($0) ?? "" },
                                             reduceMotion: self.settings.reduceMotion) { [weak self] id, use in self?.settingsSync.answer(id, use: use) }
         }
         settings.$codesEnabled

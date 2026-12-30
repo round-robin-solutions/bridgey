@@ -128,6 +128,7 @@ the tables at the end of this page are generated from it with
   and its mirror kinds. [`agents-mirror-v1.json`](../protocol/test-vectors/agents-mirror-v1.json) pins `agents.state`
   and `codes.read`, written by the phone and read by the Mac.
 - Media of every device (`media_peers_draft1`): [`protocol/test-vectors/media-peers-v1.json`](../protocol/test-vectors/media-peers-v1.json)
+- What each device does with settings it did not change (`settings_sync_draft1`): [`protocol/test-vectors/settings-sync-1.2.json`](../protocol/test-vectors/settings-sync-1.2.json)
   (written by `protocol/tools/media_vectors.py`) pins which `media.state` payloads a viewer keeps and which media commands a
   player's device runs; Android (`PhoneMediaTest`) and the Mac (`MediaDevicesTests`) check it.
 - Contacts and call history on a computer (`contacts_sync_draft1`, `call_history_sync_draft1`):
@@ -2066,10 +2067,10 @@ Answered by `folders.cancel.ack`.
 
 | Kind | Status | v1 (proposed) | Direction | Feature | Encrypted | Replay | Max plaintext | Envelope | Implemented |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `settings.snapshot` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 16,384 B | sessionId, messageId, nonce, ciphertext | android, macos |
-| `settings.update` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 16,384 B | sessionId, messageId, nonce, ciphertext | android, macos |
-| `settings.ack` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 8,192 B | sessionId, messageId, nonce, ciphertext | android, macos |
-| `settings.error` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 8,192 B | sessionId, messageId, nonce, ciphertext | android, macos |
+| `settings.snapshot` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 16,384 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `settings.update` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 16,384 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `settings.ack` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 8,192 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
+| `settings.error` | edition-draft | extension | either | settings_sync_draft1 | yes | messageId | 8,192 B | sessionId, messageId, nonce, ciphertext | android, macos, client |
 
 `settings.snapshot`
 

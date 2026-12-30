@@ -48,6 +48,40 @@ public sealed partial class MainWindow : Window
         ApplyTheme();
         Motion.ShowHide(CallCard);
         Navigate(App.Model.Settings.SetupDone ? HomePage : SetupPage);
+        App.Model.Sync.QuestionAsked += AskAboutSettings;
+        Activated += (_, _) => AskAboutSettings();
+    }
+
+    private bool _asking;
+
+    /// <summary>"Use the same settings as Name?", over the open window. Closed without an answer, it is asked again next time.</summary>
+    private async void AskAboutSettings()
+    {
+        if (_asking || !AppWindow.IsVisible || Root.XamlRoot is null || App.Model.Sync.Question is not { } question) return;
+        _asking = true;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot,
+                RequestedTheme = Root.ActualTheme,
+                Title = question.Title,
+                PrimaryButtonText = "Use these",
+                SecondaryButtonText = "Keep mine",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog, "SettingsQuestion");
+            var answer = await dialog.ShowAsync();
+            if (answer != ContentDialogResult.None) App.Model.Sync.Answer(question, answer == ContentDialogResult.Primary);
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // Another dialog is open: the next time the window comes forward asks.
+        }
+        finally
+        {
+            _asking = false;
+        }
     }
 
     /// <summary>Light, dark or Windows' choice, for the content and the caption buttons.</summary>

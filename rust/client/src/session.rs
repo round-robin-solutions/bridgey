@@ -2860,7 +2860,7 @@ mod tests {
         let session = include_str!("session.rs");
         let client = include_str!("client.rs");
         // The phone's own features (phone.rs), each in its own module.
-        let areas = [include_str!("sms.rs"), include_str!("calls.rs"), include_str!("phone_files.rs"), include_str!("screen.rs"), include_str!("display.rs"), include_str!("phonebook.rs"), include_str!("share.rs"), include_str!("media.rs"), include_str!("guest.rs")];
+        let areas = [include_str!("sms.rs"), include_str!("calls.rs"), include_str!("phone_files.rs"), include_str!("screen.rs"), include_str!("display.rs"), include_str!("phonebook.rs"), include_str!("share.rs"), include_str!("media.rs"), include_str!("guest.rs"), include_str!("settings_sync.rs")];
         let mut code = format!("{}{}", &session[..session.find("#[cfg(test)]\nmod tests").unwrap()], client.split("#[cfg(test)]\nmod tests").next().unwrap());
         for area in areas {
             code.push_str(area.split("#[cfg(test)]\nmod tests").next().unwrap());
@@ -2875,7 +2875,7 @@ mod tests {
                 && !rest.is_empty()
                 && rest.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
         };
-        let used: std::collections::BTreeSet<String> = code.split('"').skip(1).step_by(2).filter(|s| is_kind(s)).map(str::to_string).collect();
+        let used: std::collections::BTreeSet<String> = code.split('"').skip(1).step_by(2).filter(|s| is_kind(s) && crate::settings_sync::key_of(s).is_none()).map(str::to_string).collect();
         let contract: Value = serde_json::from_str(include_str!("../../../protocol/messages.json")).unwrap();
         let listed: std::collections::BTreeSet<String> = contract["messages"]
             .as_array()

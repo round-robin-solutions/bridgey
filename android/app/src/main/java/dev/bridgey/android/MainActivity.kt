@@ -1014,7 +1014,7 @@ private fun BridgeyApp(
     // Settings sync, first connect with a Mac: asked once, in the app.
     syncUi.questions.firstOrNull()?.let { question ->
         dev.bridgey.android.ui.FirstConnectQuestion(
-            question.deviceName,
+            question.deviceName.takeUnless { question.forList },
             onUse = { pairing.settingsSync.answer(question.deviceId, use = true) },
             onKeep = { pairing.settingsSync.answer(question.deviceId, use = false) },
         )
@@ -1506,6 +1506,7 @@ private fun BridgeyApp(
                             sync = dev.bridgey.android.ui.SyncSettingsActions(
                                 setEnabled = pairing.settingsSync::setEnabled,
                                 applyToAll = pairing.settingsSync::applyToAll,
+                                setPinned = pairing.settingsSync::setPinned,
                                 allow = { stack.openSettings(Route.Permissions) },
                             ),
                             updateAll = updateAllActions,

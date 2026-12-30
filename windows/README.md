@@ -108,6 +108,10 @@ Builds aren't signed yet, so Windows SmartScreen says "Windows protected your PC
 **More info**, then **Run anyway**. The first time Bridgey listens for your devices, Windows Firewall asks whether
 it may use private networks. Allow it, or your devices can't connect.
 
+Settings the other apps have too stay the same on every device (Settings > General > Sync settings with paired devices). A mark
+beside a switch shows that a device differs; click it, or right-click the row, for each device's value, **Apply to all** and
+**Only on this PC**. The shared ones are in `SettingsViewModel.Shared`.
+
 The settings that change the app's behaviour are in Settings:
 - the name other devices see;
 - Clipboard, on for paired devices;

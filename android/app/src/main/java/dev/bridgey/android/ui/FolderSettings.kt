@@ -89,7 +89,7 @@ internal fun GroupScope.folderModeRows(
                 placeId?.let(actions.setDefaultPlace)
                 actions.setMode(mode)
             },
-            synced = sync.syncs(dev.bridgey.android.sync.SyncKey.FOLDER_DESTINATION),
+            sync = rowSync(dev.bridgey.android.sync.SyncKey.FOLDER_DESTINATION, sync, syncActions),
         )
     }
     syncRows(dev.bridgey.android.sync.SyncKey.FOLDER_DESTINATION, sync, syncActions)
@@ -128,12 +128,12 @@ private fun <T> ChoiceRow(
     choices: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-    synced: Boolean = false,
+    sync: RowSync? = null,
 ) {
     val colors = BridgeyTheme.colors
     var open by remember { mutableStateOf(false) }
     Box {
-        ListRow(shape, title, current, icon, Tint.BLUE, onClick = { open = true }, role = Role.DropdownList, synced = synced) {
+        ListRow(shape, title, current, icon, Tint.BLUE, onClick = { open = true }, role = Role.DropdownList, sync = sync) {
             Icon(BridgeyIcons.ArrowDropDown, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(24.dp))
         }
         DropdownMenu(

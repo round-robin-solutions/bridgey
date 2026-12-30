@@ -229,7 +229,7 @@ struct CardToggle {
     /// The switch's own name: the row search finds it by, and what VoiceOver adds when it differs from the card's title.
     let title: String
     let isOn: Bool
-    var synced = false
+    var sync: RowSync?
     var enabled = true
     let set: (Bool) -> Void
 }
@@ -314,7 +314,8 @@ struct FeatureCard<Content: View, More: View>: View {
                 withAnimation(BrandMotion.animation(BrandMotion.small, reduce: reduce)) { toggle.set(!toggle.isOn) }
             } label: {
                 HStack(spacing: 12) {
-                    headerText(synced: toggle.synced)
+                    headerText
+                    SyncMarkSpace(sync: toggle.sync)
                     CardSwitchTrack(isOn: toggle.isOn)
                 }
                 .padding(.vertical, 10)
@@ -327,9 +328,10 @@ struct FeatureCard<Content: View, More: View>: View {
             .accessibilityLabel(Text(name))
             .modifier(OptionalHint(text: toggle.title == name ? nil : toggle.title))
             .switchAccessibility(isOn: toggle.isOn)
+            .modifier(SyncMarkBesideSwitch(sync: toggle.sync))
             .settingsSearchAnchor(toggle.title)
         } else {
-            HStack(spacing: 12) { headerText(synced: false) }
+            HStack(spacing: 12) { headerText }
                 .padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
@@ -337,16 +339,13 @@ struct FeatureCard<Content: View, More: View>: View {
         }
     }
 
-    private func headerText(synced: Bool) -> some View {
+    private var headerText: some View {
         HStack(spacing: 12) {
             IconTile(symbol: card.symbol, tint: card.tint, size: 30, corner: 9)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(name)
-                        .font(BrandFont.body(15, .semibold))
-                        .foregroundStyle(c.on)
-                    if synced { SyncedMark() }
-                }
+                Text(name)
+                    .font(BrandFont.body(15, .semibold))
+                    .foregroundStyle(c.on)
                 if let detail {
                     Text(detail)
                         .font(BrandFont.body(12))

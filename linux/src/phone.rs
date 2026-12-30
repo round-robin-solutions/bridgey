@@ -81,6 +81,7 @@ impl App {
             Area::PhoneFiles => ui::phone_files::on_phone(self, device_id, what, id, &detail),
             Area::Screen => ui::phone_screen::on_phone(self, device_id, what, id, &detail),
             Area::Phonebook => ui::calls::on_phonebook(self, device_id, what),
+            Area::Settings => self.on_settings(what, &detail),
             // A Mac's screen is not shown on Linux yet, and this computer shares neither its own nor another's player.
             Area::Display | Area::Share | Area::Media => {}
         }

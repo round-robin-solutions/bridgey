@@ -148,6 +148,7 @@ impl App {
 
         self.start_clipboard();
         self.apply_feature_defaults();
+        self.start_settings_sync();
         self.apply_connect();
         self.apply_integration();
         self.set_keep_running(self.settings.borrow().keep_running);
@@ -219,6 +220,11 @@ impl App {
         }
         if before.phonebook() != after.phonebook() {
             self.apply_phonebook();
+        }
+        // The library leaves alone what came from another device: those values are the ones it holds.
+        let changed: serde_json::Map<_, _> = after.shared().into_iter().zip(before.shared()).filter(|(new, old)| new != old).map(|((k, on), _)| (k.to_string(), on.into())).collect();
+        if !changed.is_empty() {
+            self.phone(bridgey_core::phone::Area::Settings, "", &serde_json::json!({"op": "set", "values": changed}));
         }
         if before.device_name != after.device_name {
             let _ = c.set_device_name(&crate::core::device_name(&after));
@@ -296,6 +302,27 @@ impl App {
         }
         self.media_on.store(s.media, std::sync::atomic::Ordering::Relaxed);
         self.presence_on.store(s.share_activity, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Which settings this app shares with the others, and what they are now.
+    fn start_settings_sync(&self) {
+        let map = |s: &AppSettings| s.shared().into_iter().map(|(k, on)| (k.to_string(), on.into())).collect::<serde_json::Map<_, _>>();
+        let command = serde_json::json!({"op": "start", "values": map(&self.settings.borrow()), "defaults": map(&AppSettings::default())});
+        self.phone(bridgey_core::phone::Area::Settings, "", &command);
+    }
+
+    /// Another device changed settings here, its rows may read differently, or a question waits.
+    pub fn on_settings(self: &Rc<Self>, what: &str, detail: &serde_json::Value) {
+        match what {
+            "apply" => {
+                let values = detail["values"].as_object().cloned().unwrap_or_default();
+                self.update_settings(|s| values.iter().filter_map(|(k, v)| Some((k, v.as_bool()?))).for_each(|(k, on)| s.set_shared(k, on)));
+                ui::sync::render(self);
+            }
+            "changed" => ui::sync::render(self),
+            "question" => ui::sync::ask(self),
+            _ => {}
+        }
     }
 
     fn apply_connect(&self) {
