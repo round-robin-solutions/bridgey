@@ -93,6 +93,7 @@ public sealed partial class AccountViewModel : ObservableObject
         _settings = settings;
         _service = service;
         _host = host;
+        settings.MutedAppsChanged += ShareApps;
         if (service is null) return;
         _box = new AccountBox(Core, service);
         service.Ended += () => owner.Post(() =>
@@ -335,7 +336,48 @@ public sealed partial class AccountViewModel : ObservableObject
             _members = answer["trust"]?["members"] is JsonArray list ? [.. list.Select(Listed).OfType<Member>().OrderByDescending(m => m.Self).ThenBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase)] : [];
         }
         Changed();
+        Apps();
     }
+
+    // App choices. Settings go over the list by themselves (bridgey_core); which apps are muted here is this PC's own data.
+
+    /// <summary>This PC was set up again: the choices of the person's newest other PC come first.</summary>
+    private bool _takesApps;
+
+    private void Apps()
+    {
+        TakeApps();
+        ShareApps();
+    }
+
+    private void TakeApps()
+    {
+        if (!_takesApps || !IsOn) return;
+        var data = Core(new JsonObject { ["op"] = "data" });
+        // Just joined: what the others have is still on its way.
+        if (!AccountBox.Is(data, "ok") || AccountBox.Is(data, "pending")) return;
+        _takesApps = false;
+        var theirs = _members.Where(m => !m.Self && m.Platform == "windows").OrderByDescending(m => m.AddedAt).Select(m => data["own"]?[m.Id]?["apps"]).OfType<JsonObject>().FirstOrDefault();
+        foreach (var package in theirs?.Where(a => a.Value is JsonValue v && v.TryGetValue<bool>(out var shown) && !shown).Select(a => a.Key).ToList() ?? []) _owner.Notifications.TakeMuted(package);
+    }
+
+    private void ShareApps()
+    {
+        if (!IsOn || _takesApps) return;
+        var there = Core(new JsonObject { ["op"] = "data" })["own"]?[_client.DeviceId] as JsonObject;
+        HashSet<string> known = there?["apps"] is JsonObject apps ? [.. apps.Select(a => a.Key)] : [];
+        var muted = _settings.Values.MutedApps.Where(IsPackage).Order(StringComparer.Ordinal).ToList();
+        // One device's own data has 4 KB on the list.
+        while (muted.Sum(p => p.Length + 9) > 3_000) muted.RemoveRange(muted.Count / 2, muted.Count - muted.Count / 2);
+        if (known.SetEquals(muted)) return;
+        var own = there?.DeepClone() as JsonObject ?? new JsonObject();
+        // What this PC keeps different is bridgey_core's part; it puts that back itself.
+        own.Remove("keeps");
+        own["apps"] = new JsonObject(muted.Select(p => KeyValuePair.Create(p, (JsonNode?)JsonValue.Create(false))));
+        Core(new JsonObject { ["op"] = "own.put", ["data"] = own });
+    }
+
+    private static bool IsPackage(string name) => name.Length is > 0 and <= 255 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
     private static Member? Listed(JsonNode? m) => Read.Text(m?["deviceId"]) is { } id
         ? new Member(id, Read.Text(m!["name"]) ?? "A device", Read.Text(m["platform"]), Read.Text(m["entry"]) ?? "", m["addedAt"] is JsonValue v && v.TryGetValue<long>(out var at) ? at : 0, AccountBox.Is(m, "self"))
@@ -986,6 +1028,7 @@ public sealed partial class AccountViewModel : ObservableObject
             if (!written) Core(new JsonObject { ["op"] = "restore.cancel" });
         }
         _restoring = false;
+        _takesApps = true;
         Refresh();
         if (Read.Text(answer["recoveryKey"]) is { } made) ShowKey(made, offer: true);
         else Show(null);
@@ -1618,6 +1661,9 @@ public sealed partial class AccountViewModel : ObservableObject
                 else _conflict = true;
                 Refresh();
                 break;
+            case "own" or "settings":
+                Apps();
+                break;
             case "reset":
                 Refresh();
                 _host?.Notify("Your list of devices was started again");
@@ -1655,6 +1701,7 @@ public sealed partial class AccountViewModel : ObservableObject
         // Done: nothing left to cancel.
         _joining = null;
         via?.Cancel.Cancel();
+        _takesApps |= _restoring;
         _restoring = false;
         try { _client.AllowPairing(TimeSpan.Zero); }
         catch (BridgeyException) { }

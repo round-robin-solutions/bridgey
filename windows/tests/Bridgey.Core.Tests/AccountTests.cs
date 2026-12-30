@@ -68,7 +68,7 @@ public sealed class AccountServiceTests
             service.SignOutAsync().GetAwaiter().GetResult();
             return (200, Tokens("access-1", "refresh-1"));
         };
-        var refused = await Assert.ThrowsAsync<AccountException>(() => service.BoxAsync(null));
+        var refused = await Assert.ThrowsAsync<AccountException>(() => service.BoxAsync(null, TestContext.Current.CancellationToken));
         Assert.Equal("signed_out", refused.Code);
         Assert.False(service.SignedIn);
         Assert.Null(_store.Load("signin"));
@@ -81,7 +81,7 @@ public sealed class AccountServiceTests
             ? (200, new JsonObject { ["authorization_code"] = "c1", ["state"] = JsonNode.Parse(body)!["state"]!.GetValue<string>(), ["iss"] = SignIn + "/api/auth" }.ToJsonString())
             : (200, Tokens("access-1", "refresh-1"));
         var service = Service();
-        await service.PasswordAsync("a@example.test", "long password");
+        await service.PasswordAsync("a@example.test", "long password", TestContext.Current.CancellationToken);
 
         var challenge = JsonNode.Parse(_services.Asked[0].Body)!["code_challenge"]!.GetValue<string>();
         var form = System.Web.HttpUtility.ParseQueryString(_services.Asked[1].Body);
@@ -99,7 +99,7 @@ public sealed class AccountServiceTests
     public async Task AnAnswerForAnotherRequestOrServiceIsRefused()
     {
         _services.Answer = (_, _) => (200, """{"authorization_code":"c1","state":"someone else's","iss":"https://auth.example.test/api/auth"}""");
-        await Assert.ThrowsAsync<AccountException>(() => Service().PasswordAsync("a@example.test", "x"));
+        await Assert.ThrowsAsync<AccountException>(() => Service().PasswordAsync("a@example.test", "x", TestContext.Current.CancellationToken));
         Assert.Single(_services.Asked);
         Assert.False(Service().SignedIn);
     }
@@ -115,13 +115,13 @@ public sealed class AccountServiceTests
             _ => refreshes < 2 ? (401, """{"error":"unauthorized"}""") : (404, """{"error":"no_box"}"""),
         };
         var service = Service();
-        var (box, same) = await service.BoxAsync(null);
+        var (box, same) = await service.BoxAsync(null, TestContext.Current.CancellationToken);
         Assert.True(box is null && !same);
         Assert.Equal(2, refreshes);
         Assert.Contains("r2", Encoding.UTF8.GetString(_store.Load("signin")!));
 
         _services.Answer = (call, _) => call.EndsWith("token") ? (400, """{"error":"invalid_grant"}""") : (401, "{}");
-        var e = await Assert.ThrowsAsync<AccountException>(() => service.BoxAsync(null));
+        var e = await Assert.ThrowsAsync<AccountException>(() => service.BoxAsync(null, TestContext.Current.CancellationToken));
         Assert.Equal("signed_out", e.Code);
         Assert.False(service.SignedIn);
         Assert.Null(_store.Load("signin"));
@@ -280,6 +280,40 @@ public sealed class AccountViewModelTests
         await Until(() => account.Notices.Any(n => n.HasButton));
         Assert.DoesNotContain(_services.Asked, a => a.Call == "PUT /v1/box");
         Assert.Empty(Ops("box.gone"));
+    }
+
+    /// <summary>Only the person's own permanent devices are offered the list.</summary>
+    [Fact]
+    public void ServersGuestsAndLinkOnlyDevicesAreNotOfferedTheList()
+    {
+        _client.State.Devices.AddRange([
+            new SnapshotDevice { DeviceId = "mine", Name = "Mac", Platform = "macos" },
+            new SnapshotDevice { DeviceId = "server", Name = "Server", Platform = "cli" },
+            new SnapshotDevice { DeviceId = "link", Name = "Laptop", Platform = "windows", PairedBy = "invite", UsualFeatures = false },
+            new SnapshotDevice { DeviceId = "guest", Name = "Friend", Platform = "android", Guest = new SnapshotGuest { SecondsLeft = 60, Own = true } },
+        ]);
+        var model = Open("on");
+        model.Refresh();
+        Assert.Equal(["mine"], model.Account.Devices.Where(d => d.AddText.Length > 0).Select(d => d.Id));
+    }
+
+    /// <summary>A PC set up again waits for the others' data, then takes the muted apps of the newest other PC.</summary>
+    [Fact]
+    public void ARestoredPcGetsItsAppChoicesBack()
+    {
+        var model = Open("off");
+        model.Account.Restore();
+        var me = _client.DeviceId;
+        _client.PhoneAnswers["status"] = $$$"""{"ok":true,"status":{"state":"on","via":["account"],"recovery":"set"},"trust":{"members":[{"deviceId":"{{{me}}}","name":"PC","platform":"windows","self":true},{"deviceId":"old","name":"Old PC","platform":"windows","addedAt":5}]}}""";
+        _client.PhoneAnswers["data"] = """{"ok":true,"settings":{},"own":{},"pending":true}""";
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Account, 0, 0, null, "joined", """{"scope":"all","waiting":false}""", null));
+        Assert.Empty(model.Settings.Values.MutedApps);
+        Assert.Empty(Ops("own.put"));
+        _client.PhoneAnswers["data"] = """{"ok":true,"settings":{},"own":{"old":{"apps":{"org.example.chat":false,"org.example.mail":true}}}}""";
+        _client.Emit(new BridgeyEvent(BridgeyEventKind.Account, 0, 0, null, "own", """{"deviceId":"old"}""", null));
+        Assert.Equal(["org.example.chat"], model.Settings.Values.MutedApps);
+        Assert.False(model.Notifications.Apps.Single().IsShown);
+        Assert.Contains("org.example.chat", Ops("own.put").Last());
     }
 
     [Fact]

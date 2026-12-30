@@ -404,6 +404,13 @@ public sealed partial class NotificationsViewModel : ObservableObject
         app.Show(!IsMuted(package));
     }
 
+    /// <summary>Muted on the person's other PC, and now on this one.</summary>
+    internal void TakeMuted(string package)
+    {
+        SetMuted(package, true);
+        Learn(package, "");
+    }
+
     internal void SetMuted(string package, bool muted) => _settings.SetAppMuted(package, muted);
 
     /// <summary>Text messages: sends a reply to an SMS notification through the phone (set by the main view model).</summary>

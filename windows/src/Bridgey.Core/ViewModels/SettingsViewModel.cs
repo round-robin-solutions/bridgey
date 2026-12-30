@@ -710,6 +710,9 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         }
     }
 
+    /// <summary>Which phone apps show no banners changed.</summary>
+    public event Action? MutedAppsChanged;
+
     /// <summary>Banners from one phone app off (muted) or on again.</summary>
     public void SetAppMuted(string package, bool muted)
     {
@@ -718,6 +721,7 @@ public sealed partial class SettingsViewModel(AppSettings settings, Action<AppSe
         if (muted) list.Add(package);
         else list.Remove(package);
         Changed();
+        MutedAppsChanged?.Invoke();
     }
 
     public bool SetupDone
