@@ -129,6 +129,22 @@ final class SendingTests: XCTestCase {
         XCTAssertEqual(model.activity.map(\.outcome), [.sending])
     }
 
+    /// The bug: Try again as the device went away deleted the only copy, and the row with it.
+    func testTryAgainKeepsTheFileWhenNothingWasSent() throws {
+        model.sendFiles([file], to: mac)
+        let transfer = try XCTUnwrap(model.transfers.first)
+        model.handle(CoreEvent(kind: .fileFailed, status: 0, id: transfer.id, deviceID: Self.mac, text: "rejected"))
+        let row = try XCTUnwrap(model.activity.first)
+        client.failNext = CoreError(code: CoreError.notConnected)
+        model.retry(row)
+        XCTAssertTrue(model.transfers.isEmpty)
+        XCTAssertEqual(model.activity, [row])
+        XCTAssertTrue(model.canRetry(row))
+        model.retry(row)
+        XCTAssertEqual(model.transfers.map(\.name), [file.lastPathComponent])
+        XCTAssertEqual(model.activity.map(\.outcome), [.sending])
+    }
+
     func testFilesSentTogetherShareACount() throws {
         let other = file.deletingLastPathComponent().appendingPathComponent("other-\(UUID().uuidString).txt")
         try Data("x".utf8).write(to: other)

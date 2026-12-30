@@ -615,8 +615,9 @@ final class AppModel: ObservableObject {
         case .text: guard sendText(item.value, to: device) else { return }
         case .link: guard sendLink(item.value, to: device) else { return }
         case .file:
-            guard let copy = retryCopies.removeValue(forKey: item.id) else { return }
-            sendFiles([copy], to: device)
+            // Nothing handed over (the device went away just now): the copy, the only one left, and the row stay.
+            guard let copy = retryCopies[item.id], handOver([copy], to: device).taken == 1 else { return }
+            retryCopies[item.id] = nil
             try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
         }
         activity.removeAll { $0.id == item.id }
@@ -683,11 +684,12 @@ final class AppModel: ObservableObject {
     /// copied. For a device that is away they wait. Returns how many were dealt with: fewer than given when the device went
     /// away meanwhile.
     @discardableResult
-    func sendFiles(_ urls: [URL], to device: DeviceItem) -> Int {
-        guard device.connected else {
-            keepForLater(urls, for: device)
-            return urls.count
-        }
+    func sendFiles(_ urls: [URL], to device: DeviceItem) -> Int { handOver(urls, to: device).tried }
+
+    /// `tried`: how many were dealt with, a refused one included. `taken`: how many are on their way or wait for the device.
+    private func handOver(_ urls: [URL], to device: DeviceItem) -> (tried: Int, taken: Int) {
+        guard device.connected else { return (urls.count, keepForLater(urls, for: device)) }
+        var taken = 0
         let batch = urls.count > 1 ? UUID() : nil
         for (index, url) in urls.enumerated() {
             let scoped = url.startAccessingSecurityScopedResource()
@@ -705,6 +707,7 @@ final class AppModel: ObservableObject {
                 let transfer = try requireClient().sendFile(device.id, url: copy, name: url.lastPathComponent, mime: nil)
                 copied = nil
                 sendCopies[transfer] = copy
+                taken += 1
                 let size = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { UInt64($0) } ?? 0
                 transfers.append(TransferItem(id: transfer, deviceID: device.id, deviceName: device.name, name: url.lastPathComponent, incoming: false, total: size, batch: batch))
                 if let batch { batches[batch, default: SendBatch(deviceName: device.name, total: 0)].total += 1 }
@@ -713,10 +716,10 @@ final class AppModel: ObservableObject {
                 notice = Self.tooLarge(device.fileLimitGB)
             } catch {
                 notice = message(error, feature: String(localized: "Files"), device: device)
-                return index
+                return (index, taken)
             }
         }
-        return urls.count
+        return (urls.count, taken)
     }
 
     private var sendCopies: [UInt64: URL] = [:]
@@ -735,7 +738,9 @@ final class AppModel: ObservableObject {
 
     // MARK: Things that wait for a device
 
-    private func keepForLater(_ urls: [URL], for device: DeviceItem) {
+    /// How many of them wait now.
+    private func keepForLater(_ urls: [URL], for device: DeviceItem) -> Int {
+        var kept = 0
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -743,11 +748,13 @@ final class AppModel: ObservableObject {
                 let copy = try Self.copyForSending(url)
                 defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
                 try Outbox.add(OutboxItem(deviceID: device.id, deviceName: device.name, kind: .file, value: Outbox.safeFileName(url.lastPathComponent)), file: copy)
+                kept += 1
             } catch {
                 notice = String(localized: "The file couldn’t be read.")
             }
         }
         reloadWaiting()
+        return kept
     }
 
     /// A file whose device went away part way waits for it instead of failing. False when there is no copy to keep.
