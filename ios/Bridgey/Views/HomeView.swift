@@ -51,6 +51,7 @@ struct HomeView: View {
         .sheet(isPresented: Binding(get: { share.choosing != nil }, set: { if !$0 { share.choosing = nil } })) {
             if let id = share.choosing { ShareScreenView(deviceID: id) }
         }
+        .accountQuestions(when: sheet == nil && share.choosing == nil && screen.viewing == nil && !picking && !pickingPhotos && !camera)
         .fileImporter(isPresented: $picking, allowedContentTypes: folder ? [.folder] : [.item], allowsMultipleSelection: !folder) { result in
             guard case let .success(urls) = result, let device = model.device(attachTo), let first = urls.first else { return }
             if folder { model.sendFolder(first, to: device) } else { model.sendFiles(urls, to: device) }
@@ -188,6 +189,7 @@ private struct StreamPane: View {
                         .padding(.horizontal, -16)
                 }
                 ShareCards()
+                AccountCards()
                 AlertCards()
                 MediaCard()
                 if model.devices.isEmpty {

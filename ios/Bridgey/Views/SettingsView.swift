@@ -4,6 +4,7 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var alerts: AlertsModel
+    @EnvironmentObject private var account: AccountModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.brand) private var c
     @State private var confirmReset = false
@@ -21,6 +22,18 @@ struct SettingsView: View {
                     Text("Your other devices see this name.")
                 }
                 .listRowBackground(c.s1)
+
+                if account.available {
+                    Section {
+                        NavigationLink { AccountView() } label: {
+                            LabeledContent("Account") {
+                                Text(accountText).foregroundStyle(c.on2).lineLimit(1).truncationMode(.middle)
+                            }
+                        }
+                        .accessibilityIdentifier("settings.account")
+                    }
+                    .listRowBackground(c.s1)
+                }
 
                 Section {
                     Toggle("Clipboard", isOn: $settings.clipboard)
@@ -166,6 +179,7 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $pairing) { PairSheet() }
         }
+        .accountQuestions(when: !pairing)
         .onChange(of: settings.clipboard) { model.applyDefaults() }
         .onChange(of: settings.files) { model.applyDefaults() }
         .onChange(of: settings.links) { model.applyDefaults() }
@@ -180,6 +194,14 @@ struct SettingsView: View {
         .onChange(of: [settings.shareScreen, settings.mediaControls, settings.callsWindow]) { model.applyDefaults() }
         .onChange(of: settings.findDevice) { model.applyDefaults() }
         .onChange(of: settings.connectAway) { model.applyDefaults() }
+    }
+
+    private var accountText: String {
+        if let session = account.session { return session.email }
+        switch account.status.state {
+        case .off, .joining: return String(localized: "Off")
+        default: return account.status.tailscale ? "Tailscale" : String(localized: "Signed out")
+        }
     }
 
     private var localNetworkText: String {

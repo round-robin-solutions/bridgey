@@ -165,6 +165,39 @@ the wire it is what an Android phone and a Mac already send.
 Left out: device names in iOS's share sheet, renaming a paired device, pairing by QR code, and New Folder on the phone (not in
 the shared client yet).
 
+## Accounts and Continue with Tailscale
+
+**Settings > Account** puts this device on the person's own signed list of devices, with an account or with Tailscale alone. Off
+until chosen. Setup only offers **Restore my devices**, for a list that is already there, and never asks for an account.
+
+- **The library does the checking.** `bridgey_core` keeps, signs and merges the list and changes who is trusted
+  ([session-client.md](session-client.md)). `AccountModel` asks for Face ID or the passcode right before each op that needs it, calls
+  the two services (`AccountService`) and shows the screens in `ios/Bridgey/Account`.
+- **The services** come from `ACCOUNTS_SIGN_IN_URL` and `ACCOUNTS_BOX_URL` in `rr-edition.properties`. While either is empty, Google and
+  email are hidden. Continue with Tailscale needs neither.
+- **Google** opens in the system's sign-in sheet (`ASWebAuthenticationSession`). Email and password stay in the app. An account made
+  with Google is deleted on the service's own page, because an iPhone has no other way to confirm a Google account.
+- **Only while Bridgey is open.** Requests from new devices, changes from the others and writes to the account wait until then.
+- **Without a passcode** nothing can be added, removed or restored, and no recovery key made.
+
+**What an app can tell about Tailscale.** iOS tells no app which others are installed unless they have an address scheme to ask for,
+and Tailscale documents none, so "not installed" and "not connected" can't be told apart. Connected can: the tunnel then has an address
+in Tailscale's own IPv6 range, `fd7a:115c:a1e0::/48`. Its IPv4 range is no proof, since carriers and other VPNs use it too. So there is one
+state for both, **Tailscale isn't connected**, with a button to Tailscale's App Store page, where iOS shows Open or Get. The screen
+goes on by itself once the tunnel is up. An iPhone can't ask Tailscale who anyone is, so a computer has to check a device that a phone approved.
+
+**Joining.** An invite can't name an iPhone yet, so a new iPhone or iPad joins on the same Wi-Fi or over Tailscale, or with the
+recovery key. It can approve a new device from anywhere, with Connect away from home on.
+
+**Where it is kept.** The list with its keys and the sign-in are in the app's own Keychain group, which the Share and broadcast
+extensions can't read, on this device only and never in a backup that moves to another one. The access token and a recovery key are
+in memory only. A copied recovery key stays on this device's clipboard for two minutes. The Keychain outlives a deleted app, so a
+reinstalled Bridgey is still on the list.
+
+**A device that comes through the list** starts with **Screen** and **Share this screen** off for it here.
+
+Not here yet: settings and each device's switches don't follow to an iPhone, which has no settings sync.
+
 ## How I2 is checked
 
 On a Mac, by `scripts/rr/build-ios.sh`:
@@ -187,6 +220,8 @@ On a Mac, by `scripts/rr/build-ios.sh`:
 
 ## Not covered yet
 
+- **Accounts:** nothing has run against the real services, and signing in with Google, Face ID, the Keychain groups and the
+  Tailscale check need a real, signed device.
 - A run on a real iPhone or iPad: the tests run on the simulator, and the app isn't signed. Hardware decoding speed, Bluetooth advertising and the battery reading are
   therefore unmeasured.
 - Pairing with the shipping Mac, Android and Windows apps: the UI tests pair with scripted peers that speak the

@@ -51,6 +51,8 @@ enum CoreEventKind: UInt32, Sendable {
     case share = 38
     /// What plays on a computer (rust/client/src/media.rs), as `screen`.
     case media = 39
+    /// Optional accounts and Continue with Tailscale (rust/client): name = what changed, text = JSON.
+    case account = 55
 }
 
 /// BridgeyPhoneArea: which of a device's own features a `phone` command is for.
@@ -65,6 +67,8 @@ enum PhoneArea: UInt32, Sendable {
     case share = 7
     /// What plays on a computer, and control of it.
     case media = 8
+    /// This device's place on the person's signed list of devices. Commands name no device: the ID is empty.
+    case account = 10
 
     /// The event kind the area's events use.
     var eventKind: CoreEventKind {
@@ -76,6 +80,7 @@ enum PhoneArea: UInt32, Sendable {
         case .display: .display
         case .share: .share
         case .media: .media
+        case .account: .account
         }
     }
 }
@@ -199,6 +204,15 @@ struct CoreSnapshot: Decodable, Equatable {
         var remote: [String: Bool]?
         /// Connect away from home is set up with it (a pair secret both derived): it can be reached off this network.
         var away: Bool?
+        /// `invite` for one paired by a link; it has only what was turned on for it until it gets the usual features.
+        var pairedBy: String?
+        var usualFeatures: Bool?
+        /// Paired for a while only.
+        var guest: Guest?
+
+        struct Guest: Decodable, Equatable {
+            var secondsLeft: Int?
+        }
     }
 
     /// Connect away from home: off, disabled (learned addresses only), connecting, unreachable or online, and how
@@ -253,6 +267,8 @@ protocol CoreClient: AnyObject {
 
     /// A command for one of a device's own features; the answer is `{"ok": true, ...}` or `{"ok": false, "error": ...}`.
     func phone(_ area: PhoneArea, deviceID: String, command: [String: Any]) -> [String: Any]
+    /// A command about an invite (docs/session-client.md "Invites"), answered like `phone`.
+    func invite(_ command: [String: Any]) -> [String: Any]
     /// Takes the next frame of a screen stream into `buffer`, waiting up to `timeoutMs`. Frames never use events.
     func screenFrame(_ stream: UInt64, timeoutMs: UInt32, buffer: UnsafeMutableRawBufferPointer) -> ScreenFramePull
     /// This device's battery: level 0 to 100, nil for none.
@@ -509,10 +525,19 @@ final class BridgeyCore: CoreClient, @unchecked Sendable {
     }
 
     func phone(_ area: PhoneArea, deviceID: String, command: [String: Any]) -> [String: Any] {
+        json(command) { bridgey_phone(handle, area.rawValue, deviceID, $0) }
+    }
+
+    func invite(_ command: [String: Any]) -> [String: Any] {
+        json(command) { bridgey_invite(handle, $0) }
+    }
+
+    /// One JSON command and its JSON answer.
+    private func json(_ command: [String: Any], _ call: (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?) -> [String: Any] {
         guard let data = try? JSONSerialization.data(withJSONObject: command), let text = String(data: data, encoding: .utf8) else {
             return ["ok": false, "error": "invalid"]
         }
-        guard let answer = bridgey_phone(handle, area.rawValue, deviceID, text) else { return ["ok": false, "error": "stopped"] }
+        guard let answer = text.withCString(call) else { return ["ok": false, "error": "stopped"] }
         defer { bridgey_string_free(answer) }
         let bytes = Data(bytes: answer, count: strlen(answer))
         return (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] ?? ["ok": false, "error": "invalid"]

@@ -57,6 +57,15 @@ final class FakeClient: CoreClient {
         return phoneAnswers[op] ?? ["ok": true]
     }
 
+    /// Invite commands, and the answer for each op (default `{"ok": true}`).
+    var inviteCommands: [[String: Any]] = []
+    var inviteAnswers: [String: [String: Any]] = [:]
+
+    func invite(_ command: [String: Any]) -> [String: Any] {
+        inviteCommands.append(command)
+        return inviteAnswers[command["op"] as? String ?? ""] ?? ["ok": true]
+    }
+
     func screenFrame(_ stream: UInt64, timeoutMs: UInt32, buffer: UnsafeMutableRawBufferPointer) -> ScreenFramePull {
         guard !frames.isEmpty else { return .timeout }
         let frame = frames.removeFirst()

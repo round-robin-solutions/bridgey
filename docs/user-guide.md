@@ -2,13 +2,13 @@
 
 Bridgey by Round Robin connects your Android phone, Macs, Windows PCs, Linux computers and servers. They talk over your
 own Wi-Fi, and away from home through Round Robin's connect service, which is on by default
-([how it works](#connect-away-from-home)). There is no account, and no iPhone or iPad app yet.
+([how it works](#connect-away-from-home)). An account is [optional](#your-devices-on-one-list), and the iPhone and iPad app is not published yet.
 
 Contents: [what works where](#what-works-where), [install](#install), [pair](#pair-two-devices),
 [clipboard and files](#send-the-clipboard-and-files), [browser](#send-from-your-browser), [notifications](#notifications),
 [calls](#calls), [codes from messages](#codes-from-messages), [text messages](#text-messages),
 [remote control and screens](#remote-control), [media](#media-on-all-your-devices),
-[connect away from home](#connect-away-from-home), [updates](#update-channels-and-updates), [permissions](#permissions),
+[connect away from home](#connect-away-from-home), [your devices on one list](#your-devices-on-one-list), [updates](#update-channels-and-updates), [permissions](#permissions),
 [reset](#reset-local-data), [uninstall](#uninstall), [troubleshooting](#troubleshooting).
 
 ## What works where
@@ -543,6 +543,32 @@ can try to pair, and the code is how you tell.
 
 Everything is off for a device paired this way. Choose **Turn on the usual features** to treat it like your other devices, or
 turn on what you want one by one. Its page always says **Paired by link**.
+
+## Your devices on one list
+
+Bridgey can keep a list of your own devices, so that a new phone or computer gets them all back with one yes, and a lost one is
+removed everywhere at once. It is off until you turn it on, and Bridgey works fully without it.
+
+### On iPhone and iPad
+
+Open **Settings > Account**.
+
+- **With an account:** continue with Google, or with an email and a password. Bridgey then shows your **recovery key** once. Save it:
+  nobody can recover it for you, and it brings your devices back when you have none of them left.
+- **With Tailscale:** nothing is stored with us. Connect Tailscale first. There is no recovery key, so keep more than one device on the list.
+- **Add devices you have paired already** under **Paired, not on your list**, then answer on the other device.
+- **A new iPhone or iPad:** choose **Restore my devices** on the first screen, then open Bridgey on a device you have, on the same Wi-Fi or
+  over Tailscale. Compare the code on both and answer on the other device. With an account you can use the recovery key instead.
+- **When a new device asks,** Bridgey shows it while it is open. Compare the code and choose **All my devices** or **Only this
+  iPhone**. **Not me** refuses it, and for a request through your account also stops new ones for a day.
+- **Remove** takes a device off for all of them. One that is switched off trusts it until it next connects, and the removed device keeps
+  what it has received.
+- **New recovery key:** the old one works for 7 more days, or stops at once if you type it. When another of your devices makes one,
+  every device shows it. If that was not you, remove that device.
+- **Sign out** keeps the list and your pairings. **Delete account** removes the account and its saved copy, and your devices stay paired.
+
+Adding, removing, restoring and a new recovery key ask for Face ID, Touch ID or your passcode. Seeing a device's screen, and showing it
+yours, stay off for a device that came through the list until you turn them on for it.
 
 ## Update channels and updates
 

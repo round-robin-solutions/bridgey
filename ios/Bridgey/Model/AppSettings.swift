@@ -57,6 +57,9 @@ final class AppSettings: ObservableObject {
     @Published var shareScreen: Bool { didSet { defaults.set(shareScreen, forKey: "shareScreen") } }
     /// Devices that may not ask (Device settings > Share this screen off).
     @Published var shareScreenOff: Set<String> { didSet { defaults.set(Array(shareScreenOff).sorted(), forKey: "shareScreenOff") } }
+    /// Devices whose screen switches here have been decided. One that appears without a code compared on this device came through
+    /// the person's list, and starts with both off. Nil until this version has run once.
+    @Published var decidedDevices: Set<String>? { didSet { defaults.set(decidedDevices?.sorted(), forKey: "decidedDevices") } }
     /// Keep text that went through Bridgey for 7 days, on this device only.
     @Published var clipboardHistory: Bool { didSet { defaults.set(clipboardHistory, forKey: "clipboardHistory") } }
     /// Keep the phone's alerts for 7 days, on this device only.
@@ -103,6 +106,7 @@ final class AppSettings: ObservableObject {
         screensOff = Set(defaults.stringArray(forKey: "screensOff") ?? [])
         shareScreen = bool("shareScreen", false)
         shareScreenOff = Set(defaults.stringArray(forKey: "shareScreenOff") ?? [])
+        decidedDevices = defaults.stringArray(forKey: "decidedDevices").map { Set($0) }
         clipboardHistory = bool("clipboardHistory", false)
         alertHistory = bool("alertHistory", false)
         mediaControls = bool("mediaControls", false)

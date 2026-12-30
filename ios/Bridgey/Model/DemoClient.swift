@@ -67,8 +67,11 @@ final class DemoClient: CoreClient {
         case .phoneFiles: demoPhoneFiles(deviceID: deviceID, command: command)
         case .calls: demoCalls(command: command)
         case .share, .media: ["ok": true]
+        case .account: demoAccount(command: command)
         }
     }
+
+    func invite(_ command: [String: Any]) -> [String: Any] { ["ok": false, "error": "connect_off"] }
 
     func screenFrame(_ stream: UInt64, timeoutMs: UInt32, buffer: UnsafeMutableRawBufferPointer) -> ScreenFramePull {
         demoScreenFrame(stream, timeoutMs: timeoutMs, buffer: buffer)
@@ -124,6 +127,7 @@ final class DemoClient: CoreClient {
         seedPhoneFiles(model, screen: screen)
         seedAlerts(model, screen: screen)
         seedNext(model, screen: screen)
+        seedAccount(model, screen: screen)
     }
 }
 
