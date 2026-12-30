@@ -588,6 +588,8 @@ final class PairingCoordinator: ObservableObject {
     /// and the codes.read log.
     let agentsMirror = AgentsMirror()
     let localAgentCodes = LocalAgentCodes()
+    /// Codes from messages > Email accounts: mailboxes this Mac watches itself (MailWatcher.swift).
+    let mail = MailWatcher()
     /// Settings > Media and actions > Browsers: the extension's host manifests and socket (BrowserSupport.swift).
     let browserSupport = BrowserSupport()
     /// Reads waiting for the engine, by notification request identifier.
@@ -698,6 +700,7 @@ final class PairingCoordinator: ObservableObject {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.stopMacSound()
+                    self?.clearMailCodeBanners()
                     self?.keepResumableIncoming()
                     self?.recordUnfinishedSends()
                     self?.transferHistory.flush()
@@ -782,6 +785,12 @@ final class PairingCoordinator: ObservableObject {
         remoteNotificationCategories[remoteNotificationCategory.identifier] = remoteNotificationCategory
         remoteNotificationCategories[receivedNotificationCategory] = ReceivedNotifier.category
         remoteNotificationCategories[BridgeyNotice.replyCategory] = BridgeyNotice.replyNotificationCategory
+        remoteNotificationCategories[mailCodeNotificationCategory] = UNNotificationCategory(
+            identifier: mailCodeNotificationCategory,
+            actions: [UNNotificationAction(identifier: codeCopyActionIdentifier, title: L10n.text("codes.copy", fallback: "Copy code"), options: [])],
+            intentIdentifiers: [], options: []
+        )
+        startMail()
         notificationPresenter.onReceived = { action in
             Task { @MainActor in action.perform() }
         }
@@ -5029,6 +5038,7 @@ final class PairingCoordinator: ObservableObject {
     private func linkChanged(_ reasons: [String]) {
         let reason = reasons.joined(separator: "+")
         let now = clock.now
+        mail.networkChanged()
         let ids = disconnectedTrustedIDs
         BridgeyLog.reconnect.notice("recovering after \(reason, privacy: .public) disconnected=\(ids.count, privacy: .public)")
         if now.timeIntervalSince(lastDiscoveryRestart) >= ReconnectPolicy.eventRestartSpacing {
@@ -5676,6 +5686,95 @@ final class PairingCoordinator: ObservableObject {
         }
     }
 
+    // MARK: Codes from email accounts (MailWatcher.swift)
+
+    /// Watches the accounts while Codes from messages and Also read codes in email are on.
+    private func startMail() {
+        // Banners a quit or a crash left behind: their cards are gone.
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let old = delivered.filter { $0.request.content.categoryIdentifier == mailCodeNotificationCategory }.map(\.request.identifier)
+            if !old.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: old) }
+        }
+        mail.onMail = { [weak self] found in self?.readMail(found) }
+        mail.onState = { [weak self] word in self?.diagnostics.record(category: "notification", event: "mail_account", outcome: word) }
+        settings.$codesEnabled.combineLatest(settings.$codesEmail)
+            .map { $0 && $1 }
+            .removeDuplicates()
+            .sink { [weak self] on in self?.mail.apply(enabled: on) }
+            .store(in: &settingsSyncCancellables)
+    }
+
+    private func clearMailCodeBanners() {
+        let shown = liveCodes.values.filter(\.fromMailbox).map { mailCodeNotificationIdentifier($0.id) }
+        if !shown.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: shown) }
+    }
+
+    /// A new mail in a watched mailbox: the same pre-check, model and guard as a mail notification, always on this Mac.
+    /// Without a code nothing is shown and nothing is kept.
+    private func readMail(_ found: FoundMail) {
+        guard settings.codesEnabled, settings.codesEmail, let permission = codeReadPermissions.ticket(for: .email),
+              let candidate = mailCodeCandidate(found.text) else { return }
+        let reader = codeReader(engine: .local, local: codeModel.engine, relay: nil, installID: settings.codesInstallID)
+        let sender = codeSender(title: found.sender, applicationName: found.source)
+        Task { @MainActor [weak self] in
+            let outcome = await reader.read(text: candidate.text, sender: sender, channel: .email)
+            // Turned off, paused or removed meanwhile: the result is dropped.
+            guard let self, self.codeReadPermissions.permits(permission), self.mail.isActive(found.account.id) else { return }
+            self.diagnostics.record(category: "notification", event: "mailbox_code_read", outcome: outcome.diagnosticName)
+            if case let .code(code) = outcome {
+                self.acceptMailCode(code, found: found, sender: sender)
+            } else if outcome == .fallback(.modelMissing) {
+                self.promptForEmailCodeModel()
+            }
+        }
+    }
+
+    /// The card, banner, floating button and automatic copy a code from the phone gets, and the same duplicates. It is
+    /// not in the notification history, and it never goes to a phone: phones pass codes on to agent devices.
+    private func acceptMailCode(_ code: String, found: FoundMail, sender: String) {
+        let now = Date()
+        pruneCodes(now: now)
+        codeArrivals += 1
+        let posted = CodeCards.postedAt(phoneMillis: found.at, receivedAt: now)
+        // Let local agents read codes: off until chosen, with its blocked banks and payment senders. The address counts
+        // too, since a bank's display name can be anything.
+        localAgentCodes.store.retain(code: code, sender: sender, identities: [found.sender, found.address, found.source],
+                                    posted: posted, age: max(0, now.timeIntervalSince(posted)))
+        let source = CodeSource(channel: .email, app: found.source)
+        switch CodeCards.arrival(code: code, serviceKey: codeServiceKey(sender), posted: posted, arrival: codeArrivals,
+                                 live: Array(liveCodes.values), now: now) {
+        case let .duplicate(cardID):
+            liveCodes[cardID]?.add(source, serviceKey: codeServiceKey(sender))
+            diagnostics.record(category: "notification", event: "code_duplicate")
+            publishCodes()
+        case let .fresh(late, replaces):
+            var card = LiveCodeCard(id: UUID().uuidString.lowercased(), code: code, sender: sender, deviceName: found.account.user,
+                                    receivedAt: now, postedAt: posted, arrival: codeArrivals, sources: [source])
+            card.fromMailbox = true
+            rememberCode(card)
+            if !late {
+                floatedCode = card.id
+                floatedNotificationIdentifier = mailCodeNotificationIdentifier(card.id)
+                if let seconds = settings.codesFloat.seconds {
+                    codeFloat.show(card, seconds: seconds, replaces: replaces.flatMap { liveCodes[$0] }.map { codeReplacesLine($0, now: now) })
+                }
+            }
+            let content = UNMutableNotificationContent()
+            content.title = codeNotificationTitle(code: code, sender: sender, applicationName: found.source)
+            content.body = codeSourceLine(card.sources)
+            content.sound = .default
+            content.categoryIdentifier = mailCodeNotificationCategory
+            content.userInfo = [codeReferenceUserInfoKey: card.id]
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: mailCodeNotificationIdentifier(card.id), content: content, trigger: nil))
+            if late {
+                diagnostics.record(category: "notification", event: "code_late")
+            } else if shouldAutoCopyCode(enabled: settings.codesAutoCopy, screenLocked: macScreenIsLocked(), idleSeconds: macIdleSeconds()) {
+                copyCode(reference: card.id, automatic: true)
+            }
+        }
+    }
+
     /// Email codes need the model on this Mac. Without it, once ever: a notification that opens Settings >
     /// Notifications, where Codes from messages offers the download.
     private func promptForEmailCodeModel() {
@@ -5710,7 +5809,9 @@ final class PairingCoordinator: ObservableObject {
     }
 
     private func forgetCode(_ reference: String) {
-        liveCodes.removeValue(forKey: reference)
+        if liveCodes.removeValue(forKey: reference)?.fromMailbox == true {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [mailCodeNotificationIdentifier(reference)])
+        }
         dismissedCodes.remove(reference)
         if floatedCode == reference {
             floatedCode = nil
@@ -6721,8 +6822,8 @@ final class PairingCoordinator: ObservableObject {
             intentIdentifiers: [],
             options: [.customDismissAction]
         )
-        let permanent: Set<String> = ["bridgey.android.notification", receivedNotificationCategory, BridgeyNotice.replyCategory]
-        while remoteNotificationCategories.count > 129,
+        let permanent: Set<String> = ["bridgey.android.notification", receivedNotificationCategory, BridgeyNotice.replyCategory, mailCodeNotificationCategory]
+        while remoteNotificationCategories.count > 130,
               let staleID = remoteNotificationCategories.keys.first(where: { !permanent.contains($0) && $0 != categoryID }) {
             remoteNotificationCategories.removeValue(forKey: staleID)
         }

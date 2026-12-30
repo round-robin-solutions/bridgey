@@ -23,6 +23,7 @@ This is what each computer can do with your phone in version 1.1.
 | Send and receive folders | Yes | Yes | No |
 | Phone notifications, with reply | Yes | Yes | Yes |
 | [Codes from messages](#codes-from-messages) | Yes | Yes | Limited on Android 15 and later |
+| [Codes from your email accounts](#codes-from-your-email-accounts) | Yes | No | No |
 | Text messages | Yes | Yes | No |
 | Calls through the phone | Yes | Yes | No |
 | Browse the phone's files and photos | Yes | Yes | No |
@@ -307,6 +308,44 @@ turn it on, and it only matters if you let a [server read codes](agent-cli-setup
 
 On a Mac, a copied code is marked so that clipboard managers skip it, and is cleared after 60 seconds. Codes and message text are
 never written to logs or diagnostics.
+
+### Codes from your email accounts
+
+The Mac shows codes from Gmail, Outlook, Proton Mail and Spark when the phone gets a notification for the email. For the emails that
+do not notify, such as those in Gmail's Updates tab, a Mac can watch the mailbox itself. Add the account under **Settings > Phone >
+Codes from messages > More options > Email accounts > Add**. **Show codes from text messages** and **Also read codes in email** have to
+be on, and the code model downloaded.
+
+Most providers ask for an **app password**, a separate password you make for one app:
+
+- **Gmail:** turn on 2-Step Verification for your Google Account, open
+  [App passwords](https://myaccount.google.com/apppasswords), type a name such as Bridgey and choose **Create**. Work and school
+  accounts may not allow it.
+- **iCloud Mail:** sign in at [account.apple.com](https://account.apple.com), open **Sign-In and Security**, then **App-Specific
+  Passwords** ([Apple's guide](https://support.apple.com/102654)).
+- **Yahoo Mail:** follow [Yahoo's guide](https://help.yahoo.com/kb/SLN15241.html).
+- **Fastmail:** follow [Fastmail's guide](https://www.fastmail.help/hc/en-us/articles/360058752854-App-passwords), and give the
+  password access to mail (IMAP).
+- **Another provider:** choose **Other** and enter its IMAP server. The connection has to use SSL/TLS from the start, usually on port
+  993.
+
+Outlook.com and Microsoft 365 no longer accept passwords from mail apps, so they cannot be added yet.
+
+**What an app password can do.** It opens the whole mailbox: anyone who has it can read, send and delete your mail. Bridgey uses it only
+to read new mail. It is kept on this Mac, [where other programs you run could reach it](../SECURITY.md#email-accounts-watched-for-codes).
+Delete it at your provider when you stop using it; removing the account in Bridgey deletes only the Mac's copy.
+
+**What Bridgey reads.** Only mail that arrives in the inbox while it is watching and, after sleep or a lost connection, mail from the last
+ten minutes. It marks nothing as read. Mail is read on the Mac and goes nowhere else. The code shows for ten minutes and is not kept.
+The same code by text or from the phone's mail app shows once.
+
+An account's menu has **Try again**, **Change app password**, **Pause** and **Remove**. Its line says what is wrong:
+
+- **Wrong address or app password**, or **Use an app password, not your usual one:** make a new app password and choose **Change app
+  password**. Changing your main password can end the old one. Bridgey does not keep trying, because that can lock an account.
+- **Blocked by the provider:** IMAP is off for the account, or your organisation does not allow it.
+- **Enter the app password again:** the saved password was made on another Mac.
+- **The server's certificate is not valid:** Bridgey sent nothing. A public Wi-Fi sign-in page can cause this.
 
 ## Text messages
 

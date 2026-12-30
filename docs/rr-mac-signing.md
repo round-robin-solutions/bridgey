@@ -71,6 +71,24 @@ items and writes nothing; after Always Allow the file is written (0600, folder 0
 exclusion set), the identity matches, both items hold only the marker; the next launch makes
 no Keychain reads.
 
+## Email account passwords
+
+`mail-accounts-v1.json` (`macos/Sources/BridgeyMac/MailAccounts.swift`) holds the email accounts watched for codes. An app
+password opens a whole mailbox, so it gets more than the pairing file does, without the Keychain and its prompts:
+
+- The same private file: folder 0700, file 0600, atomic writes, left out of backups.
+- Each password is sealed with ChaChaPoly under a key agreed between a one-time P-256 key and a P-256 key made in the Secure
+  Enclave (CryptoKit). The file keeps only the Enclave key's blob, which works on this Mac alone. CryptoKit's Enclave keys are not
+  Keychain items, so there is no partition list and no question after an update. The key asks for no Touch ID or password; it
+  works once the Mac has been unlocked after starting.
+- What that stops: a copied file, from a disk image, a sync folder or a stolen backup, opens nothing on another computer. After
+  moving to a new Mac the account shows **Enter the app password again**.
+- What it does not stop: a program running as this person can load the same blob and ask the Enclave. So can root.
+- Without a Secure Enclave (a virtual machine), the password is in the 0600 file as it is, like the pairing key.
+
+Considered and not used: the login Keychain (a login password prompt after every update, above), an Enclave key that needs Touch
+ID (a prompt whenever Bridgey starts), and asking for the password at every start.
+
 ## Threat model of the file
 
 Same model as `~/.ssh/id_*`, Syncthing's `key.pem` and KDE Connect's private key:

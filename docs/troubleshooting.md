@@ -108,6 +108,9 @@ Items a password manager marks as sensitive are never sent by themselves.
 - If linking does not work, the same page shows a command to run once from a computer with ADB.
 - With Cloud on, the shared daily allowance may be used up. It starts again the next day. **On this Mac (private)** has no limit.
 
+For an email account the Mac watches itself, see
+[Codes from your email accounts](user-guide.md#codes-from-your-email-accounts) for what each status means.
+
 ## The Mac will not open Bridgey
 
 A Mac blocks the app the first time if you installed it from the DMG, because it is not notarised by Apple. The steps depend on your

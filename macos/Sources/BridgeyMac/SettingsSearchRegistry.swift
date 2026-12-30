@@ -217,6 +217,8 @@ enum SettingsSearchRegistry {
             row("notifications.codesEmail", .codes, more: true, section: codesCard, L10n.text("codes.email", fallback: "Also read codes in email"),
                 L10n.text("codes.email.detail", fallback: "Gmail, Outlook, Proton Mail and Spark on your phone. Read on this Mac only, even when Cloud reads texts."),
                 codes + codesEmail, sync: .codesEmail),
+            row("notifications.mailAccounts", .codes, more: true, section: codesCard, MailAccountsText.title, nil,
+                codes + codesEmail + ["imap", "icloud", "yahoo", "fastmail", "outlook", "app password", "mailbox", "ящик", "пароль приложения"]),
             row("notifications.codesEngine", .codes, section: codesCard, L10n.text("codes.engine", fallback: "Read codes"), nil,
                 codes + ["cloud", "on this mac", "model", "download", "gemma", "облако", "модель"]),
             row("notifications.codesAutoCopy", .codes, section: codesCard, L10n.text("codes.autoCopy", fallback: "Copy automatically"),

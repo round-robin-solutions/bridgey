@@ -53,6 +53,11 @@ CODE_RELAY_URL=$(sed -n "s/^OTP_PROXY_URL=//p" ../rr-edition.properties | tail -
 if [ -n "$CODE_RELAY_URL" ]; then
   "$PLIST_BUDDY" -c "Add :BridgeyCodeRelayURL string $CODE_RELAY_URL" "$APP_PATH/Contents/Info.plist"
 fi
+# Codes from messages > Email accounts: Microsoft sign-in. Empty means the option is hidden.
+MICROSOFT_MAIL_CLIENT_ID=$(sed -n "s/^MICROSOFT_MAIL_CLIENT_ID=//p" ../rr-edition.properties | tail -n 1)
+if [ -n "$MICROSOFT_MAIL_CLIENT_ID" ]; then
+  "$PLIST_BUDDY" -c "Add :BridgeyMicrosoftMailClientID string $MICROSOFT_MAIL_CLIENT_ID" "$APP_PATH/Contents/Info.plist"
+fi
 # Codes from messages > On this Mac: the model manifest (updates without an app update), and the
 # only place model files may come from.
 # Connect anywhere: the control service (docs/connect-anywhere.md). Empty means "no Round Robin service".
@@ -112,6 +117,13 @@ if [ -x "$CARGO_BIN" ]; then
   CONNECT_DYLIB="$APP_PATH/Contents/Frameworks/libbridgey_connect.dylib"
   cp "../rust/target/$CARGO_PROFILE/libbridgey_connect.dylib" "$CONNECT_DYLIB"
   install_name_tool -id "@rpath/libbridgey_connect.dylib" "$CONNECT_DYLIB"
+  # Codes from email accounts (rust/mail, docs/codes-from-email.md): libbridgey_mail.dylib, loaded the same way.
+  set -- build -p bridgey-mail --manifest-path ../rust/Cargo.toml --locked
+  if [ "$CONFIGURATION" = release ]; then set -- "$@" --release; fi
+  "$CARGO_BIN" "$@"
+  MAIL_DYLIB="$APP_PATH/Contents/Frameworks/libbridgey_mail.dylib"
+  cp "../rust/target/$CARGO_PROFILE/libbridgey_mail.dylib" "$MAIL_DYLIB"
+  install_name_tool -id "@rpath/libbridgey_mail.dylib" "$MAIL_DYLIB"
   # Browser support (rust/browser-host, docs/browser-extensions.md): the native messaging helper browsers start,
   # and the extension IDs it and Settings > Media and actions > Browser extensions allow. Without cargo the setting
   # says "not available".
@@ -258,6 +270,9 @@ sign_code "$APP_PATH/Contents/Frameworks/Sparkle.framework"
 sign_code "$APP_PATH/Contents/Frameworks/llama.framework"
 if [ -f "$APP_PATH/Contents/Frameworks/libbridgey_connect.dylib" ]; then
   sign_code "$APP_PATH/Contents/Frameworks/libbridgey_connect.dylib"
+fi
+if [ -f "$APP_PATH/Contents/Frameworks/libbridgey_mail.dylib" ]; then
+  sign_code "$APP_PATH/Contents/Frameworks/libbridgey_mail.dylib"
 fi
 if [ -f "$APP_PATH/Contents/Helpers/bridgey-browser-host" ]; then
   sign_code --identifier "$EDITION_APP_ID.browser-host" "$APP_PATH/Contents/Helpers/bridgey-browser-host"
