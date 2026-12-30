@@ -3,12 +3,13 @@ package dev.bridgey.android.agents
 import dev.bridgey.android.codes.CodeGuard
 import dev.bridgey.android.codes.CodeRelay
 import dev.bridgey.android.codes.codeGuardText
+import dev.bridgey.android.history.holdsCode
 
 /*
- * Codes over cloud (docs/mesh-and-codes.md, phase 2): when no Mac reads codes and no server with Detect codes is
- * connected, this phone may ask Round Robin's relay (services/otp-proxy, Cloudflare Workers AI) for the code in a
- * text message itself, so servers with Read codes still get it. Only while the person chose "Use cloud when no Mac is
- * reading" (off until chosen). Text messages only: email previews never go to the cloud. The relay's answer counts
+ * Codes over cloud (docs/mesh-and-codes.md): when this phone could not read a message, no Mac reads codes and no server
+ * with Detect codes is connected, it may ask Round Robin's relay (services/otp-proxy, Cloudflare Workers AI) for the
+ * code. Only while Use Cloudflare for codes is on: it comes on with Show codes on this phone, and has its own switch.
+ * Text messages only: email previews never go to the cloud. The relay's answer counts
  * only if the strict guard finds the code, verbatim, in the text this phone sent. A failure, a time-out or a rate
  * limit means nothing happens; there is no other fallback. Text and codes are never logged.
  */
@@ -18,6 +19,16 @@ const val CLOUD_READS_PER_HOUR = 20
 
 /** How long a cloud read may take (the relay gives the model 1.5 s). */
 const val CLOUD_TIMEOUT_MS = 3_000
+
+/** A number no code can be: nine digits or more, or a number with a country code. */
+private val LONG_NUMBER = Regex("(?<![0-9A-Za-z])(?:[0-9]{9,}|\\+[0-9][0-9 -]{6,}[0-9])(?![0-9A-Za-z])")
+
+/** Whether a message may go to the cloud at all: a number close to a word for a code, not just any number. */
+internal fun cloudWorthy(joined: String): Boolean = holdsCode(joined)
+
+/** What is sent of [joined]: links, phone numbers and account numbers taken out, since the code is never in them. */
+internal fun cloudText(joined: String): String =
+    LONG_NUMBER.replace(codeGuardText(joined), "#").replace(Regex(" {2,}"), " ").trim()
 
 /** One request to the relay. The real one is HTTP; tests use a fake. Called off the main thread. */
 fun interface CloudExtractor {

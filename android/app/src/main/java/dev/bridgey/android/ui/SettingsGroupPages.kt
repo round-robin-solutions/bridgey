@@ -106,7 +106,6 @@ private fun CardContent(card: SettingsCard, state: SettingsState, actions: Setti
         SettingsCard.CODES -> FeatureCard(
             SettingsCard.CODES, null, CardGap,
             rows = { codesMainRows(state.codes, actions.codes, state.sync, actions.sync) },
-            more = { codesMoreRows(state.codes, actions.codes) },
             footer = { CodesFootnote(state.codes, actions.codes) },
         )
         SettingsCard.FOCUS -> FeatureCard(

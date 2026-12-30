@@ -1335,6 +1335,7 @@ private fun BridgeyApp(
                                 linkedMac = remember(companionLink) { codes.linkRecord.linked() },
                                 emailCodes = settingsState.emailCodes,
                                 cloudCodes = settingsState.cloudCodes,
+                                cloudRefused = settingsState.cloudCodesChoice == false,
                                 phoneCodes = settingsState.phoneCodes,
                                 model = codeModelState,
                             ),
@@ -1526,6 +1527,7 @@ private fun BridgeyApp(
                                 },
                                 setEmailCodes = settings::setEmailCodes,
                                 setCloudCodes = settings::setCloudCodes,
+                                setCloudCodesInSetup = settings::setCloudCodesInSetup,
                                 setPhoneCodes = settings::setPhoneCodes,
                                 downloadModel = { mobileData ->
                                     // Asking for the model is asking for codes here, so nobody downloads it and sees nothing.

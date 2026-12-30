@@ -106,9 +106,9 @@ Items a password manager marks as sensitive are never sent by themselves.
   If it says hidden by Android or not linked, tap **Link to** your computer there. Turn on Bluetooth on both devices, and Location on
   the phone if Android finds nothing. Linking needs a Mac or a Windows PC.
 - If linking does not work, the same page shows a command to run once from a computer with ADB.
-- For codes on the phone itself, **Show codes on this phone** is on in the same place. Without the download under **Read codes on this
-  phone**, only clearly worded messages in English and Russian give a code.
-- With Cloud on, the shared daily allowance may be used up. It starts again the next day. **On this Mac (private)** has no limit.
+- For codes on the phone itself, **Show codes on this phone** is on in the same place. With **Use Cloudflare for codes** off and no
+  download under **Read codes on this phone**, only clearly worded messages in English and Russian give a code.
+- With Cloud on (on the phone, **Use Cloudflare for codes**), the shared daily allowance may be used up. It starts again the next day. **On this Mac (private)** has no limit.
 
 ## The Mac will not open Bridgey
 
