@@ -93,7 +93,8 @@ There is no account, telemetry, advertising identifier or analytics.
   [what each party sees](docs/connect-anywhere.md#54-what-each-party-sees).
 - **Cloud reading of codes** is off unless you choose it, on the Mac or on the phone. It sends the sender and at most 600
   characters of the message through Round Robin's relay to Cloudflare Workers AI. The relay keeps no logs. Email previews
-  never go there: they go to your own paired devices, inside the encrypted session.
+  never go there: they go to your own paired devices, inside the encrypted session. The phone can also read codes itself,
+  which sends nothing. Its optional code model is one download from GitHub.
 - **Update checks and downloads** go to GitHub, which sees your address.
 
 Logs and diagnostics leave out clipboard text, messages, notifications, codes and keys.

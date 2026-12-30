@@ -88,7 +88,7 @@ internal fun clipboardTextFits(text: String): Boolean =
     text.isNotEmpty() && text.toByteArray(Charsets.UTF_8).size <= MAX_CLIPBOARD_CONTENT_BYTES
 
 /** ClipDescription.EXTRA_IS_SENSITIVE, a constant since Android 13. Password managers set it on older versions too. */
-private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+internal const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
 /** Apps mark a clip as sensitive (passwords, codes). */
 internal fun ClipDescription?.isMarkedSensitive(): Boolean = this?.extras?.getBoolean(EXTRA_IS_SENSITIVE) == true

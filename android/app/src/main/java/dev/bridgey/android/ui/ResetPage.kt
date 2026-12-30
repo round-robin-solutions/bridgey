@@ -149,6 +149,7 @@ private fun resetItemText(item: ResetItem): String = stringResource(
         ResetItem.TRUSTED_DEVICES -> R.string.reset_item_trusted
         ResetItem.IDENTITY -> R.string.reset_item_identity
         ResetItem.RECONNECT_ADDRESSES -> R.string.reset_item_reconnect
+        ResetItem.CODE_MODEL -> R.string.reset_item_code_model
         ResetItem.CODES_LINK -> R.string.reset_item_codes
         ResetItem.WHATS_NEW -> R.string.reset_item_whats_new
         ResetItem.UPDATE_RECORDS -> R.string.reset_item_update_records

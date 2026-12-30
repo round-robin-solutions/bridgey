@@ -217,8 +217,11 @@ val connectRustDir: File = rootProject.projectDir.parentFile.resolve("rust")
 val connectJniDir = layout.buildDirectory.dir("connectJniLibs")
 val connectSdkDir = androidComponents.sdkComponents.sdkDirectory
 val connectNdkVersion = android.ndkVersion
-val buildConnectCore by tasks.registering(Exec::class) {
-    description = "Builds libbridgey_connect.so with cargo-ndk"
+// The app's minSdk and the SDK's CMake (externalNativeBuild above).
+val rustAndroidApi = "26"
+val rustCmakeVersion = "3.22.1"
+/** cargo-ndk in rust/ with the app's own NDK and the SDK's CMake (llama.cpp is built with it). */
+fun Exec.rustForAndroid(vararg arguments: String) {
     onlyIf { !connectCoreSkip }
     val toolHome = File(System.getProperty("user.home"))
     val cargoHome = System.getenv("CARGO_HOME")?.takeIf { it.isNotBlank() }?.let(::File) ?: toolHome.resolve(".cargo")
@@ -227,28 +230,52 @@ val buildConnectCore by tasks.registering(Exec::class) {
     val cargo = System.getenv("CARGO") ?: cargoBin.resolve("cargo").takeIf { it.exists() }?.path ?: "cargo"
     // A runner can isolate HOME while Java still identifies the preinstalled tool directory.
     // Keep Cargo and Rustup together, honoring explicit tool homes in both execution paths.
-    val rustEnvironment = mapOf(
-        "CARGO_HOME" to cargoHome.path,
-        "RUSTUP_HOME" to rustupHome.path,
-        "PATH" to (cargoBin.path + File.pathSeparator + (System.getenv("PATH") ?: "")),
-    )
+    val path = cargoBin.path + File.pathSeparator + (System.getenv("PATH") ?: "")
+    val rustEnvironment = mapOf("CARGO_HOME" to cargoHome.path, "RUSTUP_HOME" to rustupHome.path, "PATH" to path)
     environment(rustEnvironment)
     workingDir = connectRustDir
     doFirst {
-        environment("ANDROID_NDK_HOME", connectSdkDir.get().asFile.resolve("ndk/$connectNdkVersion").path)
+        val sdk = connectSdkDir.get().asFile
+        val ndk = sdk.resolve("ndk/$connectNdkVersion").path
+        environment("ANDROID_NDK_HOME", ndk)
+        // The llama.cpp build script reads these two; without them it takes the newest NDK on the host.
+        environment("ANDROID_NDK", ndk)
+        environment("ANDROID_API_LEVEL", rustAndroidApi)
+        environment("PATH", path + File.pathSeparator + sdk.resolve("cmake/$rustCmakeVersion/bin").path)
         // A host without the toolchain (a fresh CI runner) gets it here instead of failing the build:
         // rustup, the Android targets and cargo-ndk, from scripts/rr/rust-toolchain.sh.
         if (!cargoBin.resolve("cargo-ndk").exists()) {
             val setup = ProcessBuilder("sh", connectRustDir.resolveSibling("scripts/rr/rust-toolchain.sh").path, "android").inheritIO()
             setup.environment().putAll(rustEnvironment)
-            setup.environment()["ANDROID_HOME"] = connectSdkDir.get().asFile.path
+            setup.environment()["ANDROID_HOME"] = sdk.path
             check(setup.start().waitFor() == 0) { "scripts/rr/rust-toolchain.sh android failed" }
         }
     }
-    commandLine(cargo, "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-o", connectJniDir.get().asFile.path, "build", "--release", "--locked", "-p", "bridgey-connect", "--lib")
+    commandLine(cargo, "ndk", *arguments)
+}
+val buildConnectCore by tasks.registering(Exec::class) {
+    description = "Builds libbridgey_connect.so with cargo-ndk"
+    rustForAndroid("-t", "arm64-v8a", "-t", "x86_64", "-o", connectJniDir.get().asFile.path, "build", "--release", "--locked", "-p", "bridgey-connect", "--lib")
     inputs.files(fileTree(connectRustDir) { include("Cargo.toml", "Cargo.lock", "core/**", "proto/**"); exclude("**/target/**") })
     outputs.dir(connectJniDir)
 }
+
+// Codes read on the phone: the shared reader (rust/codes) as libbridgey_codes.so. Phones (arm64-v8a) get the rules and
+// the model runner (llama.cpp, about 6 MB); x86_64, which is emulators and a few Chromebooks, gets the rules alone.
+// -Pbridgey.codesModel=all builds the runner for x86_64 too, to try the model on an emulator there.
+val codesModelEverywhere = (findProperty("bridgey.codesModel") as String?) == "all"
+val codesJniDir = layout.buildDirectory.dir("codesJniLibs")
+fun Exec.codesLibrary(abi: String, model: Boolean) {
+    description = "Builds libbridgey_codes.so for $abi with cargo-ndk"
+    val features = if (model) arrayOf("--features", "android") else emptyArray()
+    val output = codesJniDir.get().dir(abi).asFile
+    rustForAndroid("-t", abi, "--platform", rustAndroidApi, "-o", codesJniDir.get().asFile.path, "build", "--release", "--locked", "-p", "bridgey-codes", "--lib", *features)
+    inputs.files(fileTree(connectRustDir) { include("Cargo.toml", "Cargo.lock", "codes/**"); exclude("**/target/**") })
+    inputs.property("model", model)
+    outputs.dir(output)
+}
+val buildCodesArm by tasks.registering(Exec::class) { codesLibrary("arm64-v8a", model = true) }
+val buildCodesX86 by tasks.registering(Exec::class) { codesLibrary("x86_64", model = codesModelEverywhere) }
 // Host tests are opt-in for these release-derived build types in AGP 9.
 androidComponents.beforeVariants { variant ->
     if (variant.buildType in setOf("play", "qa")) {
@@ -257,6 +284,7 @@ androidComponents.beforeVariants { variant ->
 }
 androidComponents.onVariants { variant ->
     variant.sources.jniLibs?.addStaticSourceDirectory(connectJniDir.get().asFile.path)
+    variant.sources.jniLibs?.addStaticSourceDirectory(codesJniDir.get().asFile.path)
     if (variant.buildType == "play") variant.outputs.forEach { it.versionName.set(editionStoreVersionName) }
 }
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(buildConnectCore) }
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(buildConnectCore, buildCodesArm, buildCodesX86) }

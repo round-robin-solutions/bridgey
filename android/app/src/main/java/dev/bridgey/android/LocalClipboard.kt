@@ -35,9 +35,12 @@ data class LocalClipItem(val uri: String, val mime: String, val name: String?, v
 /** On a clip copied inside Bridgey: automatic clipboard leaves it here, also after a restart. */
 private const val EXTRA_OWN_COPY = "dev.bridgey.android.OWN_COPY"
 
-/** [text] for the clipboard, copied inside Bridgey. */
-internal fun ownCopy(text: String): ClipData = ClipData.newPlainText("", text).apply {
-    description.extras = PersistableBundle().apply { putBoolean(EXTRA_OWN_COPY, true) }
+/** [text] for the clipboard, copied inside Bridgey. A [sensitive] one (a code) shows no preview on Android 13 and later. */
+internal fun ownCopy(text: String, sensitive: Boolean = false): ClipData = ClipData.newPlainText("", text).apply {
+    description.extras = PersistableBundle().apply {
+        putBoolean(EXTRA_OWN_COPY, true)
+        if (sensitive) putBoolean(EXTRA_IS_SENSITIVE, true)
+    }
 }
 
 internal fun ClipDescription?.isOwnCopy(): Boolean = this?.extras?.getBoolean(EXTRA_OWN_COPY) == true

@@ -27,13 +27,14 @@ import dev.bridgey.android.R
 import dev.bridgey.android.codes.CodeAccessStatus
 import dev.bridgey.android.codes.CodeLinkMac
 import dev.bridgey.android.codes.CodeLinkTargets
+import dev.bridgey.android.codes.CodeModelState
 import dev.bridgey.android.codes.CompanionLinkState
 import dev.bridgey.android.codes.LinkFailure
 import dev.bridgey.android.sync.SyncUiState
 import dev.bridgey.android.ui.theme.BridgeyTheme
 import dev.bridgey.android.ui.theme.BridgeyType
 
-/** Settings > Notifications > Codes from messages (codes are read on the Mac; this phone makes them visible). */
+/** Settings > Notifications > Codes from messages: read on this phone, and made visible to the devices that read them. */
 data class CodesSettingsState(
     val access: CodeAccessStatus = CodeAccessStatus.ALLOWED,
     val link: CompanionLinkState = CompanionLinkState.Idle,
@@ -52,6 +53,10 @@ data class CodesSettingsState(
     val emailCodes: Boolean = true,
     /** Use cloud when no device is reading: off until chosen; turning it on asks first. */
     val cloudCodes: Boolean = false,
+    /** Show codes on this phone: Copy code for the codes that arrive here. Off until chosen. */
+    val phoneCodes: Boolean = false,
+    /** Read codes on this phone: the optional model for messages the rules are unsure about. */
+    val model: CodeModelState = CodeModelState.Missing,
 ) {
     val showAdb: Boolean get() = linkApplies && access != CodeAccessStatus.ALLOWED
 }
@@ -63,6 +68,12 @@ class CodesSettingsActions(
     val copyCommand: () -> Unit = {},
     val setEmailCodes: (Boolean) -> Unit = {},
     val setCloudCodes: (Boolean) -> Unit = {},
+    val setPhoneCodes: (Boolean) -> Unit = {},
+    /** Starts the download, after the terms were accepted; true allows mobile data too. */
+    val downloadModel: (Boolean) -> Unit = {},
+    /** Deletes the model, or cancels its download. */
+    val deleteModel: () -> Unit = {},
+    val openUrl: (String) -> Unit = {},
 )
 
 @Composable
@@ -109,7 +120,7 @@ internal fun GroupScope.codesRows(
     codesMoreRows(state, actions)
 }
 
-/** The Codes card's main rows: the status (the card's first row), the link to the Mac, Also read codes in email. */
+/** The Codes card's main rows: the status, the link, Show codes here, the model, Also read codes in email. */
 internal fun GroupScope.codesMainRows(
     state: CodesSettingsState,
     actions: CodesSettingsActions,
@@ -130,7 +141,14 @@ internal fun GroupScope.codesMainRows(
     }
     row { shape ->
         SwitchRow(
-            shape, stringResource(R.string.codes_email), stringResource(R.string.codes_email_detail),
+            shape, stringResource(R.string.codes_phone), null,
+            BridgeyIcons.ContentPaste, if (state.phoneCodes) Tint.BLUE else Tint.NEUTRAL, state.phoneCodes, actions.setPhoneCodes,
+        )
+    }
+    row { shape -> CodeModelRow(shape, state.model, actions) }
+    row { shape ->
+        SwitchRow(
+            shape, stringResource(R.string.codes_email), null,
             BridgeyIcons.Notifications, if (state.emailCodes) Tint.BLUE else Tint.NEUTRAL, state.emailCodes, actions.setEmailCodes,
             synced = sync.syncs(dev.bridgey.android.sync.SyncKey.EMAIL_CODES),
         )
@@ -240,13 +258,13 @@ fun CodesLinkPicker(macs: List<CodeLinkMac>, current: String?, onDismiss: () -> 
     )
 }
 
-/** What the section means, and the one-time ADB command when linking is not enough. */
+/** While Android hides code messages: what that means, and the one-time ADB command when linking is not enough. */
 @Composable
 fun CodesFootnote(state: CodesSettingsState, actions: CodesSettingsActions) {
     val colors = BridgeyTheme.colors
     Column {
-        Note(stringResource(R.string.codes_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
         if (state.showAdb) {
+            Note(stringResource(R.string.codes_note), Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
             Column(
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surface1).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

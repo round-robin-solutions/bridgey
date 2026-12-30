@@ -2517,6 +2517,9 @@ prompt and guard as the Mac) reads code text messages for the phone when no Mac 
 | `codes.candidate` | phone to agent | `candidateId`, `source` (`sms`; `email` is designed, not sent), `app` (`messages`), `sender` (at most 64 characters: the notification title, else the app's name), `text` (1 to 600 UTF-16 units: the text with digit boxes joined, which passed the gate), `postedAt`. At most 4 KiB |
 | `codes.detected` | agent to phone | `candidateId`, `outcome` (`found`, `none` or `failed`), `code` (4 to 12 letters or digits, with `found` only), `reason` (at most 32, with `failed` only: `model_missing`, `not_configured`, `timeout`, `unavailable`, `invalid_response`, `busy`). At most 512 B |
 
+- **The phone reads first** (since 1.2, no wire change). The phone runs the shared reader itself; a candidate goes out
+  only when it could not tell. A message it read, with or without a code, is never sent. A code it found joins the broker
+  like a Mac's `codes.found`. An agent sees fewer candidates and nothing else changes for it.
 - **When the phone sends one.** For a notification from the default SMS app that is not hidden, not a summary and
   not a call, and whose text passes the shared gate: only while some agent has Read codes on, no connected Mac reads
   codes for this phone (a Mac with `sms_codes_draft1` that this phone forwards notifications to, with or without the
@@ -2534,8 +2537,8 @@ prompt and guard as the Mac) reads code text messages for the phone when no Mac 
   map, or without a model, is answered `failed` (`not_configured` or `model_missing`).
 - **Audit.** The phone writes `codes.detect` `delivered` with the app's name for each candidate it sends ("Read a code
   message"); the agent writes `codes.detect` with the outcome and the app in its own log.
-- **Readers.** `codes.result` `readers` counts connected Macs that read codes and send them back (the mirror), and
-  connected agents with Detect codes on.
+- **Readers.** `codes.result` `readers` counts connected Macs that read codes and send them back (the mirror),
+  connected agents with Detect codes on, and the phone itself while it has its reader and Android shows it code messages.
 
 ### Audit
 

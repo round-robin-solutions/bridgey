@@ -79,6 +79,7 @@ class SetupQuestionsTest {
         assertEquals(mapOf(SetupSetting.ALLOW_BROWSE to "true", SetupSetting.ALLOW_REPLACE to "true"), changes("files_browse", Answers.CHANGE))
         assertEquals(mapOf(SetupSetting.HIDDEN_NOTIFICATION_APPS to "com.whatsapp"), changes("notification_apps", Answers.PICKED + "com.whatsapp"))
         assertEquals(mapOf(SetupSetting.CODES_LINK to "true"), changes("codes", Answers.YES))
+        assertEquals(mapOf(SetupSetting.CODES_LINK to "true", SetupSetting.CODES_ON_PHONE to "true"), changes("codes", Answers.BOTH))
         // Connect away from home: on until chosen (Rahul, 2026-10-30); Yes keeps it on, Not now turns it off.
         assertEquals("true", SetupSetting.CONNECT_AWAY.default)
         assertEquals(mapOf(SetupSetting.CONNECT_AWAY to "true"), changes("away", Answers.YES))

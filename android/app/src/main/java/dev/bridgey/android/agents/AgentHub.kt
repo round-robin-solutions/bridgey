@@ -88,6 +88,12 @@ class AgentHub(
 
     /** One cloud read happened: its word (CloudRead) and the app's name, for the phone's activity list. */
     @Volatile var onCloudRead: (outcome: String, appName: String) -> Unit = { _, _ -> }
+
+    /** This phone reads code messages itself now (codes/PhoneCodes.kt): it has the reader and Android shows it the text. */
+    @Volatile var phoneReads: () -> Boolean = { false }
+
+    /** A code a server or the cloud found for this phone, for Show codes on this phone. */
+    @Volatile var onCodeFound: (CodeFound) -> Unit = {}
     private val notifier = AgentNotifier(context)
     private data class QueryOwner(val deviceId: String, val sessionToken: String, val queryId: String)
     private data class PendingCodeQuery(val messageId: String, val timer: Job)
@@ -624,9 +630,15 @@ class AgentHub(
         changed()
     }
 
-    /** A code from a Mac (codes.found) or an agent that detected it: kept only while some agent can read codes. */
+    /** Some agent may read codes, connected now or not. */
+    fun codesWanted(): Boolean = transport.agentIds().any { grants.isOn(it, AgentGrant.CODES) }
+
+    /** A code this phone read itself, for the agents that may read codes. */
+    fun codeReadHere(found: CodeFound) = addFound(found)
+
+    /** A code from a Mac (codes.found), an agent that detected it, or this phone: kept only while some agent can read codes. */
     @Synchronized private fun addFound(found: CodeFound) {
-        if (transport.agentIds().none { grants.isOn(it, AgentGrant.CODES) }) return
+        if (!codesWanted()) return
         codes.add(found).forEach { held ->
             val pending = heldTimers.remove(QueryOwner(held.deviceId, held.sessionToken, held.query.queryId)) ?: return@forEach
             pending.timer.cancel()
@@ -644,32 +656,44 @@ class AgentHub(
             .sortedWith(compareBy({ grants.record(it, AgentGrant.CODES_DETECT).grantedAt ?: Long.MAX_VALUE }, { it }))
     }
 
-    /** How many devices find codes for agents now: Macs that send them back, and agents with Detect codes. */
-    fun readers(): Int = macsReportingCodes(transport.readerLinks()) + detectors().size
+    /** How many devices find codes for agents now: this phone, Macs that send them back, and agents with Detect codes. */
+    fun readers(): Int = (if (phoneReads()) 1 else 0) + macsReportingCodes(transport.readerLinks()) + detectors().size
 
     /**
-     * A notification from the default SMS app (not hidden, not a summary, not a call). It goes to one agent with Detect
-     * codes when no Mac reads codes and some agent has Read codes on (CodeDetections), as `codes.candidate`, with one
-     * activity entry for that agent. The text is never logged or kept beyond the 30 second wait.
+     * A notification from the default SMS app (not hidden, not a summary, not a call). [phoneRead] is this phone's own
+     * read of it, or null when it does not read: another device is asked only when that could not tell. Then it goes to
+     * one agent with Detect codes when no Mac reads codes and some agent has Read codes on (CodeDetections), as
+     * `codes.candidate`, with one activity entry for that agent. The text is never logged or kept beyond the 30 second wait.
      */
-    fun smsCandidate(notificationId: String, title: String, applicationName: String, text: String, postedAt: Long, readerLinks: () -> List<ReaderLink> = { transport.readerLinks() }) {
+    fun smsCandidate(
+        notificationId: String, title: String, applicationName: String, text: String, postedAt: Long,
+        phoneRead: kotlinx.coroutines.Deferred<dev.bridgey.android.codes.PhoneRead>? = null,
+        readerLinks: () -> List<ReaderLink> = { transport.readerLinks() },
+    ) {
         val joined = dev.bridgey.android.codes.smsCandidateText(text) ?: return
         if (!detections.firstSight(notificationId, joined)) return
-        val anyReader = transport.agentIds().any { grants.isOn(it, AgentGrant.CODES) }
+        if (phoneRead == null) return askElsewhere(notificationId, title, applicationName, joined, postedAt, readerLinks)
+        scope.launch {
+            if (phoneRead.await() is dev.bridgey.android.codes.PhoneRead.Unread) {
+                askElsewhere(notificationId, title, applicationName, joined, postedAt, readerLinks)
+            }
+        }
+    }
+
+    /** This phone could not read the message: a Mac that reads it anyway, else a server, else the cloud if it was turned on. */
+    private fun askElsewhere(notificationId: String, title: String, applicationName: String, joined: String, postedAt: Long, readerLinks: () -> List<ReaderLink>) {
+        val anyReader = codesWanted()
         val macs = macsReadingCodes(readerLinks())
         val servers = detectors()
         val target = detections.pick(macs, anyReader, servers) ?: run {
-            // The order: an awake Mac, then a server with Detect codes, then this phone over cloud (servers are your
+            // The order after this phone: an awake Mac, then a server with Detect codes, then the cloud (servers are your
             // own machines; the cloud is a third party). The cloud only when no server can read it at all.
             // The cloud only for a server that is connected now and reads codes (an offline one would not see it soon).
             val connectedReader = transport.connectedAgents().any { grants.isOn(it, AgentGrant.CODES) }
             if (cloudReads(macs, connectedReader, servers.size, cloud?.isOn() == true)) readOverCloud(joined, title, applicationName, notificationId, postedAt)
             return
         }
-        val sender = dev.bridgey.android.codes.codeSender(title, applicationName).let { name ->
-            val points = name.codePoints().limit(64).toArray()
-            String(points, 0, points.size)
-        }
+        val sender = dev.bridgey.android.codes.shownCodeSender(title, applicationName)
         val candidate = PendingCandidate(java.util.UUID.randomUUID().toString(), target, joined, sender, CodeSource.SMS, "messages", notificationId.take(512), postedAt, clock())
         val payload = codesCandidatePayload(candidate.candidateId, candidate.source, candidate.app, candidate.sender, candidate.text, candidate.postedAt)
         if (!transport.send(target, AgentKinds.CODES_CANDIDATE, payload)) return detections.release()
@@ -680,16 +704,15 @@ class AgentHub(
 
     private fun readOverCloud(joined: String, title: String, applicationName: String, notificationId: String, postedAt: Long) {
         val reader = cloud ?: return
-        val sender = dev.bridgey.android.codes.codeSender(title, applicationName).let { name ->
-            val points = name.codePoints().limit(64).toArray()
-            String(points, 0, points.size)
-        }
+        val sender = dev.bridgey.android.codes.shownCodeSender(title, applicationName)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val (outcome, code) = reader.read(joined, sender)
             onCloudRead(outcome.word, applicationName.take(64))
             if (code != null) {
-                addFound(CodeFound(java.util.UUID.randomUUID().toString(), code, sender, dev.bridgey.android.codes.brokerServiceKey(sender),
-                    CodeSource.SMS, "messages", notificationId.take(512), postedAt))
+                val found = CodeFound(java.util.UUID.randomUUID().toString(), code, sender, dev.bridgey.android.codes.brokerServiceKey(sender),
+                    CodeSource.SMS, "messages", notificationId.take(512), postedAt)
+                addFound(found)
+                onCodeFound(found)
             }
         }
     }
@@ -698,7 +721,10 @@ class AgentHub(
         val detected = decodeCodesDetected(plaintext) ?: return
         if (!grants.isOn(deviceId, AgentGrant.CODES_DETECT)) return
         when (val answer = detections.answer(deviceId, detected)) {
-            is DetectAnswer.Found -> addFound(answer.found)
+            is DetectAnswer.Found -> {
+                addFound(answer.found)
+                onCodeFound(answer.found)
+            }
             DetectAnswer.Refused -> {
                 // The agent named a code that is not in the message: kept out, and on its activity list.
                 audit.record(deviceId, AuditAction.CODES_DETECT, AuditOutcome.INVALID)

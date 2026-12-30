@@ -189,6 +189,25 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
         forwardedNotifications.record(notificationId, sbn.key, sbn.packageName)
         // Detect codes: when no Mac reads codes, an agent the user allowed may read this text message for its code.
         val detectSmsCodeCandidate = smsDefaultApp && !groupSummary && redacted != true
+        // This phone reads the message itself first; a mail is read here only and never offered to a server or the cloud.
+        val codeText = when {
+            detectSmsCodeCandidate -> dev.bridgey.android.codes.smsCandidateText(text)
+            mailPreview != null -> dev.bridgey.android.codes.mailCandidateText(mailPreview)
+            else -> null
+        }
+        val phoneRead = codeText?.let {
+            bridgey.phoneCodesOrNull?.posted(
+                dev.bridgey.android.codes.CodeMessage(
+                    notificationId = notificationId,
+                    source = if (smsDefaultApp) dev.bridgey.android.agents.CodeSource.SMS else dev.bridgey.android.agents.CodeSource.EMAIL,
+                    app = dev.bridgey.android.codes.mailAppName(sbn.packageName) ?: "messages",
+                    title = title,
+                    applicationName = applicationName,
+                    text = it,
+                    postedAt = sbn.postTime,
+                ),
+            )
+        }
         val alertEventId = notificationMessageEventId(notificationId, sbn.packageName, notification, title, text,
             smsDefaultApp, emailApp)
         pendingCallPosts.remove(notificationId)?.let(mainHandler::removeCallbacks)
@@ -249,6 +268,7 @@ class BridgeyNotificationListenerService : NotificationListenerService() {
                 emailApp = emailApp,
                 preview = mailPreview,
                 detectSmsCodeCandidate = detectSmsCodeCandidate,
+                phoneRead = phoneRead,
                 alertEventId = if (callType == null) alertEventId else null,
                 onDelivered = { recipients ->
                     if (firstForward) {

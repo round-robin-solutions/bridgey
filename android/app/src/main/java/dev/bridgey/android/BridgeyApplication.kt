@@ -97,6 +97,12 @@ class BridgeyApplication : Application() {
     /** Codes from messages: whether Android shows Bridgey the text of code SMS (companion link). */
     lateinit var codeAccess: dev.bridgey.android.codes.CodeAccessMonitor
         private set
+
+    /** The code model on this phone (Read codes on this phone), and the reader that uses it. */
+    private lateinit var codeModel: dev.bridgey.android.codes.CodeModelStore
+    private lateinit var phoneCodes: dev.bridgey.android.codes.PhoneCodes
+    val codeModelOrNull: dev.bridgey.android.codes.CodeModelStore? get() = if (::codeModel.isInitialized) codeModel else null
+    val phoneCodesOrNull: dev.bridgey.android.codes.PhoneCodes? get() = if (::phoneCodes.isInitialized) phoneCodes else null
     var isBridgeyEnabled: Boolean = false
         private set
     private lateinit var networkWatcher: NetworkWatcher
@@ -499,6 +505,32 @@ class BridgeyApplication : Application() {
             // Every Mac that reads codes hears when Android starts or stops hiding them.
             codeAccess.status.drop(1).collect { pairing.sendCodeStatus() }
         }
+        startPhoneCodes()
+    }
+
+    /** Codes read on this phone (docs/mesh-and-codes.md, "The phone as a reader"): for Copy code here, and for servers that may read codes. */
+    private fun startPhoneCodes() {
+        val model = dev.bridgey.android.codes.CodeModelStore(this)
+        val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val showHere = { settings.state.value.phoneCodes && settings.state.value.globalFeatures[BridgeyFeature.NOTIFICATIONS] != false }
+        val show = { found: dev.bridgey.android.agents.CodeFound ->
+            if (showHere()) dev.bridgey.android.codes.CodeCopyNotifier.show(this, found)
+        }
+        codeModel = model
+        phoneCodes = dev.bridgey.android.codes.PhoneCodes(
+            background,
+            dev.bridgey.android.codes.PhoneCodeReader(dev.bridgey.android.codes.RustCodes, model::path, model::memory, model),
+            wanted = { showHere() || pairing.agents.codesWanted() },
+        ) { found ->
+            show(found)
+            pairing.agents.codeReadHere(found)
+        }
+        pairing.agents.onCodeFound = show
+        // Text Android hides cannot be read here either, so the phone counts as a reader only while it is shown.
+        pairing.agents.phoneReads = {
+            dev.bridgey.android.codes.RustCodes.isLoaded && codeAccess.status.value == dev.bridgey.android.codes.CodeAccessStatus.ALLOWED
+        }
+        background.launch { model.start() }
     }
 
     private fun registerForegroundClipboardWatcher() {

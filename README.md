@@ -94,7 +94,7 @@ The apps update themselves. Changes are in the [changelog](CHANGELOG.md).
 - Away from home, Bridgey uses Round Robin's connect service and, when your devices cannot reach each other directly, a
   relay run by Cloudflare or Round Robin. They see public IP addresses, timing and size, never your content. This is on
   by default: turn it off in **Settings > Devices > Connect away from home** (**Settings > Away from home** on Windows).
-- Codes can be read on your own devices. If you choose the cloud option, the message text and sender go through Round
+- Codes can be read on your own devices, the phone included. If you choose the cloud option, the message text and sender go through Round
   Robin's relay to Cloudflare. It is off unless you turn it on.
 - There has been no independent security audit. [SECURITY.md](SECURITY.md) has the details and the open issues, and the
   [privacy policy](https://roundrobin.in/bridgey/privacy) covers the Android app.

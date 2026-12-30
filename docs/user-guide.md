@@ -303,7 +303,26 @@ Round Robin's relay to Cloudflare Workers AI. Neither the text nor the code is s
 daily allowance. When it runs out, you see the plain notification without **Copy code** until the next day.
 
 The phone has a separate switch, **Use cloud when no device is reading**, under More options in the same place. It is off until you
-turn it on, and it only matters if you let a [server read codes](agent-cli-setup.md).
+turn it on, and it only matters if you let a [server read codes](agent-cli-setup.md). The phone uses it only for a text message that
+neither it nor any of your devices could read. Emails are never sent.
+
+### On the phone itself
+
+The phone can find codes too, with no computer connected. In **Settings > Notifications and calls > Codes from messages**:
+
+- **Show codes on this phone** adds a silent notification with **Copy code** when a text message or an email has one. It is off until
+  you turn it on. Email covers Gmail, Outlook, Proton Mail and Spark, while **Also read codes in email** is on. The lock screen does
+  not show the code, and a copied code is not sent to your other devices by automatic clipboard.
+- **Read codes on this phone** is an optional download of 253 MB. Without it, Bridgey uses built-in rules that answer only when the
+  wording is clear, in English or Russian. With it, a small AI model on the phone reads the rest. It downloads over Wi-Fi unless you
+  allow mobile data, and needs a phone with 4 GB of memory or more. **Delete** removes it.
+
+The message never leaves the phone for this. If a [server](agent-cli-setup.md) may read your codes, the phone tries first, and asks
+another device or the cloud only when it cannot read a message and you allowed that. A code the phone finds can be wrong now and then,
+as on the Mac, so check it against the message when it matters.
+
+Android 15 and later hide code messages from Bridgey until you link the phone to a computer (step 2 above). While they are hidden, no
+code can be found on the phone either.
 
 On a Mac, a copied code is marked so that clipboard managers skip it, and is cleared after 60 seconds. Codes and message text are
 never written to logs or diagnostics.
@@ -499,7 +518,7 @@ link a phone for codes.
 On the phone, open **Settings > Privacy > Reset Bridgey on this device**. There are two choices, and each lists what it will delete before you confirm:
 
 - **Reset settings:** your preferences, back to defaults. The notification history is deleted. Pairings and activity stay.
-- **Erase everything:** settings, activity, histories, logs, caches and paired devices. You must pair again.
+- **Erase everything:** settings, activity, histories, logs, caches, the code model and paired devices. You must pair again.
 
 On the Mac, **Settings > Privacy > Reset Bridgey on this Mac** has smaller choices too, such as only activity and logs, or only downloaded models and
 caches.

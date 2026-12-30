@@ -137,7 +137,7 @@ object SettingsSearchRegistry {
         "otp", "one-time code", "one time password", "2fa", "verification code", "sms code", "login code",
         "код", "одноразовый код", "код подтверждения", "смс-код",
     )
-    private val CODES_EMAIL = listOf("email", "gmail", "mail", "почта")
+    private val CODES_EMAIL = listOf("email", "gmail", "outlook", "proton", "spark", "mail", "почта")
     private val AWAY_WORDS = listOf(
         "hotspot", "relay", "tailscale", "tailnet", "vpn", "internet", "mobile data", "cellular", "4g", "5g", "away", "outside",
         "точка доступа", "ретранслятор", "удалённо", "мобильный интернет", "sign in", "login", "войти", "private network", "частная сеть",
@@ -208,7 +208,9 @@ object SettingsSearchRegistry {
         SettingsSearchEntry("notifications.apps", SettingsCard.NOTIFICATIONS.place, null, R.string.settings_notification_apps, null, listOf("apps", "mute", "приложения"), revealedBy = R.string.settings_forwarding_title),
         SettingsSearchEntry("notifications.codes", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_title, null, CODES, revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
         SettingsSearchEntry("notifications.codesLink", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_link, R.string.codes_link_detail, CODES + listOf("bluetooth", "companion", "Mac"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
-        SettingsSearchEntry("notifications.codesEmail", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_email, R.string.codes_email_detail, CODES + CODES_EMAIL, syncKey = SyncKey.EMAIL_CODES, revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
+        SettingsSearchEntry("notifications.codesEmail", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_email, null, CODES + CODES_EMAIL, syncKey = SyncKey.EMAIL_CODES, revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
+        SettingsSearchEntry("notifications.codesPhone", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_phone, null, CODES + listOf("copy code", "скопировать код"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
+        SettingsSearchEntry("notifications.codesModel", SettingsCard.CODES.place, R.string.codes_title, R.string.codes_model, null, CODES + listOf("model", "offline", "on-device", "ai", "gemma", "модель", "без интернета"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
         SettingsSearchEntry("notifications.codesCloud", SettingsCard.CODES.more, R.string.codes_title, R.string.codes_cloud, R.string.codes_cloud_detail, CODES + listOf("cloud", "облако"), revealedBy = R.string.settings_forwarding_title, revealedIn = SettingsCard.NOTIFICATIONS),
         SettingsSearchEntry("notifications.bridgey", SettingsCard.NOTIFICATIONS.more, null, R.string.settings_app_notifications, null, NOTIFICATION_WORDS),
         SettingsSearchEntry("notifications.focusShare", SettingsCard.FOCUS.place, R.string.focus_section, R.string.focus_share_title, R.string.focus_share_detail, FOCUS_WORDS, syncKey = SyncKey.FOCUS_SHARE),

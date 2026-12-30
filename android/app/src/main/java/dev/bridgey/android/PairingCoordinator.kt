@@ -2988,6 +2988,7 @@ class PairingCoordinator(
         emailApp: Boolean = false,
         preview: String? = null,
         detectSmsCodeCandidate: Boolean = false,
+        phoneRead: kotlinx.coroutines.Deferred<dev.bridgey.android.codes.PhoneRead>? = null,
         alertEventId: String? = null,
         onDelivered: ((List<dev.bridgey.android.routing.NotificationRecipient>) -> Unit)? = null,
     ): Unit = synchronized(notificationDispatchLock) {
@@ -3059,7 +3060,7 @@ class PairingCoordinator(
             // No receiver and revoked/dead receivers must not suppress permitted detector/cloud fallback.
             // This executes after notification dispatch on the same lane and uses its exact recipients.
             if (detectSmsCodeCandidate && notificationAlertRoutes.current(ticket)) {
-                agents.smsCandidate(notificationId, title, applicationName, text, timestamp) { notificationReaderLinks(delivered) }
+                agents.smsCandidate(notificationId, title, applicationName, text, timestamp, phoneRead) { notificationReaderLinks(delivered) }
             }
         }
     }
