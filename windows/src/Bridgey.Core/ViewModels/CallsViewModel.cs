@@ -319,10 +319,13 @@ public sealed partial class CallsViewModel : ObservableObject
 
     public void Clear() => Query = "";
 
-    /// <summary>Enter or the Call button: the typed number, else the selected or first row's number.</summary>
+    /// <summary>
+    /// Enter or the Call button: the typed number, else the selected row's, else the first result's. With nothing typed and
+    /// no row selected it does nothing, so an empty field never calls the most recent number.
+    /// </summary>
     public void CallPrimary()
     {
-        var number = QueryIsNumber ? _query.Trim() : (SelectedRow ?? Rows.FirstOrDefault())?.Number;
+        var number = QueryIsNumber ? _query.Trim() : (SelectedRow ?? (string.IsNullOrWhiteSpace(_query) ? null : Rows.FirstOrDefault()))?.Number;
         if (number is not null) CallNumber(number);
     }
 

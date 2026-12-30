@@ -141,6 +141,23 @@ public sealed class CallsViewModelTests
     }
 
     [Fact]
+    public void An_empty_field_calls_nobody()
+    {
+        var (_, calls) = Connected();
+        calls.CallPrimary();
+        calls.Query = "  ";
+        calls.CallPrimary();
+        Assert.Empty(Commands("call"));
+        // A row the person selected, or the first result of a search, is a choice.
+        calls.SelectedRow = calls.Rows[0];
+        calls.CallPrimary();
+        calls.SelectedRow = null;
+        calls.Query = "anna";
+        calls.CallPrimary();
+        Assert.Equal(2, Commands("call").Count);
+    }
+
+    [Fact]
     public void Each_call_says_what_happened()
     {
         var (_, calls) = Connected();
