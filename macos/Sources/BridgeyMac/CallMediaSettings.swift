@@ -94,20 +94,28 @@ struct CallMediaSettingsCard: View {
     }
 }
 
-/// Uses the existing panel/PillButton treatments and remains reachable without selecting a phone.
-struct CallMediaManualPanelRow: View {
-    let active: Bool
-    let toggle: () -> Void
+/// The mark for a call on this Mac itself (FaceTime, Zoom, a browser), as the menus offer it.
+enum CallMark {
+    /// Only while Quiet media during calls is on; checked while a call is marked, and then it takes the mark away.
+    static func menu(enabled: Bool, active: Bool, set: @escaping (Bool) -> Void) -> [PopUpMenuItem] {
+        guard enabled else { return [] }
+        return [PopUpMenuItem(title: L10n.text("callMedia.menu", fallback: "I'm on a Call"), checked: active) { set(!active) }]
+    }
+}
+
+/// While a call is marked, the panel says so and ends the mark.
+struct CallMarkPanelRow: View {
+    let end: () -> Void
     @Environment(\.brand) private var c
+
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: active ? "phone.fill" : "phone").foregroundStyle(c.on2)
-            Text(L10n.text("callMedia.manual.short", fallback: "This Mac's call"))
+            Image(systemName: "phone.fill").foregroundStyle(c.on2).accessibilityHidden(true)
+            Text(L10n.text("callMedia.marked", fallback: "On a call"))
                 .font(BrandFont.body(12)).foregroundStyle(c.on2)
             Spacer(minLength: 6)
-            Button(active ? L10n.text("callMedia.offCall", fallback: "I'm off the call") : L10n.text("callMedia.onCall", fallback: "I'm on a call"), action: toggle)
+            Button(L10n.text("callMedia.marked.end", fallback: "End"), action: end)
                 .buttonStyle(PillButtonStyle(kind: .tonal, height: 28))
-                .frame(minWidth: 140)
         }
         .frame(minHeight: 38)
         .help(L10n.text("callMedia.manual.detail", fallback: "A manual mark for FaceTime, Zoom or browser calls. It never answers or ends an actual call."))

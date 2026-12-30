@@ -1400,7 +1400,7 @@ final class TrackpadSwipeView: NSView {
 
 // MARK: - Media
 
-/// What plays on every device (MediaCard.swift), and the manual call of Quiet media during calls while that is on.
+/// What plays on every device (MediaCard.swift), and the call marked on this Mac while there is one.
 struct PanelMedia: View {
     let model: PanelModel
     let actions: PanelActions
@@ -1409,8 +1409,8 @@ struct PanelMedia: View {
         if model.hasMedia {
             VStack(spacing: 8) {
                 if let card = model.mediaCard { MediaCard(state: card, actions: actions.media) }
-                if model.callMediaEnabled {
-                    CallMediaManualPanelRow(active: model.callMediaManual) { actions.setManualCall(!model.callMediaManual) }
+                if model.callMediaManual {
+                    CallMarkPanelRow { actions.setManualCall(false) }
                         .padding(.horizontal, 4)
                 }
             }
@@ -1452,7 +1452,9 @@ struct PanelDock: View {
                             action: actions.openMessages)
         case .calls:
             PanelDockButton(symbol: "phone", title: L10n.text("calls.window", fallback: "Calls"),
-                            help: L10n.text("calls.entry.help", fallback: "Call through your phone from this Mac"), action: actions.openCalls)
+                            help: L10n.text("calls.entry.help", fallback: "Call through your phone from this Mac"),
+                            menu: CallMark.menu(enabled: model.callMediaEnabled, active: model.callMediaManual, set: actions.setManualCall),
+                            action: actions.openCalls)
         case .clipboard:
             PanelDockButton(symbol: "doc.on.clipboard", title: L10n.text("dock.clipboard", fallback: "Clipboard"),
                             help: L10n.text("dock.clipboard.help", fallback: "Text and images from the last 7 days"), action: actions.openClipboardHistory)
@@ -1474,33 +1476,44 @@ private struct PanelDockButton: View {
     let help: String
     /// Shows a dot; VoiceOver says it in words.
     var news: String? = nil
+    /// Opens with a right-click, or with the button held down.
+    var menu: [PopUpMenuItem] = []
     let action: () -> Void
     @Environment(\.brand) private var c
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(c.tbi)
-                    .frame(height: 18)
-                    .overlay(alignment: .topTrailing) {
-                        if news != nil { Circle().fill(c.pri).frame(width: 6, height: 6).offset(x: 5, y: -1) }
-                    }
-                Text(title)
-                    .font(BrandFont.body(11, .medium))
-                    .foregroundStyle(c.on)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .padding(.horizontal, 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
+        button
+            .help(help)
+            .accessibilityLabel(title)
+            .accessibilityValue(news ?? "")
+    }
+
+    @ViewBuilder private var button: some View {
+        if menu.isEmpty {
+            Button(action: action) { face }.buttonStyle(PressScaleStyle())
+        } else {
+            HoldMenuButton(action: action, items: { menu }) { face }
         }
-        .buttonStyle(PressScaleStyle())
-        .help(help)
-        .accessibilityLabel(title)
-        .accessibilityValue(news ?? "")
+    }
+
+    private var face: some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(c.tbi)
+                .frame(height: 18)
+                .overlay(alignment: .topTrailing) {
+                    if news != nil { Circle().fill(c.pri).frame(width: 6, height: 6).offset(x: 5, y: -1) }
+                }
+            Text(title)
+                .font(BrandFont.body(11, .medium))
+                .foregroundStyle(c.on)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
     }
 }
 

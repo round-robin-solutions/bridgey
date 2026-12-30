@@ -1993,7 +1993,9 @@
 "callMedia.limits" = "Allow each device in Devices. Music and Spotify have independent controls; other apps may be limited. Call audio is protected. Mac calls without an integration use the manual mark below.";
 "callMedia.manual" = "This Mac's call status";
 "callMedia.manual.detail" = "A manual mark for FaceTime, Zoom or browser calls. It never answers or ends an actual call.";
-"callMedia.manual.short" = "This Mac's call";
+"callMedia.marked" = "On a call";
+"callMedia.marked.end" = "End";
+"callMedia.menu" = "I'm on a Call";
 "callMedia.mode" = "During a call";
 "callMedia.mode.mute" = "Mute only";
 "callMedia.mode.pause" = "Pause only";

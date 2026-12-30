@@ -120,7 +120,10 @@ enum MenuBarHost {
         }
         // Right-click: the short menu Mac users expect from a menu bar icon.
         controller.iconMenu = {
-            [
+            let call = CallMark.menu(enabled: settings.globalFeatures[.callQuiet] == true, active: pairing.callMedia.manualActive) {
+                pairing.callMedia.setManualCall($0)
+            }
+            return (call.isEmpty ? [] : call + [.separator]) + [
                 PopUpMenuItem(title: L10n.text("transfers.window.title", fallback: "Transfers")) { pairing.showFileTransferWindow() },
                 PopUpMenuItem(title: L10n.text("panel.settings", fallback: "Settings\u{2026}"), action: openSettings),
                 .separator,
