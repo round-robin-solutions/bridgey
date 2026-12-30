@@ -141,6 +141,14 @@ fn a_device_that_ignores_being_a_guest_gets_nothing_more() {
         ("battery.update", r#"{"level":50,"isCharging":false}"#),
         ("notifications.post", "{}"),
         ("connect.addresses", r#"{"version":1,"port":42458,"addrs":[]}"#),
+        // Update all, settings sync and the newer features: none of it for a guest.
+        ("updates.start", r#"{"version":1,"requestId":"7f0c0c3e-9d2b-4a63-8a5e-0f4b3c1d2e6f","runId":"7e57d00d-0000-4000-8000-0000000000b1","forward":true}"#),
+        ("settings.update", r#"{"version":1,"schema":1,"settings":{}}"#),
+        ("contacts.status", r#"{"version":1,"access":"on"}"#),
+        ("calllog.status", r#"{"version":1,"access":"on"}"#),
+        ("screen.request", r#"{"version":1,"requestId":"7f0c0c3e-9d2b-4a63-8a5e-0f4b3c1d2e6f"}"#),
+        ("media.state", r#"{"version":1,"playing":true,"position":0,"duration":0,"volume":10}"#),
+        ("places.list", r#"{"version":1,"requestId":"7f0c0c3e-9d2b-4a63-8a5e-0f4b3c1d2e6f","purpose":"browse"}"#),
     ] {
         guest.client.send_raw_for_tests(&to, kind, payload).unwrap();
     }
@@ -148,7 +156,17 @@ fn a_device_that_ignores_being_a_guest_gets_nothing_more() {
     let link = r#"{"version":1,"requestId":"7f0c0c3e-9d2b-4a63-8a5e-0f4b3c1d2e6f","feature":"links","action":"open","value":"https://example.com","sequence":1}"#;
     guest.client.send_raw_for_tests(&to, "quick.request", link).unwrap();
     host.wait("the link, not opened", |e| matches!(e, Event::Link { open: false, .. }).then_some(()));
-    assert!(!host.saw(|e| matches!(e, Event::Clipboard { .. } | Event::Ping { .. } | Event::FindRequested { .. } | Event::Battery { .. } | Event::Notification { .. })));
+    assert!(!host.saw(|e| matches!(e, Event::Clipboard { .. } | Event::Ping { .. } | Event::FindRequested { .. } | Event::Battery { .. } | Event::Notification { .. } | Event::Phone { .. } | Event::Error { .. })));
+    // What either side shows as on for the other is the guest list, so no host offers Phone files, folders or screens.
+    let device = &host.client.snapshot()["devices"][0];
+    for map in ["local", "remote"] {
+        for (key, on) in device[map].as_object().unwrap() {
+            assert!(on == false || bridgey_core::guest::SHOWN.contains(&key.as_str()), "{map} {key}");
+        }
+    }
+    for key in ["contacts_sync_draft1", "call_history_sync_draft1", "sms_draft1", "screen_draft1"] {
+        assert_eq!(host.client.set_feature(Some(&guest.id()), key, true), Err(ClientError::FeatureOff), "{key}");
+    }
     // The host's own clipboard does not go out, whatever its default switches say.
     assert_eq!(host.client.send_clipboard(&guest.id(), "mine"), Err(ClientError::FeatureOff));
 

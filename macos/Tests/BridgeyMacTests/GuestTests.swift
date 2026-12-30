@@ -71,6 +71,40 @@ final class GuestTests: XCTestCase {
         XCTAssertTrue(link.mayLeave(GuestKind.state), "the word that it ended")
     }
 
+    /// Fails if a guest gets into invites, Update all or settings sync, or gets any feature but files and links.
+    @MainActor func testAGuestTakesNoPartInAnythingElse() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("bridgey-guest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try Data(contentsOf: root.appendingPathComponent("test-vectors/migrations/macos/trust/trust-v3.guest.json"))
+            .write(to: directory.appendingPathComponent(MacPairingStore.fileName))
+        let trust = MacTrustRegistry(store: MacPairingStore(directory: directory), migrating: [])
+        let phone = try XCTUnwrap(trust.devices.first)
+        XCTAssertTrue(trust.remember(deviceID: "guest", name: "Guest", identityKey: phone.identityKey, guestUntil: trust.guestClock.now() + GuestRules.hour))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-mesh-tests"))
+        defaults.removePersistentDomain(forName: "guest-mesh-tests")
+        let settings = BridgeySettings(defaults: defaults)
+        settings.guestOpen = { id in trust.guestPhase(id).map { $0 == .open } }
+        let mesh = MeshPeers(trust: trust, settings: settings)
+        XCTAssertEqual([mesh.isGuest("guest"), mesh.syncs("guest"), mesh.relays("guest")], [true, false, false])
+        XCTAssertEqual([mesh.isGuest(phone.id), mesh.syncs(phone.id), mesh.relays(phone.id)], [false, true, true])
+        // Update all: may never pass a run on, and no kind of it, of settings sync or of the newer features passes the link.
+        settings.setForwardsUpdates("guest", true)
+        XCTAssertTrue(settings.updateForwarders.isEmpty)
+        for kind in ["updates.start", "updates.status", "settings.snapshot", "settings.update", "contacts.page", "calllog.page", "codes.found",
+                     "screen.request", "display.request", "folders.offer", "media.state", "sms.threads"] {
+            XCTAssertFalse(GuestRules.allowed(kind, .open), kind)
+        }
+        // An invite's tunnel refuses a device this Mac trusts already, and a guest is one while its link is open.
+        XCTAssertNotNil(trust.identityKey(for: "guest"))
+        XCTAssertFalse(TunnelRules.inviteAllowed(trusted: true, committed: true, protocolVersion: 2))
+        for feature in BridgeyFeature.allCases {
+            settings.setGlobal(feature, enabled: true)
+            settings.setForDevice("guest", feature: feature, enabled: true)
+            XCTAssertEqual(settings.isEnabled(feature, for: "guest"), feature == .files || feature == .links, feature.rawValue)
+        }
+    }
+
     /// trust-v3.guest.json: the phones are permanent, the guest is in its own list, and it goes once its time is over.
     func testThePairingFileKeepsAGuestApartAndDropsItAfterItsTime() throws {
         let data = try Data(contentsOf: root.appendingPathComponent("test-vectors/migrations/macos/trust/trust-v3.guest.json"))

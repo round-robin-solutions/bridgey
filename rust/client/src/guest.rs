@@ -52,6 +52,12 @@ const ENDING: [&str; 11] = [
 /// The features a guest link shows, whatever the device's switches say. Everything else reads off.
 pub const SHOWN: [&str; 5] = ["files", "links", FEATURE, crate::fast::FEATURE, crate::transfer::PARALLEL_FEATURE];
 
+/// The other device's map as a guest link reads it: every key outside `SHOWN` is off, so nothing a host looks at (Phone
+/// files, folders, screens, contacts) is offered for a guest.
+pub fn mask(map: &mut crate::features::FeatureMap) {
+    map.limit(&SHOWN.iter().map(|k| k.to_string()).collect());
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Open,

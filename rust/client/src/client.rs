@@ -2223,7 +2223,10 @@ impl session::Host for Inner {
                 };
                 self.emit(Event::PairingCode { pairing, device_id, name, code });
             }
-            session::Event::Features { device_id, features, .. } => {
+            session::Event::Features { device_id, mut features, .. } => {
+                if self.trust.lock().unwrap().get(&device_id).is_some_and(|d| d.guest) {
+                    guest::mask(&mut features);
+                }
                 let battery = features.get("battery");
                 let features_copy = features.clone();
                 self.state.lock().unwrap().remote.insert(device_id.clone(), features.clone());
@@ -2503,6 +2506,9 @@ impl Inner {
             became
         };
         if became {
+            if let Some(remote) = self.state.lock().unwrap().remote.get_mut(device_id) {
+                guest::mask(remote);
+            }
             if self.connect.lock().unwrap().node.is_some() {
                 self.sync_peers();
             }

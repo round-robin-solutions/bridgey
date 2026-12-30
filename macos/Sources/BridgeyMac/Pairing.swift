@@ -6378,12 +6378,9 @@ final class PairingCoordinator: ObservableObject {
         // Never a guest or a restricted device; and one paired by link takes no part in relays.
         settingsSync.connectedPhones = { [weak self] in
             guard let self else { return [] }
-            return self.registry.connectedIDs.filter { !self.settings.isAgent($0) && !self.isGuest($0) }
+            return self.registry.connectedIDs.filter(self.meshPeers.syncs)
         }
-        settingsSync.relaysWith = { [weak self] id in
-            guard let self else { return false }
-            return !self.settings.isAgent(id) && !self.isGuest(id) && self.settings.invitedDevices[id] == nil
-        }
+        settingsSync.relaysWith = { [weak self] id in self?.meshPeers.relays(id) ?? false }
         settingsSync.peerName = { [weak self] id in self?.settingsSyncPeerName(id) ?? "" }
         // Permissions are never granted remotely: a synced feature that is on here but lacks one waits.
         // Focus sharing needs no permission on the Mac (the Focus filter and the Shortcuts action report it).
@@ -7461,7 +7458,9 @@ private func endpointAddress(_ endpoint: NWEndpoint?) -> NWEndpoint.Host? {
 
 extension PairingCoordinator {
     /// A guest never counts for Update all or settings sync, and never uses an invite.
-    func isGuest(_ deviceID: String) -> Bool { trustRegistry.guest(deviceID) != nil }
+    func isGuest(_ deviceID: String) -> Bool { meshPeers.isGuest(deviceID) }
+
+    fileprivate var meshPeers: MeshPeers { MeshPeers(trust: trustRegistry, settings: settings) }
 
     /// A device as the panel and Settings list it, with its time left when it is a guest.
     func withGuest(_ ring: DeviceRing) -> DeviceRing {
