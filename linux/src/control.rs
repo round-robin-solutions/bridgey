@@ -84,8 +84,8 @@ fn state(app: &Rc<App>) -> Value {
 }
 
 /// Renders the window (with any dialog over it) to a PNG, as it is on screen.
-pub fn screenshot(window: &adw::ApplicationWindow, path: &str) -> Result<(), String> {
-    let widget: gtk::Widget = window.clone().upcast();
+pub fn screenshot(window: &impl IsA<gtk::Widget>, path: &str) -> Result<(), String> {
+    let widget: gtk::Widget = window.as_ref().clone();
     let (w, h) = (widget.width(), widget.height());
     if w <= 0 || h <= 0 {
         return Err("the window is not shown".into());
@@ -267,6 +267,10 @@ async fn run(app: &Rc<App>, line: &str) -> Value {
             app.send_from_shell(arg.split('\t').map(std::path::PathBuf::from).collect());
             ok
         }
+        // messages [open|new|write|send|close ...]: the Messages page (ui/messages.rs `test`).
+        "messages" => ui::messages::test(app, &arg),
+        // phone-files [command]: the Files page (ui::phone_files::test_command).
+        "phone-files" => ui::phone_files::test_command(app, &arg),
         "send-copied" => {
             app.send_copied(None);
             ok
@@ -311,6 +315,9 @@ async fn run(app: &Rc<App>, line: &str) -> Value {
             }
             None => json!({"ok": false}),
         },
+        // calls: what the page shows; calls <type|call|sim|whatsapp> ...: does it (ui/calls.rs `test_do`).
+        "calls" if arg.is_empty() => ui::calls::test_state(app),
+        "calls" => ui::calls::test_do(app, &arg),
         "open-link" => {
             let pending = app.state.borrow_mut().pending_link.take();
             if let Some((_, url)) = pending {
@@ -333,6 +340,8 @@ async fn run(app: &Rc<App>, line: &str) -> Value {
             app.install_update();
             ok
         }
+        // screen <open|again|state|control|tap|type|key|back|close|screenshot> [text]
+        "screen" => ui::phone_screen::test(app, &arg),
         "quit" => {
             app.quit();
             ok

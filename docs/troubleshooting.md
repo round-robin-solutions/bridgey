@@ -150,7 +150,6 @@ file first, [check the download](install.md#check-a-download).
 - **Files** must be on for both devices.
 - The other device needs enough free space.
 - Files over 10 GB need version 1.0 or later on both sides.
-- On Linux, folders cannot be sent or received yet.
 - On the phone and the Mac, an interrupted file goes on by itself when the devices reconnect within 24 hours. Otherwise choose
   **Retry** or send it again; it continues from where it stopped.
 

@@ -14,6 +14,10 @@ use crate::app::{App, UpdateStatus};
 use crate::i18n::{t, tf};
 use crate::state::{Device, Direction};
 
+/// What the activity rows were drawn from, and each running row's progress bar: while only bytes move, the bars are set
+/// and the rows stay, so a button under the pointer (Cancel) still takes the click.
+type ActivityDrawn = (Vec<String>, Vec<Option<gtk::ProgressBar>>);
+
 pub struct Home {
     pub root: gtk::ScrolledWindow,
     banners: gtk::Box,
@@ -27,6 +31,7 @@ pub struct Home {
     link_button: gtk::Button,
     activity_box: gtk::Box,
     activity: gtk::ListBox,
+    activity_drawn: RefCell<ActivityDrawn>,
     shown: RefCell<HashSet<String>>,
     /// What the device cards were drawn from: they are drawn again only when it changes, so an open menu stays open
     /// while a transfer reports progress.
@@ -85,7 +90,7 @@ pub fn build(app: &Rc<App>) -> Home {
     let clamp = adw::Clamp::builder().maximum_size(760).tightening_threshold(560).child(&column).build();
     let root = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).build();
 
-    let home = Home { root, banners, devices, empty, send, entry, target, target_ids: RefCell::new(vec![]), send_button, link_button, activity_box, activity, shown: RefCell::new(HashSet::new()), drawn: RefCell::new(String::new()) };
+    let home = Home { root, banners, devices, empty, send, entry, target, target_ids: RefCell::new(vec![]), send_button, link_button, activity_box, activity, activity_drawn: RefCell::default(), shown: RefCell::new(HashSet::new()), drawn: RefCell::new(String::new()) };
 
     let me = app.clone();
     clear_button.connect_clicked(move |_| {
@@ -259,10 +264,34 @@ fn device_card(app: &Rc<App>, d: &Device) -> gtk::Box {
             b.connect_clicked(move |_| me.choose_and_send(Some(id.clone())));
             actions.append(&b);
         }
+        if d.folders_ready() {
+            let b = labelled_button("folder-symbolic", t("phone_files.send_folder"));
+            let (me, id) = (app.clone(), d.id.clone());
+            b.connect_clicked(move |_| me.choose_and_send_folder(Some(id.clone())));
+            actions.append(&b);
+        }
+        if d.phone_files_ready() {
+            let b = labelled_button("folder-open-symbolic", t("nav.phone_files"));
+            let (me, id) = (app.clone(), d.id.clone());
+            b.connect_clicked(move |_| super::phone_files::show(&me, Some(&id)));
+            actions.append(&b);
+        }
         if d.ready("clipboard") || d.ready("files") {
             let b = labelled_button("edit-paste-symbolic", t("device.send_clipboard"));
             let (me, id) = (app.clone(), d.id.clone());
             b.connect_clicked(move |_| me.send_copied(Some(id.clone())));
+            actions.append(&b);
+        }
+        if d.messages_ready() {
+            let b = labelled_button("mail-unread-symbolic", t("nav.messages"));
+            let (me, id) = (app.clone(), d.id.clone());
+            b.connect_clicked(move |_| super::messages::show(&me, Some(&id)));
+            actions.append(&b);
+        }
+        if d.calls_ready() {
+            let b = labelled_button("call-start-symbolic", t("nav.calls"));
+            let (me, id) = (app.clone(), d.id.clone());
+            b.connect_clicked(move |_| super::calls::show(&me, Some(&id)));
             actions.append(&b);
         }
         if d.ready("find_device") {
@@ -274,6 +303,12 @@ fn device_card(app: &Rc<App>, d: &Device) -> gtk::Box {
             });
             actions.append(&b);
         }
+        if d.screen_ready() {
+            let b = labelled_button("phone-symbolic", t("screen.button"));
+            let (me, id) = (app.clone(), d.id.clone());
+            b.connect_clicked(move |_| super::phone_screen::open(&me, &id));
+            actions.append(&b);
+        }
         if actions.first_child().is_some() {
             card.append(&actions);
         }
@@ -282,6 +317,7 @@ fn device_card(app: &Rc<App>, d: &Device) -> gtk::Box {
     // Files dropped on a card go to that device.
     if d.ready("files") {
         let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
+        super::phone_files::from_outside(&drop);
         let (me, id) = (app.clone(), d.id.clone());
         drop.connect_drop(move |_, value, _, _| {
             let Ok(list) = value.get::<gtk::gdk::FileList>() else { return false };
@@ -331,7 +367,12 @@ pub fn choose_device(app: &Rc<App>, files: Vec<PathBuf>) {
     dialog.present(app.window().as_ref());
 }
 
-fn activity_row(app: &Rc<App>, a: &crate::state::Activity) -> gtk::ListBoxRow {
+fn progress_bar(bar: &gtk::ProgressBar, (bytes, total): (u64, u64)) {
+    bar.set_fraction(if total > 0 { bytes as f64 / total as f64 } else { 0.0 });
+    bar.update_property(&[gtk::accessible::Property::Label(&tf("activity.progress", &[&widgets::size(bytes), &widgets::size(total)]))]);
+}
+
+fn activity_row(app: &Rc<App>, a: &crate::state::Activity) -> (gtk::ListBoxRow, Option<gtk::ProgressBar>) {
     let row = gtk::Box::builder().spacing(12).build();
     row.add_css_class("activity-row");
     let icon = gtk::Image::from_icon_name(if a.direction == Direction::Sent { "go-up-symbolic" } else { "go-down-symbolic" });
@@ -344,11 +385,12 @@ fn activity_row(app: &Rc<App>, a: &crate::state::Activity) -> gtk::ListBoxRow {
         p.set_ellipsize(gtk::pango::EllipsizeMode::End);
         text.append(&p);
     }
-    if let Some((bytes, total)) = a.progress {
-        let bar = gtk::ProgressBar::builder().fraction(if total > 0 { bytes as f64 / total as f64 } else { 0.0 }).build();
-        bar.update_property(&[gtk::accessible::Property::Label(&tf("activity.progress", &[&widgets::size(bytes), &widgets::size(total)]))]);
+    let bar = a.progress.map(|p| {
+        let bar = gtk::ProgressBar::new();
+        progress_bar(&bar, p);
         text.append(&bar);
-    }
+        bar
+    });
     let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).valign(gtk::Align::Center).build();
     let mut meta = widgets::time(a.at_ms);
     if !a.status.is_empty() {
@@ -362,7 +404,8 @@ fn activity_row(app: &Rc<App>, a: &crate::state::Activity) -> gtk::ListBoxRow {
     row.append(&text);
     row.append(&side);
     if let Some(path) = a.path.clone().filter(|p| p.exists() && a.direction == Direction::Received) {
-        let open = icon_button("document-open-symbolic", t("file.open"));
+        // Adwaita draws document-open and folder-open as the same picture.
+        let open = icon_button("text-x-generic-symbolic", t("file.open"));
         let folder = icon_button("folder-open-symbolic", t("file.show_in_folder"));
         let (me, p) = (app.clone(), path.clone());
         open.connect_clicked(move |_| me.open_path(&p, false));
@@ -371,7 +414,16 @@ fn activity_row(app: &Rc<App>, a: &crate::state::Activity) -> gtk::ListBoxRow {
         row.append(&open);
         row.append(&folder);
     }
-    gtk::ListBoxRow::builder().child(&row).activatable(false).build()
+    if let Some(job) = a.job {
+        let cancel = icon_button("process-stop-symbolic", &tf("phone_files.cancel", &[&a.preview]));
+        let me = app.clone();
+        cancel.connect_clicked(move |_| {
+            let me = me.clone();
+            glib::idle_add_local_once(move || super::phone_files::cancel(&me, job));
+        });
+        row.append(&cancel);
+    }
+    (gtk::ListBoxRow::builder().child(&row).activatable(false).build(), bar)
 }
 
 pub fn render(app: &Rc<App>) {
@@ -474,10 +526,31 @@ pub fn render(app: &Rc<App>) {
     h.send_button.set_sensitive(!draft.is_empty() && target.as_ref().is_some_and(|d| d.ready("clipboard")));
 
     // Activity.
-    widgets::clear_list(&h.activity);
-    for a in st.activity.iter().take(50) {
-        h.activity.append(&activity_row(app, a));
+    let rows: Vec<&crate::state::Activity> = st.activity.iter().take(50).collect();
+    let signatures: Vec<String> = rows
+        .iter()
+        .map(|a| {
+            let still = crate::state::Activity { progress: a.progress.map(|_| (0, 0)), ..(*a).clone() };
+            format!("{still:?}{}{}", widgets::time(a.at_ms), a.path.as_ref().is_some_and(|p| p.exists()))
+        })
+        .collect();
+    let mut activity = h.activity_drawn.borrow_mut();
+    if activity.0 == signatures {
+        for (a, bar) in rows.iter().zip(&activity.1) {
+            if let (Some(p), Some(bar)) = (a.progress, bar) {
+                progress_bar(bar, p);
+            }
+        }
+    } else {
+        widgets::clear_list(&h.activity);
+        let bars = rows.iter().map(|a| {
+            let (row, bar) = activity_row(app, a);
+            h.activity.append(&row);
+            bar
+        });
+        *activity = (signatures, bars.collect());
     }
+    drop(activity);
     h.activity_box.set_visible(!st.activity.is_empty());
     drop(shown);
     let _ = glib::ControlFlow::Continue;

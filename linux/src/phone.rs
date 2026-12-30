@@ -32,6 +32,11 @@ impl Device {
         self.ready("files") && on(&self.remote, "files_browse_draft1")
     }
 
+    /// It takes whole folders: phones show the first key, computers the second.
+    pub fn folders_ready(&self) -> bool {
+        self.ready("files") && (on(&self.remote, "folders_draft1") || on(&self.remote, "folders_receive_draft1"))
+    }
+
     pub fn screen_ready(&self) -> bool {
         self.may_be_phone() && self.ready("screen_draft1")
     }

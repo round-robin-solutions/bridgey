@@ -64,10 +64,14 @@ pub struct AppSettings {
     pub media: bool,
     /// Text messages from the phone (`sms_draft1`). Off until chosen, as on Windows.
     pub text_messages: bool,
+    /// Keep the phone's conversations on this computer between runs. Off deletes what is stored.
+    pub keep_conversations: bool,
     /// The Calls window (`dialer_draft1`, `calls`). Off until chosen.
     pub calls_window: bool,
     /// Whether Calls offers WhatsApp calls the phone lists.
     pub calls_show_whatsapp: bool,
+    /// The SIM Calls uses on a phone with two: sim1, sim2 or ask. Chosen on the Calls page.
+    pub calls_sim: String,
     /// Phones may show their screen here and be controlled from it (`screen_draft1`, `phone_control_draft1`). Off until chosen.
     pub show_phone_screens: bool,
     pub connect_away: bool,
@@ -112,8 +116,10 @@ impl Default for AppSettings {
             open_links_right_away: true,
             media: false,
             text_messages: false,
+            keep_conversations: true,
             calls_window: false,
             calls_show_whatsapp: true,
+            calls_sim: "ask".into(),
             show_phone_screens: false,
             connect_away: true,
             update_channel: String::new(),

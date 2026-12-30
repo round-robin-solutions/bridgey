@@ -39,6 +39,7 @@ pub fn build(app: &Rc<App>) -> Ui {
     action(app, "pair", &["<Control>n"], pair::open);
     action(app, "settings", &["<Control>comma"], |a| prefs::open(a, None));
     action(app, "send-files", &["<Control>o"], |a| a.choose_and_send(None));
+    action(app, "send-folder", &["<Control><Shift>o"], |a| a.choose_and_send_folder(None));
     action(app, "send-clipboard", &["<Control><Shift>v"], |a| a.send_copied(None));
     action(app, "allow-pairing", &[], |a| {
         a.core.client.allow_pairing(bridgey_core::client::ALLOW_DEFAULT);
@@ -47,7 +48,8 @@ pub fn build(app: &Rc<App>) -> Ui {
     action(app, "about", &[], about);
     action(app, "quit", &["<Control>q"], |a| a.quit());
     action(app, "close-window", &["<Control>w"], |a| {
-        if let Some(w) = a.window() {
+        // The window in front: a phone's screen has its own.
+        if let Some(w) = a.gtk.active_window().or_else(|| a.window().map(|w| w.upcast())) {
             w.close();
         }
     });
@@ -79,6 +81,7 @@ pub fn build(app: &Rc<App>) -> Ui {
     let menu = gio::Menu::new();
     let main = gio::Menu::new();
     main.append(Some(t("menu.send_files")), Some("app.send-files"));
+    main.append(Some(t("phone_files.menu.send_folder")), Some("app.send-folder"));
     main.append(Some(t("menu.send_clipboard")), Some("app.send-clipboard"));
     main.append(Some(t("menu.allow_pairing")), Some("app.allow-pairing"));
     menu.append_section(None, &main);
@@ -96,6 +99,7 @@ pub fn build(app: &Rc<App>) -> Ui {
     let bar = adw::ViewSwitcherBar::builder().stack(&stack).build();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header);
+    view.add_top_bar(&calls.bar);
     view.set_content(Some(&toasts));
     view.add_bottom_bar(&bar);
     window.set_content(Some(&view));
@@ -103,12 +107,13 @@ pub fn build(app: &Rc<App>) -> Ui {
     // Narrow windows: the switcher moves to the bottom. (Not an AdwBreakpoint: libadwaita 1.5.0, the AppImage's floor,
     // can crash in a breakpoint transition while a dialog is open; this follows the window's width instead.)
     let narrow = {
-        let (bar, switcher) = (bar.clone(), switcher.clone());
+        let (bar, switcher, conversations) = (bar.clone(), switcher.clone(), messages.split.clone());
         move |w: &adw::ApplicationWindow| {
             let width = if w.is_maximized() || w.is_fullscreen() { w.width() } else { w.default_width() };
             let narrow = width < 760;
             bar.set_reveal(narrow);
             switcher.set_visible(!narrow);
+            conversations.set_collapsed(narrow);
         }
     };
     let n = narrow.clone();
@@ -123,8 +128,9 @@ pub fn build(app: &Rc<App>) -> Ui {
     });
     narrow(&window);
 
-    // Files dropped anywhere on the window go to the only connected device (or the person picks one).
+    // Files and folders dropped anywhere on the window go to the only connected device (or the person picks one).
     let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
+    phone_files::from_outside(&drop);
     let me = app.clone();
     drop.connect_drop(move |_, value, _, _| {
         let Ok(list) = value.get::<gtk::gdk::FileList>() else { return false };
@@ -180,6 +186,9 @@ pub fn render(app: &Rc<App>) {
     notices::render(app);
     pair::render(app);
     prefs::render(app);
+    if let Some(u) = app.ui.borrow().as_ref() {
+        u.phone_pages[0].set_badge_number(messages::unread(app));
+    }
     let count = app.state.borrow().notifications.len() as u32;
     ui.0.set_badge_number(count);
     ui.1.set_title(Some(&format!("{} · {}", edition::SHORT_NAME, app.state.borrow().status_text())));
