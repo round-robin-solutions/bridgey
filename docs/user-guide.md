@@ -316,10 +316,6 @@ default. The phone's notifications must already reach the computer.
 Round Robin's relay to Cloudflare Workers AI. Neither the text nor the code is stored or logged by the relay. All users share a free
 daily allowance. When it runs out, you see the plain notification without **Copy code** until the next day.
 
-The phone has a separate switch, **Use cloud when no device is reading**, under More options in the same place. It is off until you
-turn it on, and it only matters if you let a [server read codes](agent-cli-setup.md). The phone uses it only for a text message that
-neither it nor any of your devices could read. Emails are never sent.
-
 ### On the phone itself
 
 The phone can find codes too, with no computer connected. In **Settings > Notifications and calls > Codes from messages**:
@@ -330,10 +326,18 @@ The phone can find codes too, with no computer connected. In **Settings > Notifi
 - **Read codes on this phone** is an optional download of 253 MB. Without it, Bridgey uses built-in rules that answer only when the
   wording is clear, in English or Russian. With it, a small AI model on the phone reads the rest. It downloads over Wi-Fi unless you
   allow mobile data, and needs a phone with 4 GB of memory or more. **Delete** removes it.
+- **Use Cloudflare for codes** comes on when you turn on **Show codes on this phone**, and has its own switch right under it. Texts
+  the phone cannot read itself are sent through Round Robin's relay to Cloudflare Workers AI to find the code.
 
-The message never leaves the phone for this. If a [server](agent-cli-setup.md) may read your codes, the phone tries first, and asks
-another device or the cloud only when it cannot read a message and you allowed that. A code the phone finds can be wrong now and then,
-as on the Mac, so check it against the message when it matters.
+**What goes to Cloudflare, and when.** Nothing, until you turn codes on. Then only text messages that look like they have a code, and
+only when the phone could not read them and no connected Mac or [server](agent-cli-setup.md) reads codes for it. Links, phone numbers
+and other long numbers are taken out first, and the sender is not sent. Emails never go. Neither the relay nor Cloudflare keeps the
+text. Each one is listed in the phone's activity. If you had codes on before version 1.2 with the cloud off, it stays off.
+
+All users share a free daily allowance. When it runs out, you see the message's own notification without Bridgey's **Copy code** until
+the next day (00:00 UTC). To keep every text on the phone, download the model and turn **Use Cloudflare for codes** off.
+
+A code can be wrong now and then, so check it against the message when it matters.
 
 Android 15 and later hide code messages from Bridgey until you link the phone to a computer (step 2 above). While they are hidden, no
 code can be found on the phone either.

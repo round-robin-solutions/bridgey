@@ -122,7 +122,7 @@ ends with exit code 6.
 
 Codes come from your Mac: it finds them in the text and mail notifications the phone shows it, and the phone hands them to servers with
 Read codes on. So the Mac must be awake and connected to the phone, with **Codes from messages** on. If no Mac is awake, a server can
-find them instead (section 6), or the phone can use the cloud if you turn that on.
+find them instead (section 6), or the phone can use Cloudflare if you turn that on (**Use Cloudflare for codes**).
 
 `bridgey codes --latest --json` gives the newest code, and `bridgey codes --wait 2m --json` waits for a new one. Reading a code does not use
 it up, so two servers that both have the permission can read the same one. Every code a server reads shows in **Activity** on the server's

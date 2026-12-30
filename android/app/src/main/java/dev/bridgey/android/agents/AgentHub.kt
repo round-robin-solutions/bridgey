@@ -92,6 +92,9 @@ class AgentHub(
     /** This phone reads code messages itself now (codes/PhoneCodes.kt): it has the reader and Android shows it the text. */
     @Volatile var phoneReads: () -> Boolean = { false }
 
+    /** Show codes on this phone is on: codes are wanted here, whatever the agents may read. */
+    @Volatile var codesShownHere: () -> Boolean = { false }
+
     /** A code a server or the cloud found for this phone, for Show codes on this phone. */
     @Volatile var onCodeFound: (CodeFound) -> Unit = {}
     private val notifier = AgentNotifier(context)
@@ -682,15 +685,19 @@ class AgentHub(
 
     /** This phone could not read the message: a Mac that reads it anyway, else a server, else the cloud if it was turned on. */
     private fun askElsewhere(notificationId: String, title: String, applicationName: String, joined: String, postedAt: Long, readerLinks: () -> List<ReaderLink>) {
-        val anyReader = codesWanted()
+        val shownHere = codesShownHere()
+        val anyReader = shownHere || codesWanted()
         val macs = macsReadingCodes(readerLinks())
         val servers = detectors()
         val target = detections.pick(macs, anyReader, servers) ?: run {
             // The order after this phone: an awake Mac, then a server with Detect codes, then the cloud (servers are your
             // own machines; the cloud is a third party). The cloud only when no server can read it at all.
-            // The cloud only for a server that is connected now and reads codes (an offline one would not see it soon).
-            val connectedReader = transport.connectedAgents().any { grants.isOn(it, AgentGrant.CODES) }
-            if (cloudReads(macs, connectedReader, servers.size, cloud?.isOn() == true)) readOverCloud(joined, title, applicationName, notificationId, postedAt)
+            // The cloud only for codes shown here, or for a server that is connected now and reads codes (an offline one
+            // would not see it soon); and only for a message with a number next to a word for a code.
+            val reads = shownHere || transport.connectedAgents().any { grants.isOn(it, AgentGrant.CODES) }
+            if (cloudReads(macs, reads, servers.size, cloud?.isOn() == true) && cloudWorthy(joined)) {
+                readOverCloud(joined, title, applicationName, notificationId, postedAt)
+            }
             return
         }
         val sender = dev.bridgey.android.codes.shownCodeSender(title, applicationName)
@@ -706,7 +713,8 @@ class AgentHub(
         val reader = cloud ?: return
         val sender = dev.bridgey.android.codes.shownCodeSender(title, applicationName)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val (outcome, code) = reader.read(joined, sender)
+            // The sender stays here: it can be a contact's name, and the phone names the service itself.
+            val (outcome, code) = reader.read(cloudText(joined), null)
             onCloudRead(outcome.word, applicationName.take(64))
             if (code != null) {
                 val found = CodeFound(java.util.UUID.randomUUID().toString(), code, sender, dev.bridgey.android.codes.brokerServiceKey(sender),

@@ -683,13 +683,10 @@
     <string name="codes_here_hidden">One-time code</string>
     <string name="codes_here_copy">Copy code</string>
     <string name="codes_here_copied">Code copied</string>
-    <string name="codes_cloud">Use cloud when no device is reading</string>
-    <string name="codes_cloud_detail">Sends the text message to Cloudflare</string>
-    <string name="codes_cloud_confirm_title">Send code messages to Cloudflare?</string>
-    <string name="codes_cloud_confirm_body">When nothing else can read a code message, Bridgey sends its text, code included, to Cloudflare Workers AI through Round Robin’s relay, so your servers get the code.</string>
-    <string name="codes_cloud_turn_on">Turn On</string>
+    <string name="codes_cloud">Use Cloudflare for codes</string>
+    <string name="codes_cloud_detail">Texts this phone cannot read are sent to Cloudflare to find the code</string>
     <string name="stream_code_cloud_title">Read a code message over cloud · %1$s</string>
-    <string name="stream_code_cloud_found">Code found and kept for your servers</string>
+    <string name="stream_code_cloud_found">Code found</string>
     <string name="stream_code_cloud_none">No code found</string>
     <string name="stream_code_cloud_limited">Skipped: too many in an hour</string>
     <string name="stream_code_cloud_failed">The cloud did not answer; nothing was sent anywhere else</string>

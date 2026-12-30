@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Codes over cloud (docs/mesh-and-codes.md, phase 2): opt-in, strict guard, no fallback, a rate limit, the order. */
+/** Codes over cloud (docs/mesh-and-codes.md): its switch, strict guard, no fallback, a rate limit, the order. */
 class CloudCodesTest {
     private var now = 1_798_000_000_000L
     private var on = true
@@ -87,7 +87,21 @@ class CloudCodesTest {
         val hub = java.io.File(java.io.File(System.getProperty("bridgey.repoRoot") ?: "../.."),
             "android/app/src/main/java/dev/bridgey/android/agents/AgentHub.kt").readText()
         assertEquals(2, Regex("readOverCloud\\(").findAll(hub).count())
-        val caller = hub.substringBefore("private fun readOverCloud").substringAfterLast("fun ")
-        assertTrue(caller, caller.startsWith("smsCandidate("))
+        fun callerOf(name: String) = hub.substringBefore("$name(").substringAfterLast("fun ")
+        assertTrue(callerOf("readOverCloud"), callerOf("readOverCloud").startsWith("askElsewhere("))
+        assertTrue(callerOf("askElsewhere"), callerOf("askElsewhere").startsWith("smsCandidate("))
+        // Two calls and the function itself.
+        assertEquals(3, Regex("askElsewhere\\(").findAll(hub).count())
+    }
+
+    /** Only a message that looks like it carries a code goes, without its links and long numbers. */
+    @Test fun asLittleAsPossibleIsSent() {
+        assertTrue(cloudWorthy("Use 392 710 as your sign-in code"))
+        assertFalse(cloudWorthy("Rs 2499 debited from A/c 5521 at the store"))
+        assertFalse(cloudWorthy("Meet at 1300, platform 4821"))
+        assertEquals(
+            "Acme code 482913. Help: # or # See",
+            cloudText("Acme code 482913. Help: +91 98765 43210 or 18001234567 See https://example.com/reset/ab12cd34"),
+        )
     }
 }

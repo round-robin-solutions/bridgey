@@ -273,7 +273,8 @@ class BridgeyApplication : Application() {
                 detail = dev.bridgey.android.sync.SyncDetail.encode(changes),
             )
         }
-        // Codes over cloud (docs/mesh-and-codes.md, phase 2): only with the person's opt-in and a relay in this build.
+        settings.settleCloudCodes(settings.state.value.phoneCodes || pairing.agents.codesWanted())
+        // Codes over cloud (docs/mesh-and-codes.md): only while its switch is on and with a relay in this build.
         if (BuildConfig.OTP_PROXY_URL.startsWith("https://")) {
             pairing.agents.cloud = dev.bridgey.android.agents.CloudCodes(
                 enabled = { settings.state.value.cloudCodes },
@@ -526,6 +527,7 @@ class BridgeyApplication : Application() {
             pairing.agents.codeReadHere(found)
         }
         pairing.agents.onCodeFound = show
+        pairing.agents.codesShownHere = showHere
         // Text Android hides cannot be read here either, so the phone counts as a reader only while it is shown.
         pairing.agents.phoneReads = {
             dev.bridgey.android.codes.RustCodes.isLoaded && codeAccess.status.value == dev.bridgey.android.codes.CodeAccessStatus.ALLOWED

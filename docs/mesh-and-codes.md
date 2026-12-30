@@ -1,7 +1,7 @@
 # Mesh pairing and codes without a Mac
 
 Design record. Phases 1 and 2 are released (app 0.10 Beta 22 and CLI 0.2.0, 4 November 2026).
-This includes server code detection, the phone's opt-in SMS cloud fallback and
+This includes server code detection, the phone's SMS cloud fallback and
 pairing over the tailnet ([Phase 2](#phase-2-2026-11-04)). Invites `v: 2`, one-hop Update all
 and settings sync without a phone are built ([Phase 3](#as-built-phase-3)); email for servers
 is not. The phone reads codes itself since 1.2 ([The phone as a reader](#the-phone-as-a-reader-12)). The design and
@@ -95,7 +95,7 @@ The phone decides per message:
 | 1 | The phone itself (1.2) | Always when codes are wanted here: the rules, then the model if it was downloaded | Nothing |
 | 2 | A connected Mac reading codes for this phone (`sms_codes_draft1`, and this phone forwards it notifications) | Always, as today | The notification, as today |
 | 3 | One connected server with Detect codes | Only when 1 could not read the message and 2 is not there, and only while some server has Read codes on | One code text message, to one device |
-| 4 | The cloud | Only when 1 to 3 could not, and only if the person turned it on | One code text message, to Round Robin's relay and Cloudflare |
+| 4 | The cloud | Only when 1 to 3 could not. On with Show codes on this phone, with its own switch | One text message that looks like it has a code, without links or long numbers, to Round Robin's relay and Cloudflare |
 
 Options considered:
 
@@ -372,30 +372,43 @@ invites (`v: 2`) and email for servers are deferred.
 
 ### Codes over cloud on the phone
 
-When no Mac reads codes and no server with Detect codes is connected, the phone asks the existing Cloud engine itself:
-Round Robin's relay ([services/otp-proxy](../services/otp-proxy/README.md), Cloudflare Workers AI, Llama
-3.2 3B), the same request the Mac's Cloud engine sends.
+When the phone could not read a text message itself, no Mac reads codes and no server with Detect codes is connected, it
+asks Round Robin's relay ([services/otp-proxy](../services/otp-proxy/README.md), Cloudflare Workers AI, Llama 3.2 3B).
+Released in phase 2 as an opt-in for servers; since 1.2 it is the normal way to read what the rules cannot.
 
-- **The order: this phone (since 1.2), a Mac, then a server, then the cloud.** A Mac with Codes from messages reads on its own model and sees
-  the text anyway. A server with Detect codes is one of the person's own machines, chosen for this job. The cloud is a
-  third party (Cloudflare), so it comes last: the phone uses it only when no server is connected at all, and only
-  while some server has Read codes on (the codes are for servers; the phone shows the text message itself).
-- **Its own opt-in.** Settings > Notifications and calls > Codes from messages > "Use cloud when no device is reading", off until chosen, never synced. Turning it
-  on shows the same consent as the Mac's Cloud engine: the message text, code included, goes through Round Robin's relay
-  to Cloudflare Workers AI; nothing is stored there; email previews never go to the cloud.
+- **The order: this phone, a Mac, then a server, then the cloud.** A Mac with Codes from messages reads on its own model
+  and sees the text anyway. A server with Detect codes is one of the person's own machines, chosen for this job. The cloud
+  is a third party (Cloudflare), so it comes last. It is asked only while someone wants the code: Show codes on this phone
+  is on, or a connected server has Read codes. A message the rules or the downloaded model read, with or without a code,
+  never goes there.
+- **Its switch.** Settings > Notifications and calls > Codes from messages > **Use Cloudflare for codes**. It comes on with
+  Show codes on this phone, right above it, and says what it sends. Turned off, it stays off. While codes on this phone are
+  off it is off too, unless someone turned it on for their servers. Setup's codes question carries the same switch. Never
+  synced; the Mac's choice between its model and the cloud is separate.
+- **Existing installs.** At the first start of 1.2, someone who already had codes on (a server with Read codes, or codes on
+  this phone in a beta) and never turned the cloud on gets "off" stored as their choice (`settleCloudCodes`, once).
 - **Text messages only.** Only the text-message path (`AgentHub.smsCandidate`) calls the cloud; mail previews never do
-  (a test pins the single caller).
-- **The guard.** The relay's answer counts only if the strict guard finds the code verbatim in the text the phone sent
-  (links and copyright years blanked). The phone names the service itself.
+  (a test pins the callers).
+- **As little as possible.** Only a message with a number close to a word for a code (`cloudWorthy`, the check that hides
+  codes in the notification history), which is stricter than the gate for the phone, Macs and servers. On the 900 hard
+  messages, made to confuse it, it lets through 434 of 480 with a code and 147 of 420 without one; the looser gate lets
+  through 480 and 348. Links, phone numbers and numbers of nine digits or more are taken out, and the sender is not sent.
+- **The guard.** The relay's answer counts only if the strict guard finds the code verbatim in the text the phone sent.
+  The phone names the service itself.
 - **Limits and failures.** At most 20 cloud reads an hour from the phone, a 3 second timeout, no redirects. A failure,
-  a time-out, a rate limit or a refused answer means nothing happens: no other route, no retry.
+  a time-out, a rate limit or a refused answer means nothing happens: the message's own notification is all there is.
 - **Logged.** Each cloud read is one item in the phone's activity list ("Read a code message over cloud · Messages",
   with the outcome), never the text or the code.
-- **The relay, unchanged.** Its limits as deployed: 10 calls a minute per install, 30 per IP, 30 in all (per Cloudflare
-  location), 2,048-byte bodies, 600 characters of text, a 1.5 second model timeout, no request logs
-  (`observability` off), no caching; the account is on Workers Free, so it stops answering at the daily allocation
-  instead of billing. Cloudflare states it does not train on Workers AI customer content. The phone sends its own
-  random install id (`X-Bridgey-Install`), used only as the rate-limit key. No Worker change was needed.
+- **What the relay keeps: nothing.** Its code never logs or stores a request, it has no storage binding and no AI Gateway,
+  and request logs are off (`[observability] enabled = false`). Cloudflare says Workers AI keeps content only as long as
+  the answer needs and does not train on it
+  ([data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)). The phone sends a random install id
+  (`X-Bridgey-Install`, new every 30 days), used only as the rate-limit key.
+- **How much it can take.** 10 calls a minute per install, 10 per address and 30 in all, per Cloudflare location. The
+  account is on Workers Free: 10,000 neurons a day, reset at 00:00 UTC, after which calls fail instead of billing. At
+  Cloudflare's rates for this model (4,625 neurons per million tokens in, 30,475 out) a message of about 200 tokens in and
+  15 out costs about 1.4 neurons, so the day holds roughly 5,000 to 7,000 messages, for every phone and Mac together. This
+  is an estimate from the published rates, not a measurement.
 
 ### Pairing over the tailnet
 
@@ -440,7 +453,7 @@ publish its account state or peer list to other apps.
   anything outside the tailnet (a name is looked up first and dialled only where it points into the tailnet), and a name two peers answer to
   dials neither. A phone paired with a server over the tailnet is restricted there too (`tailnet`, not `phone`), so it
   sends that server no code candidates: phones pair with servers by invite for Detect codes.
-- **The cloud read** needs a server with Read codes that is connected now; its hourly limit is kept on disk (setting the
+- **The cloud read** needs Show codes on this phone, or a server with Read codes that is connected now; its hourly limit is kept on disk (setting the
   clock back does not free it), the whole call has 3 seconds, at most 4 KiB of answer is read, and the install id is new
   every 30 days and after turning the opt-in off. Residual: a DNS lookup or socket call already blocking when the 3
   seconds end is not interrupted, so a read reported as failed may still reach the relay a moment later (the same text
@@ -453,7 +466,8 @@ publish its account state or peer list to other apps.
 
 ## The phone as a reader (1.2)
 
-The phone reads the code messages it mirrors itself, with no computer, server or cloud. Two things may want the
+The phone reads the code messages it mirrors itself first; what it cannot read goes to a Mac, a server or
+[Cloudflare](#codes-over-cloud-on-the-phone). Two things may want the
 codes: **Show codes on this phone** (off until chosen, never synced) and any server with Read codes. While neither is
 on, nothing is read here.
 
@@ -495,7 +509,8 @@ The arm64 result of [section 3.4](#34-the-phone-as-a-reader-phase-2-measurements
 messages of hard2, which the guard cannot catch because the number is in the message. No real phone has been measured.
 
 **The order** (`AgentHub.smsCandidate`). This phone; a connected Mac that reads codes, which gets the notification
-anyway; one server with Detect codes; the cloud. The next one is asked only when the phone could not read the message
+anyway; one server with Detect codes, also when only this phone
+wants the code; the cloud. The next one is asked only when the phone could not read the message
 (no library, no model for an unsure message, too little memory, a failure). "Read, and there is no code" ends it, so
 less text leaves the phone than before. Mail is read on the phone and by Macs only, never by a server or the cloud.
 
